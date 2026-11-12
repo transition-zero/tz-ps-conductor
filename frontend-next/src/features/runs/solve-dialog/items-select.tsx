@@ -9,7 +9,7 @@ import {
 } from "@/ui/select";
 import { UNCHOSEN } from "./solve-options";
 
-export function Choice({
+export function ItemsSelect({
 	value,
 	items,
 	placeholder,

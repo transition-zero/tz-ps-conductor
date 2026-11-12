@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { SolveOption } from "@tz-ps-composer/sdk/generated/model";
 import { Input } from "@/ui/input";
 import { Switch } from "@/ui/switch";
-import { Choice } from "./choice";
+import { ItemsSelect } from "./items-select";
 import { type ChoiceValue, controlOf, UNCHOSEN } from "./solve-options";
 import { useOptionValueLabel } from "./use-option-value-label";
 
@@ -48,7 +48,7 @@ export function OptionControl({
 						label: valueLabel(each),
 					}));
 		return (
-			<Choice
+			<ItemsSelect
 				value={String(value)}
 				items={
 					option.default == null

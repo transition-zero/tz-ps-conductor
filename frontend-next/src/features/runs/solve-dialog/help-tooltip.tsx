@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { InfoIcon } from "@/ui/icons";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
-export function Help({
+export function HelpTooltip({
 	label,
 	help,
 }: {

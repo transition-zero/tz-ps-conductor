@@ -73,7 +73,6 @@ function Field({
 	...props
 }: React.ComponentProps<"div"> & VariantProps<typeof fieldVariants>) {
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: shadcn's Field; a fieldset would draw a border and need a legend
 		<div
 			role="group"
 			data-slot="field"

@@ -18,7 +18,7 @@ import { toast } from "@/ui/toast";
 import { isInFlight } from "./is-in-flight";
 import { latestRunQueryOptions } from "./latest-run-query-options";
 import { RunStatusDot } from "./run-status-dot";
-import { SolveButton } from "./solve-button";
+import { SolveButton } from "./solve-dialog/solve-button";
 import { useRunStatusLabels } from "./use-run-status-labels";
 
 const everySecond = (tick: () => void) => {

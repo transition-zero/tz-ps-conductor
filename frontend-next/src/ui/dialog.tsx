@@ -49,31 +49,36 @@ function DialogContent({
 	return (
 		<DialogPortal>
 			<DialogOverlay />
-			<DialogPrimitive.Popup
-				data-slot="dialog-content"
-				className={cn(
-					"fixed top-[12vh] start-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 rtl:translate-x-1/2 gap-4 rounded-[20px] border border-border-strong bg-card p-5 text-sm text-card-foreground shadow-float duration-100 outline-none sm:max-w-[440px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-					className,
-				)}
-				{...props}
+			<DialogPrimitive.Viewport
+				data-slot="dialog-viewport"
+				className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto px-4 pt-[12vh] pb-10"
 			>
-				{children}
-				{showCloseButton && (
-					<DialogPrimitive.Close
-						data-slot="dialog-close"
-						render={
-							<Button
-								variant="ghost"
-								className="absolute top-4 end-3.5 size-6.5 text-muted-foreground"
-								size="icon-sm"
-							/>
-						}
-					>
-						<XIcon />
-						<span className="sr-only">{t`Close`}</span>
-					</DialogPrimitive.Close>
-				)}
-			</DialogPrimitive.Popup>
+				<DialogPrimitive.Popup
+					data-slot="dialog-content"
+					className={cn(
+						"relative grid w-full gap-4 rounded-[20px] border border-border-strong bg-card p-5 text-sm text-card-foreground shadow-float duration-100 outline-none sm:max-w-[440px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+						className,
+					)}
+					{...props}
+				>
+					{children}
+					{showCloseButton && (
+						<DialogPrimitive.Close
+							data-slot="dialog-close"
+							render={
+								<Button
+									variant="ghost"
+									className="absolute top-4 end-3.5 size-6.5 text-muted-foreground"
+									size="icon-sm"
+								/>
+							}
+						>
+							<XIcon />
+							<span className="sr-only">{t`Close`}</span>
+						</DialogPrimitive.Close>
+					)}
+				</DialogPrimitive.Popup>
+			</DialogPrimitive.Viewport>
 		</DialogPortal>
 	);
 }

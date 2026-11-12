@@ -68,6 +68,10 @@
 			"includes": ["**/src/ui/**"],
 			"linter": {
 				"rules": {
+					"a11y": {
+						"noLabelWithoutControl": "off",
+						"useSemanticElements": "off"
+					},
 					"nursery": {
 						"noTailwindArbitraryValue": "off",
 						"noTailwindRawColors": "off"

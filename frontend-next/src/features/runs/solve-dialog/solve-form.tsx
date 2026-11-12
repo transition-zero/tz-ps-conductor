@@ -38,12 +38,11 @@ import {
 	FieldSet,
 } from "@/ui/field";
 import { ChevronDownIcon, PlayIcon, PlusIcon } from "@/ui/icons";
-import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
-import { Choice } from "./choice";
-import { Help } from "./help";
-import { isInFlight } from "./is-in-flight";
-import { latestRunQueryOptions } from "./latest-run-query-options";
+import { isInFlight } from "../is-in-flight";
+import { latestRunQueryOptions } from "../latest-run-query-options";
+import { HelpTooltip } from "./help-tooltip";
+import { ItemsSelect } from "./items-select";
 import { OptionControl } from "./option-control";
 import { OptionRows } from "./option-rows";
 import {
@@ -378,7 +377,7 @@ function OptionsForm({
 										{i18n.number(rows.length)}
 									</span>
 								)}
-								<Help label={label} help={help(option)} />
+								<HelpTooltip label={label} help={help(option)} />
 							</div>
 							<Button
 								type="button"
@@ -417,7 +416,7 @@ function OptionsForm({
 						<FieldContent>
 							<div className="flex items-center gap-1.5">
 								<FieldLabel htmlFor={field.name}>{label}</FieldLabel>
-								<Help label={label} help={help(option)} />
+								<HelpTooltip label={label} help={help(option)} />
 							</div>
 							{error}
 						</FieldContent>
@@ -443,66 +442,64 @@ function OptionsForm({
 				void form.handleSubmit();
 			}}
 		>
-			<ScrollArea className="-me-4 flex max-h-dialog-body min-h-0 flex-col">
-				<div className="flex flex-col gap-5 pe-4 pt-2">
-					{alert !== undefined && (
-						<p
-							role="alert"
-							className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+			<div className="flex flex-col gap-5 pt-2">
+				{alert !== undefined && (
+					<p
+						role="alert"
+						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+					>
+						{alert}
+					</p>
+				)}
+				{methods.length === 0 ? (
+					<p className="text-muted-foreground">
+						{t`Could not read the solve options. Solve with the defaults.`}
+					</p>
+				) : (
+					<FieldGroup className="gap-4">
+						<FloatingField
+							id="method"
+							label={t`Method`}
+							help={method?.description}
+							invalid={unavailable !== undefined}
+							error={
+								unavailable !== undefined && (
+									<FieldError>{unavailable}</FieldError>
+								)
+							}
 						>
-							{alert}
-						</p>
-					)}
-					{methods.length === 0 ? (
-						<p className="text-muted-foreground">
-							{t`Could not read the solve options. Solve with the defaults.`}
-						</p>
-					) : (
-						<FieldGroup className="gap-4">
-							<FloatingField
+							<ItemsSelect
 								id="method"
-								label={t`Method`}
-								help={method?.description}
-								invalid={unavailable !== undefined}
-								error={
-									unavailable !== undefined && (
-										<FieldError>{unavailable}</FieldError>
+								className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
+								value={values.method}
+								items={methods.map((each) => ({
+									value: each.name,
+									label: each.label,
+								}))}
+								aria-invalid={unavailable !== undefined}
+								onChange={(next) =>
+									form.reset(
+										{ method: next, params: choiceOf(next) },
+										{ keepDefaultValues: true },
 									)
 								}
-							>
-								<Choice
-									id="method"
-									className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
-									value={values.method}
-									items={methods.map((each) => ({
-										value: each.name,
-										label: each.label,
-									}))}
-									aria-invalid={unavailable !== undefined}
-									onChange={(next) =>
-										form.reset(
-											{ method: next, params: choiceOf(next) },
-											{ keepDefaultValues: true },
-										)
-									}
-								/>
-							</FloatingField>
-							{layout.top.map((option) => optionField(option, true))}
-						</FieldGroup>
-					)}
-					{layout.rest.length === 0 ? null : layout.advanced ? (
-						<Advanced
-							open={advanced || advancedInvalid}
-							chosen={chosen}
-							onOpenChange={setAdvanced}
-						>
-							{rest}
-						</Advanced>
-					) : (
-						<div className="rounded-xl bg-background px-3 py-4">{rest}</div>
-					)}
-				</div>
-			</ScrollArea>
+							/>
+						</FloatingField>
+						{layout.top.map((option) => optionField(option, true))}
+					</FieldGroup>
+				)}
+				{layout.rest.length === 0 ? null : layout.advanced ? (
+					<Advanced
+						open={advanced || advancedInvalid}
+						chosen={chosen}
+						onOpenChange={setAdvanced}
+					>
+						{rest}
+					</Advanced>
+				) : (
+					<div className="rounded-xl bg-background px-3 py-4">{rest}</div>
+				)}
+			</div>
 			<DialogFooter>
 				<form.Subscribe selector={(state) => state.isSubmitting}>
 					{(submitting) => (
@@ -562,7 +559,7 @@ function FloatingField({
 					{label}
 				</FieldLabel>
 				<span className="absolute end-2.5 top-0 flex -translate-y-1/2 bg-card px-1">
-					<Help label={label} help={help} />
+					<HelpTooltip label={label} help={help} />
 				</span>
 			</div>
 			{error}

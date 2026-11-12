@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Button } from "@/ui/button";
 import { XIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
-import { Choice } from "./choice";
+import { ItemsSelect } from "./items-select";
 import type { RawRow } from "./solve-options";
 
 export function OptionRows({
@@ -29,7 +29,7 @@ export function OptionRows({
 				return (
 					<div key={row.id} className="flex items-center gap-1">
 						{keys.length > 0 ? (
-							<Choice
+							<ItemsSelect
 								aria-label={t`Option name ${number}`}
 								value={row.key}
 								items={keys.map((key) => ({ value: key, label: key }))}
