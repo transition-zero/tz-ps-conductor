@@ -236,6 +236,7 @@ jobs:
         continue-on-error: true
         env:
           DESKTOP_APP_EXECUTABLE: ${{ github.workspace }}/desktop/${{ env.APP }}
+          DESKTOP_TEST_DEBUG_CONFIG: ${{ github.workspace }}/desktop/debug-config.json
         run: |
           py-spy --version
           echo '{"logging": {"file": {"level": "DEBUG"}}}' > debug-config.json
