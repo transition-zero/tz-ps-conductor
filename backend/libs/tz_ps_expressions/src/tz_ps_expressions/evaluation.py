@@ -192,6 +192,7 @@ class _Calculation:
     def __init__(self, source: ValueSource) -> None:
         self._source = source
         self._taken: _Taken | None = None
+        self._is_in_mean = False
 
     @contextmanager
     def _set_taken(self, taken: _Taken | None) -> Iterator[None]:
@@ -200,6 +201,14 @@ class _Calculation:
             yield
         finally:
             self._taken = enclosing
+
+    @contextmanager
+    def _set_in_mean(self, is_in_mean: bool) -> Iterator[None]:
+        enclosing, self._is_in_mean = self._is_in_mean, is_in_mean
+        try:
+            yield
+        finally:
+            self._is_in_mean = enclosing
 
     def build(self, node: Expression) -> Cells:
         match node:
@@ -293,7 +302,8 @@ class _Calculation:
         taken = self._taken
         if taken is not None and node.function in list_functions("collapsing"):
             taken = _build_widened(taken, node.over)
-        with self._set_taken(taken):
+        is_in_mean = self._is_in_mean or (node.function == "mean" and node.over != COMPONENTS)
+        with self._set_taken(taken), self._set_in_mean(is_in_mean):
             argument = self.build(node.arguments[0])
         if isinstance(node.arguments[0], Condition) and node.function == "count":
             argument = _build_with_values(
@@ -481,7 +491,9 @@ class _Calculation:
         if not cells.has_time:
             return cells
         energy = self._build_energy(cells, is_money=measure.unit == CURRENCY)
-        return replace(energy, once=self._read_once_costs(cells)) if name == _OPEX else energy
+        if name != _OPEX or not self._is_in_mean:
+            return energy
+        return replace(energy, once=self._read_once_costs(cells))
 
     def _build_energy(self, cells: Cells, *, is_money: bool = False) -> Cells:
         """A measure over time is stored already multiplied by its snapshot weighting, so

@@ -733,6 +733,52 @@ def test_a_mean_over_time_of_opex_divides_a_start_up_or_shut_down_by_the_timeste
     assert found == expected
 
 
+class _CountingMoneySource(_MoneySource):
+    def __init__(self) -> None:
+        self.read: list[str] = []
+
+    def read_values(
+        self,
+        component_type: str,
+        attribute: str,
+        names: Sequence[str | None],
+        is_over_time: bool,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+        self.read.append(attribute)
+        return super().read_values(component_type, attribute, names, is_over_time)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "opex(Generator)",
+        "sum(opex(Generator))",
+        "count(opex(Generator), over=time)",
+        "mean(opex(Generator), over=components)",
+    ],
+)
+def test_opex_reads_no_start_up_or_shut_down_outside_a_mean_over_time(text: str) -> None:
+    # Arrange
+    source = _CountingMoneySource()
+
+    # Act
+    _calculate(text, source)
+
+    # Assert
+    assert source.read == []
+
+
+def test_a_mean_over_time_of_opex_reads_each_start_up_and_shut_down() -> None:
+    # Arrange
+    source = _CountingMoneySource()
+
+    # Act
+    _calculate("mean(sum(opex(Generator), over=components))", source)
+
+    # Assert
+    assert source.read == ["start_up", "start_up_cost", "shut_down", "shut_down_cost"]
+
+
 def test_a_product_with_a_bus_price_keeps_the_price_s_weighting() -> None:
     # Act
     found = _calculate(
