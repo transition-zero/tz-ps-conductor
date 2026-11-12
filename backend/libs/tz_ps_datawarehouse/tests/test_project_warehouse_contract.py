@@ -963,6 +963,24 @@ def test_a_network_added_during_a_rename_waits_then_finds_the_project_gone(
     assert networks.list("zenith") == [RENAMED_BASELINE, RENAMED_PEAK]
 
 
+def test_list_network_records_leaves_out_an_unreadable_network(
+    projects: ProjectWarehouse,
+    networks: NetworkWarehouse,
+    corrupt_a_network: Callable[[NetworkKey], None],
+) -> None:
+    # Arrange
+    projects.create(ProjectModel(name="acme"))
+    networks.add(_network("acme", "baseline"), "create network")
+    networks.add(_network("acme", "central"), "create network")
+    corrupt_a_network(NetworkKey("acme", "baseline"))
+
+    # Act
+    found = projects.list_network_records("acme")
+
+    # Assert
+    assert [record.key for record in found] == [NetworkKey("acme", "central")]
+
+
 def test_project_count_leaves_out_an_unreadable_network(
     projects: ProjectWarehouse,
     networks: NetworkWarehouse,

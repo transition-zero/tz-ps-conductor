@@ -54,6 +54,20 @@ def _(lifecycle_context: LifecycleContext, query: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), f"/api/networks?{query}")
 
 
+@when(parsers.parse('the networks of project "{project}" are listed'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"/api/projects/{project}/networks"
+    )
+
+
+@then(parsers.parse("the listed network names are {names}"))
+def _(lifecycle_context: LifecycleContext, names: str) -> None:
+    expected = [name.strip().replace('"', "") for name in names.split(",")]
+    items = _body(lifecycle_context)["items"]
+    assert [item["name"] for item in items] == expected, items
+
+
 @then(parsers.parse("the network listing reads {pairs}"))
 def _(lifecycle_context: LifecycleContext, pairs: str) -> None:
     expected = [pair.strip().replace('"', "") for pair in pairs.split(",")]

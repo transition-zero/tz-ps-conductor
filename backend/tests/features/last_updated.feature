@@ -129,6 +129,9 @@ Feature: Listing networks and projects by when they were last updated
     And listed project "acme" counts 1 network
     When every network is listed
     Then the network listing reads "acme"/"central"
+    When the networks of project "acme" are listed
+    Then the API answers 200
+    And the listed network names are "central"
 
   Scenario Outline: A listed network says the last solve of its current version on a <backend> warehouse
     Given a running API against an empty <backend> warehouse

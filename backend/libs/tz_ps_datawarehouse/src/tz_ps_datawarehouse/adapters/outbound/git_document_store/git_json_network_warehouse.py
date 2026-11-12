@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -1895,21 +1895,22 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return self._index.list_summaries(order, limit=limit, offset=offset)
 
     def read_records_in_project(self, project: str) -> list[NetworkRecord]:
-        return self._read_records(project)
+        tips = self._read_current_tips(project)
+        records = sorted(self._iterate_readable_records(tips), key=lambda record: record.key)
+        logger.debug("listed network records for project %r: %d found", project, len(records))
+        return records
 
     def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
         """Read as the index stands: a ``current`` ref moved outside this warehouse counts
         once ``update_index`` has run."""
         return self._index.read_tallies(project)
 
-    def _read_records(self, project: str | None) -> list[NetworkRecord]:
-        tips = self._read_current_tips(project)
-        records = sorted(
-            (self._read_record_at_commit(segment, sha) for segment, sha in tips),
-            key=lambda record: record.key,
-        )
-        logger.debug("listed network records for project %r: %d found", project, len(records))
-        return records
+    def _iterate_readable_records(self, tips: list[tuple[str, str]]) -> Iterator[NetworkRecord]:
+        for name_segment, commit_sha in tips:
+            try:
+                yield self._read_record_at_commit(name_segment, commit_sha)
+            except CorruptRecordError as unreadable:
+                logger.warning("left network %s out of the listing: %s", unreadable.at, unreadable)
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         """One blob read per network: a record's creation time and version metadata cost

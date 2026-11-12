@@ -98,6 +98,8 @@ The owner settled each one on 2026-11-10.
 | 13 | An unreadable network | Leave it out with a warning; fail as today; leave it out and name it in the response | Leave it out with a warning | One bad file must not hide every network or stop the server. A response field would change the HTTP contract. |
 | 14 | Component counts and snapshot count on PostgreSQL | Store them on each version at save time; work them out for the page rows at read time | Read time, for the page rows only | The counts cannot drift from the rows, and the cost does not grow with the number of networks. |
 | 15 | A failed index write after git has committed | Log and continue; move the write to the end and still fail; keep failing | Log and continue | The index is a cache that git can rebuild, so its failure must not turn a saved change into an error. |
+| 16 | When a `Project` reads its record (owner, 2026-11-12, after review) | Keep 4a, so `ProjectFactory.get` counts; a `get` that does not count beside one that does; `ProjectFactory.get` checks `exists` and the `Project` reads its record when first asked for | The `Project` reads its record when first asked for | A route that acts only on a network does not count, and the port does not change. Every record a route answers still carries the counts. |
+| 17 | An unreadable network in `GET /projects/{project}/networks` (owner, 2026-11-12, after review) | Leave it out with a warning; fail as before | Leave it out with a warning | The project listings, the network listing and the project's own list then agree. |
 
 ### Who reads a record listing
 
@@ -178,12 +180,13 @@ project's networks. A project with no networks has `network_count` 0 and
 
 Each `ProjectWarehouse` method that answers a `ProjectRecord` fills in both fields:
 `create`, `update`, `rename`, `get` and `list`. `create` answers 0 and `updated_at` with no
-read. A `Project` object holds its record, so its counts do not move after a network
-save through it. The docstring of `ProjectRecord` says this.
+read. A `Project` object holds its record once read, so its counts do not move after a
+network save through it. The docstring of `ProjectRecord` says this.
 
-`ProjectFactory.get` reads `ProjectWarehouse.get`, and almost every network and component
-route calls it (35 calls of `projects.get(project)` in `routes.py`). So each of those
-requests counts the project's networks too (decision 4a):
+Almost every network and component route calls `ProjectFactory.get` (34 calls of
+`projects.get(project)` in `routes.py`). It checks `ProjectWarehouse.exists` only, and the
+`Project` reads its record when something first asks for it (decision 16). So a route that
+acts only on a network does not count. A read that counts costs this much:
 
 - On git, this is one query on the index file.
 - On PostgreSQL, the count joins the statement that already reads the project row, on
@@ -397,7 +400,8 @@ that names the stored location. The network is also left out of its project's
 - On NON_VERSIONED, a network deleted during the scan is left out, as `list` already does.
 - PostgreSQL stores rows, not documents, so this case does not occur there.
 
-`GET /projects/{project}/networks` answers full records, and it keeps today's behaviour.
+`GET /projects/{project}/networks` answers full records, and it leaves out an unreadable
+network with the same warning (decision 17).
 
 ## Recorded behaviour: a project rename on git
 
@@ -436,7 +440,7 @@ new commit's date. Any change to it is a decision for the owner.
 ## What this leaves
 
 - The per-project `GET /projects/{project}/networks`, which answers full network
-  resources.
+  resources, and reads each one.
 - Keyset pagination. The contract pages by `offset`.
 - Search, or a filter by framework. The index columns allow it later.
 - A response field that names an unreadable network (decision 13).

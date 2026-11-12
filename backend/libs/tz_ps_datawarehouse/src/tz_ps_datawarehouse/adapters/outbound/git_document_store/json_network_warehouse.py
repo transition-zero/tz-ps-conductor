@@ -1079,18 +1079,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return build_summary_page(summaries, order, limit=limit, offset=offset)
 
     def read_records_in_project(self, project: str) -> list[NetworkRecord]:
-        return self._read_records(project)
+        records = sorted(self._iterate_readable_records(project), key=lambda record: record.key)
+        logger.debug("listed network records for project %r: %d found", project, len(records))
+        return records
 
     def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
         return build_project_tallies(self._iterate_readable_records(project))
-
-    def _read_records(self, project: str | None) -> list[NetworkRecord]:
-        records = sorted(
-            (self._read_record(file) for file in self._list_record_paths(project)),
-            key=lambda record: record.key,
-        )
-        logger.debug("listed network records for project %r: %d found", project, len(records))
-        return records
 
     def _iterate_readable_records(self, project: str | None) -> Iterator[NetworkRecord]:
         """Leaves out a record deleted since the scan, and one that cannot be read."""
