@@ -52,8 +52,7 @@ def compare(before: Registry, after: Registry) -> tuple[list[str], list[str]]:
         if old.kind in _STORED and new.kind is not old.kind:
             blocking.append(f"KIND      {name}: {old.kind} -> {new.kind}")
             continue
-        # No parameter records a dtype in Calliope 0.7.0, so one is compared only when the
-        # old entry has one.
+        # A parameter's dtype is compared only when the old entry records one.
         records_dtype = old.kind in (EntryKind.LOOKUP, EntryKind.SETTING) or (
             old.kind is EntryKind.PARAMETER and old.dtype is not None
         )

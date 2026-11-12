@@ -66,9 +66,13 @@ _EXPRESSION_SECTIONS = (
     "objectives",
     "postprocessed",
 )
-# Keys whose text names a parameter without reading it. `where` only tests whether a value
-# is defined, and appears on a component and inside its equations, slices and sub-expressions.
-_NON_EXPRESSION_KEYS = frozenset({"title", "description", "unit", "where"})
+# Keys whose text names a parameter without reading it.
+_NON_EXPRESSION_KEYS = frozenset({"title", "description", "unit"})
+# A `where` that only tests whether a value is defined does not read it. A comparison in a
+# `where` on an entry over timesteps is evaluated per timestep, so the compared names stay
+# in the scan. The name is the left operand. A single `=` is a keyword argument, as in
+# `sum(flow_cap, over=nodes)`, and a name after `.` is a config setting, not a parameter.
+_WHERE_COMPARED_NAME = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*(?:==|!=|<=|>=|<|>)")
 # Their keys are names the author chose, so a sub-expression may be called `where`.
 _NAMED_EXPRESSION_KEYS = frozenset({"sub_expressions", "slices"})
 
@@ -170,6 +174,8 @@ def _expression_parts(node: Any) -> Any:
             key: (
                 [_expression_parts(named) for named in value.values()]
                 if key in _NAMED_EXPRESSION_KEYS and isinstance(value, dict)
+                else " ".join(_WHERE_COMPARED_NAME.findall(value))
+                if key == "where" and isinstance(value, str)
                 else _expression_parts(value)
             )
             for key, value in node.items()
@@ -182,7 +188,7 @@ def _expression_parts(node: Any) -> Any:
 
 def _reads_over_time(maths_files: Mapping[str, Any]) -> str:
     """The expression text of every entry indexed over timesteps, for the series scan.
-    Conditions are left out."""
+    A condition contributes only the names it compares."""
     texts = []
     for maths in maths_files.values():
         for section in _EXPRESSION_SECTIONS:
