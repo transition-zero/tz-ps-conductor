@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, model_validator
 
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.types import StorableText, normalise_storable_text
@@ -40,6 +40,17 @@ class ExportOutcome(BaseModel):
     # Not StorableText: a refused detail, which can quote the writer's error, would lose
     # the outcome.
     detail: Annotated[str, AfterValidator(normalise_storable_text)] | None = None
+
+    @model_validator(mode="after")
+    def _validate_one_shape(self) -> ExportOutcome:
+        # The export store reads back only these two shapes.
+        is_failure = self.failure_reason is not None and self.detail is not None
+        is_success = self.failure_reason is None and self.detail is None
+        if (self.file_key is None and is_failure) or (self.file_key is not None and is_success):
+            return self
+        raise ValueError(
+            "an export outcome holds a file_key alone, or a failure_reason with a detail"
+        )
 
     @classmethod
     def build_success(cls, file_key: ObjectKey) -> ExportOutcome:
