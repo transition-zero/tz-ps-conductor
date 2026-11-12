@@ -21,7 +21,7 @@ ABS_NAME: Final = "abs"
 _PREVIOUS_PREFIX: Final = "previous_"
 
 # The keywords of Workflow.run, so a variable of one of these names could not be given.
-_RUN_KEYWORDS: Final = frozenset({"project", "solve_params"})
+_RUN_KEYWORDS: Final = frozenset({"project", "solve_params", "up_to"})
 
 _OUTPUT_SUFFIX: Final = "_output"
 _PASS_SUFFIX: Final = "_pass"

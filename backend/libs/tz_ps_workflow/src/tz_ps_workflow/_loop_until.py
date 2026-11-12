@@ -29,6 +29,7 @@ def loop_until[T](
     loop.rows.record_started()
     with loop.rows.record_end():
         _validate_pass_limit(loop.rows.key, max_passes)
+        loop.rows.validate_pass_count(max_passes)
         return _build_loop_output(loop, loop.run_passes(start, max_passes), on_limit)
 
 

@@ -11,6 +11,7 @@ from tz_ps_workflow._engine import EngineModule, EngineRun, run_to_end
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._run_stops import RunStop
 from tz_ps_workflow._stored_runs import StoredRun, load_stored_run
 from tz_ps_workflow.errors import (
     NotGeneratedCodeError,
@@ -72,8 +73,11 @@ def _run_stored(
     report = RunReport(run_id, stored.record.executor_id, store)
     outputs = stored.build_outputs(object_store)
     module = EngineModule(stored.load_entry_function(), stored.build_condition_names())
+    stop = RunStop(stored.record.request.up_to_step_key)
     run_to_end(
-        EngineRun(run_id, recorder, report, outputs, module, stored.values, stored.solve_params)
+        EngineRun(
+            run_id, recorder, report, outputs, module, stored.values, stored.solve_params, stop
+        )
     )
     set_run_end(run_id, report.ended.exception())
 

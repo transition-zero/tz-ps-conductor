@@ -23,6 +23,7 @@ class WorkflowRunStatus(StrEnum):
     NOT_CONVERGED = "not_converged"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    STOPPED = "stopped"
 
     @property
     def is_terminal(self) -> bool:
@@ -36,6 +37,7 @@ class StepStatus(StrEnum):
     NOT_CONVERGED = "not_converged"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    STOPPED = "stopped"
 
 
 def _validate_storable_item(item: JsonValue) -> JsonValue:
@@ -129,7 +131,8 @@ class WorkflowRunRequest(BaseModel):
     holds the value of each variable as JSON. ``steps`` holds the version of each step, which
     the stored module does not. ``solve_params`` holds the run's solve params under the name
     that each framework registers. ``project`` and ``workflow_name`` are ``None`` on a run
-    that the store held before it recorded them."""
+    that the store held before it recorded them. ``up_to_step_key`` names the step, the pass or
+    the loop that the run stops after, and is ``None`` for a run of all its steps."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -141,6 +144,7 @@ class WorkflowRunRequest(BaseModel):
     solve_params: Annotated[
         Mapping[str, Mapping[str, JsonValue]], AfterValidator(_validate_storable_solve_params)
     ] = {}
+    up_to_step_key: StorableText | None = None
 
 
 class WorkflowRunState(BaseModel):

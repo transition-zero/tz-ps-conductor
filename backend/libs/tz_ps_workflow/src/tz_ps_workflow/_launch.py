@@ -23,6 +23,7 @@ from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_solve_params
 from tz_ps_workflow._run_values import build_run_values, serialize_run_values
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._stop_keys import validate_stop_key
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
 from tz_ps_workflow.errors import TypeMismatchError
@@ -33,12 +34,14 @@ class RunArguments:
     project: str
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
+    up_to: str | None
 
 
 def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
-    """Checks the project, the steps and the values before anything runs, and answers once
-    the store holds the run and the durable runtime has it."""
+    """Checks the project, the step key to stop after, the steps and the values before anything
+    runs, and answers once the store holds the run and the durable runtime has it."""
     project = _validate_project(arguments.project)
+    up_to_step_key = validate_stop_key(graph, arguments.up_to)
     steps = _build_required_steps(graph)
     values = build_run_values(graph, arguments.values)
     run_params = build_run_solve_params(arguments.solve_params)
@@ -54,6 +57,7 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
         values=serialize_run_values(graph, values),
         steps=steps,
         solve_params=run_params,
+        up_to_step_key=up_to_step_key,
     )
     store.create(run_id, request, executor_id=executor.executor_id)
     ended = build_run_end(run_id)

@@ -399,6 +399,7 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", Text, nullable=True),
     Column("workflow_name", Text, nullable=True),
+    Column("up_to_step_key", Text, nullable=True),
 )
 
 WORKFLOW_STEPS = Table(
