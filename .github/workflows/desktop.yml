@@ -101,7 +101,7 @@ jobs:
       # 22.04 rather than latest, for the oldest glibc an AppImage built here needs;
       # the dmg is arm64 only, hence the self-hosted runner's ARM64 label.
       matrix:
-        os: ["windows-latest"]
+        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || '["windows-latest", "ubuntu-22.04"]') }}
     env:
       APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/TZ Power System Composer.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/TZ Power System Composer.app/Contents/MacOS/TZ Power System Composer' }}
       # Electron needs a display, and the Linux runner has none.
@@ -229,25 +229,6 @@ jobs:
         if: runner.os == 'Windows'
         run: uv tool install py-spy==0.4.2
 
-      - name: TEMPORARY repeat first loads to catch the hang
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        env:
-          DESKTOP_APP_EXECUTABLE: ${{ github.workspace }}/desktop/${{ env.APP }}
-        run: |
-          py-spy --version
-          echo '{"logging": {"file": {"level": "DEBUG"}}}' > debug-config.json
-          pnpm exec playwright test --project app --output test-results-repeat --retries 0 --max-failures 3 --repeat-each 70 \
-            -g "shows the projects page from the backend it starts|gives the page the desktop bridge|sends other origins"
-
-      - name: TEMPORARY upload the repeat results
-        if: always() && runner.os == 'Windows'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-repeat-${{ runner.os }}-${{ github.run_attempt }}
-          path: desktop/test-results-repeat/
-          retention-days: 7
-
       # Electron opens no window while the runner's user is switched out, as on the Mac
       # whenever someone else is at it, so the macOS app is built and signed, not opened.
       - name: Smoke-test the built app
@@ -261,7 +242,7 @@ jobs:
       # on a push or pull_request run, which builds 0.0.0; a release's own build is not
       # held up by it.
       - name: Build the next version, for the update test
-        if: false
+        if: runner.os != 'macOS' && env.APP_VERSION == ''
         run: |
           next=$(node -p 'const [major, minor, patch] = require("./package.json").version.split(".").map(Number); `${major}.${minor}.${patch + 1}-nightly.20261020`')
           pnpm exec electron-builder --publish never -c.extraMetadata.version="$next" -c.directories.output=release-next
@@ -274,7 +255,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes libfuse2
 
       - name: Update the installed app to the next version from a local feed
-        if: false
+        if: runner.os != 'macOS' && env.APP_VERSION == ''
         env:
           DESKTOP_UPDATE_FROM: ${{ github.workspace }}/desktop/release
           DESKTOP_UPDATE_TO: ${{ github.workspace }}/desktop/release-next

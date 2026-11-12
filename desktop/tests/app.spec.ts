@@ -134,9 +134,6 @@ function environment(
 		env[BACKEND_VARIABLE] = backend;
 	}
 	delete env[CONFIG_VARIABLE];
-	if (process.env.DESKTOP_TEST_DEBUG_CONFIG) {
-		env[CONFIG_VARIABLE] = process.env.DESKTOP_TEST_DEBUG_CONFIG;
-	}
 	return { ...env, ...extra };
 }
 
