@@ -4,14 +4,15 @@ import ast
 import importlib.util
 import inspect
 import logging
+from collections.abc import Callable
 from typing import Any, cast
 
 import pandas as pd
 import pypsa
 import pypsa.statistics.expressions
 import pytest
-from tz_ps_models import NetworkModel, ObjectKey
-from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_models import NetworkModel
+from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_solver_pypsa._measures import (
     _OPEX_COST_TYPES_BY_WEIGHTING,
@@ -19,11 +20,8 @@ from tz_ps_solver_pypsa._measures import (
     _build_timestep_rows,
 )
 from tz_ps_solver_pypsa.errors import UnweightedMeasureError
-from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
-from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-from tz_ps_testing.input_handover import write_input_handover
 
 requires_pypsa = pytest.mark.skipif(
     importlib.util.find_spec("pypsa") is None, reason="pypsa runtime required"
@@ -128,21 +126,7 @@ def _build_network(unit: dict[str, Any], cost_type: str, cost: float) -> Network
     )
 
 
-def _read_stored_opex(model: NetworkModel, component_type: str) -> list[float]:
-    store = InMemoryObjectStore()
-    source = NetworkHandover(
-        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
-    )
-    write_input_handover(source, model)
-    output = NetworkHandover(
-        store,
-        topology=ObjectKey("out/topology.json"),
-        series=ObjectKey("out/series.parquet"),
-        run_values=ObjectKey("out/run_values.parquet"),
-    )
-    solved = PyPSASolver(SolverDependencies(object_store=store)).solve(
-        SolveRequest("run-1", {}, source, output, method="optimize")
-    )
+def _read_stored_opex(solved: NetworkHandover, component_type: str) -> list[float]:
     with open_connection(solved, None) as connection:
         rows = connection.execute(
             "SELECT timestep_index, sum(value) FROM read_parquet('handover://run_values') "
@@ -156,7 +140,11 @@ def _read_stored_opex(model: NetworkModel, component_type: str) -> list[float]:
 @requires_pypsa
 @pytest.mark.parametrize(("cost_type", "unit", "cost", "weighting"), COST_TYPES)
 def test_each_cost_type_s_contribution_to_opex_is_pypsa_s_value_times_its_weighting(
-    cost_type: str, unit: dict[str, Any], cost: float, weighting: tuple[float, ...]
+    cost_type: str,
+    unit: dict[str, Any],
+    cost: float,
+    weighting: tuple[float, ...],
+    solve_in_memory: Callable[[NetworkModel], NetworkHandover],
 ) -> None:
     # Arrange
     logging.getLogger("linopy").setLevel(logging.WARNING)
@@ -174,14 +162,16 @@ def test_each_cost_type_s_contribution_to_opex_is_pypsa_s_value_times_its_weight
     expected = [float(value) * weight for value, weight in zip(unweighted, weighting, strict=True)]
 
     # Act
-    stored = _read_stored_opex(model, unit["component_type"])
+    stored = _read_stored_opex(solve_in_memory(model), unit["component_type"])
 
     # Assert
     assert stored == pytest.approx(expected, rel=SOLVE_NOISE, abs=SOLVE_NOISE)
 
 
 @requires_pypsa
-def test_a_network_with_no_running_cost_stores_an_opex_of_0() -> None:
+def test_a_network_with_no_running_cost_stores_an_opex_of_0(
+    solve_in_memory: Callable[[NetworkModel], NetworkHandover],
+) -> None:
     # Arrange
     model = NetworkModel.model_validate(
         {
@@ -204,7 +194,7 @@ def test_a_network_with_no_running_cost_stores_an_opex_of_0() -> None:
     )
 
     # Act
-    stored = _read_stored_opex(model, "Generator")
+    stored = _read_stored_opex(solve_in_memory(model), "Generator")
 
     # Assert
     assert stored == [0.0, 0.0]
