@@ -157,6 +157,7 @@ test("each run shows its status", async () => {
 		workflowRun("run-3", { status: "not_converged" }),
 		workflowRun("run-2", { status: "failed" }),
 		workflowRun("run-1", { status: "cancelled" }),
+		workflowRun("run-0", { status: "stopped" }),
 	]);
 
 	// Act
@@ -171,6 +172,7 @@ test("each run shows its status", async () => {
 		"Not converged",
 		"Failed",
 		"Cancelled",
+		"Stopped",
 	];
 	expect(rows).toHaveLength(words.length);
 	words.forEach((word, index) => {

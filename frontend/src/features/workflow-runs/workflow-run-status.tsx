@@ -15,6 +15,8 @@ const TONE: Record<Status, Tone> = {
 	not_converged: "warning",
 	failed: "danger",
 	cancelled: "neutral",
+	stopped: "halted",
+	reused: "info",
 	skipped: "muted",
 };
 
@@ -27,6 +29,8 @@ const WORDS: Record<Status, string> = {
 	not_converged: "Not converged",
 	failed: "Failed",
 	cancelled: "Cancelled",
+	stopped: "Stopped",
+	reused: "Reused",
 	skipped: "Skipped",
 };
 
