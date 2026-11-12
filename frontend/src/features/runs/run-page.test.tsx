@@ -702,7 +702,7 @@ test("the run page shows the objective, the solve time, and the output and solve
 
 	// Assert
 	const objective = screen.getByRole("region", { name: "Objective" });
-	expect(within(objective).getByText("1.235 × 10⁹")).toBeInTheDocument();
+	expect(within(objective).getByText("1,234,567,890")).toBeInTheDocument();
 	expect(within(objective).getByText("1,234,567,890.12")).toBeInTheDocument();
 	expect(
 		within(screen.getByRole("region", { name: "Solve time" })).getByText(
