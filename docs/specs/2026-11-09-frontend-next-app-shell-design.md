@@ -80,6 +80,7 @@ From the design prototype (its `src/shell/`), 1440×900 unless cropped. The page
 19. As a modeller, I want help and feedback in the top bar, which opens a prefilled GitHub issue and can mention the page I am on, so that reporting a problem is quick.
 20. As a modeller, I want the theme menu in the top bar, so that I can pick light, dark or system.
 21. As a modeller, I want a URL that is not a network or version to show Not found inside the frame.
+22. As a modeller, I want to start a solve from the network row, choosing its method and options, so that I can solve without leaving the network.
 
 ## Implementation Decisions
 
@@ -113,7 +114,7 @@ From the design prototype (its `src/shell/`), 1440×900 unless cropped. The page
 
 - **Latest run:** `latestRunQueryOptions` ported from `frontend/src/features/networks/latest-run.tsx`: `list_runs` with `project`, `network` and `limit` 1, refetched every `RUN_POLL_MS` (5,000 ms) while the run is `queued` or `running`, else not. When it lands, `invalidateLanded` refreshes the network's queries. Why, over `Network.status`: it has no queued or running state.
 - **Pills:** none with no run. `queued`: "Queued". `running`: "Running · {elapsed}", counted from `started_at` and ticking each second, written `42s`, `2m 1s`, `1h 5m`. Done: "Succeeded", "Failed" or "Cancelled", from `status`. Each links to `solve`.
-- **Solve** is a primary link to `solve`, hidden while a run is queued or running.
+- **Solve** opens the Solve dialog, hidden while a run is queued or running (owner; the Solve page stays a placeholder). The dialog is the design's (D442) with `frontend/`'s method, options, labels and help: Method, then that method's options from `list_framework_methods`. A method with six options or fewer shows them all; a larger one keeps Solver and Algorithm on top and the rest under Advanced, in the API's order with Solver options last. An option whose `applies_when` is unmet is disabled and says why. Only options changed from their default are sent, with `If-Match` on the version shown and an `Idempotency-Key` kept for a retry after no answer. It opens on the last run's method and options (D655); a started run shows "Queued".
 - **Cancel solve:** shown while queued or running, replacing Solve. A dialog titled "Cancel solve" with a fact box ("<network> · v{n}" and the pill's words), danger "Cancel solve" and autofocused "Keep solving". `cancel_run`, then refetch the latest run. Toasts: 202 "Solve cancelled."; 409 `run-finished` "The solve had finished, so it was not cancelled."; 409 `run-writing-results` "The solve is writing its results, so it was not cancelled."; any other problem shows its `detail`. Ported from `frontend/src/features/runs/cancel-run.tsx`, in the prototype's words. Local state.
 
 ### Docs
