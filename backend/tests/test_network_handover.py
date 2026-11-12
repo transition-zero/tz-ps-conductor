@@ -13,11 +13,10 @@ from tz_ps_models import (
 )
 from tz_ps_runner import JobStatus, SolveRun
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import get_object_store
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
-
-_SOLVE_SECONDS = 120.0
 
 
 def _build_keys(prefix: str) -> HandoverKeys:
@@ -46,7 +45,7 @@ def _wait_for(run: SolveRun) -> SolveRun:
     async def wait() -> SolveRun:
         return await run
 
-    return asyncio.run(asyncio.wait_for(wait(), timeout=_SOLVE_SECONDS))
+    return asyncio.run(asyncio.wait_for(wait(), timeout=TIMEOUT_SECONDS))
 
 
 def test_a_network_written_as_a_handover_loads_back_as_it_was() -> None:
