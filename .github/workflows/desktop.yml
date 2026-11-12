@@ -234,11 +234,10 @@ jobs:
         continue-on-error: true
         env:
           DESKTOP_APP_EXECUTABLE: ${{ github.workspace }}/desktop/${{ env.APP }}
-          DESKTOP_TEST_DEBUG_CONFIG: ${{ github.workspace }}/desktop/debug-config.json
         run: |
           py-spy --version
           echo '{"logging": {"file": {"level": "DEBUG"}}}' > debug-config.json
-          pnpm exec playwright test --project app --output test-results-repeat --retries 0 --max-failures 3 --repeat-each 40 \
+          pnpm exec playwright test --project app --output test-results-repeat --retries 0 --max-failures 3 --repeat-each 70 \
             -g "shows the projects page from the backend it starts|gives the page the desktop bridge|sends other origins"
 
       - name: TEMPORARY upload the repeat results
