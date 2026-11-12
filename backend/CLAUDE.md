@@ -683,9 +683,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `workflow_steps` and `executor_heartbeats` tables are behind `WorkflowRunStore` and `ExecutorHeartbeatStore`,
   built by `build_workflow_run_store(storage)` and `build_heartbeat_store(storage)`, and
   reached through `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged
-  and left out of `list_steps`. `record_steps` writes 99 rows in one statement on SQLite,
-  because a row binds 10 values and an old SQLite takes 999, and 3,000 on PostgreSQL, because
-  asyncpg takes 32,767.
+  and left out of `list_steps`.
 - **`loop_until` and `for_each` run the passes in the module's own thread, and a loop has a
   row of its own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
   `OnLimit.STOP` loop raises the private `PassLimitReachedError`, which ends every loop
