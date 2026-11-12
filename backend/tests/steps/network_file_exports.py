@@ -20,7 +20,14 @@ from tz_ps_http.routes import get_export_executor_dependency
 
 from tests.steps.api_client import build_client, get
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
-from tests.steps.network_file_uploads import FIXTURES, PYPSA_NETCDF, _upload, read_upload
+from tests.steps.calliope_solve import CalliopeSolveContext
+from tests.steps.network_file_uploads import (
+    FIXTURES,
+    FRAMEWORK_BY_FORMAT,
+    PYPSA_NETCDF,
+    _upload,
+    read_upload,
+)
 from tests.support.waits import wait_until
 
 _TERMINAL_EXPORT_STATUSES = ("succeeded", "failed")
@@ -44,6 +51,7 @@ class HeldExports:
 @dataclass
 class ExportContext:
     export_id: str = ""
+    file_name: str = ""
     downloaded: bytes = b""
 
 
@@ -189,6 +197,7 @@ def _(lifecycle_context: LifecycleContext, export_context: ExportContext) -> Non
         return bool(_body(lifecycle_context)["status"] in _TERMINAL_EXPORT_STATUSES)
 
     wait_until(has_ended, "the export to end")
+    export_context.file_name = _body(lifecycle_context)["file_name"]
 
 
 @when("the export's file is downloaded")
@@ -224,6 +233,30 @@ def _(
     )
 
 
+@when(
+    parsers.parse(
+        'the downloaded file is uploaded to project "{project}" as network "{network}" in format '
+        '"{file_format}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    export_context: ExportContext,
+    project: str,
+    network: str,
+    file_format: str,
+) -> None:
+    assert export_context.downloaded, "nothing was downloaded"
+    _upload(
+        lifecycle_context,
+        project,
+        network,
+        file_format,
+        export_context.file_name,
+        export_context.downloaded,
+    )
+
+
 @then("the Location header points at the export")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.response is not None
@@ -251,7 +284,10 @@ def _(
         network,
         file_format,
     ), body
-    assert (body["framework"], body["file_name"]) == ("PyPSA", f"{network}.nc"), body
+    assert (body["framework"], body["file_name"]) == (
+        FRAMEWORK_BY_FORMAT[file_format],
+        f"{network}.nc",
+    ), body
     assert body["version_id"] and body["submitted_at"], body
 
 
@@ -288,6 +324,28 @@ def _(export_context: ExportContext, file_name: str) -> None:
     assert sorted(downloaded.buses.index) == sorted(expected.buses.index)
     assert sorted(downloaded.generators.index) == sorted(expected.generators.index)
     assert list(downloaded.snapshots) == list(expected.snapshots)
+
+
+@then(parsers.parse('the export failed as "{reason}" with an error naming "{named}"'))
+def _(lifecycle_context: LifecycleContext, reason: str, named: str) -> None:
+    body = _body(lifecycle_context)
+    assert (body["status"], body["failure_reason"]) == ("failed", reason), body
+    assert named in body["error"], body
+
+
+@then("the downloaded file solves in Calliope to the objective of the Calliope run")
+def _(export_context: ExportContext, calliope_solve_context: CalliopeSolveContext) -> None:
+    import calliope.model
+
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "downloaded.nc"
+        path.write_bytes(export_context.downloaded)
+        model = calliope.model.read_netcdf(path)
+    model.build(backend="highs")
+    model.solve()
+    objective = float(model.results[model.config.build.objective])
+    expected = calliope_solve_context.run["objective"]
+    assert objective == pytest.approx(expected, rel=1e-6), (objective, expected)
 
 
 @then("no export is waiting")

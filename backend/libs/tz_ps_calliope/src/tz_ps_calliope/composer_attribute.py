@@ -1,0 +1,120 @@
+"""The ``composer`` attribute of a Calliope file's ``inputs`` group: JSON text of
+``{"constraints": [{name, expression, description?}]}``, the network's custom constraints as
+Composer writes them. The file also holds them as the ``composer_constraints`` maths, which
+an import leaves out."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping
+from typing import Any, Final
+
+from pydantic import ValidationError
+from tz_ps_models import (
+    ConstraintProblem,
+    CustomConstraint,
+    NetworkFileWarning,
+    NetworkModel,
+    ProblemSeverity,
+)
+
+COMPOSER_ATTRIBUTE: Final = "composer"
+
+logger = logging.getLogger(__name__)
+
+_CONSTRAINTS: Final = "constraints"
+
+
+def serialize_composer_attribute(model: NetworkModel) -> str:
+    constraints = [constraint.model_dump() for constraint in model.constraints]
+    return json.dumps({_CONSTRAINTS: constraints})
+
+
+def import_constraints(model: NetworkModel, held: Any) -> None:
+    """``held`` is the attribute as the file holds it, or None. Checks the constraints as a
+    save would. A constraint with an error, or whose name an earlier one holds in any case,
+    is reported and left out; one with only warnings is kept and reported."""
+    if held is None:
+        return
+    listed = _read_listed_constraints(held)
+    if listed is not None:
+        model.constraints = _build_accepted(model, _read_candidates(listed))
+
+
+def _read_listed_constraints(held: Any) -> list[Any] | None:
+    composer = _parse_composer(held)
+    if composer is None:
+        return None
+    listed = composer.get(_CONSTRAINTS)
+    if not isinstance(listed, list):
+        _log_warning(f"`{COMPOSER_ATTRIBUTE}.{_CONSTRAINTS}` must be a list of constraint objects.")
+        return None
+    return listed
+
+
+def _parse_composer(held: Any) -> Mapping[str, Any] | None:
+    try:
+        composer = json.loads(held)
+    except (TypeError, ValueError):
+        _log_unreadable_attribute()
+        return None
+    if not isinstance(composer, Mapping):
+        _log_warning(f"`{COMPOSER_ATTRIBUTE}` must be an object holding `{_CONSTRAINTS}`.")
+        return None
+    return composer
+
+
+def _build_accepted(
+    model: NetworkModel, candidates: list[CustomConstraint]
+) -> tuple[CustomConstraint, ...]:
+    problems = model.check_constraints(candidates).problems if candidates else ()
+    refused = {problem.index for problem in problems if problem.severity is ProblemSeverity.ERROR}
+    for problem in problems:
+        _log_problem(problem)
+    return tuple(constraint for index, constraint in enumerate(candidates) if index not in refused)
+
+
+def _read_candidates(listed: list[Any]) -> list[CustomConstraint]:
+    candidates: list[CustomConstraint] = []
+    names: set[str] = set()
+    for number, item in enumerate(listed, start=1):
+        try:
+            constraint = CustomConstraint.model_validate(item)
+        except ValidationError as refusal:
+            _log_warning(f"Constraint {number} was left out: {_build_refusal_detail(refusal)}.")
+            continue
+        if constraint.name.lower() in names:
+            _log_warning(
+                f"Constraint {number} repeats the name `{constraint.name}`, so it is left out."
+            )
+            continue
+        names.add(constraint.name.lower())
+        candidates.append(constraint)
+    return candidates
+
+
+def _build_refusal_detail(refusal: ValidationError) -> str:
+    first = refusal.errors()[0]
+    field = ".".join(str(part) for part in first["loc"])
+    return f"`{field}` {first['msg']}" if field else str(first["msg"])
+
+
+def _log_unreadable_attribute() -> None:
+    logger.warning(
+        "The file's `%s` attribute is not valid JSON, so its constraints are left out.",
+        COMPOSER_ATTRIBUTE,
+        extra=NetworkFileWarning.build_log_extra(COMPOSER_ATTRIBUTE),
+    )
+
+
+def _log_warning(message: str, name: str | None = None, attribute: str | None = None) -> None:
+    logger.warning(
+        "%s", message, extra=NetworkFileWarning.build_log_extra(_CONSTRAINTS, name, attribute)
+    )
+
+
+def _log_problem(problem: ConstraintProblem) -> None:
+    where = "" if problem.position is None else f" (at position {problem.position})"
+    prefix = "Left out: " if problem.severity is ProblemSeverity.ERROR else ""
+    _log_warning(f"{prefix}{problem.message}{where}", problem.name, "expression")

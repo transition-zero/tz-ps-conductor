@@ -10,9 +10,10 @@ from typing import Any
 import pandas as pd
 import xarray as xr
 from tz_ps_calliope import ReadModel
+from tz_ps_calliope.composer_attribute import COMPOSER_ATTRIBUTE
 from tz_ps_calliope.math_yaml import hash_math_content
 from tz_ps_calliope.registry import Dtype, EntryKind, load_registry, read_registry_version
-from tz_ps_calliope.rules import GLOBAL_NAME
+from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, GLOBAL_NAME
 from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
@@ -56,8 +57,9 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
     build = _read_mapping(config, "build", "config.build")
     validate_config(init, _read_mapping(decoded, "runtime", "runtime"))
     validate_labels(inputs)
-    math = _read_mapping(decoded, "math", "math")
-    applied = _build_math(init, _read_mapping(math, "init", "math.init"))
+    math = _read_mapping(_read_mapping(decoded, "math", "math"), "init", "math.init")
+    inputs = _remove_constraint_lookups(inputs, math)
+    applied = _build_math(init, math)
     custom = _list_custom_inputs(applied)
     validate_inputs(inputs, custom.keys())
     undeclared = list_undeclared_inputs(inputs, custom.keys())
@@ -74,10 +76,18 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
         math=applied,
         custom_parameters=frozenset(custom),
         undeclared_inputs=frozenset(undeclared),
+        composer=inputs.attrs.get(COMPOSER_ATTRIBUTE),
     )
     validate_tech_level_values(read)
     validate_tech_node_names(read)
     return read
+
+
+def _remove_constraint_lookups(inputs: xr.Dataset, files: Mapping[str, Any]) -> xr.Dataset:
+    path = f"math.init.{CONSTRAINTS_MATH_NAME}"
+    maths = _read_mapping(files, CONSTRAINTS_MATH_NAME, path)
+    declared = _read_mapping(maths, "lookups", f"{path}.lookups")
+    return inputs.drop_vars([name for name in inputs.data_vars if name in declared])
 
 
 def _leave_out_undeclared_series(inputs: xr.Dataset, undeclared: list[str]) -> xr.Dataset:
@@ -193,6 +203,8 @@ def _build_math(
     built_in = load_registry().math_files
     applied: dict[str, Mapping[str, Any] | None] = {}
     for name in listify(init.get("extra_math")):
+        if name == CONSTRAINTS_MATH_NAME:
+            continue
         content = _read_math_file(files, name)
         is_pinned = name in built_in and _is_pinned(name, content)
         applied[str(name)] = None if is_pinned or content is None else content
