@@ -8,7 +8,6 @@ import {
 	freshNetworkNames,
 	importFailureWords,
 	lostImportWords,
-	netcdfFormat,
 	refusedUploadWords,
 	settleImport,
 } from "./network-import";
@@ -26,7 +25,7 @@ export interface FolderImportJob {
 	file: File;
 	name: string;
 	project: string;
-	framework: string;
+	format: string;
 	queryClient: QueryClient;
 	report: (status: FolderImportStatus) => void;
 }
@@ -120,7 +119,7 @@ export async function importFiles(
 			accepted = await importNetwork(
 				job.project,
 				{ file: job.file },
-				{ name: job.name, format: netcdfFormat(job.framework) },
+				{ name: job.name, format: job.format },
 			);
 		} catch (error) {
 			job.report(await refused(error, job));

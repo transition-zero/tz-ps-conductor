@@ -29,7 +29,7 @@ export interface FolderImportRow {
 export interface FolderImport {
 	id: number;
 	project: string;
-	framework: string;
+	format: string;
 	rows: readonly FolderImportRow[];
 }
 
@@ -167,7 +167,7 @@ function nextJob(): FolderImportJob | undefined {
 				file: row.file,
 				name: row.name,
 				project: run.project,
-				framework: run.framework,
+				format: run.format,
 				queryClient,
 				report: report(run.id, row.shown),
 			};
@@ -199,7 +199,7 @@ function upload() {
 export function startFolderImport(
 	queryClient: QueryClient,
 	project: string,
-	framework: string,
+	format: string,
 	files: readonly { shown: string; name: string; file: File }[],
 ): void {
 	runs += 1;
@@ -207,7 +207,7 @@ export function startFolderImport(
 	imports.set(id, {
 		id,
 		project,
-		framework,
+		format,
 		rows: files.map((file) => ({ ...file, status: { state: "waiting" } })),
 	});
 	clients.set(id, queryClient);

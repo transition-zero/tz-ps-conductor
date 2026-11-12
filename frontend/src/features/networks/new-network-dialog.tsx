@@ -1,4 +1,9 @@
-import { PlusIcon, SpinnerIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import {
+	PlusIcon,
+	SpinnerIcon,
+	UploadSimpleIcon,
+	WarningIcon,
+} from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -17,6 +22,7 @@ import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
+import { importableFormatsQueryOptions } from "#/features/capabilities/capabilities";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
@@ -61,6 +67,7 @@ import {
 	DestinationFields,
 	useDestinationProject,
 } from "./destination-project";
+import { FormatSelect } from "./format-select";
 import {
 	chooseFolderToImport,
 	openImportNetworks,
@@ -68,11 +75,15 @@ import {
 import { type ImportToast, importToast } from "./import-toasts";
 import { moveDrafts } from "./move-drafts";
 import {
+	CANNOT_IMPORT,
+	extensionWords,
+	fileExtensions,
 	fileProblem,
+	formatsOf,
 	freshNetworkNames,
 	importFailureWords,
 	lostImportWords,
-	netcdfFormat,
+	preselectFormat,
 	preselectFramework,
 	settleImport,
 	stemName,
@@ -87,6 +98,7 @@ type NetworkField =
 	| "projectName"
 	| "name"
 	| "framework"
+	| "format"
 	| "description"
 	| "timesteps"
 	| "file"
@@ -100,7 +112,7 @@ const FIELDS: readonly NetworkField[] = [
 ];
 const IMPORT_FIELDS: readonly NetworkField[] = [
 	"name",
-	"framework",
+	"format",
 	"description",
 	"file",
 ];
@@ -115,6 +127,10 @@ const SUBMIT_WORDS: Record<NewNetworkMode, [string, string]> = {
 
 function frameworkProblem(framework: string): string | undefined {
 	return framework === "" ? "Choose a framework" : undefined;
+}
+
+function formatProblem(format: string): string | undefined {
+	return format === "" ? "Choose a format" : undefined;
 }
 
 interface NewNetworkDialogProps {
@@ -317,6 +333,9 @@ function NewNetworkForm({
 	const frameworks =
 		installed.data?.items.map((framework) => framework.name) ?? [];
 	const preselected = preselectFramework(frameworks);
+	const importableRead = useQuery(importableFormatsQueryOptions());
+	const importable = importableRead.data ?? [];
+	const cannotImport = importableRead.data?.length === 0;
 
 	const chooseProject = (next: string | undefined) => {
 		clear("projectName");
@@ -380,7 +399,7 @@ function NewNetworkForm({
 
 	const submitImport = async (value: {
 		name: string;
-		framework: string;
+		format: string;
 		description: string;
 		file: File | undefined;
 	}) => {
@@ -400,7 +419,7 @@ function NewNetworkForm({
 				data: { file },
 				params: {
 					name: value.name.trim(),
-					format: netcdfFormat(value.framework),
+					format: value.format,
 					...(description !== "" ? { description } : {}),
 				},
 			});
@@ -415,7 +434,7 @@ function NewNetworkForm({
 				project,
 				file,
 				name: value.name.trim(),
-				framework: value.framework,
+				format: value.format,
 				...(description !== "" ? { description } : {}),
 			},
 			{ queryClient, openNetwork: (imported) => void openImported(imported) },
@@ -472,6 +491,7 @@ function NewNetworkForm({
 			mode: startOn,
 			name: defaultName,
 			framework: preselected ?? "",
+			format: "",
 			description: "",
 			timeAxis: defaultTimeAxis("none"),
 			file: loaded,
@@ -554,7 +574,9 @@ function NewNetworkForm({
 	);
 	const sourceName = useStore(form.store, (state) => state.values.copy.name);
 	const suggestion =
-		mode === "load" && file !== undefined && fileProblem(file) === undefined
+		mode === "load" &&
+		file !== undefined &&
+		fileProblem(file, importable) === undefined
 			? stemName(file, names)
 			: mode === "copy" && sourceName !== ""
 				? suggestName(`Copy of ${sourceName}`, names)
@@ -637,6 +659,21 @@ function NewNetworkForm({
 		}
 	}, [form, preselected]);
 
+	const offeredFormats =
+		file === undefined ? importable : formatsOf(file, importable);
+	const preselectedFormat = preselectFormat(offeredFormats);
+	const chosenFormat = useStore(form.store, (state) => state.values.format);
+	const isFormatOffered = offeredFormats.some(
+		(offered) => offered.format === chosenFormat,
+	);
+	useEffect(() => {
+		if (!isFormatOffered || !form.getFieldMeta("format")?.isDirty) {
+			form.setFieldValue("format", preselectedFormat ?? "", {
+				dontUpdateMeta: true,
+			});
+		}
+	}, [form, preselectedFormat, isFormatOffered]);
+
 	const nameField = (
 		<form.Field
 			name="name"
@@ -683,6 +720,77 @@ function NewNetworkForm({
 					</FieldControl>
 				</Field>
 			)}
+		</form.Field>
+	);
+
+	const frameworkField = (
+		<form.Field
+			name="framework"
+			validators={{
+				onChange: ({ value }) => frameworkProblem(value),
+			}}
+		>
+			{(field) => {
+				const message = shownError(refusal.fields.framework, field.state.meta);
+				return (
+					<Field data-invalid={message !== undefined}>
+						<FieldLabel htmlFor="new-network-framework">Framework</FieldLabel>
+						<Select
+							value={field.state.value === "" ? null : field.state.value}
+							onValueChange={(next) => {
+								clear("framework");
+								field.handleChange(next ?? "");
+							}}
+						>
+							<FieldControl error={message}>
+								<SelectTrigger
+									id="new-network-framework"
+									className="w-full"
+									onBlur={field.handleBlur}
+								>
+									<SelectValue placeholder="Select a framework" />
+								</SelectTrigger>
+							</FieldControl>
+							<SelectContent>
+								{frameworks.map((framework) => (
+									<SelectItem key={framework} value={framework}>
+										{framework}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</Field>
+				);
+			}}
+		</form.Field>
+	);
+
+	const formatField = (
+		<form.Field
+			name="format"
+			validators={{
+				onChange: ({ value }) => formatProblem(value),
+			}}
+		>
+			{(field) => {
+				const message = shownError(refusal.fields.format, field.state.meta);
+				return (
+					<Field data-invalid={message !== undefined}>
+						<FieldLabel htmlFor="new-network-format">Format</FieldLabel>
+						<FormatSelect
+							id="new-network-format"
+							formats={offeredFormats}
+							value={field.state.value === "" ? undefined : field.state.value}
+							error={message}
+							onChange={(next) => {
+								clear("format");
+								field.handleChange(next ?? "");
+							}}
+							onBlur={field.handleBlur}
+						/>
+					</Field>
+				);
+			}}
 		</form.Field>
 	);
 
@@ -804,65 +912,23 @@ function NewNetworkForm({
 								{nameField}
 								{descriptionField}
 							</FieldGroup>
+						) : loading && cannotImport ? (
+							<Alert className="text-warning">
+								<WarningIcon className="text-warning-accent" />
+								<AlertTitle>{CANNOT_IMPORT}</AlertTitle>
+							</Alert>
 						) : (
 							<FieldGroup>
 								<div className="grid grid-cols-2 gap-4">
 									{nameField}
-									<form.Field
-										name="framework"
-										validators={{
-											onChange: ({ value }) => frameworkProblem(value),
-										}}
-									>
-										{(field) => {
-											const message = shownError(
-												refusal.fields.framework,
-												field.state.meta,
-											);
-											return (
-												<Field data-invalid={message !== undefined}>
-													<FieldLabel htmlFor="new-network-framework">
-														Framework
-													</FieldLabel>
-													<Select
-														value={
-															field.state.value === ""
-																? null
-																: field.state.value
-														}
-														onValueChange={(next) => {
-															clear("framework");
-															field.handleChange(next ?? "");
-														}}
-													>
-														<FieldControl error={message}>
-															<SelectTrigger
-																id="new-network-framework"
-																className="w-full"
-																onBlur={field.handleBlur}
-															>
-																<SelectValue placeholder="Select a framework" />
-															</SelectTrigger>
-														</FieldControl>
-														<SelectContent>
-															{frameworks.map((framework) => (
-																<SelectItem key={framework} value={framework}>
-																	{framework}
-																</SelectItem>
-															))}
-														</SelectContent>
-													</Select>
-												</Field>
-											);
-										}}
-									</form.Field>
+									{loading ? formatField : frameworkField}
 								</div>
 								{descriptionField}
 								{loading ? (
 									<form.Field
 										name="file"
 										validators={{
-											onChange: ({ value }) => fileProblem(value),
+											onChange: ({ value }) => fileProblem(value, importable),
 										}}
 									>
 										{(field) => {
@@ -881,14 +947,13 @@ function NewNetworkForm({
 													<FieldControl error={message} place="top-end">
 														<FileDropZone
 															id="new-network-file"
-															accept={[".nc"]}
+															accept={fileExtensions(importable)}
 															buttonLabelledBy="new-network-file-label"
 															file={field.state.value}
 															over={over}
 															disabled={submitting}
 															labels={{
-																prompt:
-																	"Drop a NetCDF (.nc) file of up to 1 GiB here, or",
+																prompt: `Drop a ${extensionWords(importable)} file of up to 1 GiB here, or`,
 																overHint: "Drop anywhere on this dialog.",
 															}}
 															onBlur={field.handleBlur}
@@ -939,7 +1004,10 @@ function NewNetworkForm({
 							>
 								{importing === undefined ? "Cancel" : "Continue in background"}
 							</Button>
-							<Button type="submit" disabled={submitting}>
+							<Button
+								type="submit"
+								disabled={submitting || (loading && cannotImport)}
+							>
 								{submitting && loading && (
 									<SpinnerIcon className="animate-spin" />
 								)}
