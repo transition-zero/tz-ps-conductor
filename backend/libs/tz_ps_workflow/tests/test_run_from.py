@@ -35,6 +35,7 @@ from pathlib import Path
 from tz_ps_workflow import Recovery, step
 
 released = threading.Event()
+amounts_started = threading.Event()
 
 
 def _note(path: str, line: str) -> None:
@@ -58,6 +59,13 @@ def add(value: float, amount: int, path: str) -> float:
 def add_again(value: float, amount: int, path: str) -> float:
     _note(path, f"add_again {value}")
     return value + amount
+
+
+@step(name="reuse.list_amounts_when_released", version=1, recovery=Recovery.RECOMPUTE)
+def list_amounts_when_released(value: float, amounts: list[int], path: str) -> tuple[int, ...]:
+    amounts_started.set()
+    released.wait(timeout=30.0)
+    return tuple(amounts)
 
 
 @step(name="reuse.wait_for_release", version=1)
@@ -421,6 +429,44 @@ def test_run_from_refuses_a_key_that_is_not_in_the_workflow_before_anything_runs
 
     # Assert
     assert _count_runs() == runs
+
+
+def test_a_cancel_during_the_run_wins_over_a_stop_after_a_reused_pass(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    earlier = _run_earlier(steps, calls)
+    held = (
+        Workflow("reuse")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_step("first", steps.add, Var("start"), 0, path=Var("path"))
+        .add_step(
+            "amounts",
+            steps.list_amounts_when_released,
+            Output("first"),
+            amounts=_FOUR_AMOUNTS,
+            path=Var("path"),
+        )
+        .add_for_each(
+            "count", start=Output("first"), items=Output("amounts"), body=_build_body(steps)
+        )
+    )
+    again = held.run_from(earlier, "count/3", up_to="count/2")
+    assert steps.amounts_started.wait(timeout=30.0)
+
+    # Act
+    again.cancel()
+    steps.released.set()
+
+    # Assert
+    ended = get_finished_run(again)
+    assert ended.get_status().status is WorkflowRunStatus.CANCELLED
+    reuses = _list_reuses(ended)
+    assert (reuses["count/2"], reuses["count"][0]) == (
+        (StepStatus.REUSED, earlier.run_id),
+        StepStatus.CANCELLED,
+    )
 
 
 def test_a_start_beyond_the_new_list_fails_the_loop_when_it_starts(

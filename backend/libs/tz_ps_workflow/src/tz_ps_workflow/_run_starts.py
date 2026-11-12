@@ -20,7 +20,13 @@ from tz_ps_workflow._graph import (
     iterate_steps_in_pass,
 )
 from tz_ps_workflow._step_definition import is_recorded_step
-from tz_ps_workflow._step_keys import build_pass_key, build_pass_row_key, find_pass_number
+from tz_ps_workflow._step_keys import (
+    build_pass_key,
+    build_pass_row_key,
+    find_pass_number,
+    is_pass_number,
+    parse_step_key,
+)
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.errors import (
     EarlierOutputNotFoundError,
@@ -28,8 +34,6 @@ from tz_ps_workflow.errors import (
     StepKeyNotFoundError,
     StepOutputNotRecordedError,
 )
-
-_SEPARATOR: Final = "/"
 
 # A row that ended with one of these answered, so its run recorded its output.
 _ANSWERED: Final = frozenset(
@@ -84,7 +88,7 @@ class RunStart:
         meets it, because the run may not take its path."""
         if self.step_key is None:
             return
-        for row_key in list_needed_keys(graph, self.step_key):
+        for row_key in _list_needed_keys(graph, self.step_key):
             if not outputs.has_output_of_run(self.get_reused_from(row_key), row_key):
                 raise self._build_not_found_error(row_key)
 
@@ -128,21 +132,21 @@ def build_rows_by_key(steps: Iterable[StepRecord]) -> dict[str, StepRecord]:
 def _is_before(row_key: str, start_key: str, order: Mapping[str, int]) -> bool:
     """The first part where the keys differ is a pass number of one loop, or an id of one
     block. A key that holds the other, or lies inside it, is not before it."""
-    pairs = zip(row_key.split(_SEPARATOR), start_key.split(_SEPARATOR), strict=False)
+    pairs = zip(parse_step_key(row_key), parse_step_key(start_key), strict=False)
     for row_part, start_part in pairs:
         if row_part == start_part:
             continue
-        if row_part.isdigit():
+        if is_pass_number(row_part):
             return int(row_part) < int(start_part)
         return order[row_part] < order[start_part]
     return False
 
 
-def list_needed_keys(graph: WorkflowGraph, step_key: str) -> list[str]:
+def _list_needed_keys(graph: WorkflowGraph, step_key: str) -> list[str]:
     """Each row before the start whose output the run reads: each RECORD step and each loop
     before the start in each block that holds it, and each pass before the start's pass in each
     loop around it. A step in a condition is left out."""
-    parts = step_key.split(_SEPARATOR)
+    parts = parse_step_key(step_key)
     needed: list[str] = []
     steps: Sequence[Step] = graph.steps
     pass_key = ""
