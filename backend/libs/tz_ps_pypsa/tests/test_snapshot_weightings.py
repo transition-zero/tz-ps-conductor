@@ -109,3 +109,26 @@ def test_a_weighting_that_is_not_numbers_is_left_out_and_the_import_goes_on(
         ("snapshot_weightings.objective", True)
     ]
     assert "each weighting must be a number" in warnings[0].message
+
+
+def test_a_weighting_left_out_names_where_its_first_problem_is_and_counts_the_rest(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    network = _network({})
+    snapshots = pd.Index(["s0", "s1", "s2", "s3"])
+    network.snapshots = snapshots
+    network.snapshot_weightings = pd.DataFrame(
+        {"objective": [3.0, -1.0, 3.0, float("nan")]}, index=snapshots
+    )
+
+    # Act
+    with caplog.at_level("WARNING"):
+        import_pypsa_network(network)
+    warnings = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+
+    # Assert
+    [warning] = [warning for warning in warnings if warning is not None]
+    assert "each weighting must be 0 or more at objective[1], and 1 more problem" in (
+        warning.message
+    )
