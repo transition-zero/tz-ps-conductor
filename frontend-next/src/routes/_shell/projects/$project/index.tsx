@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ProjectName } from "@/features/projects/project-card";
+import { ProjectName } from "@/features/projects/project-name";
 import { Placeholder } from "@/features/shell/placeholder";
 
 export const Route = createFileRoute("/_shell/projects/$project/")({

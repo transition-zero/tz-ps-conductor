@@ -70,7 +70,7 @@ test("scrolling past the header keeps it at the top, smaller, with New project i
 	await page.setViewportSize({ width: 1440, height: 400 });
 	await page.goto("/");
 	const heading = page.getByRole("heading", { name: "Home", level: 1 });
-	await expect(heading).toHaveCSS("font-size", "26px");
+	await expect(heading).toHaveCSS("font-size", "24px");
 
 	// Act
 	await page.mouse.wheel(0, 600);

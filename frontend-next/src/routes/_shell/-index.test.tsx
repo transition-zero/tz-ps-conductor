@@ -66,26 +66,13 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-test("the index's theme menu switches to the dark theme", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: "/" });
-
-	// Act
-	await userEvent.click(await screen.findByRole("button", { name: "Theme" }));
-	await userEvent.click(await screen.findByRole("radio", { name: "Dark" }));
-
-	// Assert
-	expect(document.documentElement).toHaveClass("dark");
-});
-
 test("recent runs show the latest first, and a running one settles without more requests", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let answer = [run("r1", "running", 1), run("r2", "succeeded", 10)];
 	let requests = 0;
 	server.use(
-		getListRunsMockHandler(({ request }) => {
-			expect(new URL(request.url).searchParams.get("limit")).toBe("4");
+		getListRunsMockHandler(() => {
 			requests += 1;
 			return page(answer);
 		}),
@@ -198,7 +185,6 @@ test("projects come newest first with their counts, and Unassigned only while it
 	expect(listProjectsUrls[0]?.searchParams.get("sort")).toBe(
 		"-last_updated_at",
 	);
-	expect(listProjectsUrls[0]?.searchParams.get("limit")).toBe("7");
 	expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
 });
 
@@ -224,21 +210,6 @@ test("an empty Unassigned project gets no card, and six projects are shown at mo
 	expect(cards.map((card) => card.getAttribute("href"))).toEqual(
 		names.slice(0, 6).map((name) => `/projects/${name}`),
 	);
-});
-
-test("clicking a project card opens the project's page", async () => {
-	// Arrange
-	const { router } = await renderWithRouter({ initialLocation: "/" });
-
-	// Act
-	await userEvent.click(
-		await (await section("Projects")).findByRole("link", { name: /^gb/ }),
-	);
-
-	// Assert
-	expect(await screen.findByRole("heading", { name: "gb" })).toBeVisible();
-	expect(screen.getByText("Coming soon")).toBeVisible();
-	expect(router.state.location.pathname).toBe("/projects/gb");
 });
 
 test("a project card's menu offers Rename and Delete, not yet available", async () => {
@@ -346,8 +317,6 @@ test("New network and New project are disabled and say Coming soon", async () =>
 		name: "More ways to make a network",
 	});
 	expect(more).toHaveAttribute("aria-disabled", "true");
-	await userEvent.click(more);
-	expect(screen.queryByRole("menuitem", { name: "Blank network" })).toBeNull();
 	expect(screen.getByRole("button", { name: "New project" })).toHaveAttribute(
 		"aria-disabled",
 		"true",

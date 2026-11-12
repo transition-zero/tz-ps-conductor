@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import { ComingSoon } from "@/components/coming-soon";
+import { ProjectName, UNASSIGNED } from "@/features/projects/project-name";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Button } from "@/ui/button";
 import {
@@ -13,8 +14,6 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import { EllipsisIcon, PencilIcon, Trash2Icon } from "@/ui/icons";
-
-export const UNASSIGNED = "_unassigned";
 
 export function ProjectCard({ project }: { project: Project }) {
 	const { t } = useLingui();
@@ -80,9 +79,4 @@ function ProjectMenu({ name }: { name: string }) {
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
-}
-
-export function ProjectName({ name }: { name: string }) {
-	const { t } = useLingui();
-	return name === UNASSIGNED ? t`Unassigned` : name;
 }

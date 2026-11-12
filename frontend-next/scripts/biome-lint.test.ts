@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 test.each(["src/features/projects", "src/components"])(
-	"a raw colour and an arbitrary value in %s fail",
+	"a raw colour in %s fails, and an arbitrary value passes",
 	(dir) => {
 		// Arrange
 		const file = `${dir}/fixture.tsx`;
@@ -59,10 +59,7 @@ test.each(["src/features/projects", "src/components"])(
 		const categories = lint(file, RAW);
 
 		// Assert
-		expect(categories).toEqual([
-			"lint/nursery/noTailwindArbitraryValue",
-			"lint/nursery/noTailwindRawColors",
-		]);
+		expect(categories).toEqual(["lint/nursery/noTailwindRawColors"]);
 	},
 );
 

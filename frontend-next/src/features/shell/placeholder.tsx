@@ -29,7 +29,7 @@ export function Placeholder({
 	};
 	return (
 		<section className="flex flex-col gap-2 p-6">
-			<h1 className="font-heading text-title font-semibold">
+			<h1 className="font-heading text-2xl font-semibold">
 				{title ?? titles[page]}
 			</h1>
 			<p className="text-foreground-secondary">{t`Coming soon`}</p>

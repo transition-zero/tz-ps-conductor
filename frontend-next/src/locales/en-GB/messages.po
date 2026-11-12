@@ -379,7 +379,7 @@ msgstr "Theme"
 msgid "To"
 msgstr "To"
 
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-name.tsx
 msgid "Unassigned"
 msgstr "Unassigned"
 

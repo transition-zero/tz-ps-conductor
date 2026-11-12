@@ -47,7 +47,6 @@ const DOT: Record<RunStatus, string> = {
 	cancelled: "bg-foreground-faint",
 };
 
-const GRID = "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4";
 const PLACEHOLDERS = Array.from({ length: 4 }, (_, i) => `run-${i}`);
 
 export function RecentRuns() {
@@ -62,7 +61,7 @@ export function RecentRuns() {
 			{error && !data ? (
 				<HomeSectionError error={error} />
 			) : (
-				<HomeSectionContent className={GRID}>
+				<HomeSectionContent className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
 					{data
 						? data.items.map((run) => <RunCard key={run.id} run={run} />)
 						: PLACEHOLDERS.map((key) => (

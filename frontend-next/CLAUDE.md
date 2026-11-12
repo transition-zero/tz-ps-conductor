@@ -134,9 +134,11 @@ Change a row there and in this table together.
   `src/ui/`. The CLI writes `import { cn } from "cn"`; point it at `@/lib/utils`, which
   knows the tokens. A component built from them goes flat in `src/components/`. Flat
   directories, not atomic design.
-- **Outside `src/ui`, a class names a token from `src/styles.css`.** Biome's Tailwind
-  rules reject a raw colour or an arbitrary value there, with no
-  exemption list; a missing token is added to `styles.css`, not worked around.
+- **`src/styles.css` stays lean: ShadCN's variables, plus a token only for a value the
+  design uses on more than one screen.** A one-off size, offset or effect takes the
+  nearest step of Tailwind's own scale (`text-xl`, `top-23.5`), and an arbitrary value
+  (`text-[1.625rem]`) only when no step fits. Outside `src/ui` a colour still names a
+  token: Biome's `noTailwindRawColors` rejects a raw one.
 - **Content that scrolls inside a container goes in `ScrollArea` from `@/ui/scroll-area`,**
   not a bare `overflow-*-auto`, with `orientation="horizontal"` for a sideways one. Its
   viewport draws the same thin scrollbar on Windows as on macOS, and fades each edge along
@@ -147,6 +149,12 @@ Change a row there and in this table together.
   design's 24px is `xs`, 26–28px `sm`, 30–32px `default`, 36–40px `lg` (40px), and the
   `icon-*` sizes follow the same steps. Add no size variant for a height the design uses.
 - **A piece used a second time moves to `src/components`.**
+- **A file under `src/features` exports one thing, named for the file:** `project-card.tsx`
+  exports `ProjectCard`, and a hook's file is `use-<name>.ts`. A helper
+  only that file uses stays in it, unexported; one another file needs gets its own file.
+  Two exceptions: ShadCN-style parts that carry the file's name as a prefix
+  (`HomeSection`, `HomeSectionTitle` in `home-section.tsx`), and a constant or the query
+  options the export is built on, when its route needs them too.
 - **Every icon comes from `@/ui/icons`,** the one file that imports `lucide-react`. A
   hover animation goes in `src/ui/icons.css` under `prefers-reduced-motion: no-preference`.
 

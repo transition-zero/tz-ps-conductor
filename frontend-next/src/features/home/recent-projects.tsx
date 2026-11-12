@@ -2,7 +2,8 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { ProjectCard, UNASSIGNED } from "@/features/projects/project-card";
+import { ProjectCard } from "@/features/projects/project-card";
+import { UNASSIGNED } from "@/features/projects/project-name";
 import { ArrowRightIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import {
@@ -13,19 +14,21 @@ import {
 	HomeSectionTitle,
 } from "./home-section";
 
-const SHOWN = 6;
-const GRID = "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3";
+const MAX_PROJECTS = 6;
 const PLACEHOLDERS = Array.from({ length: 3 }, (_, i) => `project-${i}`);
 
 export const recentProjectsQueryOptions = () =>
-	getListProjectsQueryOptions({ sort: "-last_updated_at", limit: SHOWN + 1 });
+	getListProjectsQueryOptions({
+		sort: "-last_updated_at",
+		limit: MAX_PROJECTS + 1,
+	});
 
 export function RecentProjects() {
 	const { t } = useLingui();
 	const { data, error } = useQuery(recentProjectsQueryOptions());
 	const shown = data?.items
 		.filter((p) => p.name !== UNASSIGNED || p.network_count > 0)
-		.slice(0, SHOWN);
+		.slice(0, MAX_PROJECTS);
 	if (shown?.length === 0) return null;
 	return (
 		<HomeSection>
@@ -42,7 +45,7 @@ export function RecentProjects() {
 			{error && !shown ? (
 				<HomeSectionError error={error} />
 			) : (
-				<HomeSectionContent className={GRID}>
+				<HomeSectionContent className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
 					{shown
 						? shown.map((project) => (
 								<ProjectCard key={project.name} project={project} />
