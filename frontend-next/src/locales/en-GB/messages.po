@@ -23,6 +23,10 @@ msgstr "{hours, plural, one {# hour ago} other {# hours ago}}"
 msgid "{minutes, plural, one {# minute ago} other {# minutes ago}}"
 msgstr "{minutes, plural, one {# minute ago} other {# minutes ago}}"
 
+#: src/features/projects/project-card.tsx
+msgid "Actions for {name}"
+msgstr "Actions for {name}"
+
 #: src/components/data-grid/locale-text.ts
 msgid "After"
 msgstr "After"
@@ -128,6 +132,10 @@ msgstr "Dark"
 #: src/components/data-grid/locale-text.ts
 msgid "Date filter input"
 msgstr "Date filter input"
+
+#: src/features/projects/project-card.tsx
+msgid "Delete project…"
+msgstr "Delete project…"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Dislike"
@@ -319,6 +327,10 @@ msgstr "Queued"
 #: src/features/home/recent-runs.tsx
 msgid "Recent runs"
 msgstr "Recent runs"
+
+#: src/features/projects/project-card.tsx
+msgid "Rename…"
+msgstr "Rename…"
 
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx

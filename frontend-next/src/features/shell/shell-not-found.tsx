@@ -21,7 +21,7 @@ export function ShellNotFound() {
 						<CustomBrokenBulb />
 					</span>
 				</EmptyMedia>
-				<EmptyTitle className="text-3xl font-semibold">
+				<EmptyTitle className="text-title font-semibold">
 					<h1>{t`Page not found`}</h1>
 				</EmptyTitle>
 			</EmptyHeader>

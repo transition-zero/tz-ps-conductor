@@ -17,6 +17,10 @@ export function getRouter(
 		scrollRestoration: true,
 		defaultPreload: "intent",
 		defaultPreloadStaleTime: 0,
+		// A local backend answers well inside 300ms, so the desktop app never shows a
+		// pending component; a hosted one that misses it shows it for at least the default
+		// pendingMinMs (500ms), so it never flashes.
+		defaultPendingMs: 300,
 	});
 
 	return router;

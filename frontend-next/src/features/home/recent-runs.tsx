@@ -8,7 +8,14 @@ import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs
 import { isClientError } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
-import { HomeSection } from "./home-section";
+import { Skeleton } from "@/ui/skeleton";
+import {
+	HomeSection,
+	HomeSectionContent,
+	HomeSectionError,
+	HomeSectionHeader,
+	HomeSectionTitle,
+} from "./home-section";
 
 const RUN_POLL_MS = 5_000;
 
@@ -40,21 +47,29 @@ const DOT: Record<RunStatus, string> = {
 	cancelled: "bg-foreground-faint",
 };
 
+const GRID = "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4";
+const PLACEHOLDERS = Array.from({ length: 4 }, (_, i) => `run-${i}`);
+
 export function RecentRuns() {
 	const { t } = useLingui();
-	const query = useQuery(recentRunsQueryOptions());
+	const { data, error } = useQuery(recentRunsQueryOptions());
+	if (data?.items.length === 0) return null;
 	return (
-		<HomeSection
-			title={t`Recent runs`}
-			query={query}
-			placeholders={4}
-			grid="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
-		>
-			{({ items }) =>
-				items.length === 0
-					? null
-					: items.map((run) => <RunCard key={run.id} run={run} />)
-			}
+		<HomeSection>
+			<HomeSectionHeader>
+				<HomeSectionTitle>{t`Recent runs`}</HomeSectionTitle>
+			</HomeSectionHeader>
+			{error && !data ? (
+				<HomeSectionError error={error} />
+			) : (
+				<HomeSectionContent className={GRID}>
+					{data
+						? data.items.map((run) => <RunCard key={run.id} run={run} />)
+						: PLACEHOLDERS.map((key) => (
+								<Skeleton key={key} className="min-h-24 rounded-panel" />
+							))}
+				</HomeSectionContent>
+			)}
 		</HomeSection>
 	);
 }

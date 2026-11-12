@@ -104,7 +104,10 @@ Change a row there and in this table together.
     maps a 404 in place: `if (isApiNotFound(error)) throw notFound(); throw error;`,
     with `isApiNotFound` from `@/lib/errors`, not the router's `isNotFound`. A redirect
     that depends on data goes here too.
-  - `loader` starts what the page will want with `void queryClient.prefetchQuery(...)`.
+  - `loader` starts what the page will want with `void queryClient.prefetchQuery(...)`,
+    or, for data the page shows on first paint, awaits
+    `Promise.allSettled([queryClient.ensureQueryData(...)])` with a `pendingComponent`.
+    The router's `defaultPendingMs` then keeps a local backend from flashing it.
   - A component calls `useSuspenseQuery` or `useQuery` with the same options at the call
     site, so the caller sees whether it suspends.
 - Otherwise a route file is wiring: its components come from `src/features`.
@@ -146,9 +149,6 @@ Change a row there and in this table together.
 - **A piece used a second time moves to `src/components`.**
 - **Every icon comes from `@/ui/icons`,** the one file that imports `lucide-react`. A
   hover animation goes in `src/ui/icons.css` under `prefers-reduced-motion: no-preference`.
-- **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR to
-  `main` with nothing else in it.** Another epic that needs it waits for that PR or
-  merges it in, and never adds its own copy.
 
 ## Grids
 

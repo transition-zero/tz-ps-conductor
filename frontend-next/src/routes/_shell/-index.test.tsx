@@ -8,7 +8,7 @@ import {
 	getGetRunResponseMock,
 	getListRunsMockHandler,
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { delay, HttpResponse, http } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	act,
@@ -241,6 +241,26 @@ test("clicking a project card opens the project's page", async () => {
 	expect(router.state.location.pathname).toBe("/projects/gb");
 });
 
+test("a project card's menu offers Rename and Delete, not yet available", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	await userEvent.click(
+		await (await section("Projects")).findByRole("button", {
+			name: "Actions for gb",
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.getByRole("menuitem", { name: "Delete project…" }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
 test("the Unassigned project's page names it Unassigned", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
@@ -251,23 +271,36 @@ test("the Unassigned project's page names it Unassigned", async () => {
 	).toBeVisible();
 });
 
-test("while loading, Recent runs shows four placeholder cards and Projects three", async () => {
+test("a slow load shows four placeholder runs and three placeholder projects", async () => {
 	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
 	server.use(
-		http.get("*/runs", () => delay("infinite")),
-		http.get("*/projects", () => delay("infinite")),
+		http.get("*/runs", async () => {
+			await answered;
+			return HttpResponse.json(page([]));
+		}),
+		http.get("*/projects", async () => {
+			await answered;
+			return HttpResponse.json(page([]));
+		}),
 	);
 
 	// Act
-	await renderWithRouter({ initialLocation: "/" });
+	// Not awaited yet: the router's load waits on the loader, which waits on `answered`.
+	const rendered = renderWithRouter({ initialLocation: "/" });
 
 	// Assert
 	const placeholders = async (name: string) =>
 		(await screen.findByRole("region", { name })).querySelectorAll(
-			"div[aria-hidden]",
+			"[data-slot=skeleton]",
 		).length;
 	expect(await placeholders("Recent runs")).toBe(4);
 	expect(await placeholders("Projects")).toBe(3);
+	answer();
+	await rendered;
 });
 
 test("a failed project read shows its detail in Projects alone", async () => {
