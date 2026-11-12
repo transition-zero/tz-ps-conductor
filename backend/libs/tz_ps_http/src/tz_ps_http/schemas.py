@@ -23,6 +23,8 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     Dimension,
+    ExportFailureReason,
+    ExportStatus,
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
@@ -932,6 +934,22 @@ class NetworkImport(BaseModel):
     network: Network | None = None
     warnings: list[WriteWarning]
     dropped_warnings: int
+
+
+class NetworkExport(BaseModel):
+    id: str
+    status: ExportStatus
+    project: str
+    name: str
+    version_id: str
+    framework: str
+    format: str
+    file_name: str
+    submitted_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+    failure_reason: ExportFailureReason | None = None
 
 
 class WorkflowRun(BaseModel):

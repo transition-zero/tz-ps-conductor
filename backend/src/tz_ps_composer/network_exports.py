@@ -21,10 +21,21 @@ from tz_ps_models import (
     NetworkKey,
     VersionId,
 )
-from tz_ps_ports import ExportExecutor, NetworkFileFormat, SolveError, build_log_context
+from tz_ps_ports import (
+    ExportExecutor,
+    NetworkFileFormat,
+    ObjectNotFoundError,
+    SeekableBinaryStream,
+    SolveError,
+    build_log_context,
+)
 from tz_ps_runner import ExportFileRecord
 
-from tz_ps_composer.errors import UnknownExportFormatError
+from tz_ps_composer.errors import (
+    ExportFileGoneError,
+    ExportNotSucceededError,
+    UnknownExportFormatError,
+)
 from tz_ps_composer.export_space import ExportSpace
 from tz_ps_composer.network_file_formats import get_exportable_format
 from tz_ps_composer.project import ProjectFactory
@@ -78,6 +89,21 @@ class NetworkExports:
 
     def get(self, export_id: str) -> NetworkExport:
         return self.store.get(export_id)
+
+    def open_file(self, export_id: str) -> tuple[NetworkExport, SeekableBinaryStream]:
+        """Raises ``ExportNotSucceededError`` for an export with no file yet or ever, and
+        ``ExportFileGoneError`` for a file a download or the start-up sweep deleted."""
+        exported = self.store.get(export_id)
+        outcome = exported.outcome
+        if outcome is None or outcome.file_key is None:
+            raise ExportNotSucceededError(export_id, exported.status.value)
+        try:
+            return exported, self.space.open_file(outcome.file_key)
+        except ObjectNotFoundError:
+            raise ExportFileGoneError(export_id) from None
+
+    def discard_file(self, export_id: str) -> None:
+        self.space.discard_file(export_id)
 
     def mark_running(self, export_id: str) -> None:
         self.store.mark_running(export_id)

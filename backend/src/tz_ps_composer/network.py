@@ -36,6 +36,7 @@ from tz_ps_models import (
     MethodAvailability,
     MethodNotApplicableError,
     MethodPrecondition,
+    NetworkExport,
     NetworkFileWarning,
     NetworkModel,
     NetworkRef,
@@ -463,6 +464,12 @@ class Network:
         silently dropped by a read.
         """
         return self.project.get_network(self.name)
+
+    def export(self, file_format: str) -> NetworkExport:
+        """Exports the version this network holds; an unsaved change is not in the file."""
+        return self.project.export_network(
+            self.name, file_format=file_format, version_id=self.version
+        )
 
     @property
     def version(self) -> VersionId | None:

@@ -144,6 +144,22 @@ class UnknownExportFormatError(ComposerError):
         self.framework = framework
 
 
+class ExportNotSucceededError(ComposerError):
+    def __init__(self, export_id: str, status: str) -> None:
+        super().__init__(f"export {export_id!r} is {status}, so it has no file")
+        self.export_id = export_id
+        self.status = status
+
+
+class ExportFileGoneError(ComposerError):
+    def __init__(self, export_id: str) -> None:
+        super().__init__(
+            f"the file of export {export_id!r} is gone: a download or a restart of the server "
+            "deleted it; export the version again"
+        )
+        self.export_id = export_id
+
+
 class FileTooLargeError(ComposerError):
     def __init__(self, max_bytes: int) -> None:
         super().__init__(f"the file is larger than the {max_bytes} bytes an import takes")

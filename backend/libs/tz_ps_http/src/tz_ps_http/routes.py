@@ -5,6 +5,7 @@ import hashlib
 import itertools
 import json
 import math
+import mimetypes
 from collections.abc import (
     AsyncIterator,
     Callable,
@@ -66,6 +67,7 @@ from tz_ps_models import (
     Job,
     JobAttempt,
     JobStatus,
+    NetworkExport,
     NetworkImport,
     NetworkNoSeries,
     NetworkOrder,
@@ -100,7 +102,13 @@ from tz_ps_models import (
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
-from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
+from tz_ps_ports import (
+    ExportExecutor,
+    ImportExecutor,
+    LoadFailureReason,
+    ObjectStore,
+    SeekableBinaryStream,
+)
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
@@ -125,6 +133,7 @@ from tz_ps_composer import (
     ImportStagingSpace,
     InvalidComponentAttributesError,
     Network,
+    NetworkExports,
     NetworkImports,
     Project,
     ProjectFactory,
@@ -144,6 +153,8 @@ from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import (
     build_capabilities,
+    build_network_exports,
+    get_export_executor,
     get_object_store,
     get_workflow_run_store,
 )
@@ -230,6 +241,10 @@ def get_import_executor_dependency() -> ImportExecutor:
     return get_import_executor()
 
 
+def get_export_executor_dependency() -> ExportExecutor:
+    return get_export_executor()
+
+
 def get_workflow_run_store_dependency() -> WorkflowRunStore:
     return get_workflow_run_store()
 
@@ -306,6 +321,14 @@ def build_network_imports_dependency(
 
 
 NetworkImportsDep = Annotated[NetworkImports, Depends(build_network_imports_dependency)]
+ExportExecutorDep = Annotated[ExportExecutor, Depends(get_export_executor_dependency)]
+
+
+def build_network_exports_dependency(executor: ExportExecutorDep) -> NetworkExports:
+    return build_network_exports(executor)
+
+
+NetworkExportsDep = Annotated[NetworkExports, Depends(build_network_exports_dependency)]
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
 LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_evaluation_limits)]
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
@@ -333,6 +356,7 @@ ComponentNameSegment = Annotated[str, Path(min_length=1), AfterValidator(validat
 SeriesAttributeSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
 RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
+ExportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
@@ -3541,6 +3565,112 @@ async def import_network(
 )
 def get_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schemas.NetworkImport:
     return _build_import_resource(imports.get(import_id), imports.projects)
+
+
+# -- exports -----------------------------------------------------------------
+
+OCTET_STREAM_MEDIA_TYPE = "application/octet-stream"
+NETCDF_MEDIA_TYPE = "application/x-netcdf"
+_EXPORT_CHUNK_BYTES = 1024 * 1024
+
+
+@router.post(
+    "/projects/{project}/networks/{name}:export",
+    operation_id="export_network",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.NetworkExport,
+    responses=schemas.build_problem_responses(404, 422, 503),
+    tags=["exports"],
+    description=(
+        "Export one version of the network to one file, in a format of the network's own "
+        "framework. The export is queued and runs as a job: poll the Location until it "
+        "ends, then download its file. A missing network or version, and a format this "
+        "deployment cannot export for the network's framework, are refused."
+    ),
+)
+def export_network(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    file_format: Annotated[schemas.TrimmedName, Query(alias="format")],
+    response: Response,
+    exports: NetworkExportsDep,
+    version: VersionQuery = None,
+) -> schemas.NetworkExport:
+    submitted = exports.submit(project, name, file_format=file_format, version_id=version)
+    response.headers["Location"] = _build_path("exports", submitted.export_id)
+    return _build_export_resource(submitted)
+
+
+@router.get(
+    "/exports/{id}",
+    operation_id="get_export",
+    response_model=schemas.NetworkExport,
+    responses=schemas.build_problem_responses(404),
+    tags=["exports"],
+)
+def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
+    return _build_export_resource(exports.get(export_id))
+
+
+@router.get(
+    "/exports/{id}/file",
+    operation_id="get_export_file",
+    responses={
+        200: {
+            "content": {
+                NETCDF_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
+                OCTET_STREAM_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
+            }
+        },
+        **schemas.build_problem_responses(404, 409, 410),
+    },
+    response_class=StreamingResponse,
+    tags=["exports"],
+    description=(
+        "The export's file, as an attachment named for the network and the format's file "
+        "extension. A full download deletes the file, and so does a restart of the server; "
+        "a download that breaks keeps it."
+    ),
+)
+def get_export_file(export_id: ExportIdSegment, exports: NetworkExportsDep) -> StreamingResponse:
+    exported, stream = exports.open_file(export_id)
+    file_name = exported.request.file_name
+    return StreamingResponse(
+        _iterate_export_file(stream, exports, export_id),
+        media_type=mimetypes.guess_type(file_name)[0] or OCTET_STREAM_MEDIA_TYPE,
+        headers={"Content-Disposition": _build_attachment_disposition(file_name)},
+    )
+
+
+def _iterate_export_file(
+    stream: SeekableBinaryStream, exports: NetworkExports, export_id: str
+) -> Iterator[bytes]:
+    """The delete runs only once the last chunk is sent: a client that stops reading
+    closes the iterator at a ``yield``, before it."""
+    with stream:
+        while chunk := stream.read(_EXPORT_CHUNK_BYTES):
+            yield chunk
+    exports.discard_file(export_id)
+
+
+def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
+    request = exported.request
+    outcome = exported.outcome
+    return schemas.NetworkExport(
+        id=exported.export_id,
+        status=exported.status,
+        project=serialize_project_name(request.project),
+        name=request.name,
+        version_id=request.version_id,
+        framework=request.framework,
+        format=request.format,
+        file_name=request.file_name,
+        submitted_at=exported.created_at,
+        started_at=exported.started_at,
+        finished_at=exported.finished_at,
+        error=outcome.detail if outcome else None,
+        failure_reason=outcome.failure_reason if outcome else None,
+    )
 
 
 _NETWORK_FILE_WARNING = "network-file-warning"
