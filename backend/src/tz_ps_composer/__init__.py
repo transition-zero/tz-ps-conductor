@@ -55,11 +55,13 @@ from tz_ps_composer.errors import (
     StorageRootInUseError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnknownExportFormatError,
     UnknownFileFormatError,
     UnsupportedImportFileError,
 )
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.network import Network
+from tz_ps_composer.network_exports import NetworkExports
 from tz_ps_composer.network_imports import NetworkImports
 from tz_ps_composer.project import Project, ProjectFactory, TimestepsSliceSummary
 from tz_ps_composer.release import get_release
@@ -80,6 +82,7 @@ __all__ = [
     "TimestepsSliceSummary",
     "SeriesStagingSpace",
     "ImportStagingSpace",
+    "NetworkExports",
     "NetworkImports",
     "get_import_executor",
     "get_import_staging_space",
@@ -102,6 +105,7 @@ __all__ = [
     "ComposerError",
     "DuplicateComponentError",
     "FileTooLargeError",
+    "UnknownExportFormatError",
     "UnknownFileFormatError",
     "UnsupportedImportFileError",
     "Inconsistency",

@@ -18,6 +18,7 @@ from typing import Final, NoReturn, Protocol, override
 from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
+    ExportOutcome,
     FailureReason,
     ImportOutcome,
     Outcome,
@@ -26,6 +27,7 @@ from tz_ps_models import (
     RunTarget,
 )
 from tz_ps_ports import (
+    ExportSteps,
     ImportSteps,
     MeasuresSteps,
     MeasuresWritten,
@@ -43,6 +45,7 @@ from tz_ps_ports import (
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
+    ExportStepsNotBoundError,
     ImportStepsNotBoundError,
     MeasuresStepsNotBoundError,
     PublishFailedError,
@@ -64,6 +67,9 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 _RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
 # One worker: the backfill works out one run's measures at a time, beside the solves.
 MEASURES_QUEUE_NAME = "tz-ps-measures"
+# On the backfill's queue, so the one solve-sized process the memory limits leave beside the
+# solves is never two.
+EXPORT_QUEUE_NAME = MEASURES_QUEUE_NAME
 SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
 # About a minute of PostgreSQL deletes; the schedule's next run takes what is left, so one job
 # cannot hold the queue's only slot.
@@ -86,7 +92,8 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 16: run_scheduled_job joins, which a process on 15 has not registered.
 # 17: ImportOutcome, the recorded result of import_durably's import step, gains dropped_warnings.
 # 18: PyPSA provides optimal_energy_capacity and installed_energy_capacity.
-APPLICATION_VERSION = "18"
+# 19: export_durably joins, which a process on 18 has not registered.
+APPLICATION_VERSION = "19"
 
 _SUFFIX_LENGTH = 8
 
@@ -124,6 +131,8 @@ class DurableRuntime:
     measures: MeasuresSteps | None = None
     """``None`` for a runtime that backfills no measures; a backfill recovered into it
     fails."""
+    exports: ExportSteps | None = None
+    """``None`` for a runtime that runs no exports; one recovered into it fails."""
     scheduled_jobs: ScheduledJobs | None = None
     """``None`` for a runtime that runs no scheduled job, which then takes none from their
     queue. Read at launch only: a later start that rebinds the runtime changes neither."""
@@ -381,6 +390,13 @@ def _get_measures_steps() -> MeasuresSteps:
     return measures
 
 
+def _get_export_steps() -> ExportSteps:
+    exports = _get_runtime().exports
+    if exports is None:
+        raise ExportStepsNotBoundError
+    return exports
+
+
 def _get_import_steps() -> ImportSteps:
     imports = _get_runtime().imports
     if imports is None:
@@ -512,6 +528,29 @@ def _import_staged_file(import_id: str) -> ImportOutcome:
 @DBOS.step()
 def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
     _get_import_steps().record_outcome(import_id, outcome)
+
+
+@DBOS.workflow()
+def export_durably(export_id: str) -> None:
+    """Takes the id alone: a replay reads the request and the stored version again."""
+    _mark_export_running(export_id)
+    outcome = _write_export_file(export_id)
+    _record_export_outcome(export_id, outcome)
+
+
+@DBOS.step()
+def _mark_export_running(export_id: str) -> None:
+    _get_export_steps().mark_running(export_id)
+
+
+@DBOS.step()
+def _write_export_file(export_id: str) -> ExportOutcome:
+    return _get_export_steps().write_export_file(export_id)
+
+
+@DBOS.step()
+def _record_export_outcome(export_id: str, outcome: ExportOutcome) -> None:
+    _get_export_steps().record_outcome(export_id, outcome)
 
 
 @DBOS.workflow()

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from tz_ps_datawarehouse import (
     DurableRunStore,
     ExecutorHeartbeatStore,
+    ExportStore,
     ImportStore,
     NetworkWarehouse,
     ProjectWarehouse,
@@ -22,9 +23,10 @@ from tz_ps_durable_runner import (
     start_durable_runtime,
     stop_durable_runtime,
     submit_measures_backfill,
+    submit_stranded_exports,
     submit_stranded_imports,
 )
-from tz_ps_ports import ImportSteps, ObjectStore, ScheduledJobs, WorkflowRuns
+from tz_ps_ports import ExportSteps, ImportSteps, ObjectStore, ScheduledJobs, WorkflowRuns
 from tz_ps_runner import (
     HandoverSpace,
     Runner,
@@ -32,6 +34,7 @@ from tz_ps_runner import (
     discard_orphan_handovers,
 )
 
+from tz_ps_composer.export_space import ExportSpace, discard_ended_export_objects
 from tz_ps_composer.measures_backfill import MeasuresBackfill
 
 logger = logging.getLogger(__name__)
@@ -48,6 +51,9 @@ class DurableRunnerDependencies:
     config: DurableConfig
     imports: ImportSteps
     import_store: ImportStore
+    exports: ExportSteps
+    export_store: ExportStore
+    export_space: ExportSpace
     workflow_runs: WorkflowRuns | None
     workflow_run_store: WorkflowRunStore
     heartbeats: ExecutorHeartbeatStore
@@ -59,11 +65,13 @@ def start_durable_runner(
 ) -> Runner:
     """Starting also fails whatever jobs the previous process left with no workflow to
     run them, which is what a bump of the pinned application version leaves behind,
-    submits again the imports it stopped before enqueueing, and fails those whose workflow
-    ended without an outcome. It then queues the measures backfill, which gives each run
-    the measures its framework declares and its version lacks, unless
-    ``submits_measures_backfill`` is False: a caller that waits on a backfill submits its
-    own, since a second one queued behind the start-up's finds nothing left to do."""
+    submits again the imports and exports it stopped before enqueueing, and fails those
+    whose workflow ended without an outcome. Before any of that it deletes what each ended
+    export left in the object store, its file included. It then queues the measures
+    backfill, which gives each run the measures its framework declares and its version
+    lacks, unless ``submits_measures_backfill`` is False: a caller that waits on a backfill
+    submits its own, since a second one queued behind the start-up's finds nothing left
+    to do."""
     handover = HandoverSpace(
         dependencies.object_store, build_solved_network_writer(dependencies.storage)
     )
@@ -79,6 +87,7 @@ def start_durable_runner(
         ),
         handover=handover,
     )
+    discard_ended_export_objects(dependencies.export_space, dependencies.export_store)
     start_durable_runtime(
         DurableRuntime(
             system_database_url=build_workflows_url(dependencies.storage),
@@ -87,6 +96,7 @@ def start_durable_runner(
             heartbeats=dependencies.heartbeats,
             workflow_run_store=dependencies.workflow_run_store,
             imports=dependencies.imports,
+            exports=dependencies.exports,
             workflow_runs=dependencies.workflow_runs,
             measures=MeasuresBackfill(runner, dependencies.solvers, handover),
             scheduled_jobs=dependencies.scheduled_jobs,
@@ -94,6 +104,7 @@ def start_durable_runner(
     )
     mark_stranded_jobs_failed(dependencies.runs, runner)
     submit_stranded_imports(dependencies.import_store, dependencies.imports)
+    submit_stranded_exports(dependencies.export_store, dependencies.exports)
     discard_orphan_handovers(handover, dependencies.runs)
     if submits_measures_backfill:
         _submit_the_measures_backfill(dependencies.networks)
