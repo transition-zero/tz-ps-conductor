@@ -1,3 +1,6 @@
+// Flags an import of a TanStack devtools package. src/devtools.tsx, the one file that
+// loads them, is exempt in biome.json.
+
 language js
 
 JsModuleSource() as $source where {

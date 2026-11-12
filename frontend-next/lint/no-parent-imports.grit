@@ -1,3 +1,6 @@
+// Flags an import from "../". Crossing folders through "@/" lets biome.json's layer
+// bans see it.
+
 language js
 
 JsModuleSource() as $source where {

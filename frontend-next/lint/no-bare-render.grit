@@ -1,3 +1,6 @@
+// Flags Testing Library's render. Tests render through @/test/render; src/test is
+// exempt in biome.json.
+
 language js
 
 `import { $imports } from "@testing-library/react"` where {

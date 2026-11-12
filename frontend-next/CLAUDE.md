@@ -1,7 +1,7 @@
 # Frontend next
 
-Composer's React SPA, rebuilt to the design. The root `CLAUDE.md` covers pre-commit,
-secrets, specs and comments; `frontend-sdk/CLAUDE.md` the SDK; `.github/CLAUDE.md` CI.
+Composer's React SPA. The root `CLAUDE.md` covers pre-commit, secrets, specs and
+comments; `frontend-sdk/CLAUDE.md` the SDK; `.github/CLAUDE.md` CI.
 
 **Done = `make -C frontend-next check` is green** (lint, typecheck, test, build).
 
@@ -27,9 +27,10 @@ a `biome-ignore` states its reason.
 
 ## Until `frontend/` is removed
 
-- `frontend/` decides how code is built and what a feature can do: routes, state,
-  fetching, forms, validation, errors, tests, every option and state the API offers.
-  Never how it looks.
+- **`frontend/` is the reference implementation** for how code is built and what a
+  feature can do: routes, state, fetching, forms, validation, errors, tests, every
+  option and state the API offers. Port a piece as-is where it fits, or read it and
+  rebuild. Never take how it looks.
 - The desktop app, the image, the wheel and releases build from `frontend/`, not here.
 
 ## Code

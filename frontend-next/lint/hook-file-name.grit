@@ -1,3 +1,5 @@
+// Flags an exported use* hook in a file not named use-<name>.ts(x).
+
 language js
 
 JsExport() as $export where {

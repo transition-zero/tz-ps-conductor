@@ -1,3 +1,7 @@
+// Flags a literal string in aria-label, aria-description, aria-placeholder,
+// aria-roledescription, aria-valuetext, title, placeholder, alt or label. An empty alt
+// passes.
+
 language js
 
 JsxAttribute(name=$name, initializer=$value) where {

@@ -1,3 +1,5 @@
+// Flags a "use client" or "use server" directive: Next.js only, inert in this Vite SPA.
+
 language js
 
 JsDirective() as $directive where {

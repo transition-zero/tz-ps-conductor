@@ -1,3 +1,7 @@
+// Flags a physical Tailwind class (ml-, mr-, pl-, pr-, left-, right-, border-l/r,
+// rounded-l/r/tl/tr/bl/br, scroll-ml/mr/pl/pr, text-left/right, float-, clear-) in a
+// className, cn() or cva(). Reports the first one in each.
+
 language js
 
 or { JsxAttribute(name=r"className"), `cn($_)`, `cva($_)` } as $owner where {
