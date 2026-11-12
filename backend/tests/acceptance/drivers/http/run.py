@@ -133,7 +133,7 @@ class HttpRunDriver(HttpDriver):
                 "over_time": True,
             },
         )
-        _expect(response, httpx.codes.OK)
+        expect(response, httpx.codes.OK)
         rows: list[dict[str, Any]] = response.json()["measures"][0]["rows"]
         if len(rows) != 1:
             raise AssertionError(
