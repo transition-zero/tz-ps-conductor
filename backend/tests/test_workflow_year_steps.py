@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 import tz_ps_calliope
 import tz_ps_pypsa
-from tz_ps_pypsa.models import Generator, Store
+from tz_ps_pypsa.models import Generator, StorageUnit, Store
 from tz_ps_workflow.errors import (
     BuildYearsNotSupportedError,
     TimestepNotADateError,
@@ -75,7 +75,7 @@ def test_list_years_answers_each_calendar_year_of_the_time_axis_in_order() -> No
         "2025-01-01 00:00:00",
         "2025-12-31T23:00",
         "2026-01-01",
-        "2027-06-30 12:00:00+02:00",
+        "2027-12-31 23:00:00-05:00",
     ]
 
     # Act
@@ -151,6 +151,8 @@ def test_slice_year_removes_a_fixed_asset_outside_its_life_and_keeps_each_extend
     assert _list_names(in_its_last_year) == ["battery", "battery-2025", "bus", "grid"]
     assert _list_names(after_its_life) == ["battery", "bus", "grid"]
     assert _list_names(network) == ["battery", "battery-2025", "bus", "grid"]
+    kept = in_its_last_year.find_component(StorageUnit, "battery")
+    assert kept is not None and (kept.build_year, kept.p_nom_extendable) == (2031, True)
 
 
 def test_add_built_assets_adds_a_fixed_copy_of_each_built_asset_named_for_its_year() -> None:
