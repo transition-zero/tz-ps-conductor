@@ -40,6 +40,7 @@ Left out:
 - Time-series aggregation that computes weightings (the `time-series-aggregation` example is a workflow).
 - Calliope (decision 4). Its reader already keeps `timestep_weights` on `Global`.
 - Sienna and GenX mappings. The store is framework-neutral (decision 1), so each can map to it later.
+- A cheaper `GET …/snapshot-weightings`. It builds a whole `NetworkWithoutSeriesValues`; a `Project` read from the stored document, as `version_comparison._build_full_weightings` does, would keep it cheap on a large network.
 
 ## Why this is not trivial
 

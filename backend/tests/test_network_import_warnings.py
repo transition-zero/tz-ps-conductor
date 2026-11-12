@@ -7,6 +7,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
+import pandas as pd
+import pypsa
 import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
 from tz_ps_models import (
@@ -301,3 +304,31 @@ def test_a_read_whose_save_then_fails_still_logs_the_line(
     # Assert
     assert outcome.failure_reason is ImportFailureReason.NETWORK_EXISTS
     assert len(_read_network_lines(log_file)) == 2
+
+
+def _write_periods_over_one_level_of_snapshots(path: Path) -> Path:
+    # PyPSA never writes this file: it reads investment periods only over snapshots of
+    # two levels, which the import refuses. A file edited by hand can hold them over one.
+    network = pypsa.Network()
+    network.set_snapshots(list(pd.date_range("2030-01-01", periods=3, freq="3h")))
+    network.add("Bus", "b1")
+    dataset = network.export_to_netcdf().assign_coords(investment_periods=[2030, 2040])
+    dataset["investment_periods_objective"] = ("investment_periods", np.array([1.0, 0.5]))
+    dataset.to_netcdf(path)
+    return path
+
+
+def test_an_imported_file_whose_investment_periods_are_weighted_warns_they_are_left_out(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = _write_periods_over_one_level_of_snapshots(tmp_path / "periods.nc")
+    imports = _build_imports(lambda: Network.load_network_file("pypsa", path))
+
+    # Act
+    outcome = imports.import_staged_file("import-1")
+
+    # Assert
+    assert outcome.failure_reason is None
+    [warning] = [w for w in outcome.warnings if w.location == "investment_periods_objective"]
+    assert "1.0 on 1 period, 0.5 on 1 period" in warning.message
