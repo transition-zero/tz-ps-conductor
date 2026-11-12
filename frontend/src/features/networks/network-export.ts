@@ -1,0 +1,101 @@
+import { apiUrl } from "@tz-ps-composer/sdk/client";
+import {
+	exportNetwork,
+	getExport,
+	getGetExportFileUrl,
+} from "@tz-ps-composer/sdk/generated/exports/exports";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkExport } from "@tz-ps-composer/sdk/generated/model/networkExport";
+import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
+import { readProblem } from "#/features/forms/problem";
+import { type ProgressToast, progressToast } from "#/lib/progress-toast";
+import { downloadFile } from "#/lib/save-file";
+import { settleJob } from "#/lib/settle-job";
+
+export interface ExportRequest {
+	network: Network;
+	format: NetworkFileFormat;
+}
+
+export function exportLabel(format: NetworkFileFormat): string {
+	return `Export as ${format.title} (${format.file_extension})`;
+}
+
+export async function exportInBackground(
+	request: ExportRequest,
+): Promise<void> {
+	const shown = progressToast();
+	const { name } = request.network;
+	shown.pending(`Exporting ${name}.`);
+	let accepted: NetworkExport;
+	try {
+		accepted = await submitExport(request);
+	} catch (error) {
+		shown.fail(`Could not export ${name}.`, {
+			description: refusedExportWords(error),
+		});
+		return;
+	}
+	try {
+		land(await settleJob(accepted, getExport), shown);
+	} catch (error) {
+		shown.fail(lostExportWords(error));
+	}
+}
+
+function submitExport({
+	network,
+	format,
+}: ExportRequest): Promise<NetworkExport> {
+	return exportNetwork(network.project, network.name, {
+		format: format.format,
+		...(network.version_id != null && { version: network.version_id }),
+	});
+}
+
+// A plain link, so the browser writes the file to disk while it arrives.
+function land(exported: NetworkExport, shown: ProgressToast) {
+	if (exported.status === "succeeded") {
+		downloadFile(apiUrl(getGetExportFileUrl(exported.id)), exported.file_name);
+		shown.succeed(`Exported ${exported.file_name}.`);
+		return;
+	}
+	shown.fail(`Could not export ${exported.name}.`, {
+		description: exportFailureWords(exported),
+	});
+}
+
+function refusedExportWords(error: unknown): string {
+	return (
+		readProblem(error)?.detail ??
+		"The server did not start the export. Try again."
+	);
+}
+
+function lostExportWords(error: unknown): string {
+	return (
+		readProblem(error)?.detail ??
+		"Could not check on the export. It may still be running."
+	);
+}
+
+function exportFailureWords(exported: NetworkExport): string {
+	switch (exported.failure_reason) {
+		case "network-file-unwritable":
+			return `${exported.framework} could not write this network to a file.`;
+		case "out-of-memory":
+			return "The export ran out of memory.";
+		case "project-not-found":
+			return "The project was deleted while the export waited.";
+		case "network-not-found":
+			return "The network was deleted or renamed while the export waited.";
+		case "version-not-found":
+			return "The version was deleted while the export waited.";
+		case "unknown-file-format":
+			return "The server can no longer write this format.";
+		case "dispatch-error":
+			return "The server could not start the export. Try again.";
+		default:
+			return "The export failed. The server log says why.";
+	}
+}

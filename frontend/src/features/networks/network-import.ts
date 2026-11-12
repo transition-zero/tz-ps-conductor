@@ -7,10 +7,7 @@ import { importableOf } from "#/features/capabilities/capabilities";
 import { nameInUse, nextNewName } from "#/features/forms/names";
 import { readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
-
-export const IMPORT_POLL_MS = 2_000;
-
-const POLL_ATTEMPTS = 3;
+import { settleJob } from "#/lib/settle-job";
 
 // The server's default `http_server.max_import_bytes`. The server counts the bytes
 // only as they arrive, so an over-size file would otherwise be sent in full first.
@@ -135,31 +132,10 @@ export function stemName(file: File, names: readonly string[]): string {
 	return nameInUse(stem, names) === undefined ? stem : nextNewName(stem, names);
 }
 
-function isSettled(imported: NetworkImport): boolean {
-	return imported.status === "succeeded" || imported.status === "failed";
-}
-
-async function readImport(id: string): Promise<NetworkImport> {
-	for (let attempt = 1; ; attempt += 1) {
-		try {
-			return await getImport(id);
-		} catch (error) {
-			if (attempt === POLL_ATTEMPTS) {
-				throw error;
-			}
-			await new Promise((resolve) => setTimeout(resolve, IMPORT_POLL_MS));
-		}
-	}
-}
-
 export async function settleImport(
 	accepted: NetworkImport,
 ): Promise<NetworkImport> {
-	let current = accepted;
-	while (!isSettled(current)) {
-		await new Promise((resolve) => setTimeout(resolve, IMPORT_POLL_MS));
-		current = await readImport(current.id);
-	}
+	const current = await settleJob(accepted, getImport);
 	track("network_imported", {
 		framework: current.framework.toLowerCase(),
 		outcome: current.status === "succeeded" ? "succeeded" : "failed",

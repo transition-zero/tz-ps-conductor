@@ -98,8 +98,7 @@ export function NetworkNode({
 				</span>
 			</div>
 			<NetworkActions
-				project={project}
-				name={name}
+				network={network}
 				align="start"
 				trigger={
 					<SidebarMenuAction

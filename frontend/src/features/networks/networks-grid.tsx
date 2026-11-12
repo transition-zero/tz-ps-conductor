@@ -41,8 +41,7 @@ function NameCell({ data }: DataGridCellProps<Network>) {
 function ActionsCell({ data }: DataGridCellProps<Network>) {
 	return data ? (
 		<NetworkActions
-			project={data.project}
-			name={data.name}
+			network={data}
 			trigger={
 				<Button
 					variant="ghost"
