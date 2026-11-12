@@ -18,10 +18,10 @@ const MAX_PROJECTS = 6;
 const PLACEHOLDERS = Array.from({ length: 3 }, (_, i) => `project-${i}`);
 
 export const recentProjectsQueryOptions = () =>
-	getListProjectsQueryOptions({
-		sort: "-last_updated_at",
-		limit: MAX_PROJECTS + 1,
-	});
+	getListProjectsQueryOptions(
+		{ sort: "-last_updated_at", limit: MAX_PROJECTS + 1 },
+		{ query: { retryOnMount: false } },
+	);
 
 export function RecentProjects() {
 	const { t } = useLingui();

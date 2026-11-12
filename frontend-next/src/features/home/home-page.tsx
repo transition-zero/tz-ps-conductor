@@ -9,14 +9,13 @@ import { RecentRuns } from "./recent-runs";
 
 export function HomePage() {
 	const { t } = useLingui();
-	const { scrolledPast, sentinelRef } = useScrolledPast();
+	const scrolledPast = useScrolledPast();
 
 	return (
-		<div className="relative">
-			<div ref={sentinelRef} aria-hidden className="absolute -top-23.5 h-px" />
+		<div>
 			<header
 				className={cn(
-					"sticky top-23.5 z-20 border-b bg-background transition-all duration-200 motion-reduce:transition-none",
+					"sticky top-(--shell-height) z-20 border-b bg-background transition-all duration-200 motion-reduce:transition-none",
 					scrolledPast
 						? "mb-15 py-2 shadow-sm"
 						: "mb-10 border-transparent pt-8",

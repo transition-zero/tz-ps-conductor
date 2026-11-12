@@ -28,6 +28,7 @@ export const recentRunsQueryOptions = () =>
 		{ limit: 4 },
 		{
 			query: {
+				retryOnMount: false,
 				refetchInterval: ({ state }) =>
 					state.data?.items.some(inFlight) && !isClientError(state.error)
 						? RUN_POLL_MS
@@ -76,10 +77,9 @@ function useInvalidateOnSettle(runs: Run[] | undefined) {
 	const inFlightIds = useRef(new Set<string>());
 	useEffect(() => {
 		if (!runs) return;
-		const landed = runs.some(
-			(run) => inFlightIds.current.has(run.id) && !inFlight(run),
-		);
-		inFlightIds.current = new Set(runs.filter(inFlight).map((run) => run.id));
+		const now = new Set(runs.filter(inFlight).map((run) => run.id));
+		const landed = [...inFlightIds.current].some((id) => !now.has(id));
+		inFlightIds.current = now;
 		if (landed) void invalidatePath(queryClient, "/projects");
 	}, [runs, queryClient]);
 }

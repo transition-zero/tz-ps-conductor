@@ -11,7 +11,7 @@ export function TopBar() {
 	const { project, name } = useParams({ strict: false });
 
 	return (
-		<header className="sticky top-0 z-40 flex h-12 shrink-0 items-center gap-4 border-b border-border/55 bg-card/90 px-3 backdrop-blur-md">
+		<header className="flex h-12 shrink-0 items-center gap-4 border-b border-border/55 bg-card/90 px-3 backdrop-blur-md">
 			<div className="@container flex min-w-0 flex-1 items-center gap-2">
 				<Link
 					to="/"
