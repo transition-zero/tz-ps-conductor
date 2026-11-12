@@ -49,7 +49,6 @@ _CURTAILED_TYPES = (_GENERATOR, "Link", "Store")
 _PER_UNIT_LIMIT = "p_max_pu"
 _SOLVED_CAPACITY = "p_nom_opt"
 _DISPATCH = "p"
-_GENERATORS_WEIGHTING = "generators"
 _CURTAILMENT_ATTRIBUTES = (_PER_UNIT_LIMIT, _SOLVED_CAPACITY, _DISPATCH)
 """``curtailment`` is a PyPSA built-in: with no selection it reads every component of each
 of ``_CURTAILED_TYPES`` that declares all of these attributes, and a selection of a type
@@ -108,9 +107,15 @@ class ValueSource(ConstraintLookup, Protocol):
         None where the version holds none."""
         ...
 
-    def build_snapshot_weighting(self, name: str) -> FloatGrid:
-        """The named snapshot weighting at each timestep, 1 at every timestep where the
-        version holds none of that name."""
+    @property
+    def energy_weighting_name(self) -> str | None:
+        """The snapshot weighting the framework counts energy by, or None where it names
+        none."""
+        ...
+
+    def build_snapshot_weighting(self, name: str | None) -> FloatGrid:
+        """The named snapshot weighting at each timestep, 1 at every timestep for None or
+        a name the framework does not declare."""
         ...
 
     def read_values(
@@ -225,7 +230,7 @@ class _Calculation:
     def _build_call(self, node: Call) -> Cells:
         match node.function:
             case "total_timestep_weight":
-                total = float(self._source.build_snapshot_weighting(_GENERATORS_WEIGHTING).sum())
+                total = float(self._build_energy_weighting().sum())
                 return _build_scalar(total, is_held=True)
             case "objective":
                 objective = self._source.objective
@@ -346,7 +351,7 @@ class _Calculation:
     def _build_built_in(self, function: str, selection: Selection | None, call: Call) -> Cells:
         match function:
             case "capacity_factor":
-                weight = float(self._source.build_snapshot_weighting(_GENERATORS_WEIGHTING).sum())
+                weight = float(self._build_energy_weighting().sum())
                 capacity = self._read_measure(_OPTIMAL_CAPACITY, selection)
                 return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, weight)
             case "market_value":
@@ -370,6 +375,9 @@ class _Calculation:
             tuple(kind for part in parts for kind in part.component_types),
             has_time=True,
         )
+
+    def _build_energy_weighting(self) -> FloatGrid:
+        return self._source.build_snapshot_weighting(self._source.energy_weighting_name)
 
     def _holds_curtailment_attributes(self, component_type: str) -> bool:
         return all(
@@ -418,7 +426,7 @@ class _Calculation:
         dispatch = build_quantity(_DISPATCH)
         values = (
             available.values * capacity.values - dispatch.values
-        ) * self._source.build_snapshot_weighting(_GENERATORS_WEIGHTING)[np.newaxis, :]
+        ) * self._build_energy_weighting()[np.newaxis, :]
         is_held = available.is_held & capacity.is_held & dispatch.is_held
         return _build_with_values(dispatch, values, is_held)
 

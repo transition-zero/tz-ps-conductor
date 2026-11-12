@@ -325,10 +325,19 @@ A derived value can add up, average or count an output attribute over time. Deci
 
 Sub-issue 11 (#1743) builds this. Decided by @jed72 on 2026-11-10.
 
+### 17. Which weighting counts energy in a derived value - Decided
+
+`capacity_factor`, `curtailment` and `total_timestep_weight()` count energy by a snapshot weighting. `tz_ps_expressions` serves every framework, but it named PyPSA's `generators` weighting. A framework that names its energy weighting differently would get 1 at every snapshot, with no warning. Found in the review of sub-issue 10 (#1742).
+
+- **Option A: each framework declares which of its weightings counts energy.** `Framework.energy_weighting_name` sits beside `snapshot_weighting_names` (decision 1): PyPSA declares `generators`, and Calliope, Sienna and a framework that declares no weightings declare none, so energy is 1 at every snapshot, as now. The composer reads the name from the network's framework and gives it to the calculation, so `tz_ps_expressions` names no weighting for energy.
+- **Option B: keep `generators` in `tz_ps_expressions`,** with a comment and a follow-up issue for the next framework that declares weightings.
+
+Decided: A. No value changes: PyPSA declares the weighting the calculation read before, and every other framework holds no weightings. Decided by @jed72 on 2026-11-12.
+
 ## Changes by package
 
 - `backend/tests/acceptance/`: the support code of decision 8, and the features, DSL and drivers below.
-- `tz_ps_models`: the `NetworkModel` field, its validation, and the sparse form of decision 1; alignment on slices and time-axis writes; versions, compare and copy; the `Framework` protocol declares its weighting names.
+- `tz_ps_models`: the `NetworkModel` field, its validation, and the sparse form of decision 1; alignment on slices and time-axis writes; versions, compare and copy; the `Framework` protocol declares its weighting names, and which one counts energy (decision 17).
 - `tz_ps_datawarehouse`: the field in the JSON, git JSON and PostgreSQL network warehouses; Alembic migration `0005` adds a nullable column to PostgreSQL; an absent field reads as all 1.
 - `contracts/openapi/core-api.yaml`: decision 3, and `warnings` on the slice response (decision 10).
 - `.github/workflows/`: a job that runs the 7 notebooks of decision 11.

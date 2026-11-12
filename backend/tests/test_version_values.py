@@ -26,7 +26,7 @@ def test_read_values_finds_a_series_stored_under_another_casing() -> None:
     assert is_held.tolist() == [[True, True]]
 
 
-def test_a_snapshot_weighting_is_the_version_s_and_1_where_it_holds_none() -> None:
+def test_a_snapshot_weighting_is_the_version_s_and_1_for_a_name_it_does_not_declare() -> None:
     # Arrange
     values = VersionValues(
         MagicMock(),
