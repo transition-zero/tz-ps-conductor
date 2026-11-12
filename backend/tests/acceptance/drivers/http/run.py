@@ -7,6 +7,8 @@ from typing import Any
 import httpx
 from pydantic import JsonValue
 
+from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.pypsa_import import FRAMEWORK
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -15,16 +17,14 @@ from tests.acceptance.drivers.solved_values import (
 )
 from tests.support.waits import wait_until
 
-_FRAMEWORK = "PyPSA"
 _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
 _REFUSED_WEIGHTING = "/problems/invalid-snapshot-weightings"
 
 
-class HttpRunDriver:
+class HttpRunDriver(HttpDriver):
     def __init__(self, base_url: str) -> None:
-        self.base_url = base_url
-        self._api = f"{base_url}api"
+        super().__init__(base_url)
         self._run: dict[str, Any] | None = None
         self._refusal: httpx.Response | None = None
         self._results: dict[str, Any] | None = None
@@ -39,13 +39,13 @@ class HttpRunDriver:
         if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
             self._refusal = response
             return
-        _expect(response, httpx.codes.ACCEPTED)
+        expect(response, httpx.codes.ACCEPTED)
         path = f"/runs/{response.json()['id']}"
         ended: dict[str, Any] = {}
 
         def has_ended() -> bool:
             read = self._send("GET", path)
-            _expect(read, httpx.codes.OK)
+            expect(read, httpx.codes.OK)
             ended.update(read.json())
             return ended["status"] in _RUN_ENDED
 
@@ -96,9 +96,6 @@ class HttpRunDriver:
                 f"expected an error at {location} naming {label!r}, found {errors}"
             )
 
-    def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
-        return httpx.request(method, f"{self._api}{path}", **arguments)
-
     def _get_run(self) -> dict[str, Any]:
         if self._run is None:
             raise AssertionError("expected a run of the network, found none")
@@ -107,7 +104,7 @@ class HttpRunDriver:
     def _get_results(self) -> dict[str, Any]:
         if self._results is None:
             response = self._send("GET", f"/runs/{self._get_run()['id']}/results")
-            _expect(response, httpx.codes.OK)
+            expect(response, httpx.codes.OK)
             self._results = response.json()
         return self._results
 
@@ -123,18 +120,10 @@ class HttpRunDriver:
 
     def _get_url_token(self, component_type: str) -> str:
         if not self._url_tokens:
-            response = self._send("GET", f"/frameworks/{_FRAMEWORK}/component-types")
-            _expect(response, httpx.codes.OK)
+            response = self._send("GET", f"/frameworks/{FRAMEWORK}/component-types")
+            expect(response, httpx.codes.OK)
             self._url_tokens = {
                 summary["component_type"]: summary["url_token"]
                 for summary in response.json()["items"]
             }
         return self._url_tokens[component_type]
-
-
-def _expect(response: httpx.Response, status: int) -> None:
-    if response.status_code != status:
-        raise AssertionError(
-            f"expected {response.request.method} {response.request.url.path} to answer "
-            f"{status}, found {response.status_code}: {response.text}"
-        )
