@@ -11,6 +11,18 @@ test.each([
 		[1, 1],
 	],
 	["a Z suffix", ["2030-01-01T00:00Z", "2030-01-01T02:00Z"], [2, 2]],
+	["a lowercase z", ["2030-01-01T00:00z", "2030-01-01T02:00z"], [2, 2]],
+	[
+		"fractional seconds",
+		["2030-01-01 00:00:00.500000", "2030-01-01 01:30:00.500000"],
+		[1.5, 1.5],
+	],
+	[
+		"offsets without a colon",
+		["2030-01-01T01:00+0100", "2030-01-01T02:00+0000"],
+		[2, 2],
+	],
+	["hour offsets", ["2030-01-01T01:00+01", "2030-01-01T01:00Z"], [1, 1]],
 ])("weightings from the spacing of labels with %s", (_, labels, hours) => {
 	// Act
 	const spacing = weightingsFromSpacing(labels);
