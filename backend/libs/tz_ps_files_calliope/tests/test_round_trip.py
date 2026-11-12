@@ -3,7 +3,6 @@ must hold the inputs Calliope itself would hold for the same model."""
 
 from __future__ import annotations
 
-import importlib.util
 from collections.abc import Iterator
 from dataclasses import replace
 
@@ -11,7 +10,6 @@ import pandas as pd
 import pytest
 import xarray as xr
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
-from tz_ps_files_calliope.calliope_model import build_calliope_model
 from tz_ps_models import NetworkModel
 from tz_ps_models.parameter import ValueKind
 from tz_ps_testing.paths import BACKEND
@@ -21,10 +19,6 @@ from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
-
-pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
-)
 
 # Every fixture the reader accepts; bad_label is refused by design.
 _IN_SCOPE = (
@@ -75,6 +69,8 @@ def _export(network: Network) -> CalliopeModelDefinition:
 
 
 def _read_inputs(exported: CalliopeModelDefinition, *, reverse: bool = False) -> xr.Dataset:
+    from tz_ps_files_calliope.calliope_model import build_calliope_model
+
     if reverse:
         definition = dict(exported.definition)
         definition["data_tables"] = dict(reversed(definition["data_tables"].items()))
