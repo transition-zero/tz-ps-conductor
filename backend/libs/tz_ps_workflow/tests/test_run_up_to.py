@@ -280,6 +280,20 @@ def test_a_run_up_to_a_pass_of_a_loop_until_ends_stopped_after_that_pass(
     ]
 
 
+def test_a_run_up_to_a_loop_that_reaches_its_limit_ends_not_converged(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = _build_counting_loop(steps, max_passes=2)
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0, goal=9.0, up_to="count"))
+
+    # Assert
+    assert str(run.get_status()) == "not_converged"
+    assert _list_rows(run)[1] == ("count", StepStatus.NOT_CONVERGED, None)
+
+
 def _build_branching_workflow(steps: types.ModuleType) -> Workflow:
     return (
         Workflow("stops")
