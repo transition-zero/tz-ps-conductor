@@ -46,16 +46,17 @@ def parse_run_values(
     }
 
 
-def parse_earlier_values(
-    graph: WorkflowGraph, serialized: Mapping[str, JsonValue]
+def build_run_from_values(
+    graph: WorkflowGraph, earlier: Mapping[str, JsonValue], given: Mapping[str, object]
 ) -> dict[str, object]:
-    """The values that an earlier run of other code wrote, for each variable of ``graph`` that
-    they hold, each through the type that ``graph`` gives it."""
-    return {
-        variable.name: _parse_earlier_value(variable, serialized[variable.name])
+    """``given``, and the value that an earlier run of other code wrote for each other variable
+    of ``graph``, through the type that ``graph`` gives it."""
+    kept = {
+        variable.name: _parse_earlier_value(variable, earlier[variable.name])
         for variable in graph.variables
-        if variable.name in serialized
+        if variable.name in earlier and variable.name not in given
     }
+    return {**kept, **given}
 
 
 def _parse_earlier_value(variable: Variable, serialized: JsonValue) -> object:

@@ -114,8 +114,13 @@ class LoopRows:
             raise
         self.report.record_row_reused(row_key, reused.run_id)
         log_row_reused(kind, self.report.get_step(row_key))
-        self._validate_not_stop(row_key)
+        self._validate_not_stop_within(row_key)
         return reused.output
+
+    def _validate_not_stop_within(self, row_key: str) -> None:
+        if self.stop.holds_stop(row_key):
+            validate_run_not_cancelled(self.report)
+        self.stop.validate_not_stop_within(row_key)
 
 
 def build_loop_rows(loop_id: str) -> LoopRows:

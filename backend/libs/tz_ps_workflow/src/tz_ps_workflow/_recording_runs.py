@@ -33,6 +33,15 @@ class RecordingRuns:
             reused_from = _find_reused_from(self._list_earlier_steps(run_id), step_key)
         return run_id
 
+    def find_recording_row(self, step_key: str) -> StepRecord | None:
+        """The row of ``step_key`` in the run that recorded its output, which is never a
+        reused row."""
+        run_id = self.read_recording_run_id(step_key)
+        steps = (
+            self._list_own_steps() if run_id == self._run_id else self._list_earlier_steps(run_id)
+        )
+        return next((step for step in steps if step.step_key == step_key), None)
+
     def _list_earlier_steps(self, run_id: str) -> list[StepRecord]:
         if run_id not in self._earlier_steps:
             self._earlier_steps[run_id] = self._store.list_steps(run_id)

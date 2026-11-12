@@ -12,7 +12,7 @@ from tz_ps_workflow._recording_runs import build_recording_run_finder
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
-from tz_ps_workflow._run_starts import RunStart, build_order, build_rows_by_key
+from tz_ps_workflow._run_starts import RunStart, load_run_start
 from tz_ps_workflow._run_stops import RunStop
 from tz_ps_workflow._stored_runs import StoredRun, load_stored_run
 from tz_ps_workflow.errors import (
@@ -99,8 +99,9 @@ def _load_run_start(stored: StoredRun, store: WorkflowRunStore) -> RunStart:
     request = stored.record.request
     if request.from_run_id is None or request.from_step_key is None:
         return RunStart(None)
-    rows = build_rows_by_key(store.list_steps(request.from_run_id))
-    return RunStart(request.from_step_key, request.from_run_id, rows, build_order(stored.graph))
+    return load_run_start(
+        store, stored.graph, earlier_run_id=request.from_run_id, step_key=request.from_step_key
+    )
 
 
 def _record_fault(store: WorkflowRunStore, record: WorkflowRunRecord, fault: Exception) -> None:

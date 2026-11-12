@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
 from pydantic import JsonValue
-from tz_ps_models import StepRecord, StepStatus
+from tz_ps_datawarehouse import WorkflowRunStore
+from tz_ps_models import StepStatus
 
 from tz_ps_workflow._graph import (
     ConditionStep,
@@ -19,12 +20,14 @@ from tz_ps_workflow._graph import (
     iterate_steps,
     iterate_steps_in_pass,
 )
+from tz_ps_workflow._recording_runs import RecordingRuns
 from tz_ps_workflow._step_definition import is_recorded_step
 from tz_ps_workflow._step_keys import (
     build_pass_key,
     build_pass_row_key,
     find_pass_number,
     is_pass_number,
+    iterate_keys_around,
     parse_step_key,
 )
 from tz_ps_workflow._step_outputs import StepOutputs
@@ -37,7 +40,7 @@ from tz_ps_workflow.errors import (
 
 # A row that ended with one of these answered, so its run recorded its output.
 _ANSWERED: Final = frozenset(
-    {StepStatus.SUCCEEDED, StepStatus.INFEASIBLE, StepStatus.NOT_CONVERGED, StepStatus.REUSED}
+    {StepStatus.SUCCEEDED, StepStatus.INFEASIBLE, StepStatus.NOT_CONVERGED}
 )
 
 
@@ -50,13 +53,13 @@ class ReusedOutput:
 @dataclass(frozen=True)
 class RunStart:
     """``step_key`` names the step, the pass or the loop that a run from a step starts from, and
-    is ``None`` for a run of all its steps. ``earlier_rows`` holds the rows of the earlier run
-    by step key, and ``order`` the place of each id in the graph, each before the ids inside
-    it."""
+    is ``None`` for a run of all its steps. ``earlier`` finds the run that recorded each output
+    that the earlier run holds, and ``order`` holds the place of each id in the graph, each
+    before the ids inside it."""
 
     step_key: str | None
     earlier_run_id: str = ""
-    earlier_rows: Mapping[str, StepRecord] = field(default_factory=dict)
+    earlier: RecordingRuns | None = None
     order: Mapping[str, int] = field(default_factory=dict)
 
     @property
@@ -69,12 +72,13 @@ class RunStart:
         return self.step_key is not None and _is_before(row_key, self.step_key, self.order)
 
     def get_reused_from(self, row_key: str) -> str:
-        """The run that recorded the output of ``row_key``: the earlier run, or the run that the
-        earlier run reused it from."""
-        row = self.earlier_rows.get(row_key)
+        """The run that recorded the output of ``row_key``: the earlier run, or the run that a
+        reused row of the earlier run names, for ``row_key`` or for a pass or loop around it."""
+        earlier = self._get_earlier()
+        row = earlier.find_recording_row(row_key)
         if row is None or row.status not in _ANSWERED:
             raise self._build_not_found_error(row_key)
-        return row.reused_from_run_id or self.earlier_run_id
+        return earlier.read_recording_run_id(row_key)
 
     def read_reused_output(self, outputs: StepOutputs, row_key: str) -> ReusedOutput:
         run_id = self.get_reused_from(row_key)
@@ -102,17 +106,35 @@ class RunStart:
             )
 
     def validate_items(self, loop_key: str, items: Mapping[int, JsonValue]) -> None:
-        """A reused pass is found by its number, so a changed list would give the output of one
-        item to another."""
+        """A reused pass, and a reused step in the pass that holds the start, is found by its
+        pass number, so a changed list would give the output of one item to another."""
         for number, item in items.items():
             row_key = build_pass_row_key(loop_key, number)
-            row = self.earlier_rows.get(row_key)
-            if self.is_reused(row_key) and row is not None and row.item != item:
-                raise LoopItemChangedError(
-                    f"the pass {row_key!r} of the earlier run {self.earlier_run_id!r} has the "
-                    f"item {json.dumps(row.item)}, and the list has {json.dumps(item)} there now; "
-                    "start from that pass or before it"
-                )
+            if self._has_reused_output(row_key):
+                self._validate_item(row_key, item)
+
+    def _has_reused_output(self, pass_row_key: str) -> bool:
+        """True for a pass before the start, and for the pass that holds the start, whose
+        RECORD steps before the start are reused."""
+        return self.is_reused(pass_row_key) or self._holds_start(pass_row_key)
+
+    def _holds_start(self, row_key: str) -> bool:
+        start = self.step_key
+        return start is not None and start != row_key and row_key in iterate_keys_around(start)
+
+    def _validate_item(self, pass_row_key: str, item: JsonValue) -> None:
+        row = self._get_earlier().find_recording_row(pass_row_key)
+        if row is not None and not _is_same_item(row.item, item):
+            raise LoopItemChangedError(
+                f"the pass {pass_row_key!r} of the earlier run {self.earlier_run_id!r} has the "
+                f"item {json.dumps(row.item)}, and the list has {json.dumps(item)} there now; "
+                "start from that pass or before it"
+            )
+
+    def _get_earlier(self) -> RecordingRuns:
+        """A run of all its steps reuses no row, so nothing asks it for one."""
+        assert self.earlier is not None
+        return self.earlier
 
     def _build_not_found_error(self, row_key: str) -> EarlierOutputNotFoundError:
         return EarlierOutputNotFoundError(
@@ -121,12 +143,22 @@ class RunStart:
         )
 
 
-def build_order(graph: WorkflowGraph) -> dict[str, int]:
+def load_run_start(
+    store: WorkflowRunStore, graph: WorkflowGraph, *, earlier_run_id: str, step_key: str
+) -> RunStart:
+    """The earlier run has ended, so its rows are read once."""
+    steps = store.list_steps(earlier_run_id)
+    earlier = RecordingRuns(earlier_run_id, lambda: steps, store)
+    return RunStart(step_key, earlier_run_id, earlier, _build_order(graph))
+
+
+def _build_order(graph: WorkflowGraph) -> dict[str, int]:
     return {step.step_id: place for place, step in enumerate(iterate_steps(graph.steps))}
 
 
-def build_rows_by_key(steps: Iterable[StepRecord]) -> dict[str, StepRecord]:
-    return {step.step_key: step for step in steps}
+def _is_same_item(earlier: JsonValue, item: JsonValue) -> bool:
+    # Python counts True equal to 1, and 1 equal to 1.0, and JSON does not.
+    return json.dumps(earlier, sort_keys=True) == json.dumps(item, sort_keys=True)
 
 
 def _is_before(row_key: str, start_key: str, order: Mapping[str, int]) -> bool:
