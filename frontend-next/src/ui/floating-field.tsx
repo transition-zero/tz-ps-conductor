@@ -9,6 +9,7 @@ function FloatingField({
 	htmlFor,
 	aside,
 	error,
+	errorId,
 	className,
 	children,
 }: {
@@ -16,6 +17,7 @@ function FloatingField({
 	htmlFor: string;
 	aside?: React.ReactNode;
 	error?: React.ReactNode;
+	errorId?: string;
 	className?: string;
 	children: React.ReactNode;
 }) {
@@ -36,7 +38,9 @@ function FloatingField({
 				)}
 			</div>
 			{error !== undefined && (
-				<FieldError className="text-xs">{error}</FieldError>
+				<FieldError id={errorId} className="text-xs">
+					{error}
+				</FieldError>
 			)}
 		</Field>
 	);

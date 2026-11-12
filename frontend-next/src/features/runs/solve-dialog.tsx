@@ -4,6 +4,7 @@ import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	Network,
+	Run,
 	RunCreate,
 	SolveOption,
 	SolveOptionCondition,
@@ -38,8 +39,8 @@ import {
 	FieldError,
 	FieldGroup,
 	FieldLabel,
-	FieldLegend,
 	FieldSet,
+	FieldTitle,
 } from "@/ui/field";
 import { FloatingField } from "@/ui/floating-field";
 import {
@@ -60,7 +61,11 @@ import {
 } from "@/ui/select";
 import { Switch } from "@/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
-import { latestRunQueryOptions } from "./latest-run";
+import {
+	invalidateLanded,
+	isInFlight,
+	latestRunQueryOptions,
+} from "./latest-run";
 import { optionLabel, useBlockedNote, useValueWords } from "./option-words";
 import {
 	blockingCondition,
@@ -87,7 +92,6 @@ export function SolveButton({
 }) {
 	const { t } = useLingui();
 	const [open, setOpen] = useState(false);
-	// Each opening starts from the defaults.
 	const [opening, setOpening] = useState(0);
 	// A post that got no answer may have queued a run, so its retry, even from a reopened
 	// dialog, reuses the key and the server de-duplicates it. A changed body needs a new
@@ -164,11 +168,15 @@ function SolveForm({
 		staleTime: 0,
 	});
 	// D655: the dialog opens on the last run's method and options, when that method has any.
-	const [last] = useState(
-		() =>
-			queryClient.getQueryData(latestRunQueryOptions(project, name).queryKey)
-				?.items[0],
-	);
+	// Kept from the first read, so a run landing while the dialog is open changes nothing.
+	const latest = useQuery({
+		...latestRunQueryOptions(project, name),
+		refetchOnMount: false,
+	});
+	const [last, setLast] = useState<Run | null>();
+	if (last === undefined && (latest.data !== undefined || latest.isError)) {
+		setLast(latest.data?.items[0] ?? null);
+	}
 	const [methodName, setMethodName] = useState<string>();
 	const declared = methods.data?.items;
 	const remembered = declared?.find(
@@ -183,7 +191,7 @@ function SolveForm({
 	const form = useForm({ defaultValues: { solve: {} as SolveChoice } });
 	const touched = useStore(form.store, (state) => state.values.solve);
 	const choice: SolveChoice = {
-		...(last !== undefined && method?.name === last.method
+		...(last != null && method?.name === last.method
 			? choiceFromParams(options, last.solve_params)
 			: {}),
 		...touched,
@@ -253,6 +261,7 @@ function SolveForm({
 				limit: 1,
 				offset: 0,
 			});
+			if (!isInFlight(run)) void invalidateLanded(queryClient, project, name);
 			onDone();
 		} catch (error) {
 			void queryClient.invalidateQueries({
@@ -344,7 +353,7 @@ function SolveForm({
 						t`This solves v${i18n.number(n)}, the current version of ${name}.`}
 				</DialogDescription>
 			</DialogHeader>
-			{declared === undefined || method === undefined ? (
+			{declared === undefined || method === undefined || last === undefined ? (
 				<p className="text-muted-foreground">
 					{methods.isError
 						? t`Could not read the solve options.`
@@ -425,6 +434,7 @@ function SolveForm({
 					disabled={
 						busy ||
 						method === undefined ||
+						last === undefined ||
 						versionId === "" ||
 						unavailable !== undefined
 					}
@@ -464,6 +474,8 @@ function Choice({
 	value,
 	items,
 	placeholder,
+	describedBy,
+	invalid,
 	disabled,
 	className,
 	onChange,
@@ -473,6 +485,8 @@ function Choice({
 	value: string;
 	items: { value: string; label: string }[];
 	placeholder?: string;
+	describedBy?: string;
+	invalid?: boolean;
 	disabled: boolean;
 	className?: string;
 	onChange: (value: string) => void;
@@ -488,6 +502,8 @@ function Choice({
 			<SelectTrigger
 				id={id}
 				aria-label={label}
+				aria-describedby={describedBy}
+				aria-invalid={invalid}
 				className={cn(
 					className,
 					placeholder !== undefined &&
@@ -523,16 +539,23 @@ function TopField({
 	onChange: (value: string) => void;
 }) {
 	const id = useId();
+	const errorId = `${id}-error`;
 	return (
 		<FloatingField
 			label={label}
 			htmlFor={id}
+			errorId={errorId}
 			aside={
 				help === undefined ? undefined : <Help label={label} help={help} />
 			}
 			error={error}
 		>
-			<Choice id={id} {...choice} />
+			<Choice
+				id={id}
+				describedBy={error === undefined ? undefined : errorId}
+				invalid={error !== undefined}
+				{...choice}
+			/>
 		</FloatingField>
 	);
 }
@@ -622,7 +645,7 @@ function Advanced({
 					)}
 					strokeWidth={2}
 				/>
-				{t`Advanced`}
+				{t`Advanced`}{" "}
 				{chosen > 0 && (
 					<span className="inline-flex h-5.5 shrink-0 items-center rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand tabular-nums">
 						{open ? i18n.number(chosen) : t`${i18n.number(chosen)} set`}
@@ -657,12 +680,19 @@ function OptionRow({
 	const off = disabled || blocked !== undefined;
 	const kind = controlOf(option);
 	const message = typeof error === "object" ? i18n._(error) : error;
+	const invalid = message !== undefined;
+	const describedBy =
+		[blocked !== undefined && `${id}-note`, invalid && `${id}-error`]
+			.filter(Boolean)
+			.join(" ") || undefined;
 	const notes = (
 		<>
 			{blocked !== undefined && (
-				<FieldDescription>{blockedNote(blocked)}</FieldDescription>
+				<FieldDescription id={`${id}-note`}>
+					{blockedNote(blocked)}
+				</FieldDescription>
 			)}
-			{message !== undefined && <FieldError>{message}</FieldError>}
+			{invalid && <FieldError id={`${id}-error`}>{message}</FieldError>}
 		</>
 	);
 	const help = <Help label={label} help={option.description} />;
@@ -670,22 +700,21 @@ function OptionRow({
 		const rows = Array.isArray(value) ? value : [];
 		return (
 			<FieldSet
+				aria-labelledby={`${id}-label`}
+				aria-describedby={describedBy}
 				data-disabled={blocked !== undefined}
 				className="gap-1.5 py-1 data-[disabled=true]:opacity-60"
 			>
 				<div className="flex min-h-8 items-center justify-between gap-3">
-					<FieldLegend
-						variant="label"
-						className="mb-0 inline-flex items-center gap-1.5 text-form font-normal text-foreground-secondary"
-					>
-						{label}
+					<FieldTitle className="gap-1.5 text-form font-normal text-foreground-secondary">
+						<span id={`${id}-label`}>{label}</span>
 						{rows.length > 0 && (
 							<span className="inline-flex h-5.5 items-center rounded-sm border px-2 text-xs font-medium tabular-nums">
 								{rows.length}
 							</span>
 						)}
 						{help}
-					</FieldLegend>
+					</FieldTitle>
 					<Button
 						type="button"
 						variant="ghost"
@@ -714,7 +743,7 @@ function OptionRow({
 		<Field
 			orientation="horizontal"
 			data-disabled={blocked !== undefined}
-			data-invalid={message !== undefined}
+			data-invalid={invalid}
 			className="min-h-8 gap-3"
 		>
 			<FieldContent>
@@ -733,6 +762,8 @@ function OptionRow({
 				<Switch
 					id={id}
 					checked={value === true}
+					aria-describedby={describedBy}
+					aria-invalid={invalid}
 					disabled={off}
 					onCheckedChange={onChange}
 					className="mt-1.25"
@@ -742,6 +773,8 @@ function OptionRow({
 					id={id}
 					value={String(value)}
 					items={items}
+					describedBy={describedBy}
+					invalid={invalid}
 					disabled={off}
 					className="mt-0.25 w-30"
 					onChange={onChange}
@@ -751,7 +784,8 @@ function OptionRow({
 					id={id}
 					inputMode={kind === "number" ? "decimal" : "text"}
 					placeholder={t`Default`}
-					aria-invalid={message !== undefined}
+					aria-describedby={describedBy}
+					aria-invalid={invalid}
 					value={String(value)}
 					disabled={off}
 					className="mt-0.25 w-30 tabular-nums"

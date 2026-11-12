@@ -216,6 +216,9 @@ test("Solve asks which version it solves, and solving with the defaults sends no
 	// Assert
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
 	expect(screen.queryByRole("dialog")).toBeNull();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Cancel solve" })).toHaveFocus(),
+	);
 	expect(sent).toHaveLength(1);
 	expect(sent[0]?.body).toBeNull();
 	expect(sent[0]?.ifMatch).toBe('"id5"');
@@ -280,6 +283,9 @@ test("an option that is not a whole number is refused before anything is sent", 
 
 	// Assert
 	expect(await dialog.findByText("Enter a whole number.")).toBeVisible();
+	const threads = dialog.getByRole("textbox", { name: "Threads" });
+	expect(threads).toBeInvalid();
+	expect(threads).toHaveAccessibleDescription("Enter a whole number.");
 	expect(sent).toHaveLength(0);
 });
 
@@ -624,7 +630,7 @@ test("the dialog opens on the last run's options, and solving sends them again",
 
 	// Assert
 	expect(algorithm).toHaveTextContent("Interior point (ipm)");
-	expect(advanced).toHaveTextContent("Advanced1 set");
+	expect(advanced).toHaveAccessibleName("Advanced 1 set");
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.body).toEqual({
 		solve_params: { algorithm: "ipm", threads: 4 },
@@ -654,4 +660,74 @@ test("the server's refusal of an option under Advanced opens it", async () => {
 		"aria-expanded",
 		"true",
 	);
+});
+
+test("the dialog opened before the last run is read waits for it, and opens on its options", async () => {
+	// Arrange
+	server.use(
+		http.get("*/runs", async () => {
+			await delay(200);
+			return HttpResponse.json({
+				items: [
+					getGetRunResponseMock({
+						id: "r0",
+						status: "succeeded",
+						method: "optimize",
+						solve_params: { algorithm: "ipm" },
+					}),
+				],
+				total: 1,
+				limit: 1,
+				offset: 0,
+			});
+		}),
+	);
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "Algorithm" })).toHaveTextContent(
+		"Interior point (ipm)",
+	);
+});
+
+test("a run that is answered already finished refreshes the network", async () => {
+	// Arrange
+	runsAnswer(() =>
+		HttpResponse.json(
+			getGetRunResponseMock({
+				id: "r1",
+				status: "succeeded",
+				network: { project: "gb", name: "zonal", version_id: versionId },
+			}) as Run,
+			{ status: 202 },
+		),
+	);
+	const dialog = await openSolve();
+	const before = networkReads;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(networkReads).toBeGreaterThan(before));
+});
+
+test("why an option is disabled is read as its description", async () => {
+	// Arrange
+	const dialog = await openSolve();
+
+	// Act
+	await pick(dialog, "Solver", "Gurobi");
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+
+	// Assert
+	const why = "Applies only when the solver is HiGHS.";
+	expect(
+		dialog.getByRole("combobox", { name: "Crossover" }),
+	).toHaveAccessibleDescription(why);
+	expect(
+		dialog.getByRole("group", { name: "Solver options" }),
+	).toHaveAccessibleDescription(why);
 });

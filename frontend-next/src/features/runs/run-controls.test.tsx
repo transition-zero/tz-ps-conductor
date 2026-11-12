@@ -291,6 +291,25 @@ test.each([
 	},
 );
 
+test("an accepted cancel moves focus to Solve, which replaces Cancel solve", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(() => {
+			runs = [run("cancelled")];
+			return runs[0] as Run;
+		}),
+	);
+	const dialog = await openCancel();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Solve" })).toHaveFocus(),
+	);
+});
+
 test("the ⋯ menu's items are disabled and say they are coming soon", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });

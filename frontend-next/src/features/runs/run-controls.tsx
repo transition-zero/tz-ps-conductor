@@ -171,8 +171,31 @@ export function RunControls({
 	name: string;
 }) {
 	const run = useLatestRun(project, name);
+	const inFlight = isInFlight(run);
+	const controls = useRef<HTMLSpanElement>(null);
+	// Solve and Cancel solve replace each other, taking their dialogs and focus with them.
+	// A removed element's blur has no relatedTarget, so this stays true through the swap.
+	const focused = useRef(false);
+	const was = useRef(inFlight);
+	useEffect(() => {
+		if (was.current === inFlight) return;
+		was.current = inFlight;
+		if (focused.current && document.activeElement === document.body) {
+			controls.current?.querySelector("button")?.focus();
+		}
+	}, [inFlight]);
 	return (
-		<>
+		// biome-ignore lint/a11y/noStaticElementInteractions: it only watches focus, which bubbles here from the dialogs' portals
+		<span
+			ref={controls}
+			className="contents"
+			onFocus={() => {
+				focused.current = true;
+			}}
+			onBlur={(event) => {
+				if (event.relatedTarget !== null) focused.current = false;
+			}}
+		>
 			{run && (
 				<Link
 					to="/projects/$project/networks/$name/solve"
@@ -194,6 +217,6 @@ export function RunControls({
 			) : (
 				<SolveButton project={project} name={name} />
 			)}
-		</>
+		</span>
 	);
 }
