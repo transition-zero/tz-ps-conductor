@@ -2,7 +2,7 @@
 // Why: the project's cn in @/lib/utils knows the theme tokens; the package does not.
 // Fails: import { cn } from "cn";
 // Passes: import { cn } from "@/lib/utils";
-// Scope: src/, set in biome.json
+// Scope: every linted file, set in biome.json
 
 language js
 

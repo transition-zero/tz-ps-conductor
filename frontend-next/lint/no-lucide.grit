@@ -2,7 +2,7 @@
 // Why: every icon comes from @/ui/icons, so one file decides the set and its sizes.
 // Fails: import { MapIcon } from "lucide-react"; outside src/ui/icons.tsx
 // Passes: import { MapIcon } from "@/ui/icons";
-// Scope: src/, except src/ui/icons.tsx, set in biome.json
+// Scope: every linted file except src/ui/icons.tsx, set in biome.json
 
 language js
 

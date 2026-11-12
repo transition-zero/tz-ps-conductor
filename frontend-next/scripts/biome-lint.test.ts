@@ -159,6 +159,8 @@ test.each([
 	"src/lib/x.ts",
 	"src/routes/x.tsx",
 	"src/widgets/x.tsx",
+	"e2e/x.spec.ts",
+	"scripts/x.ts",
 ])("importing lucide-react in %s fails", (file) => {
 	// Act
 	const categories = lint(file, LUCIDE);
@@ -315,6 +317,11 @@ test.each([
 		"a plural in a title",
 		"src/features/x.tsx",
 		`import { plural } from "@lingui/core/macro";\nimport { useLingui } from "@lingui/react/macro";\nexport const X = ({ n }: { n: number }) => {\n\tconst { t } = useLingui();\n\treturn <p title={t\`\${plural(n, { one: "# run", other: "# runs" })}\`} />;\n};`,
+	],
+	[
+		"a state compared in an aria-label",
+		"src/features/x.tsx",
+		`import { useLingui } from "@lingui/react/macro";\nexport const X = ({ status }: { status: string }) => {\n\tconst { t } = useLingui();\n\treturn <button type="button" aria-label={status === "pending" ? t\`Cancel\` : t\`Close\`} />;\n};`,
 	],
 	[
 		"a side compared in a className",

@@ -33,11 +33,11 @@
 		},
 		{
 			"path": "./lint/no-cn-package.grit",
-			"includes": ["**/src/**"]
+			"includes": ["**"]
 		},
 		{
 			"path": "./lint/no-lucide.grit",
-			"includes": ["**/src/**", "!**/src/ui/icons.tsx"]
+			"includes": ["**", "!**/src/ui/icons.tsx"]
 		},
 		{
 			"path": "./lint/no-devtools.grit",
