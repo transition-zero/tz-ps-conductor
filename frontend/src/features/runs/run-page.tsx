@@ -232,13 +232,13 @@ export function RunPage({ id }: { id: string }) {
 	} = useSuspenseQuery(capabilitiesQueryOptions());
 	const watched = written !== undefined && !history.is_available;
 	const current = useQuery({
-		...currentNetworkQueryOptions(written ?? NO_NETWORK),
+		...currentNetworkQueryOptions(watched ? written : NO_NETWORK),
 		enabled: watched,
 	});
 	const movedOn =
 		current.data !== undefined && current.data.version_id !== written?.version;
 	const output = useQuery({
-		...versionBodyQueryOptions(written ?? NO_NETWORK),
+		...versionBodyQueryOptions(watched ? written : NO_NETWORK),
 		enabled: watched && !movedOn,
 	});
 	const replaced = watched && (movedOn || isReplacedProblem(output.error));
