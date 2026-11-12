@@ -47,7 +47,8 @@ class Workflow(WorkflowBuilder):
         unchosen.
 
         ``up_to`` is the key of a step, a pass or a loop, as ``years/7`` or ``years/7/solve``.
-        The run ends ``stopped`` after it, and so does each pass and each loop around it. A run
+        The run ends ``stopped`` after it, and so does each pass and each loop around it. A cancel
+        before then, or an end of that row that ends the run, ends it as with no ``up_to``. A run
         that never reaches it runs to its end. A key that names no step, loop or pass of the
         workflow raises ``StepKeyNotFoundError`` before anything runs, and a pass number beyond
         its loop's passes fails the loop when it starts."""
