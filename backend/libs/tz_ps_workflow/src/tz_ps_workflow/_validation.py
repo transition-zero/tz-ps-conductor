@@ -17,6 +17,7 @@ from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
     ForEachStep,
+    Loop,
     LoopStep,
     Step,
     StepCall,
@@ -116,9 +117,7 @@ class _GraphCheck:
         return then
 
     def _validate_loop_step(self, scope: Scope, step: LoopStep) -> TypedValue:
-        place = f"the loop {step.step_id!r}"
-        start = scope.get_reference_value(step.start, place)
-        validate_writable_type(start.value_type, place)
+        start = _validate_loop_start(scope, step)
         _validate_max_passes(scope, step)
         self.loop_types[step.step_id] = start.value_type
         loop_check = _LoopCheck(step.step_id, start, _list_recorded_step_ids(step))
@@ -130,9 +129,7 @@ class _GraphCheck:
 
     def _validate_for_each_step(self, scope: Scope, step: ForEachStep) -> TypedValue:
         """A pass gives the output of its last step, and the loop gives the last pass's."""
-        place = f"the loop {step.step_id!r}"
-        start = scope.get_reference_value(step.start, place)
-        validate_writable_type(start.value_type, place)
+        start = _validate_loop_start(scope, step)
         item = _get_item(scope, step)
         self.loop_types[step.step_id] = start.value_type
         self.loop_outputs[step.step_id] = start.value_type
@@ -195,6 +192,13 @@ class _LoopCheck:
                 f"the loop {self.loop_id!r} starts with {_build_network_text(self.start)}, and "
                 f"{part} {_build_network_text(given)}; a loop keeps the framework of its start"
             )
+
+
+def _validate_loop_start(scope: Scope, loop: Loop) -> TypedValue:
+    place = f"the loop {loop.step_id!r}"
+    start = scope.get_reference_value(loop.start, place)
+    validate_writable_type(start.value_type, place)
+    return start
 
 
 def _list_recorded_step_ids(loop: LoopStep) -> frozenset[str]:
