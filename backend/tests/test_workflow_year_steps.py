@@ -24,7 +24,7 @@ _HOURS_OF_2028: Final = 8_784
 
 
 def _build_hourly_network(first_year: int, last_year: int) -> Network:
-    """Solar is built by a solve, and its availability rises through the axis."""
+    """A solve can build solar, and its availability rises through the axis."""
     network = Network(name="years", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.set_timesteps(
         pd.date_range(f"{first_year}-01-01", f"{last_year}-12-31 23:00", freq="h")
