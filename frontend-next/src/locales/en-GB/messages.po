@@ -74,6 +74,14 @@ msgid "AND"
 msgstr "AND"
 
 #: src/features/runs/option-words.ts
+msgid "Applies only when {name} is off."
+msgstr "Applies only when {name} is off."
+
+#: src/features/runs/option-words.ts
+msgid "Applies only when {name} is on."
+msgstr "Applies only when {name} is on."
+
+#: src/features/runs/option-words.ts
 msgid "Applies only when the {name} is {allowed}."
 msgstr "Applies only when the {name} is {allowed}."
 

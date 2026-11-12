@@ -79,7 +79,15 @@ const METHODS = [
 		}),
 		option("include_objective_constant", "boolean", { default: false }),
 	]),
-	method("pf", "Power flow", [option("x_tol", "number", { default: 1e-6 })]),
+	method("pf", "Power flow", [
+		option("x_tol", "number", { default: 1e-6 }),
+		option("distribute_slack", "boolean", { default: false }),
+		option("slack_weights", "string", {
+			default: "p_set",
+			allowed_values: ["p_set", "p_nom"],
+			applies_when: [{ option: "distribute_slack", values: [true] }],
+		}),
+	]),
 	method("fix_optimal_capacities", "Fix optimal capacities", []),
 ];
 
@@ -249,10 +257,13 @@ test("choosing another method shows its few options without Advanced, and sends 
 		dialog.getByRole("textbox", { name: "Mismatch tolerance" }),
 		"0.001",
 	);
+	const advanced = dialog.queryByRole("button", { name: /^Advanced/ });
+	const note = dialog.queryByText("Applies only when Distribute slack is on.");
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(dialog.queryByRole("button", { name: /^Advanced/ })).toBeNull();
+	expect(advanced).toBeNull();
+	expect(note).not.toBeNull();
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.body).toEqual({
 		method: "pf",

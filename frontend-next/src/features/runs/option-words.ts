@@ -48,6 +48,13 @@ export function useOptionWords() {
 		label,
 		value,
 		blocked: (condition: SolveOptionCondition) => {
+			const [only] = condition.values;
+			if (condition.values.length === 1 && typeof only === "boolean") {
+				const name = label(condition.option);
+				return only
+					? t`Applies only when ${name} is on.`
+					: t`Applies only when ${name} is off.`;
+			}
 			const name = label(condition.option).toLowerCase();
 			const allowed = condition.values
 				.map((each) => value(String(each)))
