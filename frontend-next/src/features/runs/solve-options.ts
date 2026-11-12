@@ -36,9 +36,6 @@ export function controlOf(option: SolveOption): Control {
 	}
 }
 
-export const SOLVER = "solver";
-export const ALGORITHM = "algorithm";
-
 // A method with at most this many options shows them all; one with more keeps its
 // choices of string on top and the rest under Advanced, as frontend/ does.
 const SHOWN_WHOLE = 6;

@@ -51,9 +51,8 @@ import {
 import { Switch } from "@/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 import { latestRunQueryOptions } from "./latest-run";
-import { useOptionWords } from "./option-words";
+import { optionLabel, useBlockedNote } from "./option-words";
 import {
-	ALGORITHM,
 	blockingCondition,
 	type ChoiceValue,
 	choiceFromParams,
@@ -100,7 +99,7 @@ export function SolveButton({
 				<PlayIcon className="fill-current" />
 				{t`Solve`}
 			</Button>
-			<DialogContent>
+			<DialogContent className="sm:max-w-lg">
 				<SolveForm
 					key={opening}
 					project={project}
@@ -361,7 +360,7 @@ function SolveForm({
 						)}
 						<div className="flex flex-col gap-4">
 							<TopField
-								label={t`Solve with`}
+								label={t`Method`}
 								help={method.description}
 								error={unavailable}
 								value={method.name}
@@ -523,7 +522,6 @@ function TopField({
 
 function useItems(option: SolveOption) {
 	const { t } = useLingui();
-	const words = useOptionWords();
 	const allowed =
 		option.value_type === "boolean"
 			? [
@@ -532,11 +530,10 @@ function useItems(option: SolveOption) {
 				]
 			: (option.allowed_values ?? []).map((each) => ({
 					value: each,
-					label: words.value(each),
+					label: each,
 				}));
-	const unchosen = option.name === ALGORITHM ? t`Automatic` : t`Default`;
 	return option.default == null
-		? [{ value: UNCHOSEN, label: unchosen }, ...allowed]
+		? [{ value: UNCHOSEN, label: t`Default` }, ...allowed]
 		: allowed;
 }
 
@@ -556,11 +553,11 @@ function TopOption({
 	onChange: (value: ChoiceValue) => void;
 }) {
 	const { i18n } = useLingui();
-	const words = useOptionWords();
+	const blockedNote = useBlockedNote();
 	return (
 		<TopField
-			label={words.label(option.name)}
-			help={blocked === undefined ? option.description : words.blocked(blocked)}
+			label={optionLabel(option.name)}
+			help={blocked === undefined ? option.description : blockedNote(blocked)}
 			error={typeof error === "object" ? i18n._(error) : error}
 			value={String(value)}
 			items={useItems(option)}
@@ -630,7 +627,6 @@ function OptionRows({
 	children: ReactNode;
 }) {
 	const { i18n } = useLingui();
-	const words = useOptionWords();
 	return (
 		<div className="flex flex-col gap-3">
 			<div className="flex flex-col gap-1">{children}</div>
@@ -639,7 +635,7 @@ function OptionRows({
 					{problems
 						.map(
 							({ option, problem }) =>
-								`${words.label(option.name)}: ${typeof problem === "object" ? i18n._(problem) : problem}`,
+								`${optionLabel(option.name)}: ${typeof problem === "object" ? i18n._(problem) : problem}`,
 						)
 						.join(" · ")}
 				</p>
@@ -664,14 +660,14 @@ function OptionRow({
 	onChange: (value: ChoiceValue) => void;
 }) {
 	const { t } = useLingui();
-	const words = useOptionWords();
+	const blockedNote = useBlockedNote();
 	const items = useItems(option);
 	const id = useId();
-	const label = words.label(option.name);
+	const label = optionLabel(option.name);
 	const off = disabled || blocked !== undefined;
 	const kind = controlOf(option);
 	const note = blocked !== undefined && (
-		<p className="text-sm text-muted-foreground">{words.blocked(blocked)}</p>
+		<p className="text-sm text-muted-foreground">{blockedNote(blocked)}</p>
 	);
 	const rows = Array.isArray(value) ? value : [];
 	const name = (
@@ -742,6 +738,7 @@ function OptionRow({
 				<Input
 					id={id}
 					inputMode={kind === "number" ? "decimal" : "text"}
+					placeholder={t`Default`}
 					aria-invalid={error !== undefined}
 					value={String(value)}
 					disabled={off}

@@ -74,28 +74,12 @@ msgid "AND"
 msgstr "AND"
 
 #: src/features/runs/option-words.ts
-msgid "Applies only when {name} is off."
-msgstr "Applies only when {name} is off."
-
-#: src/features/runs/option-words.ts
-msgid "Applies only when {name} is on."
-msgstr "Applies only when {name} is on."
-
-#: src/features/runs/option-words.ts
 msgid "Applies only when the {name} is {allowed}."
 msgstr "Applies only when the {name} is {allowed}."
-
-#: src/features/runs/option-words.ts
-msgid "Assign all duals"
-msgstr "Assign all duals"
 
 #: src/features/runs/solve-options.ts
 msgid "At least {minimum}."
 msgstr "At least {minimum}."
-
-#: src/features/runs/solve-dialog.tsx
-msgid "Automatic"
-msgstr "Automatic"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
@@ -171,10 +155,6 @@ msgstr "Components"
 msgid "Composer"
 msgstr "Composer"
 
-#: src/features/runs/option-words.ts
-msgid "Compute infeasibilities"
-msgstr "Compute infeasibilities"
-
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"
 msgstr "Contains"
@@ -195,10 +175,6 @@ msgstr "Could not restore the version. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
-#: src/features/runs/option-words.ts
-msgid "Crossover"
-msgstr "Crossover"
-
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
 msgstr "Current version"
@@ -218,10 +194,6 @@ msgstr "Default"
 #: src/features/shell/feedback-form.tsx
 msgid "Dislike"
 msgstr "Dislike"
-
-#: src/features/runs/option-words.ts
-msgid "Distribute slack"
-msgstr "Distribute slack"
 
 #: src/features/shell/help-menu.tsx
 msgid "Documentation"
@@ -279,10 +251,6 @@ msgstr "Filter…"
 msgid "Filtering operator"
 msgstr "Filtering operator"
 
-#: src/features/runs/option-words.ts
-msgid "First-order PDLP (pdlp)"
-msgstr "First-order PDLP (pdlp)"
-
 #: src/components/data-grid/locale-text.ts
 msgid "From"
 msgstr "From"
@@ -303,10 +271,6 @@ msgstr "Greater than or equal to"
 msgid "Help and feedback"
 msgstr "Help and feedback"
 
-#: src/features/runs/option-words.ts
-msgid "HiPO interior point (hipo)"
-msgstr "HiPO interior point (hipo)"
-
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "History"
@@ -319,14 +283,6 @@ msgstr "Home"
 #: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
-
-#: src/features/runs/option-words.ts
-msgid "Include objective constant"
-msgstr "Include objective constant"
-
-#: src/features/runs/option-words.ts
-msgid "Interior point (ipm)"
-msgstr "Interior point (ipm)"
 
 #: src/features/runs/run-controls.tsx
 msgid "Keep solving"
@@ -348,14 +304,6 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
-#: src/features/runs/option-words.ts
-msgid "Limits as bounds"
-msgstr "Limits as bounds"
-
-#: src/features/runs/option-words.ts
-msgid "Linearised unit commitment"
-msgstr "Linearised unit commitment"
-
 #: src/features/shell/crumbs.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Make a copy…"
@@ -370,17 +318,9 @@ msgstr "Map"
 msgid "Mention the page you're on"
 msgstr "Mention the page you're on"
 
-#: src/features/runs/option-words.ts
+#: src/features/runs/solve-dialog.tsx
 msgid "Method"
 msgstr "Method"
-
-#: src/features/runs/option-words.ts
-msgid "MIP gap"
-msgstr "MIP gap"
-
-#: src/features/runs/option-words.ts
-msgid "Mismatch tolerance"
-msgstr "Mismatch tolerance"
 
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
@@ -474,10 +414,6 @@ msgstr "Overview"
 msgid "Page not found"
 msgstr "Page not found"
 
-#: src/features/runs/option-words.ts
-msgid "Pass names to solver"
-msgstr "Pass names to solver"
-
 #: src/components/data-grid/locale-text.ts
 msgid "Press Ctrl+Enter to open filter"
 msgstr "Press Ctrl+Enter to open filter"
@@ -555,14 +491,6 @@ msgstr "Search projects"
 msgid "Send feedback"
 msgstr "Send feedback"
 
-#: src/features/runs/option-words.ts
-msgid "Simplex"
-msgstr "Simplex"
-
-#: src/features/runs/option-words.ts
-msgid "Slack weights"
-msgstr "Slack weights"
-
 #: src/features/runs/solve-dialog.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Solve"
@@ -576,29 +504,9 @@ msgstr "Solve {name}?"
 msgid "Solve cancelled."
 msgstr "Solve cancelled."
 
-#: src/features/runs/solve-dialog.tsx
-msgid "Solve with"
-msgstr "Solve with"
-
-#: src/features/runs/option-words.ts
-msgid "Solver"
-msgstr "Solver"
-
-#: src/features/runs/option-words.ts
-msgid "Solver options"
-msgstr "Solver options"
-
 #: src/features/shell/restore-version.tsx
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
-
-#: src/features/runs/option-words.ts
-msgid "Sparse Kirchhoff"
-msgstr "Sparse Kirchhoff"
-
-#: src/features/runs/option-words.ts
-msgid "Start from stored voltages"
-msgstr "Start from stored voltages"
 
 #: src/features/runs/run-controls.tsx
 msgid "Succeeded"
@@ -630,21 +538,9 @@ msgstr "Theme"
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
-#: src/features/runs/option-words.ts
-msgid "Threads"
-msgstr "Threads"
-
-#: src/features/runs/option-words.ts
-msgid "Time limit (s)"
-msgstr "Time limit (s)"
-
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
-
-#: src/features/runs/option-words.ts
-msgid "Transmission losses"
-msgstr "Transmission losses"
 
 #. placeholder {0}: i18n.number(version.version_number)
 #: src/features/shell/crumbs.tsx

@@ -228,7 +228,7 @@ test("a chosen method and options are sent, and only the ones changed from their
 	const dialog = await openSolve();
 
 	// Act
-	await pick(dialog, "Method", "Interior point (ipm)");
+	await pick(dialog, "Algorithm", "ipm");
 	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
 	await userEvent.type(dialog.getByRole("textbox", { name: "Threads" }), "4");
 	const names = dialog.getByRole("switch", { name: "Pass names to solver" });
@@ -249,16 +249,13 @@ test("choosing another method shows its few options without Advanced, and sends 
 	const dialog = await openSolve();
 
 	// Act
-	await pick(dialog, "Solve with", "Power flow");
-	await userEvent.clear(
-		dialog.getByRole("textbox", { name: "Mismatch tolerance" }),
-	);
-	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Mismatch tolerance" }),
-		"0.001",
-	);
+	await pick(dialog, "Method", "Power flow");
+	await userEvent.clear(dialog.getByRole("textbox", { name: "X tol" }));
+	await userEvent.type(dialog.getByRole("textbox", { name: "X tol" }), "0.001");
 	const advanced = dialog.queryByRole("button", { name: /^Advanced/ });
-	const note = dialog.queryByText("Applies only when Distribute slack is on.");
+	const note = dialog.queryByText(
+		"Applies only when the distribute slack is true.",
+	);
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
@@ -306,8 +303,8 @@ test("the server's refusal of an option shows on that option, with Advanced open
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(await dialog.findByText("MIP gap: Must be below 1.")).toBeVisible();
-	expect(dialog.getByRole("textbox", { name: "MIP gap" })).toBeVisible();
+	expect(await dialog.findByText("Mip gap: Must be below 1.")).toBeVisible();
+	expect(dialog.getByRole("textbox", { name: "Mip gap" })).toBeVisible();
 	expect(screen.getByRole("dialog")).toBeVisible();
 });
 
@@ -316,7 +313,7 @@ test("a method that cannot run on this version says why and cannot be solved", a
 	const dialog = await openSolve();
 
 	// Act
-	await pick(dialog, "Solve with", "Fix optimal capacities");
+	await pick(dialog, "Method", "Fix optimal capacities");
 
 	// Assert
 	expect(
@@ -410,17 +407,17 @@ test("an option that applies only to another solver is disabled, says why, and i
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
-	await pick(dialog, "Method", "Interior point (ipm)");
+	await pick(dialog, "Algorithm", "ipm");
 
 	// Act
-	await pick(dialog, "Solver", "Gurobi");
+	await pick(dialog, "Solver", "gurobi");
 	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
-	const [note] = dialog.getAllByText("Applies only when the solver is HiGHS.");
-	const algorithm = dialog.getByRole("combobox", { name: "Method" });
+	const [note] = dialog.getAllByText("Applies only when the solver is highs.");
+	const algorithm = dialog.getByRole("combobox", { name: "Algorithm" });
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(note).toHaveTextContent("Applies only when the solver is HiGHS.");
+	expect(note).toHaveTextContent("Applies only when the solver is highs.");
 	expect(algorithm).toHaveAttribute("data-disabled");
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.body).toEqual({ solve_params: { solver: "gurobi" } });
@@ -524,7 +521,7 @@ test("a retry with changed options after no answer goes under a new key", async 
 	await dialog.findByText("Could not start the solve. Try again.");
 
 	// Act
-	await pick(dialog, "Method", "Interior point (ipm)");
+	await pick(dialog, "Algorithm", "ipm");
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
@@ -617,14 +614,14 @@ test("the dialog opens on the last run's options, and solving sends them again",
 		}),
 	);
 	const dialog = await openSolve();
-	const algorithm = dialog.getByRole("combobox", { name: "Method" });
+	const algorithm = dialog.getByRole("combobox", { name: "Algorithm" });
 	const advanced = dialog.getByRole("button", { name: /^Advanced/ });
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(algorithm).toHaveTextContent("Interior point (ipm)");
+	expect(algorithm).toHaveTextContent("ipm");
 	expect(advanced).toHaveTextContent("Advanced2 set");
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.body).toEqual({
