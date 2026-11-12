@@ -412,6 +412,7 @@ function OptionsForm({
 						orientation="horizontal"
 						data-invalid={isInvalid}
 						data-disabled={disabled}
+						className="has-[>[data-slot=field-content]]:items-center"
 					>
 						<FieldContent>
 							<div className="flex items-center gap-1.5">
