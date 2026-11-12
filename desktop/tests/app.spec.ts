@@ -72,11 +72,12 @@ interface Launched {
 	output(): string;
 }
 
-type Evidence = Pick<Launched, "root" | "backendPids" | "output">;
+type Evidence = Pick<Launched, "backendPids" | "output">;
 
 let scratch: string;
 let github: FakeGitHub | undefined;
-const running = new Map<ElectronApplication, Evidence>();
+const launched = new Map<ElectronApplication, Evidence>();
+const running = new Set<ElectronApplication>();
 
 test.beforeAll(() => {
 	if (backend === undefined) {
@@ -98,11 +99,12 @@ test.beforeEach(() => {
 test.afterEach(async () => {
 	const testInfo = test.info();
 	if (testInfo.status !== testInfo.expectedStatus) {
-		[...running.values()].forEach((evidence, index) => {
+		[...launched.values()].forEach((evidence, index) => {
 			keepEvidence(evidence, testInfo.outputPath(`app-${index}`));
 		});
 	}
-	await Promise.all([...running.keys()].map((app) => app.close()));
+	await Promise.all([...running].map((app) => app.close()));
+	launched.clear();
 	await github?.close();
 	github = undefined;
 	rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
@@ -155,7 +157,8 @@ async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
 	});
 	const backendPids = () =>
 		[...stdout().matchAll(LISTENING)].map((match) => Number(match[1]));
-	running.set(app, { root, backendPids, output });
+	launched.set(app, { backendPids, output });
+	running.add(app);
 	app.on("close", () => running.delete(app));
 	const page = await app.firstWindow();
 	return { app, page, root, userData, backendPids, output };
@@ -167,10 +170,7 @@ async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
 function keepEvidence(evidence: Evidence, folder: string) {
 	mkdirSync(folder, { recursive: true });
 	writeFileSync(path.join(folder, "output.txt"), evidence.output());
-	const logs = path.join(evidence.root, "logs");
-	if (existsSync(logs)) {
-		cpSync(logs, path.join(folder, "logs"), { recursive: true });
-	}
+	copyLogs(scratch, path.join(folder, "scratch"));
 	for (const pid of evidence.backendPids()) {
 		const dump = spawnSync(
 			"py-spy",
@@ -186,6 +186,23 @@ function keepEvidence(evidence: Evidence, folder: string) {
 	}
 }
 
+/** Every `logs/` folder and `.log` file under `from`, since a test can move the storage
+ * folder or point the log file elsewhere. */
+function copyLogs(from: string, to: string) {
+	for (const entry of readdirSync(from, { withFileTypes: true })) {
+		const source = path.join(from, entry.name);
+		const target = path.join(to, entry.name);
+		if (entry.isDirectory() && entry.name === "logs") {
+			cpSync(source, target, { recursive: true });
+		} else if (entry.isDirectory()) {
+			copyLogs(source, target);
+		} else if (entry.name.endsWith(".log")) {
+			mkdirSync(to, { recursive: true });
+			cpSync(source, target);
+		}
+	}
+}
+
 /** The backend can be listening before `_electron.launch` returns, and Playwright reads
  * the app's stdout from the moment it spawns it, so a listener added after the launch
  * misses that line. This one goes on as Playwright spawns the app, through the
@@ -197,14 +214,16 @@ async function launchReadingStdout(
 	const outputs = new Map<ChildProcess, string>();
 	const append =
 		(into: Map<ChildProcess, string>, child: ChildProcess) =>
-		(chunk: Buffer) => {
-			into.set(child, (into.get(child) ?? "") + chunk.toString("utf8"));
+		(chunk: string) => {
+			into.set(child, (into.get(child) ?? "") + chunk);
 		};
 	const original = childProcess.spawn;
 	childProcess.spawn = ((...args: Parameters<typeof original>) => {
 		const child = original(...args);
 		stdouts.set(child, "");
 		outputs.set(child, "");
+		child.stdout?.setEncoding("utf8");
+		child.stderr?.setEncoding("utf8");
 		child.stdout?.on("data", append(stdouts, child));
 		child.stdout?.on("data", append(outputs, child));
 		child.stderr?.on("data", append(outputs, child));

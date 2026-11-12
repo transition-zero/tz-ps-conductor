@@ -1098,21 +1098,35 @@ class TestAReaderMeetsTheUnassignedProjectBeingMaterialized:
         monkeypatch.setattr(os.path, "realpath", realpath_spelling_a_missing_folder_apart)
         monkeypatch.setattr(_git, "write_object", held_write_object)
         # Daemon threads, so a deadlock fails the test rather than holding up the exit.
-        materializing = threading.Thread(target=projects.get, args=(RESERVED_PROJECT,), daemon=True)
-        reading = threading.Thread(target=projects.get, args=(RESERVED_PROJECT,), daemon=True)
+        returned: dict[str, Any] = {}
+
+        def get_as(who: str) -> None:
+            try:
+                returned[who] = projects.get(RESERVED_PROJECT)
+            except BaseException as failed:
+                returned[who] = failed
+
+        materializing = threading.Thread(target=get_as, args=("materializing",), daemon=True)
+        reading = threading.Thread(target=get_as, args=("reading",), daemon=True)
 
         # Act
-        materializing.start()
-        assert entered.wait(timeout=_HELD_WRITE_SECONDS), "the materialize never began"
-        reading.start()
-        reading.join(timeout=_BLOCKED_SECONDS)
-        release.set()
-        materializing.join(timeout=_HELD_WRITE_SECONDS)
-        reading.join(timeout=_HELD_WRITE_SECONDS)
+        with _contended_record_lock(monkeypatch, ProjectMirror) as at_the_lock:
+            materializing.start()
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), "the materialize never began"
+            reading.start()
+            reached_the_lock = at_the_lock.wait(timeout=_HELD_WRITE_SECONDS)
+            release.set()
+            materializing.join(timeout=_HELD_WRITE_SECONDS)
+            reading.join(timeout=_HELD_WRITE_SECONDS)
 
         # Assert
+        assert reached_the_lock, "the reader never reached the record lock"
         assert not materializing.is_alive(), "the materialize deadlocked with the reader"
         assert not reading.is_alive(), "the reader deadlocked with the materialize"
+        failures = [r for r in returned.values() if isinstance(r, BaseException)]
+        if failures:
+            raise failures[0]
+        assert {r.project.name for r in returned.values()} == {RESERVED_PROJECT}
 
 
 class TestAStaleParentOnTheNonVersionedAdapter:
