@@ -695,7 +695,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
   does, before it writes the input. The input and the target are under
   `workflow-run/<run_id>/<step key>/input/` and `.../output/`, and the idempotency key is
-  `workflow:<run_id>:<step key>`, so a replay writes the same objects and gets the same run.
+  `workflow:<run_id>:<step key>`, so a replay gets the same run.
   It answers a `SolveResult`: `is_feasible`, `detail`, `objective`, `run_id` and `network`.
   With `OnInfeasible.CONTINUE`, an `INFEASIBLE` outcome is a result whose `network` is the
   input network with the status `infeasible`. Every other failed solve raises
