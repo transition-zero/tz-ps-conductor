@@ -59,6 +59,7 @@ from tz_ps_models import (
     NetworkStatus,
     Outcome,
     ParameterType,
+    PartYearInvestment,
     ProjectRecord,
     ReferenceStrength,
     Run,
@@ -951,25 +952,22 @@ def slice_network_timesteps(
     projects: ProjectsDep,
     if_match: IfMatch = None,
 ) -> schemas.TimestepsSliceWrite:
-    holder = projects.get(project)
     with _validate_if_match(if_match):
-        info = holder.slice_timesteps(
+        sliced = projects.get(project).slice_timesteps(
             name,
             body.keep,
             title="slice timesteps",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
-    sliced = holder.get_network_without_series_values(name, version_id=info.version_id)
-    _set_etag(response, info.version_id)
+    _set_etag(response, sliced.version.version_id)
     return schemas.TimestepsSliceWrite(
-        **_build_version_resource(info).model_dump(),
-        warnings=_list_part_year_warnings(sliced),
+        **_build_version_resource(sliced.version).model_dump(),
+        warnings=_list_part_year_warnings(sliced.part_year_investment),
     )
 
 
-def _list_part_year_warnings(network: Network) -> list[schemas.WriteWarning]:
-    found = network.model.find_part_year_investment()
+def _list_part_year_warnings(found: PartYearInvestment | None) -> list[schemas.WriteWarning]:
     if found is None:
         return []
     return [

@@ -1209,7 +1209,7 @@ class Project:
         title: str,
         description: str = "",
         expected_version_id: VersionId | None = None,
-    ) -> VersionInfo:
+    ) -> TimestepsSliceSummary:
         """Keep only the timesteps labelled ``keep`` of one of this project's networks, in
         axis order, cutting every series to them in one new version that holds no results.
         Keeping every label writes nothing and answers the current version.
@@ -1224,12 +1224,12 @@ class Project:
         the axis, a repeated or out-of-order label, or an empty ``keep``. Warns
         PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one
         in the sliced network, worked out from the parent before the write and reading no
-        series.
+        series, and answers it as ``part_year_investment``.
         """
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:
-            return record.version
+            return TimestepsSliceSummary(record.version, part_year_investment=None)
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
@@ -1243,7 +1243,7 @@ class Project:
         )
         if found is not None:
             warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
-        return sliced
+        return TimestepsSliceSummary(sliced, part_year_investment=found)
 
     def _find_sliced_part_year_investment(
         self, record: NetworkRecord, kept: Sequence[int]
@@ -1467,6 +1467,12 @@ def _iterate_ancestry(
 def _build_restore_title(restored: VersionInfo) -> str:
     restoring = f"Restore v{restored.version_number}"
     return f"{restoring}: {restored.title}" if restored.title else restoring
+
+
+@dataclass(frozen=True)
+class TimestepsSliceSummary:
+    version: VersionInfo
+    part_year_investment: PartYearInvestment | None
 
 
 @dataclass(frozen=True)
