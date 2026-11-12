@@ -36,7 +36,7 @@ class HttpRunDriver(HttpDriver):
             f"/projects/{project}/networks/{network}/runs",
             json={"solve_params": dict(params)},
         )
-        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
+        if _is_refused_weighting(response):
             self._refusal = response
             return
         expect(response, httpx.codes.ACCEPTED)
@@ -127,3 +127,11 @@ class HttpRunDriver(HttpDriver):
                 for summary in response.json()["items"]
             }
         return self._url_tokens[component_type]
+
+
+def _is_refused_weighting(response: httpx.Response) -> bool:
+    return (
+        response.status_code == httpx.codes.UNPROCESSABLE_ENTITY
+        and response.headers.get("content-type") == _PROBLEM_JSON
+        and response.json().get("type") == _REFUSED_WEIGHTING
+    )
