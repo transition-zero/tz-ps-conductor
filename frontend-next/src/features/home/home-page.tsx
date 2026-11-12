@@ -12,7 +12,6 @@ export function HomePage() {
 	const { scrolledPast, sentinelRef } = useScrolledPast();
 
 	return (
-		// top-23.5: the top bar (h-12) plus the workspace tabs (h-11.5).
 		<div className="relative">
 			<div ref={sentinelRef} aria-hidden className="absolute -top-23.5 h-px" />
 			<header
