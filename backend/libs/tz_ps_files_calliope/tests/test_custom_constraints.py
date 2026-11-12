@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+import pytest
+from tz_ps_calliope import CalliopeFramework
+from tz_ps_files_calliope.custom_constraints import compile_constraints
+from tz_ps_files_calliope.loader import load_calliope_model
+from tz_ps_models import CustomConstraint, FailureReason, NetworkModel
+from tz_ps_ports import SolveError
+from tz_ps_testing.paths import BACKEND
+
+FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
+
+
+def _load_with_constraint(name: str, expression: str) -> NetworkModel:
+    model = CalliopeFramework().import_network(load_calliope_model(FIXTURES / "national_scale.nc"))
+    model.constraints = (CustomConstraint(name=name, expression=expression),)
+    return model
+
+
+def test_a_constraint_with_no_variable_is_refused_as_invalid_naming_it() -> None:
+    # Arrange
+    model = _load_with_constraint("nothing", 'sum(TechNode[techs="ghost"].flow_cap) <= 5')
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        compile_constraints(model)
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert "`nothing`" in str(raised.value)
+
+
+def test_a_sum_of_total_timestep_weight_alone_is_refused_as_invalid() -> None:
+    # Arrange
+    model = _load_with_constraint("weight_only", "sum(total_timestep_weight()) <= 1")
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        compile_constraints(model)
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert "`weight_only`" in str(raised.value)

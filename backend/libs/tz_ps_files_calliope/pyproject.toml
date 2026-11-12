@@ -4,9 +4,11 @@ version = "0.1.0"
 requires-python = ">=3.13,<3.15"
 # A NetCDF file is read through xarray, and a model.yaml through Calliope.
 # tz-ps-reader-support opens the file. pyyaml decodes the model's config and maths, which
-# Calliope writes into the file's attributes as YAML.
+# Calliope writes into the file's attributes as YAML, and writes the maths files of a
+# model built for Calliope. tz-ps-expressions parses the custom constraints it compiles.
 dependencies = [
     "tz-ps-calliope",
+    "tz-ps-expressions",
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-reader-support",
@@ -38,6 +40,7 @@ packages = ["src/tz_ps_files_calliope"]
 
 [tool.uv.sources]
 tz-ps-calliope = { workspace = true }
+tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-reader-support = { workspace = true }

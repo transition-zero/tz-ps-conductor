@@ -1,18 +1,17 @@
-"""A network exported by ``build_model_definition`` and read by ``calliope.read_dict`` must
-hold the inputs Calliope itself would hold for the same model."""
+"""A network exported by ``build_model_definition`` and built by ``build_calliope_model``
+must hold the inputs Calliope itself would hold for the same model."""
 
 from __future__ import annotations
 
 import importlib.util
-import tempfile
 from collections.abc import Iterator
-from pathlib import Path
+from dataclasses import replace
 
 import pandas as pd
 import pytest
 import xarray as xr
-import yaml
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
+from tz_ps_files_calliope.calliope_model import build_calliope_model
 from tz_ps_models import NetworkModel
 from tz_ps_models.parameter import ValueKind
 from tz_ps_testing.paths import BACKEND
@@ -76,20 +75,11 @@ def _export(network: Network) -> CalliopeModelDefinition:
 
 
 def _read_inputs(exported: CalliopeModelDefinition, *, reverse: bool = False) -> xr.Dataset:
-    import calliope.model
-
-    definition = dict(exported.definition)
     if reverse:
+        definition = dict(exported.definition)
         definition["data_tables"] = dict(reversed(definition["data_tables"].items()))
-    with tempfile.TemporaryDirectory() as directory:
-        for relative, content in exported.math_files.items():
-            path = Path(directory) / relative
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(yaml.safe_dump(dict(content)), encoding="utf-8")
-        model = calliope.model.read_dict(
-            definition, data_table_dfs=exported.data_tables, definition_path=directory
-        )
-    inputs: xr.Dataset = model.inputs
+        exported = replace(exported, definition=definition)
+    inputs: xr.Dataset = build_calliope_model(exported).inputs
     return inputs
 
 
