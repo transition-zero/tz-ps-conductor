@@ -31,6 +31,7 @@ import {
 	networkPage,
 	portFamily,
 } from "#/test/fixtures";
+import { refuseIndexedDbWrites } from "#/test/indexed-db";
 import { renderComponentGrid } from "#/test/networks";
 import { screen, userEvent, waitFor, within } from "#/test/render";
 import { LABELS } from "#/test/series";
@@ -952,9 +953,7 @@ describe("storage", () => {
 		arrange();
 		const dialog = await importFile(textFile("g.csv", "name,bus\nG1,ES1\n"));
 		await review(dialog);
-		vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-			throw new DOMException("full", "QuotaExceededError");
-		});
+		refuseIndexedDbWrites();
 
 		// Act
 		await userEvent.click(
