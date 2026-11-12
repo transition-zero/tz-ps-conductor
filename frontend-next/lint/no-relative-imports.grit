@@ -1,6 +1,7 @@
 // What: every import inside src/ uses the "@/" alias, never "./" or "../".
-// Why: the layer bans in biome.json match "@/" paths only, so a relative import would
-//   cross a layer unseen, and one form keeps imports greppable and moves cheap.
+// Why: the layer bans in biome.json match "@/" paths only, so "../" would cross a layer
+//   unseen; banning "./" too leaves one form, so a grep for a module's path finds every
+//   importer.
 // Fails: import { x } from "./x"; or "../projects/x"
 // Passes: import { x } from "@/features/projects/x";
 // Scope: src/, set in biome.json
