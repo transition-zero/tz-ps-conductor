@@ -333,7 +333,6 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 		row.status !== "deleted" &&
 		timestepsOf(field, row.key, context.series) === undefined
 	) {
-		const isUnsaved = row.status === "created";
 		return (
 			<span className="flex w-full items-center gap-2">
 				<span className="min-w-0 flex-1">{value}</span>
@@ -341,8 +340,7 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 					variant="outline"
 					size="icon-xs"
 					aria-label={`Add series for ${field.name} of ${row.key}`}
-					title={isUnsaved ? "Save the component first" : "Add series"}
-					disabled={isUnsaved}
+					title="Add series"
 					onClick={(event) => {
 						event.stopPropagation();
 						openSeries(field, row);

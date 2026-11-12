@@ -75,6 +75,7 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
+    holds_changes,
     is_kept_in_place,
     list_renamed_series,
     validate_components_change,
@@ -316,6 +317,14 @@ class _WriteRequest:
     title: str
     description: str
     restored_from: VersionId | None = None
+    components_change: ComponentsChange | None = None
+    """The components change a series change is written with."""
+
+    @property
+    def components(self) -> ComponentsChange | None:
+        if isinstance(self.content, ComponentsChange):
+            return self.content
+        return self.components_change
 
     @property
     def authored_by(self) -> RunAttempt | None:
@@ -352,9 +361,8 @@ class _WriteRequest:
 
     @property
     def series_sources(self) -> dict[SeriesIdentity, SeriesIdentity]:
-        if isinstance(self.content, ComponentsChange):
-            return list_renamed_series(self.content)
-        return {}
+        components = self.components
+        return {} if components is None else list_renamed_series(components)
 
     @property
     def run_id(self) -> str | None:
@@ -1039,11 +1047,15 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
         validate_version_text(title, description)
-        write_request = _WriteRequest(key, change, None, title, description)
+        applied = components_change if holds_changes(components_change) else None
+        write_request = _WriteRequest(
+            key, change, None, title, description, components_change=applied
+        )
         return self._write_after_any_pending_rename(
             lambda: self._write_series_appended_by_a_person(
                 write_request, change, expected_version_id
@@ -1071,8 +1083,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             carried = self._build_carried_series(
                 write_request, document, guard.expected, Path(scratch)
             )
-            comparison = read_series_comparison(document, reader, carried, change.removed_series)
-            if not comparison.changed:
+            comparison = read_series_comparison(
+                document, reader, carried, change.removed_series, write_request.series_sources
+            )
+            if not comparison.changed and write_request.components is None:
                 logger.info(
                     "a series change to network %r (project %r) changed nothing",
                     key.name,
@@ -1092,6 +1106,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 reader=reader.build_narrowed(comparison.changed),
                 carried_from=carried,
                 removed_series=change.removed_series & comparison.changed,
+                series_sources=write_request.series_sources,
             )
             written = self._write_version(key, save)
         _log_the_person_write(key, written)
@@ -1242,9 +1257,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_kept_timesteps(cleared, content.keep_indices)
         if isinstance(content, ConstraintsChange):
             return build_document_with_constraints(cleared, content.constraints)
-        if isinstance(content, ComponentsChange):
-            validate_components_change(write_request.key, content, build_parent_holdings(parent))
-            return build_document_with_components(parent, content)
+        components = write_request.components
+        if components is not None:
+            validate_components_change(write_request.key, components, build_parent_holdings(parent))
+            return build_document_with_components(parent, components)
         return cleared
 
     def _build_incoming_series_reader(

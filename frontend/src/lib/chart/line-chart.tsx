@@ -333,6 +333,21 @@ function isWhole(values: ArrayLike<number> | undefined): boolean {
 	return seen;
 }
 
+function isoAxisLabels(
+	_u: uPlot,
+	splits: number[],
+	_axisIdx: number,
+	_foundSpace: number,
+	foundIncr: number,
+): string[] {
+	return splits.map((at) => {
+		const iso = new Date(at * 1000).toISOString();
+		return foundIncr >= DAY
+			? iso.slice(0, 10)
+			: `${iso.slice(0, 10)}\n${iso.slice(11, foundIncr < 60 ? 19 : 16)}`;
+	});
+}
+
 // The labels' own width, the tick and the gap, so a long number is not cut.
 function widestLabel(
 	u: uPlot,
@@ -484,6 +499,7 @@ function drawChart(
 				: [
 						{
 							...axis,
+							...(isDated && { space: 80, values: isoAxisLabels }),
 							...(timestep !== undefined && {
 								incrs: TIME_INCREMENTS.filter((span) => span >= timestep),
 							}),

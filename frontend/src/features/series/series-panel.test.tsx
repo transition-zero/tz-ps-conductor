@@ -1,5 +1,9 @@
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import {
+	readSeriesDraft,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { screen, userEvent, waitFor, within } from "#/test/render";
 import {
@@ -12,7 +16,6 @@ import {
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
-import { readSeriesDraft, writeSeriesDraft } from "./series-draft-store";
 
 const cell = (row: number) =>
 	screen.findByTestId(gridTestId.cell(String(row), "ES1-solar"));
@@ -271,7 +274,7 @@ test.each(WRITES)(
 			}),
 		);
 		expect(
-			ask.getByText(/1 cell of p_max_pu is in the series draft/),
+			ask.getByText(/1 cell of p_max_pu is in the draft\./),
 		).toBeInTheDocument();
 		await userEvent.click(ask.getByRole("button", { name: "Discard edits" }));
 
@@ -327,15 +330,17 @@ test("saving what is left after Discard edits never reads a type's series withou
 
 	// Act
 	await userEvent.click(
-		within(
-			await screen.findByRole("region", { name: "Series draft" }),
-		).getByRole("button", { name: "Save as version…" }),
+		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
+			"button",
+			{ name: "Save version…" },
+		),
 	);
 	await userEvent.click(
-		within(await screen.findByRole("dialog", { name: /^Save / })).getByRole(
-			"button",
-			{ name: "Save as a new version" },
-		),
+		within(
+			await screen.findByRole("dialog", {
+				name: /^Save (a new version|the draft)$/,
+			}),
+		).getByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -382,10 +387,12 @@ test("Save draft… writes the cells as one version with If-Match, then goes on"
 			name: "Save draft…",
 		}),
 	);
-	const save = within(await screen.findByRole("dialog", { name: /^Save / }));
-	await userEvent.click(
-		save.getByRole("button", { name: "Save as a new version" }),
+	const save = within(
+		await screen.findByRole("dialog", {
+			name: /^Save (a new version|the draft)$/,
+		}),
 	);
+	await userEvent.click(save.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	expect(
@@ -443,10 +450,11 @@ test("a save of the sheet's draft the server finds unchanged says Nothing change
 		}),
 	);
 	await userEvent.click(
-		within(await screen.findByRole("dialog", { name: /^Save / })).getByRole(
-			"button",
-			{ name: "Save as a new version" },
-		),
+		within(
+			await screen.findByRole("dialog", {
+				name: /^Save (a new version|the draft)$/,
+			}),
+		).getByRole("button", { name: "Save version" }),
 	);
 
 	// Assert

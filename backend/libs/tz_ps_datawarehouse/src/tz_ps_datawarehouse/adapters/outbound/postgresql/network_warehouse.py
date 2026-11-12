@@ -45,6 +45,7 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
@@ -345,11 +346,21 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
         validate_version_text(title, description)
-        request = UpdateRequest(key, change, title, None, description, expected_version_id, None)
+        request = UpdateRequest(
+            key,
+            change,
+            title,
+            None,
+            description,
+            expected_version_id,
+            None,
+            components_change if holds_changes(components_change) else None,
+        )
         staged = await asyncio.to_thread(write_staged_content, self._attachment, key, change)
         try:
             written = await self._write_series_in_one_transaction(request, staged)
@@ -381,7 +392,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         network = await _lock_network(connection, request.key)
         parent = await _get_version_at(connection, request.key, network, VersionId.LATEST)
         against = await build_series_change(connection, parent, request, staged)
-        if not against.changed:
+        if not against.changed and request.components_change is None:
             return SeriesWriteResult(
                 build_version_info(parent.row), False, against.changed, against.unchanged
             )

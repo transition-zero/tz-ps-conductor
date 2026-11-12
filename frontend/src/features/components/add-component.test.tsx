@@ -234,7 +234,7 @@ test("Add puts a create in the draft, shown first in the grid, which the tree co
 	).toBeInTheDocument();
 });
 
-test("a field's unit shows its full text on hover, since a long one is cut short", async () => {
+test("a field's unit is written out in full beside its input, never cut short", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -244,7 +244,8 @@ test("a field's unit shows its full text on hover, since a long one is cut short
 
 	// Assert
 	const unit = sheet.getByText("MW", { exact: true });
-	expect(unit).toHaveAttribute("title", "MW");
+	expect(unit.className).not.toMatch(/truncate|max-w-/);
+	expect(unit).not.toHaveAttribute("title");
 });
 
 test("a type with no saved components stays in the tree while the draft creates one", async () => {
@@ -585,6 +586,42 @@ test("a required reference with two names to take is left empty", async () => {
 	expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent(
 		"Choose a bus",
 	);
+});
+
+test("the sheet tells assistive technology which fields are required", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toBeRequired();
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).not.toBeRequired();
+});
+
+test("each name's own value of a required field is required", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Add another name" }),
+	);
+	await typeInto(sheet, "Name 1", "a");
+	await typeInto(sheet, "Name 2", "b");
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Separate values for Bus" }),
+	);
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name 1" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus for a" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus for b" })).toBeRequired();
 });
 
 test("saving sends the create with only the fields set", async () => {

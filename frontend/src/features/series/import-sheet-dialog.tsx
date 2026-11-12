@@ -59,12 +59,17 @@ import { trackSeriesWritten } from "./track-series";
 
 const PREVIEW_DAYS = 7;
 
+const NO_NAMES: readonly string[] = [];
+
 interface ImportSheetDialogProps {
 	network: Network;
 	type: string;
 	componentType: string;
 	field: FieldDescription;
 	components: readonly ComponentBody[];
+	// Components the draft creates: a column naming one is not imported, since it
+	// holds nothing saved to write to.
+	unsaved?: readonly string[];
 	// Each component holding a series, with its length, from the series index.
 	held: Readonly<Record<string, number>>;
 	// The version the index was read at, which the write must still find current.
@@ -110,7 +115,7 @@ interface SheetValues {
 }
 
 type Row =
-	| { kind: "skipped"; unmatched: boolean }
+	| { kind: "skipped"; unmatched: boolean; unsaved?: string }
 	| { kind: "refused"; problem: string }
 	| {
 			kind: "ready";
@@ -125,6 +130,7 @@ function ImportSheet({
 	componentType,
 	field: { name: attribute, unit },
 	components,
+	unsaved = NO_NAMES,
 	held,
 	version,
 	over,
@@ -302,9 +308,14 @@ function ImportSheet({
 		for (const index of columns) {
 			const target = targets[index];
 			if (target === undefined || target === NOT_IMPORTED) {
+				const header = headers?.[index];
 				result.set(index, {
 					kind: "skipped",
 					unmatched: auto[index] === NOT_IMPORTED,
+					unsaved:
+						auto[index] === NOT_IMPORTED && header
+							? matchByName([readSeriesHeader(header).name], unsaved)[0]
+							: undefined,
 				});
 				continue;
 			}
@@ -348,6 +359,7 @@ function ImportSheet({
 		fitted,
 		mapped,
 		headers,
+		unsaved,
 		held,
 		unit,
 		attribute,
@@ -678,7 +690,11 @@ function ColumnResult({ row, noun }: { row: Row | undefined; noun: string }) {
 	if (row.kind === "skipped") {
 		return (
 			<span className="text-muted-foreground text-sm">
-				{row.unmatched ? `No ${noun} by this name` : "Not imported"}
+				{row.unsaved !== undefined
+					? `${row.unsaved} is not saved yet`
+					: row.unmatched
+						? `No ${noun} by this name`
+						: "Not imported"}
 			</span>
 		);
 	}

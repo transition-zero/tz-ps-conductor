@@ -81,6 +81,7 @@ export * from './comparedSeries.ts';
 export * from './compareNetworkVersionsParams.ts';
 export * from './comparisonSummary.ts';
 export * from './componentBatch.ts';
+export * from './componentBatchWithSeries.ts';
 export * from './componentBatchWrite.ts';
 export * from './componentBody.ts';
 export * from './componentBodyUnmapped.ts';

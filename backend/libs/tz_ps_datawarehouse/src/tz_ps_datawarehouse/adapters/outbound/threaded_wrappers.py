@@ -49,6 +49,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -160,6 +161,7 @@ class ThreadedNetworkWarehouse:
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
@@ -168,6 +170,7 @@ class ThreadedNetworkWarehouse:
             key,
             change,
             title,
+            components_change=components_change,
             description=description,
             expected_version_id=expected_version_id,
         )
