@@ -1211,7 +1211,8 @@ class Project:
     ) -> TimestepsSliceSummary:
         """Keep only the timesteps labelled ``keep`` of one of this project's networks, in
         axis order, cutting every series to them in one new version that holds no results.
-        Keeping every label writes nothing and answers the current version.
+        Keeping every label writes nothing and answers the current version, with the
+        warning it holds.
 
         No stored number becomes a Python object. A stale ``expected_version_id`` raises
         VersionConflictError before the labels are checked, so a client re-reads before it
@@ -1228,7 +1229,10 @@ class Project:
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:
-            return TimestepsSliceSummary(record.version, part_year_investment=None)
+            held = self._find_sliced_part_year_investment(record, range(len(record.timesteps)))
+            if held is not None:
+                warnings.warn(held.message, PartYearInvestmentWarning, stacklevel=2)
+            return TimestepsSliceSummary(record.version, part_year_investment=held)
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
