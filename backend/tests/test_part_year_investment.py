@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import Framework, NetworkDocument, NetworkKey
+from tz_ps_models import Framework, NetworkDocument, NetworkKey, PartYearInvestment
 from tz_ps_models.errors import PartYearInvestmentWarning
 
 from tz_ps_composer import Network, Project
@@ -41,7 +41,10 @@ def test_a_slice_of_a_stored_network_warns_of_part_year_investment() -> None:
 
     # Act
     with pytest.warns(PartYearInvestmentWarning, match=_WARNING):
-        project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
+        sliced = project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
+
+    # Assert
+    assert sliced.part_year_investment == PartYearInvestment(3.0)
 
 
 def test_a_slice_of_a_stored_network_that_invests_nothing_does_not_warn() -> None:
@@ -57,7 +60,10 @@ def test_a_slice_of_a_stored_network_that_invests_nothing_does_not_warn() -> Non
     # Act
     with warnings.catch_warnings():
         warnings.simplefilter("error", PartYearInvestmentWarning)
-        project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
+        sliced = project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
+
+    # Assert
+    assert sliced.part_year_investment is None
 
 
 def test_a_slice_of_a_stored_network_decides_its_warning_before_the_write(
