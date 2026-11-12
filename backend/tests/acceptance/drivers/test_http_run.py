@@ -12,12 +12,6 @@ def _build_driver_answering(problem: dict[str, Any]) -> HttpRunDriver:
     driver = HttpRunDriver("http://127.0.0.1:1/")
 
     def send(method: str, path: str, **arguments: Any) -> httpx.Response:
-        if method == "GET":
-            return httpx.Response(
-                httpx.codes.OK,
-                json={"framework": "PyPSA"},
-                request=httpx.Request(method, f"http://127.0.0.1:1/api{path}"),
-            )
         return httpx.Response(
             httpx.codes.UNPROCESSABLE_ENTITY,
             json=problem,
@@ -39,7 +33,7 @@ def test_a_refused_snapshot_weighting_is_kept_as_the_refusal() -> None:
     )
 
     # Act
-    driver.solve("acme", "baseline", {})
+    driver.solve("acme", "baseline", "PyPSA", {})
 
     # Assert
     driver.confirm_solve_refused("objective[1]", "2030-01-01T01:00:00")
@@ -53,7 +47,7 @@ def test_another_422_fails_the_solve_with_its_problem_body() -> None:
 
     # Act
     with pytest.raises(AssertionError) as failed:
-        driver.solve("acme", "baseline", {"solver_name": "nope"})
+        driver.solve("acme", "baseline", "PyPSA", {"solver_name": "nope"})
 
     # Assert
     assert "/problems/invalid-solve-params" in str(failed.value)
