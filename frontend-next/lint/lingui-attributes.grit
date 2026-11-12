@@ -1,0 +1,8 @@
+language js
+
+JsxAttribute(name=$name, initializer=$value) where {
+	$name <: r"aria-label|aria-description|aria-placeholder|aria-roledescription|aria-valuetext|title|placeholder|alt|label",
+	$value <: contains or { JsxString(), JsStringLiteralExpression() } as $text,
+	$text <: not r"[\"']{2}",
+	register_diagnostic(span=$text, message="Pass this text through Lingui: t`…` from useLingui().")
+}

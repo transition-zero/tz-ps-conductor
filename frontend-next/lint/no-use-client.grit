@@ -1,0 +1,6 @@
+language js
+
+JsDirective() as $directive where {
+	$directive <: or { contains `"use client"`, contains `"use server"` },
+	register_diagnostic(span=$directive, message="Next.js directives do nothing in this Vite SPA: remove it.")
+}

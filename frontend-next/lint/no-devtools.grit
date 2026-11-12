@@ -1,0 +1,6 @@
+language js
+
+JsModuleSource() as $source where {
+	$source <: r"[\"']@tanstack/[a-z-]*devtools.*",
+	register_diagnostic(span=$source, message="The devtools load only from src/devtools.tsx: inside the route tree they throw on unmount under jsdom.")
+}

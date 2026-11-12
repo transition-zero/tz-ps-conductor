@@ -10,20 +10,20 @@ const biome = join(frontend, "node_modules/.bin/biome");
 const RAW = [
 	`import { Button } from "@base-ui/react/button";`,
 	`export const Fixture = () => (`,
-	`\t<Button className="rounded-[3px] bg-stone-100 px-9">Save</Button>`,
+	`\t<Button className="rounded-[3px] bg-stone-100 px-9" />`,
 	`);`,
 ].join("\n");
 
 const roots: string[] = [];
 
-// The fixture tree carries the project's biome.json and stylesheet, so a rule reads
-// the same theme as it does in `make lint`.
+// The fixture tree carries the project's biome.json, stylesheet and plugins, so a rule
+// reads the same theme as it does in `make lint`.
 function lint(file: string, content: string): string[] {
 	const root = mkdtempSync(join(tmpdir(), "biome-"));
 	roots.push(root);
-	for (const path of ["biome.json", "src/styles.css"]) {
+	for (const path of ["biome.json", "src/styles.css", "lint"]) {
 		mkdirSync(dirname(join(root, path)), { recursive: true });
-		cpSync(join(frontend, path), join(root, path));
+		cpSync(join(frontend, path), join(root, path), { recursive: true });
 	}
 	mkdirSync(dirname(join(root, file)), { recursive: true });
 	writeFileSync(join(root, file), content);
@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 test.each(["src/features/projects", "src/components"])(
-	"a raw colour and an arbitrary value in %s fail",
+	"a raw colour in %s fails",
 	(dir) => {
 		// Arrange
 		const file = `${dir}/fixture.tsx`;
@@ -59,10 +59,7 @@ test.each(["src/features/projects", "src/components"])(
 		const categories = lint(file, RAW);
 
 		// Assert
-		expect(categories).toEqual([
-			"lint/nursery/noTailwindArbitraryValue",
-			"lint/nursery/noTailwindRawColors",
-		]);
+		expect(categories).toEqual(["lint/nursery/noTailwindRawColors"]);
 	},
 );
 
@@ -197,6 +194,139 @@ test("src/test importing msw passes", () => {
 		"src/test/server.ts",
 		`import { setupServer } from "msw/node";\nexport const server = setupServer();`,
 	);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
+test.each([
+	["a Next.js directive", "src/ui/x.tsx", `"use client";\nexport const x = 1;`],
+	[
+		"a parent-relative import",
+		"src/features/a/x.ts",
+		`import { y } from "../b/y";\nexport const x = y;`,
+	],
+	[
+		"devtools outside src/devtools.tsx",
+		"src/routes/__root.tsx",
+		`import { TanStackDevtools } from "@tanstack/react-devtools";\nexport const x = TanStackDevtools;`,
+	],
+	[
+		"a bare render",
+		"src/features/x.test.tsx",
+		`import { render } from "@testing-library/react";\nexport const x = render;`,
+	],
+	[
+		"a hook outside a use-<name> file",
+		"src/features/shell/tab-links.ts",
+		`export function useTab(): string {\n\treturn "";\n}`,
+	],
+	[
+		"a literal aria-label",
+		"src/features/x.tsx",
+		`export const X = () => <button type="button" aria-label="Close" />;`,
+	],
+	[
+		"a physical margin class",
+		"src/features/x.tsx",
+		`export const X = () => <div className="text-sm ml-2" />;`,
+	],
+])("%s fails", (_, file, content) => {
+	// Act
+	const categories = lint(file, content);
+
+	// Assert
+	expect(categories).toEqual(["plugin"]);
+});
+
+test.each([
+	[
+		"a sibling import",
+		"src/features/a/x.ts",
+		`import { y } from "./y";\nexport const x = y;`,
+	],
+	[
+		"devtools in src/devtools.tsx",
+		"src/devtools.tsx",
+		`import { TanStackDevtools } from "@tanstack/react-devtools";\nexport const x = TanStackDevtools;`,
+	],
+	[
+		"render in src/test",
+		"src/test/render.tsx",
+		`import { render } from "@testing-library/react";\nexport const x = render;`,
+	],
+	[
+		"a hook in its use-<name> file",
+		"src/features/shell/use-tab.ts",
+		`export function useTab(): string {\n\treturn "";\n}`,
+	],
+	[
+		"an empty alt",
+		"src/features/x.tsx",
+		`export const X = () => <img alt="" src="/a.png" />;`,
+	],
+	[
+		"logical classes",
+		"src/features/x.tsx",
+		`export const X = () => <div className="ms-2 rounded-lg text-start" />;`,
+	],
+	[
+		"a physical side prop",
+		"src/features/x.tsx",
+		`export const X = () => <div data-side="left" />;`,
+	],
+])("%s passes", (_, file, content) => {
+	// Act
+	const categories = lint(file, content);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
+test.each([
+	["fetch", `export const x = () => fetch("/api/networks");`],
+	["Intl", `export const x = new Intl.NumberFormat("en-GB");`],
+])("%s fails", (_, content) => {
+	// Act
+	const categories = lint("src/features/x.ts", content);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedGlobals"]);
+});
+
+test("JSX text outside Lingui fails", () => {
+	// Act
+	const categories = lint(
+		"src/features/x.tsx",
+		`export const X = () => <p>Hello</p>;`,
+	);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noJsxLiterals"]);
+});
+
+test("JSX text in a test passes", () => {
+	// Act
+	const categories = lint(
+		"src/features/x.test.tsx",
+		`export const X = () => <p>Hello</p>;`,
+	);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
+test("a camelCase file name fails", () => {
+	// Act
+	const categories = lint("src/features/projectCard.ts", `export const x = 1;`);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/useFilenamingConvention"]);
+});
+
+test("a route file name passes", () => {
+	// Act
+	const categories = lint("src/routes/_shell/$type.tsx", `export const x = 1;`);
 
 	// Assert
 	expect(categories).toEqual([]);

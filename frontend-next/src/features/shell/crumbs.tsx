@@ -36,8 +36,9 @@ import {
 import { ScrollArea } from "@/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 import { keepsNetworkHistory } from "./keeps-history";
-import { useReadOnlyVersion } from "./read-only-version";
-import { placeLink, useCurrentPlace } from "./tab-links";
+import { placeLink } from "./tab-links";
+import { useCurrentPlace } from "./use-current-place";
+import { useReadOnlyVersion } from "./use-read-only-version";
 
 type FooterItem = {
 	label: string;

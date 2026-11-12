@@ -1,0 +1,8 @@
+language js
+
+or { JsxAttribute(name=r"className"), `cn($_)`, `cva($_)` } as $owner where {
+	$owner <: contains or { JsxString(), JsStringLiteralExpression(), JsTemplateChunkElement() } as $classes where {
+		$classes <: r"(?s)(?:.*[\s\"'`:!])?-?(?:ml|mr|pl|pr|left|right|border-l|border-r|rounded-l|rounded-r|rounded-tl|rounded-tr|rounded-bl|rounded-br|scroll-ml|scroll-mr|scroll-pl|scroll-pr|text-left|text-right|float-left|float-right|clear-left|clear-right)(?:-[^\s\"'`]*)?(?:[\s\"'`].*)?"
+	},
+	register_diagnostic(span=$classes, message="Use logical classes: ms-, me-, ps-, pe-, start-, end-, text-start, rounded-s.")
+}

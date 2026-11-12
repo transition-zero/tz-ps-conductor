@@ -1,0 +1,7 @@
+language js
+
+JsExport() as $export where {
+	$export <: r"(?s)export\s+(?:async\s+)?(?:function\s*\*?\s*|const\s+|let\s+)(use[A-Z][A-Za-z0-9]*)\b.*"($name),
+	$filename <: not r".*/use-[a-z0-9-]+\.tsx?",
+	register_diagnostic(span=$export, message="A hook's file is use-<name>.ts: move it to a file of its own.")
+}

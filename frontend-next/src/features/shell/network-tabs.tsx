@@ -11,9 +11,9 @@ import {
 	History,
 } from "@/ui/icons";
 import { keepsNetworkHistory } from "./keeps-history";
-import { useReadOnlyVersion } from "./read-only-version";
 import { RestoreVersion } from "./restore-version";
 import { tabLinks } from "./tab-links";
+import { useReadOnlyVersion } from "./use-read-only-version";
 
 export function NetworkTabs() {
 	const { t } = useLingui();

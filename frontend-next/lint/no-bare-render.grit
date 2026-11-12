@@ -1,0 +1,6 @@
+language js
+
+`import { $imports } from "@testing-library/react"` where {
+	$imports <: contains `render` as $render,
+	register_diagnostic(span=$render, message="Render through renderWithQuery or renderWithRouter from @/test/render.")
+}
