@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tz_ps_models import ObjectKey, StepStatus, WorkflowRunStatus
+from tz_ps_models import ObjectKey, StepRecord, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
     Branch,
@@ -21,10 +21,12 @@ from tz_ps_workflow import (
     Output,
     Previous,
     StepKeyNotFoundError,
+    StepOutputNotRecordedError,
     TypeMismatchError,
     Var,
     Workflow,
     WorkflowRun,
+    get_workflow_run,
 )
 from tz_ps_workflow._run_starts import ReusedOutput, RunStart
 from tz_ps_workflow._step_outputs import StepOutputs
@@ -440,6 +442,48 @@ def test_a_handle_reads_a_reused_output_from_the_run_that_recorded_it(
     # Assert
     keys = ["first", "count/2", "count/2/add"]
     assert [again.get_step_output(key) for key in keys] == [10.0, 20.0, 19.0]
+
+
+def test_a_handle_of_a_run_that_has_ended_reads_the_rows_of_the_run_once(
+    steps: types.ModuleType, calls: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    earlier = _run_earlier(steps, calls)
+    again = get_finished_run(_build_workflow(steps).run_from(earlier, "count/3"))
+    store = get_workflow_run_store()
+    list_steps = store.list_steps
+    listed: list[str] = []
+
+    def note_and_list_steps(run_id: str) -> list[StepRecord]:
+        listed.append(run_id)
+        return list_steps(run_id)
+
+    monkeypatch.setattr(store, "list_steps", note_and_list_steps)
+    handle = get_workflow_run(again.run_id)
+
+    # Act
+    for key in ["first", "count/2", "count/2/add", "count"]:
+        handle.get_step_output(key)
+
+    # Assert
+    assert listed.count(again.run_id) == 1
+
+
+def test_a_handle_that_read_while_the_run_ran_reads_a_reused_row_that_came_later(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    earlier = _run_earlier(steps, calls)
+    again = _build_held_workflow(steps).run_from(earlier, "count/3")
+    assert steps.amounts_started.wait(timeout=30.0)
+    with pytest.raises(StepOutputNotRecordedError):
+        again.get_step_output("count/1")
+
+    # Act
+    steps.released.set()
+
+    # Assert
+    assert get_finished_run(again).get_step_output("count/1") == 16.0
 
 
 def test_a_variable_with_no_value_takes_the_value_of_the_earlier_run(

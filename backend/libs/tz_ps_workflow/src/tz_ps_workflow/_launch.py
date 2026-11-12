@@ -1,12 +1,17 @@
 from __future__ import annotations
 
-import functools
 from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
 from tz_ps_datawarehouse import ReservedProjectError, WorkflowRunStore
-from tz_ps_models import RequiredStep, WorkflowRunRecord, WorkflowRunRequest, WorkflowRunStatus
+from tz_ps_models import (
+    RequiredStep,
+    StepRecord,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
 
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import (
@@ -145,10 +150,29 @@ def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
 def _build_handle_outputs(
     store: WorkflowRunStore, record: WorkflowRunRecord, graph: WorkflowGraph
 ) -> StepOutputs:
-    """Reads the rows of the run at each read, as a reused row can come after the first."""
-    list_own_steps = functools.partial(store.list_steps, record.run_id)
-    finder = build_recording_run_finder(record, list_own_steps, store)
+    own_steps = _OwnSteps(store, record.run_id)
+    finder = build_recording_run_finder(record, own_steps.list_steps, store)
     return StepOutputs(record.run_id, get_object_store(), build_output_types(graph), finder)
+
+
+class _OwnSteps:
+    """The rows of one run, read again at each read until the run has ended, as a reused row
+    can come after the first."""
+
+    def __init__(self, store: WorkflowRunStore, run_id: str) -> None:
+        self._store = store
+        self._run_id = run_id
+        self._ended_steps: list[StepRecord] | None = None
+
+    def list_steps(self) -> list[StepRecord]:
+        if self._ended_steps is not None:
+            return self._ended_steps
+        # The status goes first, so the rows read after an end are the last rows of the run.
+        is_ended = self._store.get(self._run_id).status.is_terminal
+        steps = self._store.list_steps(self._run_id)
+        if is_ended:
+            self._ended_steps = steps
+        return steps
 
 
 def _validate_project(project: object) -> str:
