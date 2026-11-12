@@ -330,6 +330,7 @@ def _build_first_cells(
         cells,
         values=cells.values[:, :limit],
         is_held=cells.is_held[:, :limit],
+        once=None if cells.once is None else cells.once[:, :limit],
         weighting=None
         if weighting is None
         else replace(weighting, values=weighting.values[:limit]),
