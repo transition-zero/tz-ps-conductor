@@ -107,3 +107,31 @@ def test_a_slice_of_a_network_whose_framework_has_no_objective_weighting_reads_n
 
 def _refuse(*args: object, **kwargs: object) -> Any:
     raise AssertionError("the slice read the network's document")
+
+
+def test_a_slice_that_keeps_every_label_answers_the_part_year_investment_it_holds() -> None:
+    # Arrange
+    project = Project.create("acme")
+    project.save_network(_build_network("baseline"), title="create")
+
+    # Act
+    with pytest.warns(PartYearInvestmentWarning, match="charged for 9 of the year's"):
+        kept = project.slice_timesteps("baseline", _TIMESTEPS, title="slice")
+
+    # Assert
+    assert kept.part_year_investment == PartYearInvestment(9.0)
+
+
+def test_a_slice_whose_warning_is_raised_as_an_error_writes_no_version() -> None:
+    # Arrange
+    project = Project.create("acme")
+    parent = project.save_network(_build_network("baseline"), title="create")
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", PartYearInvestmentWarning)
+        with pytest.raises(PartYearInvestmentWarning, match=_WARNING):
+            project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
+
+    # Assert
+    assert project.get_network_record("baseline").version == parent

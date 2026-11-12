@@ -40,6 +40,7 @@ Left out:
 - Time-series aggregation that computes weightings (the `time-series-aggregation` example is a workflow).
 - Calliope (decision 4). Its reader already keeps `timestep_weights` on `Global`.
 - Sienna and GenX mappings. The store is framework-neutral (decision 1), so each can map to it later.
+- A cheaper `GET …/snapshot-weightings`. It builds a whole `NetworkWithoutSeriesValues`; a `Project` read from the stored document, as `version_comparison._build_full_weightings` does, would keep it cheap on a large network.
 
 ## Why this is not trivial
 
@@ -219,7 +220,7 @@ A derived value reads each per-snapshot measure as already weighted, so a sum ov
 
 ### 7. The #1106 import warning - Decided
 
-Removed once the import keeps the weightings. The import still warns of investment period weightings, which it still drops. Decided by @jed72 on 2026-11-05.
+Removed once the import keeps the weightings. The import still warns of investment period weightings, which it still drops, but only when the file's snapshots have one level: a file whose snapshots carry their period is refused (coverage gap 4), so nothing is left out of it. Decided by @jed72 on 2026-11-05; the one-level condition decided on 2026-11-12.
 
 ### 8. Where the acceptance scenarios run - Decided
 
@@ -238,7 +239,7 @@ Sub-issue 1 builds the part of the #1303 support code these scenarios need, to #
 PyPSA gives every new snapshot an objective weighting of 1 (`pypsa/network/index.py:51`, `:111-113`), and so does Composer (decision 2). A 0 appears only when a modeller or a file sets it, for example to leave warm-up snapshots out of the cost.
 
 - A network stores and imports an objective weighting of 0.
-- The solve preflight refuses a network whose objective weighting is 0 at any snapshot, and names up to 20 of those snapshots. PyPSA divides each bus price by the objective weighting, so the price, and the revenue that uses it, would be undefined there.
+- The solve preflight refuses a network whose objective weighting is 0 at any snapshot, and names up to 20 of those snapshots. PyPSA divides each bus price by the objective weighting, so the price, and the revenue that uses it, would be undefined there. Only a method with an objective (`RunMethod.has_objective`) is refused, so a power flow still runs.
 - A generators or stores weighting of 0 solves, because neither the price nor the revenue depends on it.
 
 Decided by @jed72 on 2026-11-05.

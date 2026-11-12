@@ -85,8 +85,8 @@ def list_zero_objective_problems(
     objective: Sequence[float], timesteps: Sequence[str]
 ) -> list[WeightingProblem]:
     """One problem for each snapshot whose objective weighting is 0, up to the first 20.
-    PyPSA divides each bus price by the objective weighting, so a solve cannot price
-    those snapshots."""
+    The caller counts the rest. PyPSA divides each bus price by the objective weighting,
+    so a solve cannot price those snapshots."""
     zeros = [index for index, value in enumerate(objective) if value == 0]
     return [
         WeightingProblem(
