@@ -119,6 +119,12 @@ def _build_contributions(
         for cost_type, weighting in _OPEX_WEIGHTING_BY_COST_TYPE.items()
         if not (part := statistic(cost_types=[cost_type], **_OVER_TIME)).empty
     ]
+    if not parts:
+        return pd.DataFrame(
+            index=pd.MultiIndex.from_tuples([], names=[_COMPONENT, *_GROUPS]),
+            columns=network.snapshots,
+            dtype=np.float64,
+        )
     combined = pd.concat(parts)
     return combined.groupby(level=list(range(combined.index.nlevels))).sum()
 

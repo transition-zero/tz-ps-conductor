@@ -4,10 +4,13 @@ import importlib.util
 import logging
 from typing import Any
 
+import pandas as pd
+import pypsa
 import pytest
 from tz_ps_models import NetworkModel, ObjectKey
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_solver_pypsa._measures import _build_contributions, _build_timestep_rows
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
@@ -167,3 +170,45 @@ def test_each_cost_type_s_contribution_to_opex_is_pypsa_s_value_times_its_weight
 
     # Assert
     assert stored == pytest.approx(expected, rel=SOLVE_NOISE, abs=SOLVE_NOISE)
+
+
+@requires_pypsa
+def test_a_network_with_no_running_cost_stores_an_opex_of_0() -> None:
+    # Arrange
+    model = NetworkModel.model_validate(
+        {
+            "name": "free",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ["t0", "t1"],
+            "snapshot_weightings": {"objective": [2.0, 3.0]},
+            "components": [
+                {"component_type": "Bus", "name": "b"},
+                {"component_type": "Load", "name": "demand", "bus": "b", "p_set": 10.0},
+                {
+                    "component_type": "Generator",
+                    "name": "unit",
+                    "bus": "b",
+                    "p_nom_extendable": True,
+                    "capital_cost": 1.0,
+                },
+            ],
+        }
+    )
+
+    # Act
+    stored = _read_stored_opex(model, "Generator")
+
+    # Assert
+    assert stored == [0.0, 0.0]
+
+
+def test_opex_with_no_cost_type_reported_has_no_timestep_values() -> None:
+    # Arrange
+    def statistic(**arguments: Any) -> pd.DataFrame:
+        return pd.DataFrame()
+
+    # Act
+    contributions = _build_contributions(pypsa.Network(), "opex", statistic)
+
+    # Assert
+    assert _build_timestep_rows("opex", pd.CategoricalDtype(["opex"]), contributions).empty
