@@ -340,6 +340,13 @@ section keeps only what none of them states.
   network's content, or when it writes no version: `POST …/runs` is safe that way because
   the run's `NetworkRef` names the version it loaded. A project or network `DELETE` takes
   no `If-Match`, because its storage takes no guard.
+- **A `Project` write that decides a warning returns it in its result,** as
+  `Project.slice_timesteps` returns `TimestepsSliceSummary.part_year_investment`, and its
+  route builds the `WriteWarning` from that result. Never catch the Python warning with
+  `warnings.catch_warnings`: on Python 3.13 it changes process-wide state, so two requests
+  at once swap their warnings and can leave every later warning silenced. Never read the
+  version back after the write either: a failed read answers an error for a version that
+  was written.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
   and `offset` beside `items`.** `list_components` takes `ComponentPageLimit`
   instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the
