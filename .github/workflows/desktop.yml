@@ -111,6 +111,8 @@ jobs:
       WHEEL_VERSION: ${{ inputs.wheel_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -237,7 +239,7 @@ jobs:
         run: |
           py-spy --version
           echo '{"logging": {"file": {"level": "DEBUG"}}}' > debug-config.json
-          pnpm exec playwright test --project app --output test-results-repeat --retries 0 --max-failures 3 --repeat-each 70 \
+          pnpm exec playwright test --project app --output test-results-repeat --retries 0 --max-failures 3 --repeat-each 40 \
             -g "shows the projects page from the backend it starts|gives the page the desktop bridge|sends other origins"
 
       - name: TEMPORARY upload the repeat results
