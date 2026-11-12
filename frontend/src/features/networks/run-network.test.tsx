@@ -197,7 +197,7 @@ test("Run… names the network and its version, posts a run of that version with
 	await tick();
 	expect(await pill()).toHaveTextContent(/^Running · 2m 1\ds/);
 	await tick();
-	expect(await pill()).toHaveTextContent("Succeeded · objective 1.234 × 10⁹");
+	expect(await pill()).toHaveTextContent("Succeeded · objective 1,234,000,000");
 	expect(await pill()).toHaveAttribute("title", "Objective 1,234,000,000");
 
 	const settled = reads.length;
@@ -765,7 +765,7 @@ test("a run that finishes refreshes the network's version and toasts with a link
 	// Assert
 	expect(await screen.findByText("Results of run r-1")).toBeInTheDocument();
 	expect(
-		await screen.findByText("Run finished · objective 1.234 × 10⁹."),
+		await screen.findByText("Run finished · objective 1,234,000,000."),
 	).toBeInTheDocument();
 	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
 	expect(screen.getByRole("button", { name: "Open run" })).toBeInTheDocument();
@@ -863,7 +863,7 @@ test("a run that lands on the component type page refreshes its components and t
 
 	// Assert
 	expect(
-		await screen.findByText("Run finished · objective 1.234 × 10⁹."),
+		await screen.findByText("Run finished · objective 1,234,000,000."),
 	).toBeInTheDocument();
 	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
 	await waitFor(() => expect(componentReads).toBeGreaterThan(readsBefore));
