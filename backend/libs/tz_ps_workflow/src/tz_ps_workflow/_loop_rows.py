@@ -47,11 +47,13 @@ class LoopRows:
 
     def run_reused_loop(self) -> object:
         """Runs no pass."""
+        validate_run_not_cancelled(self.report)
         self.report.record_step_started(self.key)
         return self._run_reused_row(self.key, "loop")
 
     def run_reused_pass(self, pass_number: int, item: JsonValue) -> object:
         """Calls no pass function."""
+        validate_run_not_cancelled(self.report)
         row_key = build_pass_row_key(self.key, pass_number)
         with set_log_context(step=row_key):
             self.report.record_pass_started(row_key, item)
