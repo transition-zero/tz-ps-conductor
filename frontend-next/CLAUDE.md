@@ -112,18 +112,12 @@ Change a row there and in this table together.
 
 ## Routes
 
-- **A route loads its own data with the SDK's query options,** with no load functions
-  between them:
-  - `beforeLoad` awaits `ensureQueryData` for what the route cannot render without, and
-    maps a 404 in place: `if (isApiNotFound(error)) throw notFound(); throw error;`,
-    with `isApiNotFound` from `@/lib/errors`, not the router's `isNotFound`. A redirect
-    that depends on data goes here too.
-  - `loader` starts what the page will want with `void queryClient.prefetchQuery(...)`,
-    or, for data the page shows on first paint, awaits
-    `Promise.allSettled([queryClient.ensureQueryData(...)])` with a `pendingComponent`.
-    The router's `defaultPendingMs` then keeps a local backend from flashing it.
-  - A component calls `useSuspenseQuery` or `useQuery` with the same options at the call
-    site, so the caller sees whether it suspends.
+- **A route and its component read a query through one query-options call,** the SDK's
+  own or a feature's wrapper that fixes its parameters. If the options differ, the cache
+  keys differ, and the component fetches again what the route already waited for.
+- **A missing resource maps to the shell's not-found with `isApiNotFound` from
+  `@/lib/errors`:** `if (isApiNotFound(error)) throw notFound(); throw error;`. The
+  router's `isNotFound` tests for its own not-found, not an API 404.
 - Otherwise a route file is wiring: its components come from `src/features`.
 - **`_shell.tsx` is the pathless layout every page sits under.** A new page goes in
   `src/routes/_shell/`.
@@ -139,7 +133,7 @@ Change a row there and in this table together.
   project site sets it to `/tz-ps-composer/`, and `VITE_API_BASE_URL` then names the
   API's origin plus `/api`. A test of a URL under the base reads
   `router.history.location`, not `router.state.location`, which never carries it.
-- **A not-found shows inside the shell.** A `beforeLoad` throws `notFound()` and `_shell`'s
+- **A not-found shows inside the shell.** A route throws `notFound()` and `_shell`'s
   one `notFoundComponent` draws it; an unmatched URL reaches it through `_shell/$`.
 
 ## UI
