@@ -32,7 +32,6 @@ import {
 import {
 	Field,
 	FieldContent,
-	FieldDescription,
 	FieldError,
 	FieldGroup,
 	FieldLabel,
@@ -42,7 +41,6 @@ import {
 import { ChevronDownIcon, PlayIcon } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
-import { AppliesOnlyWhen } from "./applies-only-when";
 import { Choice } from "./choice";
 import { Help } from "./help";
 import { isInFlight } from "./is-in-flight";
@@ -58,6 +56,8 @@ import {
 	solveParams,
 	solveRefusal,
 } from "./solve-options";
+import { useOptionLabel } from "./use-option-label";
+import { useOptionValueLabel } from "./use-option-value-label";
 
 export interface Post {
 	key: string;
@@ -150,6 +150,8 @@ function OptionsForm({
 	onDone: () => void;
 }) {
 	const { t, i18n } = useLingui();
+	const optionLabel = useOptionLabel();
+	const valueLabel = useOptionValueLabel();
 	const queryClient = useQueryClient();
 	const availability = useQuery({
 		...getListNetworkMethodsQueryOptions(project, name),
@@ -306,70 +308,89 @@ function OptionsForm({
 		(name) => layout.rest.some((option) => option.name === name),
 	).length;
 
+	const help = (option: SolveOption) => {
+		const blocked = blockingCondition(option, options, values.params);
+		if (blocked === undefined) return option.description;
+		const name = optionLabel(blocked.option);
+		const allowed = blocked.values
+			.map((each) => valueLabel(String(each)))
+			.join(t` or `);
+		return t`Applies only when ${name} is ${allowed}.`;
+	};
 	const optionField = (option: SolveOption, top = false) => (
 		<form.Field key={option.name} name={`params.${option.name}`}>
 			{(field) => {
-				const blocked = blockingCondition(option, options, values.params);
+				const label = optionLabel(option.name);
+				const disabled =
+					blockingCondition(option, options, values.params) !== undefined;
 				const isInvalid = !field.state.meta.isValid;
-				const note = `${field.name}-note`;
-				const error = `${field.name}-error`;
-				const describedBy =
-					[blocked && note, isInvalid && error].filter(Boolean).join(" ") ||
-					undefined;
-				const notes = (
-					<>
-						{blocked && (
-							<FieldDescription id={note}>
-								<AppliesOnlyWhen condition={blocked} />
-							</FieldDescription>
-						)}
-						{isInvalid && (
-							<FieldError id={error} errors={field.state.meta.errors} />
-						)}
-					</>
+				const error = isInvalid && (
+					<FieldError
+						id={`${field.name}-error`}
+						errors={field.state.meta.errors}
+					/>
 				);
+				const control = (
+					<OptionControl
+						id={field.name}
+						option={option}
+						value={field.state.value}
+						onValueChange={field.handleChange}
+						onBlur={field.handleBlur}
+						disabled={disabled}
+						aria-invalid={isInvalid}
+						aria-describedby={isInvalid ? `${field.name}-error` : undefined}
+						className={
+							top ? "w-full rounded-lg px-3 data-[size=default]:h-11.5" : "w-30"
+						}
+					/>
+				);
+				if (top) {
+					return (
+						<FloatingField
+							id={field.name}
+							label={label}
+							help={help(option)}
+							invalid={isInvalid}
+							disabled={disabled}
+							error={error}
+						>
+							{control}
+						</FloatingField>
+					);
+				}
 				return controlOf(option) === "rows" ? (
 					<FieldSet
 						aria-labelledby={`${field.name}-label`}
-						aria-describedby={describedBy}
+						aria-describedby={isInvalid ? `${field.name}-error` : undefined}
 						className="gap-2"
 					>
 						<FieldLegend variant="label" className="flex items-center gap-1.5">
-							<span id={`${field.name}-label`}>{option.name}</span>
-							<Help label={option.name} help={option.description} />
+							<span id={`${field.name}-label`}>{label}</span>
+							<Help label={label} help={help(option)} />
 						</FieldLegend>
 						<OptionRows
 							keys={option.allowed_keys ?? []}
 							value={Array.isArray(field.state.value) ? field.state.value : []}
 							onValueChange={field.handleChange}
-							disabled={blocked !== undefined}
+							disabled={disabled}
 						/>
-						{notes}
+						{error}
 					</FieldSet>
 				) : (
 					<Field
-						orientation={top ? "vertical" : "horizontal"}
+						orientation="horizontal"
 						data-invalid={isInvalid}
-						data-disabled={blocked !== undefined}
+						data-disabled={disabled}
 					>
 						<FieldContent>
 							<div className="flex items-center gap-1.5">
-								<FieldLabel htmlFor={field.name}>{option.name}</FieldLabel>
-								<Help label={option.name} help={option.description} />
+								<FieldLabel htmlFor={field.name}>{label}</FieldLabel>
+								<Help label={label} help={help(option)} />
 							</div>
-							{notes}
+							{error}
 						</FieldContent>
-						<OptionControl
-							id={field.name}
-							option={option}
-							value={field.state.value}
-							onValueChange={field.handleChange}
-							onBlur={field.handleBlur}
-							disabled={blocked !== undefined}
-							aria-invalid={isInvalid}
-							aria-describedby={describedBy}
-							className={top ? "w-full" : "w-30"}
-						/>
+						{control}
 					</Field>
 				);
 			}}
@@ -391,8 +412,8 @@ function OptionsForm({
 				void form.handleSubmit();
 			}}
 		>
-			<ScrollArea className="-me-4 flex max-h-[calc(84dvh-13rem)] min-h-0 flex-col">
-				<div className="flex flex-col gap-5 pe-4">
+			<ScrollArea className="-me-4 flex max-h-dialog-body min-h-0 flex-col">
+				<div className="flex flex-col gap-5 pe-4 pt-2">
 					{alert !== undefined && (
 						<p
 							role="alert"
@@ -407,14 +428,20 @@ function OptionsForm({
 						</p>
 					) : (
 						<FieldGroup className="gap-4">
-							<Field data-invalid={unavailable !== undefined}>
-								<div className="flex items-center gap-1.5">
-									<FieldLabel htmlFor="method">{t`Method`}</FieldLabel>
-									<Help label={t`Method`} help={method?.description} />
-								</div>
+							<FloatingField
+								id="method"
+								label={t`Method`}
+								help={method?.description}
+								invalid={unavailable !== undefined}
+								error={
+									unavailable !== undefined && (
+										<FieldError>{unavailable}</FieldError>
+									)
+								}
+							>
 								<Choice
 									id="method"
-									className="w-full"
+									className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
 									value={values.method}
 									items={methods.map((each) => ({
 										value: each.name,
@@ -428,10 +455,7 @@ function OptionsForm({
 										)
 									}
 								/>
-								{unavailable !== undefined && (
-									<FieldError>{unavailable}</FieldError>
-								)}
-							</Field>
+							</FloatingField>
 							{layout.top.map((option) => optionField(option, true))}
 						</FieldGroup>
 					)}
@@ -476,6 +500,42 @@ function OptionsForm({
 				</form.Subscribe>
 			</DialogFooter>
 		</form>
+	);
+}
+
+function FloatingField({
+	id,
+	label,
+	help,
+	invalid,
+	disabled = false,
+	error,
+	children,
+}: {
+	id: string;
+	label: string;
+	help: string | undefined;
+	invalid: boolean;
+	disabled?: boolean;
+	error: ReactNode;
+	children: ReactNode;
+}) {
+	return (
+		<Field data-invalid={invalid} data-disabled={disabled}>
+			<div className="group/float relative">
+				{children}
+				<FieldLabel
+					htmlFor={id}
+					className="absolute start-2 top-0 -translate-y-1/2 bg-card px-1.5 text-xs font-normal text-muted-foreground group-focus-within/float:text-brand"
+				>
+					{label}
+				</FieldLabel>
+				<span className="absolute end-2.5 top-0 flex -translate-y-1/2 bg-card px-1">
+					<Help label={label} help={help} />
+				</span>
+			</div>
+			{error}
+		</Field>
 	);
 }
 
