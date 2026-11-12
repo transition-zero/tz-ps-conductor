@@ -1,18 +1,27 @@
 from __future__ import annotations
 
+import ast
 import importlib.util
+import inspect
 import logging
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
+import pandas as pd
+import pypsa
+import pypsa.statistics.expressions
 import pytest
-from tz_ps_models import NetworkModel, ObjectKey
-from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_models import NetworkModel
+from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_solver_pypsa.solver import PyPSASolver
+from tz_ps_solver_pypsa._measures import (
+    _OPEX_COST_TYPES_BY_WEIGHTING,
+    _build_contributions,
+    _build_timestep_rows,
+)
+from tz_ps_solver_pypsa.errors import UnweightedMeasureError
 from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
-from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-from tz_ps_testing.input_handover import write_input_handover
 
 requires_pypsa = pytest.mark.skipif(
     importlib.util.find_spec("pypsa") is None, reason="pypsa runtime required"
@@ -117,21 +126,7 @@ def _build_network(unit: dict[str, Any], cost_type: str, cost: float) -> Network
     )
 
 
-def _read_stored_opex(model: NetworkModel, component_type: str) -> list[float]:
-    store = InMemoryObjectStore()
-    source = NetworkHandover(
-        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
-    )
-    write_input_handover(source, model)
-    output = NetworkHandover(
-        store,
-        topology=ObjectKey("out/topology.json"),
-        series=ObjectKey("out/series.parquet"),
-        run_values=ObjectKey("out/run_values.parquet"),
-    )
-    solved = PyPSASolver(SolverDependencies(object_store=store)).solve(
-        SolveRequest("run-1", {}, source, output, method="optimize")
-    )
+def _read_stored_opex(solved: NetworkHandover, component_type: str) -> list[float]:
     with open_connection(solved, None) as connection:
         rows = connection.execute(
             "SELECT timestep_index, sum(value) FROM read_parquet('handover://run_values') "
@@ -145,7 +140,11 @@ def _read_stored_opex(model: NetworkModel, component_type: str) -> list[float]:
 @requires_pypsa
 @pytest.mark.parametrize(("cost_type", "unit", "cost", "weighting"), COST_TYPES)
 def test_each_cost_type_s_contribution_to_opex_is_pypsa_s_value_times_its_weighting(
-    cost_type: str, unit: dict[str, Any], cost: float, weighting: tuple[float, ...]
+    cost_type: str,
+    unit: dict[str, Any],
+    cost: float,
+    weighting: tuple[float, ...],
+    solve_in_memory: Callable[[NetworkModel], NetworkHandover],
 ) -> None:
     # Arrange
     logging.getLogger("linopy").setLevel(logging.WARNING)
@@ -163,7 +162,114 @@ def test_each_cost_type_s_contribution_to_opex_is_pypsa_s_value_times_its_weight
     expected = [float(value) * weight for value, weight in zip(unweighted, weighting, strict=True)]
 
     # Act
-    stored = _read_stored_opex(model, unit["component_type"])
+    stored = _read_stored_opex(solve_in_memory(model), unit["component_type"])
 
     # Assert
     assert stored == pytest.approx(expected, rel=SOLVE_NOISE, abs=SOLVE_NOISE)
+
+
+@requires_pypsa
+def test_a_network_with_no_running_cost_stores_an_opex_of_0(
+    solve_in_memory: Callable[[NetworkModel], NetworkHandover],
+) -> None:
+    # Arrange
+    model = NetworkModel.model_validate(
+        {
+            "name": "free",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ["t0", "t1"],
+            "snapshot_weightings": {"objective": [2.0, 3.0]},
+            "components": [
+                {"component_type": "Bus", "name": "b"},
+                {"component_type": "Load", "name": "demand", "bus": "b", "p_set": 10.0},
+                {
+                    "component_type": "Generator",
+                    "name": "unit",
+                    "bus": "b",
+                    "p_nom_extendable": True,
+                    "capital_cost": 1.0,
+                },
+            ],
+        }
+    )
+
+    # Act
+    stored = _read_stored_opex(solve_in_memory(model), "Generator")
+
+    # Assert
+    assert stored == [0.0, 0.0]
+
+
+def test_opex_with_no_cost_type_reported_has_no_timestep_values() -> None:
+    # Arrange
+    def statistic(**arguments: Any) -> pd.DataFrame:
+        return pd.DataFrame()
+
+    # Act
+    contributions = _build_contributions(pypsa.Network(), "opex", statistic)
+
+    # Assert
+    assert _build_timestep_rows("opex", pd.CategoricalDtype(["opex"]), contributions).empty
+
+
+def test_opex_asks_pypsa_once_for_each_weighting() -> None:
+    # Arrange
+    asked: list[list[str]] = []
+
+    def statistic(cost_types: list[str], **arguments: Any) -> pd.DataFrame:
+        asked.append(sorted(cost_types))
+        return pd.DataFrame()
+
+    # Act
+    _build_contributions(pypsa.Network(), "opex", statistic)
+
+    # Assert
+    assert sorted(asked) == [
+        ["marginal_cost", "marginal_cost_quadratic", "marginal_cost_storage", "spill_cost"]
+        + ["stand_by_cost"],
+        ["shut_down_cost", "start_up_cost"],
+    ]
+
+
+def _read_pypsa_opex_cost_types() -> list[str]:
+    """PyPSA 1.4 holds its default cost types as a local list in ``opex``, assigned to
+    ``cost_types_`` when no cost type is given."""
+    tree = ast.parse(inspect.getsource(pypsa.statistics.expressions))
+    opex = next(
+        node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "opex"
+    )
+    assigned = next(
+        node
+        for node in ast.walk(opex)
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == "cost_types_"
+        and isinstance(node.value, ast.List)
+    )
+    return [cast(str, ast.literal_eval(element)) for element in cast(ast.List, assigned.value).elts]
+
+
+def test_opex_weights_every_cost_type_pypsa_adds_up() -> None:
+    # Act
+    weighted = [
+        cost_type
+        for cost_types in _OPEX_COST_TYPES_BY_WEIGHTING.values()
+        for cost_type in cost_types
+    ]
+
+    # Assert
+    assert sorted(weighted) == sorted(_read_pypsa_opex_cost_types())
+
+
+def test_an_over_time_measure_with_no_weighting_is_refused_by_name() -> None:
+    # Arrange
+    def statistic(**arguments: Any) -> pd.DataFrame:
+        return pd.DataFrame()
+
+    # Act
+    with pytest.raises(UnweightedMeasureError) as refused:
+        _build_contributions(pypsa.Network(), "curtailment", statistic)
+
+    # Assert
+    assert refused.value.measure == "curtailment"
+    assert "'curtailment'" in str(refused.value)

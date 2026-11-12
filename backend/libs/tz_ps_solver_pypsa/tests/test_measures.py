@@ -10,15 +10,12 @@ from typing import Any
 import pandas as pd
 import pypsa
 import pytest
-from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel, ObjectKey
-from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel
+from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_solver_pypsa._measures import build_measure_values
-from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
-from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-from tz_ps_testing.input_handover import write_input_handover
 
 requires_pypsa = pytest.mark.skipif(
     importlib.util.find_spec("pypsa") is None, reason="pypsa runtime required"
@@ -43,23 +40,6 @@ SOLVE_NOISE = 1e-4
 thousands, and the ports cancel to a total near zero, where the solves differ by 1e-5."""
 
 
-def _solve(model: NetworkModel) -> NetworkHandover:
-    store = InMemoryObjectStore()
-    source = NetworkHandover(
-        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
-    )
-    write_input_handover(source, model)
-    output = NetworkHandover(
-        store,
-        topology=ObjectKey("out/topology.json"),
-        series=ObjectKey("out/series.parquet"),
-        run_values=ObjectKey("out/run_values.parquet"),
-    )
-    return PyPSASolver(SolverDependencies(object_store=store)).solve(
-        SolveRequest("run-1", {}, source, output, method="optimize")
-    )
-
-
 def _statistics_of(model: NetworkModel) -> pypsa.Network:
     network = build_pypsa_network(model)
     network.optimize(include_objective_constant=False)
@@ -76,8 +56,9 @@ def solved(
     request: pytest.FixtureRequest,
 ) -> tuple[NetworkHandover, pypsa.Network]:
     build: Callable[..., NetworkModel] = request.getfixturevalue("build_three_node_network")
+    solve: Callable[[NetworkModel], NetworkHandover] = request.getfixturevalue("solve_in_memory")
     logging.getLogger("linopy").setLevel(logging.WARNING)
-    return _solve(build()), _statistics_of(build())
+    return solve(build()), _statistics_of(build())
 
 
 @requires_pypsa

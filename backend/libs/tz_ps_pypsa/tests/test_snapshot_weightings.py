@@ -94,3 +94,41 @@ def test_a_weighting_named_by_a_string_is_kept_over_one_whose_label_only_reads_a
     # Assert
     assert model.snapshot_weightings == {"objective": (3.0, 3.0, 3.0)}
     assert [warning.location for warning in warnings] == ["snapshot_weightings.objective"]
+
+
+@pytest.mark.parametrize("values", [["3", "x", "3"], [True, False, True]], ids=["text", "bool"])
+def test_a_weighting_that_is_not_numbers_is_left_out_and_the_import_goes_on(
+    values: list[Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    # Act
+    model, warnings = _import({"objective": values, "generators": [3.0, 3.0, 3.0]}, caplog)
+
+    # Assert
+    assert model.snapshot_weightings == {"generators": (3.0, 3.0, 3.0)}
+    assert [(warning.location, warning.value_left_out) for warning in warnings] == [
+        ("snapshot_weightings.objective", True)
+    ]
+    assert "each weighting must be a number" in warnings[0].message
+
+
+def test_a_weighting_left_out_names_where_its_first_problem_is_and_counts_the_rest(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    network = _network({})
+    snapshots = pd.Index(["s0", "s1", "s2", "s3"])
+    network.snapshots = snapshots
+    network.snapshot_weightings = pd.DataFrame(
+        {"objective": [3.0, -1.0, 3.0, float("nan")]}, index=snapshots
+    )
+
+    # Act
+    with caplog.at_level("WARNING"):
+        import_pypsa_network(network)
+    warnings = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+
+    # Assert
+    [warning] = [warning for warning in warnings if warning is not None]
+    assert "each weighting must be 0 or more at objective[1], and 1 more problem" in (
+        warning.message
+    )

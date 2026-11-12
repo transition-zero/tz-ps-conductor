@@ -254,6 +254,37 @@ def test_a_new_time_axis_with_weightings_keeps_them(network: _Network) -> None:
     }
 
 
+def test_the_time_axis_held_with_weightings_writes_the_weightings(network: _Network) -> None:
+    # Act
+    response = network.client.put(
+        f"{network.path}/timesteps",
+        json={"timesteps": _SNAPSHOTS, "snapshot_weightings": {"objective": [3.0] * 4}},
+    )
+
+    # Assert
+    assert response.status_code == httpx.codes.OK
+    _validate_against_contract("NetworkVersion", response.json())
+    assert network.read_weightings().json()["weightings"]["objective"] == [3.0] * 4
+
+
+def test_the_time_axis_held_with_weightings_and_a_stale_if_match_answers_412(
+    network: _Network,
+) -> None:
+    # Arrange
+    stale = network.write_weightings({"objective": [2.0] * len(_SNAPSHOTS)}).json()
+    _expect_ok(network.write_weightings({"objective": [4.0] * len(_SNAPSHOTS)}))
+
+    # Act
+    response = network.client.put(
+        f"{network.path}/timesteps",
+        json={"timesteps": _SNAPSHOTS, "snapshot_weightings": {"objective": [3.0] * 4}},
+        headers={"If-Match": f'"{stale["version_id"]}"'},
+    )
+
+    # Assert
+    _assert_problem(response, httpx.codes.PRECONDITION_FAILED, "precondition-failed")
+
+
 def test_a_new_time_axis_with_weightings_it_cannot_use_answers_422(network: _Network) -> None:
     # Act
     response = network.client.put(

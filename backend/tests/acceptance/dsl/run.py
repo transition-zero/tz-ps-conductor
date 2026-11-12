@@ -186,6 +186,6 @@ def _build_selection(component_type: str, name: str) -> str:
 def _parse_component(component: str) -> tuple[str, str]:
     """``component`` is the modeller's words, as ``generator "gas"``."""
     parsed = _COMPONENT.fullmatch(component)
-    if parsed is None:
+    if parsed is None or parsed["component_type"] not in _COMPONENT_TYPES:
         raise ValueError(f"{component!r} names no component")
     return _COMPONENT_TYPES[parsed["component_type"]], parsed["name"]
