@@ -19,7 +19,12 @@ from tz_ps_workflow._graph import (
     iterate_loops_in_pass,
 )
 from tz_ps_workflow._loops import OnLimit
-from tz_ps_workflow._step_keys import build_pass_key, build_step_key_in_pass, find_pass_number
+from tz_ps_workflow._step_keys import (
+    build_pass_key,
+    build_pass_row_key,
+    build_step_key_in_pass,
+    find_pass_number,
+)
 
 
 class NodeStatus(StrEnum):
@@ -54,13 +59,13 @@ def list_node_statuses(
 ) -> list[NodeState]:
     """One state for each step, loop and condition, for each pass of the loops around it, in
     the order of the graph. A loop with no pass gives its body for pass 1. A node with a
-    record answers the status of the record. A node with no record answers ``skipped`` when
-    the run did not take its path, and ``not_started`` in all other cases. A condition has no
-    record, and answers ``succeeded`` when the run went through it. When both paths of a
-    condition can run with no record, a condition in either path answers ``succeeded``. The
-    engine writes some records late, so the answer shows only what the records show. Each pass
-    writes a row of its own, but a run from before those rows shows no pass that ran no
-    step."""
+    record answers the status of the record. A node with no record answers ``reused`` in a
+    reused pass or loop, ``skipped`` when the run did not take its path, and ``not_started``
+    in all other cases. A condition has no record, and answers ``succeeded`` when the run went
+    through it. When both paths of a condition can run with no record, a condition in either
+    path answers ``succeeded``. The engine writes some records late, so the answer shows only
+    what the records show. Each pass writes a row of its own, but a run from before those rows
+    shows no pass that ran no step."""
     walk = _Walk({record.step_key: record for record in step_records})
     top = _TOP.build_gone_past_place() if run_status is WorkflowRunStatus.SUCCEEDED else _TOP
     return list(walk.iterate_block(graph.steps, top))
@@ -74,9 +79,12 @@ class _Place:
     passes: tuple[int, ...]
     is_skipped: bool
     has_run_gone_past: bool
+    is_reused: bool
 
     @property
     def unrecorded_status(self) -> NodeStatus:
+        if self.is_reused:
+            return NodeStatus.REUSED
         return NodeStatus.SKIPPED if self.is_skipped else NodeStatus.NOT_STARTED
 
     def build_step_key(self, step_id: str) -> str:
@@ -92,8 +100,13 @@ class _Place:
     def build_gone_past_place(self) -> _Place:
         return replace(self, has_run_gone_past=True)
 
+    def build_reused_place(self) -> _Place:
+        return replace(self, is_reused=True)
 
-_TOP: Final = _Place(loop_key="", passes=(), is_skipped=False, has_run_gone_past=False)
+
+_TOP: Final = _Place(
+    loop_key="", passes=(), is_skipped=False, has_run_gone_past=False, is_reused=False
+)
 
 
 @dataclass(frozen=True)
@@ -147,7 +160,17 @@ class _Walk:
         last_pass = max(self._list_pass_numbers(loop_key), default=1)
         if self._is_finished_in_later_pass(loop, place.build_pass_place(loop_key, last_pass)):
             last_pass += 1
-        return [place.build_pass_place(loop_key, number) for number in range(1, last_pass + 1)]
+        return [
+            self._build_pass_place(place, loop_key, number) for number in range(1, last_pass + 1)
+        ]
+
+    def _build_pass_place(self, place: _Place, loop_key: str, pass_number: int) -> _Place:
+        """A reused pass, and each pass of a reused loop, ran no step in this run."""
+        pass_place = place.build_pass_place(loop_key, pass_number)
+        rows = (loop_key, build_pass_row_key(loop_key, pass_number))
+        if any(self._find_status(row) is StepStatus.REUSED for row in rows):
+            return pass_place.build_reused_place()
+        return pass_place
 
     def _is_finished_in_later_pass(self, loop: Loop, place: _Place) -> bool:
         """A record after the "finished when" test shows that the test ended the loop in a
@@ -188,6 +211,10 @@ class _Walk:
         return _is_stopped_at_limit(loop) or self._holds_stopped_loop(loop, last)
 
     def _iterate_condition(self, condition: ConditionStep, place: _Place) -> Iterator[NodeState]:
+        if place.is_reused:
+            yield self._build_state(condition.step_id, place, NodeStatus.REUSED)
+            yield from self.iterate_block((*condition.then, *condition.otherwise), place)
+            return
         then = _Path(condition.then, self._holds_record(condition.then, place))
         otherwise = _Path(condition.otherwise, self._holds_record(condition.otherwise, place))
         is_reached = then.holds_record or otherwise.holds_record or place.has_run_gone_past

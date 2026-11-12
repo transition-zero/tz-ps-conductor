@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Final
 
 import pytest
+from pydantic import JsonValue
 from tz_ps_models import ObjectKey, StepRecord, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, RUN_SECONDS, get_finished_run
 from tz_ps_workflow import (
@@ -145,8 +146,12 @@ def _build_condition(
     return ConditionStep(condition_id, Var("is_large"), None, then, otherwise)
 
 
-def _build_record(step_key: str, status: StepStatus, detail: str | None = None) -> StepRecord:
-    return StepRecord(step_key=step_key, status=status, started_at=_STARTED_AT, detail=detail)
+def _build_record(
+    step_key: str, status: StepStatus, detail: str | None = None, *, item: JsonValue = None
+) -> StepRecord:
+    return StepRecord(
+        step_key=step_key, status=status, started_at=_STARTED_AT, detail=detail, item=item
+    )
 
 
 def _build_raise_gas_graph() -> WorkflowGraph:
@@ -1061,7 +1066,7 @@ def test_a_pass_of_a_loop_in_a_path_that_did_not_run_answers_skipped(
     assert states == [PassState("count", (1,), NodeStatus.SKIPPED)]
 
 
-def test_a_loop_over_a_list_that_has_not_started_answers_its_body_for_pass_1() -> None:
+def test_a_loop_over_a_list_that_has_not_started_answers_its_body_for_pass_1_and_no_pass() -> None:
     # Arrange
     years = ForEachStep("years", LoopInput(), Output("first"), (_build_step("cut-year"),))
     finished = FinishCheck(Var("is_done"), LoopInput())
@@ -1085,13 +1090,12 @@ def test_a_loop_over_a_list_that_has_not_started_answers_its_body_for_pass_1() -
         ("outer/1/years", NodeStatus.NOT_STARTED),
         ("outer/1/years/1/cut-year", NodeStatus.NOT_STARTED),
     ]
-    assert passes == [
-        PassState("outer", (1,), NodeStatus.RUNNING),
-        PassState("outer/1/years", (1, 1), NodeStatus.NOT_STARTED),
-    ]
+    assert passes == [PassState("outer", (1,), NodeStatus.RUNNING)]
 
 
-def test_a_loop_over_a_list_in_a_path_that_did_not_run_answers_its_body_skipped() -> None:
+def test_a_loop_over_a_list_in_a_path_that_did_not_run_answers_its_body_skipped_and_no_pass() -> (
+    None
+):
     # Arrange
     years = ForEachStep("years", LoopInput(), Output("first"), (_build_step("cut-year"),))
     condition = _build_condition("check", then=(_build_step("then-step"),), otherwise=(years,))
@@ -1110,7 +1114,161 @@ def test_a_loop_over_a_list_in_a_path_that_did_not_run_answers_its_body_skipped(
         ("years", NodeStatus.SKIPPED),
         ("years/1/cut-year", NodeStatus.SKIPPED),
     ]
-    assert passes == [PassState("years", (1,), NodeStatus.SKIPPED)]
+    assert passes == []
+
+
+def test_each_pass_of_a_loop_over_a_list_answers_the_item_of_its_row() -> None:
+    # Arrange
+    years = ForEachStep("years", LoopInput(), Output("first"), (_build_step("cut-year"),))
+    graph = WorkflowGraph("years", steps=(_build_step("first"), years))
+    records = [
+        _build_record("first", StepStatus.SUCCEEDED),
+        _build_record("years", StepStatus.RUNNING),
+        _build_record("years/1", StepStatus.SUCCEEDED, item=2025),
+        _build_record("years/1/cut-year", StepStatus.SUCCEEDED),
+        _build_record("years/2", StepStatus.RUNNING, item=2026),
+        _build_record("years/2/cut-year", StepStatus.RUNNING),
+    ]
+
+    # Act
+    passes = list_pass_statuses(graph, records, WorkflowRunStatus.RUNNING)
+
+    # Assert
+    assert passes == [
+        PassState("years", (1,), NodeStatus.SUCCEEDED, item=2025),
+        PassState("years", (2,), NodeStatus.RUNNING, item=2026),
+    ]
+
+
+def test_a_loop_over_a_list_that_failed_before_its_first_pass_answers_no_pass() -> None:
+    # Arrange
+    years = ForEachStep("years", LoopInput(), Output("first"), (_build_step("cut-year"),))
+    graph = WorkflowGraph("years", steps=(_build_step("first"), years))
+    records = [
+        _build_record("first", StepStatus.SUCCEEDED),
+        _build_record("years", StepStatus.FAILED),
+    ]
+
+    # Act
+    nodes = list_node_statuses(graph, records, WorkflowRunStatus.FAILED)
+    passes = list_pass_statuses(graph, records, WorkflowRunStatus.FAILED)
+
+    # Assert
+    assert _list_keys_and_statuses(nodes)[1:] == [
+        ("years", NodeStatus.FAILED),
+        ("years/1/cut-year", NodeStatus.NOT_STARTED),
+    ]
+    assert passes == []
+
+
+def _build_reused_years_graph() -> WorkflowGraph:
+    """A loop over a list whose pass holds a condition and a loop_until."""
+    condition = _build_condition("if-2032", (_build_step("raise"),), ())
+    inner = _build_loop("inner", _build_step("add"), FinishCheck(Var("is_done"), LoopInput()))
+    body = (_build_step("cut-year"), condition, inner, _build_step("solve"))
+    years = ForEachStep("years", LoopInput(), Output("first"), body)
+    return WorkflowGraph("years", steps=(_build_step("first"), years))
+
+
+def _build_records_of_a_run_from_pass_2() -> list[StepRecord]:
+    return [
+        _build_record("first", StepStatus.REUSED),
+        _build_record("years", StepStatus.SUCCEEDED),
+        _build_record("years/1", StepStatus.REUSED, item=2025),
+        _build_record("years/2", StepStatus.SUCCEEDED, item=2026),
+        _build_record("years/2/cut-year", StepStatus.SUCCEEDED),
+        _build_record("years/2/inner", StepStatus.SUCCEEDED),
+        _build_record("years/2/inner/1", StepStatus.SUCCEEDED),
+        _build_record("years/2/inner/1/add", StepStatus.SUCCEEDED),
+        _build_record("years/2/solve", StepStatus.SUCCEEDED),
+    ]
+
+
+def test_each_node_of_a_reused_pass_answers_reused() -> None:
+    # Act
+    nodes = list_node_statuses(
+        _build_reused_years_graph(),
+        _build_records_of_a_run_from_pass_2(),
+        WorkflowRunStatus.SUCCEEDED,
+    )
+
+    # Assert
+    assert _list_keys_and_statuses(nodes) == [
+        ("first", NodeStatus.REUSED),
+        ("years", NodeStatus.SUCCEEDED),
+        ("years/1/cut-year", NodeStatus.REUSED),
+        ("years/1/if-2032", NodeStatus.REUSED),
+        ("years/1/raise", NodeStatus.REUSED),
+        ("years/1/inner", NodeStatus.REUSED),
+        ("years/1/inner/1/add", NodeStatus.REUSED),
+        ("years/1/solve", NodeStatus.REUSED),
+        ("years/2/cut-year", NodeStatus.SUCCEEDED),
+        ("years/2/if-2032", NodeStatus.SUCCEEDED),
+        ("years/2/raise", NodeStatus.SKIPPED),
+        ("years/2/inner", NodeStatus.SUCCEEDED),
+        ("years/2/inner/1/add", NodeStatus.SUCCEEDED),
+        ("years/2/solve", NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_a_reused_pass_answers_reused_with_its_item_and_each_pass_of_a_loop_inside_it_reused() -> (
+    None
+):
+    # Act
+    passes = list_pass_statuses(
+        _build_reused_years_graph(),
+        _build_records_of_a_run_from_pass_2(),
+        WorkflowRunStatus.SUCCEEDED,
+    )
+
+    # Assert
+    assert passes == [
+        PassState("years", (1,), NodeStatus.REUSED, item=2025),
+        PassState("years/1/inner", (1, 1), NodeStatus.REUSED),
+        PassState("years", (2,), NodeStatus.SUCCEEDED, item=2026),
+        PassState("years/2/inner", (2, 1), NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_each_node_of_a_reused_loop_over_a_list_answers_reused_and_the_loop_no_pass() -> None:
+    # Arrange
+    records = [
+        _build_record("first", StepStatus.REUSED),
+        _build_record("years", StepStatus.REUSED),
+    ]
+
+    # Act
+    nodes = list_node_statuses(_build_reused_years_graph(), records, WorkflowRunStatus.SUCCEEDED)
+    passes = list_pass_statuses(_build_reused_years_graph(), records, WorkflowRunStatus.SUCCEEDED)
+
+    # Assert
+    assert {status for _, status in _list_keys_and_statuses(nodes)} == {NodeStatus.REUSED}
+    assert passes == []
+
+
+def test_each_node_of_a_reused_loop_until_answers_reused_and_its_pass_1_reused() -> None:
+    # Arrange
+    records = [
+        _build_record("load", StepStatus.REUSED),
+        _build_record("check-gas", StepStatus.REUSED),
+        _build_record("raise-loop", StepStatus.REUSED),
+        _build_record("save", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    nodes = list_node_statuses(_build_raise_gas_graph(), records, WorkflowRunStatus.SUCCEEDED)
+    passes = list_pass_statuses(_build_raise_gas_graph(), records, WorkflowRunStatus.SUCCEEDED)
+
+    # Assert
+    assert _list_keys_and_statuses(nodes) == [
+        ("load", NodeStatus.REUSED),
+        ("check-gas", NodeStatus.REUSED),
+        ("raise-loop", NodeStatus.REUSED),
+        ("raise-loop/1/solve", NodeStatus.REUSED),
+        ("raise-loop/1/raise", NodeStatus.REUSED),
+        ("save", NodeStatus.SUCCEEDED),
+    ]
+    assert passes == [PassState("raise-loop", (1,), NodeStatus.REUSED)]
 
 
 def test_a_pass_of_a_loop_that_has_not_started_answers_not_started(
