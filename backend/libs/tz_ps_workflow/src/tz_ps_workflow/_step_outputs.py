@@ -17,6 +17,7 @@ from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_composer import Network
 from tz_ps_workflow._loops import LoopResult
+from tz_ps_workflow._step_keys import is_pass_number, parse_step_key
 from tz_ps_workflow._step_objects import (
     build_handover_keys,
     build_handover_keys_with_run_values,
@@ -48,8 +49,6 @@ _LOOP_RESULT: Final = "loop_result"
 
 _IS_CONVERGED: Final = "is_converged"
 
-_SEPARATOR: Final = "/"
-
 # A model's own config refuses a second one, so the annotation sits inside a tuple.
 _ARBITRARY_TYPES: Final = ConfigDict(arbitrary_types_allowed=True)
 
@@ -68,10 +67,9 @@ class OutputTypes:
     passed: Mapping[str, object]
 
     def get_output_type(self, step_key: str) -> Any:
-        """A key part that is a number is a pass, because no id starts with a digit."""
-        owner, _, last = step_key.rpartition(_SEPARATOR)
-        if last.isdigit():
-            return self.passed[owner.rpartition(_SEPARATOR)[2]]
+        *owners, last = parse_step_key(step_key)
+        if is_pass_number(last):
+            return self.passed[owners[-1]]
         return self.outputs[last]
 
 
