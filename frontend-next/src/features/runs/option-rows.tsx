@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { Button } from "@/ui/button";
-import { PlusIcon, XIcon } from "@/ui/icons";
+import { XIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Choice } from "./choice";
 import type { RawRow } from "./solve-options";
@@ -23,7 +23,7 @@ export function OptionRows({
 		);
 
 	return (
-		<>
+		<div className="flex flex-col gap-1">
 			{value.map((row, index) => {
 				const number = index + 1;
 				return (
@@ -71,22 +71,6 @@ export function OptionRows({
 					</div>
 				);
 			})}
-			<Button
-				type="button"
-				variant="outline"
-				size="sm"
-				disabled={disabled}
-				className="self-start"
-				onClick={() =>
-					onValueChange([
-						...value,
-						{ id: crypto.randomUUID(), key: "", value: "" },
-					])
-				}
-			>
-				<PlusIcon />
-				{t`Add option`}
-			</Button>
-		</>
+		</div>
 	);
 }

@@ -69,7 +69,7 @@ msgstr "About {label}"
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
-#: src/features/runs/option-rows.tsx
+#: src/features/runs/solve-form.tsx
 msgid "Add option"
 msgstr "Add option"
 

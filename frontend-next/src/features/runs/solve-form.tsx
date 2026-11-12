@@ -35,10 +35,9 @@ import {
 	FieldError,
 	FieldGroup,
 	FieldLabel,
-	FieldLegend,
 	FieldSet,
 } from "@/ui/field";
-import { ChevronDownIcon, PlayIcon } from "@/ui/icons";
+import { ChevronDownIcon, PlayIcon, PlusIcon } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 import { Choice } from "./choice";
@@ -359,22 +358,53 @@ function OptionsForm({
 						</FloatingField>
 					);
 				}
+				const rows = Array.isArray(field.state.value) ? field.state.value : [];
 				return controlOf(option) === "rows" ? (
 					<FieldSet
 						aria-labelledby={`${field.name}-label`}
 						aria-describedby={isInvalid ? `${field.name}-error` : undefined}
-						className="gap-2"
+						className="gap-1.5"
 					>
-						<FieldLegend variant="label" className="flex items-center gap-1.5">
-							<span id={`${field.name}-label`}>{label}</span>
-							<Help label={label} help={help(option)} />
-						</FieldLegend>
-						<OptionRows
-							keys={option.allowed_keys ?? []}
-							value={Array.isArray(field.state.value) ? field.state.value : []}
-							onValueChange={field.handleChange}
-							disabled={disabled}
-						/>
+						<div className="flex items-center justify-between gap-3">
+							<div
+								className={cn(
+									"flex items-center gap-1.5 text-sm font-medium",
+									disabled && "opacity-50",
+								)}
+							>
+								<span id={`${field.name}-label`}>{label}</span>
+								{rows.length > 0 && (
+									<span className="inline-flex h-5.5 items-center rounded-full border border-border bg-card px-2 text-xs tabular-nums">
+										{i18n.number(rows.length)}
+									</span>
+								)}
+								<Help label={label} help={help(option)} />
+							</div>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								disabled={disabled}
+								className="-me-2 text-brand hover:text-brand"
+								onClick={() =>
+									field.handleChange([
+										...rows,
+										{ id: crypto.randomUUID(), key: "", value: "" },
+									])
+								}
+							>
+								<PlusIcon />
+								{t`Add option`}
+							</Button>
+						</div>
+						{rows.length > 0 && (
+							<OptionRows
+								keys={option.allowed_keys ?? []}
+								value={rows}
+								onValueChange={field.handleChange}
+								disabled={disabled}
+							/>
+						)}
 						{error}
 					</FieldSet>
 				) : (
