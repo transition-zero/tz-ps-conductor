@@ -198,9 +198,9 @@ class HttpRunDriver(HttpDriver):
             f"{self._network_path}/derived-values",
             json={"derived_values": [{"name": "checked", "expression": expression}]},
         )
-        _expect(written, httpx.codes.OK)
+        expect(written, httpx.codes.OK)
         response = self._send("GET", f"/runs/{self._get_run()['id']}/derived-values")
-        _expect(response, httpx.codes.OK)
+        expect(response, httpx.codes.OK)
         (result,) = response.json()["derived_values"]
         rows = [] if result["value"] is None else result["value"]["rows"]
         if len(rows) != 1:
