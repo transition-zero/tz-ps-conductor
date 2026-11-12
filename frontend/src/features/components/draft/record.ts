@@ -1,7 +1,13 @@
 import {
+	type AxisFingerprint,
+	type BaseNames,
+	type ChangedSeries,
 	changedSeries,
+	isAxisFingerprint,
+	isBaseNames,
 	isSeriesChanges,
 	isSeriesValues,
+	type SeriesCells,
 	type SeriesChanges,
 	type SeriesDraft,
 	type SeriesValues,
@@ -25,6 +31,8 @@ export interface DraftRecord {
 	values?: SeriesValues;
 	// Set only while the series part rests on another version than the components.
 	seriesBaseVersion?: string;
+	seriesBaseAxis?: AxisFingerprint;
+	seriesBaseNames?: BaseNames;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -75,7 +83,10 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
 		isSeriesChanges(value.series) &&
 		(value.values === undefined || isSeriesValues(value.values)) &&
 		(value.seriesBaseVersion === undefined ||
-			typeof value.seriesBaseVersion === "string")
+			typeof value.seriesBaseVersion === "string") &&
+		(value.seriesBaseAxis === undefined ||
+			isAxisFingerprint(value.seriesBaseAxis)) &&
+		(value.seriesBaseNames === undefined || isBaseNames(value.seriesBaseNames))
 	);
 }
 
@@ -106,6 +117,12 @@ export function recordOf(
 			: {}),
 		...(seriesBase !== undefined && seriesBase !== baseVersion
 			? { seriesBaseVersion: seriesBase }
+			: {}),
+		...(seriesBase !== undefined && series?.baseAxis !== undefined
+			? { seriesBaseAxis: series.baseAxis }
+			: {}),
+		...(seriesBase !== undefined && series?.baseNames !== undefined
+			? { seriesBaseNames: series.baseNames }
 			: {}),
 	};
 }
@@ -138,13 +155,24 @@ export function seriesPart(
 	}
 	const baseVersion = record.seriesBaseVersion ?? record.baseVersion;
 	const view = seriesViews.get(record.series);
-	if (view?.baseVersion === baseVersion && view.values === record.values) {
+	if (
+		view?.baseVersion === baseVersion &&
+		view.baseAxis === record.seriesBaseAxis &&
+		view.values === record.values &&
+		view.baseNames === record.seriesBaseNames
+	) {
 		return view;
 	}
 	const fresh: SeriesDraft = {
 		baseVersion,
+		...(record.seriesBaseAxis === undefined
+			? {}
+			: { baseAxis: record.seriesBaseAxis }),
 		changes: record.series,
 		...(record.values === undefined ? {} : { values: record.values }),
+		...(record.seriesBaseNames === undefined
+			? {}
+			: { baseNames: record.seriesBaseNames }),
 	};
 	if (changedSeries(fresh).length === 0) {
 		return undefined;
@@ -172,7 +200,9 @@ export function rememberParts(
 	if (
 		series !== undefined &&
 		series.changes === record.series &&
+		series.baseAxis === record.seriesBaseAxis &&
 		series.values === record.values &&
+		series.baseNames === record.seriesBaseNames &&
 		series.baseVersion === (record.seriesBaseVersion ?? record.baseVersion)
 	) {
 		seriesViews.set(series.changes, series);
@@ -243,45 +273,194 @@ export function followCreates(
 	}
 	const series = rekeyed(after.series, moves);
 	const values = after.values && rekeyed(after.values, moves);
-	return series === after.series && values === after.values
-		? after
-		: { ...after, series, ...(values === undefined ? {} : { values }) };
+	if (series === after.series && values === after.values) {
+		return after;
+	}
+	if (
+		after.entries.length === 0 &&
+		Object.keys(series).length === 0 &&
+		Object.keys(values ?? {}).length === 0
+	) {
+		return undefined;
+	}
+	return { ...after, series, ...(values === undefined ? {} : { values }) };
 }
 
-// The series under each component's name once the component draft is saved. A
-// deleted component's series are left out.
+type ByComponent<T> = Record<string, Record<string, Record<string, T>>>;
+
+// Undefined for a component the draft deletes.
+export function savedName(component: Draft, key: EntryKey): string | undefined {
+	if (deletedBy(component, key) !== undefined) {
+		return undefined;
+	}
+	const entry = findEntry(component, key);
+	return entry === undefined ? key.name : currentName(entry);
+}
+
+// What each series is named once the component draft is saved. A deleted component's
+// series are left out.
+export function afterBatch<T>(
+	byType: ByComponent<T>,
+	component: Draft | undefined,
+): ByComponent<T> {
+	if (component === undefined) {
+		return byType;
+	}
+	const moves = new Map<string, Map<string, string | undefined>>();
+	for (const [type, attributes] of Object.entries(byType)) {
+		for (const key of new Set(
+			Object.values(attributes).flatMap((components) =>
+				Object.keys(components),
+			),
+		)) {
+			const name = savedName(component, { type, name: key });
+			if (name !== key) {
+				const names = moves.get(type) ?? new Map();
+				names.set(key, name);
+				moves.set(type, names);
+			}
+		}
+	}
+	return moves.size === 0 ? byType : rekeyed(byType, moves);
+}
+
 export function seriesAfterBatch(
 	series: SeriesDraft,
 	component: Draft | undefined,
 ): SeriesDraft {
-	if (component === undefined) {
-		return series;
-	}
-	const moves = new Map<string, Map<string, string | undefined>>();
-	for (const { type, component: key } of changedSeries(series)) {
-		const entryKey = { type, name: key };
-		const entry = findEntry(component, entryKey);
-		const name =
-			deletedBy(component, entryKey) !== undefined
-				? undefined
-				: entry === undefined
-					? key
-					: currentName(entry);
-		if (name !== key) {
-			const names = moves.get(type) ?? new Map();
-			names.set(key, name);
-			moves.set(type, names);
+	const changes = afterBatch(series.changes, component);
+	const values = series.values && afterBatch(series.values, component);
+	return changes === series.changes && values === series.values
+		? series
+		: {
+				baseVersion: series.baseVersion,
+				...(series.baseAxis === undefined ? {} : { baseAxis: series.baseAxis }),
+				changes,
+				...(values === undefined ? {} : { values }),
+			};
+}
+
+// A series left on its base under the name a save gave its component keeps the name
+// it has at that base, where Re-apply reads it.
+function afterSentRenames(series: SeriesDraft, sent: Draft): SeriesDraft {
+	const names: BaseNames = {};
+	const held: ByComponent<unknown>[] = [series.changes, series.values ?? {}];
+	for (const byType of held) {
+		for (const [type, attributes] of Object.entries(byType)) {
+			for (const key of Object.values(attributes).flatMap(Object.keys)) {
+				const to = savedName(sent, { type, name: key });
+				const was = series.baseNames?.[type]?.[key] ?? key;
+				if (to !== undefined && to !== was) {
+					names[type] = { ...names[type], [to]: was };
+				}
+			}
 		}
 	}
-	if (moves.size === 0) {
-		return series;
-	}
-	const values = series.values && rekeyed(series.values, moves);
-	return {
-		baseVersion: series.baseVersion,
-		changes: rekeyed(series.changes, moves),
-		...(values === undefined ? {} : { values }),
+	const { baseNames: _, ...moved } = seriesAfterBatch(series, sent);
+	return Object.keys(names).length === 0
+		? moved
+		: { ...moved, baseNames: names };
+}
+
+function unsentCells(cells: SeriesCells, sent: SeriesCells = {}): SeriesCells {
+	return Object.fromEntries(
+		Object.entries(cells).filter(([index, text]) => sent[index] !== text),
+	);
+}
+
+function sameArray(
+	a: Float64Array | undefined,
+	b: Float64Array | undefined,
+): boolean {
+	return (
+		a === b ||
+		(a !== undefined &&
+			b !== undefined &&
+			a.length === b.length &&
+			a.every((value, index) => Object.is(value, b[index])))
+	);
+}
+
+function put<T>(byType: ByComponent<T>, at: ChangedSeries, value: T) {
+	const attributes = byType[at.type] ?? {};
+	attributes[at.attribute] = {
+		...attributes[at.attribute],
+		[at.component]: value,
 	};
+	byType[at.type] = attributes;
+}
+
+// What the draft holds that the save of `saved` did not send: an entry, a series cell
+// or a whole series another tab changed while the save was in flight, still on the
+// base it was drafted on. Compared by value, since a record another tab wrote is read
+// back as new objects. A sent cell is kept while the whole series under it is, since
+// without it Re-apply would send the array's value there instead. What is kept of a
+// component the save renamed moves to its new name, since the old one is gone.
+export function withoutSaved(
+	current: DraftRecord | undefined,
+	saved: DraftRecord,
+): DraftRecord | undefined {
+	if (current === undefined || current === saved) {
+		return undefined;
+	}
+	const sentEntries = new Set(
+		saved.entries.map((entry) => JSON.stringify(entry)),
+	);
+	const entries = current.entries.filter(
+		(entry) => !sentEntries.has(JSON.stringify(entry)),
+	);
+	const sentUpdates: Draft = {
+		baseVersion: current.baseVersion,
+		entries: current.entries.filter(
+			(entry) => entry.op === "update" && !entries.includes(entry),
+		),
+	};
+	const series = seriesPart(current);
+	const changes: SeriesChanges = {};
+	const values: SeriesValues = {};
+	for (const item of changedSeries(series)) {
+		const at = (byType: ByComponent<unknown> | undefined) =>
+			byType?.[item.type]?.[item.attribute]?.[item.component];
+		const keepsValues = !sameArray(
+			item.values,
+			at(saved.values) as Float64Array | undefined,
+		);
+		const cells = keepsValues
+			? item.cells
+			: unsentCells(item.cells, at(saved.series) as SeriesCells | undefined);
+		if (Object.keys(cells).length > 0) {
+			put(changes, item, cells);
+		}
+		if (keepsValues && item.values !== undefined) {
+			put(values, item, item.values);
+		}
+	}
+	return recordOf(
+		{ baseVersion: current.baseVersion, entries },
+		series &&
+			afterSentRenames(
+				{
+					baseVersion: series.baseVersion,
+					...(series.baseAxis === undefined
+						? {}
+						: { baseAxis: series.baseAxis }),
+					changes,
+					...(Object.keys(values).length > 0 ? { values } : {}),
+					...(series.baseNames === undefined
+						? {}
+						: { baseNames: series.baseNames }),
+				},
+				sentUpdates,
+			),
+	);
+}
+
+// Whether both parts of the draft rest on `version`.
+export function restsOn(record: DraftRecord, version: string): boolean {
+	return (
+		record.baseVersion === version &&
+		(record.seriesBaseVersion ?? version) === version
+	);
 }
 
 const counted = new WeakMap<object, number>();

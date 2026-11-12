@@ -295,7 +295,7 @@ test("a paste into an output does nothing, and leaves no series draft behind", a
 	expect(await cell(0, "ES1-solar")).toHaveTextContent("10");
 	expect(await cell(1, "ES1-solar")).toHaveTextContent("20");
 	expect(screen.queryByText(/edited/)).toBeNull();
-	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Draft" })).toBeNull();
 	unmount();
 	forgetLoadedDrafts();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
@@ -303,7 +303,7 @@ test("a paste into an output does nothing, and leaves no series draft behind", a
 		initialLocation: `${SET}?attribute=p_max_pu`,
 	});
 	await cell(0, "ES1-solar");
-	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Draft" })).toBeNull();
 });
 
 test("Without a series narrows an output to the generators its output index leaves out", async () => {
@@ -432,7 +432,7 @@ test("an older version of an input series is read-only, pinned to that version",
 	]) {
 		expect(screen.queryByRole("button", { name })).toBeNull();
 	}
-	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Draft" })).toBeNull();
 	expect(new Set(reads.components)).toEqual(new Set(["v-10"]));
 	expect(new Set(series.map((read) => read.version))).toEqual(
 		new Set(["v-10"]),

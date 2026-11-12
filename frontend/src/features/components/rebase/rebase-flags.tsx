@@ -6,7 +6,7 @@ import type { Choice, RebaseItem } from "../draft/rebase";
 import { shownValue } from "../format-value";
 import { type TypeNames, typeNameOf } from "../type-label";
 
-function Toggle({
+export function Toggle({
 	pressed,
 	onClick,
 	children,

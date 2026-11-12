@@ -6,6 +6,11 @@ import {
 import { storeInIndexedDb } from "./indexed-db";
 
 type Place = { project?: string; network?: string };
+type Stored = Place & {
+	baseVersion?: string;
+	series?: unknown;
+	seriesBaseVersion?: string;
+};
 
 // As a page that was open before would have left it.
 export function storeDraft(
@@ -14,13 +19,16 @@ export function storeDraft(
 		project = "Iberia 2035",
 		network = "iberia-base",
 		baseVersion = "v-8",
+		series = {},
+		seriesBaseVersion,
 		stamp,
-	}: Place & { baseVersion?: string; stamp?: string } = {},
+	}: Stored & { stamp?: string } = {},
 ) {
 	storeInIndexedDb("composer", DRAFT_STORE, draftKey(project, network), {
 		baseVersion,
 		entries,
-		series: {},
+		series,
+		...(seriesBaseVersion === undefined ? {} : { seriesBaseVersion }),
 		...(stamp === undefined ? {} : { stamp }),
 	});
 }
@@ -28,13 +36,32 @@ export function storeDraft(
 // As another tab writes it, and tells this one.
 export function storeDraftFromAnotherTab(
 	entries: unknown[],
-	place: Place & { baseVersion?: string } = {},
+	place: Stored = {},
 ) {
 	storeDraft(entries, { ...place, stamp: crypto.randomUUID() });
-	const channel = new BroadcastChannel("composer.drafts");
-	channel.postMessage(
-		draftKey(place.project ?? "Iberia 2035", place.network ?? "iberia-base"),
+	tellOtherTabs(place);
+}
+
+// As another tab's Save or Discard leaves it.
+export function clearDraftFromAnotherTab({
+	project = "Iberia 2035",
+	network = "iberia-base",
+}: Place = {}) {
+	storeInIndexedDb(
+		"composer",
+		DRAFT_STORE,
+		draftKey(project, network),
+		undefined,
 	);
+	tellOtherTabs({ project, network });
+}
+
+function tellOtherTabs({
+	project = "Iberia 2035",
+	network = "iberia-base",
+}: Place) {
+	const channel = new BroadcastChannel("composer.drafts");
+	channel.postMessage(draftKey(project, network));
 	channel.close();
 }
 

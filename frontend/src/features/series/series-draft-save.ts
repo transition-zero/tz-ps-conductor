@@ -2,17 +2,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
-import {
-	getGetNetworkSuspenseQueryOptions,
-	updateNetworkSeries,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetNetworkSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import type { Draft } from "#/features/components/draft/draft";
-import { seriesAfterBatch } from "#/features/components/draft/record";
-import {
-	loadSeriesDraft,
-	writeSeriesDraft,
-} from "#/features/components/draft/store";
+import { type Draft, deletedBy } from "#/features/components/draft/draft";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import {
 	singular,
@@ -20,19 +12,17 @@ import {
 	typeLabel,
 	typeNameOf,
 } from "#/features/components/type-label";
-import { problemSlug, readProblem } from "#/features/forms/problem";
 import { plural } from "#/lib/format-number";
 import {
 	type ChangedSeries,
 	changedSeries,
 	editedSeries,
+	extendedFloat,
 	fallbackOf,
 	type SeriesDraft,
 } from "./series-draft";
 import { attributeSeriesQueryOptions } from "./series-read";
 import { sameValues, type VersionText } from "./series-save";
-import { ifMatch, settle } from "./series-write";
-import { trackSeriesWritten } from "./track-series";
 
 type NetworkRef = Pick<Network, "project" | "name" | "framework">;
 
@@ -59,25 +49,18 @@ function byAttribute(
 	return grouped;
 }
 
-const extendedFloat = (value: number): ExtendedFloat =>
-	Number.isFinite(value)
-		? value
-		: Number.isNaN(value)
-			? "NaN"
-			: value > 0
-				? "Infinity"
-				: "-Infinity";
-
-// Only the edited components are read. Each edited series in full, since the PATCH replaces a series whole: the values
-// held at the draft's base, or the component's fallback where it holds none, with
-// the draft's cells over them. A series the edits leave as held is not sent. The
-// held values are read afresh: a cached copy can predate the base that Keep my
-// changes moved to, and the If-Match would not catch it. The rows are read again once
-// invalidated, since a component save can have just created the component.
+// Keyed by the draft's keys, as the draft is; only the edited components are read.
+// Each edited series in full, since a series write replaces a series whole: the values
+// held at the draft's base, or the component's fallback where it holds none, with the
+// draft's cells over them. A component the draft creates holds nothing yet, and takes
+// its fallback from the create; one it deletes is left out. A series the edits leave
+// as held is not sent. The held values are read afresh: a cached copy can predate the
+// base a Re-apply moved the draft to, and the If-Match would not catch it.
 export async function draftPatch(
 	queryClient: QueryClient,
 	{ project, name, framework }: NetworkRef,
 	draft: SeriesDraft,
+	components: Draft | undefined,
 ): Promise<DraftPatch> {
 	const patch: SeriesPatch = {};
 	const problems: string[] = [];
@@ -92,37 +75,57 @@ export async function draftPatch(
 				getGetNetworkSuspenseQueryOptions(project, name),
 			),
 		]);
-		for (const [attribute, components] of Object.entries(attributes)) {
+		const created = new Map(
+			(components?.entries ?? []).flatMap((entry) =>
+				entry.op === "create" && entry.type === type
+					? [[entry.name, entry.body] as const]
+					: [],
+			),
+		);
+		const kept = (component: string) =>
+			components === undefined ||
+			deletedBy(components, { type, name: component }) === undefined;
+		for (const [attribute, edited] of Object.entries(attributes)) {
 			const field = description.fields.find((item) => item.name === attribute);
-			const held = await queryClient.fetchQuery({
-				...attributeSeriesQueryOptions(
-					{
-						project,
-						network: name,
-						type,
-						attribute,
-						components: Object.keys(components),
-					},
-					{ steps: timesteps.length },
-				),
-				staleTime: 0,
-			});
-			if (held.version_id !== draft.baseVersion) {
+			const saved = Object.keys(edited).filter(
+				(component) => !created.has(component) && kept(component),
+			);
+			const held =
+				saved.length === 0
+					? undefined
+					: await queryClient.fetchQuery({
+							...attributeSeriesQueryOptions(
+								{
+									project,
+									network: name,
+									type,
+									attribute,
+									components: saved,
+								},
+								{ steps: timesteps.length },
+							),
+							staleTime: 0,
+						});
+			if (held !== undefined && held.version_id !== draft.baseVersion) {
 				return { stale: true };
 			}
 			for (const [component, { cells, values: whole }] of Object.entries(
-				components,
+				edited,
 			)) {
-				const body = rows.items.find((row) => row.name === component);
+				if (!kept(component)) {
+					continue;
+				}
+				const body =
+					created.get(component) ??
+					rows.items.find((row) => row.name === component);
 				if (body === undefined) {
 					problems.push(`${component} is no longer in ${name}.`);
 					continue;
 				}
+				const before = held?.series[component];
 				const values = editedSeries(
-					whole === undefined
-						? held.series[component]
-						: Array.from(whole, extendedFloat),
-					held.timesteps.length,
+					whole === undefined ? before : Array.from(whole, extendedFloat),
+					held?.timesteps.length ?? timesteps.length,
 					field && fallbackOf(field, body[attribute]),
 					cells,
 				);
@@ -133,8 +136,8 @@ export async function draftPatch(
 					);
 				} else if (
 					!(
-						held.series[component] !== undefined &&
-						sameValues(held.series[component], values as ExtendedFloat[])
+						before !== undefined &&
+						sameValues(before, values as ExtendedFloat[])
 					)
 				) {
 					const typePatch = patch[type] ?? {};
@@ -198,70 +201,27 @@ export function draftVersionText(
 	return { title, description: `Edited ${parts.join("; ")} in the grid.` };
 }
 
-export type FollowingSave =
-	| { kind: "saved"; version: string; count: number }
-	| { kind: "unchanged" }
-	| { kind: "kept"; reason: string };
+export interface SeriesKey {
+	type: string;
+	attribute: string;
+	component: string;
+}
 
-/**
- * Saves the series draft as the version after `version`, which a component save has
- * just written from `saved`. A series draft on another base is left alone, as is one
- * that cannot be saved: it keeps its own Save bar, rebased onto `version` unless the
- * network moved on again.
- */
-export async function saveSeriesDraftAfter(
-	queryClient: QueryClient,
-	network: NetworkRef,
-	saved: Draft,
-	version: string,
-	typeNames: TypeNames,
-): Promise<FollowingSave | undefined> {
-	const { project, name } = network;
-	const draft = await loadSeriesDraft(project, name);
-	if (draft === undefined || draft.baseVersion !== saved.baseVersion) {
+// A refusal locates a series as `<ComponentType>.<name>.<attribute>`, and a name may
+// itself hold dots. `tokens` maps each type's singular name to its url token.
+export function locateSeries(
+	location: string,
+	tokens: ReadonlyMap<string, string>,
+): SeriesKey | undefined {
+	const first = location.indexOf(".");
+	const last = location.lastIndexOf(".");
+	const type = tokens.get(location.slice(0, first));
+	if (first === -1 || last <= first || type === undefined) {
 		return undefined;
 	}
-	const rebased = {
-		...seriesAfterBatch(draft, saved),
-		baseVersion: version,
+	return {
+		type,
+		component: location.slice(first + 1, last),
+		attribute: location.slice(last + 1),
 	};
-	const keep = (reason: string): FollowingSave => {
-		writeSeriesDraft(project, name, rebased);
-		return { kind: "kept", reason };
-	};
-	try {
-		const built = await draftPatch(queryClient, network, rebased);
-		if ("stale" in built) {
-			return { kind: "kept", reason: `${name} changed after the save.` };
-		}
-		if ("problems" in built) {
-			return keep(built.problems.join(" "));
-		}
-		if (built.count === 0) {
-			writeSeriesDraft(project, name, undefined);
-			return { kind: "unchanged" };
-		}
-		const { title, description } = draftVersionText(rebased, typeNames);
-		const written = await updateNetworkSeries(
-			project,
-			name,
-			built.patch,
-			{ title, description },
-			{ headers: ifMatch(version) },
-		);
-		writeSeriesDraft(project, name, undefined);
-		if (!written.created) {
-			return { kind: "unchanged" };
-		}
-		trackSeriesWritten("series_edited", Object.keys(built.patch));
-		await settle(queryClient, network);
-		return { kind: "saved", version: written.version_id, count: built.count };
-	} catch (error) {
-		const problem = readProblem(error);
-		const slug = problem === undefined ? undefined : problemSlug(problem);
-		if (slug === "precondition-failed" || slug === "version-conflict") {
-			return { kind: "kept", reason: `${name} changed after the save.` };
-		}
-		return keep(problem?.detail ?? "Could not save the series.");
-	}
 }
