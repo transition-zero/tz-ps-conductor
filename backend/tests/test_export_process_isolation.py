@@ -10,12 +10,14 @@ import sys
 from pathlib import Path
 
 import pytest
+from tz_ps_testing.paths import BACKEND
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import ENV_VAR
 
-_BACKEND = Path(__file__).parent.parent
 _CHILD = "tests.support.export_api_child"
+# One TIMEOUT_SECONDS for each wait in the child, its import and its export, and one for start-up.
+_CHILD_TIMEOUT_SECONDS = 3 * TIMEOUT_SECONDS
 _FIXTURE = Path(__file__).parent / "fixtures" / "example_3.nc"
 
 pytestmark = pytest.mark.slow
@@ -30,12 +32,12 @@ def test_an_export_through_the_api_imports_no_framework_library_in_the_api_proce
     # Act
     finished = subprocess.run(
         [sys.executable, "-m", _CHILD, str(_FIXTURE)],
-        cwd=_BACKEND,
+        cwd=BACKEND,
         capture_output=True,
         text=True,
         check=False,
         env=environment,
-        timeout=TIMEOUT_SECONDS,
+        timeout=_CHILD_TIMEOUT_SECONDS,
     )
 
     # Assert
