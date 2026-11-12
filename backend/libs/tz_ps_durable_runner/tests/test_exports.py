@@ -27,6 +27,7 @@ from tz_ps_models import (
     ExportOutcome,
     ExportRequest,
     ExportStatus,
+    NetworkExport,
     ObjectKey,
     VersionId,
 )
@@ -234,6 +235,42 @@ def test_an_export_whose_workflow_an_older_version_wrote_runs_again_under_a_new_
     rerun = exports.get(export_id)
     assert rerun.status is ExportStatus.SUCCEEDED
     assert rerun.workflow_id not in (None, stranded)
+
+
+class _StaleSnapshotStore:
+    """Lists what another sweep listed before it moved the claim."""
+
+    def __init__(self, store: ExportStore, snapshot: list[NetworkExport]) -> None:
+        self._store = store
+        self._snapshot = snapshot
+
+    def list_pending_dispatches(self) -> list[NetworkExport]:
+        return self._snapshot
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
+
+
+def test_an_export_another_sweep_submitted_again_keeps_its_replacement(
+    exports: ExportStore, export_steps: ExportSteps
+) -> None:
+    # Arrange
+    export_id = _submit_export(exports)
+    stranded = f"{export_id}:00000000"
+    exports.record_dispatch(export_id, stranded)
+    with SetWorkflowID(stranded), SetEnqueueOptions(app_version=_OLDER_VERSION):
+        DBOS.enqueue_workflow(EXPORT_QUEUE_NAME, export_durably, export_id)
+    snapshot = exports.list_pending_dispatches()
+    assert submit_stranded_exports(exports, export_steps) == [export_id]
+
+    # Act
+    submitted = submit_stranded_exports(_StaleSnapshotStore(exports, snapshot), export_steps)
+
+    # Assert
+    export_steps.release.set()
+    _wait_for_the_outcome(exports, export_id)
+    assert submitted == []
+    assert exports.get(export_id).status is ExportStatus.SUCCEEDED
 
 
 def test_an_export_whose_workflow_ended_without_an_outcome_is_failed(

@@ -104,7 +104,6 @@ def submit_stranded_imports(store: ImportStore, steps: ImportSteps) -> list[str]
     jobs = _StrandedJobs(
         noun="import",
         claims=store,
-        has_outcome=lambda import_id: store.get(import_id).outcome is not None,
         submit_workflow=submit_import_workflow,
         # Through the steps, which delete the staged file once the outcome is recorded.
         record_ended=lambda import_id: steps.record_outcome(
@@ -122,7 +121,6 @@ def submit_stranded_exports(store: ExportStore, steps: ExportSteps) -> list[str]
     jobs = _StrandedJobs(
         noun="export",
         claims=store,
-        has_outcome=lambda export_id: store.get(export_id).outcome is not None,
         submit_workflow=submit_export_workflow,
         record_ended=lambda export_id: steps.record_outcome(
             export_id, _EXPORT_ENDED_WITHOUT_OUTCOME
@@ -131,7 +129,17 @@ def submit_stranded_exports(store: ExportStore, steps: ExportSteps) -> list[str]
     return _submit_stranded(jobs, pending)
 
 
+class _Claim(Protocol):
+    @property
+    def workflow_id(self) -> str | None: ...
+
+    @property
+    def outcome(self) -> object | None: ...
+
+
 class _Claims(Protocol):
+    def get(self, job_id: str, /) -> _Claim: ...
+
     def record_dispatch(self, job_id: str, workflow_id: str, /) -> RecordResult: ...
 
     def record_redispatch(self, job_id: str, held_by: str, workflow_id: str, /) -> RecordResult: ...
@@ -147,7 +155,6 @@ class _PendingJob:
 class _StrandedJobs:
     noun: str
     claims: _Claims
-    has_outcome: Callable[[str], bool]
     submit_workflow: Callable[[str, str], None]
     record_ended: Callable[[str], None]
 
@@ -172,7 +179,7 @@ def _submit_stranded(jobs: _StrandedJobs, pending: list[_PendingJob]) -> list[st
 
 
 def _submit_stranded_job(jobs: _StrandedJobs, pending: _PendingJob) -> bool:
-    if jobs.has_outcome(pending.job_id):
+    if jobs.claims.get(pending.job_id).outcome is not None:
         # list_pending_dispatches() is a snapshot, and a submission that failed to
         # enqueue records its outcome while this sweep runs.
         return False
@@ -188,8 +195,15 @@ def _submit_stranded_job(jobs: _StrandedJobs, pending: _PendingJob) -> bool:
             return False
         return _submit_again(jobs, pending.job_id, pending.workflow_id)
     if status.status != WorkflowStatusString.SUCCESS.value:
-        jobs.record_ended(pending.job_id)
+        _record_ended_if_still_claimed(jobs, pending)
     return False
+
+
+def _record_ended_if_still_claimed(jobs: _StrandedJobs, pending: _PendingJob) -> None:
+    """Reads the claim after the workflow's status: a sweep moves the claim before it
+    cancels the workflow, so another sweep's cancel is seen as a moved claim."""
+    if jobs.claims.get(pending.job_id).workflow_id == pending.workflow_id:
+        jobs.record_ended(pending.job_id)
 
 
 def _submit_unclaimed(jobs: _StrandedJobs, job_id: str) -> None:
