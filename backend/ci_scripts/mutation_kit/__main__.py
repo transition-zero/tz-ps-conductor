@@ -2,7 +2,10 @@
 
     python -m ci_scripts.mutation_kit --settings mutation.toml plan
     python -m ci_scripts.mutation_kit --settings mutation.toml check [--package NAME]
-    python -m ci_scripts.mutation_kit --settings mutation.toml coverage --output DIR
+    python -m ci_scripts.mutation_kit --settings mutation.toml coverage --output DIR \\
+        [-- PYTEST_ARGUMENT...]
+    python -m ci_scripts.mutation_kit --settings mutation.toml combine --shards DIR \\
+        --output DIR
     python -m ci_scripts.mutation_kit --settings mutation.toml mutate --package NAME \\
         --coverage DIR --output DIR
     python -m ci_scripts.mutation_kit --settings mutation.toml report --coverage DIR \\
@@ -40,7 +43,12 @@ def _build_parser() -> argparse.ArgumentParser:
     check.set_defaults(command=_check)
     coverage = commands.add_parser("coverage")
     coverage.add_argument("--output", required=True)
+    coverage.add_argument("pytest_arguments", nargs="*")
     coverage.set_defaults(command=_coverage)
+    combine = commands.add_parser("combine")
+    for name in ("--shards", "--output"):
+        combine.add_argument(name, required=True)
+    combine.set_defaults(command=_combine)
     mutate = commands.add_parser("mutate")
     for name in ("--package", "--coverage", "--output"):
         mutate.add_argument(name, required=True)
@@ -78,11 +86,22 @@ def _check(settings: Settings, options: argparse.Namespace) -> int:
 def _coverage(settings: Settings, options: argparse.Namespace) -> int:
     from .coverage_run import run_coverage
 
-    exit_code = run_coverage(settings, Path(options.output))
+    exit_code = run_coverage(settings, Path(options.output), options.pytest_arguments)
     if exit_code == 1:
         print("Some tests fail without a mutant; the kill matrix leaves them out.", file=sys.stderr)
         return 0
     return exit_code
+
+
+def _combine(settings: Settings, options: argparse.Namespace) -> int:
+    from .coverage_combine import EmptyShardsError, combine_coverage
+
+    try:
+        combine_coverage(Path(options.shards), Path(options.output))
+    except EmptyShardsError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
 
 
 def _mutate(settings: Settings, options: argparse.Namespace) -> int:

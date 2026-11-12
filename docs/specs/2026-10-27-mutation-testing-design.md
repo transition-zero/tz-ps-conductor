@@ -170,7 +170,10 @@ the file. The kit refuses an unknown key.
   It lists every failing test, grouped by message.
 - `coverage` runs the suite once with `pytest_args`, `--cov-context=test` and the kit's
   pytest plugin. It writes coverage.py's data file and each test's result and duration. A
-  test that `pytest_args` leaves out is in neither.
+  test that `pytest_args` leaves out is in neither. It gives pytest the arguments after
+  `--`, so the workflow runs one part of the suite in each job with `-- --shard=K/N`.
+- `combine` merges the coverage runs in the folders of `--shards` into one folder, as one
+  run of the whole suite writes it.
 - `mutate` runs mutmut on one package until `mutmut_minutes`. Then it fills the package's
   kill matrix until `matrix_minutes`, and writes the package's records. It fails when
   mutmut fails before its time limit.
@@ -257,11 +260,13 @@ removes a test whose `result_without_mutant` is not `passed`, or a test that is 
 
 ### The workflow
 
-`.github/workflows/mutation-tests.yml` has four jobs:
+`.github/workflows/mutation-tests.yml` has these jobs:
 
 1. `plan` reads the settings.
-2. `coverage` runs the suite once and uploads the result.
-3. `mutate` runs once for each package, in parallel. It restores the package's
+2. `coverage-shard` runs one of four parts of the suite in each job. On one runner the
+   whole suite takes over three hours.
+3. `coverage` combines the four parts and uploads the result.
+4. `mutate` runs once for each package, in parallel. It restores the package's
    `mutants/` folder from the newest `mutation-mutants-<package>` artifact of this branch,
    else of the default branch. It runs `mutate`, and uploads the folder even after a
    failure. The folder goes in a tar, because mutmut makes a file's mutants again only when

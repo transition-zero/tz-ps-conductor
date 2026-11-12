@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 from .files import COVERAGE_FILE, RUNS_FILE
@@ -21,7 +22,7 @@ _CORE_VARIABLE = "COVERAGE_CORE"
 _CORE_RECORDING_EVERY_TEST = "ctrace"
 
 
-def run_coverage(settings: Settings, output: Path) -> int:
+def run_coverage(settings: Settings, output: Path, pytest_arguments: Sequence[str]) -> int:
     """Answers pytest's exit code. A test that fails here also fails with every mutant, so
     the kill matrix leaves it out. ``pytest_args`` apply, so this run records the tests the
     mutation runs choose, and no other."""
@@ -35,7 +36,7 @@ def run_coverage(settings: Settings, output: Path) -> int:
     }
     return subprocess.run(
         [str(settings.python), "-m", "pytest", *settings.test_paths, *settings.pytest_args]
-        + [*build_root_arguments(settings), *settings.coverage_args]
+        + [*build_root_arguments(settings), *settings.coverage_args, *pytest_arguments]
         + ["--cov-context=test", "--cov-report=", "-p", PLUGIN],
         cwd=settings.test_root,
         env=build_environment(settings.import_paths, variables),

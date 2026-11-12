@@ -651,3 +651,79 @@ def test_check_refuses_a_session_that_runs_no_test(tmp_path: Path) -> None:
     # Assert
     assert completed.returncode != 0
     assert "no test fails under mutmut" not in completed.stdout
+
+
+def test_the_coverage_run_gives_pytest_the_arguments_after_the_double_dash(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+
+    # Act
+    _run_coverage(settings, tmp_path / "coverage", "-k", "describe")
+
+    # Assert
+    assert _read_results(tmp_path / "coverage") == {
+        "tests/test_describe.py::test_describe_names_a_positive_value": "passed"
+    }
+
+
+def test_the_shards_combined_record_what_one_whole_run_records(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_coverage(settings, tmp_path / "whole")
+    _run_coverage(settings, tmp_path / "shards" / "1", "-k", "unit")
+    _run_coverage(settings, tmp_path / "shards" / "2", "-k", "not unit")
+
+    # Act
+    completed = _run_kit(
+        settings,
+        "combine",
+        "--shards",
+        str(tmp_path / "shards"),
+        "--output",
+        str(tmp_path / "combined"),
+    )
+
+    # Assert
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert _read_results(tmp_path / "combined") == _read_results(tmp_path / "whole")
+    source = (tmp_path / "src" / "calc" / "maths.py").resolve()
+    every_line = range(1, len(_SOURCE.splitlines()) + 1)
+    assert _map_tests_by_line(tmp_path / "combined", source, every_line) == _map_tests_by_line(
+        tmp_path / "whole", source, every_line
+    )
+
+
+def test_combine_refuses_a_folder_that_holds_no_shard(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    (tmp_path / "shards").mkdir()
+
+    # Act
+    completed = _run_kit(
+        settings,
+        "combine",
+        "--shards",
+        str(tmp_path / "shards"),
+        "--output",
+        str(tmp_path / "combined"),
+    )
+
+    # Assert
+    assert completed.returncode != 0
+    assert not (tmp_path / "combined" / "coverage.sqlite").exists()
+
+
+def _run_coverage(settings: Path, output: Path, *pytest_arguments: str) -> None:
+    arguments = ("coverage", "--output", str(output), "--", *pytest_arguments)
+    completed = _run_kit(settings, *arguments)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def _read_results(coverage: Path) -> dict[str, str]:
+    records = _load_kit("records").read_run_records(coverage / "test-runs.jsonl")
+    return {record.test: record.result for record in records}
+
+
+def _map_tests_by_line(coverage: Path, source: Path, lines: range) -> dict[int, set[str]]:
+    tests = _load_kit("coverage_map").CoverageMap(coverage / "coverage.sqlite")
+    return {line: tests.list_tests_running(source, [line]) for line in lines}

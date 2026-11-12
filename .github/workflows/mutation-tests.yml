@@ -81,12 +81,16 @@ jobs:
         id: plan
         run: uv run --no-project $KIT plan >> "$GITHUB_OUTPUT"
 
-  # The suite once, with test contexts: which test runs each line, and how each test does
-  # with no mutant.
-  coverage:
+  # The suite with test contexts, in parts: which test runs each line, and how each test
+  # does with no mutant. Whole, it takes over three hours on one runner.
+  coverage-shard:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,8 +105,46 @@ jobs:
       - name: Install the backend
         run: ${{ needs.plan.outputs.install }}
 
-      - name: Run the suite with test contexts
-        run: uv run --no-sync $KIT coverage --output ../mutation-results/coverage
+      # --shard is defined in backend/conftest.py.
+      - name: Run part ${{ matrix.shard }} of the suite with test contexts
+        run: >-
+          uv run --no-sync $KIT coverage --output ../mutation-results/coverage
+          -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-coverage-shard-${{ matrix.shard }}
+          path: mutation-results/coverage
+          retention-days: 1
+
+  coverage:
+    needs: [plan, coverage-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install the backend
+        run: ${{ needs.plan.outputs.install }}
+
+      # Without merge-multiple, each artifact goes in a folder of its own, one per part.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-coverage-shard-*
+          path: mutation-coverage-shards
+
+      - name: Combine the parts
+        run: >-
+          uv run --no-sync $KIT combine --shards ../mutation-coverage-shards
+          --output ../mutation-results/coverage
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -247,7 +289,7 @@ jobs:
           path: mutation-results/report
 
   alert:
-    needs: [kit-tests, plan, coverage, mutate, report]
+    needs: [kit-tests, plan, coverage-shard, coverage, mutate, report]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
