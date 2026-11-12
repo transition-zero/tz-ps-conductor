@@ -1,5 +1,3 @@
-"""The page of network summaries, answered by one statement."""
-
 from __future__ import annotations
 
 from typing import Any

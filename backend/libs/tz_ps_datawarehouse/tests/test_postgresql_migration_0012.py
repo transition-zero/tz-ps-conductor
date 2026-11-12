@@ -67,6 +67,11 @@ FROM network WHERE name = 'baseline'
 
 _SELECT_CURRENT_CREATED_AT = "SELECT current_created_at FROM network WHERE name = 'baseline'"
 
+_HIDE_THE_NETWORK_AND_REMOVE_ITS_VERSIONS = (
+    "UPDATE network SET project_id = NULL WHERE name = 'baseline'",
+    "DELETE FROM version",
+)
+
 _SELECT_CURRENT_VERSION_CREATED_AT = (
     "SELECT version.created_at FROM network JOIN version "
     "ON version.network_id = network.network_id "
@@ -170,6 +175,26 @@ def test_0012_backfills_each_network_from_its_current_version(
     # Assert
     [(stored,)] = read_postgresql(postgresql_url, _SELECT_CURRENT_CREATED_AT)
     assert stored == datetime.fromisoformat(_SECOND_OF_JANUARY)
+
+
+def test_0012_dates_a_hidden_network_the_cleanup_left_without_versions_by_its_creation(
+    postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+) -> None:
+    # Arrange
+    _insert_a_network_whose_current_version_is_the_second_of_three(postgresql_url)
+
+    async def remove_the_versions(connection: AsyncConnection) -> None:
+        for statement in _HIDE_THE_NETWORK_AND_REMOVE_ITS_VERSIONS:
+            await connection.execute(text(statement))
+
+    _run_on_a_connection(postgresql_url, remove_the_versions)
+
+    # Act
+    build_warehouse(_build_storage(postgresql_url)).stop()
+
+    # Assert
+    [(stored,)] = read_postgresql(postgresql_url, _SELECT_CURRENT_CREATED_AT)
+    assert stored == datetime.fromisoformat(_FIRST_OF_JANUARY)
 
 
 def test_a_save_moves_current_created_at(

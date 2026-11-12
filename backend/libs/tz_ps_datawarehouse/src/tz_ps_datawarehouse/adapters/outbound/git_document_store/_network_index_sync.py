@@ -53,7 +53,8 @@ class CurrentNetworkIndex:
     """The index file, kept in step with each network's ``current`` ref. A write that moves
     or removes a ``current`` ref calls ``save_network`` or ``delete_network`` after its ref
     transaction, under the record lock it holds. Those write-through methods log a failure
-    and return, because git already holds the change. A change git received another way is
+    and return, because git already holds the change; ``save_index`` and ``update_index``
+    raise. A row that disagrees with its ref is wrong. A change git received another way is
     seen by ``update_index``, and a listing checks its own page against the refs. Such a
     repair reads the index before the refs, and changes a row only while it holds the version
     read, so it never undoes a write-through that ran in between."""

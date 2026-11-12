@@ -777,6 +777,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> NetworkSummaryPage:
         page_query = build_summary_page_query(order, limit=limit, offset=offset)
         async with self._engine.connect() as connection:
+            # The page and the total are two statements, so they agree only in one snapshot.
             await connection.execution_options(isolation_level="REPEATABLE READ")
             rows = (await connection.execute(page_query)).all()
             total = (await connection.execute(build_summary_total_query())).scalar_one()

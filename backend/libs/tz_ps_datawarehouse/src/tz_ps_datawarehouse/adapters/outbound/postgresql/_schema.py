@@ -25,6 +25,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from tz_ps_models import UNASSIGNED_PROJECT_TOKEN
 
 METADATA = MetaData(
     naming_convention={
@@ -79,7 +80,7 @@ Index("ix_network_project_current_created_at", NETWORK.c.project_id, NETWORK.c.c
 Index("ix_network_project_name_c", NETWORK.c.project_id, collate(NETWORK.c.name, "C"))
 Index(
     "ix_project_sort_name_c",
-    collate(case((PROJECT.c.name == "", "_unassigned"), else_=PROJECT.c.name), "C"),
+    collate(case((PROJECT.c.name == "", UNASSIGNED_PROJECT_TOKEN), else_=PROJECT.c.name), "C"),
 )
 
 VERSION = Table(

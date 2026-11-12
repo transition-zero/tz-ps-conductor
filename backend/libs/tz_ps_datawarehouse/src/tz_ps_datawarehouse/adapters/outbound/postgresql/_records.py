@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import (
+    UNASSIGNED_PROJECT_TOKEN,
     AuthoringStep,
     CopiedFrom,
     NetworkKey,
@@ -38,12 +39,11 @@ UNIQUE_VIOLATION = "23505"
 FOREIGN_KEY_VIOLATION = "23503"
 BYTE_ORDER = "C"
 """The collation that sorts names as Python sorts them, whatever the database's locale."""
-UNASSIGNED_SORT_NAME = "_unassigned"
 
 
 def build_project_sort_name() -> ColumnElement[str]:
     """The project's name in byte order, with the reserved project under its token."""
-    return case((PROJECT.c.name == "", UNASSIGNED_SORT_NAME), else_=PROJECT.c.name).collate(
+    return case((PROJECT.c.name == "", UNASSIGNED_PROJECT_TOKEN), else_=PROJECT.c.name).collate(
         BYTE_ORDER
     )
 

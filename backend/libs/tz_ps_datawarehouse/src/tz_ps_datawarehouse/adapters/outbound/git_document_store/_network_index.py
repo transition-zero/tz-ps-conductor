@@ -1,4 +1,5 @@
 import json
+import logging
 import sqlite3
 import time
 from collections.abc import Iterable, Iterator
@@ -12,13 +13,21 @@ from tz_ps_models import NetworkKey, NetworkOrder, NetworkStatus, NetworkSummary
 from tz_ps_models.project import serialize_project_name
 
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
-from tz_ps_datawarehouse.errors import StorageUnwritableError
+from tz_ps_datawarehouse.errors import DamagedIndexFileError, StorageUnwritableError
+
+logger = logging.getLogger(__name__)
 
 INDEX_FILE_NAME = "warehouse-index.sqlite"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+"""Raise it when what a row holds changes, not only its columns, so each file is built again."""
 BUSY_TIMEOUT_SECONDS = 30.0
 _BUSY_RETRY_SECONDS = 0.01
 _WAL_MODE = "wal"
+_BUSY_CODES = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+_DAMAGED_CODES = (sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT)
+_PRIMARY_CODE_MASK = 0xFF
+"""An extended result code, such as ``SQLITE_BUSY_RECOVERY``, holds its primary code here."""
+_SIDE_FILE_SUFFIXES = ("-wal", "-shm")
 
 _CREATE_STATEMENTS = (
     """
@@ -106,14 +115,11 @@ class NetworkIndex:
 
     def __init__(self, path: Path) -> None:
         self._path = path
-        self._is_new = self._open_or_create()
+        self._is_new = self._open_or_replace_damaged()
 
     @property
     def is_new(self) -> bool:
         return self._is_new
-
-    def save(self, network: IndexedNetwork) -> None:
-        self.save_networks([network])
 
     def save_networks(self, networks: Iterable[IndexedNetwork]) -> None:
         with self._open_connection() as connection:
@@ -160,10 +166,6 @@ class NetworkIndex:
             total = int(connection.execute("SELECT COUNT(*) FROM network_summary").fetchone()[0])
         return [_read_row(row) for row in rows], total
 
-    def read_total(self) -> int:
-        with self._open_connection() as connection:
-            return int(connection.execute("SELECT COUNT(*) FROM network_summary").fetchone()[0])
-
     def read_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
         where, parameters = ("", ()) if project is None else ("WHERE project = ?", (project,))
         statement = (
@@ -179,6 +181,29 @@ class NetworkIndex:
         with self._open_connection() as connection:
             rows = connection.execute(statement).fetchall()
         return {(project, name): sha for project, name, sha in rows}
+
+    def _open_or_replace_damaged(self) -> bool:
+        try:
+            return self._open_or_create()
+        except sqlite3.DatabaseError as error:
+            if not _is_damaged(error):
+                raise
+        self._move_damaged_aside()
+        return self._open_or_create()
+
+    def _move_damaged_aside(self) -> None:
+        """Moves, never unlinks: another process can hold the file open."""
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        moved = self._path.with_name(f"{self._path.name}.corrupt-{stamp}")
+        logger.warning("the network index file %s is damaged; moved it to %s", self._path, moved)
+        try:
+            for suffix in _SIDE_FILE_SUFFIXES:
+                side_file = self._path.with_name(f"{self._path.name}{suffix}")
+                if side_file.exists():
+                    side_file.rename(moved.with_name(f"{moved.name}{suffix}"))
+            self._path.rename(moved)
+        except OSError as failure:
+            raise DamagedIndexFileError(self._path) from failure
 
     def _open_or_create(self) -> bool:
         """Never unlinks the file: another process can hold it open."""
@@ -225,7 +250,11 @@ def _write_wal_mode_once(connection: sqlite3.Connection, path: Path) -> None:
 
 
 def _is_busy(error: sqlite3.OperationalError) -> bool:
-    return error.sqlite_errorcode in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+    return error.sqlite_errorcode & _PRIMARY_CODE_MASK in _BUSY_CODES
+
+
+def _is_damaged(error: sqlite3.DatabaseError) -> bool:
+    return error.sqlite_errorcode & _PRIMARY_CODE_MASK in _DAMAGED_CODES
 
 
 def _read_schema_version(connection: sqlite3.Connection) -> int:

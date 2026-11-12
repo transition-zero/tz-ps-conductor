@@ -51,6 +51,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkOrder,
+    NetworkStatus,
     NetworkSummary,
     ProjectModel,
     VersionId,
@@ -231,7 +232,24 @@ def test_a_lost_index_is_built_again_with_the_same_answers(
 
     # Assert
     assert after == before
-    assert NetworkIndex(index_path).read_total() == 5
+    assert len(NetworkIndex(index_path).read_version_shas()) == 5
+
+
+def test_a_damaged_index_is_built_again_with_the_same_answers(tmp_path: Path) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    _add_networks(warehouses, 4)
+    before = _read_answers(warehouses)
+    index_path = _build_index_path(tmp_path)
+    for path in index_path.parent.glob(f"{INDEX_FILE_NAME}*"):
+        path.unlink()
+    index_path.write_bytes(b"not a database " * 100)
+
+    # Act
+    after = _read_answers(_build_warehouses(tmp_path))
+
+    # Assert
+    assert after == before
 
 
 def test_a_first_build_reads_an_in_step_mirror_and_not_each_commit(
@@ -254,7 +272,7 @@ def test_a_first_build_reads_an_in_step_mirror_and_not_each_commit(
     GitJsonNetworkWarehouse(tmp_path)
 
     # Assert
-    assert NetworkIndex(_build_index_path(tmp_path)).read_total() == 3
+    assert len(NetworkIndex(_build_index_path(tmp_path)).read_version_shas()) == 3
     assert [args for args, stdin in calls if args[0] == "rev-list" or b".json" in stdin] == []
 
 
@@ -272,6 +290,25 @@ def test_a_network_made_without_git_is_indexed_to_the_whole_second(tmp_path: Pat
 
     # Assert
     assert _list_indexed_summaries(tmp_path) == _build_expected_summaries(networks)
+
+
+def test_a_network_made_without_git_is_listed_with_its_status(tmp_path: Path) -> None:
+    # Arrange
+    json_networks = JsonNetworkWarehouse(tmp_path)
+    JsonProjectWarehouse(tmp_path, json_networks).create(ProjectModel(name=BASELINE.project))
+    network = NetworkModel(
+        project_name=BASELINE.project,
+        name=BASELINE.name,
+        framework_name="pypsa",
+        status=NetworkStatus.SUCCEEDED,
+    )
+    json_networks.add(network, "create network")
+
+    # Act
+    page = GitJsonNetworkWarehouse(tmp_path).list_summaries(NetworkOrder.NAME, limit=10)
+
+    # Assert
+    assert [summary.status for summary in page.items] == [NetworkStatus.SUCCEEDED]
 
 
 def _count_file_reads(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
@@ -345,7 +382,7 @@ def test_the_repair_deletes_the_row_of_a_ref_git_no_longer_holds(tmp_path: Path)
     warehouses.networks.update_index()
 
     # Assert
-    assert NetworkIndex(_build_index_path(tmp_path)).read_total() == 0
+    assert len(NetworkIndex(_build_index_path(tmp_path)).read_version_shas()) == 0
 
 
 def _write_after_the_repair_reads_the_refs(
@@ -431,7 +468,7 @@ def test_the_repair_adds_no_row_for_a_network_deleted_after_the_refs_it_read(
     warehouses.networks.update_index()
 
     # Assert
-    assert NetworkIndex(_build_index_path(tmp_path)).read_total() == 0
+    assert len(NetworkIndex(_build_index_path(tmp_path)).read_version_shas()) == 0
 
 
 def _fail_the_root_commit_read_of(monkeypatch: pytest.MonkeyPatch, commit_sha: str) -> None:

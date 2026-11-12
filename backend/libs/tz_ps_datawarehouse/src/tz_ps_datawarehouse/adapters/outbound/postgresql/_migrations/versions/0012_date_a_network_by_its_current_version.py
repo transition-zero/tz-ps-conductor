@@ -14,6 +14,7 @@ down_revision = "0011"
 branch_labels = None
 depends_on = None
 
+# A revision keeps its own copy of UNASSIGNED_PROJECT_TOKEN: a new token needs a new revision.
 _PROJECT_SORT_NAME = "(CASE WHEN name = '' THEN '_unassigned' ELSE name END) COLLATE \"C\""
 
 
@@ -21,10 +22,13 @@ def upgrade() -> None:
     op.add_column(
         "network", sa.Column("current_created_at", sa.DateTime(timezone=True), nullable=True)
     )
+    # A hidden network the cleanup job stopped part way through can have no current version row.
     op.execute(
-        "UPDATE network SET current_created_at = version.created_at FROM version "
+        "UPDATE network SET current_created_at = COALESCE("
+        "(SELECT version.created_at FROM version "
         "WHERE version.network_id = network.network_id "
-        "AND version.version_number = network.current_version_number"
+        "AND version.version_number = network.current_version_number), "
+        "network.created_at)"
     )
     op.alter_column("network", "current_created_at", nullable=False)
     op.execute(

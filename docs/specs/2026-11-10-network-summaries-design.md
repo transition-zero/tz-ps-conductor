@@ -248,6 +248,11 @@ deletes the file, because another process can hold it open. The file has no Alem
 
 The file is a cache. Git can build each row again.
 
+A file that SQLite cannot read as a database (`SQLITE_NOTADB` or `SQLITE_CORRUPT`) is moved
+aside to `warehouse-index.sqlite.corrupt-<time>`, with a warning, and the code builds a new
+file. Where the move fails, construction raises `DamagedIndexFileError`, which names the file
+and says that it is safe to delete.
+
 #### How the file stays current
 
 1. **Write-through.** Each call that moves or removes a `current` ref upserts or deletes
@@ -325,7 +330,8 @@ answers. It logs its progress, as the mirror migration (`_git._migrate_network_f
 does. It also builds the file again after the file is lost or its schema version changes.
 
 - `updated_at` and `status` come from one `for-each-ref` with `%(authordate)` and
-  `%(trailers:key=Status,valueonly,separator=%x2C)`. That form needs git 2.29.
+  `%(contents)`. The code reads the `Status` trailer from the message itself. Git's own
+  `%(trailers)` reads the trailers of a migrated commit, whose title is empty, as its title.
 - The document fields and `created_at` come from the mirror's `network.json`, where the
   publish marker matches the current sha (`read_published_mirror_markers`). Otherwise they
   come from git, through `cat-file --batch`, and `created_at` from
@@ -347,7 +353,9 @@ One migration, `0012`, after #1513's `0010` and `0011`.
 - **`network.current_created_at timestamptz NOT NULL`.** It is the current version's
   `created_at`. Each statement that sets `current_version_number` sets it too, such as
   `update_current_version` (`_saves.py`), under the network row lock that the save
-  already holds. The migration fills it from `version`.
+  already holds. The migration fills it from `version`. A hidden network that the cleanup
+  job stopped part way through can have no current version row, so the migration then
+  takes `network.created_at`.
 - **Indexes:** `network (current_created_at DESC, network_id)`,
   `network (project_id, current_created_at)`, `network (project_id, name COLLATE "C")` and
   `project (name COLLATE "C")`. The existing unique indexes use the database's default

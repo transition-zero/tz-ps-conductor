@@ -79,7 +79,7 @@ def test_the_repair_job_repairs_a_stale_row(tmp_path: Path) -> None:
     # Arrange
     networks = build_networks_with_one_network(tmp_path)
     index = NetworkIndex(tmp_path / STATE_DIRECTORY / INDEX_FILE_NAME)
-    assert index.read_total() == 1
+    assert len(index.read_version_shas()) == 1
     _git.delete_refs(tmp_path, [build_current_ref()])
 
     # Act
@@ -87,7 +87,7 @@ def test_the_repair_job_repairs_a_stale_row(tmp_path: Path) -> None:
 
     # Assert
     assert is_more_to_run is False
-    assert index.read_total() == 0
+    assert len(index.read_version_shas()) == 0
 
 
 def test_an_unknown_job_name_is_refused(tmp_path: Path) -> None:

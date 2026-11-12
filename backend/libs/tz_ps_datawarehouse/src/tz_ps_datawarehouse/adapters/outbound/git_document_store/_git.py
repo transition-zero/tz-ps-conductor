@@ -341,11 +341,10 @@ class CurrentRef(NamedTuple):
 
 
 _EVERY_CURRENT_REF = f"{REF_ROOT}/networks/*/*/current"
-_CURRENT_REF_FORMAT = (
-    "%(refname) %(objectname) %(authordate:unix) "
-    f"%(trailers:key={_STATUS_TRAILER},valueonly,separator=%x2C)"
-)
-"""``separator`` keeps the trailer on the ref's line; it needs git 2.29."""
+_CURRENT_REF_FIELDS = ("%(refname)", "%(objectname)", "%(authordate:unix)", "%(contents)")
+_CURRENT_REF_FORMAT = "".join(f"{field}%00" for field in _CURRENT_REF_FIELDS)
+"""The status is parsed from the whole message, not with ``%(trailers)``: git reads the
+trailers of a migrated commit, whose title is empty, as its title."""
 
 
 def read_current_refs(
@@ -358,16 +357,20 @@ def read_current_refs(
     output = _run_git(["for-each-ref", f"--format={_CURRENT_REF_FORMAT}", *refs], cwd=root).decode(
         "utf-8"
     )
+    fields = output.split("\0")
     held: dict[tuple[str, str], CurrentRef] = {}
-    for line in output.splitlines():
-        ref, sha, seconds, status = line.split(" ", 3)
-        parts = ref.removeprefix(f"{REF_ROOT}/networks/").split("/")
+    for start in range(0, len(fields) - 1, len(_CURRENT_REF_FIELDS)):
+        ref, sha, seconds, message = fields[start : start + len(_CURRENT_REF_FIELDS)]
+        parts = ref.strip().removeprefix(f"{REF_ROOT}/networks/").split("/")
         if len(parts) == 3 and parts[2] == _CURRENT_REF and seconds:
             updated_at = datetime.fromtimestamp(int(seconds), UTC)
-            held[parts[0], parts[1]] = CurrentRef(
-                sha, updated_at, status.strip() or _DEFAULT_STATUS
-            )
+            held[parts[0], parts[1]] = CurrentRef(sha, updated_at, _parse_status(message))
     return held
+
+
+def _parse_status(message: str) -> str:
+    trailers = _parse_trailers(message.rstrip("\n").split("\n"))[1]
+    return trailers.get(_STATUS_TRAILER, _DEFAULT_STATUS)
 
 
 def read_blobs_at_paths(root: Path, entries: Sequence[tuple[str, str]]) -> list[bytes | None]:

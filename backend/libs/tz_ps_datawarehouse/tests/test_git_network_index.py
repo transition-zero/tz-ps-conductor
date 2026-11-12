@@ -2,7 +2,7 @@ import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
@@ -17,7 +17,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index imp
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
     _write_wal_mode as write_wal_mode,
 )
-from tz_ps_datawarehouse.errors import StorageUnwritableError
+from tz_ps_datawarehouse.errors import DamagedIndexFileError, StorageUnwritableError
 from tz_ps_models import NetworkKey, NetworkOrder, NetworkStatus, NetworkSummary, VersionId
 
 BASE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
@@ -53,34 +53,34 @@ def list_keys(index: NetworkIndex, order: NetworkOrder) -> list[tuple[str, str]]
 def test_a_saved_network_lists_by_name_and_newest_first(tmp_path: Path) -> None:
     # Arrange
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
-    index.save(build_indexed("acme", "b", minutes=1))
-    index.save(build_indexed("acme", "a", minutes=2))
+    index.save_networks([build_indexed("acme", "b", minutes=1)])
+    index.save_networks([build_indexed("acme", "a", minutes=2)])
     # Act and Assert
     assert list_keys(index, NetworkOrder.NAME) == [("acme", "a"), ("acme", "b")]
     assert list_keys(index, NetworkOrder.LAST_UPDATED_FIRST) == [("acme", "a"), ("acme", "b")]
-    index.save(build_indexed("acme", "b", minutes=3))
+    index.save_networks([build_indexed("acme", "b", minutes=3)])
     assert list_keys(index, NetworkOrder.LAST_UPDATED_FIRST) == [("acme", "b"), ("acme", "a")]
 
 
 def test_a_saved_network_reads_back_equal(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
     saved = build_indexed("acme", "a", minutes=5)
-    index.save(saved)
+    index.save_networks([saved])
     assert index.read_summary_page(NetworkOrder.NAME, limit=10, offset=0)[0] == [saved]
 
 
 def test_a_tie_in_time_lists_by_project_then_name(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
     for project, name in [("b", "a"), ("a", "z"), ("a", "b")]:
-        index.save(build_indexed(project, name))
+        index.save_networks([build_indexed(project, name)])
     assert list_keys(index, NetworkOrder.LAST_UPDATED_FIRST) == [("a", "b"), ("a", "z"), ("b", "a")]
 
 
 def test_the_unassigned_project_sorts_as_its_token(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
-    index.save(build_indexed("", "n"))
-    index.save(build_indexed("Beta", "n"))
-    index.save(build_indexed("acme", "n"))
+    index.save_networks([build_indexed("", "n")])
+    index.save_networks([build_indexed("Beta", "n")])
+    index.save_networks([build_indexed("acme", "n")])
     assert list_keys(index, NetworkOrder.NAME) == [("Beta", "n"), ("", "n"), ("acme", "n")]
 
 
@@ -102,7 +102,7 @@ def test_the_sql_order_equals_the_python_order(tmp_path: Path, order: NetworkOrd
         ]
     ]
     for network in saved:
-        index.save(network)
+        index.save_networks([network])
     # Act
     listed = index.read_summary_page(order, limit=100, offset=0)[0]
     # Assert
@@ -113,25 +113,25 @@ def test_the_sql_order_equals_the_python_order(tmp_path: Path, order: NetworkOrd
 def test_a_page_holds_the_limit_from_the_offset(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
     for name in "abcde":
-        index.save(build_indexed("acme", name))
+        index.save_networks([build_indexed("acme", name)])
     page = index.read_summary_page(NetworkOrder.NAME, limit=2, offset=1)[0]
     assert [item.summary.key.name for item in page] == ["b", "c"]
-    assert index.read_total() == 5
+    assert len(index.read_version_shas()) == 5
 
 
 def test_save_replaces_the_row_of_the_same_segments(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
-    index.save(build_indexed("acme", "a", snapshot_count=1))
-    index.save(build_indexed("acme", "a", snapshot_count=9))
+    index.save_networks([build_indexed("acme", "a", snapshot_count=1)])
+    index.save_networks([build_indexed("acme", "a", snapshot_count=9)])
     page = index.read_summary_page(NetworkOrder.NAME, limit=10, offset=0)[0]
     assert [item.summary.snapshot_count for item in page] == [9]
 
 
 def test_delete_removes_the_row(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
-    index.save(build_indexed("acme", "a"))
+    index.save_networks([build_indexed("acme", "a")])
     index.delete("p-acme", "n-a")
-    assert index.read_total() == 0
+    assert len(index.read_version_shas()) == 0
 
 
 def _at_sha(network: IndexedNetwork, sha_letter: str) -> IndexedNetwork:
@@ -143,7 +143,7 @@ def _at_sha(network: IndexedNetwork, sha_letter: str) -> IndexedNetwork:
 def test_a_replacement_changes_the_row_that_holds_its_sha(tmp_path: Path) -> None:
     # Arrange
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
-    index.save(build_indexed("acme", "a"))
+    index.save_networks([build_indexed("acme", "a")])
     replacement = _at_sha(build_indexed("acme", "a", minutes=4, snapshot_count=9), "b")
 
     # Act
@@ -156,7 +156,7 @@ def test_a_replacement_changes_the_row_that_holds_its_sha(tmp_path: Path) -> Non
 def test_a_replacement_keeps_a_row_another_write_changed(tmp_path: Path) -> None:
     # Arrange
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
-    index.save(_at_sha(build_indexed("acme", "a"), "c"))
+    index.save_networks([_at_sha(build_indexed("acme", "a"), "c")])
 
     # Act
     index.save_networks_held_at(
@@ -181,8 +181,8 @@ def test_a_replacement_with_no_held_sha_adds_the_row(tmp_path: Path) -> None:
 def test_delete_held_at_removes_only_the_row_at_that_sha(tmp_path: Path) -> None:
     # Arrange
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
-    index.save(build_indexed("acme", "a"))
-    index.save(build_indexed("acme", "b"))
+    index.save_networks([build_indexed("acme", "a")])
+    index.save_networks([build_indexed("acme", "b")])
 
     # Act
     index.delete_held_at("p-acme", "n-a", "a" * 40)
@@ -195,9 +195,9 @@ def test_delete_held_at_removes_only_the_row_at_that_sha(tmp_path: Path) -> None
 def test_read_tallies_counts_and_dates_each_project(tmp_path: Path) -> None:
     # Arrange
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
-    index.save(build_indexed("acme", "a", minutes=1))
-    index.save(build_indexed("acme", "b", minutes=5))
-    index.save(build_indexed("", "c", minutes=2))
+    index.save_networks([build_indexed("acme", "a", minutes=1)])
+    index.save_networks([build_indexed("acme", "b", minutes=5)])
+    index.save_networks([build_indexed("", "c", minutes=2)])
     # Act and Assert
     assert index.read_tallies() == {
         "acme": ProjectTally(2, BASE_TIME + timedelta(minutes=5, microseconds=7)),
@@ -209,7 +209,7 @@ def test_read_tallies_counts_and_dates_each_project(tmp_path: Path) -> None:
 
 def test_read_version_shas_keys_by_segments(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
-    index.save(build_indexed("acme", "a"))
+    index.save_networks([build_indexed("acme", "a")])
     assert index.read_version_shas() == {("p-acme", "n-a"): "a" * 40}
 
 
@@ -222,16 +222,16 @@ def test_a_new_file_is_new_and_a_reopened_one_is_not(tmp_path: Path) -> None:
 def test_a_file_of_another_schema_version_is_emptied_and_rebuilt(tmp_path: Path) -> None:
     # Arrange
     path = tmp_path / INDEX_FILE_NAME
-    NetworkIndex(path).save(build_indexed("acme", "a"))
+    NetworkIndex(path).save_networks([build_indexed("acme", "a")])
     with sqlite3.connect(path) as connection:
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
     # Act
     index = NetworkIndex(path)
     # Assert
     assert index.is_new
-    assert index.read_total() == 0
-    index.save(build_indexed("acme", "b"))
-    assert index.read_total() == 1
+    assert len(index.read_version_shas()) == 0
+    index.save_networks([build_indexed("acme", "b")])
+    assert len(index.read_version_shas()) == 1
 
 
 def test_a_rebuild_keeps_the_file_in_place(tmp_path: Path) -> None:
@@ -264,10 +264,10 @@ def test_constructors_on_one_fresh_path_do_not_clash(tmp_path: Path) -> None:
         thread.start()
     for thread in threads:
         thread.join()
-    built[0].save(build_indexed("acme", "a"))
+    built[0].save_networks([build_indexed("acme", "a")])
     # Assert
     assert errors == []
-    assert built[0].read_total() == 1
+    assert len(built[0].read_version_shas()) == 1
     assert sum(index.is_new for index in built) == 1
 
 
@@ -300,7 +300,7 @@ def test_two_connections_upsert_without_a_locked_error(tmp_path: Path) -> None:
     def save_many(index: NetworkIndex, project: str) -> None:
         try:
             for number in range(200):
-                index.save(build_indexed(project, str(number)))
+                index.save_networks([build_indexed(project, str(number))])
         except BaseException as error:
             errors.append(error)
 
@@ -315,7 +315,7 @@ def test_two_connections_upsert_without_a_locked_error(tmp_path: Path) -> None:
         thread.join()
     # Assert
     assert errors == []
-    assert indexes[0].read_total() == 400
+    assert len(indexes[0].read_version_shas()) == 400
 
 
 def test_a_page_and_its_total_come_from_one_snapshot(
@@ -324,15 +324,15 @@ def test_a_page_and_its_total_come_from_one_snapshot(
     # Arrange
     path = tmp_path / INDEX_FILE_NAME
     index = NetworkIndex(path)
-    index.save(build_indexed("acme", "a"))
-    index.save(build_indexed("acme", "b"))
+    index.save_networks([build_indexed("acme", "a")])
+    index.save_networks([build_indexed("acme", "b")])
     real_connect = sqlite3.connect
 
     class WritingAfterThePage(sqlite3.Connection):
         def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
             cursor = super().execute(sql, *args)
             if "LIMIT" in sql:
-                NetworkIndex(path).save(build_indexed("acme", "c"))
+                NetworkIndex(path).save_networks([build_indexed("acme", "c")])
             return cursor
 
     monkeypatch.setattr(
@@ -374,3 +374,62 @@ def test_a_filesystem_that_cannot_hold_wal_raises_instead_of_hanging(tmp_path: P
     # Assert
     assert not thread.is_alive()
     assert [type(error) for error in errors] == [StorageUnwritableError]
+
+
+class _BusyOnceConnection:
+    """Answers the first journal-mode statement with ``error``, then with WAL."""
+
+    def __init__(self, error: sqlite3.OperationalError) -> None:
+        self._error: sqlite3.OperationalError | None = error
+
+    def execute(self, _statement: str) -> "_BusyOnceConnection":
+        if self._error is not None:
+            error, self._error = self._error, None
+            raise error
+        return self
+
+    def fetchone(self) -> tuple[str]:
+        return ("wal",)
+
+
+@pytest.mark.parametrize("code", [261, 517], ids=["busy-recovery", "busy-snapshot"])
+def test_an_extended_busy_code_is_retried(tmp_path: Path, code: int) -> None:
+    # Arrange
+    error = sqlite3.OperationalError("database is locked")
+    error.sqlite_errorcode = code
+    # Act and Assert
+    write_wal_mode(_BusyOnceConnection(error), tmp_path / INDEX_FILE_NAME)  # type: ignore[arg-type]
+
+
+def test_a_damaged_file_is_moved_aside_and_built_new(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    path.write_bytes(b"not a database " * 100)
+    # Act
+    index = NetworkIndex(path)
+    # Assert
+    assert index.is_new
+    assert [moved.read_bytes() for moved in tmp_path.glob(f"{INDEX_FILE_NAME}.corrupt-*")] == [
+        b"not a database " * 100
+    ]
+    index.save_networks([build_indexed("acme", "a")])
+    assert index.read_summary_page(NetworkOrder.NAME, limit=10, offset=0)[1] == 1
+
+
+def test_a_damaged_file_that_cannot_move_raises_an_error_that_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    path.write_bytes(b"not a database " * 100)
+
+    def refuse(self: Path, target: Path) -> NoReturn:
+        raise PermissionError(13, "held open", str(self))
+
+    monkeypatch.setattr(Path, "rename", refuse)
+    # Act
+    with pytest.raises(DamagedIndexFileError) as raised:
+        NetworkIndex(path)
+    # Assert
+    assert raised.value.path == path
+    assert str(path) in str(raised.value)

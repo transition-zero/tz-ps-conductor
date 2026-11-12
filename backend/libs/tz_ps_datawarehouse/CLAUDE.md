@@ -64,11 +64,6 @@ storage rules other packages can break.
   nothing,** not even a mirror file that git holds no ref for. The mirror itself is
   documented where it runs: `_json_mirror.py`, `_git.MirrorPublish`,
   `_git._migrate_network_file` and `GitJsonNetworkWarehouse._reconcile_a_missing_mirror`.
-- **The network index file is a cache that git can rebuild.** Never treat it as the record
-  of a network: a row that disagrees with its `current` ref is wrong, and the ref is right.
-- **A failed index write after git committed is logged, not raised.** The write answers
-  success and `repair-network-index` restores the row. `save_index` and `update_index` still
-  raise (owner, 2026-11-11).
 
 ## The PostgreSQL warehouse
 
