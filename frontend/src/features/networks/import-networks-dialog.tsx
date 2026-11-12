@@ -51,7 +51,7 @@ import {
 	readFolder,
 	shownLeftOut,
 } from "./folder-read";
-import { FormatSelect } from "./format-select";
+import { FormatSelect, FormatsNotRead } from "./format-select";
 import {
 	chooseFolderToImport,
 	closeImportNetworks,
@@ -154,6 +154,15 @@ interface ImportProps {
 
 function ImportNetworks(props: ImportProps) {
 	const formats = useQuery(importableFormatsQueryOptions());
+	if (formats.data === undefined && formats.isError) {
+		return (
+			<CannotReadFormats
+				project={props.project}
+				isRetrying={formats.isFetching}
+				onRetry={() => void formats.refetch()}
+			/>
+		);
+	}
 	if (formats.data === undefined) {
 		return (
 			<Reading
@@ -347,6 +356,28 @@ function CannotImport({ project }: { project: string }) {
 				<WarningIcon className="text-warning-accent" />
 				<AlertTitle>{CANNOT_IMPORT}</AlertTitle>
 			</Alert>
+			<Footer>
+				<CancelButton />
+			</Footer>
+		</>
+	);
+}
+
+function CannotReadFormats({
+	project,
+	isRetrying,
+	onRetry,
+}: {
+	project: string;
+	isRetrying: boolean;
+	onRetry: () => void;
+}) {
+	return (
+		<>
+			<DialogHeader>
+				<Title project={project} />
+			</DialogHeader>
+			<FormatsNotRead isRetrying={isRetrying} onRetry={onRetry} />
 			<Footer>
 				<CancelButton />
 			</Footer>

@@ -37,9 +37,7 @@ export function importableFormatsQueryOptions() {
 export async function readImportableFormats(
 	queryClient: QueryClient,
 ): Promise<NetworkFileFormat[]> {
-	return importableFormats(
-		await queryClient.ensureQueryData(capabilitiesQueryOptions()),
-	);
+	return importableFormats(await loadCapabilities(queryClient));
 }
 
 function importableFormats(capabilities: Capabilities): NetworkFileFormat[] {

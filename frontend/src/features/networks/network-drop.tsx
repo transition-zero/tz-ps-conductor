@@ -31,6 +31,7 @@ import type { FileDrop } from "#/ui/hooks/use-file-drop";
 import { openImportNetworks } from "./import-networks-opener";
 import { importInBackground } from "./import-toasts";
 import {
+	FORMATS_NOT_READ,
 	fileProblem,
 	formatsOf,
 	freshNetworkNames,
@@ -162,10 +163,7 @@ export function NetworkDrop() {
 		try {
 			return fileProblem(file, await readImportableFormats(queryClient));
 		} catch (error) {
-			return (
-				readProblem(error)?.detail ??
-				"Could not read which files this server imports. Try again."
-			);
+			return readProblem(error)?.detail ?? `${FORMATS_NOT_READ} Try again.`;
 		}
 	};
 

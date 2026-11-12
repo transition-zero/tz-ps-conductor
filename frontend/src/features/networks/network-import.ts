@@ -26,6 +26,9 @@ const DEFAULT_FRAMEWORK = "pypsa";
 
 export const CANNOT_IMPORT = "This server cannot import network files.";
 
+export const FORMATS_NOT_READ =
+	"Could not read which files this server imports.";
+
 export function fileProblem(
 	file: File | undefined,
 	formats: readonly NetworkFileFormat[],
