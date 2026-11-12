@@ -84,3 +84,17 @@ def test_an_objective_weighting_of_0_answers_one_error_for_each_snapshot_up_to_2
     # Assert
     errors = _assert_refused_weighting(response)
     assert [error["location"] for error in errors] == [f"objective[{index}]" for index in range(20)]
+
+
+def test_an_objective_weighting_of_0_at_more_than_20_snapshots_counts_the_rest_in_detail(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    path = _create_network(client, aliases, build_snapshots(25, 1), [0.0] * 25)
+
+    # Act
+    response = client.post(f"{path}/runs", json={"solve_params": {}})
+
+    # Assert
+    assert len(_assert_refused_weighting(response)) == 20
+    assert response.json()["detail"].endswith("; and 5 more")
