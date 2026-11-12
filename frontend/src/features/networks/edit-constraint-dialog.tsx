@@ -2,6 +2,7 @@ import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryOptions,
 	useWriteNetworkConstraints,
@@ -9,6 +10,7 @@ import {
 import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { followVersion } from "#/features/components/draft/store";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal } from "#/features/forms/names";
@@ -167,8 +169,9 @@ function ConstraintForm({
 			constraints[at] = next;
 			onSubmittingChange(true);
 			try {
+				let written: NetworkVersion;
 				try {
-					await write.mutateAsync({
+					written = await write.mutateAsync({
 						project,
 						name: networkName,
 						data: { constraints },
@@ -216,6 +219,7 @@ function ConstraintForm({
 					return;
 				}
 				track("constraints_saved", { count: constraints.length });
+				await followVersion(project, networkName, base.version, written);
 				await settle(queryClient, network);
 				toast.success(`Saved constraint ${next.name}.`);
 				onDone();

@@ -58,7 +58,7 @@ let warnedLarge = false;
 // A read begun before `forgetLoadedDrafts` is not kept.
 let generation = 0;
 // Writes that wait for the stored draft to be read before they join the queue.
-const waiting = new Set<Promise<void>>();
+const waiting = new Set<Promise<unknown>>();
 // Reads queue behind writes, so a page loaded after an edit reads the edit.
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -265,7 +265,12 @@ function setStamp(key: string, stamp: string | undefined) {
 	}
 }
 
-function store(key: string, record: DraftRecord | undefined, next: Change) {
+function store(
+	key: string,
+	record: DraftRecord | undefined,
+	next: Change,
+): Promise<boolean> {
+	const held = loaded.get(key)?.record;
 	loaded.set(key, { record });
 	const count = (writes.get(key) ?? 0) + 1;
 	writes.set(key, count);
@@ -285,9 +290,15 @@ function store(key: string, record: DraftRecord | undefined, next: Change) {
 		const merge = () => {
 			const read = store.get(key);
 			read.onsuccess = () => {
+				const theirs = stampOf(read.result);
+				// A migration stores a record with no stamp, maybe in another tab.
 				if (
 					!unstored.has(key) &&
-					(behind.has(key) || stampOf(read.result) !== stamps.get(key))
+					(behind.has(key) ||
+						theirs !== stamps.get(key) ||
+						(theirs === undefined &&
+							read.result !== undefined &&
+							held === undefined))
 				) {
 					behind.add(key);
 					written = next(isDraftRecord(read.result) ? read.result : undefined);
@@ -312,7 +323,7 @@ function store(key: string, record: DraftRecord | undefined, next: Change) {
 		};
 		return found;
 	});
-	saved.then(
+	return saved.then(
 		() => {
 			unstored.delete(key);
 			setStamp(key, written === undefined ? undefined : stamp);
@@ -323,29 +334,36 @@ function store(key: string, record: DraftRecord | undefined, next: Change) {
 				notify();
 			}
 			listen().postMessage(key);
+			return true;
 		},
 		() => {
 			unstored.add(key);
 			warnUnstored();
+			return false;
 		},
 	);
 }
 
 // A write before the stored draft has been read waits for it, so it cannot drop it.
-function change(key: string, next: Change, isComponentWrite: boolean) {
+// Resolves once the write has settled, to whether it was stored.
+function change(
+	key: string,
+	next: Change,
+	isComponentWrite: boolean,
+): Promise<boolean> {
 	const apply = () => {
 		if (isComponentWrite) {
 			bump(key);
 		}
-		store(key, next(loaded.get(key)?.record), next);
+		return store(key, next(loaded.get(key)?.record), next);
 	};
 	if (loaded.has(key)) {
-		apply();
-	} else {
-		const deferred = load(key).then(apply);
-		waiting.add(deferred);
-		void deferred.finally(() => waiting.delete(deferred));
+		return apply();
 	}
+	const deferred = load(key).then(apply);
+	waiting.add(deferred);
+	void deferred.finally(() => waiting.delete(deferred));
+	return deferred;
 }
 
 function onMessage(event: MessageEvent) {
@@ -456,18 +474,97 @@ export async function moveDraft(
 	}
 	const component = componentPart(moving);
 	const series = seriesPart(moving);
-	change(source, () => undefined, true);
-	change(
+	// Another tab can store a draft under the new name before this write lands; the
+	// change then runs again on it, so whether the draft moved is known only after.
+	let moved = false;
+	const stored = await change(
 		target,
-		() =>
-			recordOf(
-				component && {
-					...component,
-					baseVersion: rebase(component.baseVersion),
-				},
-				series && { ...series, baseVersion: rebase(series.baseVersion) },
-			),
+		(current) => {
+			moved = current === undefined;
+			return (
+				current ??
+				recordOf(
+					component && {
+						...component,
+						baseVersion: rebase(component.baseVersion),
+					},
+					series && { ...series, baseVersion: rebase(series.baseVersion) },
+				)
+			);
+		},
 		true,
+	);
+	if (moved && stored) {
+		change(source, () => undefined, true);
+	}
+}
+
+// Moves each part of the draft that rests on the version's parent onto the version,
+// for a write that cannot clash with the draft's entries. `replaced` is the version
+// the write's If-Match named; it stands in for the parent on storage that keeps no
+// history, whose versions have none. Awaits the write, so the move is stored before
+// the caller refetches the network or reports the save.
+export async function followVersion(
+	project: string,
+	network: string,
+	replaced: string | null | undefined,
+	version: { version_id: string; parent_version_id?: string | null },
+): Promise<void> {
+	const key = draftKey(project, network);
+	await load(key);
+	const to = version.version_id;
+	const parent = version.parent_version_id ?? replaced;
+	if (parent == null) {
+		return;
+	}
+	const record = loaded.get(key)?.record;
+	// Unless the stored record is the one this tab holds, the write still runs: it
+	// reads the stored record, which may hold another tab's draft whose message has
+	// not arrived.
+	if (
+		record !== undefined &&
+		!restsOnParent(record, parent) &&
+		(await holdsStored(key))
+	) {
+		return;
+	}
+	await change(key, (current) => followed(current, parent, to), true);
+}
+
+async function holdsStored(key: string): Promise<boolean> {
+	const resting = stamps.get(key);
+	if (resting === undefined) {
+		return false;
+	}
+	const found = await run<IDBValidKey | undefined>(
+		DRAFT_STORE,
+		"readonly",
+		(store) => store.index(STAMPS).getKey(resting),
+	).catch(() => undefined);
+	return found === key;
+}
+
+function restsOnParent(record: DraftRecord | undefined, parent: string) {
+	return (
+		componentPart(record)?.baseVersion === parent ||
+		seriesPart(record)?.baseVersion === parent
+	);
+}
+
+function followed(
+	record: DraftRecord | undefined,
+	parent: string,
+	to: string,
+): DraftRecord | undefined {
+	if (!restsOnParent(record, parent)) {
+		return record;
+	}
+	const component = componentPart(record);
+	const series = seriesPart(record);
+	const follow = (base: string) => (base === parent ? to : base);
+	return recordOf(
+		component && { ...component, baseVersion: follow(component.baseVersion) },
+		series && { ...series, baseVersion: follow(series.baseVersion) },
 	);
 }
 
