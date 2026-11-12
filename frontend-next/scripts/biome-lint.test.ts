@@ -243,6 +243,16 @@ test.each([
 		`import { memo } from "react";\nexport const X = memo(() => <button type="button" aria-label="Close" />);`,
 	],
 	[
+		"a physical class in a concatenation",
+		"src/features/x.tsx",
+		`export const X = () => <div className={"ml-2" + " hidden"} />;`,
+	],
+	[
+		"a physical class in a cn call that is concatenated",
+		"src/features/x.tsx",
+		`import { cn } from "@/lib/utils";\nexport const X = ({ x }: { x: string }) => <div className={cn("ml-2") + x} />;`,
+	],
+	[
 		"an untagged template in a placeholder",
 		"src/features/x.tsx",
 		`export const X = ({ x }: { x: string }) => <input placeholder={\`Search \${x}\`} />;`,
