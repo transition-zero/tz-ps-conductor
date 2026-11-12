@@ -27,6 +27,7 @@ def for_each[T, I](
     loop.rows.record_started()
     with loop.rows.record_end():
         _validate_items(loop.rows.key, items)
+        loop.rows.validate_pass_count(len(items))
         output = loop.run_passes(start, items)
         loop.rows.record_succeeded()
         return output

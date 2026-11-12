@@ -100,6 +100,19 @@ def test_a_created_run_reads_back_its_project_and_its_workflow_name(
     assert (read.project, read.workflow_name) == ("Demo", "raise-gas")
 
 
+def test_a_created_run_reads_back_the_step_key_that_it_stops_after(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    request = _REQUEST.model_copy(update={"up_to_step_key": "years/7/solve"})
+
+    # Act
+    store.create(_RUN, request, executor_id="executor-1")
+
+    # Assert
+    assert store.get(_RUN).request.up_to_step_key == "years/7/solve"
+
+
 def test_a_second_run_with_one_id_is_refused(store: WorkflowRunStore) -> None:
     store.create(_RUN, _REQUEST, executor_id="executor-1")
 
@@ -198,6 +211,25 @@ def test_an_ended_run_reads_its_status_and_when_it_ended(store: WorkflowRunStore
     assert run.finished_at is not None
 
 
+def test_a_stopped_run_reads_stopped_with_its_note_and_when_it_ended(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+
+    # Act
+    result = store.record_outcome(
+        _RUN, "executor-1", WorkflowRunStatus.STOPPED, note="after 'years/7'"
+    )
+
+    # Assert
+    run = store.get(_RUN)
+    assert result is RecordResult.APPLIED
+    assert (run.status, run.note) == (WorkflowRunStatus.STOPPED, "after 'years/7'")
+    assert run.finished_at is not None
+
+
 @pytest.mark.parametrize("status", [WorkflowRunStatus.QUEUED, WorkflowRunStatus.RUNNING])
 def test_a_status_that_is_not_an_end_is_refused_and_writes_nothing(
     store: WorkflowRunStore, status: WorkflowRunStatus
@@ -286,6 +318,18 @@ def test_a_step_record_reads_back_with_every_field(store: WorkflowRunStore) -> N
 
     # Assert
     assert store.list_steps(_RUN) == [failed, infeasible]
+
+
+def test_a_stopped_row_reads_back_stopped(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    stopped = _build_ended("years/7", StepStatus.STOPPED)
+
+    # Act
+    store.record_steps(_RUN, [stopped])
+
+    # Assert
+    assert store.list_steps(_RUN) == [stopped]
 
 
 @pytest.mark.parametrize(

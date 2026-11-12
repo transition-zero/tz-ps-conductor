@@ -456,3 +456,25 @@ def test_the_warning_of_a_condition_that_divides_by_zero_in_a_pass_names_the_pas
         f"workflow run {run.run_id} failed at the step key 'count/1', with the item 5: "
         "the condition 'if-high' divides by zero in the pass 'count/1'"
     ]
+
+
+def test_a_stopped_run_logs_the_pass_that_the_stop_cuts_and_its_stop_and_no_warning(
+    steps: types.ModuleType, log_file: Path
+) -> None:
+    # Arrange
+    workflow = _build_workflow(steps, [5, 3], _build_adding_body(steps))
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0, up_to="count/1/add"))
+
+    # Assert
+    lines = _read_run_lines(log_file, run)
+    seconds = _build_seconds_text(_read_rows(run)["count/1"])
+    assert [line.message for line in lines if line.message.startswith("pass")] == [
+        "pass 'count/1' started, with the item 5",
+        f"pass 'count/1' ended after {seconds} seconds, with the item 5: stopped",
+    ]
+    assert [(line.level, line.message) for line in lines if "stopped after" in line.message] == [
+        ("INFO", f"workflow run {run.run_id} stopped after the step key 'count/1/add'")
+    ]
+    assert not [line for line in lines if line.level == "WARNING"]

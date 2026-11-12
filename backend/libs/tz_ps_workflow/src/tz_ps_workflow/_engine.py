@@ -18,6 +18,7 @@ from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._progress_logs import build_failure_place, log_step_ended
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
+from tz_ps_workflow._run_stops import RunStop, RunStoppedError
 from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow._step_errors import build_recordable_error
 from tz_ps_workflow._step_keys import build_pass_key, build_step_key_in_pass
@@ -75,6 +76,7 @@ class EngineRun:
     module: EngineModule
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
+    stop: RunStop
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,7 @@ class _ActiveRun:
     outputs: StepOutputs
     conditions: ConditionNames
     solve_params: SolveParamsByFramework
+    stop: RunStop
     loop: asyncio.AbstractEventLoop
 
     def run_step_from_module(self, invocation: StepInvocation, step_key: str) -> object:
@@ -123,6 +126,7 @@ class _ActiveRun:
             raise StepExitedError(message) from error
         self._record_step_ended(step_key, output)
         await write_end()
+        self.stop.validate_not_stop(step_key)
         return self.outputs.normalise_output(step_key, output)
 
     async def _validate_not_cancelled(self, step_key: str) -> None:
@@ -279,6 +283,10 @@ def get_active_outputs(caller: str) -> StepOutputs:
     return _get_active_run(caller).outputs
 
 
+def get_active_stop(caller: str) -> RunStop:
+    return _get_active_run(caller).stop
+
+
 def run_module_function[T](
     function: Callable[..., T], /, *arguments: object, **keywords: object
 ) -> T:
@@ -336,6 +344,7 @@ async def _run_entry(run: EngineRun) -> None:
         run.outputs,
         run.module.conditions,
         run.solve_params,
+        run.stop,
         asyncio.get_running_loop(),
     )
     _ACTIVE_RUN.set(active)
@@ -370,6 +379,10 @@ async def _run_module(run: EngineRun) -> WorkflowRunState:
     except RunCancelledError as cancelled:
         logger.info("workflow run %s stopped: %s", run.run_id, cancelled)
         return WorkflowRunState(status=WorkflowRunStatus.CANCELLED)
+    except RunStoppedError:
+        stop_key = run.stop.step_key
+        logger.info("workflow run %s stopped after the step key %r", run.run_id, stop_key)
+        return WorkflowRunState(status=WorkflowRunStatus.STOPPED, note=f"after {stop_key!r}")
     except ConditionDivisionByZeroError as divided:
         place = build_failure_place(run.report.list_failed_steps())
         logger.warning("workflow run %s failed%s: %s", run.run_id, place, divided)

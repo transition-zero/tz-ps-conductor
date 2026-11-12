@@ -78,6 +78,7 @@ class WorkflowRunStatements:
             values_json=serialize_values(run.request.values),
             steps_json=serialize_steps(run.request.steps),
             solve_params_json=serialize_solve_params(run.request.solve_params),
+            up_to_step_key=run.request.up_to_step_key,
             status=run.status.value,
             created_at=self._serialize_time(run.created_at),
             executor_id=run.executor_id,

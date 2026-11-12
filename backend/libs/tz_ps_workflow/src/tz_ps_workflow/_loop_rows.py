@@ -13,10 +13,12 @@ from tz_ps_workflow._engine import (
     RunCancelledError,
     build_step_key,
     get_active_report,
+    get_active_stop,
     set_pass_key,
 )
 from tz_ps_workflow._progress_logs import log_pass_ended, log_pass_started
 from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._run_stops import RunStop, RunStoppedError
 from tz_ps_workflow._step_keys import build_pass_row_key
 
 
@@ -24,6 +26,7 @@ from tz_ps_workflow._step_keys import build_pass_row_key
 class LoopRows:
     key: str
     report: RunReport
+    stop: RunStop
 
     def record_started(self) -> None:
         self.report.record_step_started(self.key)
@@ -34,11 +37,15 @@ class LoopRows:
     def record_not_converged(self) -> None:
         self.report.record_step_ended(self.key, StepStatus.NOT_CONVERGED)
 
+    def validate_pass_count(self, pass_count: int) -> None:
+        self.stop.validate_pass_count(self.key, pass_count)
+
     @contextmanager
     def record_end(self) -> Iterator[None]:
         """A loop inside this one that reaches its limit ends this one as not converged too."""
         with _record_error_end(self.report, self.key, self.report.record_step_ended):
             yield
+        self.stop.validate_not_stop(self.key)
 
     @contextmanager
     def record_pass(self, pass_number: int, item: JsonValue) -> Iterator[None]:
@@ -53,11 +60,13 @@ class LoopRows:
                 _record_pass_end(self.report, row_key),
             ):
                 yield
+        self.stop.validate_not_stop(row_key)
 
 
 def build_loop_rows(loop_id: str) -> LoopRows:
     """Raises StepOutsideRunError outside a run."""
-    return LoopRows(build_step_key(loop_id), get_active_report(f"the loop {loop_id!r}"))
+    caller = f"the loop {loop_id!r}"
+    return LoopRows(build_step_key(loop_id), get_active_report(caller), get_active_stop(caller))
 
 
 @contextmanager
@@ -88,6 +97,9 @@ def _record_error_end(
         raise
     except RunCancelledError:
         record_ended(row_key, StepStatus.CANCELLED)
+        raise
+    except RunStoppedError:
+        record_ended(row_key, StepStatus.STOPPED)
         raise
     except Exception as error:
         report.record_step_failed(row_key, error)
