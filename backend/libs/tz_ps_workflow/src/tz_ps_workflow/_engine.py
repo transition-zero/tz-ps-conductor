@@ -118,6 +118,7 @@ class _ActiveRun:
             raise
         except BaseException as error:
             self.report.record_step_failed(step_key, error)
+            await write_end()
             message = f"the step {step_key!r} raised {type(error).__name__}: {error}"
             raise StepExitedError(message) from error
         self._record_step_ended(step_key, output)

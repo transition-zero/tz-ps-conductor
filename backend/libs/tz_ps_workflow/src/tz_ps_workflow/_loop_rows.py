@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from pydantic import JsonValue
 from tz_ps_models import StepStatus
-from tz_ps_ports import set_log_context
+from tz_ps_ports import StepNotRecordedError, set_log_context
 
 from tz_ps_workflow._engine import (
     PassLimitReachedError,
@@ -42,8 +42,7 @@ class LoopRows:
 
     @contextmanager
     def record_pass(self, pass_number: int, item: JsonValue) -> Iterator[None]:
-        """Runs the ``with`` block as the pass, between the start and the end of its row, and
-        logs both under the key of the row."""
+        """Runs the ``with`` block as the pass, between the start and the end of its row."""
         row_key = build_pass_row_key(self.key, pass_number)
         with set_log_context(step=row_key):
             self.report.record_pass_started(row_key, item)
@@ -82,6 +81,8 @@ def _record_error_end(
 ) -> Iterator[None]:
     try:
         yield
+    except StepNotRecordedError:
+        raise
     except PassLimitReachedError:
         record_ended(row_key, StepStatus.NOT_CONVERGED)
         raise

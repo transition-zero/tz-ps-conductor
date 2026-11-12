@@ -7,11 +7,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
+from uuid import uuid4
 
 import pytest
-from tz_ps_models import StepRecord
-from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
+from tz_ps_models import StepRecord, WorkflowRunRequest
+from tz_ps_ports import InProcessStepRecorder, StepNotRecordedError
+from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, write_run_code
 from tz_ps_workflow import (
+    Branch,
     LoopBody,
     LoopInput,
     LoopItem,
@@ -21,12 +24,19 @@ from tz_ps_workflow import (
     Workflow,
     WorkflowRun,
 )
+from tz_ps_workflow._durable_runs import WorkflowEngine
+from tz_ps_workflow._generator import build_module_text
 
-from tz_ps_composer.dependencies import build_logging_config
+from tz_ps_composer.dependencies import (
+    build_logging_config,
+    get_object_store,
+    get_workflow_run_store,
+)
 
 _LOGGED_STEPS = """\
 import logging
 import math
+import sys
 
 from tz_ps_workflow import Recovery, step
 
@@ -53,6 +63,11 @@ def add(value: float, amount: int) -> float:
     if amount < 0:
         raise NegativeAmountError(f"the amount {amount} is below 0")
     return value + amount
+
+
+@step(name="logged.exit_with_code", version=1)
+def exit_with_code(value: float, code: int) -> float:
+    sys.exit(code)
 
 
 @step(name="logged.double", version=1, recovery=Recovery.RECOMPUTE)
@@ -192,6 +207,40 @@ def test_a_failed_pass_logs_its_end_with_the_status_failed(
     ]
 
 
+class _NotRecordingRecorder(InProcessStepRecorder):
+    """Runs each step, and then cannot record it, as DBOS cannot once its runtime stops."""
+
+    def run_step[**P, R](
+        self, step_key: str, function: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs
+    ) -> R:
+        try:
+            function(*args, **kwargs)
+        finally:
+            raise StepNotRecordedError(step_key)
+
+
+def test_a_pass_that_the_recorder_stops_logs_its_start_and_no_end(
+    steps: types.ModuleType, log_file: Path
+) -> None:
+    # Arrange
+    workflow = _build_workflow(steps, [5, 3], _build_adding_body(steps))
+    code_hash = write_run_code(get_object_store(), build_module_text(workflow._graph, "logs.py"))
+    run_id = uuid4().hex
+    request = WorkflowRunRequest(code_hash=code_hash, values={"start": 10.0})
+    get_workflow_run_store().create(run_id, request, executor_id="this-test")
+    engine = WorkflowEngine(get_workflow_run_store(), get_object_store())
+
+    # Act
+    with pytest.raises(StepNotRecordedError):
+        engine.run(run_id, _NotRecordingRecorder())
+
+    # Assert
+    passes = [line for line in _read_lines(log_file) if line.message.startswith("pass")]
+    assert [(line.context, line.message) for line in passes] == [
+        ({"workflow_run": run_id, "step": "count/1"}, "pass 'count/1' started, with the item 5")
+    ]
+
+
 def test_a_pass_of_loop_until_logs_its_start_and_its_end_with_no_item(
     steps: types.ModuleType, log_file: Path
 ) -> None:
@@ -247,6 +296,28 @@ def test_the_end_of_each_record_step_has_one_info_line_and_a_recompute_step_has_
     ]
 
 
+@pytest.mark.parametrize("step_name", ["add", "exit_with_code"])
+def test_a_record_step_that_fails_logs_its_end_with_the_status_failed(
+    steps: types.ModuleType, log_file: Path, step_name: str
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow("logs")
+        .add_variable("start", float)
+        .add_step("fail", getattr(steps, step_name), Var("start"), -1)
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0))
+
+    # Assert
+    seconds = _build_seconds_text(_read_rows(run)["fail"])
+    ends = [line for line in _read_run_lines(log_file, run) if line.message.startswith("step")]
+    assert [(line.level, line.context["step"], line.message) for line in ends] == [
+        ("INFO", "fail", f"step 'fail' ended after {seconds} seconds: failed")
+    ]
+
+
 def test_the_warning_at_the_end_of_a_failed_run_names_the_failed_step_key_and_its_item(
     steps: types.ModuleType, log_file: Path
 ) -> None:
@@ -259,7 +330,7 @@ def test_the_warning_at_the_end_of_a_failed_run_names_the_failed_step_key_and_it
     # Assert
     warnings = [line.message for line in _read_run_lines(log_file, run) if line.level == "WARNING"]
     assert warnings == [
-        f"workflow run {run.run_id} failed at the step 'count/2/add', with the item -3: "
+        f"workflow run {run.run_id} failed at the step key 'count/2/add', with the item -3: "
         "NegativeAmountError: the amount -3 is below 0"
     ]
 
@@ -278,7 +349,7 @@ def test_the_warning_of_a_step_that_failed_outside_a_loop_names_its_key_and_no_i
     # Assert
     warnings = [line.message for line in _read_run_lines(log_file, run) if line.level == "WARNING"]
     assert warnings == [
-        f"workflow run {run.run_id} failed at the step 'add': "
+        f"workflow run {run.run_id} failed at the step key 'add': "
         "NegativeAmountError: the amount -1 is below 0"
     ]
 
@@ -302,8 +373,8 @@ def test_the_warning_of_a_loop_that_failed_before_its_first_pass_names_the_loop_
     lines = _read_run_lines(log_file, run)
     assert not [line for line in lines if line.message.startswith("pass")]
     assert [line.message for line in lines if line.level == "WARNING"] == [
-        f"workflow run {run.run_id} failed at the step 'count': UnsupportedValueError: the item "
-        "of the pass 'count/2' holds inf, and a plain value holds only finite floats"
+        f"workflow run {run.run_id} failed at the step key 'count': UnsupportedValueError: the "
+        "item of the pass 'count/2' holds inf, and a plain value holds only finite floats"
     ]
 
 
@@ -326,6 +397,62 @@ def test_the_warning_of_a_step_in_a_loop_until_inside_a_loop_over_a_list_names_t
     # Assert
     warnings = [line.message for line in _read_run_lines(log_file, run) if line.level == "WARNING"]
     assert warnings == [
-        f"workflow run {run.run_id} failed at the step 'count/1/inner/1/add', with the item 5: "
+        f"workflow run {run.run_id} failed at the step key 'count/1/inner/1/add', with the item 5: "
         "NegativeAmountError: the amount -1 is below 0"
+    ]
+
+
+def test_the_warning_of_a_step_in_a_loop_over_a_list_inside_another_names_the_inner_item(
+    steps: types.ModuleType, log_file: Path
+) -> None:
+    # Arrange
+    outer = (
+        LoopBody()
+        .add_step("inner-amounts", steps.list_amounts, LoopInput(), amounts=[10, -20])
+        .add_for_each(
+            "inner",
+            start=LoopInput(),
+            items=Output("inner-amounts"),
+            body=_build_adding_body(steps),
+        )
+    )
+    workflow = _build_workflow(steps, [1, 2], outer)
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0))
+
+    # Assert
+    warnings = [line.message for line in _read_run_lines(log_file, run) if line.level == "WARNING"]
+    assert warnings == [
+        f"workflow run {run.run_id} failed at the step key 'count/1/inner/2/add', with the item "
+        "-20: NegativeAmountError: the amount -20 is below 0"
+    ]
+
+
+def test_the_warning_of_a_condition_that_divides_by_zero_in_a_pass_names_the_pass_and_its_item(
+    steps: types.ModuleType, log_file: Path
+) -> None:
+    # Arrange
+    body = _build_adding_body(steps).add_condition(
+        "if-high",
+        Output("add") / Var("zero") > 1.0,
+        then=Branch().add_step("double", steps.double, Output("add")),
+        otherwise=Branch(),
+    )
+    workflow = (
+        Workflow("logs")
+        .add_variable("start", float)
+        .add_variable("zero", int, default=0)
+        .add_step("amounts", steps.list_amounts, Var("start"), amounts=[5, 3])
+        .add_for_each("count", start=Var("start"), items=Output("amounts"), body=body)
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0))
+
+    # Assert
+    warnings = [line.message for line in _read_run_lines(log_file, run) if line.level == "WARNING"]
+    assert warnings == [
+        f"workflow run {run.run_id} failed at the step key 'count/1', with the item 5: "
+        "the condition 'if-high' divides by zero in the pass 'count/1'"
     ]

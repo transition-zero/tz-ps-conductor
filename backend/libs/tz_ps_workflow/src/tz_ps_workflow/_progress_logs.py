@@ -23,7 +23,6 @@ def log_step_ended(row: StepRecord) -> None:
 
 
 def _log_row_ended(kind: str, row: StepRecord) -> None:
-    """Writes nothing for a row that has not ended."""
     if row.finished_at is None:
         return
     seconds = (row.finished_at - row.started_at).total_seconds()
@@ -41,7 +40,7 @@ def build_failure_place(failed: Sequence[StepRecord]) -> str:
         return ""
     deepest_first = sorted(failed, key=lambda row: len(row.step_key), reverse=True)
     item = next((row.item for row in deepest_first if row.item is not None), None)
-    return f" at the step {deepest_first[0].step_key!r}{_build_item_text(item)}"
+    return f" at the step key {deepest_first[0].step_key!r}{_build_item_text(item)}"
 
 
 def _build_item_text(item: JsonValue) -> str:
