@@ -254,15 +254,22 @@ def test_read_when_up_retries_an_answer_slower_than_the_request_timeout() -> Non
     # Arrange
     response = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     listener = socket.create_server(("127.0.0.1", 0))
+    # Closing a socket from another thread does not wake a blocked accept on Linux, so
+    # the loop polls a stop event instead.
+    listener.settimeout(0.1)
     port: int = listener.getsockname()[1]
+    stop = threading.Event()
 
     def answer() -> None:
         first = True
-        while True:
+        while not stop.is_set():
             try:
                 connection, _ = listener.accept()
+            except TimeoutError:
+                continue
             except OSError:
                 return
+            connection.settimeout(None)
             with connection:
                 connection.recv(4096)
                 if first:
@@ -281,11 +288,13 @@ def test_read_when_up_retries_an_answer_slower_than_the_request_timeout() -> Non
     finally:
         process.kill()
         process.wait()
-        listener.close()
+        stop.set()
         server.join(timeout=5)
+        listener.close()
 
     # Assert
     assert status == 200
+    assert not server.is_alive()
 
 
 class _Served(NamedTuple):
