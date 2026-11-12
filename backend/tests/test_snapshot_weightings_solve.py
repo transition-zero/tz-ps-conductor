@@ -6,19 +6,16 @@ from tz_ps_models.errors import InvalidSnapshotWeightingsError
 from tz_ps_pypsa.methods import OPTIMIZE, PF
 from tz_ps_runner import JobStatus
 
+from tests.acceptance.dsl.templates import build_snapshots
 from tests.support.waits import wait_until
 from tz_ps_composer import Network
-
-
-def _build_labels(count: int) -> list[str]:
-    return [f"2030-01-{1 + index // 24:02d}T{index % 24:02d}:00:00" for index in range(count)]
 
 
 def _build_network(weightings: dict[str, list[float]]) -> Network:
     count = len(next(iter(weightings.values())))
     network = Network("baseline", tz_ps_pypsa.FRAMEWORK_NAME)
     network.project_name = "acme"
-    network.timesteps = _build_labels(count)
+    network.timesteps = build_snapshots(count, 1)
     network.add_component("Bus", "electricity")
     network.add_component("Load", "demand", bus="electricity", p_set=10.0)
     network.add_component("Generator", "gas", bus="electricity", p_nom=100.0, marginal_cost=10.0)
