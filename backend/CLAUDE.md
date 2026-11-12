@@ -677,8 +677,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   neither, and pydantic would write each as `null`. A dict with a tuple key fails the step
   the same way, as JSON writes the key `(1, 2)` as the string `"1,2"`.
 - **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
-  warehouse's database (PostgreSQL revisions 0004, 0006, 0008 and 0009), and in `jobs.sqlite`
-  for every other kind (SQLite revisions 0012 to 0016, 0018 and 0019). The `workflow_runs`,
+  warehouse's database, and in `jobs.sqlite` for every other kind. The `workflow_runs`,
   `workflow_steps` and `executor_heartbeats` tables are behind `WorkflowRunStore` and `ExecutorHeartbeatStore`,
   built by `build_workflow_run_store(storage)` and `build_heartbeat_store(storage)`, and
   reached through `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged
@@ -686,8 +685,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   because a row binds 9 values and an old SQLite takes 999, and 3,000 on PostgreSQL, because
   asyncpg takes 32,767.
 - **`loop_until` and `for_each` run the passes in the module's own thread, and a loop has a
-  row of its own:** `succeeded`, `not_converged` at its limit, `failed`, or `stopped` around
-  the stop of `Workflow.run(up_to=...)`. At its limit an
+  row of its own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
   `OnLimit.STOP` loop raises the private `PassLimitReachedError`, which ends every loop
   around it as `not_converged` and the run as `not_converged`; the rows of the last pass
   stay. A pass limit below 1 is `InvalidPassLimitError`, and an empty list of items is
