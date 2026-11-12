@@ -274,7 +274,7 @@ them is a review finding. Paths are under `src/`.
 | A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a `highlight` band over a range of steps, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
-| Loading one series from a CSV, fitted to the network's timesteps, as one version | `LoadSeriesDialog` | `features/series/load-series-dialog` |
+| Loading one series from a CSV, fitted to the network's timesteps, as one version, or with `intoDraft` into the draft | `LoadSeriesDialog` | `features/series/load-series-dialog` |
 | Importing a sheet of columns for one attribute: each column matched to a component by name or pointed elsewhere, fitted once, written as one `PATCH` of at most `IMPORT_CAP` values from `series:index` alone; the fit's choices and notes shared with the load dialog; the load dialog's file check and cap | `ImportSheetDialog`, `IMPORT_CAP`, `FitSection`, `fileProblem`, `MAX_BYTES` | `features/series/import-sheet-dialog`, `import-sheet`, `fit-section`, `load-series-dialog` |
 | Writing many whole series as one `PATCH …/series` | `useSeriesPatch`, `SaveProblems` | `features/series/series-save` |
 | One attribute across a type as a CSV | `writeWideCsv` | `features/series/csv` |

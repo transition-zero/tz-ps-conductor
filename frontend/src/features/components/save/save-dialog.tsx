@@ -295,6 +295,7 @@ export function SaveVersionDialog({
 					queryClient,
 					{ project, name: network, framework },
 					series,
+					draft,
 				);
 				if ("stale" in built) {
 					stale();

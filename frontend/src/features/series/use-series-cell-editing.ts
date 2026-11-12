@@ -4,7 +4,7 @@ import { useComponentsEditor } from "#/features/components/editor-context";
 import type { UndoHistory } from "#/features/components/undo-history";
 import { type CellRange, cellsOf, type PastedCell } from "#/lib/data-grid";
 import { type Column, type TimestepRow, valueColumns } from "./series-cells";
-import { type CellEdit, withEdits } from "./series-draft";
+import { type CellEdit, type SeriesBase, withEdits } from "./series-draft";
 
 export function useSeriesCellEditing({
 	project,
@@ -19,7 +19,7 @@ export function useSeriesCellEditing({
 	network: string;
 	type: string;
 	attribute: string;
-	base: string | undefined;
+	base: SeriesBase | undefined;
 	rows: readonly TimestepRow[];
 	sources: readonly Column[];
 }) {

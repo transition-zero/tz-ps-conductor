@@ -80,13 +80,16 @@ import {
 	withEditedValues,
 } from "./series-cells";
 import {
+	axisFingerprint,
 	badCells,
+	extendedFloat,
 	fallbackOf,
 	invalidCells,
 	type SeriesCells,
 	type SeriesDraft,
 	withEdits,
 	withoutSeries,
+	withValues,
 } from "./series-draft";
 import { CellProblems, RangeTools } from "./series-grid-tools";
 import { type SeriesAddress, seriesQueryOptions } from "./series-read";
@@ -113,6 +116,8 @@ interface SeriesSheetProps {
 	held: number | undefined;
 	// True where only the series draft holds the series, so none is saved to read.
 	draftOnly?: boolean;
+	// True for a component the draft creates: Load and Copy then go into the draft.
+	created?: boolean;
 	onOpenChange: (open: boolean) => void;
 }
 
@@ -193,6 +198,7 @@ function SeriesBoard({
 	target: { field, component, value },
 	held,
 	draftOnly: draftHeld = false,
+	created = false,
 	readOnly,
 	onClose,
 }: PanelProps & { readOnly: boolean }) {
@@ -218,6 +224,13 @@ function SeriesBoard({
 		: (draft?.changes[type]?.[field.name]?.[component] ?? NO_CELLS);
 	const stored = series.data;
 	const labels = network.timesteps ?? [];
+	const whole = readOnly
+		? undefined
+		: draft?.values?.[type]?.[field.name]?.[component];
+	const drafted = useMemo(
+		() => whole && Array.from(whole, extendedFloat),
+		[whole],
+	);
 	const saved = useMemo<NetworkSeriesItem | undefined>(
 		() =>
 			stored ??
@@ -225,18 +238,18 @@ function SeriesBoard({
 				? {
 						version_id: draft.baseVersion,
 						timesteps: labels,
-						values: labels.map((): ExtendedFloat => "NaN"),
+						values: drafted ?? labels.map((): ExtendedFloat => "NaN"),
 					}
 				: undefined),
-		[stored, draftOnly, draft, labels],
+		[stored, draftOnly, draft, labels, drafted],
 	);
 	const column = useMemo<Column>(
 		() => ({
 			component,
-			held: stored?.values,
+			held: drafted ?? stored?.values,
 			fallback: field.is_output ? undefined : fallbackOf(field, value),
 		}),
-		[component, stored, field, value],
+		[component, stored, drafted, field, value],
 	);
 	const sources = useMemo(() => [column], [column]);
 	const edits = useMemo(() => ({ [component]: cells }), [component, cells]);
@@ -248,12 +261,22 @@ function SeriesBoard({
 		() => (saved === undefined ? [] : withEditedValues(saved.values, cells)),
 		[saved, cells],
 	);
+	const editBase = useMemo(
+		() =>
+			saved === undefined
+				? undefined
+				: {
+						version: saved.version_id,
+						axis: axisFingerprint(saved.timesteps),
+					},
+		[saved],
+	);
 	const editing = useSeriesCellEditing({
 		project: network.project,
 		network: network.name,
 		type,
 		attribute: field.name,
-		base: saved?.version_id,
+		base: editBase,
 		rows,
 		sources,
 	});
@@ -275,8 +298,29 @@ function SeriesBoard({
 	};
 	const cellCount = Object.keys(cells).length;
 	const begin = (action: Action) =>
-		cellCount > 0 ? setUnsaved({ action, step: "ask" }) : proceed(action);
-	const base = draft?.baseVersion ?? network.version_id;
+		cellCount > 0 && !created
+			? setUnsaved({ action, step: "ask" })
+			: proceed(action);
+	const baseVersion = draft?.baseVersion ?? network.version_id;
+	const base =
+		baseVersion == null
+			? undefined
+			: { version: baseVersion, axis: axisFingerprint(labels) };
+	const intoDraft = (values: ExtendedFloat[]) => {
+		if (base == null) {
+			return;
+		}
+		editing.history.undoable(() =>
+			editSeriesDraft(network.project, network.name, (current) =>
+				withValues(
+					current,
+					base,
+					{ type, attribute: field.name, component },
+					values,
+				),
+			),
+		);
+	};
 	const startFromStatic = () => {
 		if (base == null || column.fallback === undefined) {
 			return;
@@ -496,6 +540,7 @@ function SeriesBoard({
 						address={address}
 						held={saved}
 						fallback={column.fallback}
+						{...(created && { intoDraft })}
 						open={uploading}
 						onOpenChange={setUploading}
 					/>
@@ -504,6 +549,7 @@ function SeriesBoard({
 						address={address}
 						unit={field.unit}
 						held={saved}
+						{...(created && { intoDraft })}
 						open={copying}
 						onOpenChange={setCopying}
 					/>

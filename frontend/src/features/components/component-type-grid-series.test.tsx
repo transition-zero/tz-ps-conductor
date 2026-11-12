@@ -58,7 +58,7 @@ test("double-clicking a series-capable cell without a series edits its value, ne
 	expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });
 
-test("a component the draft creates shows Add series disabled, saying to save it first", async () => {
+test("a component the draft creates offers Add series, as a saved one does", async () => {
 	// Arrange
 	arrangeSeries();
 	storeDraft(
@@ -79,8 +79,8 @@ test("a component the draft creates shows Add series disabled, saying to save it
 	const button = created.getByRole("button", {
 		name: "Add series for p_max_pu of ES1-new",
 	});
-	expect(button).toBeDisabled();
-	expect(button).toHaveAttribute("title", "Save the component first");
+	expect(button).toBeEnabled();
+	expect(button).toHaveAttribute("title", "Add series");
 });
 
 test("a column header says how many series it holds, and links to that attribute's series page", async () => {
