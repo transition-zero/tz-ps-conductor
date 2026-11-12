@@ -3,7 +3,7 @@
 // Why: that text reaches users, so it goes through Lingui. noJsxLiterals catches JSX text
 //   but not attributes.
 // Fails: <button aria-label="Close" />, <input placeholder={`Search ${x}`} />
-// Passes: <button aria-label={t`Close`} />, <img alt="" />, a string inside a call:
+// Passes: <button aria-label={t`Close`} />, <img alt="" />, a string inside a Lingui call:
 //   aria-label={t({ message: "Run", context: "verb" })}
 // Scope: src/, except tests and src/test/, set in biome.json
 
@@ -13,6 +13,6 @@ JsxAttribute(name=$name, initializer=$value) where {
 	$name <: r"aria-label|aria-description|aria-placeholder|aria-roledescription|aria-valuetext|title|placeholder|alt|label",
 	$value <: contains or { JsxString(), JsStringLiteralExpression(), JsTemplateExpression(tag=.) } as $text,
 	$text <: not r"[\"'`]{2}",
-	$text <: not within JsCallExpression(),
+	$text <: not within JsCallExpression(callee=r"t|plural|select|selectOrdinal|msg|defineMessage"),
 	register_diagnostic(span=$text, message="Pass this text through Lingui: t`…` from useLingui().")
 }

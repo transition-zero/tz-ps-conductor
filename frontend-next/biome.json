@@ -32,6 +32,14 @@
 			"includes": ["**/src/**"]
 		},
 		{
+			"path": "./lint/no-cn-package.grit",
+			"includes": ["**/src/**"]
+		},
+		{
+			"path": "./lint/no-lucide.grit",
+			"includes": ["**/src/**", "!**/src/ui/icons.tsx"]
+		},
+		{
 			"path": "./lint/no-devtools.grit",
 			"includes": ["**/src/**", "!**/src/devtools.tsx"]
 		},
@@ -76,15 +84,6 @@
 				"noTailwindRawColors": "error"
 			},
 			"style": {
-				"noRestrictedImports": {
-					"level": "error",
-					"options": {
-						"paths": {
-							"cn": "Import cn from @/lib/utils, which knows the tokens.",
-							"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-						}
-					}
-				},
 				"noJsxLiterals": {
 					"level": "error",
 					"options": {
@@ -130,10 +129,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -177,10 +172,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -220,10 +211,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -271,10 +258,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/features", "@/features/**"],
@@ -299,10 +282,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/**"],
@@ -323,10 +302,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/routes", "@/routes/**"],
@@ -352,10 +327,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -388,10 +359,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -451,10 +418,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -510,10 +473,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -577,10 +536,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/features", "@/features/**"],
@@ -621,10 +576,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/**"],
@@ -661,10 +612,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/routes", "@/routes/**"],
@@ -696,9 +643,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens."
-								},
 								"patterns": [
 									{
 										"group": [

@@ -145,7 +145,7 @@ test("importing cn from the package fails", () => {
 	);
 
 	// Assert
-	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+	expect(categories).toEqual(["plugin"]);
 });
 
 const LUCIDE = `import { MapIcon } from "lucide-react";\nexport const Fixture = MapIcon;`;
@@ -158,12 +158,13 @@ test.each([
 	"src/hooks/x.test.ts",
 	"src/lib/x.ts",
 	"src/routes/x.tsx",
+	"src/widgets/x.tsx",
 ])("importing lucide-react in %s fails", (file) => {
 	// Act
 	const categories = lint(file, LUCIDE);
 
 	// Assert
-	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+	expect(categories).toEqual(["plugin"]);
 });
 
 test("importing lucide-react in src/ui/icons.tsx passes", () => {
@@ -230,6 +231,16 @@ test.each([
 		"a literal aria-label",
 		"src/features/x.tsx",
 		`export const X = () => <button type="button" aria-label="Close" />;`,
+	],
+	[
+		"a literal title in a mapped row",
+		"src/features/x.tsx",
+		`export const X = ({ xs }: { xs: string[] }) => <ul>{xs.map((i) => <li key={i} title="Close" />)}</ul>;`,
+	],
+	[
+		"a literal aria-label in a memo component",
+		"src/features/x.tsx",
+		`import { memo } from "react";\nexport const X = memo(() => <button type="button" aria-label="Close" />);`,
 	],
 	[
 		"an untagged template in a placeholder",
