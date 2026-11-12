@@ -21,6 +21,10 @@ dependencies = [
 [project.entry-points."tz_ps_composer.network_file_formats"]
 pypsa-netcdf = "tz_ps_files_pypsa:PyPSANetCDF"
 
+# The writer builds and exports a pypsa.Network, so pypsa logs in the writer's process.
+[project.entry-points."tz_ps_composer.library_loggers"]
+pypsa = "pypsa"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
