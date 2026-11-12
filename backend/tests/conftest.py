@@ -74,8 +74,8 @@ def pytest_collection_modifyitems(
 
 
 def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
-    """The ports are a point-in-time assessment of what the composer covers, run on
-    demand with ``make pypsa-coverage``. In CI they added about 40 minutes to each test job."""
+    """The ports added about 40 minutes to each CI test job. ``make pypsa-coverage`` and
+    CI's ``pypsa-weightings`` job pass the option."""
     skip = pytest.mark.skip(reason=f"a PyPSA coverage port: pass {PYPSA_COVERAGE_OPTION}")
     for item in items:
         if item.get_closest_marker("pypsa_coverage"):
