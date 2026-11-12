@@ -12,9 +12,9 @@ from tz_ps_ports import SolveError
 
 from tz_ps_files_calliope.calliope_model import build_calliope_model
 from tz_ps_files_calliope.custom_constraints import (
+    build_compiled_constraints,
     build_constraint_data,
     build_constraint_math,
-    compile_constraints,
 )
 
 
@@ -27,7 +27,7 @@ def write_calliope_netcdf(model: NetworkModel, path: Path) -> None:
 
 
 def _build_definition(model: NetworkModel) -> CalliopeModelDefinition:
-    compiled = compile_constraints(model)
+    compiled = build_compiled_constraints(model)
     appended = {CONSTRAINTS_MATH_NAME: build_constraint_math(compiled)} if compiled else None
     return build_model_definition(
         model, _build_input_series(model), appended, build_constraint_data(compiled)
