@@ -12,34 +12,38 @@ export function HomePage() {
 	const { scrolledPast, sentinelRef } = useScrolledPast();
 
 	return (
-		<div className="relative mx-auto flex w-full max-w-7xl flex-col gap-10 px-8 pb-8">
+		<div className="relative">
 			<div ref={sentinelRef} aria-hidden className="absolute -top-23.5 h-px" />
 			<header
 				className={cn(
-					"sticky top-23.5 z-20 -mx-2 flex items-center justify-between gap-4 bg-background px-2 transition-all duration-200",
+					"sticky top-23.5 z-20 border-b bg-background transition-all duration-200",
 					scrolledPast
-						? "full-bleed-background full-bleed-bottom-shadow mb-5 py-2"
-						: "pt-8",
+						? "mb-15 py-2 shadow-sm"
+						: "mb-10 border-transparent pt-8",
 				)}
 			>
-				<h1
-					className={cn(
-						"font-heading font-semibold transition-all duration-200",
-						scrolledPast ? "text-xl/8" : "text-2xl/9",
-					)}
-				>
-					{t`Home`}
-				</h1>
-				<div className="flex items-center gap-3">
-					<NewNetworkButton />
-					<Button variant="outline" disabled className="bg-card">
-						<FolderPlusIcon />
-						{t`New project`}
-					</Button>
+				<div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-8">
+					<h1
+						className={cn(
+							"font-heading font-semibold transition-all duration-200",
+							scrolledPast ? "text-xl/8" : "text-2xl/9",
+						)}
+					>
+						{t`Home`}
+					</h1>
+					<div className="flex items-center gap-3">
+						<NewNetworkButton />
+						<Button variant="outline" disabled className="bg-card">
+							<FolderPlusIcon />
+							{t`New project`}
+						</Button>
+					</div>
 				</div>
 			</header>
-			<RecentRuns />
-			<RecentProjects />
+			<div className="mx-auto flex max-w-7xl flex-col gap-10 px-8 pb-8">
+				<RecentRuns />
+				<RecentProjects />
+			</div>
 		</div>
 	);
 }
