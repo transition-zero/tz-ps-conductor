@@ -1,10 +1,15 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-composer/sdk/generated/model";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useCancelRun } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { type Ref, useRef, useState, useSyncExternalStore } from "react";
+import { isInFlight } from "@/features/runs/is-in-flight";
+import { latestRunQueryOptions } from "@/features/runs/latest-run-query-options";
+import { RunStatusDot } from "@/features/runs/run-status-dot";
+import { SolveButton } from "@/features/runs/solve-dialog/solve-button";
+import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { problemOf } from "@/lib/errors";
 import { Button, buttonVariants } from "@/ui/button";
 import {
@@ -15,11 +20,6 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { toast } from "@/ui/toast";
-import { isInFlight } from "./is-in-flight";
-import { latestRunQueryOptions } from "./latest-run-query-options";
-import { RunStatusDot } from "./run-status-dot";
-import { SolveButton } from "./solve-dialog/solve-button";
-import { useRunStatusLabels } from "./use-run-status-labels";
 
 const everySecond = (tick: () => void) => {
 	const id = setInterval(tick, 1000);
@@ -42,14 +42,15 @@ function Elapsed({ since }: { since: string }) {
 }
 
 function RunWords({ run }: { run: Run }) {
+	const { t } = useLingui();
 	const labels = useRunStatusLabels();
 	return run.status === "running" && run.started_at ? (
-		<Trans>
-			Running{" "}
+		<>
+			{t`Running`}{" "}
 			<span className="text-muted-foreground tabular-nums">
 				· <Elapsed since={run.started_at} />
 			</span>
-		</Trans>
+		</>
 	) : (
 		labels[run.status]
 	);
@@ -119,12 +120,12 @@ function CancelSolve({
 						{number === undefined ? (
 							name
 						) : (
-							<Trans>
+							<>
 								{name}{" "}
 								<span className="text-muted-foreground">
-									· v{i18n.number(number)}
+									· {t`v${i18n.number(number)}`}
 								</span>
-							</Trans>
+							</>
 						)}
 					</span>
 					<span className="shrink-0 text-foreground-secondary">

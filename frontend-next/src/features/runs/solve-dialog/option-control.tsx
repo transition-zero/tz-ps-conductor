@@ -1,10 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SolveOption } from "@tz-ps-composer/sdk/generated/model";
+import { ItemsSelect } from "@/features/runs/solve-dialog/items-select";
+import {
+	type ChoiceValue,
+	controlOf,
+	UNCHOSEN,
+} from "@/features/runs/solve-dialog/solve-options";
+import { useOptionValueLabel } from "@/features/runs/solve-dialog/use-option-value-label";
 import { Input } from "@/ui/input";
 import { Switch } from "@/ui/switch";
-import { ItemsSelect } from "./items-select";
-import { type ChoiceValue, controlOf, UNCHOSEN } from "./solve-options";
-import { useOptionValueLabel } from "./use-option-value-label";
 
 export function OptionControl({
 	option,

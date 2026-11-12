@@ -19,6 +19,23 @@ import {
 	getListNetworkMethodsQueryOptions,
 } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { type ReactNode, useState } from "react";
+import { isInFlight } from "@/features/runs/is-in-flight";
+import { latestRunQueryOptions } from "@/features/runs/latest-run-query-options";
+import { HelpTooltip } from "@/features/runs/solve-dialog/help-tooltip";
+import { ItemsSelect } from "@/features/runs/solve-dialog/items-select";
+import { OptionControl } from "@/features/runs/solve-dialog/option-control";
+import { OptionRows } from "@/features/runs/solve-dialog/option-rows";
+import {
+	blockingCondition,
+	choiceFor,
+	controlOf,
+	layOutOptions,
+	problemOfChoice,
+	solveParams,
+	solveRefusal,
+} from "@/features/runs/solve-dialog/solve-options";
+import { useOptionLabel } from "@/features/runs/solve-dialog/use-option-label";
+import { useOptionValueLabel } from "@/features/runs/solve-dialog/use-option-value-label";
 import { problemDetail, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
@@ -39,23 +56,6 @@ import {
 } from "@/ui/field";
 import { ChevronDownIcon, PlayIcon, PlusIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
-import { isInFlight } from "../is-in-flight";
-import { latestRunQueryOptions } from "../latest-run-query-options";
-import { HelpTooltip } from "./help-tooltip";
-import { ItemsSelect } from "./items-select";
-import { OptionControl } from "./option-control";
-import { OptionRows } from "./option-rows";
-import {
-	blockingCondition,
-	choiceFor,
-	controlOf,
-	layOutOptions,
-	problemOfChoice,
-	solveParams,
-	solveRefusal,
-} from "./solve-options";
-import { useOptionLabel } from "./use-option-label";
-import { useOptionValueLabel } from "./use-option-value-label";
 
 export interface Post {
 	key: string;

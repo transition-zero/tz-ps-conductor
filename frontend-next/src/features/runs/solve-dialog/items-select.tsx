@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { UNCHOSEN } from "@/features/runs/solve-dialog/solve-options";
 import { cn } from "@/lib/utils";
 import {
 	Select,
@@ -7,7 +8,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/ui/select";
-import { UNCHOSEN } from "./solve-options";
 
 export function ItemsSelect({
 	value,

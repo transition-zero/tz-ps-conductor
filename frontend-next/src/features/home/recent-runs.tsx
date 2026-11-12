@@ -6,6 +6,13 @@ import {
 	getListRunsQueryKey,
 	listRuns,
 } from "@tz-ps-composer/sdk/generated/runs/runs";
+import {
+	HomeSection,
+	HomeSectionContent,
+	HomeSectionError,
+	HomeSectionHeader,
+	HomeSectionTitle,
+} from "@/features/home/home-section";
 import { isInFlight } from "@/features/runs/is-in-flight";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
@@ -13,13 +20,6 @@ import { isClientError } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Skeleton } from "@/ui/skeleton";
-import {
-	HomeSection,
-	HomeSectionContent,
-	HomeSectionError,
-	HomeSectionHeader,
-	HomeSectionTitle,
-} from "./home-section";
 
 const RUN_POLL_MS = 5_000;
 

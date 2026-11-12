@@ -40,11 +40,6 @@ msgstr "{m}m {s}s"
 msgid "{minutes, plural, one {# minute ago} other {# minutes ago}}"
 msgstr "{minutes, plural, one {# minute ago} other {# minutes ago}}"
 
-#. placeholder {0}: i18n.number(number)
-#: src/features/runs/run-controls.tsx
-msgid "{name} <0>· v{0}</0>"
-msgstr "{name} <0>· v{0}</0>"
-
 #: src/features/runs/solve-dialog/solve-form.tsx
 msgid "{name} changed since you opened this, and could not be read again."
 msgstr "{name} changed since you opened this, and could not be read again."
@@ -580,13 +575,10 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
+#: src/features/runs/run-controls.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Running"
 msgstr "Running"
-
-#: src/features/runs/run-controls.tsx
-msgid "Running <0>· <1/></0>"
-msgstr "Running <0>· <1/></0>"
 
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/shell/restore-version.tsx
@@ -698,7 +690,9 @@ msgstr "Unassigned"
 msgid "Use seed"
 msgstr "Use seed"
 
+#. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(version.version_number)
+#: src/features/runs/run-controls.tsx
 #: src/features/shell/crumbs.tsx
 msgid "v{0}"
 msgstr "v{0}"

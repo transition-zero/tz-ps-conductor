@@ -4,9 +4,9 @@ import {
 	getListRunsQueryKey,
 	listRuns,
 } from "@tz-ps-composer/sdk/generated/runs/runs";
+import { isInFlight } from "@/features/runs/is-in-flight";
 import { isClientError } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
-import { isInFlight } from "./is-in-flight";
 
 const RUN_POLL_MS = 5_000;
 
