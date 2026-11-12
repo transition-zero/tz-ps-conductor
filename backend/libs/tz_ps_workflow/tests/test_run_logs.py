@@ -26,6 +26,7 @@ from tz_ps_composer.dependencies import build_logging_config
 
 _LOGGED_STEPS = """\
 import logging
+import math
 
 from tz_ps_workflow import Recovery, step
 
@@ -39,6 +40,11 @@ class NegativeAmountError(Exception):
 @step(name="logged.list_amounts", version=1, recovery=Recovery.RECOMPUTE)
 def list_amounts(value: float, amounts: list[int]) -> tuple[int, ...]:
     return tuple(amounts)
+
+
+@step(name="logged.list_endless_amounts", version=1, recovery=Recovery.RECOMPUTE)
+def list_endless_amounts(value: float) -> tuple[float, ...]:
+    return (5.0, math.inf)
 
 
 @step(name="logged.add", version=1)
@@ -274,6 +280,30 @@ def test_the_warning_of_a_step_that_failed_outside_a_loop_names_its_key_and_no_i
     assert warnings == [
         f"workflow run {run.run_id} failed at the step 'add': "
         "NegativeAmountError: the amount -1 is below 0"
+    ]
+
+
+def test_the_warning_of_a_loop_that_failed_before_its_first_pass_names_the_loop_and_no_item(
+    steps: types.ModuleType, log_file: Path
+) -> None:
+    # Arrange
+    body = LoopBody().add_step("add", steps.add, LoopInput(), 1)
+    workflow = (
+        Workflow("logs")
+        .add_variable("start", float)
+        .add_step("amounts", steps.list_endless_amounts, Var("start"))
+        .add_for_each("count", start=Var("start"), items=Output("amounts"), body=body)
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0))
+
+    # Assert
+    lines = _read_run_lines(log_file, run)
+    assert not [line for line in lines if line.message.startswith("pass")]
+    assert [line.message for line in lines if line.level == "WARNING"] == [
+        f"workflow run {run.run_id} failed at the step 'count': UnsupportedValueError: the item "
+        "of the pass 'count/2' holds inf, and a plain value holds only finite floats"
     ]
 
 
