@@ -9,6 +9,7 @@ from collections.abc import Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Any, NamedTuple, overload
 
 import numpy as np
@@ -84,7 +85,7 @@ from tz_ps_models.values import (
     normalise_timestep,
     validate_storable_metadata,
 )
-from tz_ps_models.version import VersionInfo
+from tz_ps_models.version import VersionId, VersionInfo
 
 _PARAMETERS_LEFT_OUT: Mapping[str, str] = {"parameters": "left out"}
 """A dump context, matched by identity, for a dump without the network-level list."""
@@ -1510,6 +1511,41 @@ class NetworkRecord(BaseModel):
     component_counts: dict[str, int] = Field(default_factory=dict)
     """Keyed by ``component_type`` as stored, whose casing an importer chooses, so two
     keys can name one declared type."""
+
+
+class NetworkOrder(StrEnum):
+    NAME = "name"
+    LAST_UPDATED_FIRST = "-updated_at"
+
+
+class NetworkSummary(BaseModel):
+    """What a listing shows of a network at its current version: no time axis, metadata
+    or constraints."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    key: NetworkKey
+    framework_name: str
+    created_at: datetime
+    updated_at: datetime
+    """When the current version was recorded."""
+
+    version_id: VersionId
+    status: NetworkStatus
+    """The current version's, as on ``VersionInfo``."""
+
+    component_counts: dict[str, int]
+    """Keyed by ``component_type`` as stored, as on ``NetworkRecord``."""
+
+    snapshot_count: int
+
+
+class NetworkSummaryPage(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    items: tuple[NetworkSummary, ...]
+    total: int
+    """Every network, not only the ones in ``items``."""
 
 
 class NetworkVersion(BaseModel):

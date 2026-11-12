@@ -19,10 +19,13 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    case,
+    collate,
     false,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from tz_ps_models import UNASSIGNED_PROJECT_TOKEN
 
 METADATA = MetaData(
     naming_convention={
@@ -67,7 +70,17 @@ NETWORK = Table(
     Column("current_version_number", Integer, nullable=False),
     # The number the last save took; a save takes the next, so a deleted number stays unused.
     Column("last_version_number", Integer, nullable=False),
+    # The created_at of the version that current_version_number names.
+    Column("current_created_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("project_id", "name"),
+)
+
+Index("ix_network_current_created_at", NETWORK.c.current_created_at.desc(), NETWORK.c.network_id)
+Index("ix_network_project_current_created_at", NETWORK.c.project_id, NETWORK.c.current_created_at)
+Index("ix_network_project_name_c", NETWORK.c.project_id, collate(NETWORK.c.name, "C"))
+Index(
+    "ix_project_sort_name_c",
+    collate(case((PROJECT.c.name == "", UNASSIGNED_PROJECT_TOKEN), else_=PROJECT.c.name), "C"),
 )
 
 VERSION = Table(

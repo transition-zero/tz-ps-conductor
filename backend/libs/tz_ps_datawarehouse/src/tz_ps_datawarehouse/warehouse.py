@@ -42,8 +42,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectAlias,
     ProjectModel,
@@ -955,18 +957,25 @@ class NetworkWarehouse(Protocol):
         """Whether a network record currently exists for this key."""
         ...
 
+    def list_summaries(
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> NetworkSummaryPage:
+        """A page of every project's networks at their current versions.
+
+        Ties in ``order`` break by project, then name, where the reserved project sorts
+        as ``_unassigned`` and names compare by code point. ``total`` counts every
+        network, not only the page.
+        """
+        ...
+
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
     def list_aliases(self) -> list[NetworkAlias]:
         """Every rename of a network, in the order they were recorded."""
-        ...
-
-    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        """The same networks as ``list``, with each one's record-level facts.
-
-        One pass over the stored records: a caller must not have to follow up with
-        ``get_record`` or ``list_versions`` per network.
-        """
         ...
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
@@ -1144,8 +1153,12 @@ class AsyncNetworkWarehouse(Protocol):
 
     async def list_aliases(self) -> list[NetworkAlias]: ...
 
-    async def list_records(
-        self, project: str | ProjectModel | None = None
-    ) -> list[NetworkRecord]: ...
+    async def list_summaries(
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> NetworkSummaryPage: ...
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]: ...

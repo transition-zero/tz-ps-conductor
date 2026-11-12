@@ -914,7 +914,7 @@ test skips it (owner, 2026-10-23).
 
 | Verb | Means | When absent | Do not use for |
 | --- | --- | --- | --- |
-| `list_` | Every known member, as a `list` | empty list | a scalar; one member |
+| `list_` | Every known member, as a `list`. A `list_` that pages answers a page with `items` and `total` | empty list | a scalar; one member |
 | `iterate_` | Every known member, one at a time, as an `Iterator` | yields nothing | a set a caller always holds whole, which is `list_` |
 | `get_` | Fetch one existing thing by key | **raises** | a read that can answer nothing, which is `find_` |
 | `find_` | Fetch one thing by key | **returns `None`** | a lookup whose absence is a fault |
@@ -1034,8 +1034,8 @@ the object holds after the action, such as `Project.record`, and does not read a
 `Network` holds no record, so `create_network` reads `get_network_record` after its save.
 
 The rule stops at the composer. The warehouse ports keep one set of methods under plain
-names that answer records (`ProjectWarehouse.get`, `.list`, `NetworkWarehouse.get_record`,
-`.list_records`), and must not gain object/record pairs.
+names that answer records or summaries (`ProjectWarehouse.get`, `.list`,
+`NetworkWarehouse.get_record`, `.list_summaries`), and must not gain object/record pairs.
 
 ### One word for a guard
 

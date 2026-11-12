@@ -5,7 +5,6 @@ import hashlib
 import itertools
 import json
 import math
-from collections import defaultdict
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, Final, TypeVar, override
@@ -61,9 +60,11 @@ from tz_ps_models import (
     JobStatus,
     NetworkImport,
     NetworkNoSeries,
+    NetworkOrder,
     NetworkRecord,
     NetworkRef,
     NetworkStatus,
+    NetworkSummary,
     Outcome,
     ParameterType,
     ProjectRecord,
@@ -87,6 +88,7 @@ from tz_ps_models import (
     list_negative_capacities,
     validate_storable_text,
 )
+from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
 from tz_ps_runner import Runner
@@ -263,10 +265,6 @@ def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
     return "" if project == UNASSIGNED_PROJECT_TOKEN else project
 
 
-def serialize_project_name(name: str) -> str:
-    return UNASSIGNED_PROJECT_TOKEN if name == "" else name
-
-
 RunnerDep = Annotated[Runner, Depends(get_runner_dependency)]
 WarehouseDep = Annotated[Warehouse, Depends(get_warehouse_dependency)]
 SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging_space_dependency)]
@@ -369,7 +367,7 @@ def create_project(
 ) -> schemas.Project:
     project = projects.create(body.name, body.description)
     response.headers["Location"] = _build_path("projects", serialize_project_name(project.name))
-    return _build_project_resource(project.record, [])
+    return _build_project_resource(project.record)
 
 
 @router.get(
@@ -386,14 +384,8 @@ def list_projects(
     offset: PageOffset = 0,
     sort: schemas.ProjectSort = schemas.ProjectSort.NAME,
 ) -> schemas.ProjectPage:
-    networks_by_project: defaultdict[str, list[NetworkRecord]] = defaultdict(list)
-    for network in projects.list_network_records():
-        networks_by_project[network.key.project].append(network)
     by_name = sorted(
-        (
-            _build_project_resource(record, networks_by_project[record.project.name])
-            for record in projects.list_project_records()
-        ),
+        (_build_project_resource(record) for record in projects.list_project_records()),
         key=lambda project: project.name,
     )
     if sort is schemas.ProjectSort.LAST_UPDATED_FIRST:
@@ -414,9 +406,7 @@ def list_projects(
     tags=["projects"],
 )
 def get_project(project: ProjectSegment, projects: ProjectsDep) -> schemas.Project:
-    return _build_project_resource(
-        projects.get_project_record(project), projects.get(project).list_network_records()
-    )
+    return _build_project_resource(projects.get_project_record(project))
 
 
 @router.patch(
@@ -442,7 +432,7 @@ def update_project(
         response.headers["Content-Location"] = _build_path(
             "projects", serialize_project_name(found.name)
         )
-    return _build_project_resource(found.record, found.list_network_records())
+    return _build_project_resource(found.record)
 
 
 @router.delete(
@@ -460,18 +450,14 @@ def delete_project(project: ProjectSegment, projects: ProjectsDep, cascade: bool
     projects.get(project).delete(cascade=cascade)
 
 
-def _build_project_resource(
-    record: ProjectRecord, networks: Sequence[NetworkRecord]
-) -> schemas.Project:
+def _build_project_resource(record: ProjectRecord) -> schemas.Project:
     return schemas.Project(
         name=serialize_project_name(record.project.name),
         description=record.project.description,
         created_at=record.created_at,
         updated_at=record.updated_at,
-        network_count=len(networks),
-        last_updated_at=max(
-            [record.updated_at, *(network.version.created_at for network in networks)]
-        ),
+        network_count=record.network_count,
+        last_updated_at=record.last_updated_at,
     )
 
 
@@ -529,6 +515,12 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
     return schemas.NetworkPage(items=[_build_network_resource(record) for record in newest_first])
 
 
+_NETWORK_ORDERS = {
+    schemas.NetworkSort.NAME: NetworkOrder.NAME,
+    schemas.NetworkSort.LAST_UPDATED_FIRST: NetworkOrder.LAST_UPDATED_FIRST,
+}
+
+
 @router.get(
     "/networks",
     operation_id="list_all_networks",
@@ -547,20 +539,16 @@ def list_all_networks(
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
 ) -> schemas.NetworkSummaryPage:
-    by_key = sorted(
-        projects.list_network_records(),
-        key=lambda record: (serialize_project_name(record.key.project), record.key.name),
-    )
-    if sort is schemas.NetworkSort.LAST_UPDATED_FIRST:
-        by_key.sort(key=lambda record: record.version.created_at, reverse=True)
-    page = by_key[offset : offset + limit]
+    page = projects.list_network_summaries(_NETWORK_ORDERS[sort], limit=limit, offset=offset)
     unfinished = {
         key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
-        for key, status in runner.read_unfinished_run_statuses(page).items()
+        for key, status in runner.read_unfinished_run_statuses(page.items).items()
     }
     return schemas.NetworkSummaryPage(
-        items=[_build_network_summary(record, unfinished.get(record.key)) for record in page],
-        total=len(by_key),
+        items=[
+            _build_network_summary(summary, unfinished.get(summary.key)) for summary in page.items
+        ],
+        total=page.total,
         limit=limit,
         offset=offset,
     )
@@ -1681,7 +1669,9 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         description=record.description,
         constraints=[_build_constraint_resource(held) for held in record.constraints],
         derived_values=[_build_derived_value_resource(held) for held in record.derived_values],
-        component_counts=_count_components_by_url_token(record),
+        component_counts=_count_components_by_url_token(
+            record.framework_name, record.component_counts
+        ),
     )
 
 
@@ -1692,19 +1682,21 @@ _UNFINISHED_RUN_STATUS_BY_JOB_STATUS = {
 
 
 def _build_network_summary(
-    record: NetworkRecord, unfinished_run_status: schemas.UnfinishedRunStatus | None
+    summary: NetworkSummary, unfinished_run_status: schemas.UnfinishedRunStatus | None
 ) -> schemas.NetworkSummary:
     return schemas.NetworkSummary(
-        project=serialize_project_name(record.key.project),
-        name=record.key.name,
-        framework=record.framework_name,
-        created_at=record.created_at,
-        updated_at=record.version.created_at,
-        version_id=record.version.version_id,
-        status=record.version.status,
+        project=serialize_project_name(summary.key.project),
+        name=summary.key.name,
+        framework=summary.framework_name,
+        created_at=summary.created_at,
+        updated_at=summary.updated_at,
+        version_id=summary.version_id,
+        status=summary.status,
         unfinished_run_status=unfinished_run_status,
-        component_counts=_count_components_by_url_token(record),
-        snapshot_count=len(record.timesteps),
+        component_counts=_count_components_by_url_token(
+            summary.framework_name, summary.component_counts
+        ),
+        snapshot_count=summary.snapshot_count,
     )
 
 
@@ -1720,11 +1712,13 @@ def _build_derived_value_resource(held: DerivedValue) -> schemas.DerivedValue:
     return schemas.DerivedValue.model_validate(held.model_dump())
 
 
-def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:
-    spellings = ComponentTypeSpellings.find_for_framework(record.framework_name)
+def _count_components_by_url_token(
+    framework_name: str, component_counts: dict[str, int]
+) -> dict[str, int]:
+    spellings = ComponentTypeSpellings.find_for_framework(framework_name)
     if spellings is None:
         return {}
-    return spellings.count_by_url_token(record.component_counts)
+    return spellings.count_by_url_token(component_counts)
 
 
 # -- components --------------------------------------------------------------

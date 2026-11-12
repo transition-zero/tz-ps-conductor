@@ -16,6 +16,7 @@ from tz_ps_datawarehouse import (
     DerivedValuesChange,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    ProjectNotFoundError,
     SeriesChangeRefusedError,
     StepSave,
     TimestepsChange,
@@ -37,8 +38,10 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkNoSeries,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
     ProjectRecord,
@@ -89,13 +92,18 @@ from tz_ps_composer.version_comparison import VersionComparison, build_version_c
 
 
 class Project:
-    _record: ProjectRecord
+    _name: str
+    _record: ProjectRecord | None
     _projects: ProjectFactory
     _warehouse: Warehouse
 
-    def __init__(self, record: ProjectRecord, projects: ProjectFactory) -> None:
-        """Internal - use Project.create(), Project.get() or
-        Project.list_projects()."""
+    def __init__(
+        self, name: str, projects: ProjectFactory, record: ProjectRecord | None = None
+    ) -> None:
+        """Internal - use Project.create(), Project.get() or Project.list_projects().
+        Without ``record``, the record is read when first asked for, because the read counts
+        the project's networks."""
+        self._name = name
         self._record = record
         self._projects = projects
         self._warehouse = projects.warehouse
@@ -124,6 +132,8 @@ class Project:
 
     @property
     def record(self) -> ProjectRecord:
+        if self._record is None:
+            self._record = self._warehouse.projects.get(self._name)
         return self._record
 
     @property
@@ -140,19 +150,19 @@ class Project:
 
     @property
     def name(self) -> str:
-        return self._record.project.name
+        return self._name
 
     @property
     def description(self) -> str:
-        return self._record.project.description
+        return self.record.project.description
 
     @property
     def created_at(self) -> datetime:
-        return self._record.created_at
+        return self.record.created_at
 
     @property
     def updated_at(self) -> datetime:
-        return self._record.updated_at
+        return self.record.updated_at
 
     def update_description(self, text: str) -> None:
         """Raises ProjectNotFoundError if the project no longer exists, and
@@ -166,6 +176,7 @@ class Project:
         project is gone, ProjectAlreadyExistsError if ``new`` is taken, and
         ReservedProjectError for the reserved unassigned project."""
         self._record = self._warehouse.projects.rename(self.name, new, description=description)
+        self._name = self._record.project.name
 
     def delete(self, *, cascade: bool = False) -> None:
         """``cascade`` deletes every network filed under it first; without it, raises
@@ -1397,19 +1408,25 @@ class ProjectFactory:
 
     def create(self, name: str, description: str = "") -> Project:
         record = self.warehouse.projects.create(ProjectModel(name=name, description=description))
-        return Project(record, self)
+        return Project(record.project.name, self, record)
 
     def get(self, name: str) -> Project:
-        return Project(self.warehouse.projects.get(name), self)
+        if not self.warehouse.projects.exists(name):
+            raise ProjectNotFoundError(name)
+        return Project(name, self)
 
     def get_project_record(self, name: str) -> ProjectRecord:
         return self.warehouse.projects.get(name)
 
     def list_projects(self) -> list[Project]:
-        return [Project(record, self) for record in self.warehouse.projects.list()]
+        return [
+            Project(record.project.name, self, record) for record in self.warehouse.projects.list()
+        ]
 
     def list_project_records(self) -> list[ProjectRecord]:
         return self.warehouse.projects.list()
 
-    def list_network_records(self) -> list[NetworkRecord]:
-        return self.warehouse.networks.list_records(None)
+    def list_network_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        return self.warehouse.networks.list_summaries(order, limit=limit, offset=offset)

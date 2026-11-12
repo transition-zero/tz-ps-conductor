@@ -27,8 +27,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
     RunValueName,
@@ -110,7 +112,6 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
     build_network_record,
     build_network_record_query,
-    build_network_records_query,
     build_version_info,
     share_project_row,
 )
@@ -134,6 +135,11 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._statistics import (
     list_tables_to_analyze,
     read_inserted_row_counts,
     update_statistics,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import (
+    build_network_summary,
+    build_summary_page_query,
+    build_summary_total_query,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
@@ -777,16 +783,16 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def list_aliases(self) -> list[NetworkAlias]:
         return []
 
-    async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        statement = build_network_records_query()
-        if project is not None:
-            statement = statement.where(PROJECT.c.name == get_project_name(project))
+    async def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        page_query = build_summary_page_query(order, limit=limit, offset=offset)
         async with self._engine.connect() as connection:
-            rows = (await connection.execute(statement)).all()
-        return [
-            build_network_record(NetworkKey(row._mapping[PROJECT_NAME], row.name), row)
-            for row in rows
-        ]
+            # The page and the total are two statements, so they agree only in one snapshot.
+            await connection.execution_options(isolation_level="REPEATABLE READ")
+            rows = (await connection.execute(page_query)).all()
+            total = (await connection.execute(build_summary_total_query())).scalar_one()
+        return NetworkSummaryPage(items=tuple(map(build_network_summary, rows)), total=total)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         statement = _select_keys()
@@ -1102,6 +1108,7 @@ async def _create_network(
         insert_or_ignore(NETWORK)
         .values(project_id=project_id, name=network.name, created_at=created_at)
         .values(current_version_number=FIRST_VERSION, last_version_number=FIRST_VERSION)
+        .values(current_created_at=created_at)
         .on_conflict_do_nothing(index_elements=[NETWORK.c.project_id, NETWORK.c.name])
         .returning(NETWORK.c.network_id)
     )
