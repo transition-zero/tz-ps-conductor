@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import ExitStack
+from typing import Any
 
 import pytest
 
@@ -13,7 +15,7 @@ from tests.steps.api_client import (
     network_url,
     post,
 )
-from tz_ps_composer.project import Project
+from tz_ps_composer.dependencies import get_warehouse
 
 _INVESTING_COMPONENTS = (
     {"component_type": "Bus", "name": "electricity"},
@@ -37,13 +39,13 @@ def test_a_slice_answers_its_warning_without_reading_the_version_it_wrote(
         create_project(client)
         create_network(client, timesteps=SNAPSHOTS)
         add_components(client, _INVESTING_COMPONENTS)
-        monkeypatch.setattr(Project, "get_network_without_series_values", _refuse)
-        monkeypatch.setattr(Project, "get_network", _refuse)
+        reads_after_the_write = _refuse_reads_after_the_write(monkeypatch)
 
         # Act
         response = post(client, f"{network_url()}/timesteps:slice", {"keep": [SNAPSHOTS[0]]})
 
         # Assert
+        assert reads_after_the_write == []
         assert response.status_code == 200, response.text
         assert response.json()["warnings"] == [
             {
@@ -79,5 +81,41 @@ def test_a_slice_that_keeps_every_label_answers_the_warning_of_the_version_it_ho
         ]
 
 
-def _refuse(*args: object, **kwargs: object) -> None:
-    raise AssertionError("the slice read the network back after its write")
+_NETWORK_READS = (
+    "get_document",
+    "get_record",
+    "get_series_index",
+    "get_output_series_index",
+    "get_version",
+    "list_versions",
+    "list_records",
+    "read_run_values",
+)
+
+
+def _refuse_reads_after_the_write(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Each network read made once ``networks.update`` has returned is named in the list
+    and raises, so a read-back by any path fails the test."""
+    networks = get_warehouse().networks
+    refused: list[str] = []
+    written: list[bool] = []
+    update = networks.update
+
+    def _update(*args: Any, **kwargs: Any) -> Any:
+        result = update(*args, **kwargs)
+        written.append(True)
+        return result
+
+    def _guard(name: str, read: Callable[..., Any]) -> Callable[..., Any]:
+        def _read(*args: Any, **kwargs: Any) -> Any:
+            if written:
+                refused.append(name)
+                raise AssertionError(f"the slice called networks.{name} after its write")
+            return read(*args, **kwargs)
+
+        return _read
+
+    monkeypatch.setattr(networks, "update", _update)
+    for name in _NETWORK_READS:
+        monkeypatch.setattr(networks, name, _guard(name, getattr(networks, name)))
+    return refused
