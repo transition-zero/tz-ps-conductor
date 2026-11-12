@@ -22,6 +22,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useRef } from "react";
 import { toast } from "sonner";
+import { loadDraft } from "#/features/components/draft/store";
 import { DraftBar } from "#/features/components/draft-bar";
 import { useDraft } from "#/features/components/use-draft";
 import {
@@ -73,6 +74,7 @@ export async function loadNetworkPage(
 			getGetNetworkSeriesIndexQueryOptions(project, name),
 		);
 		void queryClient.prefetchQuery(latestRunQueryOptions(project, name));
+		await loadDraft(project, name);
 	} catch (error) {
 		throw notFoundFrom(error, { project, network: name });
 	}

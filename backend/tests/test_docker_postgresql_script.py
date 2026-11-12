@@ -149,7 +149,9 @@ def test_start_serves_the_image_on_the_database_with_its_password(tmp_path: Path
     assert "PGPASSWORD=composer" in _read_option(app, "-e")
     storage = _read_app_config(run.calls)["storage"]
     assert storage["warehouse_kind"] == "POSTGRESQL"
-    assert storage["warehouse_url"] == "postgresql+asyncpg://composer@composer-db:5432/composer"
+    assert storage["warehouse_settings"] == {
+        "url": "postgresql+asyncpg://composer@composer-db:5432/composer"
+    }
 
 
 def test_start_gives_both_containers_the_password_the_caller_set(tmp_path: Path) -> None:

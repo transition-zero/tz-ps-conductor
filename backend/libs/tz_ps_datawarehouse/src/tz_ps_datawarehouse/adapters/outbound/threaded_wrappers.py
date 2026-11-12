@@ -47,6 +47,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -158,6 +159,7 @@ class ThreadedNetworkWarehouse:
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
@@ -166,6 +168,7 @@ class ThreadedNetworkWarehouse:
             key,
             change,
             title,
+            components_change=components_change,
             description=description,
             expected_version_id=expected_version_id,
         )
@@ -325,6 +328,9 @@ class ThreadedDurableRunStore:
 
     async def get(self, run_id: str) -> Run:
         return await to_thread(self._store.get, run_id)
+
+    async def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        return await to_thread(self._store.find_run_by_idempotency_key, idempotency_key)
 
     async def get_view(self, run_id: str) -> RunView:
         return await to_thread(self._store.get_view, run_id)

@@ -69,6 +69,7 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
+    holds_changes,
     is_kept_in_place,
     list_renamed_series,
     validate_components_change,
@@ -191,6 +192,14 @@ class _NewVersion:
     key: NetworkKey
     content: VersionContent | SeriesChange
     status: NetworkStatus | None
+    components_change: ComponentsChange | None = None
+    """The components change a series change is written with."""
+
+    @property
+    def components(self) -> ComponentsChange | None:
+        if isinstance(self.content, ComponentsChange):
+            return self.content
+        return self.components_change
 
     @property
     def removed_series(self) -> frozenset[SeriesIdentity]:
@@ -219,9 +228,8 @@ class _NewVersion:
 
     @property
     def series_sources(self) -> dict[SeriesIdentity, SeriesIdentity]:
-        if isinstance(self.content, ComponentsChange):
-            return list_renamed_series(self.content)
-        return {}
+        components = self.components
+        return {} if components is None else list_renamed_series(components)
 
     @property
     def run_values(self) -> StoredObject | None:
@@ -545,13 +553,15 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
         validate_version_text(title, description)
+        applied = components_change if holds_changes(components_change) else None
         with self._hold_existing_record(key) as path:
             written = self._write_the_series_change(
-                path, _NewVersion(key, change, None), change, expected_version_id
+                path, _NewVersion(key, change, None, applied), change, expected_version_id
             )
         if written.created:
             self._log_the_write(key, written.version, change)
@@ -574,8 +584,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             change.removed_series,
         )
         carried = self._build_stored_series(payload, path)
-        comparison = read_series_comparison(document, reader, carried, change.removed_series)
-        if not comparison.changed:
+        comparison = read_series_comparison(
+            document, reader, carried, change.removed_series, new.series_sources
+        )
+        if not comparison.changed and new.components is None:
             status = NetworkStatus(self._build_document(payload, path)["status"])
             current = self._build_version_info(path, created_at, status)
             return SeriesWriteResult(current, False, comparison.changed, comparison.unchanged)
@@ -587,6 +599,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             reader.build_narrowed(comparison.changed),
             carried,
             change.removed_series & comparison.changed,
+            series_sources=new.series_sources,
         )
         version = self._build_version_info(path, created_at, NetworkStatus(document["status"]))
         return SeriesWriteResult(version, True, comparison.changed, comparison.unchanged)
@@ -669,9 +682,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_kept_timesteps(cleared, content.keep_indices)
         if isinstance(content, ConstraintsChange):
             return build_document_with_constraints(cleared, content.constraints)
-        if isinstance(content, ComponentsChange):
-            validate_components_change(new.key, content, build_parent_holdings(parent))
-            return build_document_with_components(parent, content)
+        components = new.components
+        if components is not None:
+            validate_components_change(new.key, components, build_parent_holdings(parent))
+            return build_document_with_components(parent, components)
         return cleared
 
     def _build_incoming_series_reader(

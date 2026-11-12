@@ -249,11 +249,15 @@ def test_a_fix_run_writes_a_version_of_changed_inputs_and_no_results(
     assert (run.objective, run.solve_seconds) == (None, None)
 
 
-def test_a_fix_run_s_version_is_titled_for_its_method_and_names_the_run(
-    runner: Runner, fix_run: str, warehouse_kind: WarehouseKind
+@pytest.mark.parametrize(
+    ("method", "title"), [("fix", "Fix capacities run of v1"), ("solve", "Solve run of v1")]
+)
+def test_a_run_s_version_is_titled_for_its_method_and_the_version_it_ran_and_names_the_run(
+    runner: Runner, warehouse_kind: WarehouseKind, method: str, title: str
 ) -> None:
     # Arrange
-    run = runner.get_run(fix_run)
+    run_id = _run(runner, _store(), method)
+    run = runner.get_run(run_id)
     assert run.output_version_id is not None
 
     # Act
@@ -263,9 +267,10 @@ def test_a_fix_run_s_version_is_titled_for_its_method_and_names_the_run(
     if warehouse_kind is WarehouseKind.NON_VERSIONED:
         assert (version.title, version.authoring_run_id) == ("", None)
         return
-    assert (version.title, version.authoring_run_id) == (
-        f"Fix capacities by run {fix_run}",
-        fix_run,
+    assert (version.title, version.description, version.authoring_run_id) == (
+        title,
+        f"Run {run_id}",
+        run_id,
     )
 
 

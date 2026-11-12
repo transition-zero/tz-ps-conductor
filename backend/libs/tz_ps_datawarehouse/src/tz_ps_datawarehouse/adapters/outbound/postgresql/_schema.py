@@ -60,7 +60,8 @@ NETWORK = Table(
     "network",
     METADATA,
     Column("network_id", BigInteger, Identity(always=True), primary_key=True),
-    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
+    # Null once the network is deleted: no read finds it, and a scheduled job removes its rows.
+    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=True),
     Column("name", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("current_version_number", Integer, nullable=False),
@@ -123,6 +124,9 @@ VERSION = Table(
     ),
     UniqueConstraint("network_id", "authoring_attempt_id"),
     Index(None, "ancestors", postgresql_using="gin"),
+    # Each delete of a version or a keyframe looks up the rows that name it through these.
+    Index(None, "network_id", "parent_version_number"),
+    Index(None, "keyframe_id", "network_id"),
 )
 
 

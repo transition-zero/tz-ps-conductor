@@ -14,9 +14,13 @@ import { describe, expect, test } from "vitest";
 import {
 	readSeriesDraft,
 	writeSeriesDraft,
-} from "#/features/series/series-draft-store";
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { storeDraft, storedDraft } from "#/test/draft";
+import {
+	storeDraft,
+	storeDraftFromAnotherTab,
+	storedDraft,
+} from "#/test/draft";
 import {
 	capabilities,
 	component,
@@ -32,7 +36,12 @@ import {
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import { fireEvent, screen, userEvent, waitFor, within } from "#/test/render";
-import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
+import {
+	captureBatches,
+	capturePatches,
+	LABELS,
+	serveTypeSeries,
+} from "#/test/series";
 import { server } from "#/test/server";
 import { startUserpilot } from "#/test/usage-events";
 
@@ -229,6 +238,32 @@ test("save posts the operations in order with If-Match and the title, then clear
 	expect(
 		screen.getByTestId(gridTestId.cell("ES1-ccgt", "bus")),
 	).toHaveTextContent("ES3-north");
+});
+
+test("what another tab drafts while a save is in flight stays in the draft after it, on the version it was drafted on", async () => {
+	// Arrange
+	const series = { generators: { p_max_pu: { "ES1-ccgt": { "0": "0.5" } } } };
+	arrange(() => {
+		storeDraftFromAnotherTab([updateCcgt(3450), RENAME], { series });
+		return written();
+	});
+	storeDraft([updateCcgt(3450)]);
+	await renderComponentGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+	await waitFor(() =>
+		expect(storedDraft()).toEqual({ baseVersion: "v-8", entries: [RENAME] }),
+	);
+	expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.changes).toEqual(
+		series,
+	);
+	const bar = within(await screen.findByRole("region", { name: "Draft" }));
+	expect(await bar.findByText("STALE")).toBeInTheDocument();
 });
 
 test("the title is the suggested one or the person's, and a description goes only when written", async () => {
@@ -767,118 +802,378 @@ test("on storage that keeps one version, the saved toast names the current versi
 	expect(screen.queryByText(/Saved v/)).toBeNull();
 });
 
-describe("the series draft", () => {
+describe("the series in the one draft", () => {
 	const CELLS = { 0: "0.5", 1: "0.6", 2: "0.7" };
+	const RENAME_CCGT = {
+		op: "update",
+		type: "generators",
+		name: "ES1-ccgt",
+		patch: { name: "ES1-gas", p_nom: 3450 },
+		before: { name: "ES1-ccgt", p_nom: 3300 },
+	};
 
-	function storeSeriesDraft(baseVersion: string) {
-		const draft = {
-			baseVersion,
-			changes: { generators: { p_max_pu: { "ES1-ccgt": CELLS } } },
-		};
-		writeSeriesDraft("Iberia 2035", "iberia-base", draft);
-		return draft;
+	function storeSeries(components: Record<string, Record<number, string>>) {
+		writeSeriesDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-8",
+			changes: { generators: { p_max_pu: components } },
+		});
 	}
 
-	test("a save with no series draft writes the components alone", async () => {
-		// Arrange
-		const sent = arrange(() => written());
-		const patches = capturePatches();
-		storeDraft([updateCcgt(3450)]);
-		await renderComponentGrid();
-		const dialog = await openSave();
-		expect(dialog.queryByText(/series draft/)).toBeNull();
-
-		// Act
-		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
-
-		// Assert
-		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
-		expect(sent).toHaveLength(1);
-		expect(patches).toEqual([]);
-		expect(screen.queryByText(/series/)).toBeNull();
-	});
-
-	test("a series draft on another base is left for its own bar", async () => {
+	test("the Save dialog lists each series beside the components", async () => {
 		// Arrange
 		arrange(() => written());
-		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
-		const patches = capturePatches();
-		const stale = storeSeriesDraft("v-7");
 		storeDraft([updateCcgt(3450)]);
+		storeSeries({ "ES1-ccgt": CELLS });
 		await renderComponentGrid();
-		const dialog = await openSave();
-		expect(dialog.queryByText(/series draft/)).toBeNull();
 
 		// Act
-		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+		const dialog = await openSave();
 
 		// Assert
-		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
-		expect(patches).toEqual([]);
-		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(stale);
+		expect(
+			dialog.getByText(
+				"One change and 1 series become one version of iberia-base.",
+			),
+		).toBeInTheDocument();
+		expect(
+			within(dialog.getByRole("list", { name: "Series to save" }))
+				.getAllByRole("listitem")
+				.map((item) => item.textContent),
+		).toEqual(["Generator ES1-ccgt p_max_pu"]);
 	});
 
-	test("a series draft saved after the components sends series_edited once, with the component type", async () => {
+	test("a save with components and series sends one form under one If-Match, each series under its name after the batch", async () => {
 		// Arrange
 		const track = startUserpilot();
 		arrange(() => written());
-		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
+		const batches = captureBatches();
+		serveTypeSeries(
+			{ "ES1-ccgt": [1, 1, 1], "ES1-solar": [0.1, 0.2, 0.3] },
+			LABELS,
+			"v-8",
+		);
 		const patches = capturePatches();
-		storeSeriesDraft("v-8");
-		storeDraft([updateCcgt(3450)]);
+		storeDraft([RENAME_CCGT, DELETE_SOLAR]);
+		storeSeries({ "ES1-ccgt": CELLS, "ES1-solar": { 0: "0.9" } });
 		await renderComponentGrid();
 		const dialog = await openSave();
+		expect(
+			within(dialog.getByRole("list", { name: "Series to save" }))
+				.getAllByRole("listitem")
+				.map((item) => item.textContent),
+		).toEqual(["Generator ES1-gas p_max_pu"]);
 
 		// Act
 		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 		// Assert
-		await screen.findByText("Saved v9.");
-		expect(patches).toHaveLength(1);
+		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+		expect(batches).toEqual([
+			{
+				ifMatch: '"v-8"',
+				form: true,
+				batch: {
+					title:
+						"Edit 1 generator; delete 1 generator; edit p_max_pu for 1 generator",
+					operations: [
+						{
+							op: "update",
+							type: "generators",
+							name: "ES1-ccgt",
+							body: { name: "ES1-gas", p_nom: 3450 },
+						},
+						{ op: "delete", type: "generators", name: "ES1-solar" },
+					],
+				},
+				series: { generators: { p_max_pu: { "ES1-gas": [0.5, 0.6, 0.7] } } },
+			},
+		]);
+		expect(patches).toEqual([]);
+		expect(storedDraft()).toBeNull();
+		expect(
+			readSeriesDraft("Iberia 2035", "iberia-base")?.draft,
+		).toBeUndefined();
 		expect(
 			track.mock.calls.filter(([event]) => event === "series_edited"),
 		).toEqual([["series_edited", { component_type: "generators" }]]);
 	});
 
-	test("a refused series save keeps the series draft on the new version, and says so", async () => {
+	test("of a series another tab edits while a save is in flight, only the cells the save did not send stay, on the version they were drafted on", async () => {
 		// Arrange
 		arrange(() => written());
-		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
-		const patches = capturePatches(() =>
-			problemResponse(422, "invalid-series", "p_max_pu must be at most 1."),
-		);
-		storeSeriesDraft("v-8");
-		storeDraft([updateCcgt(3450)]);
+		captureBatches(() => {
+			storeDraftFromAnotherTab([updateCcgt(3450)], {
+				series: {
+					generators: {
+						p_max_pu: { "ES1-ccgt": { 0: "0.5", 1: "0.8", 2: "0.75" } },
+					},
+				},
+			});
+			return undefined;
+		});
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-8");
+		storeDraft([updateCcgt(3450)], {
+			series: {
+				generators: { p_max_pu: { "ES1-ccgt": { 0: "0.5", 2: "0.7" } } },
+			},
+		});
 		await renderComponentGrid();
 		const dialog = await openSave();
-		expect(
-			dialog.getByText(
-				"Then 1 series from your series draft is saved as the next version.",
-			),
-		).toBeInTheDocument();
 
 		// Act
 		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 		// Assert
-		expect(
-			await screen.findByText("The series draft was not saved."),
-		).toBeInTheDocument();
-		expect(
-			screen.getByText(
-				"p_max_pu must be at most 1. Its edits are kept, with their own Save bar on the series page.",
-			),
-		).toBeInTheDocument();
-		expect(screen.getByText("Saved v9.")).toBeInTheDocument();
-		expect(patches.map(({ ifMatch }) => ifMatch)).toEqual(['"v-9"']);
+		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+		await waitFor(() =>
+			expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toEqual({
+				baseVersion: "v-8",
+				changes: {
+					generators: { p_max_pu: { "ES1-ccgt": { 1: "0.8", 2: "0.75" } } },
+				},
+			}),
+		);
 		expect(storedDraft()).toBeNull();
-		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toEqual({
-			baseVersion: "v-9",
-			changes: { generators: { p_max_pu: { "ES1-ccgt": CELLS } } },
-		});
 	});
-});
 
+	test("a cell another tab adds while a save renames its component stays under the saved name, on the version it was drafted on", async () => {
+		// Arrange
+		arrange(() => written());
+		captureBatches(() => {
+			storeDraftFromAnotherTab([RENAME_CCGT], {
+				series: {
+					generators: {
+						p_max_pu: { "ES1-ccgt": { 0: "0.5", 1: "0.8", 2: "0.7" } },
+					},
+				},
+			});
+			return undefined;
+		});
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-8");
+		storeDraft([RENAME_CCGT], {
+			series: {
+				generators: { p_max_pu: { "ES1-ccgt": { 0: "0.5", 2: "0.7" } } },
+			},
+		});
+		await renderComponentGrid();
+		const dialog = await openSave();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+		await waitFor(() =>
+			expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toEqual({
+				baseVersion: "v-8",
+				changes: { generators: { p_max_pu: { "ES1-gas": { 1: "0.8" } } } },
+				baseNames: { generators: { "ES1-gas": "ES1-ccgt" } },
+			}),
+		);
+		expect(storedDraft()).toBeNull();
+	});
+
+	test("reverting a create that holds the draft's only series leaves no draft", async () => {
+		// Arrange
+		arrange(() => written());
+		storeDraft(
+			[
+				{
+					op: "create",
+					type: "generators",
+					name: "New wind",
+					body: { name: "New wind", bus: "ES1" },
+				},
+			],
+			{ series: { generators: { p_max_pu: { "New wind": CELLS } } } },
+		);
+		await renderComponentGrid();
+		const dialog = await openSave();
+
+		// Act
+		await userEvent.click(
+			dialog.getByRole("button", { name: "Revert Generator New wind" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+		);
+		expect(
+			screen.queryByRole("region", { name: "Draft" }),
+		).not.toBeInTheDocument();
+	});
+
+	test("a save with components and no series edits sends the batch as JSON", async () => {
+		// Arrange
+		arrange(() => written());
+		const batches = captureBatches();
+		storeDraft([updateCcgt(3450)]);
+		await renderComponentGrid();
+		const dialog = await openSave();
+		expect(dialog.queryByRole("list", { name: "Series to save" })).toBeNull();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+		expect(batches.map(({ form }) => form)).toEqual([false]);
+	});
+
+	test("a series refused in the save is shown on its series, and nothing is saved", async () => {
+		// Arrange
+		arrange(() => written());
+		captureBatches(() =>
+			problemResponse(422, "invalid-uploaded-series", "A series was refused.", {
+				errors: [
+					{
+						location: "Generator.ES1-gas.p_max_pu",
+						message: "p_max_pu must be at most 1.",
+					},
+				],
+			}),
+		);
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-8");
+		storeDraft([RENAME_CCGT]);
+		storeSeries({ "ES1-ccgt": CELLS });
+		await renderComponentGrid();
+		const dialog = await openSave();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				dialog.getByRole("listitem", { name: "Generator ES1-gas p_max_pu" }),
+			).toHaveTextContent("p_max_pu must be at most 1."),
+		);
+		expect(
+			dialog.getByText("Nothing was saved. Your draft is kept."),
+		).toBeInTheDocument();
+		expect(dialog.queryByRole("alert")).toBeNull();
+		expect(storedDraft()).toEqual({
+			baseVersion: "v-8",
+			entries: [RENAME_CCGT],
+		});
+		expect(
+			readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.changes,
+		).toEqual({ generators: { p_max_pu: { "ES1-ccgt": CELLS } } });
+	});
+
+	test("a 412 on the save makes the one draft stale, series and all", async () => {
+		// Arrange
+		let current = "v-8";
+		arrange(() => written());
+		server.use(
+			getGetNetworkMockHandler(() => ({ ...IBERIA, version_id: current })),
+		);
+		captureBatches(() => {
+			current = "v-9";
+			return problemResponse(412, "precondition-failed", "Changed.");
+		});
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-8");
+		storeDraft([updateCcgt(3450)]);
+		storeSeries({ "ES1-ccgt": CELLS });
+		await renderComponentGrid();
+		const dialog = await openSave();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		const reapply = within(
+			await screen.findByRole("dialog", { name: /^Re-apply your changes/ }),
+		);
+		await userEvent.click(
+			reapply.getByRole("button", { name: "Keep editing" }),
+		);
+		const bar = within(await screen.findByRole("region", { name: "Draft" }));
+		expect(await bar.findByText("STALE")).toBeInTheDocument();
+		expect(
+			bar.getByText("Your 2 changes were drafted on v8."),
+		).toBeInTheDocument();
+		expect(
+			readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.changes,
+		).toEqual({ generators: { p_max_pu: { "ES1-ccgt": CELLS } } });
+	});
+
+	test("Discard drops the components and the series", async () => {
+		// Arrange
+		arrange(() => written());
+		storeDraft([updateCcgt(3450)]);
+		storeSeries({ "ES1-ccgt": CELLS });
+		await renderComponentGrid();
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Discard" }),
+		);
+		const dialog = within(
+			await screen.findByRole("alertdialog", { name: "Discard the draft?" }),
+		);
+		expect(
+			within(dialog.getByRole("list", { name: "Series to discard" }))
+				.getAllByRole("listitem")
+				.map((item) => item.textContent),
+		).toEqual(["Generator ES1-ccgt p_max_pu"]);
+
+		// Act
+		await userEvent.click(
+			dialog.getByRole("button", { name: "Discard changes" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByRole("region", { name: "Draft" })).toBeNull(),
+		);
+		expect(storedDraft()).toBeNull();
+		expect(
+			readSeriesDraft("Iberia 2035", "iberia-base")?.draft,
+		).toBeUndefined();
+	});
+
+	test.each<{
+		drafted: string;
+		entries: unknown[];
+		components: Record<string, Record<number, string>>;
+		says: string;
+	}>([
+		{
+			drafted: "series alone",
+			entries: [],
+			components: { "ES1-ccgt": CELLS },
+			says: "Your 1 series edit to iberia-base is lost.",
+		},
+		{
+			drafted: "changes and series",
+			entries: [updateCcgt(3450)],
+			components: { "ES1-ccgt": CELLS, "ES1-solar": { 0: "0.9" } },
+			says: "Your 1 change and 2 series edits to iberia-base are lost.",
+		},
+	])(
+		"Discard of $drafted says what is lost",
+		async ({ entries, components, says }) => {
+			// Arrange
+			arrange(() => written());
+			storeDraft(entries);
+			storeSeries(components);
+			await renderComponentGrid();
+
+			// Act
+			await userEvent.click(
+				await screen.findByRole("button", { name: "Discard" }),
+			);
+
+			// Assert
+			const dialog = await screen.findByRole("alertdialog", {
+				name: "Discard the draft?",
+			});
+			expect(
+				within(dialog).getByText(says, { exact: false }),
+			).toBeInTheDocument();
+		},
+	);
+});
 test("a saved draft sends one event per operation and type, with the type and count and no name", async () => {
 	// Arrange
 	const track = startUserpilot();

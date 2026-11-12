@@ -45,9 +45,10 @@ def _list_unlisted_members(pyproject: dict[str, Any]) -> list[str]:
         "mypy_path": (set(tool["mypy"]["mypy_path"]), {"src"} | {f"libs/{m}/src" for m in members}),
         # tz_ps_testing is the test fixtures themselves.
         "coverage source": (set(tool["coverage"]["run"]["source"]), packages - {"tz_ps_testing"}),
+        # The fixtures may name a storage adapter.
         "only the warehouse library names a storage adapter": (
             set(contracts["only the warehouse library names a storage adapter"]["source_modules"]),
-            _list_packages_above(config, "tz_ps_datawarehouse"),
+            _list_packages_above(config, "tz_ps_datawarehouse") - {"tz_ps_testing"},
         ),
         # The composition root is the one package that may name an object store adapter.
         "only the composition root names an object store adapter": (

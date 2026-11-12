@@ -3658,6 +3658,7 @@ dependencies = [
 postgresql = [
     { name = "alembic" },
     { name = "asyncpg" },
+    { name = "croniter" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 sqlite = [
@@ -3676,6 +3677,7 @@ requires-dist = [
     { name = "alembic", marker = "extra == 'postgresql'", specifier = ">=1.19.1" },
     { name = "alembic", marker = "extra == 'sqlite'", specifier = ">=1.19.1" },
     { name = "asyncpg", marker = "extra == 'postgresql'", specifier = ">=0.30" },
+    { name = "croniter", marker = "extra == 'postgresql'", specifier = ">=6.2.4,<7" },
     { name = "duckdb", specifier = ">=1.1,<2" },
     { name = "filelock", specifier = ">=3.13" },
     { name = "numpy", specifier = ">=2" },

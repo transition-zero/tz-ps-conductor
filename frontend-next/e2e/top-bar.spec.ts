@@ -45,7 +45,7 @@ test("the top bar switches network and opens a prefilled bug report", async ({
 	await page.getByRole("menuitem", { name: "zonal 2019" }).click();
 
 	// Assert
-	await expect(page).toHaveURL(/\/networks\/zonal%202019$/);
+	await expect(page).toHaveURL(/\/networks\/zonal%202019\/map$/);
 	await expect(bar(page).getByText("V1")).toBeVisible();
 
 	await bar(page).getByRole("button", { name: "Help and feedback" }).click();

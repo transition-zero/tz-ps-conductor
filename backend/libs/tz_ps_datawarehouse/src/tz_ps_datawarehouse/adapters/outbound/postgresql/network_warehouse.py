@@ -10,7 +10,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, delete, insert, select
+from sqlalchemy import Row, Select, insert, select
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -43,6 +43,7 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
@@ -79,6 +80,9 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
     copy_series,
     write_handover_objects,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._deleted_networks import (
+    build_hide_statement,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._deletes import (
     build_delete_refusal,
@@ -336,11 +340,21 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
         validate_version_text(title, description)
-        request = UpdateRequest(key, change, title, None, description, expected_version_id, None)
+        request = UpdateRequest(
+            key,
+            change,
+            title,
+            None,
+            description,
+            expected_version_id,
+            None,
+            components_change if holds_changes(components_change) else None,
+        )
         staged = await asyncio.to_thread(write_staged_content, self._attachment, key, change)
         try:
             written = await self._write_series_in_one_transaction(request, staged)
@@ -372,7 +386,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         network = await _lock_network(connection, request.key)
         parent = await _get_version_at(connection, request.key, network, VersionId.LATEST)
         against = await build_series_change(connection, parent, request, staged)
-        if not against.changed:
+        if not against.changed and request.components_change is None:
             return SeriesWriteResult(
                 build_version_info(parent.row), False, against.changed, against.unchanged
             )
@@ -542,11 +556,15 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
 
     async def _validate_still_held(self, key: NetworkKey, found: VersionAt) -> None:
         """A copy runs after its read's transaction ends, so a delete in between takes rows
-        the copy then lacks. A deleted version never comes back, and its number is never
-        given again."""
+        the copy then lacks, or hides the network for a scheduled job to take them. Neither a
+        deleted version nor a hidden network comes back, and a version number is never given
+        again."""
         number = found.row.version_number
-        statement = select(VERSION.c.version_number).where(
-            VERSION.c.network_id == found.row.network_id, VERSION.c.version_number == number
+        statement = (
+            select(VERSION.c.version_number)
+            .join(NETWORK, NETWORK.c.network_id == VERSION.c.network_id)
+            .where(VERSION.c.network_id == found.row.network_id, VERSION.c.version_number == number)
+            .where(NETWORK.c.project_id.is_not(None))
         )
         async with self._engine.connect() as connection:
             held = (await connection.execute(statement)).first()
@@ -735,9 +753,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def delete(self, key: NetworkKey) -> None:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
-            await connection.execute(
-                delete(NETWORK).where(NETWORK.c.network_id == network.network_id)
-            )
+            hide = build_hide_statement().where(NETWORK.c.network_id == network.network_id)
+            await connection.execute(hide)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:

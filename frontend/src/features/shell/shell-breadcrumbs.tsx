@@ -5,15 +5,18 @@ import {
 	useMatchRoute,
 	useParams,
 } from "@tanstack/react-router";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { getGetWorkflowRunQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import type { ReactElement, ReactNode } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { projectLabel } from "#/features/projects/reserved-project";
+import { useRunTitle } from "#/features/runs/run-title";
 import { workflowRunName } from "#/features/workflow-runs/workflow-run-status";
 import {
 	Breadcrumb,
@@ -23,6 +26,7 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "#/ui/components/breadcrumb";
+import { CrumbText, titleFromText } from "./crumb-picker";
 import { NetworkPicker, TypePicker } from "./network-picker";
 import { ProjectPicker } from "./project-picker";
 
@@ -50,8 +54,8 @@ export function ShellBreadcrumbs() {
 	const isNetworkRun = id !== undefined && workflowRun === false;
 
 	return (
-		<Breadcrumb>
-			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
+		<Breadcrumb className="min-w-0">
+			<BreadcrumbList className="flex-nowrap gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
 					{pathname === "/runs" ? (
 						<CrumbPage>Runs</CrumbPage>
@@ -71,7 +75,7 @@ export function ShellBreadcrumbs() {
 				</BreadcrumbItem>
 				{isNetworkRun && (
 					<Crumb>
-						<CrumbPage>{id}</CrumbPage>
+						<RunCrumb id={id} />
 					</Crumb>
 				)}
 				{workflowRun !== false && <WorkflowRunCrumbs id={workflowRun.id} />}
@@ -193,6 +197,17 @@ export function ShellBreadcrumbs() {
 	);
 }
 
+function RunCrumb({ id }: { id: string }) {
+	const { data: run } = useQuery(getGetRunQueryOptions(id));
+	return (
+		<CrumbPage>{run === undefined ? id : <RunTitle run={run} />}</CrumbPage>
+	);
+}
+
+function RunTitle({ run }: { run: Run }) {
+	return useRunTitle(run);
+}
+
 function WorkflowRunCrumbs({ id }: { id: string }) {
 	const { data: run } = useQuery(getGetWorkflowRunQueryOptions(id));
 	if (run === undefined) {
@@ -206,8 +221,9 @@ function WorkflowRunCrumbs({ id }: { id: string }) {
 						render={
 							<Link to="/projects/$project" params={{ project: run.project }} />
 						}
+						className="min-w-0 truncate"
 					>
-						{projectLabel(run.project)}
+						<CrumbText>{projectLabel(run.project)}</CrumbText>
 					</BreadcrumbLink>
 				</Crumb>
 			)}
@@ -222,14 +238,17 @@ function Crumb({ children }: { children: ReactNode }) {
 	return (
 		<>
 			<BreadcrumbSeparator>/</BreadcrumbSeparator>
-			<BreadcrumbItem>{children}</BreadcrumbItem>
+			<BreadcrumbItem className="min-w-0">{children}</BreadcrumbItem>
 		</>
 	);
 }
 
 function CrumbPage({ children }: { children: ReactNode }) {
 	return (
-		<BreadcrumbPage className="px-2 py-1 font-semibold">
+		<BreadcrumbPage
+			ref={titleFromText}
+			className="min-w-0 truncate px-2 py-1 font-semibold"
+		>
 			{children}
 		</BreadcrumbPage>
 	);
@@ -249,7 +268,9 @@ function PickerCrumb({
 	}
 	return (
 		<>
-			<BreadcrumbLink render={link}>{label}</BreadcrumbLink>
+			<BreadcrumbLink render={link} className="min-w-0 truncate">
+				<CrumbText>{label}</CrumbText>
+			</BreadcrumbLink>
 			{picker()}
 		</>
 	);

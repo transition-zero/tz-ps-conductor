@@ -124,7 +124,7 @@ the jobs and DBOS's checkpoints. It needs:
    stops at start with `PostgresqlDriverNotInstalledError`, which names the extra.
 2. An empty database, and a role that can create tables and a schema in it. The service
    creates and migrates every table when it starts, so there is no migration step to run.
-3. The config. `warehouse_url` must start `postgresql+asyncpg://`, must name the
+3. The config. `warehouse_settings.url` must start `postgresql+asyncpg://`, must name the
    database and must hold no password. Give the password in `PGPASSWORD` or in a
    `~/.pgpass` file.
 
@@ -133,7 +133,9 @@ the jobs and DBOS's checkpoints. It needs:
      "storage": {
        "root_path": "/data",
        "warehouse_kind": "POSTGRESQL",
-       "warehouse_url": "postgresql+asyncpg://composer@db-host:5432/composer"
+       "warehouse_settings": {
+         "url": "postgresql+asyncpg://composer@db-host:5432/composer"
+       }
      }
    }
    ```
@@ -143,9 +145,9 @@ the jobs and DBOS's checkpoints. It needs:
 DuckDB downloads its `postgres` extension the first time the service reaches the database,
 so the machine must reach the internet once. The image installs it when it is built.
 
-`storage.keyframe_interval`, 50 by default, is how many changed rows a read of an old
-version applies past its nearest keyframe. A lower value makes an old version faster to
-read, and each extra keyframe costs another copy of the network's rows.
+`storage.warehouse_settings.keyframe_interval`, 50 by default, is how many changed rows a
+read of an old version applies past its nearest keyframe. A lower value makes an old
+version faster to read, and each extra keyframe costs another copy of the network's rows.
 
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:

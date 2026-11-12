@@ -7,7 +7,11 @@ import {
 	useState,
 } from "react";
 import type { BatchRefusal } from "./draft/batch-problem";
-import { readDraft, writeDraft } from "./draft/store";
+import {
+	readDraftRecord,
+	useDraftRecord,
+	writeDraftRecord,
+} from "./draft/store";
 import { DraftBar } from "./draft-bar";
 import {
 	type CellTarget,
@@ -15,7 +19,6 @@ import {
 	ComponentsEditorContext,
 } from "./editor-context";
 import { useUndoHistory } from "./undo-history";
-import { useDraft } from "./use-draft";
 
 export function ComponentsLayout({
 	project,
@@ -27,7 +30,7 @@ export function ComponentsLayout({
 	children: ReactNode;
 }) {
 	const navigate = useNavigate();
-	const draft = useDraft(project, network);
+	const draft = useDraftRecord(project, network);
 	const [refused, setRefused] = useState<readonly BatchRefusal[]>([]);
 	const [focus, setFocus] = useState<CellTarget>();
 
@@ -62,17 +65,19 @@ export function ComponentsLayout({
 		});
 	};
 
+	// One history over both parts, so a component edit and a series edit are taken back
+	// in the order they were made.
 	const history = useUndoHistory(
 		`${project}/${network}`,
 		draft,
-		() => readDraft(project, network),
-		(before) => writeDraft(project, network, before),
+		() => readDraftRecord(project, network),
+		(before) => writeDraftRecord(project, network, before),
 	);
-	const { undoable, undo } = history;
+	const { canUndo, undoable, undo } = history;
 
 	const editor = useMemo<ComponentsEditor>(
-		() => ({ refusals: refused, clearRefusal, focus, undoable, undo }),
-		[refused, clearRefusal, focus, undoable, undo],
+		() => ({ refusals: refused, clearRefusal, focus, canUndo, undoable, undo }),
+		[refused, clearRefusal, focus, canUndo, undoable, undo],
 	);
 
 	return (
