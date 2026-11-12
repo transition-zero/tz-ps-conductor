@@ -965,9 +965,11 @@ test skips it (owner, 2026-10-23).
 **Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
 of the domain, so it takes no row.
 
-**Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
-of a function that has the `@step` decorator, and of no other function. A step that leads
-with a verb of the table keeps the meaning of that row.
+**Step verbs:** `check`, `tally`, `slice`. Each names a stage of a workflow, so it may lead
+the name of a function that has the `@step` decorator, and of no other function. A step that
+leads with a verb of the table keeps the meaning of that row. A `slice` step answers a new
+network that holds one part of the time axis of its input, and leaves the input as it is; it
+raises when that part holds no timestep.
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
 there is nothing that can be absent. The column answers one question only: what the call

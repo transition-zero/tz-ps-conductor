@@ -282,7 +282,7 @@ def test_the_parser_refuses_a_loop_over_a_list_outside_the_grammar_at_its_first_
     assert edit.says in refusal.value.message
 
 
-_STEPS_IMPORT = "from tz_ps_workflow.steps import Scale, load, solve, update_component\n"
+_LOAD_IMPORT = "    load,\n"
 
 _CAUSED: dict[str, tuple[tuple[tuple[str, str], ...], str]] = {
     "items in a list": (
@@ -296,7 +296,7 @@ _CAUSED: dict[str, tuple[tuple[tuple[str, str], ...], str]] = {
     ),
     "a step after the loop, while a part of its pass is outside the grammar": (
         (
-            (_STEPS_IMPORT, _STEPS_IMPORT.replace("load,", "load, save,")),
+            (_LOAD_IMPORT, f"{_LOAD_IMPORT}    save,\n"),
             (
                 _FOR_EACH,
                 f"    years_output = {_FOR_EACH.lstrip()}"

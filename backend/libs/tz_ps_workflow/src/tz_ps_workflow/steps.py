@@ -38,6 +38,14 @@ from tz_ps_workflow._run_solve_params import build_step_solve_params
 from tz_ps_workflow._solve_handovers import SolveHandovers, build_solve_handovers
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
+from tz_ps_workflow._year_steps import (
+    build_carried_copies,
+    build_network_copy,
+    get_timesteps_in_year,
+    parse_timestep_year,
+    validate_build_years_framework,
+    validate_new_components,
+)
 from tz_ps_workflow.errors import (
     AttributeHasSeriesError,
     CheckFailedError,
@@ -205,6 +213,64 @@ def remove_constraint(net: Network, name: str) -> Network:
     constraints = list(net.constraints)
     del constraints[get_constraint_index(constraints, name)]
     net.constraints = constraints
+    return net
+
+
+@step(
+    name="workflow.list_years",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="List years",
+    group="Model",
+    description="Gives each calendar year of the network's time axis, in the order of the axis.",
+)
+def list_years(net: Network) -> tuple[int, ...]:
+    validate_build_years_framework(net.framework)
+    return tuple(dict.fromkeys(parse_timestep_year(timestep) for timestep in net.timesteps))
+
+
+@step(
+    name="workflow.slice_year",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Slice year",
+    group="Model",
+    description=(
+        "Gives a new network that holds only the timesteps of one calendar year, and no fixed "
+        "asset whose life does not include that year."
+    ),
+)
+def slice_year(net: Network, year: int) -> Network:
+    """Leaves ``net`` as it is, because the carry of the same pass reads it later."""
+    framework = validate_build_years_framework(net.framework)
+    kept = get_timesteps_in_year(net, year)
+    sliced = build_network_copy(net)
+    sliced.slice_timesteps(kept)
+    for retired in framework.list_retired_assets(sliced.model, year):
+        sliced.remove_component(retired.component_type, retired.name)
+    return sliced
+
+
+@step(
+    name="workflow.add_built_assets",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Add built assets",
+    group="Model",
+    description=(
+        "Adds to the network a fixed copy of each asset that the solve of one year built, named "
+        "for the year, with the capacity that it built and that year as its build year."
+    ),
+)
+def add_built_assets(net: Network, solved: Network, year: int) -> Network:
+    """Changes ``net`` in place. Each copy takes its series from ``net``, so it holds a value for
+    each timestep of the axis of ``net``. Adds nothing when ``net`` holds the name of a copy."""
+    framework = validate_build_years_framework(net.framework)
+    carried_assets = framework.build_carried_assets(solved.model, year)
+    copies = build_carried_copies(net, carried_assets, year)
+    validate_new_components(net, copies)
+    for copy in copies:
+        net.add_component(copy)
     return net
 
 

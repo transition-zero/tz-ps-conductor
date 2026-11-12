@@ -8,7 +8,14 @@ from collections.abc import Callable, Mapping
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
+from tz_ps_models.build_years import CarriedAsset
+from tz_ps_models.component import (
+    NOT_ATTRIBUTES,
+    ComponentKey,
+    ComponentModel,
+    ComponentType,
+    StandardType,
+)
 from tz_ps_models.constraints import ConstraintVocabulary
 from tz_ps_models.errors import (
     Inconsistency,
@@ -240,6 +247,24 @@ class Framework(Protocol):
         ``find_value_lookup`` answers for a derived value. None for a framework that takes
         no constraints."""
         return None
+
+    @property
+    def supports_build_years(self) -> bool:
+        """Whether a workflow may cut a network of this framework to one calendar year, and
+        carry the assets that a solve of that year built into the network of later years."""
+        return False
+
+    def list_retired_assets(self, network: NetworkModel, year: int) -> list[ComponentKey]:
+        """Each asset of ``network`` that is not available in ``year``, which a network cut to
+        that year leaves out. Never an asset that a solve can build. Called only while
+        ``supports_build_years`` is True."""
+        return []
+
+    def build_carried_assets(self, solved: NetworkModel, year: int) -> list[CarriedAsset]:
+        """A fixed copy of each asset that the solve of ``year`` built, with the capacity that
+        it built and the build year ``year``. Called only while ``supports_build_years`` is
+        True."""
+        return []
 
     @abstractmethod
     def build_component(self, data: dict[str, Any]) -> ComponentModel:

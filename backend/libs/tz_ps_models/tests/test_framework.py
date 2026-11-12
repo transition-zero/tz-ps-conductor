@@ -349,6 +349,27 @@ def test_the_revision_moves_with_what_the_framework_describes_and_only_with_it()
 
 
 # ---------------------------------------------------------------------------
+# Framework build years
+# ---------------------------------------------------------------------------
+
+
+def test_a_framework_with_no_build_years_retires_nothing_and_carries_nothing() -> None:
+    # Arrange
+    framework = MockFramework("stub")
+    network = NetworkModel(name="years", framework_name="stub")
+
+    # Act
+    answers = (
+        framework.supports_build_years,
+        framework.list_retired_assets(network, 2025),
+        framework.build_carried_assets(network, 2025),
+    )
+
+    # Assert
+    assert answers == (False, [], [])
+
+
+# ---------------------------------------------------------------------------
 # get_series_fields — capability resolution
 # ---------------------------------------------------------------------------
 

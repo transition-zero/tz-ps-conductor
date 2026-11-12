@@ -9,8 +9,17 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
+import tz_ps_workflow.steps
 from tz_ps_workflow import LoopBody, LoopInput, LoopItem, Output, Var, Workflow
-from tz_ps_workflow.steps import Scale, load, solve, update_component
+from tz_ps_workflow.steps import (
+    Scale,
+    add_built_assets,
+    list_years,
+    load,
+    slice_year,
+    solve,
+    update_component,
+)
 
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
@@ -53,28 +62,6 @@ def add_count(value: float, *names: str, **amounts: float) -> float:
 
 @pytest.fixture(autouse=True)
 def frameworks_of_network_variables(registered_frameworks: None) -> None: ...
-
-
-# The signatures of the built-in steps that a loop over the years of a network calls.
-_YEAR_STEPS = """\
-from tz_ps_composer import Network
-from tz_ps_workflow import Recovery, step
-
-
-@step(name="years.list_years", version=1, recovery=Recovery.RECOMPUTE)
-def list_years(net: Network) -> tuple[int, ...]:
-    return ()
-
-
-@step(name="years.slice_year", version=1, recovery=Recovery.RECOMPUTE)
-def slice_year(net: Network, year: int) -> Network:
-    return net
-
-
-@step(name="years.add_built_assets", version=1, recovery=Recovery.RECOMPUTE)
-def add_built_assets(net: Network, solved: Network, year: int) -> Network:
-    return net
-"""
 
 
 @pytest.fixture
@@ -178,21 +165,20 @@ def _write_module(site: Path, module: str, source: str) -> None:
 
 
 @pytest.fixture
-def year_steps(install_step_package: InstallStepPackage) -> types.ModuleType:
-    install_step_package("year-steps", {"year_steps": _YEAR_STEPS}, {"years": "year_steps"})
-    return importlib.import_module("year_steps")
+def year_steps() -> types.ModuleType:
+    return tz_ps_workflow.steps
 
 
 @pytest.fixture
-def ten_years(year_steps: types.ModuleType) -> Workflow:
+def ten_years() -> Workflow:
     """The proving workflow of docs/specs/2026-11-11-workflow-loop-over-a-list-design.md."""
     body = (
         LoopBody()
-        .add_step("cut-year", year_steps.slice_year, LoopInput(), year=LoopItem())
+        .add_step("cut-year", slice_year, LoopInput(), year=LoopItem())
         .add_step("solve", solve)
         .add_step(
             "carry",
-            year_steps.add_built_assets,
+            add_built_assets,
             LoopInput(),
             Output("solve").network,
             year=LoopItem(),
@@ -211,7 +197,7 @@ def ten_years(year_steps: types.ModuleType) -> Workflow:
         .add_network_variable("base", framework="pypsa")
         .add_variable("load_growth", float, default=1.05)
         .add_step("load", load, Var("base"))
-        .add_step("years-of-base", year_steps.list_years, Output("load"))
+        .add_step("years-of-base", list_years, Output("load"))
         .add_for_each("years", start=Output("load"), items=Output("years-of-base"), body=body)
     )
 
