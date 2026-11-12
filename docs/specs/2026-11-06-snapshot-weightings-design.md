@@ -220,7 +220,7 @@ A derived value reads each per-snapshot measure as already weighted, so a sum ov
 
 ### 7. The #1106 import warning - Decided
 
-Removed once the import keeps the weightings. The import still warns of investment period weightings, which it still drops. Decided by @jed72 on 2026-11-05.
+Removed once the import keeps the weightings. The import still warns of investment period weightings, which it still drops, but only when the file's snapshots have one level: a file whose snapshots carry their period is refused (coverage gap 4), so nothing is left out of it. Decided by @jed72 on 2026-11-05; the one-level condition decided on 2026-11-12.
 
 ### 8. Where the acceptance scenarios run - Decided
 
