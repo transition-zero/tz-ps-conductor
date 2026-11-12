@@ -4,7 +4,8 @@ import ReactDOM from "react-dom/client";
 import { registerGridModules } from "./components/data-grid";
 import { DevTools } from "./devtools";
 import { i18n } from "./i18n";
-import { createQueryClient, getRouter } from "./router";
+import { createQueryClient } from "./lib/query-client";
+import { getRouter } from "./router";
 
 await registerGridModules();
 

@@ -4,7 +4,8 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, render as rtlRender } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { i18n } from "@/i18n";
-import { createQueryClient, getRouter } from "@/router";
+import { createQueryClient } from "@/lib/query-client";
+import { getRouter } from "@/router";
 
 function Providers({
 	client,
