@@ -114,8 +114,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   a feature file the `@calliope` tag. One that misses its mark fails on every other
   shard. Do not guard one with a `skipif` on `find_spec("calliope")` in `tests/`: the
   mark skips it where Calliope is absent.
-- **The PyPSA coverage ports run on demand, not in CI, except the 7 that
-  `backend-tests.yml` names** (owner, 2026-10-21 and 2026-11-06). The notebooks under
+- **The PyPSA coverage ports run on demand, not in CI, except those marked
+  `pypsa_weightings`** (owner, 2026-10-21 and 2026-11-06). The notebooks under
   `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
   `tests/test_examples_notebooks.py` marks them `pypsa_coverage`, and `tests/conftest.py`
   skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. Update
