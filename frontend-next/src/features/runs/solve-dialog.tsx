@@ -492,7 +492,7 @@ function Choice({
 					className,
 					placeholder !== undefined &&
 						value === UNCHOSEN &&
-						"text-muted-foreground",
+						"text-foreground-faint",
 				)}
 			>
 				<SelectValue placeholder={placeholder} />
