@@ -951,13 +951,15 @@ test("a second run that lands moves a Generator grid opened before it to the new
 	).toHaveTextContent("25,023");
 
 	// Act
-	landed = true;
-	await tick();
-	await screen.findByText(/^Run finished/);
 	const params = { project: "Iberia 2035", name: "iberia-base" };
 	await act(() =>
 		router.navigate({ to: "/projects/$project/networks/$name", params }),
 	);
+	await screen.findByRole("region", { name: "History" });
+	landed = true;
+	await tick();
+	await screen.findByText(/^Run finished/);
+	await tick(1_000);
 	await act(() =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/components/$type",
@@ -966,11 +968,9 @@ test("a second run that lands moves a Generator grid opened before it to the new
 	);
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom_opt")),
-		).toHaveTextContent("32,583"),
-	);
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom_opt")),
+	).toHaveTextContent("32,583");
 });
 
 test("a fix run that lands while its run page is open moves the network page, the Run dialog and the grid to the version it wrote", async () => {
