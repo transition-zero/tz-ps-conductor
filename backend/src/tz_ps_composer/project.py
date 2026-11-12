@@ -1237,6 +1237,10 @@ class Project:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
         found = self._find_sliced_part_year_investment(record, kept)
+        # Before the write, so a warning filter that raises it writes nothing rather than
+        # failing after the version is saved.
+        if found is not None:
+            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
         sliced = self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             TimestepsChange(kept),
@@ -1244,8 +1248,6 @@ class Project:
             description=description,
             expected_version_id=current,
         )
-        if found is not None:
-            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
         return TimestepsSliceSummary(sliced, part_year_investment=found)
 
     def _find_sliced_part_year_investment(

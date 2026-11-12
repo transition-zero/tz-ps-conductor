@@ -120,3 +120,18 @@ def test_a_slice_that_keeps_every_label_answers_the_part_year_investment_it_hold
 
     # Assert
     assert kept.part_year_investment == PartYearInvestment(9.0)
+
+
+def test_a_slice_whose_warning_is_raised_as_an_error_writes_no_version() -> None:
+    # Arrange
+    project = Project.create("acme")
+    parent = project.save_network(_build_network("baseline"), title="create")
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", PartYearInvestmentWarning)
+        with pytest.raises(PartYearInvestmentWarning, match=_WARNING):
+            project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
+
+    # Assert
+    assert project.get_network_record("baseline").version == parent
