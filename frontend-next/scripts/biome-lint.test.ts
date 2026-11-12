@@ -21,7 +21,11 @@ const roots: string[] = [];
 function lint(file: string, content: string): string[] {
 	const root = mkdtempSync(join(tmpdir(), "biome-"));
 	roots.push(root);
-	for (const path of ["biome.json", "src/styles.css"]) {
+	for (const path of [
+		"biome.json",
+		"src/styles.css",
+		"lint/no-use-client.grit",
+	]) {
 		mkdirSync(dirname(join(root, path)), { recursive: true });
 		cpSync(join(frontend, path), join(root, path));
 	}
@@ -193,6 +197,31 @@ test("src/test importing msw passes", () => {
 	const categories = lint(
 		"src/test/server.ts",
 		`import { setupServer } from "msw/node";\nexport const server = setupServer();`,
+	);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
+test.each(["use client", "use server"])(
+	'a "%s" directive fails',
+	(directive) => {
+		// Act
+		const categories = lint(
+			"src/ui/fixture.tsx",
+			`"${directive}";\nexport const Fixture = 1;`,
+		);
+
+		// Assert
+		expect(categories).toEqual(["plugin"]);
+	},
+);
+
+test('"use client" as a string passes', () => {
+	// Act
+	const categories = lint(
+		"src/ui/fixture.tsx",
+		`export const Fixture = "use client";`,
 	);
 
 	// Assert

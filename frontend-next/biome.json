@@ -22,6 +22,7 @@
 			"!**/test-results"
 		]
 	},
+	"plugins": ["./lint/no-use-client.grit"],
 	"formatter": {
 		"enabled": true,
 		"indentStyle": "tab"

@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-composer/sdk/generated/model";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useCancelRun } from "@tz-ps-composer/sdk/generated/runs/runs";
-import { type Ref, useEffect, useRef, useState } from "react";
+import { type Ref, useRef, useState, useSyncExternalStore } from "react";
 import { problemOf } from "@/lib/errors";
 import { Button, buttonVariants } from "@/ui/button";
 import {
@@ -16,39 +16,42 @@ import {
 } from "@/ui/dialog";
 import { toast } from "@/ui/toast";
 import { isInFlight } from "./is-in-flight";
+import { latestRunQueryOptions } from "./latest-run-query-options";
 import { RunStatusDot } from "./run-status-dot";
 import { SolveButton } from "./solve-button";
-import { latestRunQueryOptions, useLatestRun } from "./use-latest-run";
-import { useRunStatusWords } from "./use-run-status-words";
+import { useRunStatusLabels } from "./use-run-status-labels";
 
-function useSecondsSince(startedAt: string | null | undefined) {
-	const [now, setNow] = useState(Date.now);
-	useEffect(() => {
-		if (!startedAt) return;
-		setNow(Date.now());
-		const id = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(id);
-	}, [startedAt]);
-	return startedAt ? Math.max(0, (now - Date.parse(startedAt)) / 1000) : 0;
-}
+const everySecond = (tick: () => void) => {
+	const id = setInterval(tick, 1000);
+	return () => clearInterval(id);
+};
 
-function RunWords({ run }: { run: Run }) {
+function Elapsed({ since }: { since: string }) {
 	const { t, i18n } = useLingui();
-	const running = run.status === "running" ? run.started_at : null;
-	const whole = Math.floor(useSecondsSince(running));
+	const whole = useSyncExternalStore(everySecond, () =>
+		Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 1000)),
+	);
 	const h = i18n.number(Math.floor(whole / 3600));
 	const m = i18n.number(Math.floor((whole % 3600) / 60));
 	const s = i18n.number(whole % 60);
-	const clock =
-		whole >= 3600 ? t`${h}h ${m}m` : whole >= 60 ? t`${m}m ${s}s` : t`${s}s`;
-	const words = useRunStatusWords();
-	return running ? (
+	return whole >= 3600
+		? t`${h}h ${m}m`
+		: whole >= 60
+			? t`${m}m ${s}s`
+			: t`${s}s`;
+}
+
+function RunWords({ run }: { run: Run }) {
+	const labels = useRunStatusLabels();
+	return run.status === "running" && run.started_at ? (
 		<Trans>
 			Running{" "}
-			<span className="text-muted-foreground tabular-nums">· {clock}</span>
+			<span className="text-muted-foreground tabular-nums">
+				· <Elapsed since={run.started_at} />
+			</span>
 		</Trans>
 	) : (
-		words[run.status]
+		labels[run.status]
 	);
 }
 
@@ -76,7 +79,6 @@ function CancelSolve({
 		"/problems/run-finished": t`The solve had finished, so it was not cancelled.`,
 		"/problems/run-writing-results": t`The solve is writing its results, so it was not cancelled.`,
 	};
-	// On the mutation, not mutate(): this button unmounts once the run reads cancelled.
 	const cancel = useCancelRun({
 		mutation: {
 			onSuccess: () => toast.add({ title: t`Solve cancelled.` }),
@@ -156,16 +158,20 @@ export function RunControls({
 	project: string;
 	name: string;
 }) {
-	const run = useLatestRun(project, name);
-	const inFlight = isInFlight(run);
-	const button = useRef<HTMLButtonElement>(null);
-	const was = useRef(inFlight);
-	useEffect(() => {
-		if (was.current !== inFlight && document.activeElement === document.body) {
-			button.current?.focus();
+	const { data } = useQuery(latestRunQueryOptions(project, name));
+	const run = data?.items[0];
+	const shown = useRef<HTMLButtonElement | null>(null);
+	const focusOnSwap = (button: HTMLButtonElement | null) => {
+		if (button === null) return;
+		if (
+			shown.current !== null &&
+			shown.current !== button &&
+			document.activeElement === document.body
+		) {
+			button.focus();
 		}
-		was.current = inFlight;
-	}, [inFlight]);
+		shown.current = button;
+	};
 	return (
 		<>
 			{run && (
@@ -182,9 +188,14 @@ export function RunControls({
 				</Link>
 			)}
 			{isInFlight(run) ? (
-				<CancelSolve ref={button} run={run} project={project} name={name} />
+				<CancelSolve
+					ref={focusOnSwap}
+					run={run}
+					project={project}
+					name={name}
+				/>
 			) : (
-				<SolveButton ref={button} project={project} name={name} />
+				<SolveButton ref={focusOnSwap} project={project} name={name} />
 			)}
 		</>
 	);

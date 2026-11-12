@@ -16,7 +16,6 @@ export function SolveButton({
 }) {
 	const { t } = useLingui();
 	const [open, setOpen] = useState(false);
-	// A post with no answer may have queued a run, so its retry reuses the key.
 	const post = useRef<Post>({ key: crypto.randomUUID() });
 	return (
 		<Dialog

@@ -27,7 +27,6 @@ export function Choice({
 	const empty = placeholder !== undefined && value === UNCHOSEN;
 	return (
 		<Select
-			// Base UI shows the placeholder only for null.
 			value={empty ? null : value}
 			items={items}
 			disabled={disabled}

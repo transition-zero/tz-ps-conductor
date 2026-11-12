@@ -1,12 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
-import { useEffect, useRef } from "react";
+import type { Run, RunPage } from "@tz-ps-composer/sdk/generated/model";
+import {
+	getListRunsQueryKey,
+	listRuns,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
 import { isInFlight } from "@/features/runs/is-in-flight";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
-import { useRunStatusWords } from "@/features/runs/use-run-status-words";
+import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { isClientError } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -21,25 +23,35 @@ import {
 
 const RUN_POLL_MS = 5_000;
 
-export const recentRunsQueryOptions = () =>
-	getListRunsQueryOptions(
-		{ limit: 4 },
-		{
-			query: {
-				refetchInterval: ({ state }) =>
-					state.data?.items.some(isInFlight) && !isClientError(state.error)
-						? RUN_POLL_MS
-						: false,
-			},
+export const recentRunsQueryOptions = () => {
+	const params = { limit: 4 };
+	return queryOptions({
+		queryKey: getListRunsQueryKey(params),
+		queryFn: async ({ client, queryKey, signal }) => {
+			const was = new Set(
+				client
+					.getQueryData<RunPage>(queryKey)
+					?.items.filter(isInFlight)
+					.map((run) => run.id),
+			);
+			const page = await listRuns(params, { signal });
+			if (page.items.some((run) => was.has(run.id) && !isInFlight(run))) {
+				void invalidatePath(client, "/projects");
+			}
+			return page;
 		},
-	);
+		refetchInterval: ({ state }) =>
+			state.data?.items.some(isInFlight) && !isClientError(state.error)
+				? RUN_POLL_MS
+				: false,
+	});
+};
 
 const PLACEHOLDERS = Array.from({ length: 4 }, (_, i) => `run-${i}`);
 
 export function RecentRuns() {
 	const { t } = useLingui();
 	const { data, error } = useQuery(recentRunsQueryOptions());
-	useInvalidateOnSettle(data?.items);
 	if (data?.items.length === 0) return null;
 	return (
 		<HomeSection>
@@ -61,23 +73,10 @@ export function RecentRuns() {
 	);
 }
 
-function useInvalidateOnSettle(runs: Run[] | undefined) {
-	const queryClient = useQueryClient();
-	const inFlightIds = useRef(new Set<string>());
-	useEffect(() => {
-		if (!runs) return;
-		const landed = runs.some(
-			(run) => inFlightIds.current.has(run.id) && !isInFlight(run),
-		);
-		inFlightIds.current = new Set(runs.filter(isInFlight).map((run) => run.id));
-		if (landed) void invalidatePath(queryClient, "/projects");
-	}, [runs, queryClient]);
-}
-
 function RunCard({ run }: { run: Run }) {
 	const { t } = useLingui();
 	const relative = useRelativeTime();
-	const words = useRunStatusWords();
+	const words = useRunStatusLabels();
 	const body = (
 		<>
 			<span className="truncate text-sm font-medium">

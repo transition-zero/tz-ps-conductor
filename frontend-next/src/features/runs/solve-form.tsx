@@ -5,6 +5,7 @@ import type {
 	Network,
 	Run,
 	RunMethod,
+	SolveOption,
 } from "@tz-ps-composer/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
@@ -28,23 +29,35 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/ui/dialog";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/ui/field";
+import {
+	Field,
+	FieldContent,
+	FieldDescription,
+	FieldError,
+	FieldGroup,
+	FieldLabel,
+	FieldLegend,
+	FieldSet,
+} from "@/ui/field";
 import { ChevronDownIcon, PlayIcon } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
+import { AppliesOnlyWhen } from "./applies-only-when";
 import { Choice } from "./choice";
 import { Help } from "./help";
 import { isInFlight } from "./is-in-flight";
-import { OptionField } from "./option-field";
+import { latestRunQueryOptions } from "./latest-run-query-options";
+import { OptionControl } from "./option-control";
+import { OptionRows } from "./option-rows";
 import {
 	blockingCondition,
 	choiceFor,
+	controlOf,
 	layOutOptions,
 	problemOfChoice,
 	solveParams,
 	solveRefusal,
 } from "./solve-options";
-import { latestRunQueryOptions } from "./use-latest-run";
 
 export interface Post {
 	key: string;
@@ -293,16 +306,73 @@ function OptionsForm({
 		(name) => layout.rest.some((option) => option.name === name),
 	).length;
 
-	const optionField = (option: (typeof options)[number], top = false) => (
+	const optionField = (option: SolveOption, top = false) => (
 		<form.Field key={option.name} name={`params.${option.name}`}>
-			{(field) => (
-				<OptionField
-					field={field}
-					option={option}
-					blocked={blockingCondition(option, options, values.params)}
-					top={top}
-				/>
-			)}
+			{(field) => {
+				const blocked = blockingCondition(option, options, values.params);
+				const isInvalid = !field.state.meta.isValid;
+				const note = `${field.name}-note`;
+				const error = `${field.name}-error`;
+				const describedBy =
+					[blocked && note, isInvalid && error].filter(Boolean).join(" ") ||
+					undefined;
+				const notes = (
+					<>
+						{blocked && (
+							<FieldDescription id={note}>
+								<AppliesOnlyWhen condition={blocked} />
+							</FieldDescription>
+						)}
+						{isInvalid && (
+							<FieldError id={error} errors={field.state.meta.errors} />
+						)}
+					</>
+				);
+				return controlOf(option) === "rows" ? (
+					<FieldSet
+						aria-labelledby={`${field.name}-label`}
+						aria-describedby={describedBy}
+						className="gap-2"
+					>
+						<FieldLegend variant="label" className="flex items-center gap-1.5">
+							<span id={`${field.name}-label`}>{option.name}</span>
+							<Help label={option.name} help={option.description} />
+						</FieldLegend>
+						<OptionRows
+							keys={option.allowed_keys ?? []}
+							value={Array.isArray(field.state.value) ? field.state.value : []}
+							onValueChange={field.handleChange}
+							disabled={blocked !== undefined}
+						/>
+						{notes}
+					</FieldSet>
+				) : (
+					<Field
+						orientation={top ? "vertical" : "horizontal"}
+						data-invalid={isInvalid}
+						data-disabled={blocked !== undefined}
+					>
+						<FieldContent>
+							<div className="flex items-center gap-1.5">
+								<FieldLabel htmlFor={field.name}>{option.name}</FieldLabel>
+								<Help label={option.name} help={option.description} />
+							</div>
+							{notes}
+						</FieldContent>
+						<OptionControl
+							id={field.name}
+							option={option}
+							value={field.state.value}
+							onValueChange={field.handleChange}
+							onBlur={field.handleBlur}
+							disabled={blocked !== undefined}
+							aria-invalid={isInvalid}
+							aria-describedby={describedBy}
+							className={top ? "w-full" : "w-30"}
+						/>
+					</Field>
+				);
+			}}
 		</form.Field>
 	);
 	const rest = (

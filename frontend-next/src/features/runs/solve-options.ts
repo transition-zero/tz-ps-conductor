@@ -8,6 +8,7 @@ import type {
 import { problemOf } from "@/lib/errors";
 
 export interface RawRow {
+	id: string;
 	key: string;
 	value: string;
 }
@@ -57,6 +58,7 @@ function shownValue(option: SolveOption, sent: unknown): ChoiceValue {
 		case "rows":
 			return value != null && typeof value === "object"
 				? Object.entries(value).map(([key, each]) => ({
+						id: crypto.randomUUID(),
 						key,
 						value: String(each),
 					}))

@@ -7,7 +7,7 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
-#: src/features/runs/use-blocked-note.ts
+#: src/features/runs/applies-only-when.tsx
 msgid " or "
 msgstr " or "
 
@@ -69,7 +69,7 @@ msgstr "About {label}"
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
-#: src/features/runs/option-field.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Add option"
 msgstr "Add option"
 
@@ -93,9 +93,9 @@ msgstr "All projects"
 msgid "AND"
 msgstr "AND"
 
-#: src/features/runs/use-blocked-note.ts
-msgid "Applies only when the {name} is {allowed}."
-msgstr "Applies only when the {name} is {allowed}."
+#: src/features/runs/applies-only-when.tsx
+msgid "Applies only when {option} is {allowed}."
+msgstr "Applies only when {option} is {allowed}."
 
 #: src/features/runs/solve-options.ts
 msgid "At least {minimum}."
@@ -139,7 +139,7 @@ msgstr "Cancel"
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
-#: src/features/runs/use-run-status-words.ts
+#: src/features/runs/use-run-status-labels.ts
 msgid "Cancelled"
 msgstr "Cancelled"
 
@@ -216,7 +216,7 @@ msgstr "Dark"
 msgid "Date filter input"
 msgstr "Date filter input"
 
-#: src/features/runs/option-field.tsx
+#: src/features/runs/option-control.tsx
 msgid "Default"
 msgstr "Default"
 
@@ -260,7 +260,7 @@ msgstr "Equals"
 msgid "Export netCDF"
 msgstr "Export netCDF"
 
-#: src/features/runs/use-run-status-words.ts
+#: src/features/runs/use-run-status-labels.ts
 msgid "Failed"
 msgstr "Failed"
 
@@ -284,7 +284,7 @@ msgstr "Filter…"
 msgid "Filtering operator"
 msgstr "Filtering operator"
 
-#: src/features/runs/use-value-words.ts
+#: src/features/runs/use-option-value-label.ts
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
 
@@ -308,7 +308,7 @@ msgstr "Greater than or equal to"
 msgid "Help and feedback"
 msgstr "Help and feedback"
 
-#: src/features/runs/use-value-words.ts
+#: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
 msgstr "HiPO interior point (hipo)"
 
@@ -330,7 +330,7 @@ msgstr "Idea opened on GitHub"
 msgid "Import a network…"
 msgstr "Import a network…"
 
-#: src/features/runs/use-value-words.ts
+#: src/features/runs/use-option-value-label.ts
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
@@ -384,7 +384,7 @@ msgstr "More ways to make a network"
 msgid "Move to project…"
 msgstr "Move to project…"
 
-#: src/features/runs/option-field.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -439,11 +439,11 @@ msgstr "No versions match “{0}”"
 msgid "Not blank"
 msgstr "Not blank"
 
-#: src/features/runs/option-field.tsx
+#: src/features/runs/option-control.tsx
 msgid "Off"
 msgstr "Off"
 
-#: src/features/runs/option-field.tsx
+#: src/features/runs/option-control.tsx
 msgid "On"
 msgstr "On"
 
@@ -459,11 +459,11 @@ msgstr "Open History"
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
 
-#: src/features/runs/option-field.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
 msgstr "Option name {number}"
 
-#: src/features/runs/option-field.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Option value {number}"
 msgstr "Option value {number}"
 
@@ -499,7 +499,7 @@ msgstr "Project {project}, switch project"
 msgid "Projects"
 msgstr "Projects"
 
-#: src/features/runs/use-run-status-words.ts
+#: src/features/runs/use-run-status-labels.ts
 msgid "Queued"
 msgstr "Queued"
 
@@ -511,7 +511,7 @@ msgstr "Recent"
 msgid "Recent runs"
 msgstr "Recent runs"
 
-#: src/features/runs/option-field.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Remove option {number}"
 msgstr "Remove option {number}"
 
@@ -536,13 +536,13 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
-#: src/features/runs/use-run-status-words.ts
+#: src/features/runs/use-run-status-labels.ts
 msgid "Running"
 msgstr "Running"
 
 #: src/features/runs/run-controls.tsx
-msgid "Running <0>· {clock}</0>"
-msgstr "Running <0>· {clock}</0>"
+msgid "Running <0>· <1/></0>"
+msgstr "Running <0>· <1/></0>"
 
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/shell/restore-version.tsx
@@ -562,7 +562,7 @@ msgstr "Search projects"
 msgid "Send feedback"
 msgstr "Send feedback"
 
-#: src/features/runs/use-value-words.ts
+#: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
 
@@ -584,7 +584,7 @@ msgstr "Solve cancelled."
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
-#: src/features/runs/use-run-status-words.ts
+#: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
 msgstr "Succeeded"
 
@@ -643,7 +643,7 @@ msgstr "V{0} · Read-only"
 msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 
-#: src/features/runs/option-field.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"
 

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 
-export function useValueWords() {
+export function useOptionValueLabel() {
 	const { t } = useLingui();
 	const words: Record<string, string> = {
 		highs: "HiGHS",
