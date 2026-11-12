@@ -803,7 +803,7 @@ class NetworkModel(NamedModel):
             return
         objective = self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING]
         if problems := list_zero_objective_problems(objective, self.timesteps):
-            raise InvalidSnapshotWeightingsError(problems)
+            raise InvalidSnapshotWeightingsError(problems, objective.count(0) - len(problems))
 
     def holds_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> bool:
         """Whether ``set_snapshot_weightings`` would change nothing. A set it refuses is
