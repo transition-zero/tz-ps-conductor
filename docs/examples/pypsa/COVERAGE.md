@@ -6,10 +6,10 @@ cannot express or answers differently (the gaps), and what works without change.
 below is asserted in a notebook in this directory.
 
 The gaps are measured with PyPSA 1.4.0 and HiGHS 1.15.1. The notebooks check each gap, so
-this report changes only when a gap closes or changes, not after each run. CI runs only
-the 7 notebooks that prove a PyPSA solve uses snapshot weightings (the `pypsa-weightings`
-job in `.github/workflows/backend-tests.yml`), because all of them added about 40 minutes
-to each backend test job.
+this report changes only when a gap closes or changes, not after each run. CI runs
+example-3 with the other backend tests, and the notebooks marked `pypsa_weightings` in
+`backend/tests/test_examples_notebooks.py` in a job of their own. It does not run the
+others, because together they added about 40 minutes to each backend test job.
 [Run the assessment](#run-the-assessment) says how to run them and when to update this
 report.
 
