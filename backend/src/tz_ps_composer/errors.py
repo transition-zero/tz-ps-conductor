@@ -117,6 +117,16 @@ class NetworkNotSolvedError(ComposerError):
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
 
 
+class NetworkNotSavedError(ComposerError):
+    def __init__(self, project: str, name: str) -> None:
+        super().__init__(
+            f"network {name!r} in project {project!r} has never been saved, so it holds no "
+            "version; save it first"
+        )
+        self.project = project
+        self.name = name
+
+
 class UnsupportedImportFileError(ComposerError):
     """An uploaded file whose name does not end as the format it names does.
     ``file_name`` is the name the client sent."""
