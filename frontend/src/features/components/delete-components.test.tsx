@@ -1,17 +1,17 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWrite";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentReferrers } from "#/sdk/generated/model/componentReferrers";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBatchWrite } from "@tz-ps-composer/sdk/generated/model/componentBatchWrite";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentReferrers } from "@tz-ps-composer/sdk/generated/model/componentReferrers";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	component,
@@ -42,9 +42,21 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	buses: componentTypeDescription("Bus", "buses", {
 		fields: [field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 })],
 		referenced_by: [
-			{ component_type: "Generator", field: "bus", port_family: false },
-			{ component_type: "Line", field: "bus0", port_family: false },
-			{ component_type: "Line", field: "bus1", port_family: false },
+			{
+				component_type: "Generator",
+				field: "bus",
+				pattern: null,
+			},
+			{
+				component_type: "Line",
+				field: "bus0",
+				pattern: null,
+			},
+			{
+				component_type: "Line",
+				field: "bus1",
+				pattern: null,
+			},
 		],
 	}),
 	generators: componentTypeDescription("Generator", "generators", {
@@ -214,8 +226,17 @@ async function select(...rows: string[]) {
 	}
 }
 
-async function deleteSelected() {
-	await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+async function openMenu(row: string, column = "name") {
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: screen.getByTestId(gridTestId.cell(row, column)),
+	});
+	return within(await screen.findByRole("menu"));
+}
+
+async function deleteFromMenu(row: string) {
+	const menu = await openMenu(row);
+	await userEvent.click(menu.getByRole("menuitem", { name: /^Delete / }));
 }
 
 function listed(dialog: ReturnType<typeof within>) {
@@ -238,7 +259,7 @@ test("a delete with required referrers shows the closure and joins the draft as 
 	await select("ES3");
 
 	// Act
-	await deleteSelected();
+	await deleteFromMenu("ES3");
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Delete bus ES3?" }),
 	);
@@ -350,7 +371,7 @@ test("a referrer the draft already moved is left out of the preview", async () =
 	await select("ES3");
 
 	// Act
-	await deleteSelected();
+	await deleteFromMenu("ES3");
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Delete bus ES3?" }),
 	);
@@ -375,7 +396,7 @@ test("a referrer another tab moves off while the dialog is open leaves the delet
 	arrange();
 	await renderGrid("buses");
 	await select("ES3");
-	await deleteSelected();
+	await deleteFromMenu("ES3");
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Delete bus ES3?" }),
 	);
@@ -445,7 +466,7 @@ test("deleting a draft create just removes it from the draft", async () => {
 	await select("ES9");
 
 	// Act
-	await deleteSelected();
+	await deleteFromMenu("ES9");
 
 	// Assert
 	await waitFor(() =>
@@ -486,7 +507,7 @@ const G_NEW = {
 async function openEs3Delete() {
 	await renderGrid("buses");
 	await select("ES3");
-	await deleteSelected();
+	await deleteFromMenu("ES3");
 	return within(await screen.findByRole("dialog", { name: "Delete bus ES3?" }));
 }
 
@@ -540,4 +561,53 @@ test("saving after the delete sends no create for the draft's referrer", async (
 			operations: [{ op: "delete", type: "buses", name: "ES3", cascade: true }],
 		},
 	]);
+});
+
+test("with no row checked, Delete in the right-click menu deletes the rows the range covers", async () => {
+	// Arrange
+	arrange();
+	await renderGrid("generators");
+	await userEvent.click(
+		screen.getByTestId(gridTestId.cell("ES3-ccgt", "name")),
+	);
+	await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	const menu = await openMenu("ES3-ccgt");
+	await userEvent.click(
+		menu.getByRole("menuitem", { name: "Delete 2 components" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: /^Delete 2 / }),
+	);
+	expect(listed(dialog)).toEqual([
+		"delete Generator ES3-ccgt",
+		"delete Generator ES3-solar",
+	]);
+});
+
+test("Undo takes a delete back as one step", async () => {
+	// Arrange
+	arrange();
+	await renderGrid("carriers");
+	await deleteFromMenu("solar");
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Delete carrier solar?" }),
+		).getByRole("button", { name: "Delete 1 component" }),
+	);
+	await waitFor(() => expect(isStruck("solar")).toBe(true));
+	const undo = within(screen.getByRole("region", { name: "Draft" })).getByRole(
+		"button",
+		{ name: "Undo" },
+	);
+
+	// Act
+	await userEvent.click(undo);
+
+	// Assert
+	await waitFor(() => expect(isStruck("solar")).toBe(false));
+	expect(storedDraft()?.entries ?? []).toEqual([]);
 });

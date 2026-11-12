@@ -12,36 +12,38 @@ Framework-neutral: no pandas/pypsa import.
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
+import numpy as np
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    field_serializer,
-    field_validator,
     model_serializer,
     model_validator,
 )
+from tz_ps_expressions import AttributeKind
 
 from tz_ps_models.errors import (
     BreakpointOrderError,
+    GroupOrderError,
     MalformedParameterError,
     ValueCountError,
 )
-from tz_ps_models.types import ExtendedFloat, NamedModel, StorableText
-from tz_ps_models.values import MetadataValue, normalise_extended_float
+from tz_ps_models.float_array import (
+    FloatArray,
+    FloatArrayLike,
+    build_empty_float_array,
+    is_same_value,
+    set_arrays_read_only,
+)
+from tz_ps_models.types import NamedModel, StorableText
+from tz_ps_models.values import MetadataValue
 
 if TYPE_CHECKING:
     from tz_ps_models.framework import Framework
-
-
-def _is_a_finite_number(value: Any) -> bool:
-    """A sentinel string is not a number a curve can hold."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 class ValueKind(StrEnum):
@@ -86,6 +88,66 @@ class ValueType(StrEnum):
     INT = "int"
     FLOAT = "float"
     STRING = "string"
+
+
+class ParameterGroup(StrEnum):
+    """The section a client lists an attribute under, declared in column order."""
+
+    BASICS = "basics"
+    ELECTRICAL = "electrical"
+    CAPACITY = "capacity"
+    COSTS = "costs"
+    OPERATION = "operation"
+    STORAGE = "storage"
+    UNIT_COMMITMENT = "unit_commitment"
+    MAINTENANCE = "maintenance"
+    EMISSIONS = "emissions"
+    CONSTRAINT = "constraint"
+    MODEL_SETTINGS = "model_settings"
+    TIME = "time"
+    SPORES = "spores"
+    RESULTS = "results"
+
+
+_Row = TypeVar("_Row")
+
+
+def build_group_order(
+    rows: Sequence[_Row],
+    *,
+    name: Callable[[_Row], str],
+    is_input: Callable[[_Row], bool],
+    group: Callable[[_Row], ParameterGroup | None],
+    paired_input: Callable[[_Row], str | None],
+    rank: Callable[[_Row], int] | None = None,
+) -> list[_Row]:
+    """The rows in the order a client lists them.
+
+    Groups follow the ``ParameterGroup`` order. Within a group the inputs keep their given
+    order, or follow ``rank`` where it is given, each paired output sits straight after its
+    input, and an output with no paired input comes last. Raises GroupOrderError on a row with no
+    group or a pairing to an absent input.
+    """
+    for row in rows:
+        if group(row) is None:
+            raise GroupOrderError(f"{name(row)!r} has no attribute group")
+    ranked = rows if rank is None else sorted(rows, key=rank)
+    outputs_by_input: dict[str, list[_Row]] = {}
+    for row in ranked:
+        if (input_name := paired_input(row)) is not None:
+            outputs_by_input.setdefault(input_name, []).append(row)
+    placed: list[_Row] = []
+    for row in ranked:
+        if paired_input(row) is None:
+            placed.append(row)
+            placed.extend(outputs_by_input.get(name(row), ()))
+    if len(placed) != len(rows):
+        raise GroupOrderError("a paired output names an input that is not among the rows")
+    group_rank = {member: i for i, member in enumerate(ParameterGroup)}
+    return sorted(
+        placed,
+        key=lambda r: (group_rank[group(r)], not is_input(r) and paired_input(r) is None),  # type: ignore[index]
+    )
 
 
 class CurveSupport(BaseModel):
@@ -174,6 +236,8 @@ class ParameterType(NamedModel):
 
     is_output_field: bool = Field(description="Is the field the result of solving the model")
 
+    kind: AttributeKind = Field(description="How an expression reads the field")
+
     unit: str | None = Field(default=None, description="The unit, or None where none is stated")
 
     default: MetadataValue | None = Field(
@@ -206,6 +270,18 @@ class ParameterType(NamedModel):
         ),
     )
 
+    group: ParameterGroup | None = Field(
+        default=None, description="The group a client lists the field under, or None where unset"
+    )
+
+    paired_input: str | None = Field(
+        default=None,
+        description=(
+            "For an output, the input of the same component type it sits after and shares a "
+            "group with, or None"
+        ),
+    )
+
 
 class Parameter(BaseModel):
     """One attribute's values for one component, frozen.
@@ -223,13 +299,45 @@ class Parameter(BaseModel):
 
     attribute: StorableText
     value_kind: ValueKind = ValueKind.SERIES
-    x_values: tuple[float, ...] = ()
+    x_values: FloatArray = Field(default_factory=build_empty_float_array)
     """The x coordinate each value sits at. Empty for every kind but a curve."""
-    values: tuple[ExtendedFloat, ...]
+    values: FloatArray
+
+    __hash__ = None  # type: ignore[assignment]
+
+    if TYPE_CHECKING:
+        # Pydantic would type each array field as the array it holds, not as what a caller writes.
+        def __init__(
+            self,
+            *,
+            attribute: str,
+            value_kind: ValueKind = ...,
+            x_values: FloatArrayLike = ...,
+            values: FloatArrayLike,
+        ) -> None: ...
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Parameter):
+            return NotImplemented
+        return (
+            self.attribute == other.attribute
+            and self.value_kind is other.value_kind
+            and is_same_value(self.x_values, other.x_values)
+            and is_same_value(self.values, other.values)
+        )
+
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
+        copied = super().__deepcopy__(memo)
+        set_arrays_read_only(copied.__dict__)
+        return copied
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        super().__setstate__(state)
+        set_arrays_read_only(self.__dict__)
 
     @model_validator(mode="after")
     def _only_a_curve_carries_x_values(self) -> Parameter:
-        if self.x_values and self.value_kind is not ValueKind.CURVE:
+        if self.x_values.size and self.value_kind is not ValueKind.CURVE:
             raise MalformedParameterError(
                 f"{self.attribute!r} is a {self.value_kind.value} carrying x values; "
                 f"only a curve pairs its values with an x coordinate."
@@ -256,17 +364,17 @@ class Parameter(BaseModel):
                 f"{self.attribute!r} is a curve of {len(self.values)} breakpoints; "
                 f"a curve needs at least two breakpoints to describe a line."
             )
-        if any(not _is_a_finite_number(number) for number in (*self.x_values, *self.values)):
+        if not (np.isfinite(self.x_values).all() and np.isfinite(self.values).all()):
             raise BreakpointOrderError(
                 f"{self.attribute!r} is a curve holding a non-finite number: "
-                f"x={list(self.x_values)}, y={list(self.values)}. A curve is "
+                f"x={self.x_values.tolist()}, y={self.values.tolist()}. A curve is "
                 f"published as an object of number to number, and neither half "
                 f"has a sentinel spelling."
             )
-        if any(b <= a for a, b in zip(self.x_values, self.x_values[1:], strict=False)):
+        if not (np.diff(self.x_values) > 0).all():
             raise BreakpointOrderError(
                 f"{self.attribute!r} is a curve whose x values are not strictly "
-                f"increasing: {list(self.x_values)}."
+                f"increasing: {self.x_values.tolist()}."
             )
         return self
 
@@ -289,24 +397,6 @@ class Parameter(BaseModel):
             return super().model_copy(deep=deep)
         return type(self).model_validate({**dict(self), **dict(update)})
 
-    @field_validator("values", mode="before")
-    @classmethod
-    def _coerce_non_finite_values(cls, value: Any) -> Any:
-        if value is None or isinstance(value, (str, bytes)):
-            return value
-        try:
-            return [normalise_extended_float(item) for item in value]
-        except TypeError:
-            return value
-
-    @field_serializer("x_values")
-    def _serialize_x_values(self, data: tuple[float, ...]) -> list[float]:
-        return list(data)
-
-    @field_serializer("values")
-    def _serialize_values(self, data: tuple[ExtendedFloat, ...]) -> list[ExtendedFloat]:
-        return list(data)
-
     @model_serializer(mode="wrap")
     def _serialize_model(self, handler: Any) -> dict[str, Any]:
         """Omit the value kind from the wire when it carries the field's default."""
@@ -318,6 +408,6 @@ class Parameter(BaseModel):
             data.pop("value_kind", None)
         # Only a curve has x values, so every other parameter would otherwise
         # gain an empty list and every stored network would change for nothing.
-        if not self.x_values:
+        if not self.x_values.size:
             data.pop("x_values", None)
         return data

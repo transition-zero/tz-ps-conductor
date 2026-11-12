@@ -3,7 +3,7 @@ import json
 import math
 import re
 from collections.abc import Hashable
-from typing import Any
+from typing import Any, override
 
 import yaml
 from tz_ps_models.values import normalise_extended_float
@@ -53,6 +53,7 @@ class MathContentError(ValueError):
 class _CalliopeLoader(yaml.SafeLoader):
     # ruamel.yaml, which Calliope reads with, refuses a repeated key where PyYAML keeps
     # the last value. A merge key is skipped: ruamel lets an explicit key override it.
+    @override
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         seen: set[Any] = set()
         for key_node, _ in node.value:

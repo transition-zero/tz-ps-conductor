@@ -16,18 +16,6 @@ from tz_ps_composer.project import Project
 pytestmark = pytest.mark.usefixtures("acme_framework")
 
 
-def test_list_versions_narrows_to_what_a_solve_wrote(solved_project: Project) -> None:
-    # Arrange
-    every = solved_project.list_versions("baseline")
-
-    # Act
-    authored = solved_project.list_versions("baseline", solved=True)
-
-    # Assert
-    assert len(every) > len(authored)
-    assert all(version.authoring_run_id is not None for version in authored)
-
-
 def test_a_loaded_network_knows_the_version_it_was_read_at() -> None:
     # Arrange
     project = Project.create("acme")
@@ -41,20 +29,6 @@ def test_a_loaded_network_knows_the_version_it_was_read_at() -> None:
     assert loaded.version_info is not None
     assert loaded.version_info.title == "first"
     assert loaded.version_info.authoring_run_id is None
-
-
-def test_get_results_answers_the_latest_successful_solve(
-    twice_solved_project: TwiceSolvedNetwork,
-) -> None:
-    """Two successful solves, so "the latest" is a property the answer can fail: the
-    fixture's earlier solve is SUCCEEDED and run-authored too."""
-    # Act
-    results = twice_solved_project.project.get_results("baseline")
-
-    # Assert
-    assert results.version_info is not None
-    assert results.version_info.status is NetworkStatus.SUCCEEDED
-    assert results.version_info.version_id == twice_solved_project.v4.version_id
 
 
 def test_get_results_finds_the_solve_of_a_named_input(

@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test, vi } from "vitest";
 import { storeDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
@@ -112,6 +112,108 @@ test("on a type's route the network is open to its types, with counts and the em
 		"Line0 components",
 		"Store0 components",
 	]);
+});
+
+test("the empty types listed fold away again, keeping the open one", async () => {
+	// Arrange
+	arrange();
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/stores",
+	});
+	await userEvent.click(
+		await tree().findByRole("button", { name: "+ 1 empty type" }),
+	);
+	expect(typeLinks()).toContain("Line0 components");
+
+	// Act
+	await userEvent.click(
+		tree().getByRole("button", { name: "- hide empty types" }),
+	);
+
+	// Assert
+	expect(typeLinks()).toEqual([
+		"Bus412 components",
+		"Carrier9 components",
+		"Generator60 components",
+		"Store0 components",
+	]);
+	expect(
+		tree().getByRole("button", { name: "+ 1 empty type" }),
+	).toBeInTheDocument();
+	expect(
+		tree().queryByRole("button", { name: "- hide empty types" }),
+	).not.toBeInTheDocument();
+});
+
+test("the empty types fold away again, keeping one the draft changes", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "stores",
+				name: "ES1-battery",
+				patch: { e_nom: 1 },
+				before: { e_nom: 0 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+	await userEvent.click(
+		await tree().findByRole("button", { name: "+ 1 empty type" }),
+	);
+
+	// Act
+	await userEvent.click(
+		tree().getByRole("button", { name: "- hide empty types" }),
+	);
+
+	// Assert
+	expect(typeLinks()).toEqual([
+		"Bus412 components",
+		"Carrier9 components",
+		"Generator60 components",
+		"Store, unsaved changes0 components",
+	]);
+});
+
+test("an empty network's types offer Add component, which asks for a type and opens its Add sheet", async () => {
+	// Arrange
+	arrange({ shown: network("Iberia 2035", "iberia-base") });
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+	await userEvent.click(
+		await tree().findByRole("button", { name: "Expand iberia-base" }),
+	);
+	const types = within(
+		await tree().findByRole("list", { name: "iberia-base types" }),
+	);
+	expect(
+		types.queryByRole("button", { name: /empty type/ }),
+	).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		await types.findByRole("button", { name: "Add component" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Generator" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Add generator" }),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/Iberia 2035/networks/iberia-base/components/generators",
+	);
 });
 
 test("a type in the tree links to its grid", async () => {
@@ -253,6 +355,33 @@ test("a network that has not run has a play button, which asks before running", 
 	expect(posted).toEqual(["iberia-base"]);
 });
 
+test("the unsaved-changes dot sits inside the name's text, so it takes no width from the name", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 1 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	const link = await tree().findByRole("link", { name: /^iberia-base/ });
+	expect(link.children).toHaveLength(1);
+	expect(link.firstElementChild).toHaveTextContent(
+		"iberia-base, unsaved changes",
+	);
+});
+
 test("a network with unsaved changes asks to save them before running", async () => {
 	// Arrange
 	arrange();
@@ -337,4 +466,164 @@ test("a run started from the row reads queued until it starts running", async ()
 	expect(
 		await within(networkRow()).findByRole("img", { name: "Status: queued" }),
 	).toBeVisible();
+});
+
+test("a run in flight in the row offers a stop button, which asks before cancelling, and the row offers Run again", async () => {
+	// Arrange
+	arrange();
+	const running = run("r-1", { status: "running" });
+	const posted: string[] = [];
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			HttpResponse.json(run("r-1"), { status: 202 }),
+		),
+		http.get("*/runs", () =>
+			HttpResponse.json(
+				runPage([
+					posted.length > 0 ? { ...running, status: "cancelled" } : running,
+				]),
+			),
+		),
+		http.post("*/runs/:id/cancel", ({ params }) => {
+			posted.push(String(params.id));
+			return HttpResponse.json(
+				{ ...running, status: "cancelled" },
+				{ status: 202 },
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	await userEvent.click(
+		await tree().findByRole("button", { name: "Run iberia-base" }),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+		).getByRole("button", { name: "Run" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await within(networkRow()).findByRole("button", {
+			name: "Cancel the run of iberia-base",
+		}),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Cancel this run?" }),
+		).getByRole("button", { name: "Cancel run" }),
+	);
+
+	// Assert
+	expect(
+		await within(networkRow()).findByRole("button", {
+			name: "Run iberia-base",
+		}),
+	).toBeInTheDocument();
+	expect(posted).toEqual(["r-1"]);
+});
+
+test("a long network name wraps in the rail instead of being cut short", async () => {
+	// Arrange
+	const long = network(
+		"Iberia 2035",
+		"minimum-capacity-factor-with-ramp-limits",
+		{
+			component_counts: { buses: 3 },
+		},
+	);
+	arrange({ shown: long });
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	const link = await tree().findByRole("link", {
+		name: "minimum-capacity-factor-with-ramp-limits",
+	});
+	expect(link.className).not.toMatch(/(^| )h-7( |$)/);
+	expect(link.className).toContain("[&>span:last-child]:whitespace-normal!");
+	expect(
+		within(link).getByText("minimum-capacity-factor-with-ramp-limits")
+			.className,
+	).not.toContain("truncate");
+});
+
+test("the counts take the draft's creates and deletes in", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{ op: "create", type: "generators", name: "new-1", body: {} },
+			{ op: "create", type: "generators", name: "new-2", body: {} },
+			{
+				op: "delete",
+				type: "buses",
+				name: "ES1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+
+	// Assert
+	const row = within(
+		(await tree().findByRole("link", { name: /^iberia-base/ })).closest(
+			"li",
+		) as HTMLElement,
+	);
+	expect(row.getByText("482")).toBeVisible();
+	await tree().findByRole("link", { name: /^Generator/ });
+	expect(typeLinks()).toEqual([
+		"Bus, unsaved changes411 components",
+		"Carrier9 components",
+		"Generator, unsaved changes62 components",
+	]);
+});
+
+test("the rail scrolls the current row into view when it becomes current, not when it re-renders", async () => {
+	// Arrange
+	arrange();
+	const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+	try {
+		const { router } = await renderWithRouter({
+			initialLocation:
+				"/projects/Iberia%202035/networks/iberia-base/components/generators",
+		});
+		await tree().findByRole("link", { name: /^Generator/ });
+		const scrolledTo = () =>
+			scroll.mock.contexts.map((row) => (row as Element).textContent);
+		expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+		expect(scrolledTo()).toEqual(["Generator60 components"]);
+
+		// Act
+		await act(async () => {
+			await router.invalidate();
+		});
+
+		// Assert
+		expect(scrolledTo()).toEqual(["Generator60 components"]);
+
+		// Act
+		await userEvent.click(tree().getByRole("link", { name: /^Bus/ }));
+
+		// Assert
+		await waitFor(() =>
+			expect(scrolledTo()).toEqual([
+				"Generator60 components",
+				"Bus412 components",
+			]),
+		);
+	} finally {
+		scroll.mockRestore();
+	}
 });

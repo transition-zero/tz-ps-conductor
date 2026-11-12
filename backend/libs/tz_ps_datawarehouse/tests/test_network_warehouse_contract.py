@@ -8,12 +8,15 @@ on, so neither drifts.
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
-from collections.abc import Callable
+import unicodedata
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import numpy as np
 import pytest
 from tz_ps_datawarehouse import (
     CurrentVersionCannotBeDeletedError,
@@ -24,6 +27,7 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
     ProjectWarehouse,
     SolveResult,
+    StepSave,
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -31,28 +35,40 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _paths
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
+    AuthoringStep,
     ComponentKey,
     ComponentModel,
+    ComponentSelection,
+    ComponentType,
     CopiedFrom,
-    ExtendedFloat,
+    CustomConstraint,
+    Framework,
     HeldSeries,
+    NetworkDocument,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     Parameter,
+    ParameterType,
     ProjectModel,
     RunAttempt,
     SeriesIdentity,
+    SeriesSupport,
     ValueKind,
+    ValueType,
     VersionId,
     VersionInfo,
+    parse_network_no_series,
 )
 from tz_ps_ports import NetworkHandover
 
 KEY = NetworkKey(project="acme", name="baseline")
 RUN = "run-1"
+OTHER_RUN = "run-2"
 ATTEMPT = "job-1"
+STEP = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
 
 
 def _network() -> NetworkModel:
@@ -67,10 +83,15 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture()
-def stored(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkWarehouse:
-    """The network warehouse, holding one network at its first version."""
+def stored(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, record_run: Callable[[str], None]
+) -> NetworkWarehouse:
+    """The network warehouse, holding one network at its first version, and the runs whose
+    saves the tests name."""
     projects.create(ProjectModel(name=KEY.project))
     networks.add(_network(), "create network")
+    record_run(RUN)
+    record_run(OTHER_RUN)
     return networks
 
 
@@ -167,10 +188,12 @@ class TestASolveHandsItsSeriesOverAsAFile:
         info = _published(stored, solved.handover, parent.version_id)
         return stored.get_version(KEY, version_id=info.version_id).network
 
-    def _series_of(self, network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...]:
+    def _series_of(self, network: NetworkModel, attribute: str) -> tuple[float, ...]:
         held = network.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        return {parameter.attribute: parameter.values for parameter in held.parameters}[attribute]
+        return {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }[attribute]
 
     # The short case is short enough to stay in the document, so it is read back out
     # of the handover rather than left in parquet.
@@ -236,7 +259,7 @@ class TestOneVersionPerAttempt:
         # Read the parent again: an adapter keeping one version has moved it on.
         now = stored.get_version(KEY).version
         second = _authored(
-            stored, build_solved_handover, now.version_id, run="run-2", attempt="job-2"
+            stored, build_solved_handover, now.version_id, run=OTHER_RUN, attempt="job-2"
         )
 
         assert second.version_id != first.version_id
@@ -304,7 +327,6 @@ class TestAddAuthoredVersion:
         written = ("results", "why it ran") if keeps_every_version else ("", "")
         assert (info.title, info.description) == written
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_version_a_person_saved_names_no_run(self, stored: NetworkWarehouse) -> None:
         assert stored.update(KEY, _network(), "add wind").authoring_run_id is None
 
@@ -336,7 +358,6 @@ class TestAddAuthoredVersion:
         assert read.network.status is NetworkStatus.SUCCEEDED
         assert read.version.authoring_run_id == (RUN if keeps_every_version else None)
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_an_unknown_parent_is_refused(
         self,
         stored: NetworkWarehouse,
@@ -351,7 +372,6 @@ class TestAddAuthoredVersion:
         with pytest.raises(VersionNotFoundError):
             _authored(stored, build_solved_handover, VersionId("nope"))
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_an_unknown_network_is_refused(
         self, networks: NetworkWarehouse, build_solved_handover: Callable[..., Any]
     ) -> None:
@@ -359,7 +379,6 @@ class TestAddAuthoredVersion:
             _published(networks, build_solved_handover().handover, VersionId("whatever"))
 
 
-@pytest.mark.usefixtures("needs_saves")
 class TestARestoredVersion:
     def test_names_the_version_it_restored_on_every_read(
         self, stored: NetworkWarehouse, keeps_every_version: bool
@@ -398,7 +417,6 @@ def test_the_warehouse_says_whether_it_keeps_history(
     assert stored.keeps_history is keeps_every_version
 
 
-@pytest.mark.usefixtures("needs_saves")
 class TestASolveAdvancingTheCurrentVersion:
     """A version becomes the current version when the current version is still the one
     its writer built on. That is the whole rule: the outcome of the solve does not enter
@@ -542,6 +560,23 @@ class TestUpdateArgumentsMisuse:
         with pytest.raises(ValueError, match="expected_version_id"):
             stored.update(KEY, _network(), "save", expected_version_id=VersionId.LATEST)
 
+    def test_a_step_save_without_a_named_parent_is_refused(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(ValueError, match="parent_version_id"):
+            stored.update(KEY, StepSave(_network(), STEP), "workflow save")
+
+    def test_a_step_save_naming_an_expected_version_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        parent = stored.get_version(KEY).version.version_id
+        with pytest.raises(ValueError, match="expected_version_id"):
+            stored.update(
+                KEY,
+                StepSave(_network(), STEP),
+                "workflow save",
+                parent_version_id=parent,
+                expected_version_id=parent,
+            )
+
 
 _ONE_CLOCK_TICK_NS = 1_700_000_000_000_000_000
 
@@ -560,7 +595,6 @@ def one_clock_tick(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("one_clock_tick")
-@pytest.mark.usefixtures("needs_saves")
 class TestAWriteGuardedOnTheVersionItRead:
     """``expected_version_id`` guards the tip, and ``parent_version_id`` chooses the
     lineage, so the two may differ."""
@@ -699,7 +733,6 @@ class TestEveryKindOfValueReadsBackAsSaved:
             _with_every_kind_of_value()
         )
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_later_version(self, stored: NetworkWarehouse) -> None:
         # Act
         stored.update(KEY, _with_every_kind_of_value(), "add gas")
@@ -710,12 +743,81 @@ class TestEveryKindOfValueReadsBackAsSaved:
         )
 
 
+CAP = CustomConstraint(name="cap", expression="sum(Generator.p_nom) <= 100")
+FLOOR = CustomConstraint(
+    name="floor", expression="sum(Generator.p_nom) >= 10", description="a floor"
+)
+
+
+def _with_constraints(*constraints: CustomConstraint) -> NetworkModel:
+    network = _network()
+    network.constraints = constraints
+    return network
+
+
+class TestTheConstraintsAreStored:
+    def test_a_first_version_reads_them_back(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act
+        networks.add(_with_constraints(CAP, FLOOR), "create network")
+
+        # Assert
+        assert networks.get_version(KEY).network.constraints == (CAP, FLOOR)
+        assert networks.get_record(KEY).constraints == (CAP, FLOOR)
+        assert [record.constraints for record in networks.list_records(KEY.project)] == [
+            (CAP, FLOOR)
+        ]
+
+    def test_each_version_reads_its_own(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        first = stored.update(KEY, _with_constraints(CAP), "add a cap").version_id
+
+        # Act
+        stored.update(KEY, _with_constraints(FLOOR), "swap the cap for a floor")
+
+        # Assert
+        assert stored.get_version(KEY).network.constraints == (FLOOR,)
+        if keeps_every_version:
+            assert stored.get_version(KEY, version_id=first).network.constraints == (CAP,)
+
+    def test_a_save_with_no_content_keeps_them(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.update(KEY, _with_constraints(CAP), "add a cap")
+
+        # Act
+        stored.update(KEY, None, "mark failed", status=NetworkStatus.FAILED)
+
+        # Assert
+        assert stored.get_record(KEY).constraints == (CAP,)
+
+    def test_a_run_with_no_results_keeps_them(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        parent = stored.update(KEY, _with_constraints(CAP), "add a cap").version_id
+
+        # Act
+        stored.update(
+            KEY,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT)),
+            "a failed attempt",
+            status=NetworkStatus.FAILED,
+            parent_version_id=parent,
+        )
+
+        # Assert
+        assert stored.get_record(KEY).constraints == (CAP,)
+
+
 class TestStatusIsStored:
     def test_a_created_network_reads_back_as_not_run(self, stored: NetworkWarehouse) -> None:
         assert stored.get_version(KEY).network.status is NetworkStatus.NOT_RUN
 
     @pytest.mark.parametrize("status", list(NetworkStatus))
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_status_survives_a_save(
         self, stored: NetworkWarehouse, status: NetworkStatus
     ) -> None:
@@ -755,7 +857,45 @@ class TestALongSeriesSurvives:
 
         held = read.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {p.attribute: p.values for p in held.parameters}["p"] == values
+        assert {p.attribute: tuple(p.values.tolist()) for p in held.parameters}["p"] == values
+
+    def test_several_series_read_back_in_timestep_order_with_their_nans(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        network = _network()
+        network.timesteps = tuple(f"t{index}" for index in range(length))
+        written: dict[SeriesIdentity, tuple[float, ...]] = {}
+        for offset, name in enumerate(("gas", "wind", "coal")):
+            generator = ComponentModel(name=name, component_type="Generator")
+            network.add_or_replace(generator)
+            for attribute in ("p_max_pu", "marginal_cost"):
+                values = tuple(
+                    math.nan if index % 7 == offset else float((index * 31 + offset) % length)
+                    for index in range(length)
+                )
+                generator.set_parameter(
+                    Parameter(attribute=attribute, values=values), check_capability=False
+                )
+                written[SeriesIdentity("Generator", name, attribute)] = values
+        projects.create(ProjectModel(name=KEY.project))
+        networks.add(network, "create network")
+
+        # Act
+        read = networks.get_version(KEY).network
+
+        # Assert
+        held = {
+            SeriesIdentity(
+                component.component_type, component.name, parameter.attribute
+            ): parameter.values
+            for component in read.components
+            for parameter in component.parameters
+        }
+        assert held.keys() == written.keys()
+        for identity, values in written.items():
+            np.testing.assert_array_equal(held[identity], values, err_msg=str(identity))
 
     def test_a_second_version_still_reads_the_first(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
@@ -769,7 +909,145 @@ class TestALongSeriesSurvives:
 
         held = read.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {p.attribute: p.values for p in held.parameters}["p"] == values
+        assert {p.attribute: tuple(p.values.tolist()) for p in held.parameters}["p"] == values
+
+
+_NON_FINITE_VALUES = (math.nan, math.inf, -math.inf, -0.0, 1.5)
+
+_SHORT_LENGTH = len(_NON_FINITE_VALUES)
+
+_LONG_LENGTH = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+
+
+def _build_non_finite_values(length: int) -> tuple[float, ...]:
+    return (*_NON_FINITE_VALUES, *(float(index) for index in range(length - _SHORT_LENGTH)))
+
+
+def _with_non_finite_values(length: int) -> NetworkModel:
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(length))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    values = _build_non_finite_values(length)
+    generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+    return network
+
+
+def _spell_held_values(network: NetworkModel) -> list[str]:
+    """As text, so NaN matches NaN and -0.0 differs from 0.0."""
+    held = network.find_component(ComponentKey(name="gas", component_type="Generator"))
+    assert held is not None
+    (series,) = (parameter for parameter in held.parameters if parameter.attribute == "p")
+    return [repr(value) for value in series.values.tolist()]
+
+
+@pytest.mark.usefixtures("needs_series")
+@pytest.mark.parametrize("length", [_SHORT_LENGTH, _LONG_LENGTH], ids=["inline", "parquet"])
+class TestANonFiniteNumberInASeriesSurvivesASave:
+    def test_a_first_version(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, length: int
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act
+        networks.add(_with_non_finite_values(length), "create network")
+
+        # Assert
+        assert _spell_held_values(networks.get_version(KEY).network) == _spell_held_values(
+            _with_non_finite_values(length)
+        )
+
+    def test_a_later_version(self, stored: NetworkWarehouse, length: int) -> None:
+        # Act
+        stored.update(KEY, _with_non_finite_values(length), "add gas")
+
+        # Assert
+        assert _spell_held_values(stored.get_version(KEY).network) == _spell_held_values(
+            _with_non_finite_values(length)
+        )
+
+    def test_a_version_authored_from_the_stored_one(
+        self, stored: NetworkWarehouse, length: int
+    ) -> None:
+        # Arrange
+        stored.update(KEY, _with_non_finite_values(length), "add gas")
+
+        # Act
+        stored.update(KEY, None, "mark failed", status=NetworkStatus.FAILED)
+
+        # Assert
+        assert _spell_held_values(stored.get_version(KEY).network) == _spell_held_values(
+            _with_non_finite_values(length)
+        )
+
+    def test_a_version_a_solve_wrote(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any], length: int
+    ) -> None:
+        # Arrange
+        timesteps = tuple(f"t{index}" for index in range(length))
+        input_network = _network()
+        input_network.timesteps = timesteps
+        input_network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+        parent = stored.update(KEY, input_network, "the input the solve read")
+        solved = build_solved_handover({"p": _build_non_finite_values(length)}, timesteps=timesteps)
+
+        # Act
+        _published(stored, solved.handover, parent.version_id)
+
+        # Assert
+        assert _spell_held_values(stored.get_version(KEY).network) == _spell_held_values(
+            _with_non_finite_values(length)
+        )
+
+
+@pytest.mark.usefixtures("needs_series")
+class TestAStoredDocumentSpellsANonFiniteNumberAsAString:
+    """The strings that ``NON_FINITE_BY_SPELLING`` names, on every path that writes a
+    series into the document."""
+
+    def test_a_series_a_person_saved(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, writes_series_inline: bool
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act
+        networks.add(_with_non_finite_values(_SHORT_LENGTH), "create network")
+
+        # Assert
+        (parameter,) = networks.get_document(KEY).document["parameters"]
+        _assert_stored_series(parameter, writes_series_inline)
+
+    def test_a_series_a_solve_wrote(
+        self,
+        stored: NetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        writes_series_inline: bool,
+    ) -> None:
+        # Arrange
+        timesteps = tuple(f"t{index}" for index in range(_SHORT_LENGTH))
+        input_network = _network()
+        input_network.timesteps = timesteps
+        input_network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+        parent = stored.update(KEY, input_network, "the input the solve read")
+        solved = build_solved_handover({"p": _NON_FINITE_VALUES}, timesteps=timesteps)
+
+        # Act
+        _published(stored, solved.handover, parent.version_id)
+
+        # Assert
+        (parameter,) = stored.get_document(KEY).document["parameters"]
+        _assert_stored_series(parameter, writes_series_inline)
+
+
+def _assert_stored_series(parameter: dict[str, Any], writes_series_inline: bool) -> None:
+    """A backend that holds every series apart stores its length and none of its numbers."""
+    if writes_series_inline:
+        assert parameter["values"] == ["NaN", "Infinity", "-Infinity", -0.0, 1.5]
+    else:
+        assert (parameter["form"], parameter["length"]) == ("parquet", _SHORT_LENGTH)
+        assert "values" not in parameter
 
 
 class TestTheVersionCarriesTheStatus:
@@ -804,8 +1082,10 @@ class TestTheVersionCarriesTheStatus:
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
         build_solved_handover: Callable[..., Any],
+        record_run: Callable[[str], None],
     ) -> None:
         self._saved_with(projects, networks, NetworkStatus.NOT_RUN)
+        record_run(RUN)
         parent = networks.get_record(KEY).version.version_id
 
         authored = _published(
@@ -840,7 +1120,6 @@ class TestGetRecord:
             stored.get_record(KEY).version.version_id == stored.get_version(KEY).version.version_id
         )
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_it_reports_the_status_and_the_metadata(self, stored: NetworkWarehouse) -> None:
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
@@ -852,7 +1131,6 @@ class TestGetRecord:
         assert record.version.status is NetworkStatus.SUCCEEDED
         assert record.metadata == {"objective": 1234.5}
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_network_holding_a_long_series_still_answers(
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -868,7 +1146,6 @@ class TestGetRecord:
         assert record.version.status is NetworkStatus.SUCCEEDED
         assert record.metadata == {"objective": 1234.5}
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_named_version_is_read(
         self, stored: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
@@ -884,7 +1161,6 @@ class TestGetRecord:
 
         assert record.version.version_id == wanted
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_metadata_is_read_at_the_version_asked_for(
         self, stored: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
@@ -914,7 +1190,6 @@ class TestGetRecord:
             assert earlier.metadata == {"objective": 100.0}
             assert earlier.created_at == created_at
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_it_counts_the_components_by_type_as_stored(self, stored: NetworkWarehouse) -> None:
         # Arrange
         stored.update(KEY, _with_components(("Bus", "a"), ("Bus", "b"), ("bus", "c")), "add")
@@ -925,7 +1200,6 @@ class TestGetRecord:
         # Assert
         assert record.component_counts == {"Bus": 2, "bus": 1}
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_listed_record_counts_the_components_too(self, stored: NetworkWarehouse) -> None:
         # Arrange
         stored.update(KEY, _with_components(("Generator", "gas")), "add")
@@ -936,7 +1210,6 @@ class TestGetRecord:
         # Assert
         assert record.component_counts == {"Generator": 1}
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_component_with_a_blank_type_is_not_counted(self, stored: NetworkWarehouse) -> None:
         # Arrange
         stored.update(KEY, _with_components(("Bus", "a"), ("", "untyped")), "add")
@@ -960,7 +1233,6 @@ class TestGetRecord:
             networks.get_record(KEY)
 
 
-@pytest.mark.usefixtures("needs_series")
 class TestGetDocument:
     """A comparison reads two versions of a network that may each hold a year of series,
     so the document is answered as stored, with no model built and no partition read."""
@@ -1042,6 +1314,314 @@ class TestGetDocument:
             networks.get_document(KEY)
 
 
+def _fold(name: str) -> str:
+    return unicodedata.normalize("NFKC", name).casefold()
+
+
+def _list_keys(document: Mapping[str, Any]) -> list[ComponentKey]:
+    return [
+        ComponentKey(component["name"], component["component_type"])
+        for component in document.get("components", [])
+    ]
+
+
+def _cut_in_python(whole: NetworkDocument, components: ComponentSelection) -> list[ComponentKey]:
+    """The whole read's components that the selection names, worked out without its code."""
+    wanted_type = components.component_type.strip().lower()
+    matched = sorted(
+        key
+        for key in _list_keys(whole.document)
+        if key.component_type.strip().lower() == wanted_type
+        and _fold(key.name).startswith(_fold(components.name_prefix))
+    )
+    end = None if components.limit is None else components.offset + components.limit
+    return matched[components.offset : end]
+
+
+class _FrameworkWithAnOutputConstant(Framework):
+    """``pypsa``'s name, with a generator whose ``p_nom_opt`` a solve writes."""
+
+    @property
+    def name(self) -> str:
+        return "pypsa"
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        optimum = ParameterType(
+            name="p_nom_opt",
+            framework_name=self.name,
+            value_type=ValueType.FLOAT,
+            series_support=SeriesSupport.NONE,
+            display_name="p_nom_opt",
+            is_output_field=True,
+            kind=AttributeKind.RESULT,
+        )
+        return (
+            ComponentType(name="Bus", framework_name=self.name, url_token="buses"),
+            ComponentType(
+                name="Generator",
+                framework_name=self.name,
+                url_token="generators",
+                parameter_types=(optimum,),
+            ),
+        )
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel(**data)
+
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
+        raise NotImplementedError
+
+
+class TestGetDocumentWithASelection:
+    """A page of the component grid reads only the components it shows, and must answer
+    the bodies, the order and the total the whole read answers, filtered and cut."""
+
+    def _with_a_type_to_page(self) -> NetworkModel:
+        network = _with_an_input_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        gas = network.find_component(ComponentKey(component_type="Generator", name="gas"))
+        assert gas is not None
+        gas.set_parameter(
+            Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(100.0,)),
+            check_capability=False,
+        )
+        gas.set_parameter(
+            Parameter(
+                attribute="efficiency",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 1.0),
+                values=(0.0, 0.6),
+            ),
+            check_capability=False,
+        )
+        for component_type, name in (
+            ("Generator", "\uff47\uff41\uff53_2"),
+            ("generator", "Gas_3"),
+            ("Generator", "GAS_4"),
+            ("Generator", "wind"),
+            ("Bus", "gas_bus"),
+            ("generator", "pv"),
+        ):
+            network.add_or_replace(ComponentModel(name=name, component_type=component_type))
+        for component_type in ("Generator", "generator"):
+            solar = ComponentModel(name="solar", component_type=component_type)
+            network.add_or_replace(solar)
+            solar.set_parameter(
+                Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(5.0,)),
+                check_capability=False,
+            )
+        return network
+
+    def _assert_is_the_whole_read_cut(
+        self, selected: NetworkDocument, whole: NetworkDocument, components: ComponentSelection
+    ) -> None:
+        keys = _cut_in_python(whole, components)
+        held = set(keys)
+        bodies = {
+            key: body
+            for key, body in zip(
+                _list_keys(whole.document), whole.document["components"], strict=True
+            )
+        }
+        assert selected.record == whole.record
+        assert selected.component_total == len(
+            _cut_in_python(
+                whole, ComponentSelection(components.component_type, components.name_prefix)
+            )
+        )
+        assert _list_keys(selected.document) == keys
+        assert list(selected.document["components"]) == [bodies[key] for key in keys]
+        assert _sorted_parameters(selected.document, held) == _sorted_parameters(
+            whole.document, held
+        )
+        assert len(selected.document.get("parameters", [])) == len(
+            _sorted_parameters(whole.document, held)
+        )
+        assert selected.series == tuple(
+            series
+            for series in whole.series
+            if ComponentKey(series.identity.component_name, series.identity.component_type) in held
+        )
+        assert _without_components(selected.document) == _without_components(whole.document)
+
+    @pytest.mark.parametrize(
+        "components",
+        [
+            ComponentSelection("Generator"),
+            ComponentSelection("generator", limit=2, offset=1),
+            ComponentSelection(" GENERATOR ", limit=200),
+            ComponentSelection("Generator", name_prefix="\uff27\uff21\uff33"),
+            ComponentSelection("Generator", name_prefix="gas", limit=1),
+            ComponentSelection("Generator", name_prefix="gas", limit=2, offset=1),
+            ComponentSelection("Generator", offset=50),
+            ComponentSelection("Generator", limit=2, offset=3),
+            ComponentSelection("Bus"),
+            ComponentSelection("Line"),
+        ],
+        ids=[
+            "whole-type",
+            "type-in-another-casing",
+            "type-with-spaces",
+            "full-width-prefix",
+            "prefix-first-page",
+            "prefix-second-page",
+            "offset-past-the-end",
+            "a-name-under-two-spellings-of-the-type",
+            "other-type",
+            "type-not-held",
+        ],
+    )
+    def test_it_answers_the_whole_read_filtered_and_cut(
+        self, stored: NetworkWarehouse, components: ComponentSelection
+    ) -> None:
+        # Arrange
+        stored.update(KEY, self._with_a_type_to_page(), "add a type to page")
+        whole = stored.get_document(KEY)
+
+        # Act
+        selected = stored.get_document(KEY, components=components)
+
+        # Assert
+        self._assert_is_the_whole_read_cut(selected, whole, components)
+
+    def test_the_page_holds_the_constant_curve_and_series_of_its_component(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.update(KEY, self._with_a_type_to_page(), "add a type to page")
+
+        # Act
+        gas_page = stored.get_document(
+            KEY, components=ComponentSelection("Generator", name_prefix="gas", limit=1, offset=2)
+        )
+
+        # Assert
+        assert _list_keys(gas_page.document) == [ComponentKey("gas", "Generator")]
+        assert sorted(parameter["attribute"] for parameter in gas_page.document["parameters"]) == [
+            "efficiency",
+            "p_max_pu",
+            "p_nom",
+        ]
+        assert gas_page.series == (
+            HeldSeries(
+                SeriesIdentity("Generator", "gas", "p_max_pu"),
+                DEFAULT_MAX_INLINE_SERIES_LENGTH + 1,
+            ),
+        )
+
+    def test_a_solved_version_answers_its_output_constant_on_the_page(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        Framework.register(_FrameworkWithAnOutputConstant())
+        added = _with_components(("Generator", "gas"), ("Generator", "wind"), ("Bus", "gas_bus"))
+        parent = stored.update(KEY, added, "add").version_id
+        optimum = {
+            "component_type": "Generator",
+            "component_name": "gas",
+            "attribute": "p_nom_opt",
+            "value_kind": "constant",
+            "values": [150.0],
+        }
+        solved = build_solved_handover(statics=[optimum], prefix=f"handover/{ATTEMPT}/output")
+        version_id = _published(stored, solved.handover, parent).version_id
+        whole = stored.get_document(KEY, version_id=version_id)
+        components = ComponentSelection("Generator", name_prefix="gas")
+
+        # Act
+        selected = stored.get_document(KEY, version_id=version_id, components=components)
+
+        # Assert
+        self._assert_is_the_whole_read_cut(selected, whole, components)
+        assert [parameter["attribute"] for parameter in selected.document["parameters"]] == [
+            "p_nom_opt"
+        ]
+
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(VersionNotFoundError):
+            stored.get_document(
+                KEY, version_id=VersionId("nope"), components=ComponentSelection("Generator")
+            )
+
+    def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            networks.get_document(KEY, components=ComponentSelection("Generator"))
+
+
+def _sorted_parameters(
+    document: Mapping[str, Any], held: set[ComponentKey]
+) -> list[Mapping[str, Any]]:
+    return sorted(
+        (
+            parameter
+            for parameter in document.get("parameters", [])
+            if ComponentKey(parameter["component_name"], parameter["component_type"]) in held
+        ),
+        key=lambda parameter: json.dumps(parameter, sort_keys=True),
+    )
+
+
+def _without_components(document: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        field: value
+        for field, value in document.items()
+        if field not in ("components", "parameters")
+    }
+
+
+class TestNetworkNoSeries:
+    """A listing of components is built from the document, so the document must hold
+    every component as the full read restores it, short of its series."""
+
+    def _with_every_kind_of_value(self) -> NetworkModel:
+        network = _with_an_input_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        gas = network.find_component(ComponentKey(component_type="Generator", name="gas"))
+        assert gas is not None
+        gas.set_parameter(
+            Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(100.0,)),
+            check_capability=False,
+        )
+        gas.set_parameter(
+            Parameter(
+                attribute="efficiency",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 1.0),
+                values=(0.0, 0.6),
+            ),
+            check_capability=False,
+        )
+        # Splatted: ComponentModel carries its attributes as extras.
+        bus: dict[str, Any] = {"name": "zone_1", "component_type": "Bus", "v_nom": 110.0}
+        network.add_or_replace(ComponentModel(**bus))
+        return network
+
+    def test_it_holds_each_component_as_the_full_read_does_without_its_series(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.update(KEY, self._with_every_kind_of_value(), "add every kind of value")
+
+        # Act
+        no_series = parse_network_no_series(stored.get_document(KEY))
+
+        # Assert
+        full = stored.get_version(KEY).network
+        assert [component.serialize_write_body() for component in no_series.components] == [
+            component.serialize_write_body() for component in full.components
+        ]
+        assert [
+            (parameter.attribute, parameter.value_kind)
+            for component in no_series.components
+            for parameter in component.parameters
+        ] == [("efficiency", ValueKind.CURVE), ("p_nom", ValueKind.CONSTANT)]
+        assert no_series.series == (
+            HeldSeries(
+                SeriesIdentity("Generator", "gas", "p_max_pu"),
+                DEFAULT_MAX_INLINE_SERIES_LENGTH + 1,
+            ),
+        )
+
+
 class TestAdd:
     def test_creates_the_first_version(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
@@ -1121,7 +1701,6 @@ class TestDelete:
         # Assert
         assert stored.list(KEY.project) == [other]
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_the_name_starts_a_new_history(self, stored: NetworkWarehouse) -> None:
         # Arrange
         stored.update(KEY, _network(), "a second version")
@@ -1133,6 +1712,19 @@ class TestDelete:
         # Assert
         assert info.version_number == 1
         assert [version.version_id for version in stored.list_versions(KEY)] == [info.version_id]
+
+    def test_a_recreated_network_gives_an_earlier_version_id_again_only_where_the_warehouse_says(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        earlier = stored.get_record(KEY).version.version_id
+        stored.delete(KEY)
+
+        # Act
+        info = stored.add(_network(), "create network")
+
+        # Assert
+        assert (info.version_id != earlier) is stored.has_unique_version_ids
 
     def test_the_emptied_project_can_be_deleted(
         self, stored: NetworkWarehouse, projects: ProjectWarehouse
@@ -1153,7 +1745,6 @@ class _Branched(NamedTuple):
     current: VersionId
 
 
-@pytest.mark.usefixtures("needs_version_deletes")
 class TestDeleteVersion:
     """A backend keeping one version holds only the current one, so every refusal there
     is either the last version or a version it no longer holds."""
@@ -1231,7 +1822,6 @@ class TestDeleteVersion:
             networks.delete_version(KEY, VersionId("no-such-version"))
 
 
-@pytest.mark.usefixtures("needs_saves")
 class TestListVersionsFilters:
     @pytest.fixture()
     def solved_once(self, stored: NetworkWarehouse) -> NetworkWarehouse:
@@ -1339,7 +1929,6 @@ class TestListVersionsFilters:
             solved_once.list_versions(NetworkKey(project="acme", name="nope"), solved=True)
 
 
-@pytest.mark.usefixtures("needs_saves")
 class TestListVersionsDecodesNoPartition:
     def test_a_network_holding_a_long_series_still_lists(
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
@@ -1376,7 +1965,6 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
             parent_version_id=parent,
         )
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_the_version_reports_the_status_it_was_written_with(
         self, stored: NetworkWarehouse
     ) -> None:
@@ -1384,7 +1972,6 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
 
         assert info.status is NetworkStatus.INFEASIBLE
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_the_stored_network_reports_it_too(self, stored: NetworkWarehouse) -> None:
         info = self._with_status(stored, stored.get_version(KEY).version.version_id)
 
@@ -1405,7 +1992,6 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
 
         assert stored.get_version(KEY, version_id=failed.version_id).network.metadata == {}
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_replayed_publish_answers_the_version_the_first_call_wrote(
         self, stored: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
@@ -1422,7 +2008,6 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
         with pytest.raises(ValueError, match="must name the parent_version_id"):
             self._with_status(stored, VersionId.LATEST)
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
             networks.update(
@@ -1502,7 +2087,6 @@ class TestACopyNamesItsSource:
         expected = source if keeps_every_version else None
         assert (info.copied_from, read.copied_from) == (expected, expected)
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_later_version_of_the_copy_names_no_source(
         self, stored: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
@@ -1550,7 +2134,6 @@ class TestAnImportNamesItself:
         # Assert
         assert [version.authoring_import_id for version in read] == ["import-1"] * 5
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_later_version_names_no_import(self, stored: NetworkWarehouse) -> None:
         # Arrange
         self._imported(stored)
@@ -1564,3 +2147,237 @@ class TestAnImportNamesItself:
 
     def test_a_network_created_without_an_import_names_none(self, stored: NetworkWarehouse) -> None:
         assert stored.get_version(KEY).version.authoring_import_id is None
+
+
+def _saved_by_a_step(
+    stored: NetworkWarehouse,
+    parent: VersionId,
+    *,
+    step: AuthoringStep = STEP,
+    network: NetworkModel | None = None,
+) -> VersionInfo:
+    return stored.update(
+        KEY, StepSave(network or _network(), step), "workflow save", parent_version_id=parent
+    )
+
+
+def _edited_while_the_workflow_ran(stored: NetworkWarehouse) -> VersionInfo:
+    edited = _network()
+    edited.timesteps = ("a", "b")
+    return stored.update(KEY, edited, "an edit while the workflow ran")
+
+
+class TestAStepSave:
+    """A workflow step saves a whole network under the rule of a run's save: the version is
+    a child of the version the run pinned, it becomes the current version only while that
+    version is still current, and it never raises a version conflict."""
+
+    def test_the_version_holds_the_network_the_step_saved(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        parent = stored.get_version(KEY).version.version_id
+
+        # Act
+        _saved_by_a_step(stored, parent, network=_with_components(("Generator", "gas")))
+
+        # Assert
+        held = stored.get_version(KEY).network.list_components("Generator")
+        assert [component.name for component in held] == ["gas"]
+
+    def test_every_read_of_the_version_names_the_step_that_wrote_it(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        parent = stored.get_version(KEY).version.version_id
+
+        # Act
+        written = _saved_by_a_step(stored, parent)
+
+        # Assert
+        read = (
+            written,
+            stored.get_version(KEY).version,
+            stored.get_version(KEY, version_id=written.version_id).version,
+            stored.get_record(KEY).version,
+            stored.list_versions(KEY)[-1],
+        )
+        expected = STEP if keeps_every_version else None
+        assert [version.authoring_step for version in read] == [expected] * 5
+
+    def test_a_save_nobody_overtook_becomes_the_current_version(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        parent = stored.get_version(KEY).version.version_id
+
+        written = _saved_by_a_step(stored, parent)
+
+        assert stored.get_record(KEY).version.version_id == written.version_id
+
+    def test_a_save_after_another_save_keeps_both_versions(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        theirs = _edited_while_the_workflow_ran(stored)
+
+        # Act
+        written = _saved_by_a_step(stored, pinned)
+
+        # Assert
+        current = stored.get_record(KEY).version
+        if keeps_every_version:
+            listed = [version.version_id for version in stored.list_versions(KEY)]
+            assert current.version_id == theirs.version_id
+            assert {theirs.version_id, written.version_id} <= set(listed)
+            assert written.parent_version_id == pinned
+        else:
+            # One version and no genealogy: the save overwrites, as a run's save does.
+            assert current.version_id == written.version_id
+            assert stored.get_version(KEY).network.timesteps == ()
+
+    def test_a_replayed_save_answers_the_version_the_first_call_wrote(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        written = _saved_by_a_step(stored, pinned)
+        theirs = _edited_while_the_workflow_ran(stored)
+        count = len(stored.list_versions(KEY))
+
+        # Act
+        replayed = _saved_by_a_step(stored, pinned)
+
+        # Assert
+        if keeps_every_version:
+            assert replayed.version_id == written.version_id
+            assert len(stored.list_versions(KEY)) == count
+            assert stored.get_record(KEY).version.version_id == theirs.version_id
+        else:
+            # Nothing records which step wrote the one version, so a replay rewrites it.
+            assert stored.get_record(KEY).version.version_id == replayed.version_id
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            AuthoringStep(workflow_run_id="workflow-run-1", step_key="save-again"),
+            AuthoringStep(workflow_run_id="workflow-run-2", step_key="save"),
+        ],
+        ids=["another-step-of-the-run", "the-same-step-of-another-run"],
+    )
+    def test_another_step_writes_its_own_version(
+        self, stored: NetworkWarehouse, keeps_every_version: bool, other: AuthoringStep
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        first = _saved_by_a_step(stored, pinned)
+
+        # Act
+        second = _saved_by_a_step(stored, pinned, step=other)
+
+        # Assert
+        assert second.version_id != first.version_id
+        if keeps_every_version:
+            assert second.authoring_step == other
+
+    def test_two_steps_whose_ids_join_to_one_text_write_two_versions(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        first = _saved_by_a_step(
+            stored, pinned, step=AuthoringStep(workflow_run_id="w/x", step_key="save")
+        )
+
+        # Act
+        second = _saved_by_a_step(
+            stored, pinned, step=AuthoringStep(workflow_run_id="w", step_key="x/save")
+        )
+
+        # Assert
+        assert second.version_id != first.version_id
+        if keeps_every_version:
+            assert second.authoring_step == AuthoringStep(workflow_run_id="w", step_key="x/save")
+
+    def test_one_step_writes_a_version_of_each_network_it_saves(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        second = NetworkKey(project=KEY.project, name="second")
+        network = NetworkModel(
+            project_name=second.project, name=second.name, framework_name="pypsa"
+        )
+        stored.add(network, "create network")
+        _saved_by_a_step(stored, stored.get_version(KEY).version.version_id)
+        network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+
+        # Act
+        written = stored.update(
+            second,
+            StepSave(network, STEP),
+            "workflow save",
+            parent_version_id=stored.get_version(second).version.version_id,
+        )
+
+        # Assert
+        held = stored.get_version(second).network.list_components("Generator")
+        assert [component.name for component in held] == ["gas"]
+        assert stored.get_record(second).version.version_id == written.version_id
+
+
+class TestAStepNamesTheNetworkItCreated:
+    """Every backend keeps it on the first version: a replayed save reads it to find the
+    network it created."""
+
+    CREATED = NetworkKey(project=KEY.project, name="raised")
+
+    def _created(self, stored: NetworkWarehouse) -> VersionInfo:
+        network = NetworkModel(
+            project_name=self.CREATED.project, name=self.CREATED.name, framework_name="pypsa"
+        )
+        return stored.add(network, "workflow save", authoring_step=STEP)
+
+    def test_every_read_of_the_first_version_names_the_step(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        info = self._created(stored)
+
+        # Act
+        read = (
+            info,
+            stored.get_version(self.CREATED).version,
+            stored.get_version(self.CREATED, version_id=info.version_id).version,
+            stored.get_record(self.CREATED).version,
+            stored.list_versions(self.CREATED)[0],
+        )
+
+        # Assert
+        assert [version.authoring_step for version in read] == [STEP] * 5
+
+    def test_a_later_version_names_no_step(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        self._created(stored)
+
+        # Act
+        later = stored.update(self.CREATED, stored.get_version(self.CREATED).network, "edit")
+
+        # Assert
+        assert later.authoring_step is None
+        assert stored.list_versions(self.CREATED)[-1].authoring_step is None
+
+    def test_a_later_save_by_the_same_step_stores_its_edit(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        first = self._created(stored)
+        edited = stored.get_version(self.CREATED).network
+        edited.timesteps = ("a", "b")
+
+        # Act
+        stored.update(
+            self.CREATED,
+            StepSave(edited, STEP),
+            "workflow save",
+            parent_version_id=first.version_id,
+        )
+
+        # Assert
+        assert stored.get_version(self.CREATED).network.timesteps == ("a", "b")
+
+    def test_a_network_a_person_created_names_no_step(self, stored: NetworkWarehouse) -> None:
+        assert stored.get_version(KEY).version.authoring_step is None

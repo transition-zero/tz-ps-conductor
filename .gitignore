@@ -50,6 +50,7 @@ coverage.xml
 *.cover
 *.py.cover
 .hypothesis/
+mutants/
 .pytest_cache/
 cover/
 
@@ -312,12 +313,16 @@ todos.json
 frontend/playwright-report/
 frontend/test-results/
 frontend/e2e/.cache/
+frontend-next/playwright-report/
+frontend-next/test-results/
+frontend-next/e2e/.cache/
 .vercel
 .env*
 
 # `lib/` in the Python block above also matches frontend source directories,
 # wherever they sit under src/
 !frontend/src/**/lib/
+!frontend-next/src/**/lib/
 
 # Terraform (keep committed template vars)
 !*.tfvars.template
@@ -348,9 +353,12 @@ maintainability_report.md
 /desktop/release/
 !/desktop/build/
 
-# The embedded Python and git `make -C desktop payload` builds, and its downloads
+# The embedded Python `make -C desktop payload` builds, and its downloads
 /desktop/payload/
 /desktop/payload-build/
 
 # The built frontend `make bundle` copies into the app package
 /backend/libs/tz_ps_app/src/tz_ps_app/static/
+
+# Local scratch: make serve and make docker-postgresql keep their data here.
+.context/

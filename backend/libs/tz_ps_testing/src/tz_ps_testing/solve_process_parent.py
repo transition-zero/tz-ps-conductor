@@ -17,6 +17,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solve_process_stand_ins import ROOMY_MEMORY_LIMIT_BYTES, beat_into
 
 HEARTBEAT = "heartbeat"
+_POLL_SECONDS = 0.05
 
 
 class _Unused:
@@ -39,10 +40,18 @@ def _build_handover(store: InMemoryObjectStore, name: str) -> NetworkHandover:
 
 def main(state_directory: Path) -> None:
     target = functools.partial(beat_into, state_directory / HEARTBEAT)
-    settings = SolveProcessSettings(target, state_directory / "work", ROOMY_MEMORY_LIMIT_BYTES)
+    settings = SolveProcessSettings(
+        target, state_directory / "work", ROOMY_MEMORY_LIMIT_BYTES, _POLL_SECONDS
+    )
     store = InMemoryObjectStore()
     LocalProcessSolver(_Unused(), settings).solve(
-        SolveRequest("run-1", {}, _build_handover(store, "input"), _build_handover(store, "output"))
+        SolveRequest(
+            "run-1",
+            {},
+            _build_handover(store, "input"),
+            _build_handover(store, "output"),
+            method="optimize",
+        )
     )
 
 

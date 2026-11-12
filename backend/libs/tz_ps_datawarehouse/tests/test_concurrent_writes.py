@@ -1,6 +1,6 @@
 """A write derived from a read must not discard a write committed in between.
 
-Only the git adapter guarantees this today: it keeps every version, so a stale
+The git and PostgreSQL adapters guarantee this: they keep every version, so a stale
 parent is detectable. The JSON (NON_VERSIONED) adapter stores no version
 genealogy at all and is last-write-wins - see
 TestAStaleParentOnTheNonVersionedAdapter for its own, weaker guarantee.
@@ -8,18 +8,20 @@ TestAStaleParentOnTheNonVersionedAdapter for its own, weaker guarantee.
 
 from __future__ import annotations
 
+import asyncio
 import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
 from filelock import FileLock, Timeout
+from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -28,12 +30,19 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ProjectWarehouse,
     SolveResult,
+    StorageConfig,
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
+    WarehouseKind,
+    build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
-from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import NetworkMirror
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
+    NetworkMirror,
+    ProjectMirror,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     encode_segment,
@@ -50,7 +59,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.errors import GitCommandError
+from tz_ps_datawarehouse.warehouse import RESERVED_PROJECT
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
@@ -65,6 +76,7 @@ from tz_ps_models.types import NetworkStatus
 PROJECT = "acme"
 NETWORK = "baseline"
 KEY = NetworkKey(project=PROJECT, name=NETWORK)
+RUN = "run-1"
 
 
 class Warehouses(NamedTuple):
@@ -99,7 +111,10 @@ def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> VersionId:
 
 
 @contextmanager
-def _contended_record_lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
+def _contended_record_lock(
+    monkeypatch: pytest.MonkeyPatch,
+    mirror_class: type[NetworkMirror | ProjectMirror] = NetworkMirror,
+) -> Iterator[threading.Event]:
     """An event set once a second thread reaches the record lock while another is
     inside it.
 
@@ -115,13 +130,13 @@ def _contended_record_lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[threadin
     every read whose result decides the error has already run by then, and the only
     thing left between the two is the lock itself.
     """
-    real_held = NetworkMirror.hold
+    real_held = mirror_class.hold
     inside: set[int] = set()
     guard = threading.Lock()
     contended = threading.Event()
 
     @contextmanager
-    def signalling_held(mirror: NetworkMirror, key: NetworkKey) -> Iterator[None]:
+    def signalling_held(mirror: Any, key: Any) -> Iterator[None]:
         with guard:
             inside.add(threading.get_ident())
             if len(inside) > 1:
@@ -133,44 +148,363 @@ def _contended_record_lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[threadin
             with guard:
                 inside.discard(threading.get_ident())
 
-    monkeypatch.setattr(NetworkMirror, "hold", signalling_held)
+    monkeypatch.setattr(mirror_class, "hold", signalling_held)
     yield contended
 
 
 class TestConcurrentWriters:
-    """Git only: the JSON adapter no longer detects a stale parent at all, so
-    threads racing it can silently discard each other's writes."""
+    """Each writer names the version it read as the one it expects, as an HTTP save
+    does with ``If-Match``."""
 
-    @pytest.fixture
-    def warehouses(self, tmp_path: Path) -> Warehouses:
-        git_networks = GitJsonNetworkWarehouse(tmp_path)
-        return Warehouses(GitJsonProjectWarehouse(tmp_path, git_networks), git_networks)
-
-    def test_no_write_reported_as_done_is_discarded(self, warehouses: Warehouses) -> None:
+    def test_no_write_reported_as_done_is_discarded(self, racing: _Racing) -> None:
         """The invariant, not a count: however the four interleave, a component the
         warehouse said it wrote must still be there. Losing one is the whole finding.
         """
-        held = _seeded(warehouses)
+        _seeded(racing.warehouses)
         names = [f"zone_{index}" for index in range(4)]
 
         with ThreadPoolExecutor(max_workers=len(names)) as pool:
-            outcomes = {name: pool.submit(_add_a_bus, warehouses, held, name) for name in names}
+            outcomes = {
+                name: pool.submit(_add_a_bus_to_what_was_read, racing.warehouses, name)
+                for name in names
+            }
         written = {name for name, outcome in outcomes.items() if outcome.exception() is None}
 
-        stored = warehouses.networks.get_version(KEY).network
+        stored = racing.warehouses.networks.get_version(KEY).network
         assert written <= {component.name for component in stored.components}
 
-    def test_every_refusal_says_the_network_moved(self, warehouses: Warehouses) -> None:
-        held = _seeded(warehouses)
+    def test_every_refusal_says_the_network_moved(self, racing: _Racing) -> None:
+        _seeded(racing.warehouses)
         names = [f"zone_{index}" for index in range(4)]
 
         with ThreadPoolExecutor(max_workers=len(names)) as pool:
-            outcomes = [pool.submit(_add_a_bus, warehouses, held, name) for name in names]
+            outcomes = [
+                pool.submit(_add_a_bus_to_what_was_read, racing.warehouses, name) for name in names
+            ]
         failures = [outcome.exception() for outcome in outcomes if outcome.exception() is not None]
 
         # Not "at least one was refused": how many race is up to the scheduler. The
         # deterministic tests below are what prove a refusal happens at all.
         assert all(isinstance(failure, VersionConflictError) for failure in failures), failures
+
+
+def _add_a_bus_to_what_was_read(warehouses: Warehouses, name: str) -> VersionId:
+    read = warehouses.networks.get_version(KEY)
+    read.network.add_or_replace(ComponentModel(component_type="Bus", name=name))
+    held = read.version.version_id
+    return warehouses.networks.update(
+        KEY, read.network, f"add {name}", parent_version_id=held, expected_version_id=held
+    ).version_id
+
+
+class TestARunAndAPersonRaceOnOneParent:
+    """Design section 12: whichever writes second waits, and only the person's save can
+    be refused."""
+
+    def test_a_person_who_saves_second_is_refused(self, racing: _Racing) -> None:
+        held = _seeded(racing.warehouses)
+
+        with (
+            racing.hold_the_first_write() as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            publishing = pool.submit(_publish_a_run, racing.warehouses, held, "attempt-1")
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(publishing)
+            saving = pool.submit(_save_onto, racing.warehouses, held, "zone_a")
+            assert not wait([saving], timeout=_BLOCKED_SECONDS).done, (
+                "the person's save proceeded while the run's save held the network"
+            )
+            blocked.release.set()
+            published = publishing.result(timeout=_HELD_WRITE_SECONDS)
+            with pytest.raises(VersionConflictError):
+                saving.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert racing.warehouses.networks.get_record(KEY).version.version_id == published
+
+    def test_a_run_that_saves_second_stays_in_the_history(self, racing: _Racing) -> None:
+        held = _seeded(racing.warehouses)
+
+        with (
+            racing.hold_the_first_write() as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            saving = pool.submit(_save_onto, racing.warehouses, held, "zone_a")
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(saving)
+            publishing = pool.submit(_publish_a_run, racing.warehouses, held, "attempt-1")
+            assert not wait([publishing], timeout=_BLOCKED_SECONDS).done, (
+                "the run's save proceeded while the person's save held the network"
+            )
+            blocked.release.set()
+            saved = saving.result(timeout=_HELD_WRITE_SECONDS)
+            published = publishing.result(timeout=_HELD_WRITE_SECONDS)
+
+        networks = racing.warehouses.networks
+        assert networks.get_record(KEY).version.version_id == saved
+        assert published in {version.version_id for version in networks.list_versions(KEY)}
+
+
+class TestTwoSavesRaceForTheNextVersion:
+    def test_each_takes_a_version_of_its_own(self, racing: _Racing) -> None:
+        """Two runs, because a run's save never conflicts, so both must land."""
+        held = _seeded(racing.warehouses)
+
+        with (
+            racing.hold_the_first_write() as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            first = pool.submit(_publish_a_run, racing.warehouses, held, "attempt-1")
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(first)
+            second = pool.submit(_publish_a_run, racing.warehouses, held, "attempt-2")
+            assert not wait([second], timeout=_BLOCKED_SECONDS).done, (
+                "the second save proceeded while the first held the network"
+            )
+            blocked.release.set()
+            written = [each.result(timeout=_HELD_WRITE_SECONDS) for each in (first, second)]
+
+        history = [version.version_id for version in racing.warehouses.networks.list_versions(KEY)]
+        assert len(set(written)) == 2
+        assert set(written) <= set(history)
+        assert racing.warehouses.networks.get_record(KEY).version.version_id == written[0]
+
+
+def _publish_a_run(warehouses: Warehouses, parent: VersionId, attempt_id: str) -> VersionId:
+    return warehouses.networks.update(
+        KEY,
+        SolveResult(RunAttempt(run_id=RUN, attempt_id=attempt_id)),
+        "run output",
+        status=NetworkStatus.FAILED,
+        parent_version_id=parent,
+    ).version_id
+
+
+def _save_onto(warehouses: Warehouses, held: VersionId, name: str) -> VersionId:
+    return warehouses.networks.update(
+        KEY, _network(name), f"add {name}", parent_version_id=held, expected_version_id=held
+    ).version_id
+
+
+class TestAParentDeleteRacesAPublishOnPostgresql:
+    """The publish and the delete each lock the network row for the whole of their
+    transaction, so one waits for the other, whichever starts first."""
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path, request: pytest.FixtureRequest) -> Warehouses:
+        return _postgresql_warehouses(tmp_path, request)
+
+    def test_a_parent_delete_waits_for_a_publish_then_finds_its_child(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        parent = _a_deletable_parent(warehouses)
+
+        with (
+            _the_first_sql_write_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            publishing = pool.submit(_publish_a_run, warehouses, parent, "attempt-1")
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(publishing)
+            deleting = pool.submit(warehouses.networks.delete_version, KEY, parent)
+            assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
+                "the delete proceeded while the publish held the network"
+            )
+            blocked.release.set()
+            publishing.result(timeout=_HELD_WRITE_SECONDS)
+            with pytest.raises(VersionHasDerivedVersionsError):
+                deleting.result(timeout=_HELD_WRITE_SECONDS)
+
+    def test_a_publish_waits_for_a_parent_delete_then_finds_it_gone(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        parent = _a_deletable_parent(warehouses)
+
+        with (
+            _the_first_sql_write_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            deleting = pool.submit(warehouses.networks.delete_version, KEY, parent)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(deleting)
+            publishing = pool.submit(_publish_a_run, warehouses, parent, "attempt-1")
+            assert not wait([publishing], timeout=_BLOCKED_SECONDS).done, (
+                "the publish proceeded while the delete held the network"
+            )
+            blocked.release.set()
+            deleting.result(timeout=_HELD_WRITE_SECONDS)
+            with pytest.raises(VersionNotFoundError):
+                publishing.result(timeout=_HELD_WRITE_SECONDS)
+
+        history = warehouses.networks.list_versions(KEY)
+        assert all(version.authoring_run_id is None for version in history)
+
+    def test_a_parent_delete_waits_for_a_save_onto_it_then_finds_its_child(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        parent = _a_deletable_parent(warehouses)
+
+        with (
+            _the_first_sql_write_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            saving = pool.submit(_add_a_bus, warehouses, parent, "zone_c")
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(saving)
+            deleting = pool.submit(warehouses.networks.delete_version, KEY, parent)
+            assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
+                "the delete proceeded while the save held the network"
+            )
+            blocked.release.set()
+            saving.result(timeout=_HELD_WRITE_SECONDS)
+            with pytest.raises(VersionHasDerivedVersionsError):
+                deleting.result(timeout=_HELD_WRITE_SECONDS)
+
+
+class TestADeleteRacesAWriteOnPostgresql:
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path, request: pytest.FixtureRequest) -> Warehouses:
+        return _postgresql_warehouses(tmp_path, request)
+
+    @pytest.mark.parametrize("write", ["save", "publish"])
+    def test_a_write_waits_for_the_delete_then_finds_the_network_gone(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, write: str
+    ) -> None:
+        held = _seeded(warehouses)
+        writes = {"save": _save_onto, "publish": _publish_a_run}
+
+        with (
+            _the_first_sql_write_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            deleting = pool.submit(warehouses.networks.delete, KEY)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(deleting)
+            writing = pool.submit(writes[write], warehouses, held, "zone_a")
+            assert not wait([writing], timeout=_BLOCKED_SECONDS).done, (
+                "the write proceeded while the delete held the network"
+            )
+            blocked.release.set()
+            deleting.result(timeout=_HELD_WRITE_SECONDS)
+            with pytest.raises(NetworkNotFoundError):
+                writing.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert not warehouses.networks.exists(KEY)
+
+
+class TestTwoNetworksOfOneProjectOnPostgresql:
+    """A network call shares its project's row with every other network call, and only a
+    rename or a delete of the project takes it alone."""
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path, request: pytest.FixtureRequest) -> Warehouses:
+        return _postgresql_warehouses(tmp_path, request)
+
+    @pytest.mark.parametrize("call", ["read", "save"])
+    def test_a_call_on_one_network_does_not_wait_for_a_save_of_another(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, call: str
+    ) -> None:
+        held = _seeded(warehouses)
+        other = NetworkKey(project=PROJECT, name="other")
+        warehouses.networks.add(_network().model_copy(update={"name": other.name}), "create")
+        calls = {
+            "read": lambda: warehouses.networks.get_version(other),
+            "save": lambda: warehouses.networks.update(other, None, "invalid", status=_INVALID),
+        }
+
+        with (
+            _the_first_sql_write_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            saving = pool.submit(_save_onto, warehouses, held, "zone_a")
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(saving)
+            calling = pool.submit(calls[call])
+            has_waited = not wait([calling], timeout=_UNBLOCKED_SECONDS).done
+            blocked.release.set()
+            saving.result(timeout=_HELD_WRITE_SECONDS)
+            calling.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert not has_waited, f"a {call} of another network waited for the save"
+
+
+_INVALID = NetworkStatus.INVALID
+
+
+def _a_deletable_parent(warehouses: Warehouses) -> VersionId:
+    """A version that is neither current nor the parent of another: the second save
+    onto the root takes the current version from the first."""
+    root = _seeded(warehouses)
+    parent = _add_a_bus(warehouses, root, "zone_a")
+    _add_a_bus(warehouses, root, "zone_b")
+    return parent
+
+
+class _Racing(NamedTuple):
+    warehouses: Warehouses
+    hold_the_first_write: Callable[[], AbstractContextManager[_ABlockedWrite]]
+    """Holds the first write where it holds the network's lock: git's ref transaction,
+    or PostgreSQL's first SQL write, whose row locks stay held."""
+
+
+def _git_racing(tmp_path: Path, request: pytest.FixtureRequest) -> _Racing:
+    networks = GitJsonNetworkWarehouse(tmp_path)
+    monkeypatch = request.getfixturevalue("monkeypatch")
+    return _Racing(
+        Warehouses(GitJsonProjectWarehouse(tmp_path, networks), networks),
+        lambda: _every_ref_transaction_held(monkeypatch),
+    )
+
+
+def _postgresql_racing(tmp_path: Path, request: pytest.FixtureRequest) -> _Racing:
+    monkeypatch = request.getfixturevalue("monkeypatch")
+    return _Racing(
+        _postgresql_warehouses(tmp_path, request),
+        lambda: _the_first_sql_write_held(monkeypatch),
+    )
+
+
+def _postgresql_warehouses(tmp_path: Path, request: pytest.FixtureRequest) -> Warehouses:
+    warehouse = build_warehouse(
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_settings=PostgresqlSettings(url=request.getfixturevalue("postgresql_url")),
+            root_path=str(tmp_path),
+        )
+    )
+    request.addfinalizer(warehouse.stop)
+    request.getfixturevalue("record_postgresql_run")(RUN)
+    return Warehouses(warehouse.projects, warehouse.networks)
+
+
+@pytest.fixture(params=[_git_racing, _postgresql_racing], ids=["git", "postgresql"])
+def racing(request: pytest.FixtureRequest, tmp_path: Path) -> _Racing:
+    built: _Racing = request.param(tmp_path, request)
+    return built
+
+
+@contextmanager
+def _the_first_sql_write_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrite]:
+    """Hold the first SQL write once it has run, so its row locks stay held. It waits off
+    the event loop, which the other thread's call needs."""
+    blocked = _ABlockedWrite(threading.Event(), threading.Event())
+    real_execute = AsyncConnection.execute
+
+    async def holding_after_a_write(
+        self: AsyncConnection, statement: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        result = await real_execute(self, statement, *args, **kwargs)
+        if getattr(statement, "is_dml", False) and not blocked.entered.is_set():
+            blocked.entered.set()
+            await asyncio.to_thread(blocked.release.wait, _HELD_WRITE_SECONDS)
+        return result
+
+    monkeypatch.setattr(AsyncConnection, "execute", holding_after_a_write)
+    try:
+        yield blocked
+    finally:
+        blocked.release.set()
+
+
+class TestTheMirrorUnderConcurrentWriters:
+    """Git only: the mirror is git's."""
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJsonNetworkWarehouse(tmp_path)
+        return Warehouses(GitJsonProjectWarehouse(tmp_path, git_networks), git_networks)
 
     def test_the_mirror_never_cites_an_older_version_than_the_tip(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, tmp_path: Path
@@ -185,16 +519,20 @@ class TestConcurrentWriters:
         held = _seeded(warehouses)
         entered = threading.Event()
         release = threading.Event()
-        real_put = NetworkMirror.save_network
+        real_put = NetworkMirror.save_network_over_partitions
 
         def blocking_put(
-            mirror: NetworkMirror, key: NetworkKey, document: dict[str, Any], **written: Any
+            mirror: NetworkMirror,
+            key: NetworkKey,
+            document: dict[str, Any],
+            partitions: StoredSeries,
+            **written: Any,
         ) -> int:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            return real_put(mirror, key, document, **written)
+            return real_put(mirror, key, document, partitions, **written)
 
-        monkeypatch.setattr(NetworkMirror, "save_network", blocking_put)
+        monkeypatch.setattr(NetworkMirror, "save_network_over_partitions", blocking_put)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(_add_a_bus, warehouses, held, "zone_a")
@@ -323,7 +661,7 @@ class TestARunVersionRacesADelete:
                 warehouses.networks.update,
                 KEY,
                 SolveResult(
-                    RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                    RunAttempt(run_id=RUN, attempt_id="attempt-1"),
                     build_solved_handover().handover,
                 ),
                 "run output",
@@ -372,20 +710,10 @@ class TestARunVersionRacesAParentDelete:
         git_networks = GitJsonNetworkWarehouse(tmp_path)
         return Warehouses(GitJsonProjectWarehouse(tmp_path, git_networks), git_networks)
 
-    def _a_deletable_parent(self, warehouses: Warehouses) -> VersionId:
-        """A version that is neither current nor the parent of another, the only shape
-        delete_version accepts. Two versions off the same root give one: the second
-        takes the tip, leaving the first behind with no descendant of its own.
-        """
-        root = _seeded(warehouses)
-        parent = _add_a_bus(warehouses, root, "zone_a")
-        _add_a_bus(warehouses, root, "zone_b")
-        return parent
-
     def test_a_publish_whose_parent_was_deleted_writes_nothing(
         self, warehouses: Warehouses, tmp_path: Path
     ) -> None:
-        parent = self._a_deletable_parent(warehouses)
+        parent = _a_deletable_parent(warehouses)
         networks = warehouses.networks
         assert isinstance(networks, GitJsonNetworkWarehouse)
         _let_the_parent_be_deleted_mid_commit(networks, KEY, parent)
@@ -395,7 +723,7 @@ class TestARunVersionRacesAParentDelete:
         with pytest.raises(VersionNotFoundError):
             networks.update(
                 solved.network_key,
-                SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1")),
+                SolveResult(RunAttempt(run_id=RUN, attempt_id="attempt-1")),
                 "run output",
                 status=solved.status,
                 parent_version_id=parent,
@@ -409,7 +737,7 @@ class TestARunVersionRacesAParentDelete:
     def test_a_parent_delete_waits_for_a_publish_holding_the_lock(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
     ) -> None:
-        parent = self._a_deletable_parent(warehouses)
+        parent = _a_deletable_parent(warehouses)
         solved = _network("solved")
         solved.status = NetworkStatus.SUCCEEDED
 
@@ -421,7 +749,7 @@ class TestARunVersionRacesAParentDelete:
             publishing = pool.submit(
                 warehouses.networks.update,
                 KEY,
-                SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1")),
+                SolveResult(RunAttempt(run_id=RUN, attempt_id="attempt-1")),
                 "run output",
                 status=solved.status,
                 parent_version_id=parent,
@@ -452,11 +780,13 @@ def _let_the_parent_be_deleted_mid_commit(
     reads do not re-enter this."""
     commit_network = networks._commit_network
 
-    def commit_then_delete_the_parent(name_segment: str, save: object) -> str:
+    def commit_then_delete_the_parent(
+        name_segment: str, save: object, partitions: StoredSeries
+    ) -> Any:
         networks._commit_network = commit_network  # type: ignore[method-assign]
-        commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
+        committed = commit_network(name_segment, save, partitions)  # type: ignore[arg-type]
         networks.delete_version(key, version_id)
-        return commit_sha
+        return committed
 
     networks._commit_network = commit_then_delete_the_parent  # type: ignore[method-assign]
 
@@ -488,10 +818,10 @@ class TestAddRacesAProjectDelete:
         assert isinstance(networks, GitJsonNetworkWarehouse)
         real_commit = networks._commit_network
 
-        def blocking_commit(name_segment: str, save: Any) -> str:
+        def blocking_commit(name_segment: str, save: Any, partitions: StoredSeries) -> Any:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            return str(real_commit(name_segment, save))
+            return real_commit(name_segment, save, partitions)
 
         monkeypatch.setattr(networks, "_commit_network", blocking_commit)
 
@@ -598,11 +928,11 @@ def _let_another_writer_land_mid_commit(
     """Commit the caller's version, then write someone else's, once."""
     commit_network = networks._commit_network
 
-    def commit_then_hand_over(name_segment: str, save: object) -> str:
+    def commit_then_hand_over(name_segment: str, save: object, partitions: StoredSeries) -> Any:
         networks._commit_network = commit_network  # type: ignore[method-assign]
-        commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
+        committed = commit_network(name_segment, save, partitions)  # type: ignore[arg-type]
         _add_a_bus(warehouses, held, "zone_other")
-        return commit_sha
+        return committed
 
     networks._commit_network = commit_then_hand_over  # type: ignore[method-assign]
 
@@ -664,11 +994,11 @@ def _let_another_creator_land_mid_commit(warehouses: Warehouses) -> None:
     assert isinstance(networks, GitJsonNetworkWarehouse)
     commit_network = networks._commit_network
 
-    def commit_then_hand_over(name_segment: str, save: object) -> str:
+    def commit_then_hand_over(name_segment: str, save: object, partitions: StoredSeries) -> Any:
         networks._commit_network = commit_network  # type: ignore[method-assign]
-        commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
+        committed = commit_network(name_segment, save, partitions)  # type: ignore[arg-type]
         warehouses.networks.add(_network(), "the other create")
-        return commit_sha
+        return committed
 
     networks._commit_network = commit_then_hand_over  # type: ignore[method-assign]
 
@@ -686,6 +1016,59 @@ def _let_another_creator_land_mid_project_commit(warehouses: Warehouses) -> None
         return commit_sha
 
     projects._commit_project_onto = commit_then_hand_over  # type: ignore[method-assign]
+
+
+class TestAReaderMeetsTheUnassignedProjectBeingMaterialized:
+    """The first read of the unassigned project writes it. A second read that arrives
+    meanwhile waits for every part of that write, so none outlives its answer."""
+
+    @pytest.mark.parametrize("held_in", ["update_refs", "record_mirror_publish"])
+    def test_the_reader_waits_and_commits_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held_in: str
+    ) -> None:
+        # Arrange
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        projects = GitJsonProjectWarehouse(tmp_path, networks)
+        entered = threading.Event()
+        release = threading.Event()
+        real_call = getattr(_git, held_in)
+
+        def held_call(*args: Any) -> Any:
+            monkeypatch.setattr(_git, held_in, real_call)
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            return real_call(*args)
+
+        monkeypatch.setattr(_git, held_in, held_call)
+
+        # Act
+        with (
+            _contended_record_lock(monkeypatch, ProjectMirror) as at_the_lock,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            materializing = pool.submit(projects.get, RESERVED_PROJECT)
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(materializing)
+            reading = pool.submit(projects.get, RESERVED_PROJECT)
+            reached_the_lock = at_the_lock.wait(timeout=_HELD_WRITE_SECONDS)
+            answered_early = wait([reading], timeout=_BLOCKED_SECONDS).done
+            release.set()
+            materializing.result(timeout=_HELD_WRITE_SECONDS)
+            reading.result(timeout=_HELD_WRITE_SECONDS)
+
+        # Assert
+        assert reached_the_lock, "the reader answered without waiting for the write"
+        assert not answered_early, "the reader answered while the write was held"
+        ref = GitJsonProjectWarehouse.build_project_current_ref(
+            encode_project_segment(RESERVED_PROJECT)
+        )
+        commits = subprocess.run(
+            ["git", "rev-list", "--count", ref],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        assert int(commits) == 1
 
 
 class TestAStaleParentOnTheNonVersionedAdapter:
@@ -726,6 +1109,10 @@ _HELD_WRITE_SECONDS = 30.0
 _BLOCKED_SECONDS = 0.5
 """How long something blocked is given to prove it is blocked. Short on purpose: this
 one has to expire on every run, so a generous value would only slow the suite."""
+
+_UNBLOCKED_SECONDS = 10.0
+"""How long a call that must not wait is given to finish. Below _HELD_WRITE_SECONDS, so a
+blocked call cannot finish by the hold's own timeout."""
 
 
 class _AGuardedRecord(NamedTuple):

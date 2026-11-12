@@ -1,16 +1,16 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
+# Registry hash: sha256:054b59f59783901f2caf11281c4136effb4044b842b96d144dcff15fa49309af
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """StorageUnit component model (input fields only)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
-from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models import ComponentModel, FloatArray
 from tz_ps_models.values import CurvePoints
 
 
@@ -89,7 +89,7 @@ class StorageUnit(ComponentModel):
         description="If `p_nom_extendable=True`, set the minimum value of `p_nom_opt`.",
         json_schema_extra={"registry_default": 0},
     )
-    p_nom_max: ExtendedFloat | None = Field(
+    p_nom_max: float | None = Field(
         default=None,
         description="If `p_nom_extendable=True`, set the maximum value of `p_nom_opt`.",
         json_schema_extra={"registry_default": "Infinity"},
@@ -98,7 +98,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description="If `p_nom_extendable=True`, set the value of `p_nom_opt`.",
     )
-    p_min_pu: float | Sequence[ExtendedFloat] | None = Field(
+    p_min_pu: float | FloatArray | None = Field(
         default=None,
         description=(
             "The minimum output for each snapshot per unit of `p_nom` for the "
@@ -108,7 +108,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": -1},
     )
-    p_max_pu: float | Sequence[ExtendedFloat] | None = Field(
+    p_max_pu: float | FloatArray | None = Field(
         default=None,
         description=(
             "The maximum output for each snapshot per unit of `p_nom` for the "
@@ -118,7 +118,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    p_set: float | Sequence[ExtendedFloat] | None = Field(
+    p_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "Active power set point. Sets p directly in power flow. In LOPF "
@@ -126,7 +126,7 @@ class StorageUnit(ComponentModel):
             "scalar, or a per-timestep series with one value per timestep."
         ),
     )
-    q_set: float | Sequence[ExtendedFloat] | None = Field(
+    q_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "Reactive power set point (for power flow only) A static scalar, or a "
@@ -134,7 +134,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    p_dispatch_set: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
+    p_dispatch_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "Active power dispatch set point (for optimisation only) A static scalar, "
@@ -142,7 +142,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    p_store_set: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
+    p_store_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "Active power charging set point (for optimisation only) A static scalar, "
@@ -162,7 +162,7 @@ class StorageUnit(ComponentModel):
             "global constraints on primary energy in optimisation"
         ),
     )
-    spill_cost: float | Sequence[ExtendedFloat] | None = Field(
+    spill_cost: float | FloatArray | None = Field(
         default=None,
         description=(
             "Cost of spilling 1 MWh A static scalar, or a per-timestep series with "
@@ -170,7 +170,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost: float | Sequence[ExtendedFloat] | CurvePoints | None = Field(
+    marginal_cost: float | FloatArray | CurvePoints | None = Field(
         default=None,
         description=(
             "Marginal cost of production (discharge) of 1 MWh. A static scalar, or a "
@@ -178,7 +178,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
+    marginal_cost_quadratic: float | FloatArray | None = Field(
         default=None,
         description=(
             "Quadratic marginal cost of production (discharge) of 1 MWh. A static "
@@ -186,7 +186,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost_storage: float | Sequence[ExtendedFloat] | None = Field(
+    marginal_cost_storage: float | FloatArray | None = Field(
         default=None,
         description=(
             "Marginal cost of energy storage of 1 MWh for one hour. A static scalar, "
@@ -202,7 +202,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    overnight_cost: ExtendedFloat | None = Field(
+    overnight_cost: float | None = Field(
         default=None,
         description=(
             "Overnight (upfront) investment cost per MW. If specified, PyPSA "
@@ -211,7 +211,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    discount_rate: ExtendedFloat | None = Field(
+    discount_rate: float | None = Field(
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
@@ -237,7 +237,7 @@ class StorageUnit(ComponentModel):
         description="Build year",
         json_schema_extra={"registry_default": 0},
     )
-    lifetime: ExtendedFloat | None = Field(
+    lifetime: float | None = Field(
         default=None,
         description="Lifetime",
         json_schema_extra={"registry_default": "Infinity"},
@@ -255,7 +255,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": False},
     )
-    state_of_charge_set: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
+    state_of_charge_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "State of charge set points for snapshots in the optimisation. A static "
@@ -289,7 +289,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    efficiency_store: float | Sequence[ExtendedFloat] | None = Field(
+    efficiency_store: float | FloatArray | None = Field(
         default=None,
         description=(
             "Efficiency of storage on the way into the storage. A static scalar, or a "
@@ -297,7 +297,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    efficiency_dispatch: float | Sequence[ExtendedFloat] | None = Field(
+    efficiency_dispatch: float | FloatArray | None = Field(
         default=None,
         description=(
             "Efficiency of storage on the way out of the storage. A static scalar, or "
@@ -305,7 +305,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    standing_loss: float | Sequence[ExtendedFloat] | None = Field(
+    standing_loss: float | FloatArray | None = Field(
         default=None,
         description=(
             "Losses per hour to state of charge. A static scalar, or a per-timestep "
@@ -313,7 +313,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    inflow: float | Sequence[ExtendedFloat] | None = Field(
+    inflow: float | FloatArray | None = Field(
         default=None,
         description=(
             "Inflow to the state of charge (e.g. due to river inflow in hydro "

@@ -22,7 +22,7 @@ function title(plan: DeletePlan, componentType: string, type: string): string {
 }
 
 const NOTE =
-	"rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm";
+	"rounded-md border border-warning-accent/40 bg-warning-accent/10 px-3 py-2 text-sm";
 
 export function DeleteComponentsDialog({
 	plan,

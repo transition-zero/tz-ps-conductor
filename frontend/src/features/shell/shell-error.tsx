@@ -4,8 +4,8 @@ import {
 	Link,
 	useRouter,
 } from "@tanstack/react-router";
+import { ApiError } from "@tz-ps-composer/sdk/client";
 import { readProblem } from "#/features/forms/problem";
-import { ApiError } from "#/sdk/client";
 import { Button, buttonVariants } from "#/ui/components/button";
 import {
 	Empty,
@@ -15,7 +15,7 @@ import {
 	EmptyTitle,
 } from "#/ui/components/empty";
 
-function describe(error: unknown) {
+function describeError(error: unknown) {
 	const problem = readProblem(error);
 	if (problem) {
 		return problem.detail;
@@ -42,7 +42,7 @@ export function ShellError({ error }: ErrorComponentProps) {
 		<Empty className="absolute inset-0">
 			<EmptyHeader>
 				<EmptyTitle>Something went wrong</EmptyTitle>
-				<EmptyDescription>{describe(error)}</EmptyDescription>
+				<EmptyDescription>{describeError(error)}</EmptyDescription>
 			</EmptyHeader>
 			{import.meta.env.DEV && (
 				<pre className="max-w-full overflow-auto text-start text-muted-foreground text-xs">

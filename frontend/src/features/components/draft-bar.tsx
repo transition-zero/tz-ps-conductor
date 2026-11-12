@@ -1,4 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	getGetNetworkQueryOptions,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import {
@@ -6,12 +12,6 @@ import {
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
 import { findVersion } from "#/features/versions/version-label";
-import {
-	getGetNetworkQueryOptions,
-	getListNetworkVersionsQueryKey,
-	getListNetworkVersionsQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { changesLabel } from "./change-list";
@@ -19,6 +19,7 @@ import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
 import { type DraftDialog, DraftDialogs } from "./draft-dialogs";
 import { typeMaps, typeNameOf } from "./type-label";
+import { UndoButton, type UndoHistory } from "./undo-history";
 import { useDraft } from "./use-draft";
 
 export function DraftBar({
@@ -26,11 +27,13 @@ export function DraftBar({
 	network,
 	onRefused,
 	onGoTo,
+	history,
 }: {
 	project: string;
 	network: string;
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;
+	history?: UndoHistory;
 }) {
 	const draft = useDraft(project, network);
 	const [open, setOpen] = useState<DraftDialog>();
@@ -90,7 +93,7 @@ export function DraftBar({
 				"flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-5 py-2.5 text-sm",
 				stale
 					? "border-destructive/40 bg-destructive/10"
-					: "border-warning/40 bg-warning/10",
+					: "border-warning-accent/40 bg-warning-accent/10",
 			)}
 		>
 			{stale ? (
@@ -117,7 +120,7 @@ export function DraftBar({
 				</>
 			) : (
 				<>
-					<Badge className="border-warning/50 bg-warning/10 font-semibold text-[11px] text-warning tracking-wide">
+					<Badge className="border-warning-accent/50 bg-warning-accent/10 font-semibold text-[11px] text-warning tracking-wide">
 						DRAFT
 					</Badge>
 					<span className="font-medium">{changesLabel(count)}</span>
@@ -127,6 +130,7 @@ export function DraftBar({
 				</>
 			)}
 			<div className="ms-auto flex items-center gap-2">
+				{history !== undefined && <UndoButton history={history} />}
 				<Button variant="outline" size="sm" onClick={() => setOpen("discard")}>
 					Discard
 				</Button>

@@ -1,20 +1,20 @@
-import { delay, http } from "msw";
-import { expect, test } from "vitest";
-import { gridEdition } from "#/lib/data-grid";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsQueryKey } from "#/sdk/generated/components/components";
-import { getGetNetworkQueryKey } from "#/sdk/generated/networks/networks";
+import { getListComponentsQueryKey } from "@tz-ps-composer/sdk/generated/components/components";
+import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { delay, http } from "msw";
+import { expect, test } from "vitest";
+import { gridEdition } from "#/lib/data-grid";
+import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	network,
 	networkPage,
@@ -33,6 +33,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 function projectWith(name: string, networks: ReturnType<typeof network>[]) {
 	const record = project(name, { description: "Hourly ES+PT" });
@@ -46,11 +47,7 @@ function projectWith(name: string, networks: ReturnType<typeof network>[]) {
 }
 
 function header() {
-	return within(
-		screen
-			.getByRole("heading", { level: 1 })
-			.closest("[data-slot=page-header]") as HTMLElement,
-	);
+	return within(screen.getByRole("banner"));
 }
 
 test("the description saves on Enter", async () => {
@@ -195,12 +192,21 @@ test("clearing the description saves an empty one, and an unchanged one saves no
 	expect(sent).toEqual([{ description: "" }]);
 });
 
-async function rename(from: string, to: string) {
+async function rename(to: string) {
 	await userEvent.click(
-		await screen.findByRole("button", { name: `Edit name: ${from}` }),
+		await screen.findByRole("button", { name: "Project actions" }),
 	);
-	await userEvent.clear(screen.getByRole("textbox", { name: "Name" }));
-	await userEvent.keyboard(`${to}{Enter}`);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename project…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByRole("textbox", { name: "Name" });
+	await userEvent.clear(name);
+	await userEvent.type(name, to);
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+	return dialog;
 }
 
 test("a rename lands on the new name, and the explorer and listing follow", async () => {
@@ -226,7 +232,7 @@ test("a rename lands on the new name, and the explorer and listing follow", asyn
 	});
 
 	// Act
-	await rename("Iberia 2035", " Iberia 2040 ");
+	await rename(" Iberia 2040 ");
 
 	// Assert
 	expect(
@@ -254,7 +260,7 @@ test("a rename lands on the new name, and the explorer and listing follow", asyn
 	).not.toBeInTheDocument();
 });
 
-test("a name the API refuses as taken toasts why and restores the title", async () => {
+test("a name the API refuses as taken says why, and the dialog stays open", async () => {
 	// Arrange
 	projectWith("Iberia 2035", []);
 	server.use(
@@ -271,15 +277,12 @@ test("a name the API refuses as taken toasts why and restores the title", async 
 	});
 
 	// Act
-	await rename("Iberia 2035", "Iberia 2040");
+	const dialog = await rename("Iberia 2040");
 
 	// Assert
 	expect(
-		await screen.findByText("A project named Iberia 2040 already exists."),
+		await dialog.findByText("A project named Iberia 2040 already exists."),
 	).toBeInTheDocument();
-	expect(
-		await screen.findByRole("button", { name: "Edit name: Iberia 2035" }),
-	).toHaveTextContent("Iberia 2035");
 	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
 });
 
@@ -298,7 +301,7 @@ test("a rename that changes only the case is sent", async () => {
 	});
 
 	// Act
-	await rename("acme", "Acme");
+	await rename("Acme");
 
 	// Assert
 	expect(await screen.findByText("Renamed acme to Acme.")).toBeInTheDocument();
@@ -324,15 +327,12 @@ test("another listed project's name is refused in any case, before it is sent", 
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Act
-	await rename("Iberia 2035", "SANDBOX");
+	const dialog = await rename("SANDBOX");
 
 	// Assert
 	expect(
-		await screen.findByText("A project named Sandbox already exists."),
+		await dialog.findByText(/A project named Sandbox already exists/),
 	).toBeInTheDocument();
-	expect(
-		screen.getByRole("button", { name: "Edit name: Iberia 2035" }),
-	).toHaveTextContent("Iberia 2035");
 	expect(sent).toBe(false);
 });
 
@@ -349,17 +349,14 @@ test("the reserved name is refused before it is sent", async () => {
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Act
-	await rename("Iberia 2035", "_unassigned");
+	const dialog = await rename("_unassigned");
 
 	// Assert
-	expect(await screen.findByText("This name is reserved.")).toBeInTheDocument();
-	expect(
-		screen.getByRole("button", { name: "Edit name: Iberia 2035" }),
-	).toHaveTextContent("Iberia 2035");
+	expect(await dialog.findByText(/This name is reserved/)).toBeInTheDocument();
 	expect(sent).toBe(false);
 });
 
-test("a name of .. is refused before it is sent, with its own full stop", async () => {
+test("a name of .. is refused before it is sent", async () => {
 	// Arrange
 	projectWith("Iberia 2035", []);
 	let sent = false;
@@ -372,16 +369,16 @@ test("a name of .. is refused before it is sent, with its own full stop", async 
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Act
-	await rename("Iberia 2035", "..");
+	const dialog = await rename("..");
 
 	// Assert
 	expect(
-		await screen.findByText("A name cannot be . or ..."),
+		await dialog.findByText(/A name cannot be \. or \.\./),
 	).toBeInTheDocument();
 	expect(sent).toBe(false);
 });
 
-test("the title holds the new name, disabled, while the rename is in flight", async () => {
+test("the dialog stays open, disabled, while the rename is in flight", async () => {
 	// Arrange
 	projectWith("Iberia 2035", []);
 	let answer: () => void = () => {};
@@ -399,20 +396,18 @@ test("the title holds the new name, disabled, while the rename is in flight", as
 	});
 
 	// Act
-	await rename("Iberia 2035", "Iberia 2040");
+	const dialog = await rename("Iberia 2040");
 
 	// Assert
-	expect(
-		screen.getByRole("button", { name: "Edit name: Iberia 2040" }),
-	).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Renaming…" })).toBeDisabled();
 	answer();
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/projects/Iberia 2040"),
 	);
 	await waitFor(() =>
 		expect(
-			screen.getByRole("button", { name: "Edit name: Iberia 2040" }),
-		).toBeEnabled(),
+			screen.queryByRole("dialog", { name: "Rename project" }),
+		).not.toBeInTheDocument(),
 	);
 });
 
@@ -524,6 +519,26 @@ test("the networks grid shows each network's framework, version and status", asy
 	);
 });
 
+test("Import network beside the breadcrumbs opens New network on Load a network", async () => {
+	// Arrange
+	projectWith("Iberia 2035", []);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(
+		await header().findByRole("button", { name: "Import network" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(dialog.getByRole("tab", { name: "Load a network" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+});
+
 test("a project with no networks says so", async () => {
 	// Arrange
 	projectWith("Sandbox", []);
@@ -533,9 +548,16 @@ test("a project with no networks says so", async () => {
 
 	// Assert
 	expect(await screen.findByText("No networks yet")).toBeInTheDocument();
-	expect(screen.getAllByRole("button", { name: "New network" })).toHaveLength(
-		2,
-	);
+	expect(
+		within(screen.getByRole("main")).getByRole("button", {
+			name: "New network",
+		}),
+	).toBeInTheDocument();
+	expect(
+		within(screen.getByRole("banner")).getByRole("button", {
+			name: "New network",
+		}),
+	).toBeInTheDocument();
 });
 
 function iberiaWithTwoNetworks() {
@@ -1076,4 +1098,46 @@ test("a project deleted with its networks leaves none of their component lists c
 			.map(({ queryKey }) => String(queryKey[0]))
 			.filter((key) => key.includes("/components")),
 	).toEqual([kept[0]]);
+});
+
+test("a rename sends project_renamed once, with no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const before = project("Iberia 2035");
+	const after = project("Iberia 2040");
+	server.use(
+		getListProjectsMockHandler(projectPage([project("_unassigned"), before])),
+		getGetProjectMockHandler(before),
+		getListNetworksMockHandler(networkPage([])),
+		getUpdateProjectMockHandler(after),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await rename("Iberia 2040");
+
+	// Assert
+	await screen.findByText("Renamed Iberia 2035 to Iberia 2040.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("project_renamed");
+});
+
+test("a delete sends project_deleted once, with no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	iberiaWithTwoNetworks();
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	const dialog = await openDeleteFromHeader();
+
+	// Act
+	await userEvent.type(
+		dialog.getByLabelText("Type Iberia 2035 to confirm"),
+		"Iberia 2035",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await screen.findByText("Deleted Iberia 2035.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("project_deleted");
 });

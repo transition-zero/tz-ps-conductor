@@ -1,13 +1,16 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import {
+	chmodSync,
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { tmpdir, totalmem } from "node:os";
 import path from "node:path";
 import {
 	_electron,
@@ -17,6 +20,8 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
+import { calculateSolveMemory } from "../src/config-document.ts";
+import { NO_USERPILOT_VARIABLE } from "../src/product-tips.ts";
 import {
 	BACKEND_VARIABLE,
 	CONFIG_VARIABLE,
@@ -55,15 +60,6 @@ const LISTENING = /Backend (\d+) listening at (\S+)/g;
 const TOKEN = "gho_fakeTokenForTheAppTests";
 // Nothing listens on the discard port, so a test's update check reaches no GitHub.
 const NO_GITHUB = "http://127.0.0.1:9";
-const CALLIOPE_EXAMPLE = path.join(
-	desktop,
-	"..",
-	"backend",
-	"tests",
-	"fixtures",
-	"calliope",
-	"national_scale.nc",
-);
 
 interface Launched {
 	app: ElectronApplication;
@@ -122,18 +118,24 @@ function environment(
 		[ROOT_VARIABLE]: root,
 		[GITHUB_VARIABLE]: NO_GITHUB,
 		GH_TOKEN: TOKEN,
-		...extra,
 	};
 	if (backend !== undefined) {
 		env[BACKEND_VARIABLE] = backend;
 	}
 	delete env[CONFIG_VARIABLE];
-	return env;
+	return { ...env, ...extra };
 }
 
 async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
 	const root = path.join(scratch, "root");
 	const userData = path.join(scratch, "user-data");
+	if (packaged !== undefined) {
+		mkdirSync(userData, { recursive: true });
+		writeFileSync(
+			path.join(userData, "preferences.json"),
+			JSON.stringify({ productTipsNoticeShown: true }),
+		);
+	}
 	const { executablePath, args } = commandLine(userData);
 	const { app, stdout } = await launchReadingStdout({
 		executablePath,
@@ -266,6 +268,10 @@ test("gives the page the desktop bridge and no Node", async () => {
 			updates: Object.keys(
 				(window as { desktop?: { updates?: object } }).desktop?.updates ?? {},
 			).sort(),
+			productTips: Object.keys(
+				(window as { desktop?: { productTips?: object } }).desktop
+					?.productTips ?? {},
+			).sort(),
 		},
 		require: typeof (window as { require?: unknown }).require,
 		process: typeof (window as { process?: unknown }).process,
@@ -282,6 +288,7 @@ test("gives the page the desktop bridge and no Node", async () => {
 				"restartToInstall",
 				"setChannel",
 			],
+			productTips: ["onTokenChange", "stop", "token"],
 		},
 		require: "undefined",
 		process: "undefined",
@@ -450,28 +457,6 @@ async function json(
 	return JSON.parse(body);
 }
 
-async function pollUntil(
-	page: Page,
-	route: string,
-	terminal: readonly string[],
-): Promise<{ status: string }> {
-	let latest = { status: "" };
-	await expect
-		.poll(
-			async () => {
-				// A poll can meet a keep-alive connection the server is just closing.
-				latest = await json(
-					page.request.get(apiUrl(page, route), { maxRetries: 2 }),
-					200,
-				);
-				return terminal.includes(latest.status);
-			},
-			{ timeout: 180_000, intervals: [1_000] },
-		)
-		.toBe(true);
-	return latest;
-}
-
 async function timeToListening(
 	extra: NodeJS.ProcessEnv,
 ): Promise<{ launched: Launched; seconds: number }> {
@@ -573,50 +558,28 @@ test("starts with no Python or git on the path, and reports history unavailable"
 	await app.close();
 });
 
-test("solves a Calliope network", async () => {
+// The payload leaves Calliope out, as the wheel does. A run from source serves the
+// backend's own environment, which may hold it.
+test("a packaged app offers PyPSA as its only framework", async () => {
 	// Arrange
 	const { app, page } = await launch();
 	await expectProjectsPage(page);
-	await json(
-		page.request.post(apiUrl(page, "/projects"), { data: { name: "smoke" } }),
-		201,
-	);
-	const imported = await json(
-		page.request.post(
-			apiUrl(
-				page,
-				"/projects/smoke/networks:import?name=national&framework=calliope",
-			),
-			{
-				multipart: {
-					file: {
-						name: path.basename(CALLIOPE_EXAMPLE),
-						mimeType: "application/x-netcdf",
-						buffer: readFileSync(CALLIOPE_EXAMPLE),
-					},
-				},
-			},
-		),
-		202,
-	);
-	expect(
-		await pollUntil(page, `/imports/${imported.id}`, ["succeeded", "failed"]),
-	).toMatchObject({ status: "succeeded" });
 
 	// Act
-	const run = await json(
-		page.request.post(apiUrl(page, "/projects/smoke/networks/national/runs")),
-		202,
+	const frameworks = await json(
+		page.request.get(apiUrl(page, "/frameworks")),
+		200,
 	);
 
 	// Assert
-	expect(
-		await pollUntil(page, `/runs/${run.id}`, [
-			"succeeded",
-			"failed",
-			"cancelled",
-		]),
-	).toMatchObject({ status: "succeeded" });
+	const names = (frameworks.items as { name: string }[]).map(
+		(framework) => framework.name,
+	);
+	if (packaged === undefined) {
+		expect(names).toContain("PyPSA");
+	} else {
+		expect(names).toEqual(["PyPSA"]);
+	}
 	await app.close();
 });
 
@@ -825,5 +788,1071 @@ test("with no gh, does not fail and links the releases page", async () => {
 	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
 	expect(github.requests.some((request) => request.authorized)).toBe(false);
 	await expectProjectsPage(page);
+	await app.close();
+});
+
+const fakeBackend = path.join(
+	import.meta.dirname,
+	"fixtures",
+	"fake-backend.mjs",
+);
+const GB = 1e9;
+
+function settingsFile(): string {
+	return path.join(scratch, "config.json");
+}
+
+function readSettingsFile(): unknown {
+	return JSON.parse(readFileSync(settingsFile(), "utf8"));
+}
+
+/** The app on the fake backend, with its config document at `settingsFile()`. */
+async function launchOnFakeBackend(
+	document: unknown,
+	extra: NodeJS.ProcessEnv = {},
+): Promise<Launched> {
+	test.skip(
+		process.platform === "win32",
+		"The stand-in backend is a script, which Windows will not run as a backend",
+	);
+	const command = path.join(scratch, "fake-backend");
+	writeFileSync(
+		command,
+		`#!/bin/sh\nexec '${process.execPath}' '${fakeBackend}' "$@"\n`,
+		{ mode: 0o755 },
+	);
+	const state = path.join(scratch, "fake-backend-state");
+	mkdirSync(state, { recursive: true });
+	writeFileSync(settingsFile(), JSON.stringify(document));
+	const launched = await launch({
+		[BACKEND_VARIABLE]: command,
+		[CONFIG_VARIABLE]: settingsFile(),
+		FAKE_BACKEND_STATE: state,
+		...extra,
+	});
+	await expect.poll(() => launched.backendPids().length).toBe(1);
+	await expect(launched.page.getByText("fake backend")).toBeVisible();
+	return launched;
+}
+
+/** Opens the window, once it shows the document, on `tab`. */
+async function openSettings(
+	app: ElectronApplication,
+	tab: "Storage" | "Solving" | "Diagnostics" | "Advanced" = "Storage",
+): Promise<Page> {
+	const known = new Set(app.windows());
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("settings")?.click(),
+	);
+	await expect
+		.poll(() => app.windows().filter((shown) => !known.has(shown)).length)
+		.toBe(1);
+	const settings = app.windows().find((shown) => !known.has(shown)) as Page;
+	await expect(
+		settings.getByLabel("Data folder", { exact: true }),
+	).not.toHaveValue("");
+	if (tab !== "Storage") {
+		await settings.getByRole("tab", { name: tab }).click();
+	}
+	return settings;
+}
+
+/** Every page the main window showed, a status page as its text. */
+function recordShown(page: Page): string[] {
+	const shown: string[] = [];
+	page.on("framenavigated", (frame) => {
+		if (frame === page.mainFrame()) {
+			const url = frame.url();
+			shown.push(
+				url.startsWith("data:")
+					? decodeURIComponent(url).replace(/<[^>]*>/g, " ")
+					: url,
+			);
+		}
+	});
+	return shown;
+}
+
+test("Settings… opens one settings window, and opening it again focuses that window", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app);
+	const id = await app.evaluate(({ BrowserWindow }) => {
+		const shown = BrowserWindow.getAllWindows().find(
+			(candidate) => candidate.getTitle() === "Settings",
+		);
+		shown?.minimize();
+		return shown?.id;
+	});
+	const minimized = await expect
+		.poll(
+			() =>
+				app.evaluate(
+					({ BrowserWindow }, shown) =>
+						BrowserWindow.fromId(shown ?? 0)?.isMinimized(),
+					id,
+				),
+			{ timeout: 5_000 },
+		)
+		.toBe(true)
+		.then(
+			() => true,
+			() => false,
+		);
+	if (!minimized) {
+		expect(
+			process.platform,
+			"minimize failed on a desktop with a window manager",
+		).toBe("linux");
+	}
+
+	// Act
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("settings")?.click(),
+	);
+
+	// Assert
+	const item = await app.evaluate(({ Menu }) => {
+		const found = Menu.getApplicationMenu()?.getMenuItemById("settings");
+		return { label: found?.label, accelerator: found?.accelerator };
+	});
+	expect(item).toEqual({ label: "Settings…", accelerator: "CmdOrCtrl+," });
+	await expect
+		.poll(() =>
+			app.evaluate(
+				({ BrowserWindow }, shown) => ({
+					windows: BrowserWindow.getAllWindows().length,
+					minimized: BrowserWindow.fromId(shown ?? 0)?.isMinimized(),
+				}),
+				id,
+			),
+		)
+		.toEqual({ windows: 2, minimized: false });
+	await settings.waitForTimeout(500);
+	expect(
+		await app.evaluate(
+			({ BrowserWindow }) => BrowserWindow.getAllWindows().length,
+		),
+	).toBe(2);
+	await expect(settings.getByRole("tab")).toHaveText([
+		"Storage",
+		"Solving",
+		"Diagnostics",
+		"Advanced",
+	]);
+	await expect(settings.getByRole("tab", { name: "Storage" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	await app.close();
+});
+
+test("the Solving tab shows the memory for solves as a share of the machine's, and what each solve may use", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_fraction: 0.5 },
+	});
+	const memory = totalmem();
+	const settings = await openSettings(app, "Solving");
+
+	// Act
+	await settings.getByLabel("Solves at once").fill("1");
+
+	// Assert
+	await expect(settings.getByLabel("Memory for all solves")).toHaveValue("50");
+	await expect(
+		settings.getByText(`% of ${(memory / GB).toFixed(1)} GB`),
+	).toBeVisible();
+	const each = calculateSolveMemory(memory, 0.5, 1).solveBytes;
+	await expect(
+		settings.getByText(
+			`Each solve may use up to ${(each / GB).toFixed(1)} GB.`,
+		),
+	).toBeVisible();
+	await app.close();
+});
+
+test("a hand-set limit shows as fixed, and Use a share of memory brings the share back", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_limit_bytes: 6 * GB },
+	});
+	const settings = await openSettings(app, "Solving");
+	await expect(
+		settings.getByText("6.0 GB per solve, set in the config file"),
+	).toBeVisible();
+	await expect(settings.getByLabel("Memory for all solves")).toBeHidden();
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+
+	// Assert
+	await expect(settings.getByLabel("Memory for all solves")).toHaveValue("80");
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeEnabled();
+	await app.close();
+});
+
+test("No limit warns that a solve may use swap, runs one solve at a time, and saves the choice", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeVisible();
+
+	// Act
+	await settings.getByRole("button", { name: "No limit" }).click();
+
+	// Assert
+	await expect(settings.getByLabel("Memory for all solves")).toBeHidden();
+	await expect(settings.locator("#unlimited")).toHaveText("No limit");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"A large solve may use swap and take a long time.",
+	);
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeHidden();
+	await expect(settings.getByLabel("Solves at once")).toHaveValue("1");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await expect.poll(readSettingsFile).toEqual({
+		compute: { solve_memory_unlimited: true },
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
+test("a file whose no limit is not a boolean shows the refusal, and Use a share of memory removes it", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_unlimited: "true" },
+		durable: { worker_concurrency: 1 },
+	});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"Use true or false",
+	);
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(readSettingsFile).toEqual({
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
+test("a file with no limit shows it, and Use a share of memory brings the share back", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_unlimited: true },
+	});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.locator("#unlimited")).toHaveText("No limit");
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+
+	// Assert
+	await expect(settings.getByLabel("Memory for all solves")).toHaveValue("80");
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeVisible();
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeEnabled();
+	await app.close();
+});
+
+test("Save is disabled until something changes, and a share out of range is refused on its control", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Solving");
+	const save = settings.getByRole("button", { name: "Save and apply" });
+	const share = settings.getByLabel("Memory for all solves");
+	await expect(save).toBeDisabled();
+
+	// Act
+	await share.fill("5");
+
+	// Assert
+	await expect(share).toHaveAttribute("aria-invalid", "true");
+	await expect(share).toHaveAccessibleDescription("Use 10% to 95%");
+	await expect(save).toBeDisabled();
+	await share.fill("50");
+	await expect(share).not.toHaveAttribute("aria-invalid");
+	await expect(save).toBeEnabled();
+	await share.fill("80");
+	await expect(save).toBeDisabled();
+	await app.close();
+});
+
+test("with solves queued or running, Save warns with the count and restarts only on Restart now", async () => {
+	// Arrange
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{},
+		{ FAKE_BACKEND_RUNS: "queued,running,succeeded" },
+	);
+	const origin = new URL(page.url()).origin;
+	const shown = recordShown(page);
+	const settings = await openSettings(app, "Solving");
+	await settings.getByLabel("Solves at once").fill("1");
+	const save = settings.getByRole("button", { name: "Save and apply" });
+	await save.click();
+	const warning = settings.getByRole("alertdialog");
+	await expect(warning).toContainText("2 solves are running.");
+	await warning.getByRole("button", { name: "Cancel" }).click();
+	await expect(warning).toBeHidden();
+	expect(readSettingsFile()).toEqual({});
+	expect(backendPids()).toHaveLength(1);
+
+	// Act
+	await save.click();
+	await warning.getByRole("button", { name: "Apply now" }).click();
+
+	// Assert
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(page.getByText("fake backend")).toBeVisible();
+	expect(new URL(page.url()).origin).toBe(origin);
+	expect(shown.some((text) => text.includes("Applying settings…"))).toBe(true);
+	expect(readSettingsFile()).toEqual({ durable: { worker_concurrency: 1 } });
+	await expect.poll(() => app.windows().length).toBe(1);
+	await app.close();
+});
+
+/** The config document each fake backend started on, in order. */
+function documentsStarted(): unknown[] {
+	return readFileSync(
+		path.join(scratch, "fake-backend-state", "events"),
+		"utf8",
+	)
+		.split("\n")
+		.map((line) => /^\d+ document (.*)$/.exec(line)?.[1])
+		.filter((document) => document !== undefined)
+		.map((document) => JSON.parse(document));
+}
+
+test("Apply when they finish writes the settings, shows them waiting, and restarts once the solves finish", async () => {
+	// Arrange
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{},
+		{ FAKE_BACKEND_RUNS: "queued,running" },
+	);
+	const origin = new URL(page.url()).origin;
+	const settings = await openSettings(app, "Solving");
+	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	const warning = settings.getByRole("alertdialog");
+	await expect(warning.getByRole("button")).toHaveText([
+		"Cancel",
+		"Apply when they finish",
+		"Apply now",
+	]);
+
+	// Act
+	await warning.getByRole("button", { name: "Apply when they finish" }).click();
+
+	// Assert
+	await expect(settings.locator("#pending")).toHaveText(
+		"Settings are waiting to apply. 2 solves are running.",
+		{ timeout: 5_000 },
+	);
+	expect(readSettingsFile()).toEqual({ durable: { worker_concurrency: 1 } });
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+	expect(backendPids()).toHaveLength(1);
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(settings.locator("#pending")).toBeHidden();
+	await expect(page.getByText("fake backend")).toBeVisible();
+	expect(new URL(page.url()).origin).toBe(origin);
+	expect(documentsStarted().at(-1)).toMatchObject({
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
+test("a save the backend refuses is rolled back, and the window says why", async () => {
+	// Arrange
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{ other: { kept: true } },
+		{ FAKE_BACKEND_REFUSE: "durable" },
+	);
+	const origin = new URL(page.url()).origin;
+	const settings = await openSettings(app, "Solving");
+	await settings.getByLabel("Solves at once").fill("1");
+
+	// Act
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect(settings.getByRole("alert")).toHaveText(
+		"The server refused the new Solves at once, so Composer went back to the previous settings.",
+	);
+	expect(readSettingsFile()).toEqual({ other: { kept: true } });
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(page.getByText("fake backend")).toBeVisible();
+	expect(new URL(page.url()).origin).toBe(origin);
+	await app.close();
+});
+
+test("a pending save the backend refuses once the solves finish is rolled back, and a message box says why when the window is closed", async () => {
+	// Arrange
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{ other: { kept: true } },
+		{ FAKE_BACKEND_RUNS: "running", FAKE_BACKEND_REFUSE: "durable" },
+	);
+	await app.evaluate(({ dialog }) => {
+		const seen = globalThis as { shown?: Electron.MessageBoxOptions[] };
+		seen.shown = [];
+		dialog.showMessageBox = (async (
+			...args: Parameters<typeof dialog.showMessageBox>
+		) => {
+			seen.shown?.push(args.at(-1) as Electron.MessageBoxOptions);
+			return { response: 0, checkboxChecked: false };
+		}) as typeof dialog.showMessageBox;
+	});
+	const settings = await openSettings(app, "Solving");
+	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await settings
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Apply when they finish" })
+		.click();
+	await expect(settings.locator("#pending")).toContainText("waiting to apply", {
+		timeout: 5_000,
+	});
+	await settings.close();
+
+	// Act
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+
+	// Assert
+	await expect
+		.poll(
+			() =>
+				app.evaluate(
+					() =>
+						(globalThis as { shown?: Electron.MessageBoxOptions[] }).shown ??
+						[],
+				),
+			{ timeout: 30_000 },
+		)
+		.toEqual([
+			expect.objectContaining({
+				message: "Composer could not apply the settings",
+				detail:
+					"The server refused the new Solves at once, so Composer went back to the previous settings.",
+			}),
+		]);
+	expect(readSettingsFile()).toEqual({ other: { kept: true } });
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(page.getByText("fake backend")).toBeVisible();
+	await app.close();
+});
+
+test("settings given inline in TZ_PS_COMPOSER_CONFIG show read-only", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend(
+		{},
+		{
+			[CONFIG_VARIABLE]: JSON.stringify({ durable: { worker_concurrency: 1 } }),
+		},
+	);
+
+	// Act
+	const settings = await openSettings(app, "Solving");
+
+	// Assert
+	await expect(settings.getByRole("note")).toContainText(CONFIG_VARIABLE);
+	await expect(settings.getByLabel("Solves at once")).toHaveValue("1");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
+	await expect(settings.getByLabel("Memory for all solves")).toBeDisabled();
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+	await app.close();
+});
+
+test("a settings file that cannot be read shows read-only, with its error, and opens in an editor", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	writeFileSync(settingsFile(), "{ not json");
+	await app.evaluate(({ shell }) => {
+		const seen = globalThis as { opened?: string[] };
+		seen.opened = [];
+		shell.openPath = async (opened: string) => {
+			seen.opened?.push(opened);
+			return "";
+		};
+	});
+	const settings = await openSettings(app, "Solving");
+
+	// Act
+	await settings.getByRole("button", { name: "Open in editor" }).click();
+
+	// Assert
+	await expect(settings.getByRole("note")).toContainText(settingsFile());
+	await expect(settings.getByRole("note")).toContainText("JSON");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
+	await expect
+		.poll(() =>
+			app.evaluate(() => (globalThis as { opened?: string[] }).opened),
+		)
+		.toEqual([settingsFile()]);
+	await app.close();
+});
+
+test("Save and apply runs the real backend with the new settings, on the same origin", async () => {
+	// Arrange
+	writeFileSync(settingsFile(), "{}");
+	const { app, page, backendPids } = await launch({
+		[CONFIG_VARIABLE]: settingsFile(),
+	});
+	await expectProjectsPage(page);
+	const origin = new URL(page.url()).origin;
+	const settings = await openSettings(app, "Solving");
+
+	// Act
+	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByLabel("Memory for all solves").fill("50");
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expectProjectsPage(page);
+	expect(new URL(page.url()).origin).toBe(origin);
+	expect(readSettingsFile()).toEqual({
+		compute: { solve_memory_fraction: 0.5 },
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
+const FILE_MANAGER =
+	process.platform === "darwin"
+		? "Finder"
+		: process.platform === "win32"
+			? "Explorer"
+			: "Files";
+
+/** The folder the next Change… picks. */
+async function chooseFolder(app: ElectronApplication, folder: string) {
+	await app.evaluate(({ dialog }, chosen) => {
+		dialog.showOpenDialog = (async () => ({
+			canceled: false,
+			filePaths: [chosen],
+		})) as typeof dialog.showOpenDialog;
+	}, folder);
+}
+
+async function recordOpenedPaths(app: ElectronApplication) {
+	await app.evaluate(({ shell }) => {
+		const seen = globalThis as { opened?: string[] };
+		seen.opened = [];
+		shell.openPath = async (opened: string) => {
+			seen.opened?.push(opened);
+			return "";
+		};
+		shell.showItemInFolder = (shown: string) => {
+			seen.opened?.push(shown);
+		};
+	});
+}
+
+function openedPaths(app: ElectronApplication) {
+	return app.evaluate(() => (globalThis as { opened?: string[] }).opened);
+}
+
+// Locks, and SQLite's -journal, -wal and -shm files, come and go with the backend that
+// holds them.
+const TRANSIENT_FILE = /(?:\.lock|-journal|-wal|-shm)$/;
+
+function listFiles(folder: string): string[] {
+	return readdirSync(folder, { recursive: true, encoding: "utf8" })
+		.filter((name) => !TRANSIENT_FILE.test(name))
+		.sort();
+}
+
+test("Change… switches the storage folder: the backend serves from the new one, the old one is untouched, and Open Logs opens the new one's logs", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	const fresh = path.join(scratch, "new");
+	mkdirSync(fresh);
+	writeFileSync(
+		settingsFile(),
+		JSON.stringify({ storage: { root_path: old } }),
+	);
+	const { app, page, backendPids } = await launch({
+		[ROOT_VARIABLE]: undefined,
+		[CONFIG_VARIABLE]: settingsFile(),
+	});
+	await expectProjectsPage(page);
+	const origin = new URL(page.url()).origin;
+	const settings = await openSettings(app);
+	await expect(settings.getByLabel("Data folder", { exact: true })).toHaveValue(
+		old,
+	);
+	await chooseFolder(app, fresh);
+	await settings.getByRole("button", { name: "Change…" }).click();
+	await expect(
+		settings.getByText(`Composer does not move your data. It stays in ${old}.`),
+	).toBeVisible();
+	const before = listFiles(old);
+
+	// Act
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expectProjectsPage(page);
+	expect(new URL(page.url()).origin).toBe(origin);
+	expect(readSettingsFile()).toEqual({ storage: { root_path: fresh } });
+	expect(listFiles(fresh)).toEqual(
+		expect.arrayContaining([".git", path.join("logs", "tz-ps-composer.log")]),
+	);
+	expect(listFiles(old)).toEqual(before);
+	await recordOpenedPaths(app);
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("open-logs")?.click(),
+	);
+	await expect.poll(() => openedPaths(app)).toEqual([path.join(fresh, "logs")]);
+	await app.close();
+});
+
+test("a folder that cannot be written to, or that nests with the current one, is refused on its control", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	const locked = path.join(scratch, "locked");
+	mkdirSync(old);
+	mkdirSync(locked);
+	chmodSync(locked, 0o500);
+	const { app } = await launchOnFakeBackend(
+		{ storage: { root_path: old } },
+		{ [ROOT_VARIABLE]: undefined },
+	);
+	const settings = await openSettings(app);
+	const folder = settings.getByLabel("Data folder", { exact: true });
+	const change = settings.getByRole("button", { name: "Change…" });
+	const save = settings.getByRole("button", { name: "Save and apply" });
+
+	// Act
+	await chooseFolder(app, locked);
+	await change.click();
+
+	// Assert
+	await expect(folder).toHaveValue(locked);
+	await expect(folder).toHaveAttribute("aria-invalid", "true");
+	await expect(folder).toHaveAccessibleDescription(
+		"This folder cannot be written to",
+	);
+	await expect(save).toBeDisabled();
+	await chooseFolder(app, path.join(old, "inner"));
+	await change.click();
+	await expect(folder).toHaveAccessibleDescription(
+		"This folder is inside the current one",
+	);
+	await expect(save).toBeDisabled();
+	await app.close();
+});
+
+test("TZ_PS_COMPOSER_DESKTOP_ROOT disables the folder control, and names the variable", async () => {
+	// Arrange
+	const { app, root } = await launchOnFakeBackend({});
+
+	// Act
+	const settings = await openSettings(app);
+
+	// Assert
+	await expect(settings.getByLabel("Data folder", { exact: true })).toHaveValue(
+		root,
+	);
+	await expect(
+		settings.getByLabel("Data folder", { exact: true }),
+	).toBeDisabled();
+	await expect(
+		settings.getByRole("button", { name: "Change…" }),
+	).toBeDisabled();
+	await expect(
+		settings.getByText(
+			`The environment variable ${ROOT_VARIABLE} sets this folder, so you cannot change it here.`,
+		),
+	).toBeVisible();
+	await app.close();
+});
+
+test("a folder another Composer holds rolls back, and the window says it is in use", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	const held = path.join(scratch, "held");
+	mkdirSync(held);
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{ storage: { root_path: old } },
+		{ [ROOT_VARIABLE]: undefined, FAKE_BACKEND_ROOT_IN_USE: held },
+	);
+	const settings = await openSettings(app);
+	await chooseFolder(app, held);
+	await settings.getByRole("button", { name: "Change…" }).click();
+
+	// Act
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect(settings.getByRole("alert")).toContainText(
+		"Another Composer is using that folder, so Composer went back to the previous settings.",
+	);
+	expect(readSettingsFile()).toEqual({ storage: { root_path: old } });
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(page.getByText("fake backend")).toBeVisible();
+	await app.close();
+});
+
+test("version history On shows the git path, and turning it Off removes the warehouse settings", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		storage: {
+			warehouse_kind: "GIT",
+			warehouse_settings: { git_path: "/opt/git/bin/git" },
+		},
+	});
+	const settings = await openSettings(app);
+	const history = settings.getByRole("checkbox", { name: "Version history" });
+	await expect(history).toBeChecked();
+	await expect(settings.getByLabel("Git program", { exact: true })).toHaveValue(
+		"/opt/git/bin/git",
+	);
+
+	// Act
+	await history.uncheck();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(() => app.windows().length).toBe(1);
+	expect(readSettingsFile()).toEqual({
+		storage: { warehouse_kind: "NON_VERSIONED" },
+	});
+	await app.close();
+});
+
+test("a folder other than the default says where the settings are kept, and Show in Finder shows the new folder and the old one", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	const fresh = path.join(scratch, "new");
+	mkdirSync(old);
+	mkdirSync(fresh);
+	const { app } = await launchOnFakeBackend(
+		{ storage: { root_path: old } },
+		{ [ROOT_VARIABLE]: undefined },
+	);
+	await recordOpenedPaths(app);
+	const settings = await openSettings(app);
+	await expect(
+		settings.getByText(
+			`Your settings stay in ${settingsFile()}. Do not delete that folder.`,
+		),
+	).toBeVisible();
+	await chooseFolder(app, fresh);
+	await settings.getByRole("button", { name: "Change…" }).click();
+
+	// Act
+	await settings
+		.getByRole("button", { name: `Show in ${FILE_MANAGER}`, exact: true })
+		.click();
+	await settings
+		.getByRole("button", { name: `Show the old folder in ${FILE_MANAGER}` })
+		.click();
+
+	// Assert
+	await expect.poll(() => openedPaths(app)).toEqual([fresh, old]);
+	await app.close();
+});
+
+/** Saves, and waits for the settings window to close on success. */
+async function saveSettings(app: ElectronApplication, settings: Page) {
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await expect.poll(() => app.windows().length).toBe(1);
+}
+
+test("Write a log file Off writes a null file and takes Log detail away, and On removes the null", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Diagnostics");
+	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
+	await expect(logFile).toBeChecked();
+	await expect(settings.getByLabel("Log file detail")).toHaveValue("INFO");
+
+	// Act
+	await logFile.uncheck();
+	await expect(settings.getByLabel("Log file detail")).toBeDisabled();
+	await saveSettings(app, settings);
+	const off = readSettingsFile();
+	const reopened = await openSettings(app, "Diagnostics");
+	await expect(
+		reopened.getByRole("checkbox", { name: "Write a log file" }),
+	).not.toBeChecked();
+	await reopened.getByRole("checkbox", { name: "Write a log file" }).check();
+	await saveSettings(app, reopened);
+
+	// Assert
+	expect(off).toEqual({ logging: { file: null } });
+	expect(readSettingsFile()).toEqual({});
+	await app.close();
+});
+
+test("Log detail sets the level beside a hand-set log file, and Off then On again changes nothing", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		logging: { file: { path: "/var/log/composer.log" } },
+	});
+	const settings = await openSettings(app, "Diagnostics");
+	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
+	const save = settings.getByRole("button", { name: "Save and apply" });
+
+	// Act
+	await logFile.uncheck();
+	await logFile.check();
+	await expect(save).toBeDisabled();
+	await settings.getByLabel("Log file detail").selectOption("Debug");
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({
+		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+	});
+	await app.close();
+});
+
+test("Product tips and surveys is on until turned off, which saves at once and restarts nothing", async () => {
+	// Arrange
+	const { app, userData, backendPids } = await launchOnFakeBackend({});
+	const pids = backendPids();
+	const settings = await openSettings(app, "Diagnostics");
+	const tips = settings.getByRole("checkbox", {
+		name: "Product tips and surveys",
+	});
+	await expect(tips).toBeChecked();
+
+	// Act
+	await tips.uncheck();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(
+		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
+	).toMatchObject({ productTips: false, productTipsNoticeShown: true });
+	expect(readSettingsFile()).toEqual({});
+	expect(backendPids()).toEqual(pids);
+	await app.close();
+});
+
+test("a build told to carry no Userpilot token gives the page none, and no request reaches Userpilot", async () => {
+	// Arrange
+	const userData = path.join(scratch, "user-data");
+	mkdirSync(userData, { recursive: true });
+	writeFileSync(
+		path.join(userData, "preferences.json"),
+		JSON.stringify({ productTipsNoticeShown: true }),
+	);
+	const { app, page } = await launchOnFakeBackend(
+		{},
+		{ [NO_USERPILOT_VARIABLE]: "1" },
+	);
+	const failed = page.waitForEvent("requestfailed", (request) =>
+		request.url().includes("userpilot.io"),
+	);
+
+	// Act
+	const token = await page.evaluate(() =>
+		(
+			window as unknown as {
+				desktop: { productTips: { token(): Promise<string | undefined> } };
+			}
+		).desktop.productTips.token(),
+	);
+	await page.evaluate(() => {
+		const script = document.createElement("script");
+		script.src = "https://js.userpilot.io/sdk/latest.js";
+		document.head.append(script);
+	});
+
+	// Assert
+	expect(token).toBeUndefined();
+	expect((await failed).failure()?.errorText).toBe(
+		"net::ERR_BLOCKED_BY_CLIENT",
+	);
+	await app.close();
+});
+
+test("telemetry stays off until an endpoint is set under Advanced, and says so beside its control", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Diagnostics");
+	const usage = settings.getByRole("checkbox", { name: "Send telemetry" });
+	await expect(usage).toBeDisabled();
+	await expect(usage).toHaveAccessibleDescription(
+		"Set an endpoint under Advanced first",
+	);
+
+	// Act
+	await settings.getByRole("tab", { name: "Advanced" }).click();
+	await settings
+		.getByLabel("Telemetry endpoint")
+		.fill("https://otel.example.org");
+	await settings.getByRole("tab", { name: "Diagnostics" }).click();
+	await usage.check();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({
+		telemetry: { enabled: true, endpoint: "https://otel.example.org" },
+	});
+	await app.close();
+});
+
+test("an endpoint with credentials, a query string or a fragment is refused on its control", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Advanced");
+	const endpoint = settings.getByLabel("Telemetry endpoint");
+	const save = settings.getByRole("button", { name: "Save and apply" });
+	const refused = [
+		[
+			"https://user:pass@otel.example.org", // trufflehog:ignore
+			"Put credentials in OTEL_EXPORTER_OTLP_HEADERS, not the URL",
+		],
+		[
+			"https://otel.example.org/?token=x",
+			"Leave out the query string and fragment",
+		],
+		[
+			"https://otel.example.org/#part",
+			"Leave out the query string and fragment",
+		],
+	];
+
+	for (const [typed, message] of refused) {
+		// Act
+		await endpoint.fill(typed as string);
+
+		// Assert
+		await expect(endpoint).toHaveAttribute("aria-invalid", "true");
+		await expect(endpoint).toHaveAccessibleDescription(message as string);
+		await expect(save).toBeDisabled();
+	}
+	await settings.getByRole("tab", { name: "Diagnostics" }).click();
+	await expect(
+		settings.getByRole("checkbox", { name: "Send telemetry" }),
+	).toBeDisabled();
+	await app.close();
+});
+
+test("tries and waits are checked on their controls, and saved when they differ from the default", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Advanced");
+	const attempts = settings.getByLabel("Tries");
+	const backoff = settings.getByLabel("First wait (seconds)");
+	const rate = settings.getByLabel("Multiply each wait by");
+	await expect(attempts).toHaveValue("3");
+	await expect(backoff).toHaveValue("2");
+	await expect(rate).toHaveValue("2");
+
+	// Act
+	await attempts.fill("0");
+	await rate.fill("0.5");
+
+	// Assert
+	await expect(attempts).toHaveAccessibleDescription(
+		"Use a whole number, at least 1",
+	);
+	await expect(rate).toHaveAccessibleDescription("Use 1 or more");
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+	await attempts.fill("5");
+	await backoff.fill("10");
+	await rate.fill("1.5");
+	await saveSettings(app, settings);
+	expect(readSettingsFile()).toEqual({
+		durable: { max_attempts: 5, backoff_seconds: 10, backoff_rate: 1.5 },
+	});
+	await app.close();
+});
+
+test("Log detail reaches the real backend's log file, which follows a folder change, and Open Logs opens its folder", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	const fresh = path.join(scratch, "new");
+	mkdirSync(fresh);
+	writeFileSync(
+		settingsFile(),
+		JSON.stringify({ storage: { root_path: old } }),
+	);
+	const { app, page, backendPids } = await launch({
+		[ROOT_VARIABLE]: undefined,
+		[CONFIG_VARIABLE]: settingsFile(),
+	});
+	await expectProjectsPage(page);
+	const settings = await openSettings(app);
+	await chooseFolder(app, fresh);
+	await settings.getByRole("button", { name: "Change…" }).click();
+	await settings.getByRole("tab", { name: "Diagnostics" }).click();
+	await settings.getByLabel("Log file detail").selectOption("Debug");
+
+	// Act
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expectProjectsPage(page);
+	expect(readSettingsFile()).toEqual({
+		storage: { root_path: fresh },
+		logging: { file: { level: "DEBUG" } },
+	});
+	const log = path.join(fresh, "logs", "tz-ps-composer.log");
+	await expect
+		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
+		.toMatch(/ DEBUG /);
+	await recordOpenedPaths(app);
+	const reopened = await openSettings(app, "Diagnostics");
+	await reopened.getByRole("button", { name: "Open Logs" }).click();
+	await expect.poll(() => openedPaths(app)).toEqual([path.join(fresh, "logs")]);
+	await app.close();
+});
+
+test("A relative log file path writes under the storage folder, and Open Logs opens its folder", async () => {
+	// Arrange
+	const root = path.join(scratch, "root");
+	writeFileSync(
+		settingsFile(),
+		JSON.stringify({
+			storage: { root_path: root },
+			logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+		}),
+	);
+
+	// Act
+	const { app, page } = await launch({
+		[ROOT_VARIABLE]: undefined,
+		[CONFIG_VARIABLE]: settingsFile(),
+	});
+	await expectProjectsPage(page);
+
+	// Assert
+	const log = path.join(root, "diagnostics", "composer.log");
+	await expect
+		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
+		.toMatch(/ DEBUG /);
+	await recordOpenedPaths(app);
+	const settings = await openSettings(app, "Diagnostics");
+	await settings.getByRole("button", { name: "Open Logs" }).click();
+	await expect
+		.poll(() => openedPaths(app))
+		.toEqual([path.join(root, "diagnostics")]);
 	await app.close();
 });

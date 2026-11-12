@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
+from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename
@@ -76,6 +76,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         # After the pending renames, which can create `old`; before any lock, whose file
         # would create an absent project's directory.
         self._finish_every_pending_rename(old, new_name)
+        self._networks.rename_every_pending_network(old)
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
         validate_renameable(logger, old, new_name, description)
@@ -138,6 +139,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
         return find_renamed_project(_json_rename.read_aliases(self._root), name, as_of=as_of)
+
+    def list_aliases(self) -> list[ProjectAlias]:
+        return _json_rename.read_aliases(self._root)
 
     def _build_record_path(self, name: str) -> Path:
         return build_project_record_path(self._root, name)

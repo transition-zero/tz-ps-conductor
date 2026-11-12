@@ -1,0 +1,234 @@
+name: Backend tests
+
+# The backend's tests on one platform, once per Python the caller names: the unit suites
+# in two parts of two shards each, and the acceptance scenarios with git and SQLite and, on Linux, with
+# PostgreSQL. backend.yml calls it for a pull request and a push to main, and
+# nightly-release.yml for the nightly, so the two cannot drift apart.
+#
+# The Calliope tests run in a shard of their own, `calliope`, and only on the
+# `calliope_python` leg (owner, 2026-10-26). Every other job installs no Calliope and
+# deselects them with `-m "not calliope"`; backend/conftest.py says which tests are
+# Calliope tests, and tests/test_shards.py checks that the shards together run each test
+# once. bdd-postgresql is the exception: on the `calliope_python` leg it installs Calliope
+# and runs every scenario, as tests/postgresql_expected_failures.txt names some Calliope
+# ones.
+#
+# The `memory` tests run in a job of their own, and only when the caller asks for it:
+# the nightly does, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
+# run in neither; mutation-tests.yml runs them weekly.
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: ubuntu-latest, windows-latest or macos-self-hosted
+        type: string
+        required: true
+      pythons:
+        description: The Python versions to test on, as a JSON list
+        type: string
+        required: true
+      calliope_python:
+        description: The one Python whose leg installs Calliope; empty for none
+        type: string
+        default: ""
+      memory:
+        description: Whether to run the memory tests
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
+# of CI: installing it makes the solver look provisioned, silently skipping the tests that
+# assert the un-provisioned path. `--no-group calliope-registry` does the same for the
+# Calliope pin read by generate_calliope_registry.py.
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  test:
+    runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
+    # A Linux leg runs its shard in well under 30 minutes, so 45 leaves it room. 60 leaves
+    # each Windows shard room to slow down, and the Mac runs one job at a time, so its
+    # shards queue behind each other; a hung run is still cancelled before it holds a PR
+    # long.
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.pythons) }}
+        # Each leg's suite is split in two, and bdd-git-sqlite runs test_features.py, so
+        # the three run side by side and cost the same minutes as one: serially, Linux
+        # outgrew its 30 minutes and Windows runs four times as long. `tests` must
+        # --ignore every file another shard or job runs, or that file runs twice.
+        suite:
+          - libs -m "not calliope and not memory and not mutation_kit"
+          - tests --ignore=tests/test_features.py -m "not calliope and not memory and not mutation_kit"
+        # A runner has two cores, so a suite splits across runners rather than workers.
+        # The Mac runs one job at a time, where a split only queues. --shard is defined
+        # in tests/conftest.py.
+        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/2", "2/2"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          --no-install-package calliope
+
+      - name: Test
+        # GNU make is not on PATH on the Windows runner image, so call pytest
+        # through uv directly rather than `make coverage`. `logical`, not
+        # `auto`: auto counts physical cores, one on a two-vCPU runner.
+        # Coverage is measured on Linux only, and each shard reports only its own
+        # part of it.
+        # `--durations` names the slowest tests, so a slowdown is traced from the log.
+        run: >-
+          uv run pytest ${{ matrix.suite }} -n logical --durations=30
+          ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
+          ${{ runner.os == 'Linux' && '--cov' || '' }}
+
+  # The acceptance scenarios, with git as the default and the versioned warehouse, and
+  # SQLite holding the runs.
+  bdd-git-sqlite:
+    runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.pythons) }}
+        # Whole, the scenarios take about half an hour on Linux and most of an hour on
+        # Windows, where every git call the warehouse makes starts a process and a
+        # process start costs about 30 ms.
+        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/4", "2/4", "3/4", "4/4"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          --no-install-package calliope
+
+      - name: Test
+        run: >-
+          uv run pytest tests/test_features.py -m "not calliope" -n logical --durations=30
+          ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
+          ${{ runner.os == 'Linux' && '--cov' || '' }}
+
+  # The acceptance scenarios again, with PostgreSQL as the default and the versioned
+  # warehouse, on Linux only. A scenario that fails here only until a later part of the
+  # PostgreSQL warehouse lands is listed in backend/tests/postgresql_expected_failures.txt.
+  bdd-postgresql:
+    if: inputs.os == 'ubuntu-latest'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.pythons) }}
+        shard: ["1/4", "2/4", "3/4", "4/4"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          ${{ matrix.python != inputs.calliope_python && '--no-install-package calliope' || '' }}
+
+      - name: Test
+        run: >-
+          uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n logical --durations=30
+          --shard=${{ matrix.shard }}
+          ${{ matrix.python != inputs.calliope_python && '-m "not calliope"' || '' }}
+
+  # Every Calliope test, on the one leg that installs Calliope.
+  calliope:
+    if: inputs.calliope_python != ''
+    runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    env:
+      UV_PYTHON: ${{ inputs.calliope_python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ inputs.calliope_python }}
+        run: uv python install ${{ inputs.calliope_python }}
+
+      - name: Sync dependencies
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+
+      # The suite's whole testpaths, so a Calliope test anywhere in tests/ or libs/ runs.
+      - name: Test
+        run: uv run pytest -m calliope -n logical --durations=30 ${{ runner.os == 'Linux' && '--cov' || '' }}
+
+  # Every memory test but the Calliope ones, on the legs whose caller asks for them.
+  memory:
+    if: inputs.memory
+    runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.pythons) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          --no-install-package calliope
+
+      - name: Test
+        run: uv run pytest -m "memory and not calliope" -n logical --durations=30

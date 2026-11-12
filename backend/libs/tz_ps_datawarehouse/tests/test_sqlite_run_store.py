@@ -6,6 +6,7 @@ The portable behaviour lives in test_run_store_contract.py.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -30,48 +31,81 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import JOBS
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,
+    HandoverInput,
+    HandoverKeys,
     JobAttempt,
     JobStatus,
     LogLine,
     LogSource,
     NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
     Outcome,
     RecordResult,
+    StoredVersionInput,
     VersionId,
 )
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+REQUEST = RunRequest(
+    method="optimize", input=StoredVersionInput(network=BASELINE), target=NewVersionTarget()
+)
+HANDOVER_REQUEST = RunRequest(
+    method="optimize",
+    input=HandoverInput(
+        framework="pypsa",
+        keys=HandoverKeys(
+            topology=ObjectKey("load/topology.json"), series=ObjectKey("load/series.parquet")
+        ),
+    ),
+    target=NewVersionTarget(),
+)
 RUN = "run-1"
 
 _CONCURRENT_DISPATCHES = 8
 
 
-def test_a_run_survives_reopening_the_database(database_url: str) -> None:
-    request = RunRequest(network=BASELINE, solve_params={"solver": "highs"})
-    run_id = SqliteRunStore(database_url).submit(request).run_id
-
-    run = SqliteRunStore(database_url).get(run_id)
-
-    assert run.network == BASELINE
-    assert run.solve_params == {"solver": "highs"}
-
-
 def test_a_finished_stamp_survives_reopening(database_url: str) -> None:
     store = SqliteRunStore(database_url)
-    submission = store.submit(RunRequest())
+    submission = store.submit(REQUEST)
     store.record_outcome(submission.job_id, Outcome.build_success())
 
     assert SqliteRunStore(database_url).get(submission.run_id).finished_at is not None
 
 
-def test_an_idempotency_claim_survives_reopening(database_url: str) -> None:
-    request = RunRequest(network=BASELINE)
-    first = SqliteRunStore(database_url).submit(request, idempotency_key="retry-me")
+def test_a_replayed_idempotency_key_logs_one_info_naming_its_run(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    store = SqliteRunStore(database_url)
+    first = store.submit(REQUEST, idempotency_key="retry-me")
 
-    replayed = SqliteRunStore(database_url).submit(request, idempotency_key="retry-me")
+    # Act
+    with caplog.at_level(logging.INFO, logger=sqlite_run_store.__name__):
+        store.submit(REQUEST, idempotency_key="retry-me")
 
-    assert replayed.run_id == first.run_id
-    assert replayed.is_new is False
+    # Assert
+    records = [record for record in caplog.records if record.name == sqlite_run_store.__name__]
+    assert [(record.levelno, record.getMessage()) for record in records] == [
+        (logging.INFO, f"run {first.run_id!r} answered a replayed idempotency key")
+    ]
+
+
+def test_a_submission_of_a_handover_logs_that_it_reads_one(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Act
+    with caplog.at_level(logging.INFO, logger=sqlite_run_store.__name__):
+        submission = SqliteRunStore(database_url).submit(HANDOVER_REQUEST)
+
+    # Assert
+    records = [record for record in caplog.records if record.name == sqlite_run_store.__name__]
+    assert [(record.levelno, record.getMessage()) for record in records] == [
+        (
+            logging.INFO,
+            f"submitted run {submission.run_id!r} as job {submission.job_id!r} for a handover",
+        )
+    ]
 
 
 def _explode(*args: object, **kwargs: object) -> None:
@@ -87,7 +121,7 @@ def failing_job_insert(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_submission_that_fails_partway_records_no_run(database_url: str) -> None:
     """A run with no job is work no executor can discover, so the two are one write."""
     with pytest.raises(OSError):
-        SqliteRunStore(database_url).submit(RunRequest(), idempotency_key="retry-me")
+        SqliteRunStore(database_url).submit(REQUEST, idempotency_key="retry-me")
 
     store = SqliteRunStore(database_url)
     assert store.list() == []
@@ -103,41 +137,12 @@ def test_a_submission_retried_after_a_failed_one_is_dispatchable(
     with monkeypatch.context() as failing:
         failing.setattr(sqlite_run_store, "_create_job_row", _explode)
         with pytest.raises(OSError):
-            store.submit(RunRequest(), idempotency_key="retry-me")
+            store.submit(REQUEST, idempotency_key="retry-me")
 
-    submission = store.submit(RunRequest(), idempotency_key="retry-me")
+    submission = store.submit(REQUEST, idempotency_key="retry-me")
 
     assert submission.is_new is True
     assert [job.job_id for job in store.list_jobs(submission.run_id)] == [submission.job_id]
-
-
-def test_a_job_survives_reopening_the_database(database_url: str) -> None:
-    job_id = SqliteRunStore(database_url).create_job(RUN)
-
-    job = SqliteRunStore(database_url).get_job(job_id)
-
-    assert job.status is JobStatus.SUBMITTED
-
-
-def test_a_failure_reason_and_detail_survive_reopening(database_url: str) -> None:
-    store = SqliteRunStore(database_url)
-    job_id = store.create_job(RUN)
-    store.record_outcome(
-        job_id, Outcome.build_failure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
-    )
-
-    job = SqliteRunStore(database_url).get_job(job_id)
-
-    assert job.status is JobStatus.FAILED
-    assert job.outcome is not None
-    assert job.outcome.failure_reason is FailureReason.INFEASIBLE
-    assert job.outcome.detail == "no feasible dispatch"
-
-
-def test_the_run_survives_reopening(database_url: str) -> None:
-    job_id = SqliteRunStore(database_url).create_job(RUN)
-
-    assert SqliteRunStore(database_url).get_job(job_id).run_id == RUN
 
 
 def test_a_successful_outcome_survives_reopening(database_url: str) -> None:
@@ -153,7 +158,7 @@ def test_a_successful_outcome_survives_reopening(database_url: str) -> None:
 
 # A failure reason a later version added: valid JSON this version's Outcome cannot validate.
 _NEWER_REASON = "preempted"
-_NEWER_OUTCOME = f'{{"is_success":false,"failure_reason":"{_NEWER_REASON}","detail":"gave up"}}'
+_NEWER_OUTCOME = f'{{"status":"failed","failure_reason":"{_NEWER_REASON}","detail":"gave up"}}'
 
 
 def _overwrite_outcome(database_url: str, job_id: str, outcome_json: str) -> None:
@@ -193,7 +198,7 @@ def test_an_unreadable_outcome_leaves_a_succeeded_job_without_one(database_url: 
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
     store.record_outcome(job_id, Outcome.build_success())
-    _overwrite_outcome(database_url, job_id, '{"is_success":true,"medium":"parquet"}')
+    _overwrite_outcome(database_url, job_id, '{"status":"succeeded","medium":"parquet"}')
 
     job = SqliteRunStore(database_url).get_job(job_id)
 
@@ -201,19 +206,45 @@ def test_an_unreadable_outcome_leaves_a_succeeded_job_without_one(database_url: 
     assert job.outcome is None
 
 
-def test_an_unreadable_outcome_is_logged_with_the_value_that_was_stored(
+def test_an_unreadable_outcome_logs_one_error_naming_the_job_and_not_the_stored_text(
     database_url: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The log is the only place the stored value survives; the wire gets fixed wording."""
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
     store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
     _overwrite_outcome(database_url, job_id, _NEWER_OUTCOME)
 
+    # Act
     with caplog.at_level(logging.ERROR):
         SqliteRunStore(database_url).get_job(job_id)
 
-    assert any(_NEWER_REASON in record.getMessage() for record in caplog.records)
+    # Assert
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert job_id in message
+    assert "failure_reason" in message
+    assert _NEWER_REASON not in message
+    assert "gave up" not in message
+
+
+def test_an_unreadable_outcome_with_many_problems_logs_a_bounded_message(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = SqliteRunStore(database_url)
+    job_id = store.create_job(RUN)
+    store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
+    unexpected = {f"unexpected_field_{number}_" + "x" * 200: number for number in range(100)}
+    _overwrite_outcome(database_url, job_id, json.dumps(unexpected))
+
+    # Act
+    with caplog.at_level(logging.ERROR):
+        SqliteRunStore(database_url).get_job(job_id)
+
+    # Assert
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert job_id in message
+    assert len(message) < 600
 
 
 def test_the_database_file_is_created_under_a_missing_directory(tmp_path: Path) -> None:
@@ -267,6 +298,32 @@ def test_a_second_dispatch_is_refused_and_the_first_workflow_stands(
     assert run_store.record_dispatch(job_id, "second") is RecordResult.DUPLICATE
 
     assert [job.workflow_id for job in run_store.list_pending_dispatches()] == ["first"]
+
+
+def test_a_job_cancelled_before_its_dispatch_is_not_claimed(run_store: DurableRunStore) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.mark_cancelled(job_id)
+
+    # Act
+    result = run_store.record_dispatch(job_id, "late")
+
+    # Assert
+    assert result is RecordResult.CANCELLED
+    assert run_store.get_job(job_id).workflow_id is None
+
+
+def test_a_finished_job_is_not_claimed(run_store: DurableRunStore) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
+
+    # Act
+    result = run_store.record_dispatch(job_id, "late")
+
+    # Assert
+    assert result is RecordResult.DUPLICATE
+    assert run_store.get_job(job_id).workflow_id is None
 
 
 def test_one_of_many_concurrent_dispatches_claims_the_job(run_store: DurableRunStore) -> None:
@@ -386,19 +443,19 @@ def test_a_restart_between_reading_the_lines_and_the_count_is_not_mixed_into_one
 ) -> None:
     # Arrange
     store = SqliteRunStore(database_url)
-    submission = store.submit(RunRequest())
+    submission = store.submit(REQUEST)
     store.append_log(
         submission.job_id,
         1,
         [LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="first try")],
     )
-    count_the_restarts = sqlite_run_store._count_the_restarts
+    count_the_restarts = sqlite_run_store._read_restart_count
 
     def restart_then_count(connection: Connection, attempt: JobAttempt) -> int:
         SqliteRunStore(database_url).restart_log(submission.job_id, 1)
         return count_the_restarts(connection, attempt)
 
-    monkeypatch.setattr(sqlite_run_store, "_count_the_restarts", restart_then_count)
+    monkeypatch.setattr(sqlite_run_store, "_read_restart_count", restart_then_count)
 
     # Act
     log = store.read_log(submission.run_id, limit=10)

@@ -21,6 +21,7 @@ from tz_ps_models.errors import (
 from tz_ps_pypsa.models import Bus
 
 from tests.conftest import StubFramework
+from tests.support.held_values import normalise_held_value
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -274,7 +275,7 @@ def unregistered_then_generic_series(
 ) -> None:
     found = _returned(unregistered_context).find_component("Generator", generator)
     assert type(found) is ComponentModel
-    assert found.find_value("p_max_pu") == ast.literal_eval(values)
+    assert normalise_held_value(found.find_value("p_max_pu")) == ast.literal_eval(values)
 
 
 @then(parsers.parse('reading its framework raises UnknownFrameworkError naming "{name}"'))
@@ -455,8 +456,8 @@ def unregistered_then_holds_both_series(
     assert network is not None
     found = network.find_component("Generator", generator)
     assert found is not None
-    assert found.find_value("p_max_pu") == (0.5, 0.6, 0.7)
-    assert found.find_value("marginal_cost") == (10.0, 20.0, 30.0)
+    assert normalise_held_value(found.find_value("p_max_pu")) == (0.5, 0.6, 0.7)
+    assert normalise_held_value(found.find_value("marginal_cost")) == (10.0, 20.0, 30.0)
 
 
 @then("the network saves and reads back with both series")
@@ -471,8 +472,8 @@ def unregistered_then_saved_series(
     read = project.get_network("n")
     found = read.find_component("Generator", "g")
     assert found is not None
-    assert found.find_value("p_max_pu") == (0.5, 0.6, 0.7)
-    assert found.find_value("marginal_cost") == (10.0, 20.0, 30.0)
+    assert normalise_held_value(found.find_value("p_max_pu")) == (0.5, 0.6, 0.7)
+    assert normalise_held_value(found.find_value("marginal_cost")) == (10.0, 20.0, 30.0)
 
 
 @then(
@@ -505,7 +506,7 @@ def unregistered_then_document_series(
     assert unregistered_context.saved is not None
     found = unregistered_context.saved.find_component("Generator", generator)
     assert found is not None
-    assert found.find_value("p_max_pu") == tuple(ast.literal_eval(values))
+    assert normalise_held_value(found.find_value("p_max_pu")) == tuple(ast.literal_eval(values))
 
 
 def _pypsa_document_with(

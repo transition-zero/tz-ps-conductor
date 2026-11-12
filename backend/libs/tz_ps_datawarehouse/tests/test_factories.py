@@ -5,6 +5,7 @@ import shutil
 import sys
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -12,79 +13,66 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
+    RunRequest,
     StorageConfig,
     WarehouseKind,
+    build_async_import_store,
+    build_async_run_store,
     build_async_warehouse,
+    build_heartbeat_store,
+    build_import_store,
     build_run_store,
     build_warehouse,
+    build_workflow_run_store,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
-    GitJsonNetworkWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
-    GitJsonProjectWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
-    JsonNetworkWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
-    JsonProjectWarehouse,
-)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import GitSettings
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_datawarehouse.errors import GitNotInstalledError
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+from tz_ps_datawarehouse.errors import GitNotInstalledError, PostgresqlDriverNotInstalledError
+from tz_ps_models import (
+    NetworkKey,
+    NetworkModel,
+    NetworkRef,
+    NewVersionTarget,
+    ProjectModel,
+    StoredVersionInput,
+    VersionId,
+    WorkflowRunRequest,
+)
 
 
 def _storage(root: Path, kind: WarehouseKind) -> StorageConfig:
     return StorageConfig(root_path=str(root), warehouse_kind=kind)
 
 
-def test_the_git_kind_builds_the_git_backed_pair(tmp_path: Path) -> None:
-    # Arrange
-    storage = _storage(tmp_path, WarehouseKind.GIT)
-
-    # Act
-    warehouse = build_warehouse(storage)
-
-    # Assert
-    assert isinstance(warehouse.networks, GitJsonNetworkWarehouse)
-    assert isinstance(warehouse.projects, GitJsonProjectWarehouse)
-
-
-def test_the_non_versioned_kind_builds_the_json_backed_pair(tmp_path: Path) -> None:
-    # Arrange
-    storage = _storage(tmp_path, WarehouseKind.NON_VERSIONED)
-
-    # Act
-    warehouse = build_warehouse(storage)
-
-    # Assert
-    assert isinstance(warehouse.networks, JsonNetworkWarehouse)
-    assert isinstance(warehouse.projects, JsonProjectWarehouse)
-
-
-@pytest.mark.parametrize("kind", [WarehouseKind.GIT, WarehouseKind.NON_VERSIONED])
-def test_the_pair_shares_one_root(tmp_path: Path, kind: WarehouseKind) -> None:
-    """add() checks the project exists before writing the network, so filing a
-    network under a project the project warehouse just created only succeeds if
-    the network warehouse is rooted at the same place; split roots would raise
-    ProjectNotFoundError instead."""
-    # Arrange
-    warehouse = build_warehouse(_storage(tmp_path, kind))
-    warehouse.projects.create(ProjectModel(name="acme"))
-
-    # Act
-    warehouse.networks.add(
-        NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"), "v1"
+def _postgresql_storage(url: str) -> StorageConfig:
+    return StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_settings=PostgresqlSettings(url=url)
     )
 
-    # Assert
-    assert warehouse.networks.exists(NetworkKey(project="acme", name="baseline"))
 
+@pytest.mark.parametrize(
+    "build",
+    [
+        build_warehouse,
+        build_async_warehouse,
+        build_run_store,
+        build_async_run_store,
+        build_import_store,
+        build_async_import_store,
+    ],
+)
+def test_a_postgresql_store_without_its_driver_names_the_extra_to_install(
+    build: Callable[[StorageConfig], object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setitem(sys.modules, "asyncpg", None)
+    storage = _postgresql_storage("postgresql+asyncpg://composer@localhost/composer")
 
-def _postgresql_storage(url: str) -> StorageConfig:
-    return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+    # Act / Assert
+    with pytest.raises(PostgresqlDriverNotInstalledError, match=r"tz-ps-composer\[postgresql\]"):
+        build(storage)
 
 
 def test_the_postgresql_kind_builds_a_warehouse_on_its_database(postgresql_url: str) -> None:
@@ -190,6 +178,76 @@ def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> Non
     assert (tmp_path / "state" / "jobs.sqlite").is_file()
 
 
+_REQUEST = RunRequest(
+    method="optimize",
+    input=StoredVersionInput(
+        network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+    ),
+    target=NewVersionTarget(),
+)
+
+
+def _submit_through_the_sync_form(storage: StorageConfig) -> str:
+    return build_run_store(storage).submit(_REQUEST).run_id
+
+
+def _submit_through_the_async_form(storage: StorageConfig) -> str:
+    return asyncio.run(build_async_run_store(storage).submit(_REQUEST)).run_id
+
+
+@pytest.mark.parametrize(
+    "submit", [_submit_through_the_sync_form, _submit_through_the_async_form], ids=["sync", "async"]
+)
+def test_the_postgresql_kind_keeps_its_runs_in_the_warehouse_database(
+    postgresql_url: str,
+    tmp_path: Path,
+    read_postgresql: Callable[..., list[Any]],
+    submit: Callable[[StorageConfig], str],
+) -> None:
+    # Arrange
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
+        root_path=str(tmp_path),
+    )
+
+    # Act
+    run_id = submit(storage)
+
+    # Assert
+    assert [row.run_id for row in read_postgresql(postgresql_url, _RUN_IDS)] == [run_id]
+    assert not (tmp_path / "state" / "jobs.sqlite").exists()
+
+
+_RUN_IDS = "SELECT run_id FROM runs"
+
+
+def test_the_postgresql_kind_keeps_its_workflow_runs_and_heartbeats_in_the_warehouse_database(
+    postgresql_url: str, tmp_path: Path, read_postgresql: Callable[..., list[Any]]
+) -> None:
+    # Arrange
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
+        root_path=str(tmp_path),
+    )
+    request = WorkflowRunRequest(code_hash="abc", values={})
+
+    # Act
+    build_workflow_run_store(storage).create("run-1", request, executor_id="executor-1")
+    build_heartbeat_store(storage).record_beat("executor-1", 1.0)
+
+    # Assert
+    assert read_postgresql(postgresql_url, _WORKFLOW_RUN_IDS) == [("run-1",)]
+    assert read_postgresql(postgresql_url, _BEATING_EXECUTOR_IDS) == [("executor-1",)]
+    assert not (tmp_path / "state" / "jobs.sqlite").exists()
+
+
+_WORKFLOW_RUN_IDS = "SELECT run_id FROM workflow_runs"
+
+_BEATING_EXECUTOR_IDS = "SELECT executor_id FROM executor_heartbeats"
+
+
 @pytest.fixture
 def _restore_the_git_on_the_path() -> Iterator[None]:
     yield
@@ -200,7 +258,9 @@ def _restore_the_git_on_the_path() -> Iterator[None]:
 def test_a_git_path_that_names_no_git_is_refused(tmp_path: Path) -> None:
     # Arrange
     missing = tmp_path / "bundled" / "git"
-    storage = StorageConfig(root_path=str(tmp_path / "root"), git_path=str(missing))
+    storage = StorageConfig(
+        root_path=str(tmp_path / "root"), warehouse_settings=GitSettings(git_path=str(missing))
+    )
 
     # Act
     with pytest.raises(GitNotInstalledError) as raised:
@@ -233,7 +293,9 @@ def test_the_git_warehouse_runs_the_configured_git(tmp_path: Path) -> None:
     # Arrange
     calls = tmp_path / "calls.txt"
     stand_in = _write_stand_in_git(tmp_path, calls)
-    storage = StorageConfig(root_path=str(tmp_path / "root"), git_path=str(stand_in))
+    storage = StorageConfig(
+        root_path=str(tmp_path / "root"), warehouse_settings=GitSettings(git_path=str(stand_in))
+    )
 
     # Act
     warehouse = build_warehouse(storage)
@@ -252,7 +314,9 @@ def test_a_relative_git_path_runs_whatever_the_repository_directory(
     calls = tmp_path / "calls.txt"
     _write_stand_in_git(tmp_path, calls)
     monkeypatch.chdir(tmp_path)
-    storage = StorageConfig(root_path=str(tmp_path / "root"), git_path="bundled/git")
+    storage = StorageConfig(
+        root_path=str(tmp_path / "root"), warehouse_settings=GitSettings(git_path="bundled/git")
+    )
 
     # Act
     warehouse = build_warehouse(storage)
@@ -267,12 +331,16 @@ def test_a_git_path_is_refused_for_a_warehouse_without_git(
     tmp_path: Path, kind: WarehouseKind
 ) -> None:
     # Arrange
-    url = "postgresql+asyncpg://localhost/composer" if kind is WarehouseKind.POSTGRESQL else None
+    postgresql_settings = {"url": "postgresql+asyncpg://localhost/composer"}
+    settings = {
+        **(postgresql_settings if kind is WarehouseKind.POSTGRESQL else {}),
+        "git_path": "/opt/git",
+    }
 
     # Act
-    with pytest.raises(ValidationError, match="git_path"):
-        StorageConfig(
-            root_path=str(tmp_path), warehouse_kind=kind, warehouse_url=url, git_path="/opt/git"
+    with pytest.raises(ValidationError, match=r"warehouse_settings\.git_path"):
+        StorageConfig.model_validate(
+            {"root_path": str(tmp_path), "warehouse_kind": kind, "warehouse_settings": settings}
         )
 
 

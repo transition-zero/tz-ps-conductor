@@ -1,4 +1,4 @@
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import type { DraftRow } from "../draft/draft";
 
 const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
@@ -20,7 +20,7 @@ export function withoutGrouping(text: string): string | undefined {
 
 // A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
 // which is how the contract marks an ExtendedFloat.
-function takesNonFinite(field: FieldDescription): boolean {
+export function takesNonFinite(field: FieldDescription): boolean {
 	return (
 		field.value_type === "float" &&
 		typeof field.default === "string" &&
@@ -113,10 +113,13 @@ export function nextFreeName(base: string, names: Iterable<string>): string {
 	return `${base} ${highest + 1}`;
 }
 
+export const hasShownDefault = (field: FieldDescription) =>
+	field.default !== null && field.default !== "" && field.default !== "NaN";
+
 export function defaultPlaceholder(
 	field: FieldDescription,
 ): string | undefined {
-	return field.default === null || field.default === ""
-		? undefined
-		: `default ${String(field.default)}`;
+	return hasShownDefault(field)
+		? `default ${String(field.default)}`
+		: undefined;
 }

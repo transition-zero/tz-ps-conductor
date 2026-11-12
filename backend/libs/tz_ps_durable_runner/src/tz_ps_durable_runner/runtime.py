@@ -6,35 +6,68 @@ something the composition root can hold an instance of.
 from __future__ import annotations
 
 import concurrent.futures
+import logging
 import threading
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from datetime import datetime
+from typing import Final, NoReturn, Protocol, override
 
-from dbos import DBOS, DBOSConfig, Queue
-from tz_ps_models import FailureReason, ImportOutcome, NetworkRef, Outcome, RecordResult
+from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
+from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
+from tz_ps_models import (
+    FailureReason,
+    ImportOutcome,
+    Outcome,
+    RecordResult,
+    RunInput,
+    RunTarget,
+)
 from tz_ps_ports import (
     ImportSteps,
+    MeasuresSteps,
+    MeasuresWritten,
     Published,
+    ScheduledJobs,
     SolveAttempt,
     SolveSteps,
     SolveTask,
     TransientSolveError,
+    UnknownScheduledJobError,
+    WorkflowRuns,
+    set_log_context,
 )
 
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
     ImportStepsNotBoundError,
+    MeasuresStepsNotBoundError,
     PublishFailedError,
     SystemDatabaseMismatchError,
+    WorkflowRunsNotBoundError,
 )
+from tz_ps_durable_runner.root_workflows import submit_root_workflow
+from tz_ps_durable_runner.step_recorder import DbosStepRecorder
+from tz_ps_durable_runner.takeover import TakeOver, TakeOverLoop
+
+logger = logging.getLogger(__name__)
 
 APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 # Its own queue, so imports never wait behind a long solve for a worker slot.
 IMPORT_QUEUE_NAME = "tz-ps-import"
+# Each process takes workflow runs from a run queue of its own, so a run reaches only the
+# process that started it or a process that took it over with its step packages.
+_RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
+# One worker: the backfill works out one run's measures at a time, beside the solves.
+MEASURES_QUEUE_NAME = "tz-ps-measures"
+SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
+# About a minute of PostgreSQL deletes; the schedule's next run takes what is left, so one job
+# cannot hold the queue's only slot.
+MAX_PARTS_PER_SCHEDULED_RUN = 100
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded
@@ -44,13 +77,26 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # 7: import_durably joins, which a process on 6 has not registered.
 # 8: ImportOutcome, the recorded result of import_durably's import step, gains warnings.
 # 9: NetworkFileWarning, held in ImportOutcome.warnings, gains value_left_out.
-APPLICATION_VERSION = "9"
+# 10: Outcome, held in SolveAttempt and Published, replaces is_success with status.
+# 11: solve_durably takes the run's input and target in place of its network.
+# 12: HandoverKeys, held in the solve request, gains run_values.
+# 13: write_missing_measures_durably joins, which a process on 12 has not registered.
+# 14: Outcome, held in SolveAttempt and Published, gains warnings.
+# 15: solve_durably's params name HiGHS's algorithm `algorithm`, which was `method`.
+# 16: run_scheduled_job joins, which a process on 15 has not registered.
+APPLICATION_VERSION = "16"
 
 _SUFFIX_LENGTH = 8
 
 # DBOS's default is 1.0. Its listener thread sleeps this long between polls, and
 # DBOS.destroy() joins it, so every stop waits up to one interval.
 _NOTIFICATION_POLL_SECONDS = 0.05
+
+# The shortest time between two checks of the import queue for new work; DBOS's default is 1.0.
+_IMPORT_QUEUE_POLL_SECONDS = 0.1
+
+# The name dbos._logger.init_logger gives the handler.
+_DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
 
 
 class JobCompletion(Protocol):
@@ -67,20 +113,39 @@ class DurableRuntime:
     system_database_url: str
     work: SolveSteps
     config: DurableConfig
+    heartbeats: ExecutorHeartbeatStore
+    workflow_run_store: WorkflowRunStore
     imports: ImportSteps | None = None
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
+    workflow_runs: WorkflowRuns | None = None
+    """``None`` for a runtime that runs no workflow runs; one recovered into it fails."""
+    measures: MeasuresSteps | None = None
+    """``None`` for a runtime that backfills no measures; a backfill recovered into it
+    fails."""
+    scheduled_jobs: ScheduledJobs | None = None
+    """``None`` for a runtime that runs no scheduled job, which then takes none from their
+    queue. Read at launch only: a later start that rebinds the runtime changes neither."""
 
 
 _lock = threading.Lock()
 # Module-level because ``@DBOS.workflow()`` must decorate a module-level function,
 # which cannot close over an injected collaborator; ``None`` means "not launched".
 _runtime: DurableRuntime | None = None
+_take_over_loop: TakeOverLoop | None = None
+
+_ENDED_STATUSES: Final = frozenset(
+    {WorkflowStatusString.SUCCESS.value, WorkflowStatusString.ERROR.value}
+)
+
+_WAITING_STATUSES: Final = frozenset(
+    {WorkflowStatusString.ENQUEUED.value, WorkflowStatusString.DELAYED.value}
+)
 
 
 def start_durable_runtime(runtime: DurableRuntime) -> None:
     """Rebinding on every call matters: rebuilding the composition root builds a fresh
-    worker, and the workflow must reach that one, not the previous wiring's.
-    """
+    worker, and the workflow must reach that one, not the previous wiring's. Each launch
+    makes a new random executor id."""
     global _runtime
     with _lock:
         if _runtime is None:
@@ -88,13 +153,10 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
             # once, and a recovered step reads the runtime through _get_runtime.
             _runtime = runtime
             try:
-                DBOS(config=_dbos_config(runtime.system_database_url))
-                DBOS.launch()
-                # register_queue refuses to run on a thread with a running event loop.
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    pool.submit(_register_queues, runtime.config.worker_concurrency).result()
+                _start_dbos(runtime, uuid.uuid4().hex)
             except BaseException:
                 _runtime = None
+                _stop_take_over()
                 DBOS.destroy()
                 raise
             return
@@ -107,20 +169,162 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
         _runtime = runtime
 
 
+def _remove_the_dbos_console_handler() -> None:
+    """DBOS gives its logger a console handler in its own format, and stops it propagating,
+    whenever the logger has no handler; whoever configures logging decides where it goes."""
+    dbos_logger = logging.getLogger("dbos")
+    for handler in list(dbos_logger.handlers):
+        if handler.name == _DBOS_CONSOLE_HANDLER_NAME:
+            dbos_logger.removeHandler(handler)
+            dbos_logger.propagate = True
+
+
+_LOGGED_MARK = "_tz_ps_durable_runner_logged"
+
+
+def _raise_logged(error: Exception, message: str, *args: object) -> NoReturn:
+    """A workflow raises its failure through this, or DBOS logs it a second time."""
+    logger.error(message, *args)
+    setattr(error, _LOGGED_MARK, True)
+    raise error
+
+
+class _DropDbosCopyOfALoggedError(logging.Filter):
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        error = record.exc_info[1] if record.exc_info else None
+        return not getattr(error, _LOGGED_MARK, False)
+
+
+logging.getLogger("dbos").addFilter(_DropDbosCopyOfALoggedError())
+
+
+def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
+    global _take_over_loop
+    # The first beat comes before any run this process owns, or another process could
+    # read the run's owner as stopped.
+    runtime.heartbeats.record_beat(executor_id, time.time())
+    DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
+    DBOS.listen_queues(_list_listened_queues(runtime, executor_id))
+    DBOS.launch()
+    _remove_the_dbos_console_handler()
+    # register_queue refuses to run on a thread with a running event loop.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(_register_queues, runtime.config, executor_id).result()
+        pool.submit(_save_schedules, runtime.scheduled_jobs).result()
+    _take_over_loop = TakeOverLoop(_build_take_over, runtime.config.heartbeat_seconds)
+    _take_over_loop.start()
+
+
+def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:
+    # A new queue goes here too, or no process takes its work.
+    queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME, build_run_queue_name(executor_id)]
+    if runtime.scheduled_jobs is not None:
+        queues.append(SCHEDULED_JOB_QUEUE_NAME)
+    return queues
+
+
 def stop_durable_runtime() -> None:
     global _runtime
     with _lock:
         if _runtime is None:
             return
+        _stop_take_over()
         # Plain destroy: destroy_registry=True would drop solve_durably's registration,
         # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
         DBOS.destroy()
         _runtime = None
 
 
-def _register_queues(worker_concurrency: int) -> None:
-    for name in (QUEUE_NAME, IMPORT_QUEUE_NAME):
-        DBOS.register_queue(name, worker_concurrency=worker_concurrency)
+def _stop_take_over() -> None:
+    global _take_over_loop
+    if _take_over_loop is not None:
+        _take_over_loop.stop()
+    _take_over_loop = None
+
+
+def _build_take_over(stranded_run_ids: set[str]) -> TakeOver:
+    runtime = _get_runtime()
+    return TakeOver(
+        executor_id=DBOS.executor_id,
+        heartbeats=runtime.heartbeats,
+        workflow_run_store=runtime.workflow_run_store,
+        workflow_runs=runtime.workflow_runs,
+        takeover_seconds=runtime.config.takeover_seconds,
+        submit_taken_over_run=submit_taken_over_run,
+        holds_run_workflow=holds_run_workflow,
+        stranded_run_ids=stranded_run_ids,
+    )
+
+
+def _register_queues(config: DurableConfig, executor_id: str) -> None:
+    DBOS.register_queue(QUEUE_NAME, worker_concurrency=config.worker_concurrency)
+    DBOS.register_queue(
+        IMPORT_QUEUE_NAME,
+        worker_concurrency=config.import_concurrency,
+        polling_interval_sec=_IMPORT_QUEUE_POLL_SECONDS,
+    )
+    DBOS.register_queue(
+        build_run_queue_name(executor_id), worker_concurrency=config.worker_concurrency
+    )
+    DBOS.register_queue(MEASURES_QUEUE_NAME, worker_concurrency=1)
+    # One run at a time across every process, so a long run never overlaps the next.
+    DBOS.register_queue(SCHEDULED_JOB_QUEUE_NAME, global_concurrency=1)
+
+
+def _save_schedules(scheduled_jobs: ScheduledJobs | None) -> None:
+    if scheduled_jobs is None:
+        return
+    DBOS.apply_schedules(
+        [
+            {
+                "schedule_name": job.name,
+                "workflow_fn": run_scheduled_job,
+                "schedule": job.cron,
+                "context": job.name,
+                "queue_name": SCHEDULED_JOB_QUEUE_NAME,
+            }
+            for job in scheduled_jobs.list_scheduled_jobs()
+        ]
+    )
+
+
+def build_run_queue_name(executor_id: str) -> str:
+    return f"{_RUN_QUEUE_PREFIX}:{executor_id}"
+
+
+def submit_workflow_run(run_id: str) -> None:
+    """On this process's own run queue, so no other process runs it while this one lives."""
+    submit_root_workflow(
+        build_run_workflow_id(run_id),
+        build_run_queue_name(DBOS.executor_id),
+        run_workflow_durably,
+        run_id,
+    )
+
+
+def submit_taken_over_run(run_id: str) -> bool:
+    """Moves the run's workflow to this process's run queue, or submits it when no workflow
+    was enqueued before its process stopped. Answers False for a workflow that ended, which
+    ``DBOS.resume_workflow`` would leave as it is. The caller holds the run's take-over."""
+    workflow_id = build_run_workflow_id(run_id)
+    status = DBOS.get_workflow_status(workflow_id)
+    if status is None:
+        submit_workflow_run(run_id)
+        return True
+    if status.status in _ENDED_STATUSES:
+        return False
+    DBOS.resume_workflow(workflow_id, queue_name=build_run_queue_name(DBOS.executor_id))
+    return True
+
+
+def holds_run_workflow(run_id: str) -> bool:
+    status = DBOS.get_workflow_status(build_run_workflow_id(run_id))
+    if status is None or status.status in _ENDED_STATUSES:
+        return False
+    if status.status in _WAITING_STATUSES:
+        return status.queue_name == build_run_queue_name(DBOS.executor_id)
+    return True
 
 
 def find_solve_queue() -> Queue | None:
@@ -138,9 +342,16 @@ def build_workflow_id(job_id: str) -> str:
     return f"{job_id}:{uuid.uuid4().hex[:_SUFFIX_LENGTH]}"
 
 
-def _dbos_config(system_database_url: str) -> DBOSConfig:
+def build_run_workflow_id(run_id: str) -> str:
+    """The run id itself, prefixed: a run has one workflow, so a second submission of it
+    starts nothing."""
+    return f"workflow-run:{run_id}"
+
+
+def _dbos_config(system_database_url: str, executor_id: str) -> DBOSConfig:
     return {
         "name": APP_NAME,
+        "executor_id": executor_id,
         "system_database_url": system_database_url,
         "application_version": APPLICATION_VERSION,
         "notification_listener_polling_interval_sec": _NOTIFICATION_POLL_SECONDS,
@@ -154,6 +365,20 @@ def _get_runtime() -> DurableRuntime:
     return runtime
 
 
+def _get_workflow_runs() -> WorkflowRuns:
+    workflow_runs = _get_runtime().workflow_runs
+    if workflow_runs is None:
+        raise WorkflowRunsNotBoundError
+    return workflow_runs
+
+
+def _get_measures_steps() -> MeasuresSteps:
+    measures = _get_runtime().measures
+    if measures is None:
+        raise MeasuresStepsNotBoundError
+    return measures
+
+
 def _get_import_steps() -> ImportSteps:
     imports = _get_runtime().imports
     if imports is None:
@@ -164,30 +389,36 @@ def _get_import_steps() -> ImportSteps:
 @DBOS.workflow()
 def solve_durably(
     job_id: str,
-    network: NetworkRef,
+    input: RunInput,
+    target: RunTarget,
     params: Mapping[str, object],
     retries: RetryPolicy,
     storage_retries: RetryPolicy,
 ) -> None:
     """Do not record before publishing: the order is what makes ``finished_at`` mean
     the results are readable."""
-    solved = _solve_until_it_answers(job_id, network, params, retries)
-    published = _publish_until_it_stores(job_id, solved, storage_retries)
-    _record_outcome(job_id, published)
-    if published.is_storage_failure:
-        raise PublishFailedError(job_id, published.outcome.detail or "")
+    with set_log_context(job=job_id):
+        solved = _solve_until_it_answers(SolveTask(job_id, input, target, params, 1), retries)
+        published = _publish_until_it_stores(job_id, solved, storage_retries)
+        _record_outcome(job_id, published)
+        if published.is_storage_failure:
+            detail = published.outcome.detail or ""
+            _raise_logged(
+                PublishFailedError(job_id, detail),
+                "job %r could not store its results: %s",
+                job_id,
+                detail,
+            )
 
 
-def _solve_until_it_answers(
-    job_id: str, network: NetworkRef, params: Mapping[str, object], retries: RetryPolicy
-) -> SolveAttempt:
-    attempt = 0
+def _solve_until_it_answers(first: SolveTask, retries: RetryPolicy) -> SolveAttempt:
+    task = first
     while True:
-        attempt += 1
         try:
-            return _solve_once(SolveTask(job_id, network, params, attempt))
+            return _solve_once(task)
         except TransientSolveError as failure:
-            _wait_or_record_exhausted(job_id, attempt, failure, retries)
+            _wait_or_record_exhausted(task.job_id, task.attempt, failure, retries)
+        task = task._replace(attempt=task.attempt + 1)
 
 
 def _publish_until_it_stores(job_id: str, solved: SolveAttempt, retries: RetryPolicy) -> Published:
@@ -197,7 +428,14 @@ def _publish_until_it_stores(job_id: str, solved: SolveAttempt, retries: RetryPo
         published = _publish_attempt(job_id, solved)
         if not published.is_storage_failure or retries.is_final_attempt(attempt):
             return published
-        DBOS.sleep(retries.calculate_backoff_seconds(attempt))
+        backoff = retries.calculate_backoff_seconds(attempt)
+        logger.warning(
+            "job %r could not store its results on publish attempt %d, retrying in %g seconds",
+            job_id,
+            attempt,
+            backoff,
+        )
+        DBOS.sleep(backoff)
 
 
 @DBOS.step()
@@ -233,8 +471,22 @@ def _wait_or_record_exhausted(
 ) -> None:
     if retries.is_final_attempt(attempt):
         _record_retries_exhausted(job_id, failure.detail)
-        raise failure
-    DBOS.sleep(retries.calculate_backoff_seconds(attempt))
+        _raise_logged(
+            failure,
+            "job %r failed transiently on all %d attempts: %s",
+            job_id,
+            attempt,
+            failure.detail,
+        )
+    backoff = retries.calculate_backoff_seconds(attempt)
+    logger.warning(
+        "job %r attempt %d failed transiently, retrying in %g seconds: %s",
+        job_id,
+        attempt,
+        backoff,
+        failure.detail,
+    )
+    DBOS.sleep(backoff)
 
 
 @DBOS.workflow()
@@ -258,3 +510,52 @@ def _import_staged_file(import_id: str) -> ImportOutcome:
 @DBOS.step()
 def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
     _get_import_steps().record_outcome(import_id, outcome)
+
+
+@DBOS.workflow()
+def run_workflow_durably(run_id: str) -> None:
+    """Takes the run id alone: the engine reads the run and its code from storage again, and
+    each recorded step answers from its record."""
+    _get_workflow_runs().run(run_id, DbosStepRecorder())
+
+
+@DBOS.workflow()
+def write_missing_measures_durably() -> list[MeasuresWritten]:
+    """Lists the runs once, then a step per run, so a replay after a restart reads each
+    finished run's result and works out only the runs still to do."""
+    return [_write_missing_measures(run_id) for run_id in _list_runs_missing_measures()]
+
+
+@DBOS.step()
+def _list_runs_missing_measures() -> list[str]:
+    return _get_measures_steps().list_runs_missing_measures()
+
+
+@DBOS.step()
+def _write_missing_measures(run_id: str) -> MeasuresWritten:
+    return _get_measures_steps().write_missing_measures(run_id)
+
+
+@DBOS.workflow()
+def run_scheduled_job(scheduled_at: datetime, job_name: str) -> None:
+    """DBOS passes the time the schedule fired first and the schedule's context second."""
+    for _ in range(MAX_PARTS_PER_SCHEDULED_RUN):
+        if not _run_part_of_scheduled_job(job_name):
+            return
+
+
+@DBOS.step()
+def _run_part_of_scheduled_job(job_name: str) -> bool:
+    try:
+        return _get_scheduled_jobs(job_name).run_scheduled_job(job_name)
+    except UnknownScheduledJobError:
+        # A schedule stays in the system database after its job is gone.
+        logger.warning("no scheduled job is named %r, so its run does nothing", job_name)
+        return False
+
+
+def _get_scheduled_jobs(job_name: str) -> ScheduledJobs:
+    scheduled_jobs = _get_runtime().scheduled_jobs
+    if scheduled_jobs is None:
+        raise UnknownScheduledJobError(job_name)
+    return scheduled_jobs

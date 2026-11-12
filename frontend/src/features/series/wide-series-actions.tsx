@@ -1,132 +1,136 @@
+import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import {
-	DownloadSimpleIcon,
-	FileCsvIcon,
-	UploadSimpleIcon,
-} from "@phosphor-icons/react";
-import { useQueryClient } from "@tanstack/react-query";
+	getNetworkOutputSeriesCsv,
+	getNetworkSeriesCsv,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
-import { toast } from "sonner";
-import { typeLabel } from "#/features/components/type-label";
+import type { TypeNames } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
-import { saveFile } from "#/features/runs/save-file";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
+import { track } from "#/features/product-tips/track";
+import { formatCount, plural } from "#/lib/format-number";
+import { progressToast } from "#/lib/progress-toast";
+import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
-import { seriesHeader, writeWideCsv } from "./csv";
-import { attributeSeriesQueryOptions } from "./series-read";
-import { WideUploadDialog } from "./wide-upload-dialog";
-
-export interface WideTemplate {
-	fileName: string;
-	headers: string[];
-}
+import { ImportSheetDialog } from "./import-sheet-dialog";
+import type { SeriesCells, SeriesDraft } from "./series-draft";
+import { SaveSeriesDraftDialog } from "./series-draft-bar";
+import { outputTable } from "./track-series";
 
 export function saveCsv(fileName: string, text: string) {
 	saveFile(fileName, new Blob([text], { type: "text/csv" }));
 }
 
-export function wideTemplate(
-	type: string,
-	field: FieldDescription,
-	components: readonly string[],
-): WideTemplate {
-	return {
-		fileName: `${type}-${field.name}-template.csv`,
-		headers: components.map((name) => seriesHeader(name, field.unit)),
-	};
-}
-
-export function WideTemplateButton({
-	template,
-	labels,
-}: {
-	template: WideTemplate | undefined;
-	labels: readonly string[];
-}) {
-	return (
-		<Button
-			variant="outline"
-			size="sm"
-			disabled={template === undefined || labels.length === 0}
-			onClick={() =>
-				template &&
-				saveCsv(template.fileName, writeWideCsv(template.headers, labels))
-			}
-		>
-			<FileCsvIcon data-icon="inline-start" />
-			Download template
-		</Button>
-	);
-}
-
-export function DownloadAllButton({
+// The server writes the file from the version the board shows, so it holds only saved
+// values: with unsaved edits in an input's draft, the draft is saved first and the file
+// is written from the version that save leaves current.
+export function DownloadMatchedButton({
 	network,
 	type,
 	field,
-	components,
+	matched,
+	held,
+	edits,
+	draft,
+	typeNames,
 	version,
 }: {
 	network: Network;
 	type: string;
 	field: FieldDescription;
-	components: readonly string[] | undefined;
-	version?: string;
+	matched: readonly string[];
+	held: Readonly<Record<string, number>>;
+	edits: Readonly<Record<string, SeriesCells>>;
+	draft: SeriesDraft | undefined;
+	typeNames: TypeNames;
+	version: string;
 }) {
-	const queryClient = useQueryClient();
-	const downloadAll = async (names: readonly string[]) => {
+	const [busy, setBusy] = useState(false);
+	const [saving, setSaving] = useState(false);
+	const unsaved = Object.values(edits).some(
+		(cells) => Object.keys(cells).length > 0,
+	);
+	const holders = matched.filter((name) => held[name] !== undefined);
+	const writeCsv = field.is_output
+		? getNetworkOutputSeriesCsv
+		: getNetworkSeriesCsv;
+	const download = async (at: string) => {
+		setBusy(true);
+		const progress = progressToast();
+		progress.pending(
+			`Writing the CSV of ${plural(matched.length, "component")}…`,
+			{ dismissible: false },
+		);
 		try {
-			const read = await queryClient.fetchQuery(
-				attributeSeriesQueryOptions(
-					{
-						project: network.project,
-						network: network.name,
-						type,
-						attribute: field.name,
-						version,
-					},
-					names.length,
-					field.is_output,
-				),
-			);
-			saveCsv(
-				`${type}-${field.name}.csv`,
-				writeWideCsv(
-					names.map((name) => seriesHeader(name, field.unit)),
-					read.timesteps,
-					names.map((name) => read.series[name]),
-				),
-			);
+			const file = await writeCsv(network.project, network.name, {
+				type,
+				attribute: field.name,
+				components: [...matched],
+				version: at,
+			});
+			saveFile(`${type}-${field.name}.csv`, file);
+			if (field.is_output) {
+				track("results_downloaded", {
+					table: outputTable(type, field.name),
+				});
+			}
+			progress.succeed(`Downloaded the CSV of ${field.name}.`);
 		} catch (error) {
-			toast.error(readProblem(error)?.detail ?? "Could not read the series.");
+			progress.fail(
+				readProblem(error)?.detail ?? "Could not download the series.",
+			);
+		} finally {
+			setBusy(false);
 		}
 	};
 	return (
-		<Button
-			variant="outline"
-			size="sm"
-			disabled={
-				(network.timesteps ?? []).length === 0 || components === undefined
-			}
-			onClick={() => components && void downloadAll(components)}
-		>
-			<DownloadSimpleIcon data-icon="inline-start" />
-			Download all {typeLabel(type)}
-		</Button>
+		<>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={busy || (holders.length === 0 && !unsaved)}
+				onClick={() =>
+					unsaved && draft !== undefined
+						? setSaving(true)
+						: void download(version)
+				}
+			>
+				<DownloadSimpleIcon data-icon="inline-start" />
+				Download CSV of the {formatCount(matched.length)} matched
+			</Button>
+			{draft !== undefined && (
+				<SaveSeriesDraftDialog
+					network={network}
+					draft={draft}
+					typeNames={typeNames}
+					open={saving}
+					onOpenChange={setSaving}
+					title="Save the series draft before downloading"
+					onSaved={(saved) => void download(saved)}
+				/>
+			)}
+		</>
 	);
 }
 
-export function UploadAllButton({
+export function ImportSheetButton({
 	network,
 	type,
 	componentType,
 	field,
 	components,
+	held,
+	version,
 }: {
 	network: Network;
 	type: string;
 	componentType: string;
 	field: FieldDescription;
-	components: readonly string[] | undefined;
+	components: readonly ComponentBody[];
+	held: Readonly<Record<string, number>>;
+	version: string;
 }) {
 	const [open, setOpen] = useState(false);
 	return (
@@ -134,19 +138,20 @@ export function UploadAllButton({
 			<Button
 				variant="outline"
 				size="sm"
-				disabled={
-					(network.timesteps ?? []).length === 0 || components === undefined
-				}
+				disabled={(network.timesteps ?? []).length === 0}
 				onClick={() => setOpen(true)}
 			>
 				<UploadSimpleIcon data-icon="inline-start" />
-				Upload for all {typeLabel(type)}…
+				Import a sheet
 			</Button>
-			<WideUploadDialog
+			<ImportSheetDialog
 				network={network}
 				type={type}
 				componentType={componentType}
 				field={field}
+				components={components}
+				held={held}
+				version={version}
 				open={open}
 				onOpenChange={setOpen}
 			/>

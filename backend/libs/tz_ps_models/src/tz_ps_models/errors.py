@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, NamedTuple
 if TYPE_CHECKING:
     from tz_ps_models.constraints import ConstraintProblem
     from tz_ps_models.references import UnresolvedReference
+    from tz_ps_models.run_method import MethodPrecondition
 
 
 class ModelsError(ValueError): ...
@@ -18,6 +19,16 @@ class AttachedComponentRenameError(ModelsError): ...
 
 
 class UnknownFrameworkError(ModelsError): ...
+
+
+class UnknownMethodError(ModelsError): ...
+
+
+class MethodNotApplicableError(ModelsError):
+    def __init__(self, method: str, reason: MethodPrecondition) -> None:
+        super().__init__(f"method {method!r} cannot run on this version: {reason.unmet_detail}")
+        self.method = method
+        self.reason = reason
 
 
 class UnsupportedFrameworkWarning(UserWarning): ...
@@ -74,6 +85,13 @@ class AttributeCollisionError(ModelsError): ...
 class UnpinnedNetworkError(ModelsError): ...
 
 
+class PartialNetworkError(ModelsError):
+    """A question about the whole network was asked of a page of its components."""
+
+
+class InvalidComponentSelectionError(ModelsError): ...
+
+
 class UnknownAttributeError(ModelsError): ...
 
 
@@ -84,6 +102,12 @@ class NulCharacterError(ModelsError): ...
 
 
 class MalformedParameterError(ModelsError): ...
+
+
+class SeriesLengthMismatchError(ModelsError): ...
+
+
+class GroupOrderError(ModelsError): ...
 
 
 class Inconsistency(NamedTuple):
@@ -163,6 +187,28 @@ class InvalidConstraintsError(ModelsError):
     def __reduce__(
         self,
     ) -> tuple[type[InvalidConstraintsError], tuple[tuple[ConstraintProblem, ...]]]:
+        return (type(self), (self.problems,))
+
+
+class InvalidDerivedValuesError(ModelsError):
+    def __init__(self, problems: Iterable[ConstraintProblem]) -> None:
+        self.problems = tuple(problems)
+        if not self.problems:
+            raise ValueError("an InvalidDerivedValuesError needs at least one problem")
+        listed = "; ".join(_describe_constraint_problem(problem) for problem in self.problems)
+        super().__init__(f"{self.summary}: {listed}")
+
+    @property
+    def summary(self) -> str:
+        names = ", ".join(sorted({repr(problem.name) for problem in self.problems}))
+        count = len(self.problems)
+        return f"{count} derived value problem{'' if count == 1 else 's'}, in {names}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidDerivedValuesError], tuple[tuple[ConstraintProblem, ...]]]:
         return (type(self), (self.problems,))
 
 

@@ -1,8 +1,9 @@
 # TZ Power System Composer desktop app
 
 An Electron app that runs the Composer backend on your machine and shows the web app in a
-window. The installers carry their own Python, Composer and Calliope. The
-[root README](../README.md#desktop-app) says how to install, update and switch channel; this
+window. The installers carry their own Python and Composer, with PyPSA; like the wheel,
+they leave Calliope out. The [root README](../README.md#desktop-app) says how to install,
+update and switch channel; this
 file holds the detail behind it, and how to build the app. For how the code is organised,
 read [`CLAUDE.md`](CLAUDE.md); the design is
 [`docs/specs/2026-10-19-desktop-app-design.md`](../docs/specs/2026-10-19-desktop-app-design.md).
@@ -23,11 +24,25 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
   Open Logs** opens the folder, and the app offers to open it in the dialog it shows when
   the backend stops unexpectedly or fails to start.
 - The app keeps its own small files in Electron's `userData` folder, apart from the Composer
-  data: `preferences.json` (your update channel), `backend.json` (the port) and, on macOS,
+  data: `preferences.json` (your update channel and product tips choice), `backend.json` (the port) and, on macOS,
   `login-path.json` (see Git). The folder is named for the app, "TZ Power System Composer":
   `~/Library/Application Support/TZ Power System Composer` on macOS,
   `%APPDATA%\TZ Power System Composer` on Windows and `~/.config/TZ Power System Composer`
   on Linux.
+
+### Product tips and surveys
+
+A release build loads [Userpilot](https://userpilot.com) through its anonymous flow, to
+show tips, checklists and short surveys. On first launch a notice says what is sent, and
+Userpilot loads only once it is dismissed. **Settings → Diagnostics → Product tips and
+surveys** turns it off, and the app then blocks every request to a Userpilot host. A
+local or pull request build carries no Userpilot token, so it never loads Userpilot.
+
+Userpilot is told each page's route pattern, such as `/projects/$project`, never its
+address, which holds project and network names; guides target those patterns. It starts
+only on a page with no name in its address, and a move to a page with one waits until it
+has started. If it has not started within five seconds, the move goes ahead and the app
+blocks Userpilot until it restarts.
 
 ### Git
 
@@ -48,9 +63,10 @@ pages that show history say so.
   few seconds, up to the limit on a slow shell setup, and a git that you install later is
   found at the next start.
 - **Windows:** install [Git for Windows](https://gitforwindows.org).
-- **Any OS:** to name a git that is not on the PATH, set `storage.git_path` in
-  `~/tz-ps-composer/config.json`. If the same file sets `storage.warehouse_kind` to `GIT`
-  and no git runs, the app cannot start and says why.
+- **Any OS:** to name a git that is not on the PATH, set `git_path` under
+  `storage.warehouse_settings` in `~/tz-ps-composer/config.json`. At start, the app moves
+  an old `storage.git_path` there and saves the file. If the same file sets
+  `storage.warehouse_kind` to `GIT` and no git runs, the app cannot start and says why.
 
 ### Updates
 

@@ -1,8 +1,9 @@
+import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
+import { isSameTimestep } from "#/features/networks/timesteps";
 import { formatCount, plural } from "#/lib/format-number";
-import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
 import type { SeriesAddress } from "./series-read";
 
-// A copy is positional, so only the same labels in the same order will do.
+// A copy is positional, so only the same timesteps in the same order will do.
 export function axisDifference(
 	axis: readonly string[],
 	other: readonly string[],
@@ -13,7 +14,9 @@ export function axisDifference(
 	if (other.length !== axis.length) {
 		return `${plural(other.length, "timestep")}, not ${formatCount(axis.length)}`;
 	}
-	const at = other.findIndex((label, index) => label !== axis[index]);
+	const at = other.findIndex(
+		(label, index) => !isSameTimestep(label, axis[index] ?? ""),
+	);
 	if (at === -1) {
 		return undefined;
 	}
@@ -28,10 +31,14 @@ export type CopySources = Map<string, Map<string, string[]>>;
 export function copySources(
 	series: NetworkSeriesIndexSeries,
 	exclude: Omit<SeriesAddress, "project" | "network"> | undefined,
+	onlyAttribute?: string,
 ): CopySources {
 	const sources: CopySources = new Map();
 	for (const [type, attributes] of Object.entries(series)) {
 		for (const [attribute, components] of Object.entries(attributes)) {
+			if (onlyAttribute !== undefined && attribute !== onlyAttribute) {
+				continue;
+			}
 			for (const component of Object.keys(components)) {
 				if (
 					exclude?.type === type &&

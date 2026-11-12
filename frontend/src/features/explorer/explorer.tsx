@@ -1,13 +1,14 @@
-import { DotsThreeIcon } from "@phosphor-icons/react";
+import { DotsThreeIcon, PlusIcon } from "@phosphor-icons/react";
 import {
 	useQuery,
 	useSuspenseQueries,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, useLocation, useParams } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
+import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { cn } from "cn";
-import { useState } from "react";
-import { FrameworksTree } from "#/features/explorer/frameworks-tree";
+import { useRef, useState } from "react";
 import { NetworkNode } from "#/features/explorer/network-node";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import {
@@ -15,10 +16,15 @@ import {
 	TreeMessage,
 	TreeToggle,
 	useOpenWhen,
+	useScrollIntoViewWhenCurrent,
 } from "#/features/explorer/tree";
-import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
+import { WorkflowNodes } from "#/features/explorer/workflow-nodes";
+import {
+	NewNetworkDialog,
+	type NewNetworkMode,
+} from "#/features/networks/new-network-dialog";
 import { DeleteProjectDialog } from "#/features/projects/delete-project-dialog";
-import { NewProjectButton } from "#/features/projects/new-project-dialog";
+import { NewProjectDialog } from "#/features/projects/new-project-dialog";
 import { DeleteProjectItem } from "#/features/projects/project-actions";
 import {
 	FIRST_PROJECTS_PAGE,
@@ -27,11 +33,9 @@ import {
 import {
 	isReservedProject,
 	projectLabel,
-	RESERVED_PROJECT,
+	reservedNetworksQueryOptions,
+	shownProjectNames,
 } from "#/features/projects/reserved-project";
-import { sectionOf } from "#/features/shell/section";
-import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
-import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -46,24 +50,18 @@ import {
 	SidebarMenuItem,
 	SidebarMenuSkeleton,
 	SidebarMenuSub,
+	SidebarMenuSubButton,
+	SidebarMenuSubItem,
 } from "#/ui/components/sidebar";
 
 export function Explorer() {
-	const section = sectionOf(useLocation({ select: (l) => l.pathname }));
-
 	return (
 		<ScrollArea className="min-h-0 flex-1">
-			{section === "frameworks" ? (
-				<nav aria-label="Frameworks" className="px-1 py-2">
-					<FrameworksTree />
-				</nav>
-			) : (
-				<nav aria-label="Projects" className="px-1 py-2">
-					<ProjectsBoundary fallback={<ExplorerSkeleton />}>
-						<ExplorerTree />
-					</ProjectsBoundary>
-				</nav>
-			)}
+			<nav aria-label="Projects" className="px-1 py-2">
+				<ProjectsBoundary fallback={<ExplorerSkeleton />}>
+					<ExplorerTree />
+				</ProjectsBoundary>
+			</nav>
 		</ScrollArea>
 	);
 }
@@ -90,29 +88,42 @@ function ExplorerTree() {
 		name: currentNetwork,
 		type: currentType,
 	} = useParams({ strict: false });
-	const others = projects.filter((project) => !isReservedProject(project.name));
+	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
+	const names = shownProjectNames(
+		projects.map((project) => project.name),
+		unassigned,
+		current,
+	);
+	const [creating, setCreating] = useState(false);
 
 	return (
 		<>
 			<SidebarMenu>
-				{[RESERVED_PROJECT, ...others.map((project) => project.name)].map(
-					(name) => (
-						<ProjectNode
-							key={name}
-							name={name}
-							current={name === current}
-							currentNetwork={name === current ? currentNetwork : undefined}
-							currentType={name === current ? currentType : undefined}
-						/>
-					),
+				{names.map((name) => (
+					<ProjectNode
+						key={name}
+						name={name}
+						current={name === current}
+						currentNetwork={name === current ? currentNetwork : undefined}
+						currentType={name === current ? currentType : undefined}
+					/>
+				))}
+				{names.every(isReservedProject) && (
+					<li className="px-3 py-1">
+						<p className="text-muted-foreground text-xs">No projects yet.</p>
+					</li>
 				)}
+				<SidebarMenuItem>
+					<SidebarMenuButton
+						className="text-muted-foreground"
+						onClick={() => setCreating(true)}
+					>
+						<PlusIcon />
+						<span>New project</span>
+					</SidebarMenuButton>
+				</SidebarMenuItem>
 			</SidebarMenu>
-			{others.length === 0 && (
-				<div className="flex flex-col gap-2 px-3 py-2">
-					<p className="text-muted-foreground text-xs">No projects yet.</p>
-					<NewProjectButton size="default" />
-				</div>
-			)}
+			<NewProjectDialog open={creating} onOpenChange={setCreating} />
 		</>
 	);
 }
@@ -131,8 +142,11 @@ function ProjectNode({
 	currentType,
 }: ProjectNodeProps) {
 	const [open, setOpen] = useOpenWhen(current);
+	const row = useRef<HTMLDivElement>(null);
+	useScrollIntoViewWhenCurrent(row, current && currentNetwork === undefined);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [creating, setCreating] = useState(false);
+	const [creatingMode, setCreatingMode] = useState<NewNetworkMode>("empty");
 	const [deleting, setDeleting] = useState(false);
 	const networks = useQuery({
 		...getListNetworksQueryOptions(name),
@@ -143,7 +157,7 @@ function ProjectNode({
 
 	return (
 		<SidebarMenuItem>
-			<div className="flex items-center gap-0.5">
+			<div ref={row} className="flex items-center gap-0.5">
 				<TreeToggle open={open} onOpenChange={setOpen} label={label} />
 				<SidebarMenuButton
 					isActive={current && currentNetwork === undefined}
@@ -182,8 +196,21 @@ function ProjectNode({
 					<DotsThreeIcon />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" className="min-w-48">
-					<DropdownMenuItem onClick={() => setCreating(true)}>
+					<DropdownMenuItem
+						onClick={() => {
+							setCreatingMode("empty");
+							setCreating(true);
+						}}
+					>
 						New network
+					</DropdownMenuItem>
+					<DropdownMenuItem
+						onClick={() => {
+							setCreatingMode("load");
+							setCreating(true);
+						}}
+					>
+						Import network
 					</DropdownMenuItem>
 					{!reserved && (
 						<DeleteProjectItem
@@ -196,6 +223,7 @@ function ProjectNode({
 			</DropdownMenu>
 			<NewNetworkDialog
 				project={name}
+				mode={creatingMode}
 				open={creating}
 				onOpenChange={setCreating}
 			/>
@@ -214,7 +242,19 @@ function ProjectNode({
 						<TreeMessage>Networks could not be loaded.</TreeMessage>
 					)}
 					{networks.data?.items.length === 0 && (
-						<TreeMessage>No networks.</TreeMessage>
+						<SidebarMenuSubItem>
+							<SidebarMenuSubButton
+								render={<button type="button" />}
+								className="text-muted-foreground"
+								onClick={() => {
+									setCreatingMode("empty");
+									setCreating(true);
+								}}
+							>
+								<PlusIcon />
+								<span>New network</span>
+							</SidebarMenuSubButton>
+						</SidebarMenuSubItem>
 					)}
 					{networks.data?.items.map((network) => (
 						<NetworkNode
@@ -225,6 +265,7 @@ function ProjectNode({
 							currentType={currentType}
 						/>
 					))}
+					<WorkflowNodes project={name} />
 				</SidebarMenuSub>
 			)}
 		</SidebarMenuItem>

@@ -1,0 +1,339 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import { describe, expect, test } from "vitest";
+import { parseCsv } from "./csv";
+import { type FitChoices, fitSummary, fitTable, readAxis } from "./fit";
+
+function hours(start: string, count: number, stepHours = 1): string[] {
+	const from = Date.parse(`${start}Z`);
+	return Array.from({ length: count }, (_, index) =>
+		new Date(from + index * stepHours * 3_600_000).toISOString().slice(0, 16),
+	);
+}
+
+function csv(rows: [string, string][]): string {
+	return ["utc_time,pv", ...rows.map((row) => row.join(","))].join("\n");
+}
+
+const rounded = (values: readonly ExtendedFloat[]) =>
+	values.map((value) =>
+		typeof value === "number" ? Math.round(value * 1e9) / 1e9 : value,
+	);
+
+const LINE: FitChoices = { years: "calendar", between: "line" };
+const HOLD: FitChoices = { years: "calendar", between: "hold" };
+
+interface Row {
+	name: string;
+	file: string;
+	axis: string[];
+	choices: FitChoices;
+	values: ExtendedFloat[];
+	notes: string[];
+	offers?: { years: boolean; between: boolean };
+}
+
+const ROWS: Row[] = [
+	{
+		name: "a 3-hourly 2019 file fits an hourly 2030 axis by month, day and hour, a straight line between points",
+		file: csv([
+			["2019-01-01T00:00", "0"],
+			["2019-01-01T03:00", "3"],
+			["2019-01-01T06:00", "6"],
+		]),
+		axis: hours("2030-01-01T00:00", 7),
+		choices: LINE,
+		values: [0, 1, 2, 3, 4, 5, 6],
+		notes: ["The file's 2019 is matched to 2030 by month, day and hour."],
+		offers: { years: true, between: true },
+	},
+	{
+		name: "holding the last value between a coarser file's points",
+		file: csv([
+			["2019-01-01T00:00", "0"],
+			["2019-01-01T03:00", "3"],
+			["2019-01-01T06:00", "6"],
+		]),
+		axis: hours("2030-01-01T00:00", 7),
+		choices: HOLD,
+		values: [0, 0, 0, 3, 3, 3, 6],
+		notes: [],
+	},
+	{
+		name: "past the file's last point the nearest value is held",
+		file: csv([
+			["2019-12-31T15:00", "1"],
+			["2019-12-31T18:00", "2"],
+			["2019-12-31T21:00", "4"],
+		]),
+		axis: hours("2030-12-31T21:00", 3),
+		choices: LINE,
+		values: [4, 4, 4],
+		notes: [
+			"The file ends at 31 Dec 2019 21:00, so the last 2 timesteps hold its last value.",
+		],
+	},
+	{
+		name: "a 2019 file into a 2028 axis gives 29 February the 28 February values",
+		file: csv([
+			["2019-02-28T00:00", "1"],
+			["2019-02-28T01:00", "2"],
+			["2019-03-01T00:00", "9"],
+		]),
+		axis: ["2028-02-29T00:00", "2028-02-29T01:00"],
+		choices: LINE,
+		values: [1, 2],
+		notes: ["29 Feb 2028 takes the file's 28 February values."],
+	},
+	{
+		name: "a 2024 file into a 2030 axis leaves its 29 February out and says so",
+		file: csv([
+			["2024-02-28", "1"],
+			["2024-02-29", "5"],
+			["2024-03-01", "9"],
+		]),
+		axis: ["2030-02-28T00:00", "2030-03-01T00:00"],
+		choices: LINE,
+		values: [1, 9],
+		notes: [
+			"The file's 29 Feb 2024 is left out, since 2030 has no 29 February.",
+		],
+	},
+	{
+		name: "a zoned time is converted to UTC, with or without seconds and a T",
+		file: csv([
+			["2030-01-01T01:00+01:00", "1"],
+			["2030-01-01 02:00:00+0100", "2"],
+			["2030-01-01T03:00:00.000+01", "3"],
+		]),
+		axis: hours("2030-01-01T00:00", 3),
+		choices: LINE,
+		values: [1, 2, 3],
+		notes: ["Times are converted from UTC+01:00."],
+		offers: { years: false, between: false },
+	},
+	{
+		name: "a local-time file's repeated autumn hour keeps its first value",
+		file: csv([
+			["2030-10-27T01:00", "1"],
+			["2030-10-27T02:00", "2"],
+			["2030-10-27T02:00", "20"],
+			["2030-10-27T03:00", "3"],
+		]),
+		axis: hours("2030-10-27T01:00", 3),
+		choices: LINE,
+		values: [1, 2, 3],
+		notes: ["27 Oct 2030 02:00 appears twice, so its first value is kept."],
+	},
+	{
+		name: "a local-time file's missing spring hour is filled and listed",
+		file: csv([
+			["2030-03-31T00:00", "0"],
+			["2030-03-31T01:00", "1"],
+			["2030-03-31T03:00", "3"],
+			["2030-03-31T04:00", "4"],
+		]),
+		axis: hours("2030-03-31T00:00", 5),
+		choices: LINE,
+		values: [0, 1, 2, 3, 4],
+		notes: [
+			"31 Mar 2030 02:00 is missing from the file, so it is filled the same way.",
+		],
+	},
+	{
+		name: "a finer file gives each timestep the mean of its values within it",
+		file: csv([
+			["2030-01-01T00:00", "1"],
+			["2030-01-01T00:15", "2"],
+			["2030-01-01T00:30", "3"],
+			["2030-01-01T00:45", "4"],
+			["2030-01-01T01:00", "10"],
+			["2030-01-01T01:15", "10"],
+			["2030-01-01T01:30", "10"],
+			["2030-01-01T01:45", "10"],
+		]),
+		axis: hours("2030-01-01T00:00", 2),
+		choices: LINE,
+		values: [2.5, 10],
+		notes: ["Each timestep takes the mean of the file's values within it."],
+	},
+	{
+		name: "match by position from the start keeps elapsed time",
+		file: csv([
+			["2019-06-01T00:00", "0"],
+			["2019-06-01T03:00", "3"],
+		]),
+		axis: hours("2030-01-01T00:00", 4),
+		choices: { years: "position", between: "line" },
+		values: [0, 1, 2, 3],
+		notes: [
+			"The file's first time, 1 Jun 2019 00:00, is matched to the network's first, keeping the time between them.",
+		],
+	},
+	{
+		name: "a network without regular dates matches by label only and offers no year choice",
+		file: csv([
+			["d1h1", "1"],
+			["d1h3", "3"],
+			["elsewhere", "9"],
+		]),
+		axis: ["d1h1", "d1h2", "d1h3"],
+		choices: LINE,
+		values: [1, 2, 3],
+		notes: [
+			"1 row is not on the network's timesteps, so it is left out.",
+			"1 timestep has no row in the file, so it is filled the same way.",
+		],
+		offers: { years: false, between: true },
+	},
+	{
+		name: "empty values in the file are filled the same way",
+		file: csv([
+			["2030-01-01T00:00", "0"],
+			["2030-01-01T01:00", ""],
+			["2030-01-01T02:00", "2"],
+		]),
+		axis: hours("2030-01-01T00:00", 3),
+		choices: LINE,
+		values: [0, 1, 2],
+		notes: ["1 value in the file is empty, so it is filled the same way."],
+	},
+	{
+		name: "the same years at the same resolution fill nothing",
+		file: csv([
+			["2030-01-01T00:00", "0.5"],
+			["2030-01-01T01:00", "NaN"],
+		]),
+		axis: hours("2030-01-01T00:00", 2),
+		choices: LINE,
+		values: [0.5, "NaN"],
+		notes: ["Same resolution, so nothing is filled."],
+		offers: { years: false, between: false },
+	},
+	{
+		name: "a semicolon file with no header row keeps its first row's decimal-comma value",
+		file: "d1h1;0,5\nd1h2;0,75",
+		axis: ["d1h1", "d1h2"],
+		choices: LINE,
+		values: [0.5, 0.75],
+		notes: [],
+	},
+];
+
+describe("fitting a file to the network's timesteps", () => {
+	test.each(ROWS)("$name", ({ file, axis, choices, values, notes, offers }) => {
+		// Arrange
+		const table = parseCsv(file);
+		if ("problem" in table) {
+			throw new Error(table.problem);
+		}
+
+		// Act
+		const fit = fitTable(
+			table,
+			{ time: 0, values: [1] },
+			readAxis(axis),
+			choices,
+		);
+
+		// Assert
+		if ("problem" in fit) {
+			throw new Error(fit.problem);
+		}
+		const [column] = fit.columns;
+		if (column === undefined || "problem" in column) {
+			throw new Error(column?.problem ?? "no column");
+		}
+		expect(rounded(column.values)).toEqual(values);
+		const summary = fitSummary(fit, column);
+		for (const note of notes) {
+			expect(summary).toContain(note);
+		}
+		if (offers !== undefined) {
+			expect(fit.offers).toEqual(offers);
+		}
+	});
+});
+
+test("a year-long axis that straddles new year is matched to the file's year by its midpoint, holding about a month", () => {
+	// Arrange
+	const file = hours("2019-01-01T00:00", 365 * 24);
+	const table = parseCsv(csv(file.map((time, index) => [time, String(index)])));
+	if ("problem" in table) {
+		throw new Error(table.problem);
+	}
+
+	// Act
+	const fit = fitTable(
+		table,
+		{ time: 0, values: [1] },
+		readAxis(hours("2030-12-01T00:00", 365 * 24)),
+		LINE,
+	);
+
+	// Assert
+	if ("problem" in fit) {
+		throw new Error(fit.problem);
+	}
+	const [column] = fit.columns;
+	if (column === undefined || "problem" in column) {
+		throw new Error(column?.problem ?? "no column");
+	}
+	const held = column.heldStart + column.heldEnd;
+	expect(held).toBeGreaterThan(0);
+	expect(held).toBeLessThanOrEqual(31 * 24);
+});
+
+test("a time that is not ISO 8601 is refused with an example of what is read", () => {
+	// Arrange
+	const table = parseCsv(csv([["01/01/2030 00:00", "1"]]));
+	if ("problem" in table) {
+		throw new Error(table.problem);
+	}
+
+	// Act
+	const fit = fitTable(
+		table,
+		{ time: 0, values: [1] },
+		readAxis(hours("2030-01-01T00:00", 2)),
+		LINE,
+	);
+
+	// Assert
+	expect(fit).toEqual({
+		problem:
+			"Row 2's time 01/01/2030 00:00 is not an ISO 8601 date and time. Write times as 2030-01-01T00:00, 2030-01-01 00:00:00 or 2030-01-01T00:00+01:00.",
+	});
+});
+
+test("one table fits many columns at once, each refused or fitted on its own", () => {
+	// Arrange
+	const table = parseCsv(
+		[
+			"utc_time,a,b,c",
+			"2030-01-01T00:00,1,x,10",
+			"2030-01-01T02:00,3,2,30",
+		].join("\n"),
+	);
+	if ("problem" in table) {
+		throw new Error(table.problem);
+	}
+
+	// Act
+	const fit = fitTable(
+		table,
+		{ time: 0, values: [1, 2, 3] },
+		readAxis(hours("2030-01-01T00:00", 3)),
+		LINE,
+	);
+
+	// Assert
+	if ("problem" in fit) {
+		throw new Error(fit.problem);
+	}
+	expect(
+		fit.columns.map((column) =>
+			"problem" in column ? column.problem : rounded(column.values),
+		),
+	).toEqual([[1, 2, 3], "Row 2 holds no number in b.", [10, 20, 30]]);
+	expect(fit.headers).toEqual(["utc_time", "a", "b", "c"]);
+});

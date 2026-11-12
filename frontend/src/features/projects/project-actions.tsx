@@ -13,6 +13,7 @@ import {
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
 import { DeleteProjectDialog } from "./delete-project-dialog";
+import { NewProjectDialog } from "./new-project-dialog";
 import { projectLabel } from "./reserved-project";
 
 // `networkCount` is undefined while the networks are loading or could not be
@@ -53,6 +54,7 @@ export function ProjectActions({
 	networkCount: number;
 }) {
 	const [deleting, setDeleting] = useState(false);
+	const [renaming, setRenaming] = useState(false);
 
 	return (
 		<>
@@ -69,6 +71,9 @@ export function ProjectActions({
 					<DotsThreeIcon />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="min-w-48">
+					<DropdownMenuItem onClick={() => setRenaming(true)}>
+						Rename project…
+					</DropdownMenuItem>
 					<DeleteProjectItem
 						project={project}
 						networkCount={networkCount}
@@ -81,6 +86,11 @@ export function ProjectActions({
 				networkCount={networkCount}
 				open={deleting}
 				onOpenChange={setDeleting}
+			/>
+			<NewProjectDialog
+				renaming={project}
+				open={renaming}
+				onOpenChange={setRenaming}
 			/>
 		</>
 	);

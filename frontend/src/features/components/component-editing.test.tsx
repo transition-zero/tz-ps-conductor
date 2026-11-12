@@ -1,18 +1,18 @@
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkStandardTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
@@ -58,8 +58,16 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	buses: componentTypeDescription("Bus", "buses", {
 		fields: [field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 })],
 		referenced_by: [
-			{ component_type: "Generator", field: "bus", port_family: false },
-			{ component_type: "Line", field: "bus0", port_family: false },
+			{
+				component_type: "Generator",
+				field: "bus",
+				pattern: null,
+			},
+			{
+				component_type: "Line",
+				field: "bus0",
+				pattern: null,
+			},
 		],
 	}),
 	lines: componentTypeDescription("Line", "lines", {
@@ -236,7 +244,7 @@ test("a changed cell is marked and its Revert takes it out of the draft", async 
 	// Act
 	await waitFor(async () =>
 		expect(await cell("ES1-ccgt", "marginal_cost")).toHaveClass(
-			"bg-warning/25",
+			"bg-warning-accent/25",
 		),
 	);
 	await userEvent.click(
@@ -249,7 +257,7 @@ test("a changed cell is marked and its Revert takes it out of the draft", async 
 	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
 	expect(await cell("ES1-ccgt", "marginal_cost")).toHaveTextContent("61");
 	expect(await cell("ES1-ccgt", "marginal_cost")).not.toHaveClass(
-		"bg-warning/25",
+		"bg-warning-accent/25",
 	);
 });
 
@@ -482,6 +490,45 @@ test("a field that may name a standard type also lists the framework's", async (
 	);
 });
 
+test("a reference picker's reset names a default it can show, and not NaN", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/lines", () =>
+			HttpResponse.json(
+				componentTypeDescription("Line", "lines", {
+					fields: [
+						field("bus0", {
+							display_name: "Bus0",
+							value_type: "string",
+							required: true,
+							references: fieldReference("Bus"),
+						}),
+						field("type", {
+							display_name: "Type",
+							value_type: "string",
+							default: "NaN",
+							references: fieldReference("LineType", {
+								strength: "advisory",
+								also_catalogue: true,
+							}),
+						}),
+					],
+				}),
+			),
+		),
+	);
+	await renderComponentGrid("lines");
+
+	// Act
+	await userEvent.dblClick(await cell("L1", "type"));
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: "Reset to default" }),
+	).toBeInTheDocument();
+});
+
 test("a rename rewrites a draft reference to the old name", async () => {
 	// Arrange
 	arrange();
@@ -511,6 +558,64 @@ test("a rename rewrites a draft reference to the old name", async () => {
 			"2 unsaved changes",
 		),
 	).toBeInTheDocument();
+});
+
+test("a rename rewrites each member its referrer's family pattern matches", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Line", "lines"),
+				componentTypeSummary("LineType", "line_types"),
+				componentTypeSummary("Link", "links"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/buses", () =>
+			HttpResponse.json(
+				componentTypeDescription("Bus", "buses", {
+					fields: [
+						field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 }),
+					],
+					referenced_by: [
+						{
+							component_type: "Link",
+							field: "bus",
+							pattern: String.raw`^bus(?:[2-9]|[1-9]\d+|\[[^\]]+\])(?![\s\S])`,
+						},
+					],
+				}),
+			),
+		),
+	);
+	storeDraft([
+		{
+			op: "create",
+			type: "links",
+			name: "ES3-link",
+			body: { bus2: "ES3", "bus[nodes=north]": "ES3", busy: "ES3" },
+		},
+	]);
+	await renderComponentGrid("buses");
+
+	// Act
+	await editCell("ES3", "name", "Name", "ES3-north");
+
+	// Assert
+	await waitFor(() =>
+		expect(storedDraft().entries).toContainEqual({
+			op: "create",
+			type: "links",
+			name: "ES3-link",
+			body: {
+				bus2: "ES3-north",
+				"bus[nodes=north]": "ES3-north",
+				busy: "ES3",
+			},
+		}),
+	);
 });
 
 test("a rename onto a name in use stays in the editor with the reason", async () => {

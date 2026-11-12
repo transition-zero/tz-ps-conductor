@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-durable-runner"
 version = "0.1.0"
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.13,<3.15"
 # The only package that declares dbos; the contracts alone, so installing durability
 # does not pull the runner in.
 dependencies = [
@@ -12,8 +12,9 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Its own tests construct a SqliteRunStore, so they need the driver back.
-dev = ["tz-ps-datawarehouse[sqlite]"]
+# Its own tests construct a SqliteRunStore, so they need the driver back, and launch DBOS
+# on tz-ps-testing's PostgreSQL server.
+dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
 
 [build-system]
 requires = ["hatchling"]
@@ -26,6 +27,7 @@ packages = ["src/tz_ps_durable_runner"]
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

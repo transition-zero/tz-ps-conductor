@@ -24,10 +24,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
-    ExtendedFloat,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -61,6 +61,7 @@ def _parameter_type(name: str, *, is_output: bool, support: SeriesSupport) -> Pa
         series_support=support,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
@@ -154,12 +155,14 @@ def _kept(count: int) -> tuple[int, ...]:
     return tuple(index for index in range(1, count) if index != 300)
 
 
-def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...] | None:
+def _series_of(network: NetworkModel, attribute: str) -> tuple[float, ...] | None:
     held = network.find_component(
         ComponentModel(name="gas", component_type="Generator").component_key
     )
     assert held is not None
-    return {parameter.attribute: parameter.values for parameter in held.parameters}.get(attribute)
+    return {
+        parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+    }.get(attribute)
 
 
 def _slice(warehouse: NetworkWarehouse, count: int) -> NetworkModel:
@@ -208,10 +211,13 @@ class TestASliceCutsEverySeries:
         assert set(lengths.values()) == {len(_kept(count))}
 
     def test_the_cut_reaches_where_non_versioned_reads_the_network(
-        self, warehouse: NetworkWarehouse, count: int, tmp_path: Path
+        self, warehouse: NetworkWarehouse, count: int, tmp_path: Path, writes_json_records: bool
     ) -> None:
         warehouse.update(KEY, TimestepsChange(_kept(count)), "slice timesteps")
 
+        if not writes_json_records:
+            assert not JsonNetworkWarehouse(tmp_path).exists(KEY)
+            return
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert mirrored.timesteps == tuple(f"t{index}" for index in _kept(count))
         assert _series_of(mirrored, "p_min_pu") == tuple(float(i) for i in _kept(count))

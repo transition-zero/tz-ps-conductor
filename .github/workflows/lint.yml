@@ -1,9 +1,9 @@
 name: Lint
 
 # The root `make lint` covers the whole repo — repo-wide hooks, backend
-# ruff/mypy, and frontend and desktop biome — so this runs with no `paths:` filter. That is
-# also what lets it be a required status check: a path-filtered job would stay
-# pending forever on a PR that misses its filter.
+# ruff/mypy, and frontend-sdk, frontend, frontend-next and desktop biome — so this runs
+# with no `paths:` filter. That is also what lets it be a required status check: a
+# path-filtered job would stay pending forever on a PR that misses its filter.
 # The pull_request trigger carries no `branches:` filter, so a PR onto a feature
 # branch is tested too: work that lands through a stack would otherwise reach main
 # having never run this. `push` stays scoped to main, which is the only branch
@@ -24,9 +24,7 @@ permissions:
   contents: read
 
 jobs:
-  # Lint results don't vary by interpreter, so this resolves the newest supported
-  # Python and runs once. It stays on Linux because `make lint` drives pre-commit,
-  # whose hooks are all bash.
+  # It stays on Linux because `make lint` drives pre-commit, whose hooks are all bash.
   lint:
     if: >-
       github.event_name != 'pull_request'
@@ -38,41 +36,47 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
       # backend/pyproject.toml's requires-python is the only place that names a
       # Python version, so read it from there rather than pinning a second copy.
-      - name: Resolve supported Python versions
+      - name: Resolve the Python version
         id: resolve
         working-directory: backend
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
-      - name: Set up Python ${{ steps.resolve.outputs.latest }}
+      - name: Set up Python ${{ steps.resolve.outputs.version }}
         working-directory: backend
-        run: uv python install ${{ steps.resolve.outputs.latest }}
+        run: uv python install ${{ steps.resolve.outputs.version }}
 
       - name: Sync dependencies
         working-directory: backend
         run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
 
-      # `make lint` runs Biome through the frontend's and the desktop's own targets,
-      # so the Node toolchain has to be here even though nothing else in this job is JS.
+      # `make lint` runs Biome through the SDK's, the frontend's and the desktop's own
+      # targets, so the Node toolchain has to be here even though nothing else in this job
+      # is JS.
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: |
+            frontend-sdk/pnpm-lock.yaml
             frontend/pnpm-lock.yaml
             desktop/pnpm-lock.yaml
+
+      - name: Install frontend-sdk dependencies
+        working-directory: frontend-sdk
+        run: pnpm install --frozen-lockfile
 
       - name: Install frontend dependencies
         working-directory: frontend
@@ -80,6 +84,19 @@ jobs:
 
       - name: Install desktop dependencies
         working-directory: desktop
+        run: pnpm install --frozen-lockfile
+
+      # frontend-next follows each new LTS while the others stay on Node 22. This
+      # setup comes last, so `make lint` runs every tree's Biome on it.
+      - name: Set up Node for frontend-next
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: frontend-next/pnpm-lock.yaml
+
+      - name: Install frontend-next dependencies
+        working-directory: frontend-next
         run: pnpm install --frozen-lockfile
 
       - name: Lint

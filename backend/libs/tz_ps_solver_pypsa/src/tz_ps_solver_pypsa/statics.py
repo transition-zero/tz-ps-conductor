@@ -6,7 +6,6 @@ duck-typed importer in tz_ps_pypsa.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,10 +13,10 @@ from typing import Any
 import pypsa
 from tz_ps_models import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     SOLVE_TIME,
     ComponentModel,
     ComponentType,
-    ExtendedFloat,
     Framework,
     NetworkModel,
     Parameter,
@@ -62,11 +61,11 @@ def _build_pypsa_value(parameter: Parameter) -> Any:
     """
     match parameter.value_kind:
         case ValueKind.CONSTANT:
-            return parameter.values[0]
+            return float(parameter.values[0])
         case ValueKind.SERIES:
-            return list(parameter.values)
+            return parameter.values
         case ValueKind.CURVE:
-            return dict(zip(parameter.x_values, parameter.values, strict=True))
+            return dict(zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True))
         case _:
             # Matched on the kind rather than defaulting to a series, so a kind
             # added later fails here instead of being silently mis-read.
@@ -77,16 +76,18 @@ def _build_pypsa_value(parameter: Parameter) -> Any:
 class SolveMeasurements:
     objective: float
     seconds: float
-    constraints: Mapping[str, float | bool] = field(default_factory=dict)
-    """Each custom constraint's dual and whether it binds, under the network metadata keys
+    constraints: Mapping[str, float | bool | str] = field(default_factory=dict)
+    """Each single-row constraint's value, slack, dual and whether it binds, and why each
+    GlobalConstraint PyPSA built no row for is not applied, under the network metadata keys
     ``tz_ps_models`` names."""
+    objective_constant: float = 0.0
 
 
 def build_solved_network(
     model: NetworkModel, solved: pypsa.Network, outcome: SolveMeasurements
 ) -> SolvedNetwork:
     """Read back only what the solve produced, driven by the framework's output fields."""
-    declared_types = _build_component_types_by_name(model)
+    declared_types = build_component_types_by_name(model)
     return SolvedNetwork(
         document=_build_output_document(model, solved, declared_types, outcome),
         frames=tuple(_build_solved_frames(declared_types, solved)),
@@ -104,6 +105,7 @@ def _build_output_document(
         metadata={
             **outcome.constraints,
             OBJECTIVE: outcome.objective,
+            OBJECTIVE_CONSTANT: outcome.objective_constant,
             SOLVE_TIME: outcome.seconds,
         },
         timesteps=[str(snapshot) for snapshot in solved.snapshots],
@@ -115,7 +117,7 @@ def _build_output_document(
     )
 
 
-def _build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
+def build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
     framework = Framework.get(model.framework_name)
     return {
         name: framework.get_component_type(name)
@@ -161,16 +163,11 @@ def _build_solved_frames(
                 yield SolvedFrame(name, attribute, frame)
 
 
-def _as_number(value: Any) -> ExtendedFloat | None:
+def _as_number(value: Any) -> float | None:
     """None where the solved value is not a number at all: pypsa's static frame marks
     ``control`` an output and holds the word ``Slack`` in it, and a result parameter
     carries numbers."""
     scalar = value.item() if hasattr(value, "item") else value
     if isinstance(scalar, bool) or not isinstance(scalar, (int, float)):
         return None
-    number = float(scalar)
-    if math.isnan(number):
-        return "NaN"
-    if math.isinf(number):
-        return "Infinity" if number > 0 else "-Infinity"
-    return number
+    return float(scalar)

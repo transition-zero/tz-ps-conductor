@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from python_multipart import MultipartParser
 from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import parse_options_header
+from tz_ps_models import NulCharacterError, validate_storable_text
 
 if TYPE_CHECKING:
     from python_multipart.multipart import MultipartCallbacks
@@ -87,7 +88,15 @@ def open_file_part(body: Iterator[bytes], content_type: str, field_name: str) ->
                 ("body", field_name), f"a file part named {field_name!r} is required"
             )
         _write(parser, chunk)
+    _validate_storable_file_name(reader.file_name, field_name)
     return FilePart(reader.file_name, _iterate_file_bytes(reader, parser, body))
+
+
+def _validate_storable_file_name(file_name: str, field_name: str) -> None:
+    try:
+        validate_storable_text(file_name)
+    except NulCharacterError as refusal:
+        _raise_invalid_body(("body", field_name), str(refusal))
 
 
 def _iterate_file_bytes(

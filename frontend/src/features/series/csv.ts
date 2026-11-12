@@ -1,5 +1,6 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import Papa from "papaparse";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import { guardFormula, unguardFormula } from "#/lib/formula-guard";
 
 export interface CsvRow {
 	/** The row's 1-based number in the file, blank rows counted. */
@@ -23,21 +24,6 @@ export type LabelsRead =
 const DATE_LIKE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?/;
 
 const TIMESTEP_HEADER = /^timesteps?$/i;
-
-// A spreadsheet runs a cell that opens with one of these as a formula. Written text
-// gets a leading `'`, so a label that already opens with quotes before one of them
-// takes another, and reading removes exactly one.
-const FORMULA_START = /^'*[=+\-@\t\r]/;
-
-const GUARDED = /^'+[=+\-@\t\r]/;
-
-function guardFormula(text: string): string {
-	return FORMULA_START.test(text) ? `'${text}` : text;
-}
-
-function unguardFormula(text: string): string {
-	return GUARDED.test(text) ? text.slice(1) : text;
-}
 
 export function isDateLike(value: string): boolean {
 	return DATE_LIKE.test(value.trim());
@@ -268,89 +254,6 @@ function width(cells: readonly string[]): number {
 	return filled;
 }
 
-export interface TimestepRow {
-	label: string;
-	row: number;
-}
-
-export interface TimestepValue extends TimestepRow {
-	value: ExtendedFloat;
-}
-
-export type SeriesCsv =
-	| ({ columns: 1 } & ValueColumn)
-	| {
-			columns: 2;
-			delimiter: string;
-			pairs: TimestepValue[];
-			header: SeriesHeaderRead | undefined;
-	  };
-
-export type SeriesCsvRead = SeriesCsv | { problem: string };
-
-// The label in `column` of each file row that holds a value.
-function timestepsOf(
-	rows: readonly CsvRow[],
-	valueRows: readonly number[],
-	column = 0,
-): TimestepRow[] | { problem: string } {
-	const cells = new Map(rows.map(({ row, cells }) => [row, cells]));
-	const labels: TimestepRow[] = [];
-	for (const row of valueRows) {
-		const label = unguardFormula((cells.get(row)?.[column] ?? "").trim());
-		if (label === "") {
-			return { problem: `Row ${row} has a value but no timestep.` };
-		}
-		labels.push({ label, row });
-	}
-	return labels;
-}
-
-export interface SeriesColumns {
-	/** Undefined reads the values in axis order, as a one-column file does. */
-	labels: number | undefined;
-	values: number;
-}
-
-function readTwoColumns(
-	rows: readonly CsvRow[],
-	delimiter: string,
-	{ labels: labelsColumn, values }: { labels: number; values: number },
-): SeriesCsvRead {
-	const column = readValueColumn(rows, values, delimiter, "skip");
-	if ("problem" in column) {
-		return column;
-	}
-	const labels = timestepsOf(rows, column.rows, labelsColumn);
-	if ("problem" in labels) {
-		return labels;
-	}
-	const pairs = labels.map(({ label, row }, index) => ({
-		label,
-		row,
-		value: column.values[index] ?? 0,
-	}));
-	return { columns: 2, delimiter, pairs, header: column.header };
-}
-
-/** One column of values in axis order, or two: a timestep and its value. */
-export function readSeriesCsv(
-	table: CsvTable,
-	{ labels, values }: SeriesColumns,
-): SeriesCsvRead {
-	if (labels !== undefined) {
-		return readTwoColumns(table.rows, table.delimiter, { labels, values });
-	}
-	const column = readValueColumn(table.rows, values, table.delimiter);
-	return "problem" in column ? column : { columns: 1, ...column };
-}
-
-export function defaultSeriesColumns(table: CsvTable): SeriesColumns {
-	return table.columns <= 1
-		? { labels: undefined, values: 0 }
-		: { labels: 0, values: 1 };
-}
-
 export function seriesHeader(attribute: string, unit: string | null): string {
 	return unit === null ? attribute : `${attribute} [${unit}]`;
 }
@@ -368,82 +271,6 @@ export function writeSeriesCsv(
 			values === undefined ? "" : String(values[index] ?? ""),
 		]),
 	});
-}
-
-export interface WideColumn {
-	header: SeriesHeaderRead;
-	/** File row -> value; a blank cell has no entry. */
-	values: Map<number, ExtendedFloat>;
-}
-
-export interface WideCsv {
-	delimiter: string;
-	/** Each file row holding a value, with its timestep. */
-	timesteps: TimestepRow[];
-	columns: WideColumn[];
-}
-
-export type WideCsvRead = WideCsv | { problem: string };
-
-const NAMES_ROW = "The first row names a component above each column; column";
-
-/** A timestep column, then one column per component under its name in the first row. */
-export function readWideCsv(text: string): WideCsvRead {
-	const read = parseCsv(text);
-	if ("problem" in read) {
-		return read;
-	}
-	if (read.columns < 2) {
-		return {
-			problem:
-				"The file has no component columns. Put each component's values in a column after the timestep.",
-		};
-	}
-	const columns: WideColumn[] = [];
-	const named = new Map<string, number>();
-	const valueRows = new Set<number>();
-	for (let column = 1; column < read.columns; column += 1) {
-		const name = (read.rows[0]?.cells[column] ?? "").trim();
-		if (name === "" || readValue(name, read.delimiter) !== undefined) {
-			return { problem: `${NAMES_ROW} ${column + 1} has none.` };
-		}
-		const header = readSeriesHeader(name);
-		const component = header.name;
-		const earlier = named.get(component);
-		if (earlier !== undefined) {
-			return {
-				problem: `${component} heads columns ${earlier} and ${column + 1}. Each component takes one column.`,
-			};
-		}
-		named.set(component, column + 1);
-		const values = readValueColumn(read.rows, column, read.delimiter, "skip");
-		if ("problem" in values) {
-			if (values.problem !== "The file holds no values.") {
-				return { problem: `${component}: ${values.problem}` };
-			}
-			columns.push({ header, values: new Map() });
-			continue;
-		}
-		for (const row of values.rows) {
-			valueRows.add(row);
-		}
-		columns.push({
-			header,
-			values: new Map(
-				values.rows.map((row, index) => [row, values.values[index] ?? 0]),
-			),
-		});
-	}
-	if (valueRows.size === 0) {
-		return { problem: "The file holds no values." };
-	}
-	const timesteps = timestepsOf(
-		read.rows,
-		[...valueRows].sort((a, b) => a - b),
-	);
-	return "problem" in timesteps
-		? timesteps
-		: { delimiter: read.delimiter, timesteps, columns };
 }
 
 // Without `columns` it is the template; a column left undefined is written empty.

@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-ports"
 version = "0.1.0"
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.13,<3.15"
 # The plug-in contracts (Solver, Executor) + the failure vocabulary that
 # adapters implement/raise. Depends only on the domain models, so a solver can
 # depend on this and stay unaware of the runner.
@@ -20,3 +20,6 @@ tz-ps-models = { workspace = true }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib"]
+markers = [
+    "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
+]

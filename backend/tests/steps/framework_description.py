@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,18 +11,22 @@ import yaml
 from httpx import Response
 from jsonschema import Draft202012Validator
 from pytest_bdd import given, parsers, then, when
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
     FieldReference,
     Framework,
     NetworkModel,
+    ParameterGroup,
     ParameterType,
+    PortFamily,
     ReferenceKind,
     StandardType,
     ValueType,
 )
 from tz_ps_pypsa.registry import load_registry_document
+from tz_ps_testing.paths import REPOSITORY
 
 from tests.steps.api_client import (
     build_client,
@@ -36,7 +39,7 @@ from tests.steps.api_client import (
 from tests.steps.api_lifecycle import LifecycleContext
 
 FRAMEWORKS_URL = "/api/frameworks"
-CONTRACT = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "core-api.yaml"
+CONTRACT = REPOSITORY / "contracts" / "openapi" / "core-api.yaml"
 
 
 @dataclass
@@ -225,6 +228,7 @@ def _build_parameter_type(framework: str, name: str, description: str) -> Parame
         display_name=name,
         description=description,
         is_output_field=False,
+        kind=AttributeKind.INPUT,
     )
 
 
@@ -263,6 +267,43 @@ def _(
 
 @given(
     parsers.parse(
+        'a stub framework "{framework}" declaring a "{component_type}" at "{url_token}" '
+        'whose output "{output}" sits after its input "{input_}" in group "{group}"'
+    )
+)
+def _(
+    framework_read_context: FrameworkReadContext,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    component_type: str,
+    url_token: str,
+    output: str,
+    input_: str,
+    group: str,
+) -> None:
+    declared = ComponentType(
+        name=component_type,
+        url_token=url_token,
+        framework_name=framework,
+        parameter_types=(
+            _build_parameter_type(framework, input_, "the input").model_copy(
+                update={"group": ParameterGroup(group)}
+            ),
+            _build_parameter_type(framework, output, "the output").model_copy(
+                update={
+                    "is_output_field": True,
+                    "kind": AttributeKind.RESULT,
+                    "group": ParameterGroup(group),
+                    "paired_input": input_,
+                }
+            ),
+        ),
+    )
+    _install_stub(framework_read_context, monkeypatch, _StubFramework(framework, (declared,)))
+
+
+@given(
+    parsers.parse(
         'a stub framework "{framework}" declaring "{first}" at "{first_token}", then '
         '"{second}" at "{second_token}", each naming a "{target}" at "{target_token}"'
     )
@@ -292,6 +333,54 @@ def _(
     target_type = ComponentType(name=target, url_token=target_token, framework_name=framework)
     _install_stub(
         framework_read_context, monkeypatch, _StubFramework(framework, (*declared, target_type))
+    )
+
+
+@given(
+    parsers.parse(
+        'a stub framework "{framework}" declaring a "{component_type}" at "{url_token}" '
+        'with a port family "{family}" based on "{base}"'
+    )
+)
+def _(
+    framework_read_context: FrameworkReadContext,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    component_type: str,
+    url_token: str,
+    family: str,
+    base: str,
+) -> None:
+    declared = ComponentType(
+        name=component_type,
+        url_token=url_token,
+        framework_name=framework,
+        parameter_types=(_build_parameter_type(framework, base, "the base"),),
+        port_families=(
+            PortFamily(name=family, base=base, input=True, pattern=rf"^{family}\d+(?![\s\S])"),
+        ),
+    )
+    _install_stub(framework_read_context, monkeypatch, _StubFramework(framework, (declared,)))
+
+
+@when(
+    parsers.parse('the stub framework\'s port family "{family}" lists its members as "{members}"')
+)
+def _(framework_read_context: FrameworkReadContext, family: str, members: str) -> None:
+    stub = framework_read_context.stub
+    assert stub is not None, "no stub framework was installed"
+    stub.declared = tuple(
+        declared.model_copy(
+            update={
+                "port_families": tuple(
+                    listed.model_copy(update={"members": members})
+                    if listed.name == family
+                    else listed
+                    for listed in declared.port_families
+                )
+            }
+        )
+        for declared in stub.declared
     )
 
 
@@ -332,6 +421,69 @@ def _(
 ) -> None:
     etag = _as_form(_first_etag(framework_read_context), form)
     _send(lifecycle_context, _build_type_url(read, framework), etag)
+
+
+_DESCRIBED_READ = r'(?P<read>the component type list|component type "[^"]+"|the solve options)'
+
+
+def _build_described_url(read: str, framework: str, descriptions: bool) -> str:
+    if read == "the solve options":
+        url = f"{FRAMEWORKS_URL}/{framework}/solve-options"
+    else:
+        url = _build_type_url(read, framework)
+    return f"{url}?descriptions=true" if descriptions else url
+
+
+@when(
+    parsers.re(
+        _DESCRIBED_READ + r' of framework "(?P<framework>[^"]+)" (?:is|are) read '
+        r"without asking for descriptions$"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    framework_read_context: FrameworkReadContext,
+    read: str,
+    framework: str,
+) -> None:
+    url = _build_described_url(read, framework, descriptions=False)
+    framework_read_context.first = _send(lifecycle_context, url)
+
+
+@when(
+    parsers.re(
+        _DESCRIBED_READ + r' of framework "(?P<framework>[^"]+)" (?:is|are) read '
+        r"asking for descriptions$"
+    )
+)
+def _(lifecycle_context: LifecycleContext, read: str, framework: str) -> None:
+    _send(lifecycle_context, _build_described_url(read, framework, descriptions=True))
+
+
+def _iterate_objects(value: Any) -> Any:
+    if isinstance(value, dict):
+        yield value
+        for held in value.values():
+            yield from _iterate_objects(held)
+    elif isinstance(value, list):
+        for held in value:
+            yield from _iterate_objects(held)
+
+
+@then("no object in the body carries a description")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _response(lifecycle_context).json()
+    assert [held for held in _iterate_objects(body) if "description" in held] == []
+
+
+@then("every type, field and option in the body carries its description")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _response(lifecycle_context).json()
+    described = body["items"] if "items" in body else [body, *body["fields"]]
+    assert len(described) > 1
+    for held in described:
+        assert isinstance(held.get("description"), str), held
+    assert any(held["description"] for held in described), described
 
 
 @when("GET /api/component-types is requested")
@@ -383,11 +535,14 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
             "required": parameter_type.required,
             "series_support": parameter_type.series_support.value,
             "is_output": parameter_type.is_output_field,
+            "kind": parameter_type.kind.value,
             "curve": None if parameter_type.curve is None else parameter_type.curve.model_dump(),
             "references": None
             if parameter_type.references is None
             else parameter_type.references.model_dump(mode="json"),
             "default_rank": parameter_type.default_rank,
+            "group": None if parameter_type.group is None else parameter_type.group.value,
+            "paired_input": parameter_type.paired_input,
         }
         for parameter_type in declared
     ]
@@ -415,6 +570,23 @@ def _(
 def _(lifecycle_context: LifecycleContext, framework: str) -> None:
     etag = _response(lifecycle_context).headers["ETag"]
     assert etag == f'"{Framework.get(framework).revision}"'
+
+
+@then(parsers.parse('the ETag is not framework "{framework}"\'s revision, quoted'))
+def _(lifecycle_context: LifecycleContext, framework: str) -> None:
+    etag = _response(lifecycle_context).headers["ETag"]
+    assert etag != f'"{Framework.get(framework).revision}"'
+
+
+@when(
+    parsers.re(
+        _TYPE_READ + r' of framework "(?P<framework>[^"]+)" (?:is|are) read with the '
+        r"framework's revision as its ETag"
+    )
+)
+def _(lifecycle_context: LifecycleContext, read: str, framework: str) -> None:
+    etag = f'"{Framework.get(framework).revision}"'
+    _send(lifecycle_context, _build_type_url(read, framework), etag)
 
 
 @then("the ETag is not the one the first read was served")
@@ -474,10 +646,22 @@ def _(lifecycle_context: LifecycleContext, name: str, references: str) -> None:
     assert field["references"] == json.loads(references), field
 
 
+@then(parsers.parse('field "{name}" has kind "{kind}"'))
+def _(lifecycle_context: LifecycleContext, name: str, kind: str) -> None:
+    field = _find_field(lifecycle_context, name)
+    assert field.get("kind") == kind, field
+
+
 @then(parsers.parse('field "{name}" has default rank {rank}'))
 def _(lifecycle_context: LifecycleContext, name: str, rank: str) -> None:
     field = _find_field(lifecycle_context, name)
     assert field["default_rank"] == json.loads(rank), field
+
+
+@then(parsers.parse('field "{name}" has group {group} and paired input {paired}'))
+def _(lifecycle_context: LifecycleContext, name: str, group: str, paired: str) -> None:
+    field = _find_field(lifecycle_context, name)
+    assert (field["group"], field["paired_input"]) == (json.loads(group), json.loads(paired)), field
 
 
 @then(parsers.re(r"its ranked (?P<kind>inputs|outputs) are, in rank order, (?P<names>.+)"))
@@ -502,7 +686,7 @@ def _list_referrers(context: LifecycleContext) -> list[str]:
     return [
         f"{referrer['component_type']}.{referrer['field']}"
         for referrer in _response(context).json()["referenced_by"]
-        if not referrer["port_family"]
+        if referrer["pattern"] is None
     ]
 
 
@@ -516,9 +700,38 @@ def _(lifecycle_context: LifecycleContext, family: str, first: str, second: str)
     families = [
         referrer["component_type"]
         for referrer in listed
-        if referrer["port_family"] and referrer["field"] == family
+        if referrer["pattern"] is not None and referrer["field"] == family
     ]
     assert families == [first, second], listed
+
+
+@then(
+    parsers.parse(
+        'the "{family}" port family of "{component_type}" is listed among the referrers '
+        "with its pattern"
+    )
+)
+def _(lifecycle_context: LifecycleContext, family: str, component_type: str) -> None:
+    declared = Framework.get("pypsa").get_component_type(component_type).port_families
+    pattern = next(port.pattern for port in declared if port.name == family)
+    listed = _response(lifecycle_context).json()["referenced_by"]
+    expected = {
+        "component_type": component_type,
+        "field": family,
+        "pattern": pattern,
+    }
+    assert expected in listed, listed
+
+
+@then(parsers.parse('the referrer "{component_type}.{field}" carries no pattern'))
+def _(lifecycle_context: LifecycleContext, component_type: str, field: str) -> None:
+    listed = _response(lifecycle_context).json()["referenced_by"]
+    expected = {
+        "component_type": component_type,
+        "field": field,
+        "pattern": None,
+    }
+    assert expected in listed, listed
 
 
 @then(parsers.re(r'the type is referenced by (?P<referrers>"[^"]+"(?:, "[^"]+")*)$'))
@@ -547,13 +760,13 @@ def _(lifecycle_context: LifecycleContext) -> None:
     def rank(referrer: dict[str, Any]) -> tuple[str, int]:
         declared = framework.get_component_type(referrer["component_type"])
         names = [parameter_type.name for parameter_type in declared.parameter_types]
-        if referrer["port_family"]:
+        if referrer["pattern"] is not None:
             families = [family.name for family in declared.port_families]
             return declared.url_token, len(names) + families.index(referrer["field"])
         return declared.url_token, names.index(referrer["field"])
 
     listed = _response(lifecycle_context).json()["referenced_by"]
-    assert any(referrer["port_family"] for referrer in listed), listed
+    assert any(referrer["pattern"] is not None for referrer in listed), listed
     assert listed == sorted(listed, key=rank)
 
 
@@ -626,6 +839,14 @@ def _(
     assert re.fullmatch(family_pattern_context.pattern, member), families[family]
 
 
+@then(parsers.parse('its family "{family}" lists its members as "{members}"'))
+def _(lifecycle_context: LifecycleContext, family: str, members: str) -> None:
+    assert _response(lifecycle_context).status_code == 200
+    families = {listed["name"]: listed for listed in _port_families(lifecycle_context)}
+    assert family in families, sorted(families)
+    assert families[family].get("members") == members, families[family]
+
+
 @then(parsers.parse('the pattern does not match "{non_member}"'))
 def _(family_pattern_context: FamilyPatternContext, non_member: str) -> None:
     assert family_pattern_context.pattern
@@ -652,7 +873,7 @@ def _(
 def _(lifecycle_context: LifecycleContext, family_pattern_context: FamilyPatternContext) -> None:
     assert lifecycle_context.client is not None, "no API has been started"
     client = lifecycle_context.client
-    family_pattern_context.component = get(client, f"{components_url('techs')}/ccgt")
+    family_pattern_context.component = get(client, components_url("techs"))
     family_pattern_context.description = get(
         client, f"{FRAMEWORKS_URL}/calliope/component-types/techs"
     )
@@ -673,7 +894,7 @@ def _(family_pattern_context: FamilyPatternContext) -> None:
     component, description = family_pattern_context.component, family_pattern_context.description
     assert component is not None and component.status_code == 200
     assert description is not None and description.status_code == 200
-    held = component.json()["component"]
+    (held,) = [item for item in component.json()["items"] if item["name"] == "ccgt"]
     assert held[family_pattern_context.attribute] == 750.0, held
-    _validate_against_contract(contract, "VersionedComponent", component.json())
+    _validate_against_contract(contract, "ComponentPage", component.json())
     _validate_against_contract(contract, "ComponentTypeDescription", description.json())

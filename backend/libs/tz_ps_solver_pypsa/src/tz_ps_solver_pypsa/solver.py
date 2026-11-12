@@ -6,6 +6,8 @@ import importlib.util
 
 from tz_ps_models import SolveOptions
 from tz_ps_ports import (
+    MeasuresRequest,
+    MeasuresWriter,
     NetworkHandover,
     SolveOptionsBuilder,
     Solver,
@@ -13,7 +15,13 @@ from tz_ps_ports import (
     SolveRequest,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_pypsa.solve_options import METHOD, PYPSA_SOLVE_OPTIONS, SOLVER
+from tz_ps_pypsa.methods import PF
+from tz_ps_pypsa.solve_options import (
+    ALGORITHM,
+    PYPSA_SOLVE_OPTIONS,
+    SOLVER,
+    build_algorithm_description,
+)
 
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
@@ -33,9 +41,9 @@ def _read_licensed_solvers() -> tuple[str, ...]:
     return tuple(linopy.licensed_solvers)
 
 
-def _read_accepted_highs_methods() -> tuple[str, ...]:
-    """A HiGHS built without a method's features refuses it, and linopy ignores the
-    refusal and solves with the default, so only a method a throwaway instance accepts
+def _read_accepted_highs_algorithms() -> tuple[str, ...]:
+    """A HiGHS built without an algorithm's features refuses it, and linopy ignores the
+    refusal and solves with the default, so only an algorithm a throwaway instance accepts
     is offered."""
     if importlib.util.find_spec("highspy") is None:
         return ()
@@ -43,15 +51,15 @@ def _read_accepted_highs_methods() -> tuple[str, ...]:
 
     highs = highspy.Highs()  # type: ignore[no-untyped-call]
     highs.setOptionValue("output_flag", False)
-    declared = PYPSA_SOLVE_OPTIONS.get_option(METHOD).allowed_values or ()
+    declared = PYPSA_SOLVE_OPTIONS.get_option(ALGORITHM).allowed_values or ()
     return tuple(
-        method
-        for method in declared
-        if highs.setOptionValue("solver", method) == highspy.HighsStatus.kOk
+        algorithm
+        for algorithm in declared
+        if highs.setOptionValue("solver", algorithm) == highspy.HighsStatus.kOk
     )
 
 
-class PyPSASolver(Solver, SolveOptionsBuilder):
+class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
     framework = FRAMEWORK_NAME
 
     def __init__(self, dependencies: SolverDependencies) -> None:
@@ -65,18 +73,39 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
         if self._limits is not None:
             discard_left_scratch_files(self._limits.spill_directory)
         self._licensed_solvers = _read_licensed_solvers()
-        self._highs_methods = _read_accepted_highs_methods()
+        self._highs_algorithms = _read_accepted_highs_algorithms()
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
-        return declared.build_with_allowed_values(
-            SOLVER, self._licensed_solvers
-        ).build_with_allowed_values(METHOD, self._highs_methods)
+        """Narrows only what ``declared`` holds, because a method that solves nothing
+        declares no options."""
+        narrowed = declared
+        if declared.find_option(SOLVER) is not None:
+            narrowed = narrowed.build_with_allowed_values(SOLVER, self._licensed_solvers)
+        if declared.find_option(ALGORITHM) is not None:
+            narrowed = narrowed.build_with_allowed_values(
+                ALGORITHM,
+                self._highs_algorithms,
+                build_algorithm_description(self._highs_algorithms),
+            )
+        return narrowed
 
     def is_provisioned(self) -> bool:
         return _is_pypsa_importable()
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
+        from tz_ps_solver_pypsa._fix_methods import is_fix_method, solve_fix
+        from tz_ps_solver_pypsa._power_flow import solve_power_flow
         from tz_ps_solver_pypsa.solve import solve_handover
 
-        solve_handover(request, self._limits, self._log_poll_seconds)
+        if is_fix_method(request.method):
+            solve_fix(request, self._limits)
+        elif request.method == PF:
+            solve_power_flow(request, self._limits)
+        else:
+            solve_handover(request, self._limits, self._log_poll_seconds)
         return request.output_handover
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        from tz_ps_solver_pypsa.solve import write_measures_of_solved
+
+        write_measures_of_solved(request, self._limits)

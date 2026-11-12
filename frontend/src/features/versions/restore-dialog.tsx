@@ -1,11 +1,6 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
-import { toast } from "sonner";
-import { problemSlug, readProblem } from "#/features/forms/problem";
-import { invalidateLanded } from "#/features/networks/latest-run";
-import { invalidateAll } from "#/lib/invalidate-all";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSuspenseQueryOptions,
@@ -13,8 +8,14 @@ import {
 	getListNetworkVersionsSuspenseQueryOptions,
 	restoreNetworkVersion,
 	useRestoreNetworkVersion,
-} from "#/sdk/generated/networks/networks";
-import { getListRunsQueryKey } from "#/sdk/generated/runs/runs";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { problemSlug, readProblem } from "#/features/forms/problem";
+import { invalidateLanded } from "#/features/networks/latest-run";
+import { track } from "#/features/product-tips/track";
+import { invalidateAll } from "#/lib/invalidate-all";
 import { Alert } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -123,6 +124,7 @@ export function RestoreVersionDialog({
 			);
 			return;
 		}
+		track("version_restored");
 		setSettling(true);
 		await Promise.all([
 			invalidateLanded(queryClient, project, name),
@@ -186,7 +188,7 @@ export function RestoreVersionDialog({
 						onChange={(event) => setDescription(event.target.value)}
 					/>
 				</div>
-				<p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+				<p className="rounded-md border border-warning-accent/40 bg-warning-accent/10 px-3 py-2 text-sm">
 					The network's results are cleared, as for any edit: run it again to
 					solve v{version.version_number}'s content. An open draft on this
 					network will need re-applying.

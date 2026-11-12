@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import { defineAxis } from "./support/build";
 import { expect, test } from "./support/fixtures";
 import {
 	createNetwork,
@@ -51,9 +52,8 @@ async function pickTimestep(
 async function openNewNetwork(page: Page, project: string) {
 	await page.goto(projectUrl(project));
 	await page
-		.getByRole("main")
+		.getByRole("banner")
 		.getByRole("button", { name: "New network" })
-		.first()
 		.click();
 	const dialog = page.getByRole("dialog", { name: "New network" });
 	await expect(dialog.getByLabel("Name")).toHaveValue(/^New network \d+$/);
@@ -85,15 +85,14 @@ test.describe("a new network", () => {
 		await createProject(request, { name: "Iberia" });
 		const dialog = await openNewNetwork(page, "Iberia");
 		await dialog.getByLabel("Name").fill("Winter week");
-		await dialog
-			.getByRole("group", { name: "Time axis" })
-			.getByRole("tab", { name: "Define" })
-			.click();
-		await dialog.getByLabel("Start").fill("2030-01-01T00:00");
-		await dialog.getByLabel("End (inclusive)").fill("2030-01-07T23:00");
-		await dialog.getByRole("button", { name: "Hourly" }).click();
+		await defineAxis(dialog, {
+			start: "2030-01-01T00:00",
+			step: "Hourly",
+			length: "7",
+			lengthUnit: "days",
+		});
 		await expect(dialog.getByRole("status")).toHaveText(
-			"168 timesteps hourly, 2030-01-01T00:00 to 2030-01-07T23:00",
+			"168 steps · 2030-01-01 00:00 to 2030-01-07 23:00",
 		);
 
 		// Act
@@ -106,23 +105,18 @@ test.describe("a new network", () => {
 		await expect(
 			main.getByRole("heading", { name: "Winter week", level: 1 }),
 		).toBeVisible();
-		await expect(main.getByRole("link", { name: "PyPSA" })).toHaveAttribute(
-			"href",
-			"/frameworks/pypsa",
-		);
+		await expect(page.getByRole("banner").getByText("PyPSA")).toHaveCount(0);
 		await expect(
 			main.getByRole("link", { name: "v1 create network" }),
 		).toBeVisible();
 		await expect(definition(timeAxis(page), "Timesteps")).toHaveText("168");
 		await expect(definition(timeAxis(page), "First")).toHaveText(
-			"2030-01-01T00:00",
+			"2030-01-01 00:00",
 		);
 		await expect(definition(timeAxis(page), "Last")).toHaveText(
-			"2030-01-07T23:00",
+			"2030-01-07 23:00",
 		);
-		await expect(definition(main, "Time axis").first()).toHaveText(
-			"168 timesteps, 2030-01-01T00:00 to 2030-01-07T23:00, hourly",
-		);
+		await expect(definition(timeAxis(page), "Step")).toHaveText("Hourly");
 		await expectScreen(page, "network-new");
 	});
 });
@@ -148,10 +142,36 @@ test("New network shows a taken name's 409 at the field", async ({
 
 	// Assert
 	await expect(field).toHaveAttribute("aria-invalid", "true");
-	await expect(dialog.getByRole("alert")).toHaveText(
+	await expect(field).toHaveAccessibleDescription(
 		`network already exists for project '${project}', name 'Taken'`,
 	);
 	await expect(dialog).toBeVisible();
+});
+
+test("New network scrolls its fields at a short viewport and keeps its buttons in view", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const project = uniqueName(testInfo, "Iberia");
+	await createProject(request, { name: project });
+	await page.setViewportSize({ width: 1280, height: 400 });
+
+	// Act
+	const dialog = await openNewNetwork(page, project);
+	const lastField = dialog.getByRole("group", { name: "Time axis" });
+	await expect(lastField).not.toBeInViewport({ ratio: 1 });
+	await dialog.getByLabel("Name").hover();
+	await page.mouse.wheel(0, 1000);
+
+	// Assert
+	await expect(lastField).toBeInViewport({ ratio: 1 });
+	await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
+	await expect(
+		dialog.getByRole("button", { name: "Create network" }),
+	).toBeInViewport();
+	await page.mouse.wheel(0, -1000);
+	await expect(dialog.getByLabel("Name")).toBeInViewport();
 });
 
 test("the description is edited in place and survives a reload", async ({
@@ -162,22 +182,22 @@ test("the description is edited in place and survives a reload", async ({
 	const project = uniqueName(testInfo, "Iberia");
 	await emptyNetwork(request, project, "Day");
 	await page.goto(networkUrl(project, "Day"));
-	const main = page.getByRole("main");
+	const header = page.getByRole("banner");
 
 	// Act
-	await main
+	await header
 		.getByRole("button", { name: "Edit description: No description" })
 		.click();
-	await main
+	await header
 		.getByRole("textbox", { name: "Description" })
 		.fill("A day of hourly dispatch.");
-	await main.getByRole("textbox", { name: "Description" }).press("Enter");
+	await header.getByRole("textbox", { name: "Description" }).press("Enter");
 
 	// Assert
 	await expect(page.getByText("Changed the description of Day.")).toBeVisible();
 	await page.reload();
 	await expect(
-		main.getByRole("button", {
+		header.getByRole("button", {
 			name: "Edit description: A day of hourly dispatch.",
 		}),
 	).toBeVisible();
@@ -293,15 +313,12 @@ test("the network page moves on with component and series edits", async ({
 	await expect(
 		main.getByRole("link", { name: "v3 update series" }),
 	).toBeVisible();
-	await expect(definition(main, "Components").first()).toHaveText(
-		"1 bus, 1 generator",
-	);
 	await expect(definition(timeAxis(page), "Input series")).toHaveText("1 held");
-	await expect(
-		main
-			.getByRole("region", { name: "Components" })
-			.getByRole("link", { name: "Generator 1" }),
-	).toBeVisible();
+	const components = main.getByRole("region", { name: "Components" });
+	await expect(components.getByRole("link")).toHaveText([
+		/^Bus\s*1\s*No series$/,
+		/^Generator\s*1\s*1 series$/,
+	]);
 });
 
 test.describe("Edit time axis", () => {
@@ -315,9 +332,12 @@ test.describe("Edit time axis", () => {
 		await page.goto(networkUrl(project, "Day"));
 		await page.getByRole("button", { name: "Edit time axis" }).click();
 		const dialog = page.getByRole("dialog", { name: "Edit time axis" });
-		await dialog.getByLabel("Start").fill("2030-06-01T00:00");
-		await dialog.getByLabel("End (inclusive)").fill("2030-06-07T00:00");
-		await dialog.getByRole("button", { name: "Daily" }).click();
+		await defineAxis(dialog, {
+			start: "2030-06-01",
+			step: "Daily",
+			length: "7",
+			lengthUnit: "days",
+		});
 
 		// Act
 		await dialog.getByRole("button", { name: /^Replace/ }).click();
@@ -328,10 +348,10 @@ test.describe("Edit time axis", () => {
 		).toBeVisible();
 		await expect(definition(timeAxis(page), "Timesteps")).toHaveText("7");
 		await expect(definition(timeAxis(page), "First")).toHaveText(
-			"2030-06-01T00:00",
+			"2030-06-01 00:00",
 		);
 		await expect(definition(timeAxis(page), "Last")).toHaveText(
-			"2030-06-07T00:00",
+			"2030-06-07 00:00",
 		);
 		await expect(page.getByRole("link", { name: /^v2 / })).toBeVisible();
 	});
@@ -364,7 +384,7 @@ test.describe("Edit time axis", () => {
 		).toBeVisible();
 		await expect(definition(timeAxis(page), "Timesteps")).toHaveText("8");
 		await expect(definition(timeAxis(page), "First")).toHaveText(
-			"2030-01-01T06:00",
+			"2030-01-01 06:00",
 		);
 		await expect(definition(timeAxis(page), "Input series")).toHaveText(
 			"1 held",
@@ -468,7 +488,10 @@ test.describe("version history", () => {
 		await expect(summary).toContainText("Series: 1 added");
 
 		// Act
-		await main.getByRole("button", { name: "Swap" }).click();
+		await page
+			.getByRole("banner")
+			.getByRole("button", { name: "Swap" })
+			.click();
 
 		// Assert
 		await expect(main.getByRole("article", { name: "From" })).toContainText(
@@ -579,9 +602,6 @@ test.describe("Save as new network", () => {
 			.getByRole("button", { name: "Save as…" })
 			.click();
 		const dialog = page.getByRole("dialog", { name: "Save as new network" });
-		await expect(
-			dialog.getByRole("combobox", { name: "From version" }),
-		).toHaveText(/v2 Seed the Iberian network/);
 		await dialog.getByLabel("Name").fill("Before the wind");
 
 		// Act
@@ -596,7 +616,7 @@ test.describe("Save as new network", () => {
 	});
 });
 
-test("Load a model imports a PyPSA file as the network's first version", async ({
+test("Load a network imports a PyPSA file as the network's first version", async ({
 	page,
 	request,
 }, testInfo) => {
@@ -604,14 +624,16 @@ test("Load a model imports a PyPSA file as the network's first version", async (
 	const project = uniqueName(testInfo, "Imports");
 	await createProject(request, { name: project });
 	const dialog = await openNewNetwork(page, project);
-	await dialog.getByRole("tab", { name: "Load a model" }).click();
+	await dialog.getByRole("tab", { name: "Load a network" }).click();
 	await dialog.getByLabel("Name").fill("Old writer");
 	const chooser = page.waitForEvent("filechooser");
-	await dialog.getByRole("button", { name: "Model file" }).click();
+	await dialog
+		.getByRole("button", { name: "Network file Choose file" })
+		.click();
 	await (await chooser).setFiles(OLD_PYPSA_FILE);
 
 	// Act
-	await dialog.getByRole("button", { name: "Import model" }).click();
+	await dialog.getByRole("button", { name: "Import network" }).click();
 
 	// Assert
 	await expect(page).toHaveURL(networkUrl(project, "Old writer"), {
@@ -665,14 +687,17 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 	await expect(page.getByRole("button", { name: "Running…" })).toBeDisabled();
 	await pill.click();
 	const main = page.getByRole("main");
-	await expect(main.getByRole("heading", { name: /^Run / })).toBeVisible();
+	const header = page.getByRole("banner");
 	await expect(
-		main.getByRole("link", { name: `${project} / ${network}` }),
+		main.getByRole("heading", { name: "Optimize run of v3" }),
+	).toBeVisible();
+	await expect(
+		header.getByRole("link", { name: `${project} / ${network}` }),
 	).toBeVisible();
 	await expect(main.getByRole("list", { name: "Timeline" })).toContainText(
 		"Submitted",
 	);
-	await expect(main.getByText("Succeeded · objective 0")).toBeVisible({
+	await expect(header.getByText("Succeeded · objective 0")).toBeVisible({
 		timeout: 60_000,
 	});
 	await main.getByRole("tab", { name: "Log" }).click();
@@ -682,20 +707,22 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 	await expect(main.getByRole("list", { name: "Timeline" })).toContainText(
 		"Finished",
 	);
-	await main.getByRole("tab", { name: "Results" }).click();
+	const output = main.getByRole("region", { name: "Output version" });
+	await expect(output).toContainText("Solved from v3 update series");
+	await output.getByRole("link", { name: "Components" }).click();
 	await expect(
-		main.getByRole("region", { name: "Output version" }),
-	).toContainText("Solved from v3 update series");
-	await expect(
-		main.getByRole("button", { name: "Open the marginal_price series of ES" }),
-	).toHaveText("series · 24");
+		main.getByRole("button", { name: "Open the p series of ES" }),
+	).toHaveText("Series · 24");
 
 	// Act
-	await main.getByRole("link", { name: `${project} / ${network}` }).click();
+	await page
+		.getByRole("navigation", { name: "breadcrumb" })
+		.getByRole("link", { name: network, exact: true })
+		.click();
 
 	// Assert
 	await expect(
-		page.getByRole("link", { name: /^v4 results of run / }),
+		page.getByRole("link", { name: "v4 Optimize run of v3" }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("link", { name: "Succeeded · objective 0" }),

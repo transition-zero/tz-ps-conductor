@@ -1,18 +1,27 @@
 import type { useRender } from "@base-ui/react/use-render";
-import { useEffect, useState } from "react";
-import type { Run } from "#/sdk/generated/model/run";
-import type { RunStatus } from "#/sdk/generated/model/runStatus";
-import { StatusPill, type Tone } from "#/ui/components/status";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
+import { type ComponentProps, useEffect, useState } from "react";
+import { isClientError } from "#/lib/client-error";
+import { StatusDot, StatusPill, type Tone } from "#/ui/components/status";
 import {
 	failureWords,
 	formatElapsed,
 	formatObjective,
 	fullObjective,
 	isInFlight,
+	isPartlyConverged,
+	PARTLY_CONVERGED,
 } from "./run-format";
 
 export const RUN_POLL_MS = 5_000;
 export const LOG_POLL_MS = 2_000;
+
+// A 4xx answer stops the poll, because the next poll gets the same answer.
+export function pollWhile<Data>(isActive: (data: Data | undefined) => boolean) {
+	return ({ state }: { state: { data: Data | undefined; error: unknown } }) =>
+		isActive(state.data) && !isClientError(state.error) ? RUN_POLL_MS : false;
+}
 
 const TONE: Record<RunStatus, Tone> = {
 	queued: "neutral",
@@ -21,6 +30,10 @@ const TONE: Record<RunStatus, Tone> = {
 	failed: "danger",
 	cancelled: "neutral",
 };
+
+function toneOf(run: Run): Tone {
+	return isPartlyConverged(run) ? "warning" : TONE[run.status];
+}
 
 export function Elapsed({ since }: { since: string }) {
 	const [now, setNow] = useState(Date.now);
@@ -31,7 +44,7 @@ export function Elapsed({ since }: { since: string }) {
 	return formatElapsed((now - Date.parse(since)) / 1_000);
 }
 
-function describe(run: Run) {
+function describeStatus(run: Run) {
 	switch (run.status) {
 		case "queued":
 			return "Queued";
@@ -42,9 +55,11 @@ function describe(run: Run) {
 				</>
 			);
 		case "succeeded":
-			return run.objective == null
-				? "Succeeded"
-				: `Succeeded · objective ${formatObjective(run.objective)}`;
+			return run.objective != null
+				? `Succeeded · objective ${formatObjective(run.objective)}`
+				: isPartlyConverged(run)
+					? `Succeeded · ${PARTLY_CONVERGED}`
+					: "Succeeded";
 		case "failed":
 			return run.failure_reason == null
 				? "Failed"
@@ -54,22 +69,29 @@ function describe(run: Run) {
 	}
 }
 
+export function RunDot({
+	run,
+	...props
+}: Omit<ComponentProps<"span">, "children"> & { run: Run }) {
+	return <StatusDot tone={toneOf(run)} pulse={isInFlight(run)} {...props} />;
+}
+
 export function RunPill({
 	run,
 	...props
 }: Omit<useRender.ComponentProps<"span">, "children"> & { run: Run }) {
 	return (
 		<StatusPill
-			tone={TONE[run.status]}
+			tone={toneOf(run)}
 			pulse={isInFlight(run)}
 			title={
 				run.status === "succeeded" && run.objective != null
 					? `Objective ${fullObjective(run.objective)}`
-					: undefined
+					: run.warnings.map(({ detail }) => detail).join(" ") || undefined
 			}
 			{...props}
 		>
-			{describe(run)}
+			{describeStatus(run)}
 		</StatusPill>
 	);
 }

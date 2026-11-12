@@ -1,6 +1,17 @@
-import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import {
+	type QueryClient,
+	useQuery,
+	useSuspenseQueries,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { cn } from "cn";
+import {
+	ImportNetworkButton,
+	NewNetworkButton,
+} from "#/features/networks/new-network-dialog";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -8,8 +19,6 @@ import {
 } from "#/lib/data-grid";
 import { formatDate } from "#/lib/format-date";
 import { plural } from "#/lib/format-number";
-import type { Project } from "#/sdk/generated/model/project";
-import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
 	Empty,
 	EmptyContent,
@@ -27,7 +36,20 @@ import {
 } from "#/ui/components/page-header";
 import { NewProjectButton } from "./new-project-dialog";
 import { FIRST_PROJECTS_PAGE, laterProjectPages } from "./project-pages";
-import { isReservedProject, projectLabel } from "./reserved-project";
+import {
+	isReservedProject,
+	projectLabel,
+	RESERVED_PROJECT_DESCRIPTION,
+	reservedNetworksQueryOptions,
+	shownProjectNames,
+} from "./reserved-project";
+
+export function loadProjectsHome(queryClient: QueryClient) {
+	void queryClient.prefetchQuery(reservedNetworksQueryOptions());
+	return queryClient.ensureQueryData(
+		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
+	);
+}
 
 function ProjectNameCell({ data }: DataGridCellProps<Project>) {
 	if (data === undefined) {
@@ -60,7 +82,10 @@ const COLUMNS: DataGridColumn<Project>[] = [
 	{
 		colId: "description",
 		headerName: "Description",
-		valueGetter: ({ data }) => data?.description ?? "",
+		valueGetter: ({ data }) =>
+			data && isReservedProject(data.name)
+				? RESERVED_PROJECT_DESCRIPTION
+				: (data?.description ?? ""),
 		valueFormatter: ({ value }) => value || "No description",
 		cellClass: "text-muted-foreground",
 		filter: "text",
@@ -93,14 +118,18 @@ const projectId = (project: Project) => project.name;
 const isReserved = (project: Project) => isReservedProject(project.name);
 
 export function ProjectsHome() {
+	const navigate = useNavigate();
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
-	const projects = useSuspenseQueries(laterProjectPages(first));
-	const hasReserved = projects.some((project) =>
-		isReservedProject(project.name),
+	const listed = useSuspenseQueries(laterProjectPages(first));
+	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
+	const shown = shownProjectNames(
+		listed.map((project) => project.name),
+		unassigned,
 	);
-	const count = hasReserved ? first.total - 1 : first.total;
+	const projects = listed.filter((project) => shown.includes(project.name));
+	const count = projects.length;
 	const empty = count === 0;
 
 	return (
@@ -109,10 +138,13 @@ export function ProjectsHome() {
 				<PageHeaderHeading>
 					<PageHeaderTitle>Projects</PageHeaderTitle>
 					<PageHeaderSubtitle>
-						{empty ? "No projects yet" : plural(count, "project")}
+						Your power system projects, each holding the networks you build and
+						run.
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
+					<ImportNetworkButton />
+					<NewNetworkButton variant="outline" />
 					<NewProjectButton />
 				</PageHeaderActions>
 			</PageHeader>
@@ -131,16 +163,19 @@ export function ProjectsHome() {
 				</Empty>
 			) : (
 				<DataGrid
+					aria-label="Projects"
 					columns={COLUMNS}
 					rows={projects}
 					rowId={projectId}
 					first={isReserved}
+					onRowOpen={(project) =>
+						navigate({
+							to: "/projects/$project",
+							params: { project: project.name },
+						})
+					}
 					filterPlaceholder="Filter…"
-					summary={plural(
-						projects.filter((project) => !isReservedProject(project.name))
-							.length,
-						"project",
-					)}
+					summary={plural(count, "project")}
 				/>
 			)}
 		</PageBody>

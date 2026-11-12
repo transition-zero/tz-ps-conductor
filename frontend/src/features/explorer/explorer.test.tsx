@@ -1,16 +1,24 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
 import {
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListWorkflowsMockHandler } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { delay, HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import { failTheListing, tree } from "#/test/explorer";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import {
+	network,
+	networkPage,
+	project,
+	projectPage,
+	workflow,
+	workflowPage,
+} from "#/test/fixtures";
 import { serveIberiaWithBase } from "#/test/networks";
 import {
 	fireEvent,
@@ -21,6 +29,31 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+
+test.each([
+	"/projects",
+	"/frameworks",
+	"/frameworks/PyPSA/component-types/generators",
+])(
+	"on %s the rail is the projects tree, and no frameworks tree",
+	async (location) => {
+		// Arrange
+		server.use(
+			getListProjectsMockHandler(projectPage([project("Iberia 2035")])),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: location });
+
+		// Assert
+		expect(
+			await tree().findByRole("link", { name: "Iberia 2035" }),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("navigation", { name: "Frameworks" }),
+		).not.toBeInTheDocument();
+	},
+);
 
 async function projectItem(name: string) {
 	const item = (await tree().findByRole("link", { name })).closest("li");
@@ -42,11 +75,105 @@ test("<No Project> comes first, then the projects in the API's order", async () 
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	const names = (await tree().findAllByRole("link")).map(
-		(link) => link.textContent,
-	);
-	expect(names).toEqual(["<No Project>", "Acme", "beta"]);
+	await tree().findByRole("link", { name: "<No Project>" });
+	expect(
+		tree()
+			.getAllByRole("link")
+			.map((link) => link.textContent),
+	).toEqual(["<No Project>", "Acme", "beta"]);
 	expect(tree().queryByText("_unassigned")).not.toBeInTheDocument();
+});
+
+test("<No Project> is left out of the tree while it holds no networks", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getListProjectsMockHandler(
+			projectPage([project("Acme"), project("_unassigned"), project("beta")]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	await tree().findAllByRole("link");
+	await waitFor(() =>
+		expect(
+			tree()
+				.getAllByRole("link")
+				.map((link) => link.textContent),
+		).toEqual(["Acme", "beta"]),
+	);
+});
+
+function holdTheReservedListing() {
+	server.use(
+		http.get("*/projects/_unassigned/networks", async () => {
+			await delay("infinite");
+			return HttpResponse.json(networkPage([]));
+		}),
+	);
+}
+
+test("<No Project> is left out of the tree while its listing loads", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("Acme"), project("_unassigned"), project("beta")]),
+		),
+	);
+	holdTheReservedListing();
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	await tree().findByRole("link", { name: "beta" });
+	expect(
+		tree()
+			.getAllByRole("link")
+			.map((link) => link.textContent),
+	).toEqual(["Acme", "beta"]);
+});
+
+test("<No Project> is left out of the tree when its listing fails", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("Acme"), project("_unassigned")]),
+		),
+		http.get("*/projects/_unassigned/networks", () =>
+			HttpResponse.json({}, { status: 500 }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	await tree().findByRole("link", { name: "Acme" });
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(
+		tree().queryByRole("link", { name: "<No Project>" }),
+	).not.toBeInTheDocument();
+});
+
+test("on a network page in <No Project>, the tree shows it while its listing loads", async () => {
+	// Arrange
+	serveIberiaWithBase();
+	server.use(getGetProjectMockHandler(project("_unassigned")));
+	holdTheReservedListing();
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/_unassigned/networks/iberia-base",
+	});
+
+	// Assert
+	expect(
+		await tree().findByRole("link", { name: "<No Project>" }),
+	).toBeInTheDocument();
 });
 
 // Each renders a full 200-project page into the tree, which a shared CI runner takes
@@ -125,9 +252,14 @@ test(
 	PAGING_TIMEOUT,
 );
 
-test("a warehouse with no projects shows <No Project> and says so", async () => {
+test("a warehouse with networks only in <No Project> shows it and says there are no projects", async () => {
 	// Arrange
-	server.use(getListProjectsMockHandler(projectPage([project("_unassigned")])));
+	server.use(
+		getListProjectsMockHandler(projectPage([project("_unassigned")])),
+		getListNetworksMockHandler(
+			networkPage([network("_unassigned", "loose-network")]),
+		),
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: "/projects" });
@@ -138,6 +270,33 @@ test("a warehouse with no projects shows <No Project> and says so", async () => 
 	).toEqual(["<No Project>"]);
 	expect(tree().getByText("No projects yet.")).toBeInTheDocument();
 	await userEvent.click(tree().getByRole("button", { name: "New project" }));
+	expect(
+		await screen.findByRole("dialog", { name: "New project" }),
+	).toBeInTheDocument();
+});
+
+test("the tree's project list ends with New project, which opens the New project dialog", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Acme"), project("beta")]),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	const items = within(
+		(await tree().findByRole("link", { name: "beta" })).closest(
+			"ul",
+		) as HTMLElement,
+	).getAllByRole("listitem", { hidden: false });
+	expect(tree().queryByText("No projects yet.")).not.toBeInTheDocument();
+
+	// Act
+	const last = items[items.length - 1] as HTMLElement;
+	await userEvent.click(
+		within(last).getByRole("button", { name: "New project" }),
+	);
+
+	// Assert
 	expect(
 		await screen.findByRole("dialog", { name: "New project" }),
 	).toBeInTheDocument();
@@ -202,8 +361,10 @@ test("expanding a project loads its networks once and shows the count", async ()
 		getListProjectsMockHandler(
 			projectPage([project("_unassigned"), project("Sandbox")]),
 		),
-		getListNetworksMockHandler(() => {
-			requests += 1;
+		getListNetworksMockHandler(({ params }) => {
+			if (params.project === "Sandbox") {
+				requests += 1;
+			}
 			return networkPage([network("Sandbox", "scratch")]);
 		}),
 	);
@@ -223,7 +384,90 @@ test("expanding a project loads its networks once and shows the count", async ()
 	expect(requests).toBe(1);
 });
 
-test("expanding a project with no networks says so", async () => {
+function arrangeDemoWithWorkflows() {
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Demo")]),
+		),
+		getListNetworksMockHandler(networkPage([network("Demo", "base")])),
+		getListWorkflowsMockHandler(({ params }) =>
+			workflowPage(
+				params.project === "Demo"
+					? [workflow("raise-gas", "run-2"), workflow("price-check", "run-1")]
+					: [],
+			),
+		),
+	);
+}
+
+function treeLinkNames(): string[] {
+	return tree()
+		.getAllByRole("link")
+		.map((link) => link.textContent ?? "");
+}
+
+test("expanding a project lists its workflows after its networks, each a link to its latest run", async () => {
+	// Arrange
+	arrangeDemoWithWorkflows();
+	await renderWithRouter({ initialLocation: "/projects" });
+	await projectItem("Demo");
+
+	// Act
+	await userEvent.click(tree().getByRole("button", { name: "Expand Demo" }));
+
+	// Assert
+	expect(
+		await tree().findByRole("link", { name: "raise-gas" }),
+	).toHaveAttribute("href", "/workflow-runs/run-2");
+	expect(tree().getByRole("link", { name: "price-check" })).toHaveAttribute(
+		"href",
+		"/workflow-runs/run-1",
+	);
+	expect(treeLinkNames().slice(-3)).toEqual([
+		"base",
+		"raise-gas",
+		"price-check",
+	]);
+});
+
+test("on the page of a workflow's latest run, the workflow is selected", async () => {
+	// Arrange
+	arrangeDemoWithWorkflows();
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+	await tree().findByRole("link", { name: "raise-gas" });
+
+	// Act
+	await userEvent.click(tree().getByRole("link", { name: "raise-gas" }));
+
+	// Assert
+	const selected = tree().getByRole("link", { name: "raise-gas" });
+	await waitFor(() => expect(selected).toHaveAttribute("aria-current", "page"));
+	expect(selected).toHaveAttribute("data-active");
+	expect(tree().getByRole("link", { name: "price-check" })).not.toHaveAttribute(
+		"aria-current",
+	);
+});
+
+test("a project whose workflows cannot be listed says so", async () => {
+	// Arrange
+	arrangeDemoWithWorkflows();
+	server.use(
+		http.get("*/projects/:project/workflows", () =>
+			HttpResponse.json({}, { status: 500 }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+
+	// Assert
+	expect(
+		await tree().findByText("Workflows could not be loaded."),
+	).toBeInTheDocument();
+	expect(tree().getByRole("link", { name: "base" })).toBeInTheDocument();
+});
+
+test("expanding a project with no networks offers New network, which opens its dialog", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
@@ -233,12 +477,17 @@ test("expanding a project with no networks says so", async () => {
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
 	const item = await projectItem("Sandbox");
-
-	// Act
 	await userEvent.click(tree().getByRole("button", { name: "Expand Sandbox" }));
 
+	// Act
+	await userEvent.click(
+		await item.findByRole("button", { name: "New network" }),
+	);
+
 	// Assert
-	expect(await item.findByText("No networks.")).toBeInTheDocument();
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	expect(dialog).toBeVisible();
+	expect(within(dialog).getByLabelText("Project")).toHaveTextContent("Sandbox");
 });
 
 test("expanding a project whose networks cannot be listed says so", async () => {
@@ -330,7 +579,7 @@ test("Try again reloads a listing that failed", async () => {
 	expect(await tree().findByRole("link", { name: "Acme" })).toBeInTheDocument();
 });
 
-test("a project's node menu offers New network and Delete, <No Project>'s only New network", async () => {
+test("a project's node menu offers New network, Import network and Delete, <No Project>'s no Delete", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
@@ -355,8 +604,40 @@ test("a project's node menu offers New network and Delete, <No Project>'s only N
 	);
 
 	// Assert
-	expect(sandboxItems).toEqual(["New network", "Delete project"]);
-	expect(reservedItems).toEqual(["New network"]);
+	expect(sandboxItems).toEqual([
+		"New network",
+		"Import network",
+		"Delete project",
+	]);
+	expect(reservedItems).toEqual(["New network", "Import network"]);
+});
+
+test("Import network in a project's node menu opens New network on Load a network", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	await userEvent.click(
+		await tree().findByRole("button", { name: "Sandbox actions" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import network" }),
+	);
+
+	// Assert
+	const dialog = within(await screen.findByRole("dialog"));
+	expect(dialog.getByRole("tab", { name: "Load a network" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	expect(
+		dialog.getByText(/^Drop a NetCDF \(\.nc\) file of up to 1 GiB here/),
+	).toBeVisible();
 });
 
 test("deleting the open project with no networks from the tree sends no cascade and goes back to Projects", async () => {

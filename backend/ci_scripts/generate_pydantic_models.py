@@ -11,8 +11,8 @@ Rules applied mechanically (see issue #25):
   - registry defaults are documentation (``json_schema_extra``), never
     Pydantic defaults -- optional fields are ``<type> | None = None`` and
     sparse wire bodies come from ``ComponentModel.serialize_write_body``
-  - numeric fields with a non-finite registry default use ``ExtendedFloat``
-    (number | "Infinity" / "-Infinity" / "NaN")
+  - a numeric field is a ``float``, and one that may vary over time is
+    ``float | FloatArray``; a non-finite number is a float in memory
   - a field is a required model field only when its registry status is
     required AND it has no default (``Attribute.is_required_input``);
     required-with-default fields (Line.r, Transformer.model) are filled by
@@ -41,9 +41,16 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import ComponentModel, FieldReference, ReferenceKind, ReferenceStrength
+from tz_ps_models import (
+    ComponentModel,
+    FieldReference,
+    ParameterGroup,
+    ReferenceKind,
+    ReferenceStrength,
+    build_group_order,
+)
+from tz_ps_pypsa.registry import attribute_groups
 from tz_ps_pypsa.registry.vocabulary import (
-    NON_FINITE,
     SERIES_CAPABLE_TYPES,
     UNSET,
     Attribute,
@@ -83,17 +90,16 @@ def _snake(stem: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", stem).lower()
 
 
-def _python_type(attr: Attribute, default: object) -> str:
+def _python_type(attr: Attribute) -> str:
     """The annotation for one field. Exhaustive over FieldType, no catch-all."""
     match attr.type:
         case FieldType.FLOAT | FieldType.STATIC:
-            return "ExtendedFloat" if default in NON_FINITE else "float"
+            return "float"
         case FieldType.STATIC_OR_SERIES | FieldType.STATIC_OR_PIECEWISE_OR_SERIES:
             # A static-or-series field holds a scalar or a per-timestep sequence,
             # so the annotation admits both; the network stores an assigned
             # sequence and projects it as a Parameter.
-            base = "ExtendedFloat" if default in NON_FINITE else "float"
-            return f"{base} | Sequence[ExtendedFloat]"
+            return "float | FloatArray"
         case FieldType.INT:
             return "int"
         case FieldType.BOOLEAN:
@@ -144,7 +150,7 @@ def _description_lines(text: str) -> list[str]:
 
 
 def _field_annotation(attr: Attribute, *, takes_a_curve: bool) -> str:
-    annotation = _python_type(attr, parse_default(attr.default))
+    annotation = _python_type(attr)
     if takes_a_curve:
         # A mapping of x to y is how a caller writes a curve. It is an input
         # form only: ``ComponentModel`` lifts it into a curve ``Parameter`` and
@@ -328,11 +334,35 @@ def _reference_literal(reference: FieldReference) -> str:
     return f"FieldReference({', '.join(arguments)})"
 
 
+# The outputs PyPSA solves as a decision variable of the linopy model, or as a linear
+# function of one (a link's p1 is minus the efficiency times its p; a line's or
+# transformer's p0 is its s and p1 is minus s). Every other output is a result.
+_VARIABLE_OUTPUTS: dict[str, frozenset[str]] = {
+    "Generator": frozenset({"p"}),
+    "Line": frozenset({"p0", "p1"}),
+    "Link": frozenset({"p0", "p1"}),
+    "StorageUnit": frozenset({"p_dispatch", "p_store", "state_of_charge"}),
+    "Store": frozenset({"e", "p"}),
+    "Transformer": frozenset({"p0", "p1"}),
+}
+
+
+def _find_kind(stem: str, attr: Attribute, declared: frozenset[str]) -> str:
+    """A capacity paired with an ``_extendable`` switch is a variable even where a
+    component fixes it."""
+    if attr.is_input:
+        return "VARIABLE" if f"{attr.name}_extendable" in declared else "INPUT"
+    return "VARIABLE" if attr.name in _VARIABLE_OUTPUTS.get(stem, ()) else "RESULT"
+
+
 def _parameter_type_literal(
     attr: Attribute,
+    kind: str,
     curve: str | None = None,
     references: str | None = None,
     default_rank: int | None = None,
+    group: ParameterGroup | None = None,
+    paired_input: str | None = None,
 ) -> str:
     """One ParameterType(...) entry for an attribute of a component type.
 
@@ -361,6 +391,7 @@ def _parameter_type_literal(
     if support != "NONE":
         lines.append(f"    series_support=SeriesSupport.{support},")
     lines.append(f"    is_output_field={output_field},")
+    lines.append(f"    kind=AttributeKind.{kind},")
     unit = parse_unit(attr.unit)
     if unit is not None:
         lines.append(f"    unit={_literal(unit)},")
@@ -374,8 +405,48 @@ def _parameter_type_literal(
         lines.append(f"    references={references},")
     if default_rank is not None:
         lines.append(f"    default_rank={default_rank},")
+    if group is not None:
+        lines.append(f"    group=ParameterGroup.{group.name},")
+    if paired_input is not None:
+        lines.append(f"    paired_input={_literal(paired_input)},")
     lines.append(")")
     return "\n".join(lines)
+
+
+def _group_attributes(
+    stem: str, attributes: list[Attribute]
+) -> list[tuple[Attribute, ParameterGroup, str | None]]:
+    """Each attribute with its group and paired input, in the order a client lists them.
+
+    An output takes the group of the first of its paired inputs that the type declares, and
+    follows it. Within a group the inputs keep registry order, and an output with no paired
+    input comes last. Raises on an attribute that has no group.
+    """
+    declared_inputs = {a.name for a in attributes if a.is_input}
+    rows: list[tuple[Attribute, ParameterGroup, str | None]] = []
+    for attr in attributes:
+        paired = None
+        if not attr.is_input:
+            candidates = attribute_groups.PAIRED_INPUTS.get(attr.name, ())
+            paired = next((name for name in candidates if name in declared_inputs), None)
+        source = paired or attr.name
+        group = attribute_groups.GROUP_OVERRIDES.get(
+            (stem, source), attribute_groups.GROUP_BY_NAME.get(source)
+        )
+        if group is None:
+            raise ValueError(
+                f"{stem}.{attr.name}: no attribute group; add {source!r} to "
+                "tz_ps_pypsa/registry/attribute_groups.py."
+            )
+        rows.append((attr, group, paired))
+
+    return build_group_order(
+        rows,
+        name=lambda r: r[0].name,
+        is_input=lambda r: r[0].is_input,
+        group=lambda r: r[1],
+        paired_input=lambda r: r[2],
+    )
 
 
 def _curve_support_literals(
@@ -621,17 +692,9 @@ def _model_module(
 ) -> str:
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
-    uses_extended = any(
-        _python_type(a, parse_default(a.default)) == "ExtendedFloat" for a in inputs
-    )
     series = _series_fields(inputs)
     curve_fields = sorted(curves or ())
-    # A static-or-series field is annotated ``... | Sequence[ExtendedFloat]``, so a
-    # module with any series field imports both Sequence and ExtendedFloat.
-    needs_extended = uses_extended or bool(series)
-    types_import = "from tz_ps_models import ComponentModel" + (
-        ", ExtendedFloat" if needs_extended else ""
-    )
+    types_import = "from tz_ps_models import ComponentModel" + (", FloatArray" if series else "")
     typing_import = "from typing import ClassVar, Literal"
     lines = [
         header,
@@ -644,12 +707,7 @@ def _model_module(
     # One import line: emitting two makes ruff's isort merge them, and the file
     # then no longer matches what the generator produces.
     abstract = [
-        name
-        for name, needed in (
-            ("Mapping", expansion is not None or bool(scaled_by)),
-            ("Sequence", bool(series)),
-        )
-        if needed
+        name for name, needed in (("Mapping", expansion is not None or bool(scaled_by)),) if needed
     ]
     if abstract:
         lines.append(f"from collections.abc import {', '.join(abstract)}")
@@ -720,13 +778,15 @@ def _model_module(
     return "\n".join(lines)
 
 
-def _port_family_literal(stem: str, family: dict[str, Any], port_pattern: str) -> str:
-    pattern = f"^{re.escape(family['name'])}{port_pattern}{_END_OF_NAME}"
+def _port_family_literal(stem: str, family: dict[str, Any], expansion: dict[str, Any]) -> str:
+    name, first = family["name"], expansion["min_port"]
+    pattern = f"^{re.escape(name)}{expansion['port_pattern']}{_END_OF_NAME}"
     arguments = [
-        f"name={_literal(family['name'])}",
+        f"name={_literal(name)}",
         f"base={_literal(family['base'])}",
         f"input={family['input']}",
         f"pattern={pattern!r}",
+        f"members={json.dumps(f'{name}{first}, {name}{first + 1}, …', ensure_ascii=False)}",
     ]
     reference = find_port_family_reference(stem, family["name"]) if family["input"] else None
     if reference is not None:
@@ -751,10 +811,7 @@ def _component_type_literal(
     ]
     if expansion is not None:
         lines.append("    port_families=(")
-        lines += [
-            _port_family_literal(stem, family, expansion["port_pattern"])
-            for family in expansion["families"]
-        ]
+        lines += [_port_family_literal(stem, family, expansion) for family in expansion["families"]]
         lines.append("    ),")
     if parameter_types:
         lines.append("    parameter_types=(")
@@ -777,7 +834,7 @@ def _parameter_import_line(emitted: str) -> str:
     """Imports only what ``emitted`` uses: ruff refuses an unused import, and the
     output must pass ``ruff check`` as written."""
     used = {name for name, marker in _OPTIONAL_PARAMETER_IMPORTS.items() if marker in emitted}
-    names = sorted(used | {"ParameterType", "SeriesSupport", "ValueType"})
+    names = sorted(used | {"ParameterGroup", "ParameterType", "SeriesSupport", "ValueType"})
     return f"from tz_ps_models.parameter import {', '.join(names)}"
 
 
@@ -808,6 +865,7 @@ def _init_module(
         "from typing import Annotated, Any, TypeAlias",
         "",
         "from pydantic import Field, TypeAdapter",
+        "from tz_ps_expressions import AttributeKind",
         "from tz_ps_models import ComponentModel, ComponentType"
         + (", PortFamily" if "PortFamily(" in emitted else ""),
         _parameter_import_line(emitted),
@@ -902,14 +960,18 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                     f"types: {existing} != {spec}"
                 )
         curves = _curve_support_literals(component, attributes)
+        declared = frozenset(a.name for a in attributes)
         parameter_types_by_stem[stem] = [
             _parameter_type_literal(
                 a,
+                _find_kind(stem, a, declared),
                 curves.get(a.name),
                 _field_reference_literal(stem, a),
                 find_default_rank(stem, a),
+                group,
+                paired_input,
             )
-            for a in parameter_attributes
+            for a, group, paired_input in _group_attributes(stem, parameter_attributes)
         ]
     files["__init__.py"] = _init_module(
         stems, header, descriptions, parameter_types_by_stem, expansions

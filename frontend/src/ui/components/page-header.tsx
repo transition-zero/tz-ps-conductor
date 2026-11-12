@@ -1,18 +1,44 @@
 // Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md. PageBody,
-// the page's scrolling column; PageHeader, the title row with a subtitle and an actions
-// slot; PageSection, a section named by its own heading; SectionLabel, the small
-// uppercase label over a list. `shadcn add` never touches it.
+// the page's scrolling column; PageHeader, the page's title, details and actions;
+// PageSection, a section named by its own heading; SectionLabel, the small uppercase
+// label over a list. `shadcn add` never touches it.
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
-import { type ComponentProps, type ReactNode, useId } from "react";
+import {
+	type ComponentProps,
+	createContext,
+	type ReactNode,
+	useContext,
+	useId,
+} from "react";
+import { createPortal } from "react-dom";
+
+/** Where a shell shows the page's header: its actions beside the breadcrumbs and its
+ * subtitles as one line under them. The title is then a heading for assistive
+ * technology only, since the breadcrumbs name the page. With no slots, as in a test of
+ * one page, the header renders in place as a title row. */
+interface PageHeaderSlots {
+	actions: HTMLElement | null;
+	details: HTMLElement | null;
+}
+
+const PageHeaderSlotsContext = createContext<PageHeaderSlots | undefined>(
+	undefined,
+);
+
+const PageHeaderSlotsProvider = PageHeaderSlotsContext.Provider;
+
+function inSlot(target: HTMLElement | null, content: ReactNode) {
+	return target === null ? null : createPortal(content, target);
+}
 
 function PageBody({ className, ...props }: ComponentProps<"div">) {
 	return (
 		<div
 			data-slot="page-body"
 			className={cn(
-				"flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5",
+				"flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4",
 				className,
 			)}
 			{...props}
@@ -21,59 +47,75 @@ function PageBody({ className, ...props }: ComponentProps<"div">) {
 }
 
 function PageHeader({ className, ...props }: ComponentProps<"div">) {
+	const slots = useContext(PageHeaderSlotsContext);
 	return (
 		<div
 			data-slot="page-header"
-			className={cn(
-				"flex min-h-9 flex-col gap-2 @xl/main:flex-row @xl/main:items-center @xl/main:justify-between",
-				className,
-			)}
+			className={
+				slots !== undefined
+					? "contents"
+					: cn(
+							"flex min-h-9 flex-col gap-2 @xl/main:flex-row @xl/main:items-center @xl/main:justify-between",
+							className,
+						)
+			}
 			{...props}
 		/>
 	);
 }
 
 function PageHeaderHeading({ className, ...props }: ComponentProps<"div">) {
+	const slots = useContext(PageHeaderSlotsContext);
 	return (
 		<div
 			data-slot="page-header-heading"
-			className={cn("flex min-w-0 flex-col gap-1", className)}
+			className={
+				slots !== undefined
+					? "contents"
+					: cn("flex min-w-0 flex-col gap-1", className)
+			}
 			{...props}
 		/>
 	);
 }
 
 function PageHeaderTitle({ className, ...props }: ComponentProps<"h1">) {
+	const slots = useContext(PageHeaderSlotsContext);
 	return (
 		<h1
 			data-slot="page-header-title"
-			className={cn(
-				"truncate font-medium text-xl @md/main:text-2xl",
-				className,
-			)}
+			className={
+				slots !== undefined
+					? "sr-only"
+					: cn("truncate font-medium text-xl @md/main:text-2xl", className)
+			}
 			{...props}
 		/>
 	);
 }
 
 function PageHeaderSubtitle({ className, ...props }: ComponentProps<"div">) {
-	return (
+	const slots = useContext(PageHeaderSlotsContext);
+	const subtitle = (
 		<div
 			data-slot="page-header-subtitle"
 			className={cn("text-muted-foreground text-sm", className)}
 			{...props}
 		/>
 	);
+	return slots === undefined ? subtitle : inSlot(slots.details, subtitle);
 }
 
 function PageHeaderActions({ className, ...props }: ComponentProps<"div">) {
-	return (
+	const slots = useContext(PageHeaderSlotsContext);
+	const actions = (
 		<div
 			data-slot="page-header-actions"
 			className={cn("flex shrink-0 items-center gap-2", className)}
 			{...props}
 		/>
 	);
+	return slots === undefined ? actions : inSlot(slots.actions, actions);
 }
 
 function PageSection({
@@ -138,6 +180,7 @@ export {
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
+	PageHeaderSlotsProvider,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 	PageSection,

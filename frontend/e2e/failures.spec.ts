@@ -22,7 +22,7 @@ test("a 500 shows the page and rail errors, and Try again recovers both", async 
 
 	// Assert
 	await expect(main.getByRole("heading", { name: "Projects" })).toBeVisible();
-	await expect(rail.getByRole("link", { name: "<No Project>" })).toBeVisible();
+	await expect(rail.getByRole("button", { name: "New project" })).toBeVisible();
 	await expect(rail.getByText("Projects could not be loaded.")).toBeHidden();
 });
 

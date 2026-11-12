@@ -15,6 +15,9 @@ logger = logging.getLogger(__name__)
 _SNAPSHOTS = "snapshots"
 _META = "meta"
 _SNAPSHOT_LABELS = ("snapshot", "period", "timestep")
+# `weightings` is the one column PyPSA wrote before it split it into the other three.
+_SNAPSHOT_WEIGHTINGS = ("objective", "stores", "generators", "weightings")
+_WEIGHTS_SHOWN = 5
 # How pypsa spells the two extra containers in a NetCDF file: `<list_name>_t_<attr>`
 # for a per-timestep frame, `<list_name>_pw_<attr>` for a piecewise curve.
 _TIME_INFIX = "_t_"
@@ -51,6 +54,7 @@ def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
         by_list_name[list_name] = list_name
     owned = _build_owned_variables(dataset, sorted(by_list_name, key=len, reverse=True))
     snapshots = _read_snapshots(dataset)
+    _log_snapshot_weightings_left_out(dataset)
 
     groups = [
         _build_group(
@@ -98,6 +102,34 @@ def _read_snapshots(dataset: xr.Dataset) -> pd.Index | None:
     return pd.MultiIndex.from_arrays([dataset[name].values for name in levels])
 
 
+def _log_snapshot_weightings_left_out(dataset: xr.Dataset) -> None:
+    for weighting in _SNAPSHOT_WEIGHTINGS:
+        variable = f"{_SNAPSHOTS}_{weighting}"
+        if variable not in dataset.data_vars or dataset[variable].dims != (_SNAPSHOTS,):
+            continue
+        counts = pd.Series(dataset[variable].values).value_counts(dropna=False)
+        if (counts.index == 1).all():
+            continue
+        logger.warning(
+            "The snapshot weighting `%s` is left out, because Composer keeps no snapshot "
+            "weightings: a solve weights every snapshot 1. The file holds %s.",
+            weighting,
+            _build_weights_summary(counts),
+            extra=NetworkFileWarning.build_log_extra(variable),
+        )
+
+
+def _build_weights_summary(counts: pd.Series) -> str:
+    shown = [
+        f"{value} on {count} snapshot{'' if count == 1 else 's'}"
+        for value, count in counts.head(_WEIGHTS_SHOWN).items()
+    ]
+    rest = counts.iloc[_WEIGHTS_SHOWN:]
+    if not rest.empty:
+        shown.append(f"{len(rest)} other values on {rest.sum()} snapshots")
+    return ", ".join(shown)
+
+
 def _read_snapshot_levels(dataset: xr.Dataset) -> list[str]:
     return [
         str(name)
@@ -140,10 +172,7 @@ def _build_over_the_shipped_catalogue(
         return from_file if shipped.index.empty else shipped
     combined = pd.concat([from_file, shipped])
     combined = combined[~combined.index.duplicated(keep="first")]
-    for column in combined.columns:
-        if column in defaults.index:
-            combined[column] = combined[column].fillna(defaults.at[column, "default"])
-    return combined
+    return combined.fillna(defaults["default"])
 
 
 def _list_unregistered_groups(dataset: xr.Dataset, known: dict[str, str]) -> list[str]:

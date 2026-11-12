@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 from contextlib import AbstractContextManager
-from typing import Any, cast
+from typing import Any, cast, override
 
 from tz_ps_ports import WritableBinaryStream
 
@@ -23,9 +23,11 @@ class _WriteThroughStream(io.RawIOBase):
         self._writing = writing
         self._stream = writing.__enter__()
 
+    @override
     def writable(self) -> bool:
         return True
 
+    @override
     def seekable(self) -> bool:
         answer = getattr(self._stream, "seekable", None)
         return bool(answer()) if callable(answer) else False
@@ -33,9 +35,11 @@ class _WriteThroughStream(io.RawIOBase):
     def write(self, data: Any) -> int:
         return self._stream.write(data)
 
+    @override
     def seek(self, offset: int, whence: int = 0) -> int:
         return self._get_seekable_stream().seek(offset, whence)
 
+    @override
     def tell(self) -> int:
         return self._get_seekable_stream().tell()
 
@@ -44,6 +48,7 @@ class _WriteThroughStream(io.RawIOBase):
             raise io.UnsupportedOperation("this object store's write stream cannot seek")
         return cast(io.IOBase, self._stream)
 
+    @override
     def close(self) -> None:
         if not self.closed:
             try:

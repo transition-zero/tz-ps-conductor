@@ -1,16 +1,15 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
+# Registry hash: sha256:054b59f59783901f2caf11281c4136effb4044b842b96d144dcff15fa49309af
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Line component model (input fields only)."""
 
-from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
-from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models import ComponentModel, FloatArray
 from tz_ps_models.values import CurvePoints
 
 
@@ -109,7 +108,7 @@ class Line(ComponentModel):
         description="If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`.",
         json_schema_extra={"registry_default": 0},
     )
-    s_nom_max: ExtendedFloat | None = Field(
+    s_nom_max: float | None = Field(
         default=None,
         description="If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`.",
         json_schema_extra={"registry_default": "Infinity"},
@@ -118,7 +117,7 @@ class Line(ComponentModel):
         default=None,
         description="If `s_nom` is extendable in optimization, set the value of `s_nom_opt`.",
     )
-    s_max_pu: float | Sequence[ExtendedFloat] | None = Field(
+    s_max_pu: float | FloatArray | None = Field(
         default=None,
         description=(
             "The maximum allowed absolute apparent power flow per unit of `s_nom` for "
@@ -138,7 +137,7 @@ class Line(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    overnight_cost: ExtendedFloat | None = Field(
+    overnight_cost: float | None = Field(
         default=None,
         description=(
             "Overnight (upfront) investment cost per MVA. If specified, PyPSA "
@@ -147,7 +146,7 @@ class Line(ComponentModel):
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    discount_rate: ExtendedFloat | None = Field(
+    discount_rate: float | None = Field(
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
@@ -173,7 +172,7 @@ class Line(ComponentModel):
         description="Build year of line.",
         json_schema_extra={"registry_default": 0},
     )
-    lifetime: ExtendedFloat | None = Field(
+    lifetime: float | None = Field(
         default=None,
         description="Lifetime of line.",
         json_schema_extra={"registry_default": "Infinity"},
@@ -202,7 +201,7 @@ class Line(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    v_ang_min: ExtendedFloat | None = Field(
+    v_ang_min: float | None = Field(
         default=None,
         description=(
             "Deprecated and ignored. `v_ang_max` applies symmetrically as an absolute "
@@ -210,7 +209,7 @@ class Line(ComponentModel):
         ),
         json_schema_extra={"registry_default": "-Infinity"},
     )
-    v_ang_max: ExtendedFloat | None = Field(
+    v_ang_max: float | None = Field(
         default=None,
         description=(
             "Maximum magnitude of the voltage angle difference across the line in "

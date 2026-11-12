@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -19,6 +20,7 @@ from typing import Any, NamedTuple
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from tz_ps_app import __main__ as app_main
 from tz_ps_app.__main__ import (
     ROOT_IN_USE_EXIT_CODE,
     build_parser,
@@ -26,6 +28,7 @@ from tz_ps_app.__main__ import (
     configure_run,
     main,
 )
+from tz_ps_ports import MeasuresWritten
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_composer.dependencies import (
@@ -280,8 +283,11 @@ def test_serve_answers_and_stops_cleanly(served: _Served) -> None:
     output = served.output.read_text(encoding="utf-8", errors="replace")
     assert status == 200
     assert f"Serving Composer at http://127.0.0.1:{served.port}/" in output
-    assert "Application shutdown complete." in output
-    assert (served.root / "logs" / "tz-ps-composer.log").is_file()
+    assert "INFO uvicorn.error Application shutdown complete." in _read_log_file(served.root)
+
+
+def _read_log_file(root: Path) -> str:
+    return (root / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
@@ -327,16 +333,17 @@ def start_serve(tmp_path: Path) -> Iterator[Callable[..., _Process]]:
     started: list[_Process] = []
     environment = {name: value for name, value in os.environ.items() if name != ENV_VAR}
 
-    def start(root: Path, *flags: str) -> _Process:
+    def start(root: Path | None, *flags: str, config: dict[str, Any] | None = None) -> _Process:
         name = f"serve-{len(started)}"
         stdout, stderr = tmp_path / f"{name}.out", tmp_path / f"{name}.err"
         # Files, not pipes: startup writes more than a pipe buffers, and a full pipe blocks
         # the server before it answers.
+        root_flags = [] if root is None else ["--root", str(root)]
+        env = environment if config is None else {**environment, ENV_VAR: json.dumps(config)}
         with stdout.open("wb") as out, stderr.open("wb") as err:
             process = subprocess.Popen(
-                [sys.executable, "-m", "tz_ps_app", "serve", "--no-open", "--root", str(root)]
-                + list(flags),
-                env=environment,
+                [sys.executable, "-m", "tz_ps_app", "serve", "--no-open", *root_flags, *flags],
+                env=env,
                 stdin=subprocess.PIPE,
                 stdout=out,
                 stderr=err,
@@ -406,7 +413,8 @@ def test_closing_stdin_stops_serve_and_dbos_cleanly(
     start_serve: Callable[..., _Process], tmp_path: Path
 ) -> None:
     # Arrange
-    served = start_serve(tmp_path / "root", "--port", "0", "--stop-on-stdin-close")
+    root = tmp_path / "root"
+    served = start_serve(root, "--port", "0", "--stop-on-stdin-close")
     _read_listening_url(served)
     assert served.process.stdin is not None
 
@@ -416,9 +424,55 @@ def test_closing_stdin_stops_serve_and_dbos_cleanly(
 
     # Assert
     assert returncode == 0
-    error = served.read_stderr()
-    assert "DBOS successfully shut down" in error
-    assert "Application shutdown complete." in error
+    written = _read_log_file(root)
+    assert "INFO dbos DBOS successfully shut down" in written
+    assert "INFO uvicorn.error Application shutdown complete." in written
+
+
+def test_serve_reports_listening_as_one_json_event_on_stdout(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    served = start_serve(tmp_path / "root", "--port", "0")
+
+    # Act
+    url = _read_listening_url(served)
+
+    # Assert
+    events = [json.loads(line) for line in served.read_stdout().splitlines() if line[:1] == "{"]
+    assert events == [{"event": "listening", "url": url}]
+
+
+def test_serve_writes_no_line_in_uvicorns_own_format(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    served = start_serve(tmp_path / "root", "--port", "0")
+
+    # Act
+    _read_listening_url(served)
+
+    # Assert
+    assert re.findall(r"^[A-Z]+: +.*$", served.read_stderr(), re.MULTILINE) == []
+
+
+def test_serve_on_a_bound_port_exits_with_the_startup_code_and_says_the_port_is_taken(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    with socket.socket() as holder:
+        holder.bind(("127.0.0.1", 0))
+        holder.listen()
+        port = holder.getsockname()[1]
+
+        # Act
+        refused = start_serve(tmp_path / "root", "--port", str(port))
+        returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    # desktop/src/supervisor.ts's PORT_TAKEN.
+    assert re.search(r"error while attempting to bind on address", refused.read_stderr())
 
 
 def test_a_second_serve_on_the_same_root_is_refused(
@@ -473,3 +527,102 @@ def test_a_killed_serve_leaves_its_root_free(
 
     # Assert
     assert _read_status(f"{url}api/projects") == 200
+
+
+def _read_startup_failed(refused: _Process) -> dict[str, Any]:
+    events = [json.loads(line) for line in refused.read_stdout().splitlines() if line[:1] == "{"]
+    assert [event["event"] for event in events] == ["startup-failed"]
+    failure: dict[str, Any] = events[0]
+    return failure
+
+
+def test_a_wrong_git_path_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    missing = tmp_path / "no-such-git"
+    config = {
+        "storage": {
+            "root_path": str(tmp_path / "root"),
+            "warehouse_settings": {"git_path": str(missing)},
+        },
+        "http_server": {"port": 0},
+    }
+
+    # Act
+    refused = start_serve(None, config=config)
+    returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    failure = _read_startup_failed(refused)
+    assert failure["reason"] == "GitNotInstalledError"
+    assert str(missing) in failure["detail"]
+
+
+def test_an_unwritable_root_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    blocker = tmp_path / "a-file"
+    blocker.write_text("", encoding="utf-8")
+
+    # Act
+    refused = start_serve(blocker / "root", "--port", "0")
+    returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    failure = _read_startup_failed(refused)
+    assert failure["reason"] in {"NotADirectoryError", "FileExistsError"}
+    assert repr(str(blocker))[:-1] in failure["detail"]
+
+
+def test_a_root_another_process_holds_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    _read_listening_url(start_serve(root, "--port", "0"))
+
+    # Act
+    second = start_serve(root, "--port", "0")
+    returncode = second.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == ROOT_IN_USE_EXIT_CODE
+    failure = _read_startup_failed(second)
+    assert failure["reason"] == "StorageRootInUseError"
+    assert str(root.resolve()) in failure["detail"]
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_backfill_measures_reports_how_many_runs_gained_measures(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    written = [MeasuresWritten("run-1", ("supply",)), MeasuresWritten("run-2", ())]
+    monkeypatch.setattr(app_main, "run_measures_backfill", lambda: written)
+
+    # Act
+    main(["backfill-measures", "--root", str(tmp_path)])
+
+    # Assert
+    assert capsys.readouterr().out == "Added measures to 1 run(s)\n"
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_backfill_measures_names_each_run_that_failed_and_exits_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    written = [MeasuresWritten("run-1", (), "OSError: disk full")]
+    monkeypatch.setattr(app_main, "run_measures_backfill", lambda: written)
+
+    # Act
+    with pytest.raises(SystemExit) as exit_info:
+        main(["backfill-measures", "--root", str(tmp_path)])
+
+    # Assert
+    assert exit_info.value.code == app_main.BACKFILL_FAILED_EXIT_CODE
+    assert "run-1 gained no measures: OSError: disk full" in capsys.readouterr().err

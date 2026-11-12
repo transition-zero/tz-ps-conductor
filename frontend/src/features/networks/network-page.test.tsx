@@ -1,14 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { http } from "msw";
-import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetComponentReferrersQueryKey,
-	getListAllComponentsQueryKey,
 	getListComponentsQueryKey,
-} from "#/sdk/generated/components/components";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
+} from "@tz-ps-composer/sdk/generated/components/components";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkResultsQueryKey,
@@ -16,22 +12,25 @@ import {
 	getGetNetworkSeriesItemQueryKey,
 	getGetNetworkSeriesQueryKey,
 	getGetNetworkVersionQueryKey,
-} from "#/sdk/generated/networks/networks";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 	getUpdateNetworkMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { http } from "msw";
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	capabilities,
@@ -57,8 +56,9 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
-test("the network page shows its name, framework and version", async () => {
+test("the network page shows its name and version", async () => {
 	// Arrange
 	server.use(
 		getGetNetworkMockHandler(
@@ -78,7 +78,6 @@ test("the network page shows its name, framework and version", async () => {
 	expect(
 		await screen.findByRole("heading", { name: "iberia-base" }),
 	).toBeInTheDocument();
-	expect(screen.getByText("PyPSA")).toBeInTheDocument();
 	expect(await screen.findByText("Battery cost -18%")).toBeInTheDocument();
 });
 
@@ -106,50 +105,19 @@ test("on storage that keeps one version, the network page names it the current v
 	expect(screen.queryByRole("link", { name: /^v1/ })).toBeNull();
 });
 
-test.each([
-	[
-		"monthly",
-		["2030-01-01T00:00", "2030-02-01T00:00", "2030-03-01T00:00"],
-		"3 timesteps, 2030-01-01T00:00 to 2030-03-01T00:00, monthly",
-	],
-	[
-		"quarterly",
-		["2030-01-01T00:00", "2030-04-01T00:00", "2030-07-01T00:00"],
-		"3 timesteps, 2030-01-01T00:00 to 2030-07-01T00:00, quarterly",
-	],
-])(
-	"the network page's header summarises the current version's %s time axis and components",
-	async (_, timesteps, summary) => {
-		// Arrange
-		server.use(
-			getGetNetworkMockHandler(
-				network("Iberia 2035", "iberia-base", {
-					timesteps,
-					component_counts: { generators: 32, buses: 2 },
-				}),
-			),
-			getListFrameworkComponentTypesMockHandler(
-				componentTypeSummaryPage([
-					componentTypeSummary("Bus", "buses"),
-					componentTypeSummary("Generator", "generators"),
-				]),
-			),
-		);
-
-		// Act
-		await renderWithRouter({
-			initialLocation: "/projects/Iberia%202035/networks/iberia-base",
-		});
-
-		// Assert
-		expect(await screen.findByText(summary)).toBeVisible();
-		expect(await screen.findByText("2 buses, 32 generators")).toBeVisible();
-	},
-);
-
-test("the network page's framework links to that framework's component types", async () => {
+test("the network page's header holds its actions and no framework badge, its version in the page, with no summary line", async () => {
 	// Arrange
-	server.use(getGetNetworkMockHandler(network("Iberia 2035", "iberia-base")));
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				timesteps: ["2030-01-01T00:00", "2030-02-01T00:00"],
+				component_counts: { generators: 32, buses: 2 },
+			}),
+		),
+		getListNetworkVersionsMockHandler({
+			items: [version(1, "", { version_id: "iberia-base-v1" })],
+		}),
+	);
 
 	// Act
 	await renderWithRouter({
@@ -157,10 +125,16 @@ test("the network page's framework links to that framework's component types", a
 	});
 
 	// Assert
-	expect(await screen.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
-		"href",
-		"/frameworks/PyPSA",
-	);
+	const banner = within(await screen.findByRole("banner"));
+	expect(
+		await banner.findByRole("button", { name: "Network actions" }),
+	).toBeVisible();
+	expect(
+		await within(screen.getByRole("main")).findByRole("link", { name: /^v1/ }),
+	).toBeVisible();
+	expect(banner.queryByText("PyPSA")).toBeNull();
+	expect(screen.queryByText(/timesteps, 2030-01-01T00:00 to/)).toBeNull();
+	expect(screen.queryByText("2 buses, 32 generators")).toBeNull();
 });
 
 function arrangeComponents() {
@@ -203,10 +177,11 @@ test("the network page counts its components by type, each linking to its grid",
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base/components/generators",
 	);
-	expect(summary.getAllByRole("link").map((link) => link.textContent)).toEqual([
-		"Bus2",
-		"Generator4",
-	]);
+	expect(
+		summary
+			.getAllByRole("link")
+			.map((link) => link.textContent?.match(/^\D+\d+/)?.[0]),
+	).toEqual(["Bus2", "Generator4"]);
 	expect(summary.queryByRole("link", { name: /^Line/ })).toBeNull();
 });
 
@@ -289,8 +264,16 @@ test("a version listing without the network's version says the version is unknow
 	});
 
 	// Assert
-	expect(await screen.findByText("Unknown version")).toBeInTheDocument();
-	expect(screen.queryByText("Baseline")).not.toBeInTheDocument();
+	const history = within(
+		await screen.findByRole("region", { name: "History" }),
+	);
+	const current = within(
+		within(await history.findByRole("list")).getAllByRole(
+			"listitem",
+		)[0] as HTMLElement,
+	);
+	expect(current.getByText("Unknown version")).toBeInTheDocument();
+	expect(current.queryByText("Baseline")).not.toBeInTheDocument();
 });
 
 test("a version listing that fails says the version is unavailable", async () => {
@@ -745,7 +728,7 @@ function cachedComponentListsOf(
 	project: string,
 	name: string,
 ) {
-	const lists = getListAllComponentsQueryKey(project, name)[0];
+	const lists = getListComponentsQueryKey(project, name, "")[0];
 	return queryClient
 		.getQueryCache()
 		.findAll()
@@ -809,8 +792,8 @@ test("the network page shows its time axis and how many input series it holds", 
 	// Assert
 	const axis = timeAxisOf();
 	expect(axis.getByText("3")).toBeInTheDocument();
-	expect(axis.getByText("2030-01-01T00:00")).toBeInTheDocument();
-	expect(axis.getByText("2030-01-01T02:00")).toBeInTheDocument();
+	expect(axis.getByText("2030-01-01 00:00")).toBeInTheDocument();
+	expect(axis.getByText("2030-01-01 02:00")).toBeInTheDocument();
 	expect(await axis.findByText("3 held")).toBeInTheDocument();
 });
 
@@ -1052,22 +1035,19 @@ test("deleting a network drops every cached read under it, and only its own", as
 	]);
 });
 
-test("the network page's header shows the framework's name and links by the stored value", async () => {
+test("deleting a network sends network_deleted once, with no name", async () => {
 	// Arrange
-	server.use(
-		getGetNetworkMockHandler(
-			network("Iberia 2035", "iberia-base", { framework: "pypsa" }),
-		),
-	);
-
-	// Act
+	const track = startUserpilot();
+	serveIberiaWithBase();
 	await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});
 
+	// Act
+	await deleteFromHeader();
+
 	// Assert
-	expect(await screen.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
-		"href",
-		"/frameworks/pypsa",
-	);
+	await screen.findByText("Deleted iberia-base.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_deleted");
 });

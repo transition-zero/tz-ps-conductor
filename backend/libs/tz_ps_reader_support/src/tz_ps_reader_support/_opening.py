@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import errno
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -11,13 +14,24 @@ from tz_ps_ports import LoadFailureReason, NetworkLoadError
 _REMOTE_SCHEMES = frozenset({"http", "https", "ftp", "ftps", "s3", "gs", "gcs", "az", "abfs"})
 
 
-def open_dataset(path: Path | str, *, group: str | None = None) -> xr.Dataset:
+# Re-entrant, so a reader may open another group of a file inside the first one's block.
+_READ_LOCK = threading.RLock()
+
+
+@contextmanager
+def open_dataset(path: Path | str, *, group: str | None = None) -> Iterator[xr.Dataset]:
+    """Holds a process-wide lock from the open to the end of the block: two threads reading
+    NetCDF at once can crash the process, and xarray reads lazily inside the block, so every
+    read of the dataset belongs inside it."""
     validate_path_is_openable(path)
-    try:
-        return _open_xarray_dataset(Path(path), group)
-    except Exception as error:
-        reason, detail = as_load_failure(error)
-        raise NetworkLoadError(reason, detail) from error
+    with _READ_LOCK:
+        try:
+            dataset = _open_xarray_dataset(Path(path), group)
+        except Exception as error:
+            reason, detail = as_load_failure(error)
+            raise NetworkLoadError(reason, detail) from error
+        with dataset:
+            yield dataset
 
 
 def _open_xarray_dataset(path: Path, group: str | None = None) -> xr.Dataset:

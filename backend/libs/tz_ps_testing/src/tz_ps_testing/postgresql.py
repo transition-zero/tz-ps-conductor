@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import tempfile
 import uuid
@@ -12,13 +13,15 @@ from embedded_postgres.postgres_server import PostgresServer, get_server
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
-from tz_ps_datawarehouse.config import POSTGRESQL_SCHEME
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import POSTGRESQL_SCHEME
 
 
 @contextmanager
 def run_embedded_server() -> Iterator[PostgresServer]:
     # Not under tmp_path: on Windows, Python 3.13 makes its 0o700 folders unreadable to initdb.
-    folder = Path(tempfile.gettempdir()) / f"tz-ps-postgresql-{uuid.uuid4().hex}"
+    # Under /tmp, not $TMPDIR: the socket lives beside the data, and a macOS $TMPDIR is too long.
+    root = Path("/tmp") if os.name == "posix" else Path(tempfile.gettempdir())
+    folder = root / f"tz-ps-pg-{uuid.uuid4().hex[:12]}"
     folder.mkdir()
     server = get_server(folder / "data", cleanup_mode="delete")
     try:

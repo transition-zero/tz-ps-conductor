@@ -13,11 +13,11 @@ with_owner() { # owner dependabot_owner command…; an empty owner leaves the ke
 	shift 2
 	"$@"
 }
-green='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"test (windows-latest, 3.13)","status":"completed","conclusion":"success"}]'
+green='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"success"}]'
 approved='[{"user":{"login":"carol"},"state":"APPROVED","commit_id":"h1"}]'
 lint_only='[{"name":"lint","status":"completed","conclusion":"success"}]'
-linux_only='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"test (ubuntu-latest, 3.12)","status":"completed","conclusion":"success"}]'
-no_lint='[{"name":"test (windows-latest, 3.13)","status":"completed","conclusion":"success"},{"name":"trufflehog","status":"completed","conclusion":"success"}]'
+label_legs_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"success"},{"name":"tests-windows","status":"completed","conclusion":"skipped"},{"name":"tests-macos","status":"completed","conclusion":"skipped"}]'
+no_lint='[{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"success"},{"name":"trufflehog","status":"completed","conclusion":"success"}]'
 mr() { bash "$skill/merge-ready.sh"; }
 
 assert_eq ready "$(bundle alice main 'coderabbit done' clean "$approved" "$green" | mr)" "merge: approved, green, reviewed and clean"
@@ -30,7 +30,7 @@ assert_eq ready "$(bundle alice main 'coderabbit done' clean '[{"user":{"login":
 assert_eq "not-ready: no approval" "$(bundle alice main 'coderabbit done' clean '[{"user":{"login":"coderabbitai[bot]"},"state":"APPROVED","commit_id":"h1"}]' "$green" | mr)" "merge: a bot's approval does not count"
 assert_eq "not-ready: no approval" "$(bundle alice main 'coderabbit done' clean '[{"user":{"login":"alice"},"state":"APPROVED","commit_id":"h1"}]' "$green" | mr)" "merge: the author's own approval does not count"
 assert_eq "not-ready: held for the owner" "$(bundle alice main 'coderabbit done,hold' clean "$approved" "$green" | mr)" "merge: hold blocks"
-assert_eq "not-ready: checks not green" "$(bundle alice main 'coderabbit done' clean "$approved" '[{"name":"test (windows-latest, 3.13)","status":"in_progress","conclusion":null}]' | mr)" "merge: Windows still running blocks"
+assert_eq "not-ready: checks not green" "$(bundle alice main 'coderabbit done' clean "$approved" '[{"name":"tests / test (3.13, libs)","status":"in_progress","conclusion":null}]' | mr)" "merge: a test leg still running blocks"
 assert_eq "not-ready: checks not green" "$(bundle alice main 'coderabbit done' clean "$approved" '[]' | mr)" "merge: no checks at all blocks"
 assert_eq "not-ready: author not allowed" "$(bundle carol main 'coderabbit done' clean '[{"user":{"login":"alice"},"state":"APPROVED","commit_id":"h1"}]' "$green" | mr)" "merge: someone else's PR is not ours to merge"
 assert_eq ready "$(bundle 'dependabot[bot]' main '' clean '[{"user":{"login":"alice"},"state":"APPROVED","commit_id":"h1"}]' "$green" | mr)" "merge: green Dependabot approved by the owner"
@@ -40,7 +40,7 @@ assert_eq ready "$(bundle alice main 'coderabbit done' clean '[{"user":{"login":
 assert_eq "not-ready: changes requested" "$(bundle alice main 'coderabbit done' clean '[{"user":{"login":"carol"},"state":"CHANGES_REQUESTED","commit_id":"h0"},{"user":{"login":"dave"},"state":"APPROVED","commit_id":"h1"}]' "$green" | mr)" "merge: a change request on an older commit still blocks"
 assert_eq ready "$(bundle alice main 'coderabbit done' clean "$approved" "$lint_only" | mr)" "merge: a PR that runs no backend tests needs only lint"
 assert_eq "not-ready: no lint check" "$(bundle alice main 'coderabbit done' clean "$approved" "$no_lint" | mr)" "merge: lint must be present"
-assert_eq "not-ready: no Windows test" "$(bundle alice main 'coderabbit done' clean "$approved" "$linux_only" | mr)" "merge: backend tests without the Windows leg block"
+assert_eq ready "$(bundle alice main 'coderabbit done' clean "$approved" "$label_legs_skipped" | mr)" "merge: the Windows and macOS label legs skipped are no bar"
 assert_eq "not-ready: open review threads" "$(bundle alice main 'coderabbit done' clean "$approved" "$green" 1 | mr)" "merge: an open review thread blocks"
 assert_eq "not-ready: thread count unknown" "$(bundle alice main 'coderabbit done' clean "$approved" "$green" null | mr)" "merge: a missing thread count blocks"
 assert_eq ready "$(with_owner alice bob bundle alice main 'coderabbit done' clean "$approved" "$green" | mr)" "merge: an owner's PR is ready for that owner"
@@ -48,9 +48,11 @@ assert_eq "not-ready: author not allowed" "$(with_owner bob alice bundle alice m
 assert_eq "not-ready: author not allowed" "$(with_owner bob alice bundle 'dependabot[bot]' main '' clean '[{"user":{"login":"alice"},"state":"APPROVED","commit_id":"h1"}]' "$green" | mr)" "merge: only the Dependabot owner merges Dependabot"
 assert_eq "not-ready: no approval" "$(with_owner bob alice bundle bob main 'coderabbit done' clean '[{"user":{"login":"bob"},"state":"APPROVED","commit_id":"h1"}]' "$green" | mr)" "merge: the author's own approval does not count for any owner"
 assert_eq "not-ready: owner unknown" "$(with_owner "" alice bundle alice main 'coderabbit done' clean "$approved" "$green" | mr)" "merge: no owner, no merge"
-skipped='[{"name":"lint","status":"completed","conclusion":"skipped"},{"name":"test (ubuntu-latest, 3.13)","status":"completed","conclusion":"skipped"},{"name":"test (windows-latest, 3.13)","status":"completed","conclusion":"skipped"},{"name":"versions","status":"completed","conclusion":"success"}]'
+skipped='[{"name":"lint","status":"completed","conclusion":"skipped"},{"name":"tests / bdd-git-sqlite (3.13, )","status":"completed","conclusion":"skipped"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"skipped"},{"name":"versions","status":"completed","conclusion":"success"}]'
 assert_eq "not-ready: lint or a test leg did not succeed" "$(bundle alice main 'coderabbit done' clean "$approved" "$skipped" | mr)" "merge: skipped lint and test legs are not green"
-windows_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"test (ubuntu-latest, 3.13)","status":"completed","conclusion":"success"},{"name":"test (windows-latest, 3.13)","status":"completed","conclusion":"skipped"}]'
-assert_eq "not-ready: lint or a test leg did not succeed" "$(bundle alice main 'coderabbit done' clean "$approved" "$windows_skipped" | mr)" "merge: a skipped Windows leg is not green"
+leg_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / bdd-git-sqlite (3.13, )","status":"completed","conclusion":"success"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"skipped"}]'
+assert_eq "not-ready: lint or a test leg did not succeed" "$(bundle alice main 'coderabbit done' clean "$approved" "$leg_skipped" | mr)" "merge: a skipped test leg is not green"
+call_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests","status":"completed","conclusion":"skipped"}]'
+assert_eq "not-ready: lint or a test leg did not succeed" "$(bundle alice main 'coderabbit done' clean "$approved" "$call_skipped" | mr)" "merge: a skipped test call is not green"
 other_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"maintainability","status":"completed","conclusion":"skipped"}]'
 assert_eq ready "$(bundle alice main 'coderabbit done' clean "$approved" "$other_skipped" | mr)" "merge: a skipped job other than lint or tests is fine"

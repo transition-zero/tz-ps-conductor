@@ -9,13 +9,28 @@ from pathlib import Path
 
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_durable_runner import DurableConfig
-from tz_ps_models import NamedModel
-from tz_ps_ports import SolverDependencies, SolveRequest, SolveRequestRecord, SolverLog
-from tz_ps_runner import PreparedSolve, SolverRegistry
+from tz_ps_models import FailureReason, NamedModel
+from tz_ps_ports import (
+    MeasuresRequest,
+    MeasuresRequestRecord,
+    MeasuresWriter,
+    SolveError,
+    Solver,
+    SolverDependencies,
+    SolveRequest,
+    SolveRequestRecord,
+    SolverLog,
+)
+from tz_ps_runner import PreparedMeasures, PreparedSolve, SolveProcessLog, SolverRegistry
 
-from tz_ps_composer.compute_config import ComputeConfig
-from tz_ps_composer.dependencies import build_object_store, discover_frameworks, get_config
-from tz_ps_composer.logging_config import LoggingConfig, configure_forwarded_logging
+from tz_ps_composer.dependencies import (
+    build_logging_config,
+    build_memory_limits,
+    build_object_store,
+    discover_frameworks,
+    get_config,
+)
+from tz_ps_composer.logging_config import configure_forwarded_logging
 
 SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_composer.solve_runtimes"
 """Each solver names, under its framework's name in any case, the module whose import loads
@@ -23,26 +38,49 @@ every library its solve needs, so this process can import it before the memory l
 
 
 def build_prepared_solve(
-    storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolverLog
+    storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolveProcessLog
 ) -> PreparedSolve:
     """The composition root binds ``storage``, the API's own, so the solve reaches the
     handovers through the store the API wrote them with."""
-    configure_forwarded_logging(get_config(LoggingConfig))
+    configure_forwarded_logging(build_logging_config(), log.write_log_record)
     # Discovered here, so the lazy discovery never configures logging again.
     discover_frameworks()
     return _build_from_the_registry(storage, request, directory, log)
+
+
+def build_prepared_measures(
+    storage: StorageConfig, request: MeasuresRequestRecord, directory: Path, log: SolveProcessLog
+) -> PreparedMeasures:
+    """``build_prepared_solve``'s counterpart for the measures of a network solved before."""
+    configure_forwarded_logging(build_logging_config(), log.write_log_record)
+    discover_frameworks()
+    dependencies = _build_solver_dependencies(storage, directory)
+    solver = _get_solver(dependencies, request.framework)
+    if not isinstance(solver, MeasuresWriter):
+        raise SolveError(
+            FailureReason.SOLVER_ERROR,
+            f"the {request.framework} solver cannot work out the measures of a solved network",
+        )
+    return PreparedMeasures(
+        solver, MeasuresRequest.build_from_record(request, dependencies.object_store, log)
+    )
 
 
 def _build_from_the_registry(
     storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
     dependencies = _build_solver_dependencies(storage, directory)
-    registry = SolverRegistry(dependencies)
-    registry.discover_framework(request.framework)
-    solver = registry.get_solver(request.framework)
-    _load_solve_runtime(request.framework)
+    solver = _get_solver(dependencies, request.framework)
     solve_request = SolveRequest.build_from_record(request, dependencies.object_store, log)
     return PreparedSolve(solver, solve_request)
+
+
+def _get_solver(dependencies: SolverDependencies, framework: str) -> Solver:
+    registry = SolverRegistry(dependencies)
+    registry.discover_framework(framework)
+    solver = registry.get_solver(framework)
+    _load_solve_runtime(framework)
+    return solver
 
 
 def _load_solve_runtime(framework: str) -> None:
@@ -59,6 +97,6 @@ def _build_solver_dependencies(storage: StorageConfig, directory: Path) -> Solve
     scratch space when it is created clears no other solve's."""
     return SolverDependencies(
         build_object_store(storage),
-        get_config(ComputeConfig).build_limits_in(directory),
+        build_memory_limits().build_limits_in(directory),
         get_config(DurableConfig).log_poll_seconds,
     )

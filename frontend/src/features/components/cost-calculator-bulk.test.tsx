@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { generateTimesteps } from "#/features/networks/timesteps";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { generateTimesteps } from "#/features/networks/timesteps";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storedDraft } from "#/test/draft";
 import {
 	component,
@@ -73,7 +73,10 @@ const SAVED: Record<string, ComponentBody[]> = {
 
 const HOURLY_YEAR = generateTimesteps({
 	start: "2030-01-01T00:00",
-	end: "2030-12-31T23:00",
+	connector: "for",
+	length: "1",
+	lengthUnit: "years",
+	until: "",
 	every: "1",
 	unit: "hours",
 });
@@ -145,7 +148,7 @@ async function typeInto(
 async function enterCost(panel: ReturnType<typeof within>) {
 	await typeInto(panel, "Overnight cost", "2000");
 	await userEvent.click(panel.getByRole("button", { name: "kW" }));
-	await typeInto(panel, "Discount rate", "5");
+	await typeInto(panel, "Discount rate (per unit)", "0.05");
 	await typeInto(panel, "Lifetime", "30");
 }
 
@@ -160,7 +163,7 @@ function patches() {
 	);
 }
 
-test("Apply writes each selected link its own cost times its length, to six figures", async () => {
+test("Apply writes each selected link its own cost times its length, unrounded", async () => {
 	// Arrange
 	await renderLinks();
 	await select("L1", "L2", "L3");
@@ -176,9 +179,9 @@ test("Apply writes each selected link its own cost times its length, to six figu
 	// Assert
 	await waitFor(() =>
 		expect(patches()).toEqual({
-			L1: { capital_cost: 13010300 },
-			L2: { capital_cost: 3252570 },
-			L3: { capital_cost: 65051.4 },
+			L1: { capital_cost: 13010287.016055314 },
+			L2: { capital_cost: 3252571.7540138285 },
+			L3: { capital_cost: 65051.43508027657 },
 		}),
 	);
 	expect(storedDraft()?.entries).toHaveLength(3);
@@ -207,7 +210,7 @@ test("a link with no length, or a length of 0, is listed and not written", async
 		"Length is not set",
 	);
 	expect(within(skipped).queryByText("L1")).toBeNull();
-	expect(patches()).toEqual({ L1: { capital_cost: 13010300 } });
+	expect(patches()).toEqual({ L1: { capital_cost: 13010287.016055314 } });
 });
 
 test("a link whose capital cost is a curve or a series is listed and not written", async () => {
@@ -230,7 +233,7 @@ test("a link whose capital cost is a curve or a series is listed and not written
 	expect(within(skipped).getByText("L7").closest("li")).toHaveTextContent(
 		"series",
 	);
-	expect(patches()).toEqual({ L2: { capital_cost: 130103 } });
+	expect(patches()).toEqual({ L2: { capital_cost: 130102.87016055314 } });
 });
 
 test("without per km every selected link gets the same value", async () => {
@@ -248,9 +251,9 @@ test("without per km every selected link gets the same value", async () => {
 	// Assert
 	await waitFor(() =>
 		expect(patches()).toEqual({
-			L1: { capital_cost: 130103 },
-			L2: { capital_cost: 130103 },
-			L4: { capital_cost: 130103 },
+			L1: { capital_cost: 130102.87016055314 },
+			L2: { capital_cost: 130102.87016055314 },
+			L4: { capital_cost: 130102.87016055314 },
 		}),
 	);
 });
@@ -291,7 +294,7 @@ test("the action is absent for a type with no capital cost", async () => {
 	await screen.findByTestId(gridTestId.rowNode("B1"));
 
 	// Assert
-	expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: /Columns/ })).toBeInTheDocument();
 	expect(
 		screen.queryByRole("button", { name: "Cost calculator" }),
 	).not.toBeInTheDocument();

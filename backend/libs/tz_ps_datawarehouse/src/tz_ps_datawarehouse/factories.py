@@ -1,112 +1,76 @@
-"""Adapters are imported inside these functions, not at module scope, so a
-future driver-backed backend cannot leak into a contract import."""
+"""Each factory asks the backend that declares ``storage.warehouse_kind``, so no adapter is
+named here and an installed package can add a kind."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from typing import TYPE_CHECKING
 
-from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
-from tz_ps_datawarehouse.import_store import ImportStore
+from tz_ps_datawarehouse.backends import get_backend
+from tz_ps_datawarehouse.config import StorageConfig
+from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
+from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
+from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
+
+if TYPE_CHECKING:
+    from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
+
+
+def build_persistence(storage: StorageConfig, log_cap: LogCap | None = None) -> Persistence:
+    return get_backend(storage.warehouse_kind).build_persistence(storage, _build_log_cap(log_cap))
 
 
 def build_warehouse(storage: StorageConfig) -> Warehouse:
-    return _WAREHOUSE_BUILDERS[storage.warehouse_kind](storage)
+    return get_backend(storage.warehouse_kind).build_warehouse(storage)
 
 
 def build_async_warehouse(storage: StorageConfig) -> AsyncWarehouse:
-    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
-        return _build_async_postgresql_warehouse(storage)
-    return _build_threaded_warehouse(storage)
+    return get_backend(storage.warehouse_kind).build_async_warehouse(storage)
 
 
-def _build_threaded_warehouse(storage: StorageConfig) -> AsyncWarehouse:
-    from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
-        ThreadedNetworkWarehouse,
-        ThreadedProjectWarehouse,
-    )
+def build_solved_network_writer(storage: StorageConfig) -> SolvedNetworkWriter:
+    from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 
-    warehouse = build_warehouse(storage)
-    return AsyncWarehouse(
-        networks=ThreadedNetworkWarehouse(warehouse.networks),
-        projects=ThreadedProjectWarehouse(warehouse.projects),
-    )
+    return SolvedNetworkWriter(storage.duckdb_limits)
 
 
 def build_run_store(storage: StorageConfig, log_cap: LogCap | None = None) -> DurableRunStore:
-    from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-
-    return SqliteRunStore(storage.jobs_url, log_cap if log_cap is not None else LogCap())
-
-
-def build_import_store(storage: StorageConfig) -> ImportStore:
-    from tz_ps_datawarehouse.adapters.outbound.sqlite.import_store import SqliteImportStore
-
-    return SqliteImportStore(storage.jobs_url)
+    return get_backend(storage.warehouse_kind).build_run_store(storage, _build_log_cap(log_cap))
 
 
 def build_async_run_store(
     storage: StorageConfig, log_cap: LogCap | None = None
 ) -> AsyncDurableRunStore:
-    from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedDurableRunStore
-
-    return ThreadedDurableRunStore(build_run_store(storage, log_cap))
-
-
-def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
-    from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
-        _git,
-        git_json_network_warehouse,
-        git_json_project_warehouse,
-    )
-
-    _git.configure_git(storage.git_path)
-    root = storage.resolved_root_path
-    networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
-        root, storage.max_inline_series_length, storage.duckdb_limits
-    )
-    projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
-    return Warehouse(networks=networks, projects=projects)
+    backend = get_backend(storage.warehouse_kind)
+    return backend.build_async_run_store(storage, _build_log_cap(log_cap))
 
 
-def _build_non_versioned_warehouse(storage: StorageConfig) -> Warehouse:
-    from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
-        JsonNetworkWarehouse,
-    )
-    from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
-        JsonProjectWarehouse,
-    )
-
-    root = storage.resolved_root_path
-    networks = JsonNetworkWarehouse(root, storage.max_inline_series_length, storage.duckdb_limits)
-    return Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+def build_import_store(storage: StorageConfig) -> ImportStore:
+    return get_backend(storage.warehouse_kind).build_import_store(storage)
 
 
-def _build_postgresql_warehouse(storage: StorageConfig) -> Warehouse:
-    from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
-        build_postgresql_warehouse,
-    )
-
-    return build_postgresql_warehouse(_get_warehouse_url(storage), storage.postgresql_limits)
+def build_async_import_store(storage: StorageConfig) -> AsyncImportStore:
+    return get_backend(storage.warehouse_kind).build_async_import_store(storage)
 
 
-def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
-    from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
-        build_async_postgresql_warehouse,
-    )
-
-    return build_async_postgresql_warehouse(_get_warehouse_url(storage), storage.postgresql_limits)
+def build_workflow_run_store(storage: StorageConfig) -> WorkflowRunStore:
+    return get_backend(storage.warehouse_kind).build_workflow_run_store(storage)
 
 
-def _get_warehouse_url(storage: StorageConfig) -> str:
-    assert storage.warehouse_url is not None
-    return storage.warehouse_url
+def build_heartbeat_store(storage: StorageConfig) -> ExecutorHeartbeatStore:
+    return get_backend(storage.warehouse_kind).build_heartbeat_store(storage)
 
 
-_WAREHOUSE_BUILDERS: dict[WarehouseKind, Callable[[StorageConfig], Warehouse]] = {
-    WarehouseKind.GIT: _build_git_warehouse,
-    WarehouseKind.NON_VERSIONED: _build_non_versioned_warehouse,
-    WarehouseKind.POSTGRESQL: _build_postgresql_warehouse,
-}
+def build_log_location(storage: StorageConfig) -> str:
+    return get_backend(storage.warehouse_kind).build_log_location(storage)
+
+
+def find_workflows_url(storage: StorageConfig) -> str | None:
+    return get_backend(storage.warehouse_kind).find_workflows_url(storage)
+
+
+def _build_log_cap(log_cap: LogCap | None) -> LogCap:
+    return log_cap if log_cap is not None else LogCap()

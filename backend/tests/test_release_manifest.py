@@ -64,7 +64,7 @@ def test_a_member_dependency_added_without_regenerating_fails_the_check(
     workspace = _copy_workspace(tmp_path)
     member = workspace / "libs" / "tz_ps_models" / "pyproject.toml"
     member.write_text(
-        member.read_text("utf-8").replace('"pydantic>=2.7"', '"pydantic>=2.7", "rich>=13"'),
+        member.read_text("utf-8").replace('"pydantic>=2.12"', '"pydantic>=2.12", "rich>=13"'),
         encoding="utf-8",
     )
     monkeypatch.setattr(gen, "BACKEND_DIR", workspace)
@@ -99,6 +99,13 @@ def test_a_workspace_extra_a_member_needs_is_folded_in() -> None:
     assert "alembic>=1.19.1" in dependencies
 
 
+def test_the_postgresql_driver_installs_only_with_its_extra() -> None:
+    project = _committed()["project"]
+
+    assert not any(_name(requirement) == "asyncpg" for requirement in project["dependencies"])
+    assert "asyncpg>=0.30" in project["optional-dependencies"]["postgresql"]
+
+
 def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
     project = _committed()["project"]
 
@@ -111,6 +118,19 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
         "tz_ps_composer.file_loaders": {"pypsa": "tz_ps_reader_pypsa.loader:load_pypsa_network"},
         "tz_ps_runner.solvers": {"pypsa": "tz_ps_solver_pypsa:PyPSASolver"},
         "tz_ps_composer.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
+        "tz_ps_composer.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
+        "tz_ps_workflow.steps": {"workflow": "tz_ps_workflow.steps"},
+        "tz_ps_composer.workflow_runs": {"engine": "tz_ps_workflow._durable_runs:WorkflowEngine"},
+        "tz_ps_datawarehouse.warehouses": {
+            "GIT": "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBackend",
+            "NON_VERSIONED": (
+                "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends"
+                ":NonVersionedBackend"
+            ),
+            "POSTGRESQL": (
+                "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
+            ),
+        },
     }
 
 
@@ -263,7 +283,11 @@ def test_the_drift_check_runs_in_ci() -> None:
     workflow = _BACKEND.parent / ".github" / "workflows" / "backend.yml"
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
     running = {
-        name: [step for step in job["steps"] if "release-manifest-check" in str(step.get("run"))]
+        name: [
+            step
+            for step in job.get("steps", [])
+            if "release-manifest-check" in str(step.get("run"))
+        ]
         for name, job in jobs.items()
     }
     holders = [name for name, steps in running.items() if steps]

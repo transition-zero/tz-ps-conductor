@@ -1,6 +1,8 @@
-"""DBOS recovers a workflow only when its executor id and application version match
-the current process, so bumping the pinned version leaves in-flight jobs with nothing
-that will ever answer them. The job sweep fails those and nothing else.
+"""DBOS recovers a workflow only when its application version matches the current
+process, so bumping the pinned version leaves in-flight jobs with nothing that will ever
+answer them. The job sweep fails those and nothing else. A workflow of another executor
+in this version is the work of a live process, or of a stopped one that the take-over
+continues.
 
 An import whose process stopped before its workflow was enqueued has no workflow at all,
 and one whose workflow an older version wrote will never be recovered; the import sweep
@@ -53,7 +55,7 @@ def mark_stranded_jobs_failed(store: DurableRunStore, completion: JobCompletion)
     for job_id in stranded:
         completion.record_outcome(job_id, _build_stranded_outcome(job_id))
     if stranded:
-        logger.warning("failed %d stranded jobs: %s", len(stranded), stranded)
+        logger.warning("failed %d stranded jobs, the first is %r", len(stranded), stranded[0])
     return stranded
 
 
@@ -73,12 +75,9 @@ def _has_finished(store: DurableRunStore, job_id: str) -> bool:
 
 
 def _is_recoverable(status: WorkflowStatus) -> bool:
-    """Mirrors the predicate DBOS filters on — executor id *and* application version."""
-    return (
-        status.status in _LIVE_STATUSES
-        and status.app_version == DBOS.application_version
-        and status.executor_id == DBOS.executor_id
-    )
+    """Not the executor id: each process has its own, and the take-over continues the work
+    of a process that stopped."""
+    return status.status in _LIVE_STATUSES and status.app_version == DBOS.application_version
 
 
 def _build_stranded_outcome(job_id: str) -> Outcome:
@@ -100,7 +99,9 @@ def submit_stranded_imports(store: ImportStore, steps: ImportSteps) -> list[str]
             # One import must not stop the server from starting.
             logger.exception("the sweep could not settle import %r", pending.import_id)
     if submitted:
-        logger.warning("submitted %d stranded imports again: %s", len(submitted), submitted)
+        logger.warning(
+            "submitted %d stranded imports again, the first is %r", len(submitted), submitted[0]
+        )
     return submitted
 
 

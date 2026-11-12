@@ -440,3 +440,177 @@ test("asks for the remembered port inside the config document, and for any port 
 	await supervisor.stop();
 	held.close();
 });
+
+for (const [mode, code, errorType] of [
+	["config-error", 2, BackendStartError],
+	["startup-failure", 3, BackendStartError],
+	["root-in-use", 4, RootInUseError],
+] as const) {
+	test(`hands a trial start that exits with ${code} before listening back to its caller, without restarting or failing`, async () => {
+		// Arrange
+		const { supervisor, recorded } = supervise(mode, { backoffMs: [20] });
+
+		// Act
+		const result = await supervisor.startTrial();
+
+		// Assert
+		expect(result.outcome).toBe("refused");
+		expect(result.outcome === "refused" && result.error).toBeInstanceOf(
+			errorType,
+		);
+		expect(recorded.crashed).toEqual([]);
+		expect(recorded.failed).toEqual([]);
+		expect(events().filter((line) => line.startsWith("start"))).toHaveLength(1);
+	});
+}
+
+test("gives the backend's last error line as a trial start's reason", async () => {
+	// Arrange
+	const { supervisor } = supervise("config-error");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		"--port cannot be used while TZ_PS_COMPOSER_CONFIG is set",
+	);
+});
+
+test("gives the exception a refused start-up raised as its reason, not uvicorn's last line", async () => {
+	// Arrange
+	const { supervisor } = supervise("startup-failure");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		"invalid 'compute' config: 1 validation error for ComputeConfig",
+	);
+});
+
+test("gives the detail of a startup-failed event as a refused start-up's reason, ahead of the traceback", async () => {
+	// Arrange
+	const { supervisor } = supervise("startup-failed-event");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error).toBeInstanceOf(
+		BackendStartError,
+	);
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		'storage.warehouse_settings.git_path is "/nope", which is not an executable',
+	);
+});
+
+test("gives the detail of a startup-failed event as a held root's reason", async () => {
+	// Arrange
+	const { supervisor } = supervise("root-in-use-event");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error).toBeInstanceOf(
+		RootInUseError,
+	);
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		'storage.warehouse_settings.git_path is "/nope", which is not an executable',
+	);
+});
+
+test("keeps the exception a refused start-up raised however much traceback surrounds it", async () => {
+	// Arrange
+	const { supervisor } = supervise("long-traceback");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		"invalid 'compute' config: 1 validation error for ComputeConfig",
+	);
+});
+
+test("supervises a trial start that listens as any other start", async () => {
+	// Arrange
+	const { supervisor, recorded } = supervise("crash-once", {
+		backoffMs: [20],
+	});
+
+	// Act
+	const result = await supervisor.startTrial();
+	await expect.poll(() => recorded.ready.length).toBe(2);
+
+	// Assert
+	expect(result).toEqual({ outcome: "listening", backend: recorded.ready[0] });
+	expect(recorded.crashed).toHaveLength(1);
+	await supervisor.stop();
+});
+
+test("settles a trial start that a stop ends before it listens", async () => {
+	// Arrange
+	const { supervisor, recorded } = supervise("never-listen");
+	const trial = supervisor.startTrial();
+	await expect.poll(() => events().length).toBeGreaterThan(0);
+
+	// Act
+	await supervisor.stop();
+
+	// Assert
+	expect(await trial).toEqual({ outcome: "stopped" });
+	expect(recorded.failed).toEqual([]);
+});
+
+test("gives the innermost exception of an exception group as a refused start-up's reason", async () => {
+	// Arrange
+	const { supervisor } = supervise("exception-group");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		"git is not installed",
+	);
+});
+
+test("gives a fixed reason, with the exit, when the backend printed only INFO lines", async () => {
+	// Arrange
+	const { supervisor } = supervise("info-then-exit");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "refused",
+		error: new BackendStartError(
+			"The server stopped as it started, with code 1",
+		),
+	});
+	expect(
+		result.outcome === "refused" &&
+			result.error instanceof BackendStartError &&
+			result.error.exit,
+	).toEqual({ code: 1, signal: null });
+});
+
+test("starts nothing once closed, and settles a trial start as stopped", async () => {
+	// Arrange
+	const { supervisor, recorded } = supervise("serve");
+	supervisor.start();
+	await expect.poll(() => recorded.ready.length).toBe(1);
+
+	// Act
+	await supervisor.close();
+	supervisor.start();
+	const trial = await supervisor.startTrial();
+
+	// Assert
+	expect(trial).toEqual({ outcome: "stopped" });
+	expect(events().filter((line) => line.startsWith("start"))).toHaveLength(1);
+});

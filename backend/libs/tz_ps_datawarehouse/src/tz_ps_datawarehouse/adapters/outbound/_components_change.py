@@ -1,0 +1,213 @@
+"""A ``ComponentsChange`` checked against its parent, and the document it makes of a stored
+document."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator, Mapping, Set
+from typing import Any, NamedTuple
+
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    SeriesIdentity,
+    ValueKind,
+    document_without_results,
+    list_component_keys,
+    list_input_parameters,
+)
+
+from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    build_version_to_write,
+    is_a_series,
+    parse_partition_pairs,
+)
+from tz_ps_datawarehouse.errors import ComponentsChangeRefusedError
+from tz_ps_datawarehouse.warehouse import ComponentsChange, PutComponent
+
+_PARQUET = "parquet"
+_IDENTITY_KEYS = ("component_type", "name")
+
+
+class ParentHoldings(NamedTuple):
+    components: Set[ComponentKey]
+    input_series: Set[SeriesIdentity]
+
+
+def build_parent_holdings(document: Mapping[str, Any]) -> ParentHoldings:
+    """``document`` is a stored document."""
+    components = {
+        ComponentKey(name=name, component_type=component_type)
+        for component_type, name in list_component_keys(document)
+    }
+    return ParentHoldings(components, set(_list_identities(list_input_parameters(document))))
+
+
+def validate_components_change(key: Any, change: ComponentsChange, parent: ParentHoldings) -> None:
+    """Raises ComponentsChangeRefusedError, naming every reason, for a change that does not
+    fit ``parent``."""
+    reasons = [
+        *_list_key_reasons(change, parent),
+        *(reason for put in change.put_components for reason in _list_put_reasons(put, parent)),
+    ]
+    if reasons:
+        raise ComponentsChangeRefusedError(key, reasons)
+
+
+def _list_key_reasons(change: ComponentsChange, parent: ParentHoldings) -> Iterator[str]:
+    put = [put.component.component_key for put in change.put_components]
+    for twice in sorted({held for held in put if put.count(held) > 1}):
+        yield f"{_build_label(twice)} is put twice"
+    for both in sorted(change.removed_components & set(put)):
+        yield f"{_build_label(both)} is both removed and put"
+    for absent in sorted(change.removed_components - parent.components):
+        yield f"{_build_label(absent)} is removed, and the parent holds no such component"
+
+
+def _list_put_reasons(put: PutComponent, parent: ParentHoldings) -> Iterator[str]:
+    component = put.component
+    named = _build_label(component.component_key)
+    for parameter in component.parameters:
+        if parameter.value_kind is ValueKind.SERIES:
+            yield f"{named} holds the series {parameter.attribute!r}, which no put component may"
+    held = list_held_attributes(component)
+    attributes = [identity.attribute for identity in put.kept_series]
+    for identity in sorted(put.kept_series):
+        if identity not in parent.input_series:
+            yield f"{named} keeps the series {identity.identifier}, which the parent does not hold"
+        if identity.component_type != component.component_type:
+            yield f"{named} keeps the series {identity.identifier} of another component type"
+        if attributes.count(identity.attribute) > 1:
+            yield f"{named} keeps two series {identity.attribute!r}"
+        if identity.attribute in held:
+            yield f"{named} keeps the series {identity.attribute!r} and holds it itself"
+
+
+def list_held_attributes(component: ComponentModel) -> set[str]:
+    """Each attribute the component holds a value for, other than a series."""
+    body = component.serialize_stored_body()
+    held = {attribute for attribute in body if attribute not in _IDENTITY_KEYS}
+    held |= set(body.get("unmapped") or {})
+    held |= {parameter.attribute for parameter in component.parameters}
+    return held
+
+
+def _build_label(key: ComponentKey) -> str:
+    return f"{key.component_type} {key.name!r}"
+
+
+def build_document_with_components(
+    document: Mapping[str, Any], change: ComponentsChange
+) -> dict[str, Any]:
+    """``document`` is the parent's stored document. The answer holds no output, and a kept
+    series keeps the form and the length the parent stored it in."""
+    put = {put.component.component_key: put for put in change.put_components}
+    replaced = put.keys() | change.removed_components
+    parameters = list(document.get("parameters") or [])
+    by_identity = {_build_identity(parameter): parameter for parameter in parameters}
+    edited = {
+        **document,
+        "components": sorted(
+            [
+                *(
+                    body
+                    for body in document.get("components") or []
+                    if _build_body_key(body) not in replaced
+                ),
+                *(held.component.serialize_stored_body("json") for held in put.values()),
+            ],
+            key=_build_body_key,
+        ),
+        "parameters": sorted(
+            [
+                *(entry for entry in parameters if _build_parameter_key(entry) not in replaced),
+                *(
+                    entry
+                    for held in put.values()
+                    for entry in _list_put_parameters(held, by_identity)
+                ),
+            ],
+            key=_build_parameter_sort_key,
+        ),
+    }
+    if change.network_description is not None:
+        edited["description"] = change.network_description
+    return document_without_results(edited)
+
+
+def _list_put_parameters(
+    put: PutComponent, by_identity: Mapping[SeriesIdentity, Mapping[str, Any]]
+) -> Iterable[dict[str, Any]]:
+    """A put component's own constants and curves, tagged as the split tags them, then each
+    series it keeps under its own key."""
+    component = put.component
+    owner = {"component_type": component.component_type, "component_name": component.name}
+    own = [{**owner, **body} for body in component.serialize_parameters("json")]
+    yield from build_version_to_write({"parameters": own}).document["parameters"]
+    for identity in sorted(put.kept_series):
+        yield {**by_identity[identity], **owner}
+
+
+def list_renamed_series(change: ComponentsChange) -> dict[SeriesIdentity, SeriesIdentity]:
+    """Each kept series that takes another component's rows, by the identity it takes."""
+    renamed: dict[SeriesIdentity, SeriesIdentity] = {}
+    for put in change.put_components:
+        for source in put.kept_series:
+            target = source._replace(component_name=put.component.name)
+            if target != source:
+                renamed[target] = source
+    return renamed
+
+
+def is_kept_in_place(
+    parent: Mapping[str, Any], written: Mapping[str, Any], change: ComponentsChange
+) -> bool:
+    """Whether ``written`` can hold the parent's partitions as they are: no series it holds
+    in parquet takes another series' rows, and it drops no series from a partition it still
+    names. A partition is named by any parameter of its pair, as ``parse_partition_pairs``
+    names the partitions that a write keeps."""
+    held = _list_parquet_series(parent)
+    if any(source in held for source in list_renamed_series(change).values()):
+        return False
+    kept = _list_parquet_series(written)
+    if not kept <= held:
+        return False
+    named = parse_partition_pairs(dict(written))
+    return not any(
+        (identity.component_type, identity.attribute) in named for identity in held - kept
+    )
+
+
+def _list_parquet_series(document: Mapping[str, Any]) -> set[SeriesIdentity]:
+    return {
+        _build_identity(parameter)
+        for parameter in document.get("parameters") or []
+        if parameter.get("form") == _PARQUET
+    }
+
+
+def _list_identities(parameters: Iterable[Mapping[str, Any]]) -> Iterator[SeriesIdentity]:
+    for parameter in parameters:
+        if is_a_series(parameter):
+            yield _build_identity(parameter)
+
+
+def _build_body_key(body: Mapping[str, Any]) -> ComponentKey:
+    return ComponentKey(name=body["name"], component_type=body["component_type"])
+
+
+def _build_parameter_key(parameter: Mapping[str, Any]) -> ComponentKey:
+    return ComponentKey(
+        name=parameter["component_name"], component_type=parameter["component_type"]
+    )
+
+
+def _build_parameter_sort_key(parameter: Mapping[str, Any]) -> tuple[ComponentKey, str]:
+    return _build_parameter_key(parameter), str(parameter["attribute"])
+
+
+def _build_identity(parameter: Mapping[str, Any]) -> SeriesIdentity:
+    return SeriesIdentity(
+        str(parameter.get("component_type", "")),
+        str(parameter.get("component_name", "")),
+        str(parameter.get("attribute", "")),
+    )

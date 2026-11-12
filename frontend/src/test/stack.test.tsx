@@ -1,7 +1,7 @@
+import { listNetworks } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { useListFrameworks } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import { listNetworks } from "#/sdk/generated/networks/networks";
-import { useListFrameworks } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import { renderWithQuery, renderWithRouter, screen } from "./render";
 import { server } from "./server";
@@ -14,14 +14,14 @@ test("renders a shadcn component", async () => {
 	).toBeInTheDocument();
 });
 
-test("a generated query hook resolves against the generated MSW handlers", async () => {
-	function Frameworks() {
-		const { data, isPending } = useListFrameworks();
-		return (
-			<p>{isPending ? "loading" : `frameworks: ${data ? "loaded" : "none"}`}</p>
-		);
-	}
+function Frameworks() {
+	const { data, isPending } = useListFrameworks();
+	return (
+		<p>{isPending ? "loading" : `frameworks: ${data ? "loaded" : "none"}`}</p>
+	);
+}
 
+test("a generated query hook resolves against the generated MSW handlers", async () => {
 	renderWithQuery(<Frameworks />);
 
 	expect(await screen.findByText("frameworks: loaded")).toBeInTheDocument();

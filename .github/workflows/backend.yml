@@ -8,13 +8,22 @@ on:
       - "!backend/**/*.md"
       - "contracts/**"
       - ".github/workflows/backend.yml"
+      - ".github/workflows/backend-tests.yml"
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "backend/**"
       - "!backend/**/*.md"
       - "contracts/**"
       - ".github/workflows/backend.yml"
+      - ".github/workflows/backend-tests.yml"
+
+# A PR runs the backend's tests on Linux with the floor Python alone; the nightly runs
+# them on Windows, macOS and every Python requires-python admits, before it releases.
+# A PR labelled `macos` or `windows`, from this repository and not a fork, also runs the
+# tests on the self-hosted Mac or on Windows, but only if it touches the paths above: they
+# filter `labeled` too. `labeled` fires for every label, so each other job skips a
+# `labeled` run and only the leg the label names acts on it.
 
 # Every `run` step executes inside backend/. Note this does NOT affect `uses:`
 # actions (e.g. the sticky-comment step below), whose paths stay repo-relative.
@@ -31,169 +40,76 @@ defaults:
 
 jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
-  # Python version: bumping it moves the whole test matrix together.
+  # Python version: bumping it moves every job together.
   versions:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     outputs:
+      version: ${{ steps.resolve.outputs.version }}
       all: ${{ steps.resolve.outputs.all }}
-      latest: ${{ steps.resolve.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
-      - name: Resolve supported Python versions
+      - name: Resolve the Python version
         id: resolve
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
-  test:
+  # Linux on the floor Python, the one leg that runs the Calliope tests too. Windows,
+  # macOS and every newer Python run nightly, before the nightly release
+  # (nightly-release.yml).
+  tests:
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
     needs: versions
-    runs-on: ${{ matrix.os }}
-    # timeout-minutes is job-level, so a per-leg limit needs an expression:
-    # `A && B || C` is the Actions ternary. 60 leaves each Windows shard room to
-    # slow down, while a hung run is still cancelled before it holds a PR long.
-    # A Linux leg runs the whole suite, Calliope solves included, in about 28
-    # minutes, so 45 leaves it the same room.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-          # A macOS runner minute costs ten times a Linux one; put this line
-          # back to test on macOS again.
-          # - macos-latest
-        python-version: ${{ fromJSON(needs.versions.outputs.all) }}
-        # Every leg's suite is split in two, and bdd-git-sqlite runs test_features.py,
-        # which run side by side and cost the same minutes as one: serially, Linux on
-        # 3.13 outgrew its 30 minutes and Windows runs four times as long. `tests` must
-        # --ignore every file another shard or job runs, or that file runs twice.
-        suite:
-          - libs
-          - tests --ignore=tests/test_features.py
-        # A Windows runner minute costs twice a Linux one, so Windows gets one
-        # Python version rather than the full fan-out. `latest`, not a version
-        # literal, so requires-python stays the only place a version is named.
-        include:
-          - os: windows-latest
-            python-version: ${{ needs.versions.outputs.latest }}
-            suite: libs
-          - os: windows-latest
-            python-version: ${{ needs.versions.outputs.latest }}
-            suite: tests --ignore=tests/test_features.py
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      os: ubuntu-latest
+      pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
+      calliope_python: ${{ needs.versions.outputs.version }}
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Set up Python ${{ matrix.python-version }}
-        run: uv python install ${{ matrix.python-version }}
-
-      - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
-
-      - name: Test
-        # GNU make is not on PATH on the Windows runner image, so call pytest
-        # through uv directly rather than `make coverage`. `logical`, not
-        # `auto`: auto counts physical cores, one on a two-vCPU runner.
-        # Coverage is measured on Linux only, and each shard reports only its own
-        # part of it.
-        # `--durations` names the slowest tests, so a slowdown is traced from the log.
-        run: uv run pytest ${{ matrix.suite }} -n logical --durations=30 ${{ runner.os != 'Windows' && '--cov' || '' }}
-
-  # The acceptance scenarios, with git as the default and the versioned warehouse, and
-  # SQLite holding the runs.
-  bdd-git-sqlite:
+  # A PR labelled `windows` also runs the tests on Windows, on the floor Python and
+  # without Calliope.
+  tests-windows:
     if: >-
-      github.event_name != 'pull_request'
-      || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && contains(github.event.pull_request.labels.*.name, 'windows')
+      && (github.event.action != 'labeled' || github.event.label.name == 'windows')
+      && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
     needs: versions
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-        python-version: ${{ fromJSON(needs.versions.outputs.all) }}
-        # On Windows the scenarios run in two halves: whole, they take most of an hour,
-        # because every git call the warehouse makes starts a process and a process
-        # start there costs about 30 ms. --shard is defined in tests/conftest.py.
-        include:
-          - os: windows-latest
-            python-version: ${{ needs.versions.outputs.latest }}
-            shard: 1/2
-          - os: windows-latest
-            python-version: ${{ needs.versions.outputs.latest }}
-            shard: 2/2
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      os: windows-latest
+      pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Set up Python ${{ matrix.python-version }}
-        run: uv python install ${{ matrix.python-version }}
-
-      - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
-
-      - name: Test
-        run: >-
-          uv run pytest tests/test_features.py -n logical --durations=30
-          ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
-          ${{ runner.os != 'Windows' && '--cov' || '' }}
-
-  # The acceptance scenarios again, with PostgreSQL as the default and the versioned
-  # warehouse. A scenario that fails here only until a later part of the PostgreSQL
-  # warehouse lands is listed in backend/tests/postgresql_expected_failures.txt.
-  bdd-postgresql:
+  # A PR labelled `macos` also runs the tests on the self-hosted Mac, on the floor Python
+  # and without Calliope.
+  tests-macos:
     if: >-
-      github.event_name != 'pull_request'
-      || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && contains(github.event.pull_request.labels.*.name, 'macos')
+      && (github.event.action != 'labeled' || github.event.label.name == 'macos')
+      && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
     needs: versions
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Set up Python ${{ needs.versions.outputs.latest }}
-        run: uv python install ${{ needs.versions.outputs.latest }}
-
-      - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
-
-      - name: Test
-        run: uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n logical --durations=30
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      os: macos-self-hosted
+      pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
   # No `if` on this job, on `versions`, or on the registry-check step, including
   # the draft guard the other jobs carry: tests/test_generate_registry.py pins all
@@ -216,13 +132,13 @@ jobs:
         run: git fetch --depth=1 origin main:refs/remotes/origin/main
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Set up Python ${{ needs.versions.outputs.latest }}
-        run: uv python install ${{ needs.versions.outputs.latest }}
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
 
       # The generator reads the pinned version out of pyproject.toml and downloads
       # PyPSA's component CSVs; it never imports PyPSA, so nothing here needs the
@@ -266,13 +182,13 @@ jobs:
         run: git fetch --depth=1 origin main:refs/remotes/origin/main
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Set up Python ${{ needs.versions.outputs.latest }}
-        run: uv python install ${{ needs.versions.outputs.latest }}
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
 
       # Unlike the PyPSA generator, both scripts import tz_ps_calliope: the generator
       # parses the maths with its YAML loader and the narrowing check with its parser.
@@ -285,11 +201,46 @@ jobs:
       - name: Check no Calliope parameter or lookup narrowed
         run: make calliope-registry-narrowing-check NARROWING_ARGS=--require-baseline
 
+  # The Python parser is generated from contracts/grammar/Expression.g4 by the ANTLR tool,
+  # which needs Java. The make target fetches the tool jar and checks its checksum.
+  grammar-drift:
+    if: >-
+      (github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
+
+      - name: Set up Java
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Check the generated parser matches the grammar
+        run: make grammar-check
+
   maintainability:
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
     needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -300,13 +251,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Set up Python ${{ needs.versions.outputs.latest }}
-        run: uv python install ${{ needs.versions.outputs.latest }}
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
 
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras

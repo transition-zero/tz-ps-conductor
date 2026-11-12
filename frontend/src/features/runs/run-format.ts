@@ -1,7 +1,13 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { FailureReason } from "@tz-ps-composer/sdk/generated/model/failureReason";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import { formatDate } from "#/lib/format-date";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { FailureReason } from "#/sdk/generated/model/failureReason";
-import type { Run } from "#/sdk/generated/model/run";
+
+export function isPartlyConverged(run: Run): boolean {
+	return run.warnings.some(({ type }) => type === "pf-not-converged");
+}
+
+export const PARTLY_CONVERGED = "partly converged";
 
 export function isInFlight(run: Run | undefined): boolean {
 	return run?.status === "queued" || run?.status === "running";

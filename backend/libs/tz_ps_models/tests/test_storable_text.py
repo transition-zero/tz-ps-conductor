@@ -1,21 +1,29 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import (
     ComponentModel,
+    ImportRequest,
     NamedModel,
     NetworkModel,
+    NetworkRef,
     NulCharacterError,
     Parameter,
     ProjectModel,
+    RequiredStep,
+    StepRecord,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
     normalise_timesteps,
     validate_storable_text,
 )
 
 NUL = "\x00"
+_STARTED_AT = datetime(2030, 1, 1, tzinfo=UTC)
 
 
 def _build_network(**fields: object) -> NetworkModel:
@@ -25,6 +33,34 @@ def _build_network(**fields: object) -> NetworkModel:
 def _build_generator(**attributes: object) -> ComponentModel:
     return ComponentModel.model_validate(
         {"name": "gas", "component_type": "Generator", **attributes}
+    )
+
+
+def _build_step(**fields: object) -> StepRecord:
+    return StepRecord.model_validate(
+        {"step_key": "solve", "status": "failed", "started_at": _STARTED_AT, **fields}
+    )
+
+
+def _build_required_step(**fields: object) -> RequiredStep:
+    return RequiredStep.model_validate(
+        {"name": "solve", "version": 1, "module": "steps.solve", "package": "steps", **fields}
+    )
+
+
+def _build_request(**fields: object) -> WorkflowRunRequest:
+    return WorkflowRunRequest.model_validate({"code_hash": "ab12", "values": {}, **fields})
+
+
+def _build_workflow_run(**fields: object) -> WorkflowRunRecord:
+    return WorkflowRunRecord.model_validate(
+        {
+            "run_id": "r1",
+            "request": {"code_hash": "ab12", "values": {}},
+            "status": "queued",
+            "created_at": _STARTED_AT,
+            **fields,
+        }
     )
 
 
@@ -76,6 +112,35 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
         pytest.param(
             lambda: Parameter(attribute=f"p{NUL}", values=(1.0,)), id="a parameter attribute"
         ),
+        pytest.param(lambda: NetworkRef(project=f"acme{NUL}", name="n"), id="a run's project"),
+        pytest.param(lambda: NetworkRef(project="acme", name=f"n{NUL}"), id="a run's network"),
+        pytest.param(lambda: _build_step(step_key=f"solve{NUL}"), id="a step key"),
+        pytest.param(lambda: _build_step(error_type=f"Error{NUL}"), id="a step's error type"),
+        pytest.param(lambda: _build_step(error_message=f"a{NUL}"), id="a step's error message"),
+        pytest.param(lambda: _build_step(detail=f"a{NUL}"), id="a step's detail"),
+        pytest.param(lambda: _build_required_step(name=f"solve{NUL}"), id="a required step name"),
+        pytest.param(lambda: _build_required_step(module=f"m{NUL}"), id="a required step module"),
+        pytest.param(lambda: _build_required_step(package=f"p{NUL}"), id="a required step package"),
+        pytest.param(lambda: _build_request(code_hash=f"ab{NUL}"), id="a code hash"),
+        pytest.param(lambda: _build_request(project=f"Demo{NUL}"), id="a workflow run's project"),
+        pytest.param(lambda: _build_request(workflow_name=f"raise-gas{NUL}"), id="a workflow name"),
+        pytest.param(lambda: _build_request(values={f"x{NUL}": 1}), id="a variable name"),
+        pytest.param(lambda: _build_request(values={"x": f"a{NUL}"}), id="a variable value"),
+        pytest.param(
+            lambda: _build_request(values={"x": [{"label": f"a{NUL}"}]}), id="a nested value"
+        ),
+        pytest.param(lambda: _build_request(values={"x": {f"label{NUL}": 1}}), id="a nested key"),
+        pytest.param(
+            lambda: _build_request(solve_params={"PyPSA": {"solver": f"highs{NUL}"}}),
+            id="a solve param",
+        ),
+        pytest.param(
+            lambda: _build_request(solve_params={f"PyPSA{NUL}": {}}), id="a solve params framework"
+        ),
+        pytest.param(lambda: _build_workflow_run(run_id=f"r{NUL}"), id="a workflow run id"),
+        pytest.param(lambda: _build_workflow_run(note=f"a{NUL}"), id="a workflow run note"),
+        pytest.param(lambda: _build_workflow_run(executor_id=f"e{NUL}"), id="an executor id"),
+        pytest.param(lambda: _build_import_request(), id="an imported file's name"),
     ],
 )
 def test_no_stored_text_may_hold_the_nul_character(store: Callable[[], object]) -> None:
@@ -93,3 +158,13 @@ def test_text_without_the_nul_character_is_answered_as_given() -> None:
 
     # Assert
     assert answered == "2030 pathways\t\n"
+
+
+def _build_import_request() -> ImportRequest:
+    return ImportRequest(
+        project="acme",
+        name="seville",
+        framework="pypsa",
+        file_name=f"example{NUL}.nc",
+        staged_file="a.nc",
+    )

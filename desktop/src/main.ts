@@ -1,4 +1,4 @@
-import { homedir } from "node:os";
+import { availableParallelism, homedir, totalmem } from "node:os";
 import path from "node:path";
 import {
 	app,
@@ -9,21 +9,27 @@ import {
 	Menu,
 	type MenuItemConstructorOptions,
 	Notification,
+	session,
 	shell,
 	type WebContents,
 	type WebPreferences,
 } from "electron";
 import electronUpdater from "electron-updater";
+import { saveMovedConfigFile } from "./config-document.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
+import { ProductTips, readUserpilotToken } from "./product-tips.ts";
 import { readSettings } from "./settings.ts";
+import { SettingsController } from "./settings-window/controller.ts";
+import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
 import {
 	BackendSupervisor,
 	type ReadyBackend,
 	RootInUseError,
 } from "./supervisor.ts";
 import {
+	countRunsInProgress,
 	GITHUB_VARIABLE,
 	isRunInProgress,
 	readGhToken,
@@ -58,6 +64,11 @@ if (app.requestSingleInstanceLock()) {
 }
 
 function run(): void {
+	try {
+		saveMovedConfigFile(process.env, homedir());
+	} catch (error) {
+		console.error(`The config file was not saved: ${(error as Error).message}`);
+	}
 	const settings = readSettings(process.env, {
 		resourcesPath: process.resourcesPath,
 		home: homedir(),
@@ -79,6 +90,19 @@ function run(): void {
 		path.join(app.getPath("userData"), "preferences.json"),
 		app.getVersion(),
 	);
+	const productTips = new ProductTips(
+		readUserpilotToken(app.getAppPath()),
+		preferences,
+		(token) => {
+			// Userpilot cannot be unloaded from a page, so turning it off reloads the page.
+			if (token === undefined) {
+				window?.webContents.reload();
+			} else {
+				window?.webContents.send("product-tips:token", token);
+			}
+		},
+	);
+	let showingNotice = false;
 	const updater = createUpdater();
 	const updates = new UpdateController({
 		platform: process.platform,
@@ -86,7 +110,7 @@ function run(): void {
 		channel: preferences.updateChannel,
 		updater,
 		github,
-		readToken: () => readGhToken(settings.backend(0).env ?? process.env),
+		readToken: () => readGhToken(settings.env),
 		runInProgress: async () =>
 			backendOrigin !== undefined && (await isRunInProgress(backendOrigin)),
 		openExternal: (url) => shell.openExternal(url),
@@ -115,10 +139,62 @@ function run(): void {
 		},
 	});
 
+	const settingsController = new SettingsController({
+		env: process.env,
+		home: homedir(),
+		platform: process.platform,
+		machine: { cpus: availableParallelism(), memoryBytes: totalmem() },
+		backend: supervisor,
+		countRuns: async () =>
+			backendOrigin === undefined
+				? undefined
+				: await countRunsInProgress(backendOrigin),
+		isGitInstalled: () => settings.isGitInstalled(),
+		onApplying: () => {
+			backendOrigin = undefined;
+			void window?.loadURL(statusPage("Applying settings…"));
+		},
+		onPending: (pending, result) => {
+			const shown = settingsWindow.showPending(pending, result);
+			if (!shown && result !== undefined && "message" in result) {
+				void dialog.showMessageBox({
+					type: "warning",
+					message: "Composer could not apply the settings",
+					detail: result.message,
+				});
+			}
+		},
+	});
+	const settingsWindow = new SettingsWindow(
+		settingsController,
+		productTips,
+		() => settings.logDirectory,
+		app.isPackaged ? undefined : DEV_ICON,
+	);
+
 	function showBackend({ url, pid }: ReadyBackend): void {
 		console.log(`Backend ${pid} listening at ${url}`);
 		backendOrigin = new URL(url).origin;
 		void window?.loadURL(url);
+		void showProductTipsNotice();
+	}
+
+	async function showProductTipsNotice(): Promise<void> {
+		if (showingNotice || !productTips.needsNotice) {
+			return;
+		}
+		showingNotice = true;
+		const response = await showMessage({
+			type: "info",
+			message: "Composer shows product tips and surveys",
+			detail:
+				"It uses Userpilot to show tips, checklists and short surveys. Userpilot receives an anonymous id for this install, which kind of page you are on, and what you do in its tips and surveys. It receives no project, network or file names, and none of your model data.\n\nTo turn this off, open Settings, then Diagnostics.",
+			buttons: ["OK", "Turn Off"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		showingNotice = false;
+		productTips.dismissNotice(response === 1);
 	}
 
 	async function offerLog(): Promise<void> {
@@ -343,12 +419,43 @@ function run(): void {
 				click: () => void shell.openPath(settings.logDirectory),
 			},
 		);
+		const settingsItem: MenuItemConstructorOptions = {
+			id: "settings",
+			label: "Settings…",
+			accelerator: "CmdOrCtrl+,",
+			click: () => settingsWindow.open(),
+		};
+		// The roles appMenu and fileMenu take no extra item, so both are written out.
+		const appAndFileMenus: MenuItemConstructorOptions[] =
+			process.platform === "darwin"
+				? [
+						{
+							label: app.name,
+							submenu: [
+								{ role: "about" },
+								{ type: "separator" },
+								settingsItem,
+								{ type: "separator" },
+								{ role: "services" },
+								{ type: "separator" },
+								{ role: "hide" },
+								{ role: "hideOthers" },
+								{ role: "unhide" },
+								{ type: "separator" },
+								{ role: "quit" },
+							],
+						},
+						{ role: "fileMenu" },
+					]
+				: [
+						{
+							label: "File",
+							submenu: [settingsItem, { type: "separator" }, { role: "quit" }],
+						},
+					];
 		Menu.setApplicationMenu(
 			Menu.buildFromTemplate([
-				...(process.platform === "darwin"
-					? [{ role: "appMenu" as const }]
-					: []),
-				{ role: "fileMenu" },
+				...appAndFileMenus,
 				{ role: "editMenu" },
 				{ role: "viewMenu" },
 				{ role: "windowMenu" },
@@ -357,15 +464,26 @@ function run(): void {
 		);
 	}
 
-	function handleUpdates(): void {
-		const fromBackend =
-			<T>(handler: (...args: unknown[]) => T) =>
-			(event: IpcMainInvokeEvent, ...args: unknown[]): T => {
-				if (!isBackend(event.senderFrame?.url ?? "")) {
-					throw new Error("Only Composer's own pages may use the updater");
-				}
-				return handler(...args);
-			};
+	function fromBackend<T>(
+		handler: (...args: unknown[]) => T,
+	): (event: IpcMainInvokeEvent, ...args: unknown[]) => T {
+		return (event, ...args) => {
+			if (!isBackend(event.senderFrame?.url ?? "")) {
+				throw new Error("Only Composer's own pages may use the desktop bridge");
+			}
+			return handler(...args);
+		};
+	}
+
+	function handleBridge(): void {
+		ipcMain.handle(
+			"product-tips:token",
+			fromBackend(() => productTips.token),
+		);
+		ipcMain.handle(
+			"product-tips:stop",
+			fromBackend(() => productTips.stop()),
+		);
 		ipcMain.handle(
 			"updates:get-state",
 			fromBackend(() => updates.state),
@@ -394,11 +512,12 @@ function run(): void {
 
 	async function quit(): Promise<void> {
 		let install = false;
+		settingsController.dropPending();
 		try {
 			install = await updates.shouldInstallOnQuit();
 		} finally {
 			updates.dispose();
-			await supervisor.stop();
+			await supervisor.close();
 			stopped = true;
 			if (install) {
 				updates.install(restartAfterInstall);
@@ -427,7 +546,7 @@ function run(): void {
 
 	function keepToBackend(contents: WebContents): void {
 		contents.on("will-navigate", (event, url) => {
-			if (!isBackend(url)) {
+			if (!isBackend(url) && !isSettingsPage(url)) {
 				event.preventDefault();
 				openExternally(url);
 			}
@@ -492,7 +611,10 @@ function run(): void {
 		if (!app.isPackaged) {
 			app.dock?.setIcon(DEV_ICON);
 		}
-		handleUpdates();
+		session.defaultSession.webRequest.onBeforeRequest((details, callback) =>
+			callback({ cancel: !productTips.allows(details.url) }),
+		);
+		handleBridge();
 		buildMenu();
 		window = createWindow();
 		supervisor.start();

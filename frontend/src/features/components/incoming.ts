@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import { getGetFrameworkComponentTypeQueryOptions } from "#/sdk/generated/registry/registry";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import type { IncomingField } from "./draft/draft";
 
 // `tokens` maps a type name to its url token.
@@ -16,7 +16,7 @@ export function incomingFields(
 					{
 						type: holder,
 						field: reference.field,
-						portFamily: reference.port_family,
+						pattern: reference.pattern,
 					},
 				];
 	});

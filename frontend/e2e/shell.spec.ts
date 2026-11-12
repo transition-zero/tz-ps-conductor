@@ -1,6 +1,12 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { iberia, uniqueName } from "./support/seed";
+import {
+	createNetwork,
+	createProject,
+	hourlyTimesteps,
+	iberia,
+	uniqueName,
+} from "./support/seed";
 import { expectScreen } from "./support/visual";
 
 test.describe("an empty warehouse", () => {
@@ -23,8 +29,11 @@ test.describe("an empty warehouse", () => {
 		).toBeVisible();
 		const rail = page.getByRole("navigation", { name: "Projects" });
 		await expect(
-			rail.getByRole("link", { name: "<No Project>" }),
+			rail.getByRole("button", { name: "New project" }),
 		).toBeVisible();
+		await expect(rail.getByRole("link", { name: "<No Project>" })).toHaveCount(
+			0,
+		);
 		await expect(
 			page.getByRole("button", { name: /^Switch to (dark|light) theme$/ }),
 		).toBeVisible();
@@ -69,7 +78,7 @@ test("the shell renders before the listing resolves", async ({ page }) => {
 	await expect(
 		page
 			.getByRole("navigation", { name: "Projects" })
-			.getByRole("link", { name: "<No Project>" }),
+			.getByRole("button", { name: "New project" }),
 	).toBeVisible();
 });
 
@@ -114,69 +123,61 @@ test("a collapsed rail stays collapsed on reload, and expanding restores its las
 	).toBeVisible();
 });
 
-test("an unknown path shows Page not found in the shell, with a way back", async ({
+for (const path of ["/nowhere/at-all", "/frameworks/pypsa"]) {
+	test(`${path} shows Page not found in the shell, with a way back`, async ({
+		page,
+	}) => {
+		// Arrange
+		await page.goto(path);
+		const main = page.getByRole("main");
+		await expect(main.getByText("Page not found")).toBeVisible();
+		await expect(
+			page.getByRole("navigation", { name: "Projects" }),
+		).toBeVisible();
+
+		// Act
+		await main.getByRole("link", { name: "Go to Projects" }).click();
+
+		// Assert
+		await expect(page).toHaveURL(/\/projects$/);
+		await expect(
+			main.getByRole("heading", { name: "Projects", level: 1 }),
+		).toBeVisible();
+	});
+}
+
+test("the root crumb is a link to Projects, and nothing leads to Frameworks", async ({
 	page,
-}) => {
+	request,
+}, testInfo) => {
 	// Arrange
-	await page.goto("/nowhere/at-all");
-	const main = page.getByRole("main");
-	await expect(main.getByText("Page not found")).toBeVisible();
-	await expect(
-		page.getByRole("navigation", { name: "Projects" }),
-	).toBeVisible();
-
-	// Act
-	await main.getByRole("link", { name: "Go to Projects" }).click();
-
-	// Assert
-	await expect(page).toHaveURL(/\/projects$/);
-	await expect(
-		main.getByRole("heading", { name: "Projects", level: 1 }),
-	).toBeVisible();
-});
-
-test("the section switcher moves between Projects and Frameworks", async ({
-	page,
-}) => {
-	// Arrange
+	const project = uniqueName(testInfo, "Crumbs");
+	await createProject(request, { name: project });
 	await page.goto("/projects");
 	const trail = page.getByRole("navigation", { name: "breadcrumb" });
+	await expect(trail.getByText("Projects")).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	await expect(trail.getByRole("button")).toHaveCount(0);
+	await expect(page.getByText("Frameworks")).toHaveCount(0);
 
 	// Act
-	await trail.getByRole("button", { name: "Projects" }).click();
-	await page.getByRole("option", { name: "Frameworks" }).click();
-
-	// Assert
-	await expect(page).toHaveURL(/\/frameworks$/);
-	await expect(
-		page
-			.getByRole("main")
-			.getByRole("heading", { name: "Frameworks", level: 1 }),
-	).toBeVisible();
-	await expect(
-		page.getByRole("navigation", { name: "Frameworks" }),
-	).toBeVisible();
-	await expect(page.getByRole("navigation", { name: "Projects" })).toBeHidden();
-
-	// Act
-	await trail.getByRole("button", { name: "Frameworks" }).click();
-	await expect(
-		page.getByRole("option", { name: "Frameworks (current)" }),
-	).toBeVisible();
-	await page.getByRole("option", { name: "Projects", exact: true }).click();
+	await page
+		.getByRole("navigation", { name: "Projects" })
+		.getByRole("link", { name: project })
+		.click();
+	await trail.getByRole("link", { name: "Projects" }).click();
 
 	// Assert
 	await expect(page).toHaveURL(/\/projects$/);
 	await expect(
 		page.getByRole("main").getByRole("heading", { name: "Projects", level: 1 }),
 	).toBeVisible();
-	await expect(
-		page.getByRole("navigation", { name: "Projects" }),
-	).toBeVisible();
 });
 
 test.describe("the explorer tree", () => {
-	test("lists <No Project> first, then a project's networks, then a network's saved types with the empty ones folded", async ({
+	test("lists a project's networks, then a network's saved types with the empty ones folded", async ({
 		page,
 		request,
 	}, testInfo) => {
@@ -187,7 +188,7 @@ test.describe("the explorer tree", () => {
 		});
 		await page.goto("/projects");
 		const rail = page.getByRole("navigation", { name: "Projects" });
-		await expect(rail.getByRole("link").first()).toHaveText("<No Project>");
+		await expect(rail.getByRole("link", { name: project })).toBeVisible();
 
 		// Act
 		await rail.getByRole("button", { name: `Expand ${project}` }).click();
@@ -310,4 +311,86 @@ test("the theme survives a reload with no light frame", async ({ page }) => {
 		() => (window as unknown as { themeFrames: object }).themeFrames,
 	);
 	expect(frames).toEqual({ body: true, app: true });
+});
+
+test("a long network name wraps in the rail and every line of it is visible", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const project = uniqueName(testInfo, "Iberia");
+	const name = "minimum-capacity-factor-with-ramp-limits-and-storage-cycling";
+	await createProject(request, { name: project });
+	await createNetwork(request, project, {
+		name,
+		framework: "PyPSA",
+		timesteps: hourlyTimesteps("2030-01-01T00:00", 24),
+	});
+
+	// Act
+	await page.goto(
+		`/projects/${encodeURIComponent(project)}/networks/${encodeURIComponent(name)}`,
+	);
+	const rail = page.getByRole("navigation", { name: "Projects" });
+	const label = rail
+		.getByRole("link", { name })
+		.getByText(name, { exact: true });
+	await expect(label).toBeVisible();
+
+	// Assert
+	const lines = await label.evaluate((element) => {
+		const range = document.createRange();
+		range.selectNodeContents(element);
+		const rail = element.closest("nav") as HTMLElement;
+		const bounds = rail.getBoundingClientRect();
+		return {
+			clipped: element.scrollWidth > element.clientWidth,
+			rects: [...range.getClientRects()].map((rect) => {
+				const hit = document.elementFromPoint(
+					rect.left + rect.width / 2,
+					rect.top + rect.height / 2,
+				);
+				return {
+					inside: rect.left >= bounds.left && rect.right <= bounds.right,
+					seen: hit !== null && element.contains(hit),
+				};
+			}),
+		};
+	});
+	expect(lines.clipped).toBe(false);
+	expect(lines.rects.length).toBeGreaterThan(1);
+	expect(lines.rects.every(({ inside, seen }) => inside && seen)).toBe(true);
+});
+
+test("a deep link scrolls its network's row into view in a long rail", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const prefix = uniqueName(testInfo, "Above");
+	await Promise.all(
+		Array.from({ length: 40 }, (_, index) =>
+			createProject(request, {
+				name: `${prefix} ${String(index).padStart(2, "0")}`,
+			}),
+		),
+	);
+	const project = `zz ${uniqueName(testInfo, "Last")}`;
+	await createProject(request, { name: project });
+	await createNetwork(request, project, {
+		name: "Iberia 2030",
+		framework: "PyPSA",
+		timesteps: hourlyTimesteps("2030-01-01T00:00", 24),
+	});
+
+	// Act
+	await page.goto(
+		`/projects/${encodeURIComponent(project)}/networks/Iberia%202030`,
+	);
+
+	// Assert
+	const rail = page.getByRole("navigation", { name: "Projects" });
+	await expect(
+		rail.getByRole("link", { name: "Iberia 2030" }),
+	).toBeInViewport();
 });

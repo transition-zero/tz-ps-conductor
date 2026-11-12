@@ -1,7 +1,6 @@
-import type { ComponentBatch } from "#/sdk/generated/model/componentBatch";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentOperation } from "#/sdk/generated/model/componentOperation";
-import { portMemberNumber } from "../port-member";
+import type { ComponentBatch } from "@tz-ps-composer/sdk/generated/model/componentBatch";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentOperation } from "@tz-ps-composer/sdk/generated/model/componentOperation";
 
 // `type` is the url token; `name` is the component's name in the saved version, or a
 // create's own name, whatever the draft renames it to.
@@ -37,12 +36,13 @@ export interface Draft {
 	entries: readonly DraftEntry[];
 }
 
-// A field, of any type, whose value names a component of the renamed type; a port
-// family's `field` is its prefix, matching each member (`bus` for `bus2`).
+// A field, of any type, whose value names a component of the renamed type. A port
+// family's `pattern` is the family's own, which each member's whole name matches;
+// a plain field's is null.
 export interface IncomingField {
 	type: string;
 	field: string;
-	portFamily: boolean;
+	pattern: string | null;
 }
 
 type RowStatus = "created" | "updated" | "deleted";
@@ -171,10 +171,9 @@ export function editField(
 }
 
 function namesTheType(attribute: string, incoming: IncomingField): boolean {
-	if (!incoming.portFamily) {
-		return attribute === incoming.field;
-	}
-	return portMemberNumber(incoming.field, attribute) !== undefined;
+	return incoming.pattern === null
+		? attribute === incoming.field
+		: new RegExp(incoming.pattern).test(attribute);
 }
 
 function rewrite(
@@ -464,6 +463,45 @@ export function typeCounts(draft: Draft): Map<string, number> {
 	const counts = new Map<string, number>();
 	for (const entry of draft.entries) {
 		counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
+	}
+	return counts;
+}
+
+// A cascade's referrers go with the delete that takes them, and a component a draft
+// removes twice counts once. A draft the network has moved past holds names the saved
+// counts cannot check, so only a rebase puts it in.
+export function countsWithDraft(
+	saved: Readonly<Record<string, number>>,
+	draft: Draft | undefined,
+	currentVersion?: string | null,
+): Record<string, number> {
+	const counts = { ...saved };
+	if (
+		draft === undefined ||
+		(currentVersion != null && draft.baseVersion !== currentVersion)
+	) {
+		return counts;
+	}
+	const bump = (type: string, by: number) => {
+		counts[type] = Math.max(0, (counts[type] ?? 0) + by);
+	};
+	const removed = new Set<string>();
+	const remove = (key: EntryKey) => {
+		const id = JSON.stringify([key.type, key.name]);
+		if (!removed.has(id)) {
+			removed.add(id);
+			bump(key.type, -1);
+		}
+	};
+	for (const entry of draft.entries) {
+		if (entry.op === "create") {
+			bump(entry.type, 1);
+		} else if (entry.op === "delete") {
+			remove(entry);
+			for (const referrer of entry.cascade ? entry.referrers : []) {
+				remove(referrer);
+			}
+		}
 	}
 	return counts;
 }

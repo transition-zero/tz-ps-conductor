@@ -8,9 +8,17 @@ Job completion travels the runner's inbound seam (``mark_running`` /
 
 from __future__ import annotations
 
+import logging
+
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import SystemDatabaseMismatchError
-from tz_ps_durable_runner.executor import DbosExecutor, DbosImportExecutor
+from tz_ps_durable_runner.executor import (
+    DbosExecutor,
+    DbosImportExecutor,
+    DbosWorkflowRunExecutor,
+    get_measures_backfill_result,
+    submit_measures_backfill,
+)
 from tz_ps_durable_runner.runtime import (
     APP_NAME,
     APPLICATION_VERSION,
@@ -19,8 +27,11 @@ from tz_ps_durable_runner.runtime import (
     start_durable_runtime,
     stop_durable_runtime,
 )
+from tz_ps_durable_runner.step_recorder import DbosStepRecorder
 from tz_ps_durable_runner.storage import WORKFLOWS_DATABASE, build_workflows_url
 from tz_ps_durable_runner.sweep import mark_stranded_jobs_failed, submit_stranded_imports
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "APP_NAME",
@@ -28,14 +39,18 @@ __all__ = [
     "WORKFLOWS_DATABASE",
     "DbosExecutor",
     "DbosImportExecutor",
+    "DbosStepRecorder",
+    "DbosWorkflowRunExecutor",
     "DurableConfig",
     "DurableRuntime",
     "JobCompletion",
     "RetryPolicy",
     "SystemDatabaseMismatchError",
     "build_workflows_url",
+    "get_measures_backfill_result",
     "mark_stranded_jobs_failed",
     "start_durable_runtime",
     "stop_durable_runtime",
+    "submit_measures_backfill",
     "submit_stranded_imports",
 ]

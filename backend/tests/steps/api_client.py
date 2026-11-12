@@ -17,7 +17,9 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from tz_ps_http.app import build_app
 from tz_ps_http.routes import JSON_MEDIA_TYPE
+from tz_ps_models import HandoverKeys, ObjectKey
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 __all__ = ["JSON_MEDIA_TYPE"]
@@ -94,32 +96,40 @@ COUPLED_COMPONENTS: tuple[dict[str, Any], ...] = (
 )
 
 _TERMINAL = ("succeeded", "failed", "cancelled")
-_POLL_TIMEOUT_SECONDS = 120.0
 
 
 def build_client(
-    stack: ExitStack, overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None
+    stack: ExitStack,
+    overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
+    allowed_origins: Sequence[str] = (),
 ) -> TestClient:
     """A client over a fresh app. Server exceptions are returned rather than raised, so a
     scenario can read the problem document the catch-all handler writes."""
-    app = build_app()
+    app = build_app(allowed_origins=allowed_origins)
     for dependency, replacement in (overrides or {}).items():
         app.dependency_overrides[dependency] = replacement
     return stack.enter_context(TestClient(app, raise_server_exceptions=False))
 
 
+def use_storage(monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, object]) -> None:
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
+    clear_dependencies()
+
+
 # Through the config, not a dependency override, so the app's runner shares the routes'
 # backend.
 def build_client_on(
-    stack: ExitStack, monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, str]
+    stack: ExitStack,
+    monkeypatch: pytest.MonkeyPatch,
+    storage: Mapping[str, object],
+    overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
 ) -> TestClient:
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
-    clear_dependencies()
-    return build_client(stack)
+    use_storage(monkeypatch, storage)
+    return build_client(stack, overrides)
 
 
 def build_config(
-    default_storage: Mapping[str, str], sections: Mapping[str, Mapping[str, object]]
+    default_storage: Mapping[str, object], sections: Mapping[str, Mapping[str, object]]
 ) -> dict[str, object]:
     """``sections`` over the run's default storage, so a test that writes its own config
     keeps the run's warehouse."""
@@ -192,7 +202,10 @@ def create_network(
 # cannot be derived from each other, so a fixture states both rather than reusing one.
 URL_TOKENS = {
     "Bus": "buses",
+    "Carrier": "carriers",
     "Generator": "generators",
+    "GlobalConstraint": "global_constraints",
+    "Line": "lines",
     "Link": "links",
     "Load": "loads",
     "StorageUnit": "storage_units",
@@ -218,6 +231,12 @@ def add_dispatch_components(
     return add_components(client, DISPATCH_COMPONENTS, project, network)
 
 
+def build_handover_keys(prefix: str) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
+
+
 def store_dispatch_network(client: TestClient) -> None:
     create_project(client)
     create_network(client)
@@ -225,7 +244,7 @@ def store_dispatch_network(client: TestClient) -> None:
 
 
 def poll_until_terminal(client: TestClient, run_id: str) -> Response:
-    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+    deadline = time.monotonic() + TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         response = get(client, f"/api/runs/{run_id}")
         if response.json()["status"] in _TERMINAL:

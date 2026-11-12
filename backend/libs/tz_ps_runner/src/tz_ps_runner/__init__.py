@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from tz_ps_models import (
     FailureReason,
     Job,
@@ -12,12 +14,27 @@ from tz_ps_models import (
 )
 from tz_ps_ports import Executor, SolveError, Solver
 
-from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
+from tz_ps_runner.errors import (
+    HandoverKeyReservedError,
+    HandoverKeySharedError,
+    ResultNotStoredError,
+    RunCancelledError,
+    RunFinishedError,
+    RunHasNoResultsError,
+    RunNotFinishedError,
+    RunTargetMismatchError,
+    RunWritingResultsError,
+    RunWroteNoResultsError,
+    UnknownSolverError,
+)
 from tz_ps_runner.handover import HandoverSpace, discard_orphan_handovers
 from tz_ps_runner.local_process_solver import (
     LocalProcessSolver,
+    PreparedMeasures,
+    PreparedMeasuresFactory,
     PreparedSolve,
     PreparedSolveFactory,
+    SolveProcessLog,
     SolveProcessSettings,
     discard_left_solve_directories,
 )
@@ -25,6 +42,8 @@ from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.runner import AttemptCompletion, Runner
 from tz_ps_runner.solve_run import SolveRun
 from tz_ps_runner.worker import LocalSolveWorker
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "AttemptCompletion",
@@ -35,7 +54,16 @@ __all__ = [
     "FailureReason",
     "Outcome",
     "SolveError",
+    "HandoverKeyReservedError",
+    "HandoverKeySharedError",
+    "ResultNotStoredError",
+    "RunCancelledError",
+    "RunFinishedError",
+    "RunHasNoResultsError",
     "RunNotFinishedError",
+    "RunWroteNoResultsError",
+    "RunTargetMismatchError",
+    "RunWritingResultsError",
     "UnknownSolverError",
     "Solver",
     "Executor",
@@ -43,8 +71,11 @@ __all__ = [
     "discard_orphan_handovers",
     "discard_left_solve_directories",
     "LocalProcessSolver",
+    "PreparedMeasures",
+    "PreparedMeasuresFactory",
     "PreparedSolve",
     "PreparedSolveFactory",
+    "SolveProcessLog",
     "SolveProcessSettings",
     "LocalSolveWorker",
     "Runner",

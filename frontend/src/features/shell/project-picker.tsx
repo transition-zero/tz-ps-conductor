@@ -1,6 +1,11 @@
 import { PlusIcon } from "@phosphor-icons/react";
-import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
+import {
+	useQuery,
+	useSuspenseQueries,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { type ReactNode, useState } from "react";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { NewProjectDialog } from "#/features/projects/new-project-dialog";
@@ -11,9 +16,9 @@ import {
 import {
 	isReservedProject,
 	projectLabel,
-	RESERVED_PROJECT,
+	reservedNetworksQueryOptions,
+	shownProjectNames,
 } from "#/features/projects/reserved-project";
-import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
 	Command,
 	CommandEmpty,
@@ -58,6 +63,7 @@ interface ProjectPickerListProps {
 	currentNote?: string;
 	onPick: (project: string) => void;
 	onCreate?: () => void;
+	reservedLast?: boolean;
 }
 
 export function ProjectPickerList({
@@ -65,17 +71,24 @@ export function ProjectPickerList({
 	currentNote,
 	onPick,
 	onCreate,
+	reservedLast = false,
 }: ProjectPickerListProps) {
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
 	const projects = useSuspenseQueries(laterProjectPages(first));
-	const names = [
-		RESERVED_PROJECT,
-		...projects
-			.map((project) => project.name)
-			.filter((name) => !isReservedProject(name)),
-	];
+	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
+	const shown = shownProjectNames(
+		projects.map((project) => project.name),
+		unassigned,
+		current,
+	);
+	const names = reservedLast
+		? [
+				...shown.filter((name) => !isReservedProject(name)),
+				...shown.filter(isReservedProject),
+			]
+		: shown;
 
 	return (
 		<Command label="Filter projects">

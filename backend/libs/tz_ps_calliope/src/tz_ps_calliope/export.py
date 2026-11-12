@@ -10,13 +10,17 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final
 
+import numpy as np
+import numpy.typing as npt
 import pandas as pd
 from tz_ps_models import ComponentModel, NetworkModel, ValueKind
+from tz_ps_models.values import normalise_series
 
 from tz_ps_calliope.attribute_names import parse_attribute_name
+from tz_ps_calliope.capacities import CAPACITY_FAMILIES
 from tz_ps_calliope.component_types import FREE_TEXT, GLOBAL, NODE, TECH, TECH_NODE
 from tz_ps_calliope.import_network import SETTINGS
 from tz_ps_calliope.maths import build_math_export
@@ -30,7 +34,7 @@ SeriesKey = tuple[str, str]
 _DEFINITION_INPUTS: Final = frozenset({"base_tech", "link_from", "link_to"})
 _CARRIER_FLAGS: Final = ("carrier_in", "carrier_out", "carrier_export")
 _NOT_INPUTS: Final = frozenset({"tech", "node", *SETTINGS, "math"})
-_SENTINELS: Final = frozenset({"Infinity", "-Infinity", "NaN"})
+_OPERATE: Final = "operate"
 
 _Coordinates = tuple[tuple[str, str], ...]
 
@@ -57,15 +61,22 @@ def build_model_definition(
     series: Mapping[SeriesKey, pd.DataFrame],
     appended_math: Mapping[str, Mapping[str, Any]] | None = None,
     appended_data: Mapping[str, Mapping[str, Any]] | None = None,
+    mode: str | None = None,
 ) -> CalliopeModelDefinition:
     """Series come from ``series`` alone, as frames with a column per component and a
     row per timestep; a series the model holds is ignored. ``appended_math`` is applied
-    after the network's own maths, and ``appended_data`` becomes ``data_definitions``."""
+    after the network's own maths, and ``appended_data`` becomes ``data_definitions``.
+    ``mode`` is the run's, in place of the stored setting. In operate each capacity is
+    exported under its own name too, at its maximum, as operate reads it."""
     by_type = _group_by_type(model)
     held = _collect_inputs(model, by_type, series)
     settings = _find_global(by_type)
+    if mode is not None:
+        settings["mode"] = mode
     math = build_math_export(settings.get("math"), str(settings.get("mode", "base")), appended_math)
     rows = _build_rows(by_type, held)
+    if settings.get("mode") == _OPERATE:
+        rows += _build_capacity_rows(rows)
     tables, entries = _build_tables(rows, pd.DatetimeIndex(model.timesteps))
     definition: dict[str, Any] = {
         "config": _build_config(model, settings, math.extra_math, math.math_paths),
@@ -162,8 +173,14 @@ def _collect_inputs(
                     values[parameter.attribute] = parameter.values[0]
     for (component_type, attribute), frame in series.items():
         for name in frame.columns:
-            held[(component_type, str(name))][attribute] = frame[name].tolist()
+            held[(component_type, str(name))][attribute] = _read_column(frame[name])
     return held
+
+
+def _read_column(column: pd.Series) -> npt.NDArray[np.float64]:
+    values = column.to_numpy()
+    # Only a column that is not float64 is checked, so a solve's frames are not copied.
+    return values if values.dtype == np.float64 else normalise_series(values)
 
 
 def _build_rows(
@@ -180,6 +197,11 @@ def _build_rows(
     for tech in by_type.get(TECH, []):
         rows += _build_tech_rows(tech, by_type.get(TECH_NODE, []), held)
     return rows
+
+
+def _build_capacity_rows(rows: Sequence[_Row]) -> list[_Row]:
+    maxima = {f"{family}_max": family for family in CAPACITY_FAMILIES}
+    return [replace(row, family=maxima[row.family]) for row in rows if row.family in maxima]
 
 
 def _build_tech_rows(
@@ -224,7 +246,7 @@ def _build_tables(
     series: defaultdict[tuple[str, ...], list[_Row]] = defaultdict(list)
     for row in rows:
         dimensions = tuple(dimension for dimension, _ in row.coordinates)
-        if isinstance(row.value, list | tuple):
+        if isinstance(row.value, np.ndarray):
             series[dimensions].append(row)
         else:
             constants[(dimensions, _find_kind(row.value))].append(row)
@@ -244,7 +266,7 @@ def _build_tables(
 def _find_kind(value: Any) -> str:
     if isinstance(value, bool):
         return "bool"
-    if isinstance(value, str) and value not in _SENTINELS:
+    if isinstance(value, str):
         return "string"
     return "number"
 
@@ -275,8 +297,5 @@ def _build_series_table(
     dimensions: tuple[str, ...], rows: Sequence[_Row], timesteps: pd.DatetimeIndex
 ) -> pd.DataFrame:
     columns = _build_index(dimensions, rows)
-    values = {
-        column: [float(value) for value in row.value]
-        for column, row in zip(columns, rows, strict=True)
-    }
+    values = {column: row.value for column, row in zip(columns, rows, strict=True)}
     return pd.DataFrame(values, index=timesteps, columns=columns)

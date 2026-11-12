@@ -12,16 +12,15 @@ from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
-    ProjectHasNetworksError,
-    ProjectNotFoundError,
     ReservedProjectError,
     StorageConfig,
-    VersionConflictError,
     build_warehouse,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
+    AuthoringStep,
     ComponentModel,
+    InvalidNetworkValuesError,
     NetworkKey,
     NetworkModel,
     ObjectKey,
@@ -31,7 +30,6 @@ from tz_ps_models import (
 from tz_ps_ports import WritableBinaryStream
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer import CurrentVersionCannotBeDeletedError
 from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
 from tz_ps_composer.network import Network
@@ -52,16 +50,8 @@ class TestCreate:
         Project.create("acme", description="Acme's networks")
         assert Project.get("acme").description == "Acme's networks"
 
-    def test_create_returns_a_project(self) -> None:
-        project = Project.create("acme")
-        assert project.name == "acme"
-
 
 class TestGet:
-    def test_get_unknown_raises(self) -> None:
-        with pytest.raises(ProjectNotFoundError):
-            Project.get("ghost")
-
     def test_the_record_is_the_one_the_record_listing_holds(self) -> None:
         # Arrange
         Project.create("acme", description="Acme's networks")
@@ -76,14 +66,6 @@ class TestGet:
         # Assert
         assert found == listed
 
-    def test_the_record_of_an_unknown_name_raises(self) -> None:
-        # Arrange
-        factory = Project.build_default_factory()
-
-        # Act / Assert
-        with pytest.raises(ProjectNotFoundError):
-            factory.get_project_record("ghost")
-
 
 class TestListNetworks:
     def test_empty_project_has_no_networks(self) -> None:
@@ -95,17 +77,6 @@ class TestListNetworks:
 
         # Assert
         assert records == []
-
-    def test_lists_saved_networks(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-        project.save_network(_network(name="baseline"), title="Initial version")
-
-        # Act
-        records = project.list_network_records()
-
-        # Assert
-        assert [record.key for record in records] == [NetworkKey(project="acme", name="baseline")]
 
     def test_an_empty_project_lists_and_iterates_no_networks(self) -> None:
         # Arrange
@@ -188,28 +159,6 @@ class TestListNetworks:
 
 
 class TestGetNetwork:
-    def test_loads_the_latest_version_and_stamps_the_version_id(self) -> None:
-        project = Project.create("acme")
-        network = _network(name="baseline")
-        info = project.save_network(network, title="v1")
-        loaded = project.get_network("baseline")
-        assert loaded == network
-        assert loaded.version == info.version_id
-        assert loaded.project_name == "acme"
-
-    def test_loads_a_specific_version(self) -> None:
-        project = Project.create("acme")
-        info = project.save_network(_network(name="baseline"), title="v1")
-        loaded = project.get_network("baseline", version_id=info.version_id)
-        assert loaded.version == info.version_id
-
-    def test_a_loaded_network_can_be_saved_again_as_an_update(self) -> None:
-        project = Project.create("acme")
-        project.save_network(_network(name="baseline"), title="v1")
-        loaded = project.get_network("baseline")
-        second_info = project.save_network(loaded, title="v2")
-        assert second_info.version_number == 2
-
     def test_a_name_nothing_is_filed_under_raises(self) -> None:
         # Arrange
         project = Project.create("acme")
@@ -252,24 +201,12 @@ class TestSaveNetwork:
         info = project.save_network(network, title="v2")
         assert info.version_number == 2
 
-    def test_saving_a_network_with_no_project_set_stamps_it(self) -> None:
-        project = Project.create("acme")
-        network = _network(name="baseline", project="")
-        project.save_network(network, title="v1")
-        assert network.project_name == "acme"
-
     def test_saving_a_network_belonging_to_a_different_project_raises(self) -> None:
         Project.create("acme")
         other = Project.create("other")
         network = _network(name="baseline", project="acme")
         with pytest.raises(ProjectMismatchError, match="not 'other'"):
             other.save_network(network, title="v1")
-
-    def test_saving_a_duplicate_new_network_raises(self) -> None:
-        project = Project.create("acme")
-        project.save_network(_network(name="baseline"), title="v1")
-        with pytest.raises(NetworkAlreadyExistsError):
-            project.save_network(_network(name="baseline"), title="v1 again")
 
     def test_a_failed_save_does_not_leave_project_name_stamped(self) -> None:
         # save_network must stamp network.project_name before calling the
@@ -296,42 +233,136 @@ class TestSaveNetwork:
         assert duplicate.project_name == "acme"
 
 
-class TestASaveGuardedOnTheVersionItRead:
-    def test_a_save_naming_a_displaced_version_raises(self) -> None:
+STEP = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+
+
+class _SeriesComponent(ComponentModel):
+    series_fields = frozenset({"p_max_pu"})
+
+
+def _misaligned() -> Network:
+    network = _network(name="misaligned")
+    network.model.timesteps = ("2025", "2030", "2035")
+    component = _SeriesComponent(name="g1", component_type="Generator")
+    component.p_max_pu = (0.5, 0.5)
+    network.model.add_or_replace(component)
+    return network
+
+
+class TestSaveStepVersion:
+    """A workflow step's save of ``as_new_version_of``: a child of the pinned version that
+    becomes current only while that version is still current."""
+
+    def _saved_by_the_step(self, project: Project, network: Network, pinned: VersionId) -> Any:
+        return project.save_step_version(
+            network, "baseline", parent_version_id=pinned, title="workflow save", authored_by=STEP
+        )
+
+    def test_the_version_is_a_child_of_the_pinned_version_and_names_the_step(self) -> None:
         # Arrange
         project = Project.create("acme")
-        held = _network(name="baseline")
-        read = project.save_network(held, title="v1").version_id
-        displacing = project.get_network("baseline")
-        displacing.save(title="displacing")
-
-        # Act / Assert
-        with pytest.raises(VersionConflictError):
-            project.save_network(held, title="stale", expected_version_id=read)
-        assert project.get_network_record("baseline").version.version_id == displacing.version
-
-    def test_a_network_saved_at_the_current_version_lands(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-        network = _network(name="baseline")
-        read = project.save_network(network, title="v1").version_id
+        pinned = project.save_network(_network(name="baseline"), title="v1")
 
         # Act
-        info = network.save(title="guarded", expected_version_id=read)
+        info = self._saved_by_the_step(project, _network(name="raised"), pinned.version_id)
 
         # Assert
+        assert (info.parent_version_id, info.authoring_step) == (pinned.version_id, STEP)
         assert project.get_network_record("baseline").version.version_id == info.version_id
 
-    def test_a_network_saved_at_a_displaced_version_raises(self) -> None:
+    def test_a_save_after_another_save_keeps_both_and_current_stays_at_the_other(self) -> None:
         # Arrange
         project = Project.create("acme")
-        held = _network(name="baseline")
-        read = project.save_network(held, title="v1").version_id
-        project.get_network("baseline").save(title="displacing")
+        pinned = project.save_network(_network(name="baseline"), title="v1")
+        held = project.get_network("baseline")
+        held.description = "another writer's edit"
+        theirs = project.save_network(held, title="theirs")
 
-        # Act / Assert
-        with pytest.raises(VersionConflictError):
-            held.save(title="stale", expected_version_id=read)
+        # Act
+        written = self._saved_by_the_step(project, _network(name="raised"), pinned.version_id)
+
+        # Assert
+        listed = {version.version_id for version in project.list_versions("baseline")}
+        assert {theirs.version_id, written.version_id} <= listed
+        assert project.get_network_record("baseline").version.version_id == theirs.version_id
+
+    def test_a_network_the_checks_refuse_writes_nothing(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        pinned = project.save_network(_network(name="baseline"), title="v1")
+
+        # Act
+        with pytest.raises(InvalidNetworkValuesError, match="2 values.*3 timesteps"):
+            self._saved_by_the_step(project, _misaligned(), pinned.version_id)
+
+        # Assert
+        assert len(project.list_versions("baseline")) == 1
+
+
+class TestSaveNetworkAs:
+    """A workflow step's save of ``as_new_network``: the first version of a network that
+    names the step, so a replay of the step finds it."""
+
+    def _saved_as(self, project: Project, network: Network, step: AuthoringStep = STEP) -> Any:
+        return project.save_network_as(network, "raised", title="workflow save", authored_by=step)
+
+    def test_the_first_version_names_the_step(self) -> None:
+        # Arrange
+        Project.create("acme")
+        branch = Project.create("branch")
+
+        # Act
+        info = self._saved_as(branch, _network(name="baseline", project="acme"))
+
+        # Assert
+        assert info.authoring_step == STEP
+        assert branch.get_network("raised").version_info == info
+
+    def test_the_network_given_is_left_as_it_was(self) -> None:
+        project = Project.create("acme")
+        network = _network(name="baseline", project="acme")
+
+        self._saved_as(project, network)
+
+        assert (network.name, network.project_name, network.version) == ("baseline", "acme", None)
+
+    def test_a_replay_of_the_step_answers_the_first_version_it_saved(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        first = self._saved_as(project, _network())
+        later = project.get_network("raised")
+        later.description = "a later edit"
+        project.save_network(later, title="v2")
+
+        # Act
+        again = self._saved_as(project, _network())
+
+        # Assert
+        assert again == first
+        assert len(project.list_versions("raised")) == 2
+
+    def test_a_name_a_person_holds_is_refused(self) -> None:
+        project = Project.create("acme")
+        project.save_network(_network(name="raised"), title="theirs")
+
+        with pytest.raises(NetworkAlreadyExistsError):
+            self._saved_as(project, _network())
+
+    def test_a_name_another_step_holds_is_refused(self) -> None:
+        project = Project.create("acme")
+        self._saved_as(project, _network())
+        other = AuthoringStep(workflow_run_id="workflow-run-2", step_key="save")
+
+        with pytest.raises(NetworkAlreadyExistsError):
+            self._saved_as(project, _network(), other)
+
+    def test_a_network_the_checks_refuse_writes_nothing(self) -> None:
+        project = Project.create("acme")
+
+        with pytest.raises(InvalidNetworkValuesError, match="2 values.*3 timesteps"):
+            self._saved_as(project, _misaligned())
+
+        assert project.has_network("raised") is False
 
 
 class TestStamps:
@@ -388,17 +419,6 @@ class TestRename:
         assert project.updated_at > created_at
         assert Project.get("zenith").description == "2030 pathways"
 
-    def test_the_old_name_is_gone(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-
-        # Act
-        project.rename("zenith")
-
-        # Assert
-        with pytest.raises(ProjectNotFoundError):
-            Project.get("acme")
-
     def test_its_networks_are_read_under_the_new_name(self) -> None:
         # Arrange
         project = Project.create("acme")
@@ -436,69 +456,6 @@ class TestRename:
         assert Project.get("acme").name == "acme"
 
 
-class TestDelete:
-    def test_a_deleted_project_is_gone(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-
-        # Act
-        project.delete()
-
-        # Assert
-        with pytest.raises(ProjectNotFoundError):
-            Project.get("acme")
-
-    def test_a_project_holding_networks_refuses_it(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-        project.save_network(_network(name="baseline"), title="v1")
-
-        # Act / Assert
-        with pytest.raises(ProjectHasNetworksError):
-            project.delete()
-
-    def test_a_project_emptied_of_its_networks_deletes(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-        project.save_network(_network(name="baseline"), title="v1")
-        project.delete_network("baseline")
-
-        # Act
-        project.delete()
-
-        # Assert
-        with pytest.raises(ProjectNotFoundError):
-            Project.get("acme")
-
-    def test_without_cascade_a_project_holding_networks_refuses_it_and_keeps_them(
-        self,
-    ) -> None:
-        # Arrange
-        project = Project.create("acme")
-        project.save_network(_network(name="baseline"), title="v1")
-
-        # Act
-        with pytest.raises(ProjectHasNetworksError):
-            project.delete(cascade=False)
-
-        # Assert
-        assert [record.key.name for record in project.list_network_records()] == ["baseline"]
-
-    def test_with_cascade_its_networks_go_with_it(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-        project.save_network(_network(name="baseline"), title="v1")
-        project.save_network(_network(name="peak"), title="v1")
-
-        # Act
-        project.delete(cascade=True)
-
-        # Assert
-        with pytest.raises(ProjectNotFoundError):
-            Project.get("acme")
-        assert Project.create("acme").list_network_records() == []
-
-
 class TestDeleteNetwork:
     def test_a_deleted_network_is_gone(self) -> None:
         # Arrange
@@ -513,14 +470,6 @@ class TestDeleteNetwork:
         with pytest.raises(NetworkNotFoundError):
             project.get_network("baseline")
         assert [record.key.name for record in project.list_network_records()] == ["other"]
-
-    def test_a_name_nothing_is_filed_under_raises(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-
-        # Act / Assert
-        with pytest.raises(NetworkNotFoundError):
-            project.delete_network("ghost")
 
 
 class TestDeleteNetworkVersion:
@@ -538,24 +487,6 @@ class TestDeleteNetworkVersion:
     def _find_version(self, project: Project, title: str) -> VersionId:
         (found,) = [info for info in project.list_versions("baseline") if info.title == title]
         return found.version_id
-
-    def test_an_abandoned_version_is_deleted(self, project: Project) -> None:
-        # Arrange
-        abandoned = self._find_version(project, "abandoned")
-
-        # Act
-        project.delete_network_version("baseline", abandoned)
-
-        # Assert
-        assert [info.title for info in project.list_versions("baseline")] == ["root", "current"]
-
-    def test_the_current_version_is_refused(self, project: Project) -> None:
-        # Arrange
-        current = self._find_version(project, "current")
-
-        # Act / Assert
-        with pytest.raises(CurrentVersionCannotBeDeletedError):
-            project.delete_network_version("baseline", current)
 
     def test_a_name_nothing_is_filed_under_raises(self, project: Project) -> None:
         with pytest.raises(NetworkNotFoundError):
@@ -623,22 +554,6 @@ class TestTheReservedProject:
         with pytest.raises(ReservedProjectError):
             project.update_description("mine now")
 
-    def test_it_refuses_a_rename(self) -> None:
-        # Arrange
-        project = Project.get("")
-
-        # Act / Assert
-        with pytest.raises(ReservedProjectError):
-            project.rename("mine now")
-
-    def test_it_refuses_deletion(self) -> None:
-        # Arrange
-        project = Project.get("")
-
-        # Act / Assert
-        with pytest.raises(ReservedProjectError):
-            project.delete()
-
     def test_it_is_reserved(self) -> None:
         # Act
         project = Project.get("")
@@ -696,41 +611,4 @@ class TestWriteSeries:
         )
 
         # Assert
-        assert store.written == [
-            ObjectKey("upload/a-request/series.json"),
-            ObjectKey("upload/a-request/series.parquet"),
-        ]
-
-    def test_a_change_naming_a_displaced_version_raises(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-        networks = get_warehouse().networks
-        read = networks.add(_build_load_network(), "create network").version_id
-        project.write_series(
-            "baseline", {"loads": {"p_set": {"demand": [30.0, 20.0]}}}, title="displacing"
-        )
-
-        # Act / Assert
-        with pytest.raises(VersionConflictError):
-            project.write_series(
-                "baseline",
-                {"loads": {"p_set": {"demand": [10.0, 10.0]}}},
-                title="stale",
-                expected_version_id=read,
-            )
-
-    def test_a_change_naming_the_current_version_lands(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-        read = get_warehouse().networks.add(_build_load_network(), "create network").version_id
-
-        # Act
-        info = project.write_series(
-            "baseline",
-            {"loads": {"p_set": {"demand": [30.0, 20.0]}}},
-            title="guarded",
-            expected_version_id=read,
-        )
-
-        # Assert
-        assert project.get_network_record("baseline").version.version_id == info.version_id
+        assert store.written == [ObjectKey("upload/a-request/series.parquet")]

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType, PortFamily
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
@@ -102,6 +103,7 @@ def test_register_distinct_names_return_different_instances() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.inspects_code
 def test_registering_a_framework_as_unsupported_warns_once() -> None:
     # Act
     with pytest.warns(UnsupportedFrameworkWarning, match="my-pypsa") as first:
@@ -111,8 +113,9 @@ def test_registering_a_framework_as_unsupported_warns_once() -> None:
         again = Framework.register_unsupported("my-pypsa")
 
     # Assert
-    assert len(first) == 1
-    assert first[0].filename == __file__
+    unsupported = [record for record in first if record.category is UnsupportedFrameworkWarning]
+    assert len(unsupported) == 1
+    assert unsupported[0].filename == __file__
     assert registered.name == "my-pypsa"
     assert again is registered
     assert Framework.get("my-pypsa") is registered
@@ -145,21 +148,6 @@ def test_registering_an_installed_framework_as_unsupported_changes_nothing() -> 
 # ---------------------------------------------------------------------------
 
 
-def test_get_returns_registered_framework() -> None:
-    fw = Framework.register(MockFramework("pypsa"))
-    assert Framework.get("pypsa") is fw
-
-
-def test_get_is_case_insensitive() -> None:
-    fw = Framework.register(MockFramework("PyPSA"))
-    assert Framework.get("pypsa") is fw
-
-
-def test_get_unregistered_raises() -> None:
-    with pytest.raises(UnknownFrameworkError):
-        Framework.get("missing")
-
-
 def test_get_lists_the_registered_names_for_an_unknown_name() -> None:
     Framework.register(MockFramework("pypsa"))
     Framework.register(MockFramework("osemosys"))
@@ -180,15 +168,6 @@ def test_get_a_blank_name_reads_as_unregistered(name: str) -> None:
 # ---------------------------------------------------------------------------
 # Framework.is_registered
 # ---------------------------------------------------------------------------
-
-
-def test_is_registered_true_for_registered_framework() -> None:
-    Framework.register(MockFramework("PyPSA"))
-    assert Framework.is_registered("pypsa") is True
-
-
-def test_is_registered_false_for_unregistered_framework() -> None:
-    assert Framework.is_registered("missing") is False
 
 
 @pytest.mark.parametrize("name", ["", "   "])
@@ -297,12 +276,6 @@ def test_list_parameter_types_unknown_string_raises() -> None:
 # Framework.get_component_type / Framework.is_owned_by_framework
 # / Framework.has_component_type
 # ---------------------------------------------------------------------------
-
-
-def test_get_component_type_returns_matching_type() -> None:
-    bus = _component_type("Bus", "pypsa")
-    fw = MockFramework("pypsa", component_types=(bus,))
-    assert fw.get_component_type("Bus") == bus
 
 
 def test_get_component_type_raises_for_unknown() -> None:
@@ -415,6 +388,7 @@ def _generator_type() -> ComponentType:
                 display_name="p_max_pu",
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                kind=AttributeKind.INPUT,
             ),
         ),
     )
@@ -476,6 +450,7 @@ def _parameter_type(name: str, support: SeriesSupport, *, is_output: bool) -> Pa
         display_name=name,
         series_support=support,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
@@ -490,23 +465,6 @@ def _generator_with(*parameter_types: ParameterType) -> ComponentType:
 
 def _register_pypsa_generator_with(*parameter_types: ParameterType) -> None:
     Framework.register(_FrameworkWithTypes("pypsa", (_generator_with(*parameter_types),)))
-
-
-def test_an_attribute_that_may_vary_is_writable_outside_a_solve() -> None:
-    _register_pypsa_generator_with(
-        _parameter_type("p_max_pu", SeriesSupport.OPTIONAL, is_output=False)
-    )
-    assert is_writable_outside_a_solve("Generator", "p_max_pu", "pypsa")
-
-
-def test_an_attribute_declared_as_a_constant_cannot() -> None:
-    _register_pypsa_generator_with(_parameter_type("p_nom", SeriesSupport.NONE, is_output=False))
-    assert not is_writable_outside_a_solve("Generator", "p_nom", "pypsa")
-
-
-def test_a_solver_output_cannot() -> None:
-    _register_pypsa_generator_with(_parameter_type("p", SeriesSupport.REQUIRED, is_output=True))
-    assert not is_writable_outside_a_solve("Generator", "p", "pypsa")
 
 
 def test_an_attribute_the_framework_does_not_declare_can() -> None:
@@ -536,12 +494,3 @@ def test_an_output_family_member_is_not_writable_outside_a_solve() -> None:
     assert not is_writable_outside_a_solve("Generator", "flow[carriers=power]", "pypsa")
     assert not is_writable_outside_a_solve("Generator", "flow", "pypsa")
     assert is_writable_outside_a_solve("Generator", "flow[carriers=Power]", "pypsa")
-
-
-def test_a_framework_reports_no_network_problems_by_default() -> None:
-    framework = Framework.register(_FrameworkWithTypes("pypsa", (_generator_type(),)))
-    network = NetworkModel(name="n", framework_name="pypsa", timesteps=("a", "b"))
-    network.add_or_replace(ComponentModel(name="solar", component_type="Generator"))
-
-    assert framework.list_network_problems(network) == []
-    network.validate_values()

@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterable
 from concurrent.futures import Future
 from typing import NamedTuple
 
-from pydantic import JsonValue
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
@@ -19,29 +18,55 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
 from tz_ps_models import (
     FailureReason,
     Framework,
     Job,
     JobStatus,
     NetworkKey,
-    NetworkRef,
+    NetworkRecord,
+    NetworkStatus,
     Outcome,
     RecordResult,
     Run,
     RunMeasurements,
+    RunMethod,
     RunResult,
+    RunValuesQuery,
+    RunValueTable,
     RunView,
     SolveOptions,
+    StoredVersionInput,
     VersionId,
 )
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
 
-from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
+from tz_ps_runner.errors import (
+    ResultNotStoredError,
+    RunCancelledError,
+    RunFinishedError,
+    RunHasNoResultsError,
+    RunNotFinishedError,
+    RunWritingResultsError,
+    RunWroteNoResultsError,
+    UnknownSolverError,
+)
 from tz_ps_runner.fold import build_run_result
-from tz_ps_runner.handover import HandoverSpace
+from tz_ps_runner.handover import (
+    HandoverSpace,
+    validate_distinct_keys,
+    validate_unreserved_keys,
+)
 from tz_ps_runner.registry import SolverRegistry
-from tz_ps_runner.worker import LocalSolveWorker, read_current_key
+from tz_ps_runner.worker import (
+    LocalSolveWorker,
+    find_run_method,
+    find_versioned_network,
+    is_writing_inputs,
+    read_current_key,
+    validate_matching_target,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +97,7 @@ class Runner:
         )
         self._waiters: dict[str, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
+        self._handover = handover
         # Public because the durable runtime takes it as the workflow's SolveSteps.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
@@ -80,13 +106,7 @@ class Runner:
         )
         self.executor = executor
 
-    def solve(
-        self,
-        network: NetworkRef,
-        params: Mapping[str, JsonValue],
-        *,
-        idempotency_key: str | None = None,
-    ) -> str:
+    def solve(self, request: RunRequest, *, idempotency_key: str | None = None) -> str:
         """Record the solve, hand a job for it to the executor, and return the run's id.
 
         A run is what a caller addresses: status/outcome/result on this runner all take
@@ -95,17 +115,42 @@ class Runner:
         ``idempotency_key`` makes a retried submission return the first run instead of
         solving again; it raises IdempotencyConflictError if the key was used for
         another request. A key whose run already failed answers with that failed run
-        and starts no further attempt: submit again with no key for a fresh run."""
-        request = RunRequest(network=network, solve_params=dict(params))
+        and starts no further attempt: submit again with no key for a fresh run.
+
+        Raises RunTargetMismatchError, HandoverKeyReservedError and HandoverKeySharedError
+        before it records a run."""
+        _validate_run_request(request)
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
         if submission.is_new or self._is_awaiting_dispatch(submission.job_id):
-            self._dispatch(submission.job_id, network, params)
+            self._dispatch(submission.job_id, request)
         return submission.run_id
 
     def build_solve_options(self, framework_name: str) -> SolveOptions:
-        """The options the framework declares, as its solver on this machine can honour
-        them. Raises UnknownFrameworkError for a framework nothing registers."""
-        declared = Framework.get(framework_name).solve_options
+        """The options of the framework's default method, as its solver on this machine
+        can honour them. Raises UnknownFrameworkError for a framework nothing
+        registers."""
+        framework = Framework.get(framework_name)
+        return self.build_method_options(framework_name, framework.default_method)
+
+    def build_method_options(self, framework_name: str, method: str) -> SolveOptions:
+        """The options ``method`` declares, as the framework's solver on this machine can
+        honour them. Raises UnknownFrameworkError for a framework nothing registers, and
+        UnknownMethodError for a method it does not declare."""
+        declared = Framework.get(framework_name).get_method(method).options
+        return self._build_narrowed_options(framework_name, declared)
+
+    def list_methods(self, framework_name: str) -> list[RunMethod]:
+        """The methods the framework declares, each with its options as
+        ``build_method_options`` gives them. Raises UnknownFrameworkError for a framework
+        nothing registers."""
+        return [
+            method.model_copy(
+                update={"options": self._build_narrowed_options(framework_name, method.options)}
+            )
+            for method in Framework.get(framework_name).methods
+        ]
+
+    def _build_narrowed_options(self, framework_name: str, declared: SolveOptions) -> SolveOptions:
         try:
             solver = self.solvers.get_solver(framework_name)
         except UnknownSolverError:
@@ -120,9 +165,9 @@ class Runner:
         attempt = self.runs.get_job(job_id)
         return attempt.status is JobStatus.SUBMITTED and attempt.workflow_id is None
 
-    def _dispatch(self, job_id: str, network: NetworkRef, params: Mapping[str, JsonValue]) -> None:
+    def _dispatch(self, job_id: str, request: RunRequest) -> None:
         try:
-            self.executor.submit_solve(job_id, network, params)
+            self.executor.submit_solve(job_id, request.input, request.target, request.solve_params)
         except Exception as failure:
             # The executor couldn't even accept the work; record it and move on.
             logger.exception("executor failed to accept job %r", job_id)
@@ -145,13 +190,95 @@ class Runner:
     def list_runs(
         self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[RunView]:
-        return self.runs.list(filter, offset=offset, limit=limit)
+        """A filter naming a project, and a network beside it, also keeps the runs
+        submitted under each earlier name a rename moved to it."""
+        return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:
-        return self.runs.read_count(filter)
+        return self.runs.read_count(self._build_filter_across_renames(filter))
+
+    def _build_filter_across_renames(self, filter: RunFilter | None) -> RunFilter | None:
+        if filter is None or filter.project is None or filter.spans is not None:
+            return filter
+        spans = list_name_spans(
+            self.projects.list_aliases(),
+            self.networks.list_aliases(),
+            filter.project,
+            filter.network,
+        )
+        return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
+
+    def read_unfinished_run_statuses(
+        self, records: Iterable[NetworkRecord]
+    ) -> dict[NetworkKey, JobStatus]:
+        """Each of ``records`` whose latest run, the one ``list_runs`` with ``limit=1``
+        answers for it, has not ended. A run submitted before the network was created
+        belongs to a deleted network that had its name, so it is left out."""
+        unfinished = self.runs.list(RunFilter(is_in_flight=True))
+        if not unfinished:
+            return {}
+        project_aliases = self.projects.list_aliases()
+        network_aliases = self.networks.list_aliases()
+        created_at = {record.key: record.created_at for record in records}
+        found: set[NetworkKey] = set()
+        for view in unfinished:
+            if isinstance(view.run.input, StoredVersionInput):
+                network = view.run.input.network
+                key = NetworkKey(project=network.project, name=network.name)
+                moved = find_current_key(
+                    project_aliases, network_aliases, key, as_of=view.run.created_at
+                )
+                found.add(moved or key)
+        statuses: dict[NetworkKey, JobStatus] = {}
+        for key in found & created_at.keys():
+            spans = list_name_spans(project_aliases, network_aliases, key.project, key.name)
+            [latest] = self.runs.list(RunFilter(spans=tuple(spans)), limit=1)
+            if latest.run.created_at < created_at[key]:
+                continue
+            if not latest.latest_attempt.status.is_terminal:
+                statuses[key] = latest.latest_attempt.status
+        return statuses
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status
+
+    def get_job_status(self, job_id: str) -> JobStatus:
+        return self.runs.get_job(job_id).status
+
+    def cancel(self, run_id: str) -> None:
+        """A run already cancelled is left as it is. Raises RunNotFoundError for an unknown
+        run, RunFinishedError for one that succeeded or failed, and RunWritingResultsError
+        for one that began to write its results. A solve that runs now stops when its solver
+        next asks ``SolveRequest.cancellation``.
+        """
+        job_id = self.get_latest_job(run_id).job_id
+        # Recorded first: the start-up sweep fails a job with no outcome whose workflow
+        # is gone, so a stop between the two would leave the run failed, not cancelled.
+        status = self.runs.mark_cancelled(job_id)
+        # A live job refuses the cancel only once its version write began.
+        if not status.is_terminal:
+            raise RunWritingResultsError(run_id)
+        if status is not JobStatus.CANCELLED:
+            raise RunFinishedError(run_id, status.value)
+        self._set_waiter_result(job_id)
+        self._stop_the_work(job_id)
+
+    def _stop_the_work(self, job_id: str) -> None:
+        """The cancel is recorded and stands, so a failure here costs only the queue
+        slot: the solver and the publish each read the record."""
+        try:
+            self.executor.cancel_solve(job_id)
+        except Exception:
+            logger.exception("the executor could not stop job %r", job_id)
+        else:
+            self._discard_the_handovers(job_id)
+
+    def _discard_the_handovers(self, job_id: str) -> None:
+        """The start-up sweep deletes what a failure here leaves."""
+        try:
+            self._handover.discard_handovers(job_id)
+        except Exception:
+            logger.exception("could not discard the handovers of cancelled job %r", job_id)
 
     def find_outcome(self, run_id: str) -> Outcome | None:
         return self.get_latest_job(run_id).outcome
@@ -160,27 +287,77 @@ class Runner:
         return self.runs.get(self.runs.get_job(job_id).run_id)
 
     def get_result(self, run_id: str) -> RunResult:
-        # Results key to the run, so a further attempt must not hide them.
-        run = self.get_run(run_id)
-        if run.finished_at is None:
-            raise RunNotFinishedError(run_id, self.get_status(run_id).value)
-        if run.network is None:
-            # It finished; there was simply no stored network for it to author.
-            raise UnknownResultError(run_id)
-        key = read_current_key(self.projects, run, run.network)
+        key, version = self.get_authored_version(run_id)
         try:
-            version = run.output_version_id or self._authored(key, run_id)
-            if version is None:
-                raise UnknownResultError(run_id)
             authored = self.networks.get_version(key, version_id=version)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run_id) from gone
-        return build_run_result(authored.network)
+        return build_run_result(
+            authored.network,
+            lambda query: self.networks.read_run_values(key, query, version_id=version),
+        )
 
-    def _authored(self, key: NetworkKey, run_id: str) -> VersionId | None:
+    def read_run_values(self, run_id: str, query: RunValuesQuery) -> RunValueTable:
+        """The run values the run's version holds, as ``query`` keeps and groups them.
+
+        Raises as ``get_result`` does, and RunValuesNotKeptError where the warehouse keeps
+        none.
+        """
+        key, version = self.get_authored_version(run_id)
+        try:
+            return self.networks.read_run_values(key, query, version_id=version)
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            raise UnknownResultError(run_id) from gone
+
+    def get_authored_version(self, run_id: str) -> tuple[NetworkKey, VersionId]:
+        """The network, under its current name, and the version the run wrote. Raises
+        RunNotFoundError, ResultNotStoredError for a run that writes no version,
+        RunHasNoResultsError for a run not finished or cancelled, or whose method writes
+        inputs and no results, and UnknownResultError where its version is gone."""
+        run = self.get_run(run_id)
+        network = find_versioned_network(run.input, run.target)
+        if network is None:
+            raise ResultNotStoredError(run_id)
+        # Results key to the run, so a further attempt must not hide them.
+        if run.finished_at is None:
+            raise self._build_no_results_error(run_id)
+        key = read_current_key(self.projects, self.networks, run, network)
+        self._validate_results_written(run, key)
+        try:
+            version = run.output_version_id or self._find_authored_version(key, run_id)
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            raise UnknownResultError(run_id) from gone
+        if version is None:
+            raise UnknownResultError(run_id)
+        return key, version
+
+    def _validate_results_written(self, run: Run, key: NetworkKey) -> None:
+        version_id = run.output_version_id if self.networks.keeps_history else None
+        try:
+            framework_name = self.networks.get_record(key, version_id=version_id).framework_name
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            raise UnknownResultError(run.run_id) from gone
+        if is_writing_inputs(find_run_method(run, framework_name)):
+            raise RunWroteNoResultsError(run.run_id, run.method)
+
+    def _build_no_results_error(self, run_id: str) -> RunHasNoResultsError:
+        status = self.get_status(run_id)
+        if status is JobStatus.CANCELLED:
+            return RunCancelledError(run_id)
+        return RunNotFinishedError(run_id, status.value)
+
+    def _find_authored_version(self, key: NetworkKey, run_id: str) -> VersionId | None:
         """A redelivered completion carries an outcome and no version, so the run names
-        none while the version it wrote is still in the network's history."""
-        found = self.networks.list_versions(key, run_id=run_id)
+        none while the version it wrote is still in the network's history.
+
+        A backend that keeps no history stores no authoring run, so there the stored
+        version answers while it holds a successful solve's results. A finished run
+        succeeded, so those are this run's unless a later run's solve replaced them.
+        """
+        if self.networks.keeps_history:
+            found = self.networks.list_versions(key, run_id=run_id)
+        else:
+            found = self.networks.list_versions(key, status=NetworkStatus.SUCCEEDED)
         return found[-1].version_id if found else None
 
     def build_attempt_completion(self, run_id: str) -> AttemptCompletion:
@@ -217,6 +394,9 @@ class Runner:
         the job already finished (see RunStore.mark_running)."""
         return self.runs.mark_running(job_id)
 
+    def mark_publishing(self, job_id: str) -> JobStatus:
+        return self.runs.mark_publishing(job_id)
+
     def record_outcome(
         self,
         job_id: str,
@@ -232,6 +412,12 @@ class Runner:
         )
         self._set_waiter_result(job_id)
         return record_result
+
+
+def _validate_run_request(request: RunRequest) -> None:
+    validate_matching_target(request.input, request.target)
+    validate_unreserved_keys(request.input, request.target)
+    validate_distinct_keys(request.input, request.target)
 
 
 def _build_resolved_future(outcome: Outcome) -> Future[Outcome]:

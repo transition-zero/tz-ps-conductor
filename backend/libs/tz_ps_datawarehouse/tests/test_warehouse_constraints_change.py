@@ -23,11 +23,11 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_w
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
     CustomConstraint,
-    ExtendedFloat,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -59,6 +59,7 @@ def _parameter_type(name: str, *, is_output: bool, support: SeriesSupport) -> Pa
         series_support=support,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
@@ -136,12 +137,14 @@ def warehouse(
     return networks
 
 
-def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...] | None:
+def _series_of(network: NetworkModel, attribute: str) -> tuple[float, ...] | None:
     held = network.find_component(
         ComponentModel(name="gas", component_type="Generator").component_key
     )
     assert held is not None
-    return {parameter.attribute: parameter.values for parameter in held.parameters}.get(attribute)
+    return {
+        parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+    }.get(attribute)
 
 
 def _replace(warehouse: NetworkWarehouse) -> NetworkModel:
@@ -153,8 +156,8 @@ def _refuse(*args: object, **kwargs: object) -> Any:
     raise AssertionError("a constraints change touched a partition")
 
 
-@pytest.mark.usefixtures("needs_saves", "needs_series")
 class TestAConstraintsChange:
+    @pytest.mark.usefixtures("needs_series")
     def test_the_version_holds_the_constraints_and_every_input(
         self, warehouse: NetworkWarehouse, count: int
     ) -> None:
@@ -177,13 +180,17 @@ class TestAConstraintsChange:
         assert replaced.metadata == {}
         assert _series_of(replaced, "p") is None
 
+    @pytest.mark.usefixtures("needs_series")
     def test_it_reaches_where_non_versioned_reads_the_network(
-        self, warehouse: NetworkWarehouse, count: int, tmp_path: Path
+        self, warehouse: NetworkWarehouse, count: int, tmp_path: Path, writes_json_records: bool
     ) -> None:
         # Act
         _replace(warehouse)
 
         # Assert
+        if not writes_json_records:
+            assert not JsonNetworkWarehouse(tmp_path).exists(KEY)
+            return
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert mirrored.constraints == CONSTRAINTS
         assert _series_of(mirrored, "p_max_pu") == tuple(float(i) for i in range(count))

@@ -87,13 +87,13 @@ class TelemetryContext:
     child_result: dict[str, Any] | None = None
     last_span_is_recording: bool | None = None
     reference_body: object = None
-    default_storage: dict[str, str] = field(default_factory=dict)
+    default_storage: dict[str, object] = field(default_factory=dict)
 
 
 @pytest.fixture
 def telemetry_context(
-    tmp_path: Path, default_storage: dict[str, str]
-) -> Generator[TelemetryContext, None, None]:
+    tmp_path: Path, default_storage: dict[str, object]
+) -> Generator[TelemetryContext]:
     context = TelemetryContext(
         stack=ExitStack(), storage_root=tmp_path / "storage", default_storage=default_storage
     )
@@ -266,11 +266,28 @@ def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, tmp_
     telemetry_context.pending_config = TelemetryConfig(
         enabled=True, endpoint=HttpUrl(f"http://localhost:{_closed_port()}")
     ).model_dump(mode="json")
+    # Seconds. At the default of ten, the shutdown's retries to the closed port hold the
+    # scenario's teardown for about twenty.
+    telemetry_context.env_overrides["OTEL_EXPORTER_OTLP_TIMEOUT"] = "1"
 
 
-@given(parsers.parse('the OpenTelemetry exporter timeout variable is set to "{value}"'))
-def _(telemetry_context: TelemetryContext, value: str) -> None:
-    telemetry_context.env_overrides["OTEL_EXPORTER_OTLP_TIMEOUT"] = value
+@given(
+    parsers.parse(
+        'the OpenTelemetry metric exporter credential provider variable is set to "{value}"'
+    )
+)
+def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    # The generic variable takes precedence over each signal's own, so only the metrics
+    # one may be set for the failure to come after the span and log exporters are built.
+    for name in (
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER",
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_TRACES_CREDENTIAL_PROVIDER",
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_LOGS_CREDENTIAL_PROVIDER",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    telemetry_context.env_overrides[
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER"
+    ] = value
     telemetry_context.run_in_child_process = True
 
 
@@ -493,7 +510,8 @@ def _(
     # Membership, not equality: a counter is cumulative for the life of the process,
     # so an earlier scenario's counter is reported again on every later collection.
     assert metrics_path in {point.path for point in receiver.data_points}
-    assert [record.path for record in receiver.log_records] == [logs_path]
+    # A set: the service's own log records are exported beside the one the scenario emits.
+    assert {record.path for record in receiver.log_records} == {logs_path}
 
 
 @then("the service does not start")

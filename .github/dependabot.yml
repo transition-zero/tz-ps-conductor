@@ -31,6 +31,9 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
           - "version-update:semver-patch"
+      # Held off DuckDB 2 until it has had a patch or two: 2.0.2 is offered when it lands.
+      - dependency-name: "duckdb"
+        versions: [">=2.0.0, <2.0.2"]
     groups:
       # Group dev tooling into a single PR to cut review noise.
       dev-dependencies:
@@ -57,6 +60,16 @@ updates:
       production-minor-patch:
         dependency-type: "production"
         update-types: ["minor", "patch"]
+
+  # The SDK both frontends share: Orval, which generates it, and its tooling.
+  - package-ecosystem: "npm"
+    directory: "/frontend-sdk"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      dev-dependencies:
+        dependency-type: "development"
 
   # Desktop npm dependencies: build tooling, and electron-updater at run time.
   - package-ecosystem: "npm"

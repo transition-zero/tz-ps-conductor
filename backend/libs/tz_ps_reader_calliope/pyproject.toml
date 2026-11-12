@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-reader-calliope"
 version = "0.1.0"
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.13,<3.15"
 # No calliope for a NetCDF file: it is read through xarray and described by the registry
 # in tz-ps-calliope, so a host that only imports .nc files installs no Calliope. A
 # model.yaml needs Calliope to resolve it, which the `yaml` extra installs.
@@ -27,6 +27,10 @@ yaml = ["calliope==0.7.0"]
 # the `composer does not know about frameworks` import contract enforces.
 [project.entry-points."tz_ps_composer.file_loaders"]
 calliope = "tz_ps_reader_calliope.loader:load_calliope_model"
+
+# The `yaml` extra reads a model through Calliope, which then logs in this process.
+[project.entry-points."tz_ps_composer.library_loggers"]
+calliope = "calliope"
 
 [build-system]
 requires = ["hatchling"]

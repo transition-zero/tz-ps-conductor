@@ -79,7 +79,9 @@ NETWORK_FILE = "network.json"
 
 PROJECT_ALIASES_FILE = "_aliases.json"
 RENAMES_DIRECTORY = "_renames"
-"""Both sit among the project directories but outside the encoder's range, and hold no
+NETWORK_ALIASES_FILE = "_network_aliases.json"
+NETWORK_RENAMES_DIRECTORY = "_network_renames"
+"""These sit among the project directories but outside the encoder's range, and hold no
 ``project.json``, so no project collides with them and no listing reads them."""
 
 
@@ -94,6 +96,25 @@ def build_rename_intent_path(root: Path, old: str) -> Path:
 def list_rename_intent_paths(root: Path) -> list[Path]:
     directory = root / PROJECTS_DIRECTORY / RENAMES_DIRECTORY
     return sorted(directory.glob("*.json")) if directory.is_dir() else []
+
+
+def build_network_aliases_path(root: Path) -> Path:
+    return root / PROJECTS_DIRECTORY / NETWORK_ALIASES_FILE
+
+
+def build_network_rename_intent_path(root: Path, project: str, old: str) -> Path:
+    return (
+        root
+        / PROJECTS_DIRECTORY
+        / NETWORK_RENAMES_DIRECTORY
+        / encode_project_segment(project)
+        / f"{encode_segment(old)}.json"
+    )
+
+
+def list_network_rename_intent_paths(root: Path) -> list[Path]:
+    directory = root / PROJECTS_DIRECTORY / NETWORK_RENAMES_DIRECTORY
+    return sorted(directory.glob("*/*.json")) if directory.is_dir() else []
 
 
 def build_project_directory(root: Path, name: str | ProjectModel) -> Path:
@@ -219,6 +240,31 @@ def discard_series_except(record: Path, keep: str | None) -> None:
     for directory in list_series_directories(record):
         if directory.name != keep:
             rmtree(directory, ignore_errors=True)
+
+
+RUN_VALUES_PREFIX = "run_values"
+
+_RUN_VALUES_SUFFIX = ".parquet"
+
+
+def build_run_values_path(record: Path, name: str) -> Path:
+    """Where a record's run values sit: a file beside the document, named by it, as the
+    series directory is."""
+    if name in ("", ".", "..") or name != Path(name).name:
+        raise MalformedSeriesNameError(f"{name!r} does not name a run values file")
+    return record.parent / name
+
+
+def build_fresh_run_values_name() -> str:
+    return f"{RUN_VALUES_PREFIX}-{uuid4().hex}{_RUN_VALUES_SUFFIX}"
+
+
+def discard_run_values_except(record: Path, keep: str | None) -> None:
+    """Every run values file beside ``record`` that its document no longer names. Called
+    only once the document naming ``keep`` is on disk."""
+    for held in record.parent.glob(f"{RUN_VALUES_PREFIX}*{_RUN_VALUES_SUFFIX}"):
+        if held.name != keep:
+            held.unlink(missing_ok=True)
 
 
 _LOCK_SUFFIX = ".lock"

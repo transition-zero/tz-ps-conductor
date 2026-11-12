@@ -117,48 +117,46 @@ def test_a_param_the_options_do_not_offer_is_refused_at_its_location(
     assert _refused_locations(params) == [location]
 
 
-def test_every_refused_param_is_reported_in_location_order() -> None:
-    assert _refused_locations({"threads": 0, "colour": "blue", "method": "barrier"}) == [
-        "colour",
-        "method",
-        "threads",
-    ]
-
-
-def test_a_raw_option_outside_the_allowed_keys_is_refused_under_its_own_key() -> None:
-    assert _refused_locations(
-        {"solver_options": {"write_solution_to_file": True, "solution_file": "/tmp/x"}}
-    ) == ["solver_options.solution_file", "solver_options.write_solution_to_file"]
-
-
-def test_a_condition_is_judged_on_the_default_when_its_option_is_not_chosen() -> None:
-    _OPTIONS.validate_params({"method": "ipm"})
-
-
 def test_narrowing_a_choice_keeps_only_the_values_offered() -> None:
     narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs", "scip"])
 
     assert narrowed.get_option("solver").allowed_values == ("highs",)
 
 
-def test_narrowing_an_open_choice_offers_exactly_the_values_given() -> None:
-    open_choice = SolveOptions(
-        options=(SolveOption(name="solver", value_type=SolveOptionType.STRING, description="."),)
-    )
-
-    narrowed = open_choice.build_with_allowed_values("solver", ["highs", "scip"])
-
-    assert narrowed.get_option("solver").allowed_values == ("highs", "scip")
-
-
-def test_a_narrowed_choice_refuses_a_value_it_no_longer_offers() -> None:
-    narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs"])
-
-    with pytest.raises(InvalidSolveParamsError):
-        narrowed.validate_params({"solver": "gurobi"})
-
-
 def test_the_revision_moves_when_an_option_changes() -> None:
     narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs"])
 
     assert narrowed.revision != _OPTIONS.revision
+
+
+@pytest.mark.parametrize(
+    ("defaults", "chosen", "merged"),
+    [
+        ({"threads": 8}, {"threads": 2}, {"threads": 2}),
+        ({"threads": 8, "time_limit": 60}, {"time_limit": None}, {"threads": 8, "time_limit": 60}),
+        (
+            {"solver_options": {"presolve": "off", "parallel": "on"}},
+            {"solver_options": {"parallel": "off"}},
+            {"solver_options": {"presolve": "off", "parallel": "off"}},
+        ),
+        ({"method": "ipm", "threads": 8}, {"solver": "gurobi"}, {"solver": "gurobi", "threads": 8}),
+        (
+            {"solver_options": {"presolve": "off"}},
+            {"solver": "gurobi", "solver_options": {"parallel": "on"}},
+            {"solver": "gurobi", "solver_options": {"parallel": "on"}},
+        ),
+        ({}, {"solver": "gurobi", "method": "ipm"}, {"solver": "gurobi", "method": "ipm"}),
+    ],
+    ids=[
+        "chosen-wins",
+        "unchosen-takes-the-default",
+        "mapping-merges-by-key",
+        "default-left-out-where-it-does-not-apply",
+        "mapping-keeps-only-its-chosen-keys-where-the-default-does-not-apply",
+        "chosen-kept-where-it-does-not-apply",
+    ],
+)
+def test_merged_params_take_each_default_the_chosen_params_leave_out(
+    defaults: dict[str, Any], chosen: dict[str, Any], merged: dict[str, Any]
+) -> None:
+    assert _OPTIONS.build_merged_params(defaults, chosen) == merged

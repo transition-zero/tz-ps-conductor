@@ -1,13 +1,13 @@
-import { http } from "msw";
 import {
 	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { delay, http } from "msw";
 import { network, networkPage, project, projectPage } from "./fixtures";
 import { problemResponse } from "./problem";
 import { renderWithRouter, screen } from "./render";
@@ -38,6 +38,29 @@ export function serveIberiaWithBase() {
 		}),
 	);
 	return state;
+}
+
+export type ReservedListing = "a network" | "no network" | "loading" | "failed";
+
+// Serve it after any handler for every project's listing: the handler served last wins.
+export function serveReservedListing(listing: ReservedListing) {
+	server.use(
+		http.get("*/projects/_unassigned/networks", async () => {
+			if (listing === "loading") {
+				await delay("infinite");
+			}
+			if (listing === "failed") {
+				return Response.json({}, { status: 500 });
+			}
+			return Response.json(
+				networkPage(
+					listing === "a network"
+						? [network("_unassigned", "loose-network")]
+						: [],
+				),
+			);
+		}),
+	);
 }
 
 export async function renderComponentGrid(type = "generators") {

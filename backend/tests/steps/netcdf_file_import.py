@@ -82,6 +82,30 @@ def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
     netcdf_import_context.path = _write(network, tmp_path / "multi.nc")
 
 
+@given(
+    parsers.parse(
+        'a NetCDF file written by PyPSA whose snapshots are hourly datetimes from "{start}"'
+    )
+)
+def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path, start: str) -> None:
+    network = pypsa.Network(name="dated")
+    network.set_snapshots(list(pd.date_range(start, periods=2, freq="h")))
+    network.add("Bus", "b0")
+    netcdf_import_context.path = _write(network, tmp_path / "dated.nc")
+
+
+@given(
+    parsers.parse(
+        'a NetCDF file written by PyPSA whose snapshots are the text "{first}" and "{second}"'
+    )
+)
+def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path, first: str, second: str) -> None:
+    network = pypsa.Network(name="labelled")
+    network.set_snapshots([first, second])
+    network.add("Bus", "b0")
+    netcdf_import_context.path = _write(network, tmp_path / "labelled.nc")
+
+
 @given("a warehouse holding no stored networks")
 def _() -> None:
     assert get_warehouse().networks.list() == []
@@ -196,6 +220,13 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
         str(snapshot) for snapshot in pypsa.Network(str(netcdf_import_context.path)).snapshots
     )
     assert netcdf_import_context.network.model.timesteps == expected
+
+
+@then(parsers.parse('the returned Network\'s timesteps are "{first}" and "{second}"'))
+def _(netcdf_import_context: NetcdfImportContext, first: str, second: str) -> None:
+    assert netcdf_import_context.error is None
+    assert netcdf_import_context.network is not None
+    assert netcdf_import_context.network.timesteps == (first, second)
 
 
 @then("no error is raised")
@@ -329,5 +360,5 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert generator is not None
     curve = next(p for p in generator.parameters if p.attribute == "marginal_cost")
     assert curve.value_kind is ValueKind.CURVE
-    assert curve.x_values == (0.0, 0.5, 1.0)
-    assert curve.values == (0.0, 30.0, 75.0)
+    assert curve.x_values.tolist() == [0.0, 0.5, 1.0]
+    assert curve.values.tolist() == [0.0, 30.0, 75.0]

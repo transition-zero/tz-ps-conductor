@@ -2,28 +2,44 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import logging
 import shutil
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 import tz_ps_datawarehouse
 from tz_ps_datawarehouse import (
+    LogCap,
+    Persistence,
     RunRequest,
     StorageConfig,
     Warehouse,
     WarehouseKind,
 )
-from tz_ps_datawarehouse import build_warehouse as build_real_warehouse
+from tz_ps_datawarehouse import build_persistence as build_real_persistence
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
+    NonVersionedSettings,
+)
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
-from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectModel
+from tz_ps_models import (
+    Config,
+    NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
+    ProjectModel,
+    StoredVersionInput,
+    VersionId,
+)
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
-from tz_ps_runner import LocalProcessSolver, Runner
+from tz_ps_runner import Runner
+from tz_ps_testing.paths import BACKEND
 
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
 from tz_ps_composer import dependencies
@@ -33,20 +49,20 @@ from tz_ps_composer.dependencies import (
     ENV_VAR,
     build_logging_config,
     build_object_store,
+    build_persistence,
     build_runner,
     build_solve_process_settings,
     build_solver_dependencies,
-    build_solvers,
-    build_warehouse,
     clear_dependencies,
     get_config,
+    get_persistence,
     get_runner,
     get_warehouse,
+    stop_persistence,
     stop_runner,
-    stop_warehouse,
 )
 from tz_ps_composer.errors import InvalidConfigError
-from tz_ps_composer.logging_config import FileLoggingConfig
+from tz_ps_composer.logging_config import FileLoggingConfig, configure_logging
 
 _THREAD_COUNT = 8
 
@@ -151,11 +167,6 @@ class TestGetConfig:
         clear_dependencies()
         assert get_config(StorageConfig).root_path == "/second"
 
-    def test_accepts_inline_json_in_the_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _use_inline(monkeypatch, {"storage": {"root_path": "/inline"}})
-
-        assert get_config(StorageConfig).root_path == "/inline"
-
 
 class TestWarehouseKind:
     def test_honours_an_explicit_non_versioned_kind(
@@ -165,7 +176,7 @@ class TestWarehouseKind:
             monkeypatch, write_config, tmp_path, {"storage": {"warehouse_kind": "NON_VERSIONED"}}
         )
 
-        assert get_config(StorageConfig).warehouse_kind is WarehouseKind.NON_VERSIONED
+        assert get_config(StorageConfig).warehouse_kind == WarehouseKind.NON_VERSIONED
 
     def test_rejects_an_unknown_warehouse_kind(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -176,14 +187,14 @@ class TestWarehouseKind:
             get_config(StorageConfig)
 
 
-def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[WarehouseKind]:
-    chosen: list[WarehouseKind] = []
+def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    chosen: list[str] = []
 
-    def _record(storage: StorageConfig) -> object:
+    def _record(storage: StorageConfig, log_cap: object) -> object:
         chosen.append(storage.warehouse_kind)
         return object()
 
-    monkeypatch.setattr(tz_ps_datawarehouse, "build_warehouse", _record)
+    monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", _record)
     return chosen
 
 
@@ -199,7 +210,7 @@ class TestWarehouseKindFallback:
         monkeypatch.setattr(shutil, "which", lambda _: None)
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
-        build_warehouse()
+        build_persistence()
 
         assert chosen == [WarehouseKind.NON_VERSIONED]
         warning = next(line for line in _read_log(tmp_path).splitlines() if " WARNING " in line)
@@ -213,7 +224,7 @@ class TestWarehouseKindFallback:
         monkeypatch.setattr(shutil, "which", lambda _: "/usr/local/bin/git")
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
-        build_warehouse()
+        build_persistence()
 
         assert chosen == [WarehouseKind.GIT]
         assert " WARNING " not in _read_log(tmp_path)
@@ -233,7 +244,7 @@ class TestWarehouseKindFallback:
         monkeypatch.setattr(shutil, "which", lambda _: git)
         _spy_on_the_warehouse_kind(monkeypatch)
 
-        build_warehouse()
+        build_persistence()
 
         info = [line for line in _read_log(tmp_path).splitlines() if " INFO " in line]
         assert any(kind.value in line for line in info)
@@ -242,16 +253,48 @@ class TestWarehouseKindFallback:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         # Arrange
-        storage = {"root_path": str(tmp_path), "git_path": "/opt/composer/git/bin/git"}
+        settings = {"git_path": "/opt/composer/git/bin/git"}
+        storage = {"root_path": str(tmp_path), "warehouse_settings": settings}
         _use_inline(monkeypatch, {"storage": storage})
         monkeypatch.setattr(shutil, "which", lambda _: None)
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
         # Act
-        build_warehouse()
+        build_persistence()
 
         # Assert
         assert chosen == [WarehouseKind.GIT]
+
+    @pytest.mark.parametrize("settings", [{}, {"git_path": None}])
+    def test_settings_that_set_nothing_fall_back_when_git_is_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, settings: dict[str, object]
+    ) -> None:
+        # Arrange
+        storage = {"root_path": str(tmp_path), "warehouse_settings": settings}
+        _use_inline(monkeypatch, {"storage": storage})
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_persistence()
+
+        # Assert
+        assert chosen == [WarehouseKind.NON_VERSIONED]
+
+    def test_the_fallback_config_holds_the_non_versioned_defaults(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+
+        # Act
+        storage = dependencies._build_warehouse_storage_config()
+
+        # Assert
+        assert storage.warehouse_kind == WarehouseKind.NON_VERSIONED
+        assert storage.warehouse_settings.model_dump() == {}
+        assert isinstance(storage.warehouse_settings, NonVersionedSettings)
 
     def test_an_explicit_git_without_git_still_raises(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -260,7 +303,7 @@ class TestWarehouseKindFallback:
         monkeypatch.setattr(shutil, "which", lambda _: None)
 
         with pytest.raises(GitNotInstalledError):
-            build_warehouse()
+            build_persistence()
 
     def test_falls_back_on_a_mac_whose_git_is_the_stub_without_command_line_tools(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -273,7 +316,7 @@ class TestWarehouseKindFallback:
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
         # Act
-        build_warehouse()
+        build_persistence()
 
         # Assert
         assert chosen == [WarehouseKind.NON_VERSIONED]
@@ -288,7 +331,7 @@ class TestWarehouseKindFallback:
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
         # Act
-        build_warehouse()
+        build_persistence()
 
         # Assert
         assert chosen == [WarehouseKind.GIT]
@@ -304,7 +347,7 @@ class TestWarehouseKindFallback:
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
         # Act
-        build_warehouse()
+        build_persistence()
 
         # Assert
         assert chosen == [WarehouseKind.GIT]
@@ -318,7 +361,7 @@ class TestWarehouseKindFallback:
 
         # Act / Assert
         with pytest.raises(GitNotInstalledError):
-            build_warehouse()
+            build_persistence()
 
 
 class TestBuildLoggingConfig:
@@ -336,6 +379,25 @@ class TestBuildLoggingConfig:
         _use_inline(monkeypatch, {"logging": {"file": None}})
 
         assert build_logging_config().file is None
+
+    def test_a_file_that_names_only_its_level_logs_at_that_level_under_the_storage_root(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(
+            monkeypatch,
+            {"storage": {"root_path": str(tmp_path)}, "logging": {"file": {"level": "DEBUG"}}},
+        )
+
+        # Act
+        configure_logging(build_logging_config())
+        logging.getLogger("tz_ps_composer.dependencies").debug("a debug line")
+        for handler in logging.getLogger("tz_ps_composer").handlers:
+            handler.flush()
+
+        # Assert
+        written = (tmp_path / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
+        assert " DEBUG tz_ps_composer.dependencies a debug line" in written
 
     def test_a_named_file_is_kept(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         named = {"path": str(tmp_path / "elsewhere.log"), "level": "DEBUG"}
@@ -413,9 +475,6 @@ def test_a_config_declares_the_key_it_is_read_from() -> None:
 
 
 class TestGetRunner:
-    def test_build_runner_returns_a_runner(self) -> None:
-        assert isinstance(build_runner(), Runner)
-
     def test_build_runner_makes_a_fresh_runner_each_call(self) -> None:
         assert build_runner() is not build_runner()
 
@@ -487,7 +546,15 @@ class TestGetRunner:
 
     def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
         before = get_runner()
-        job_id = before.runs.submit(RunRequest()).job_id
+        job_id = before.runs.submit(
+            RunRequest(
+                method="optimize",
+                input=StoredVersionInput(
+                    network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+                ),
+                target=NewVersionTarget(),
+            )
+        ).job_id
 
         clear_dependencies()
 
@@ -496,10 +563,10 @@ class TestGetRunner:
         assert after.runs.get_job(job_id).job_id == job_id
 
 
-def _slow_build_runner() -> Runner:
+def _slow_build_runner(*, submits_measures_backfill: bool) -> Runner:
     """Widen the build window so an unguarded get_runner() would race."""
     time.sleep(0.01)
-    return build_runner()
+    return build_runner(submits_measures_backfill=submits_measures_backfill)
 
 
 def test_get_runner_builds_one_runner_under_concurrent_first_calls(
@@ -518,21 +585,6 @@ class TestGetWarehouse:
     def test_is_memoised(self) -> None:
         assert get_warehouse() is get_warehouse()
 
-    def test_networks_is_rooted_at_the_configured_path(self) -> None:
-        assert get_warehouse().networks.list() == []
-
-    def test_projects_is_rooted_at_the_configured_path(self) -> None:
-        assert [record.project.name for record in get_warehouse().projects.list()] == [""]
-
-    def test_projects_and_networks_share_the_same_root(self) -> None:
-        warehouse = get_warehouse()
-        warehouse.projects.create(ProjectModel(name="acme"))
-        warehouse.networks.add(
-            NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"), "v1"
-        )
-
-        assert warehouse.networks.exists(NetworkKey(project="acme", name="baseline"))
-
     def test_a_reset_rebuilds_it_from_the_new_config(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
@@ -548,55 +600,61 @@ class TestGetWarehouse:
         assert [record.project.name for record in get_warehouse().projects.list()] == [""]
 
 
-def _build_a_warehouse_that_records_its_stop(
+def _build_a_persistence_that_records_its_stop(
     monkeypatch: pytest.MonkeyPatch,
-) -> list[Warehouse]:
-    """Answers the warehouses each stop was called on, in order."""
-    stopped: list[Warehouse] = []
+) -> list[Persistence]:
+    """Answers the persistences each stop was called on, in order."""
+    stopped: list[Persistence] = []
 
-    def build(storage: StorageConfig) -> Warehouse:
-        built = build_real_warehouse(storage)
-        recording = Warehouse(
-            built.networks, built.projects, stop=lambda: stopped.append(recording)
-        )
+    def build(storage: StorageConfig, log_cap: LogCap) -> Persistence:
+        built = build_real_persistence(storage, log_cap)
+        recording = replace(built, stop=lambda: stopped.append(recording))
         return recording
 
-    monkeypatch.setattr(tz_ps_datawarehouse, "build_warehouse", build)
+    monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", build)
     return stopped
 
 
-class TestStopWarehouse:
-    def test_stops_the_warehouse_and_drops_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+class TestStopPersistence:
+    def test_stops_the_persistence_and_drops_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Arrange
-        stopped = _build_a_warehouse_that_records_its_stop(monkeypatch)
-        first = get_warehouse()
+        stopped = _build_a_persistence_that_records_its_stop(monkeypatch)
+        first = get_persistence()
 
         # Act
-        stop_warehouse()
+        stop_persistence()
 
         # Assert
         assert stopped == [first]
-        assert get_warehouse() is not first
+        assert get_persistence() is not first
 
     def test_is_harmless_before_anything_is_built(self) -> None:
         # Act
-        stop_warehouse()
+        stop_persistence()
 
         # Assert
-        assert get_warehouse() is get_warehouse()
+        assert get_persistence() is get_persistence()
 
-    def test_clearing_the_dependencies_stops_the_warehouse(
+    def test_clearing_the_dependencies_stops_the_persistence(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
-        stopped = _build_a_warehouse_that_records_its_stop(monkeypatch)
-        first = get_warehouse()
+        stopped = _build_a_persistence_that_records_its_stop(monkeypatch)
+        first = get_persistence()
 
         # Act
         clear_dependencies()
 
         # Assert
         assert stopped == [first]
+
+    def test_the_warehouse_and_the_import_store_come_from_one_persistence(self) -> None:
+        # Act
+        persistence = get_persistence()
+
+        # Assert
+        assert get_warehouse() is persistence.warehouse
+        assert dependencies.get_import_store() is persistence.import_store
 
 
 class TestStorageConfig:
@@ -662,10 +720,22 @@ def test_every_package_that_logs_is_configured() -> None:
 
     from tz_ps_composer.logging_config import _list_logger_names
 
-    backend = Path(__file__).resolve().parents[1]
     found = subprocess.run(
-        ["git", "grep", "-l", "getLogger(__name__)", "--", "src", "libs"],
-        cwd=backend,
+        [
+            "git",
+            "grep",
+            "-l",
+            "-e",
+            "getLogger(__name__)",
+            "--and",
+            "--not",
+            "-e",
+            "NullHandler",
+            "--",
+            "src",
+            "libs",
+        ],
+        cwd=BACKEND,
         capture_output=True,
         text=True,
         check=True,
@@ -682,6 +752,37 @@ def test_every_package_that_logs_is_configured() -> None:
         f"{', '.join(uncovered)} log through getLogger(__name__) but are not "
         f"configured, so their records go to bare stderr instead of the sink."
     )
+    assert _list_packages_without_a_null_handler(BACKEND) == []
+
+
+# In a process of its own: this one's reset puts a NullHandler back on every configured
+# package after each test, whatever its __init__ does.
+_LIST_PACKAGES_WITHOUT_A_NULL_HANDLER = """
+import importlib, logging, sys
+for name in sys.argv[1:]:
+    importlib.import_module(name)
+    handlers = logging.getLogger(name).handlers
+    if not any(isinstance(handler, logging.NullHandler) for handler in handlers):
+        print(name)
+"""
+
+
+def _list_packages_without_a_null_handler(backend: Path) -> list[str]:
+    import subprocess
+    import sys
+
+    shipped = sorted(
+        path.name
+        for path in [backend / "src" / "tz_ps_composer", *backend.glob("libs/*/src/tz_ps_*")]
+        if path.name != "tz_ps_testing"
+    )
+    assert len(shipped) > 1
+    return subprocess.run(
+        [sys.executable, "-c", _LIST_PACKAGES_WITHOUT_A_NULL_HANDLER, *shipped],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
 
 
 def test_discovering_no_frameworks_at_all_says_so(
@@ -745,9 +846,15 @@ def test_logging_is_configured_before_frameworks_are_discovered(
         dependencies, "configure_logging", lambda *_: order.append("configure_logging")
     )
     monkeypatch.setattr(dependencies, "discover_frameworks", lambda: order.append("discover"))
-    monkeypatch.setattr(dependencies, "build_warehouse", lambda: Warehouse(Mock(), Mock()))
-    monkeypatch.setattr(dependencies, "build_runner", lambda: object())
-    monkeypatch.setattr(dependencies, "_warehouse", None)
+    monkeypatch.setattr(
+        dependencies,
+        "build_persistence",
+        lambda: Persistence(
+            Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
+        ),
+    )
+    monkeypatch.setattr(dependencies, "build_runner", lambda **_: object())
+    monkeypatch.setattr(dependencies, "_persistence", None)
     monkeypatch.setattr(dependencies, "_runner", None)
 
     getattr(dependencies, entry_point)()
@@ -863,12 +970,15 @@ class TestTheSolverDependencies:
 
 
 class TestTheSolveProcesses:
-    def test_every_discovered_solver_solves_in_a_process_of_its_own(self, tmp_path: Path) -> None:
-        storage = StorageConfig(root_path=str(tmp_path))
+    def test_a_running_solve_asks_for_a_cancel_at_the_configured_poll(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        durable = {"cancel_poll_seconds": 0.25, "log_poll_seconds": 0.5}
+        _use_config(monkeypatch, write_config, tmp_path, {"durable": durable})
 
-        solver = build_solvers(storage, build_object_store(storage)).get_solver("pypsa")
+        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
 
-        assert isinstance(solver, LocalProcessSolver)
+        assert settings.poll_seconds == 0.25
 
     def test_a_solve_process_is_limited_to_the_configured_solve_limit(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -879,6 +989,57 @@ class TestTheSolveProcesses:
         settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
 
         assert settings.memory_limit_bytes == 8 * 1024**3
+
+    def test_a_document_with_no_solve_limit_limits_no_solve_process_and_tells_the_solver_the_memory(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 32 * 1024**3)
+        sections = {
+            "compute": {"solve_memory_unlimited": True},
+            "durable": {"worker_concurrency": 1},
+        }
+        _use_config(monkeypatch, write_config, tmp_path, sections)
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        settings = build_solve_process_settings(storage)
+        limits = build_solver_dependencies(storage, build_object_store(storage)).limits
+
+        # Assert
+        assert settings.memory_limit_bytes is None
+        assert limits is not None
+        assert limits.solve_memory_limit_bytes is None
+        assert limits.visible_memory_bytes == 32 * 1024**3
+
+    def test_a_document_without_a_solve_limit_shares_the_visible_memory_with_the_backfill(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 32 * 1024**3)
+        _use_config(monkeypatch, write_config, tmp_path, {"durable": {"worker_concurrency": 4}})
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        settings = build_solve_process_settings(storage)
+
+        # Assert
+        assert settings.memory_limit_bytes == 5_497_558_138
+
+    def test_a_document_without_a_query_limit_gives_a_quarter_of_the_solve_limit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 2 * 1024**3)
+        _use_config(monkeypatch, write_config, tmp_path, {})
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        limits = build_solver_dependencies(storage, build_object_store(storage)).limits
+
+        # Assert
+        assert limits is not None
+        assert limits.memory_limit_bytes == 429_496_729
 
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(

@@ -12,19 +12,32 @@ import pytest
 from alembic import command
 from pytest_bdd import given, parsers, then, when
 from sqlalchemy import create_engine, text
-from tz_ps_datawarehouse import DurableRunStore
+from tz_ps_datawarehouse import DurableRunStore, RunRequest
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, Outcome, SeriesIdentity
+from tz_ps_models import (
+    OBJECTIVE,
+    SOLVE_TIME,
+    ComponentModel,
+    FailureReason,
+    HandoverInput,
+    HandoverTarget,
+    NetworkModel,
+    Outcome,
+    Parameter,
+    SeriesIdentity,
+)
 from tz_ps_ports import NetworkHandover
+from tz_ps_testing.input_handover import write_input_handover
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tests.steps.api_client import SNAPSHOT, get
+from tests.steps.api_client import FRAMEWORK, SNAPSHOT, build_handover_keys, get
 from tests.steps.api_lifecycle import (
     LifecycleContext,
     SolvedResult,
     _body,
     _client,
+    _object_store,
     _refusing,
     _start_with_solver,
 )
@@ -141,6 +154,35 @@ def _insert_old_run(
     )
 
 
+def _build_gas_network() -> NetworkModel:
+    """Written straight into the handover, so the scenario needs no warehouse."""
+    network = NetworkModel(
+        project_name="acme", name="baseline", framework_name=FRAMEWORK, timesteps=(SNAPSHOT,)
+    )
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(
+        Parameter(attribute="p_max_pu", values=(0.9,)), capable=frozenset({"p_max_pu"})
+    )
+    return network
+
+
+@when("a network is solved from a handover into a handover")
+def _(lifecycle_context: LifecycleContext) -> None:
+    runner = lifecycle_context.runner
+    assert runner is not None, "no runner has been started"
+    input_keys = build_handover_keys("workflow-run/run-7/load")
+    write_input_handover(
+        NetworkHandover.build_from_record(input_keys, _object_store()), _build_gas_network()
+    )
+    request = RunRequest(
+        method="optimize",
+        input=HandoverInput(framework=FRAMEWORK, keys=input_keys),
+        target=HandoverTarget(keys=build_handover_keys("workflow-run/run-7/solve")),
+    )
+    lifecycle_context.run_id = runner.solve(request)
+
+
 @when(parsers.parse('the run recorded as "{label}" is fetched'))
 def _(
     lifecycle_context: LifecycleContext, run_details_context: RunDetailsContext, label: str
@@ -220,6 +262,12 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, reason: str, error: str) -> None:
     run = _body(lifecycle_context)
     assert (run["failure_reason"], run["error"]) == (reason, error), run
+
+
+@then("the run names no network and no output version")
+def _(lifecycle_context: LifecycleContext) -> None:
+    run = _body(lifecycle_context)
+    assert (run["network"], run["output_version_id"]) == (None, None), run
 
 
 @then("the run is listed as it reads")

@@ -156,7 +156,7 @@ def _(network: str, project: str, types: str, labels: str) -> None:
 @when("reading a series' values is refused from here on")
 def _(monkeypatch: pytest.MonkeyPatch) -> None:
     def _refuse(*args: object, **kwargs: object) -> Any:
-        raise AssertionError("a comparison must read no series' values")
+        raise AssertionError("this read must read no series' values")
 
     monkeypatch.setattr(duckdb, "connect", _refuse)
     monkeypatch.setattr(StoredSeries, "read", _refuse)
@@ -262,4 +262,5 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert not body["timesteps"]["changed"], body
     assert not body["description"]["changed"], body
     assert body["constraints"] == {"added": [], "removed": [], "changed": []}, body
+    assert body["derived_values"] == {"added": [], "removed": [], "changed": []}, body
     assert body["summary"] == {"added": 0, "removed": 0, "changed": 0}, body

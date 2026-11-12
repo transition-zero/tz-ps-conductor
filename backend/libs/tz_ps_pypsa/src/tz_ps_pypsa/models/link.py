@@ -1,18 +1,18 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
+# Registry hash: sha256:054b59f59783901f2caf11281c4136effb4044b842b96d144dcff15fa49309af
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Link component model (input fields only)."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models import ComponentModel, FloatArray
 from tz_ps_models.values import CurvePoints, MetadataValue
 
 
@@ -76,7 +76,7 @@ class Link(ComponentModel):
             "electrolyser, HVDC link)."
         ),
     )
-    efficiency: float | Sequence[ExtendedFloat] | CurvePoints | None = Field(
+    efficiency: float | FloatArray | CurvePoints | None = Field(
         default=None,
         description=(
             "Efficiency of energy transfer from `bus0` to `bus1`. Can be "
@@ -98,7 +98,7 @@ class Link(ComponentModel):
         description="Build year",
         json_schema_extra={"registry_default": 0},
     )
-    lifetime: ExtendedFloat | None = Field(
+    lifetime: float | None = Field(
         default=None,
         description="Lifetime",
         json_schema_extra={"registry_default": "Infinity"},
@@ -126,7 +126,7 @@ class Link(ComponentModel):
         description="If `p_nom_extendable=True`, set its minimum value.",
         json_schema_extra={"registry_default": 0},
     )
-    p_nom_max: ExtendedFloat | None = Field(
+    p_nom_max: float | None = Field(
         default=None,
         description="If `p_nom_extendable=True`, set its maximum value.",
         json_schema_extra={"registry_default": "Infinity"},
@@ -135,7 +135,7 @@ class Link(ComponentModel):
         default=None,
         description="If `p_nom` is extendable in optimization, set its value.",
     )
-    p_set: float | Sequence[ExtendedFloat] | None = Field(
+    p_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "The dispatch set point for `p0` of the link (for optimisation and power "
@@ -150,7 +150,7 @@ class Link(ComponentModel):
             "first snapshot (for optimisation)"
         ),
     )
-    p_min_pu: float | Sequence[ExtendedFloat] | None = Field(
+    p_min_pu: float | FloatArray | None = Field(
         default=None,
         description=(
             "Minimal dispatch per unit of `p_nom` for the link. Can also be negative. "
@@ -158,7 +158,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    p_max_pu: float | Sequence[ExtendedFloat] | None = Field(
+    p_max_pu: float | FloatArray | None = Field(
         default=None,
         description=(
             "Maximal dispatch per unit of `p_nom` for the link. Can also be negative. "
@@ -175,7 +175,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    overnight_cost: ExtendedFloat | None = Field(
+    overnight_cost: float | None = Field(
         default=None,
         description=(
             "Overnight (upfront) investment cost per MW (unit of `bus0`). If "
@@ -184,7 +184,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    discount_rate: ExtendedFloat | None = Field(
+    discount_rate: float | None = Field(
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
@@ -200,7 +200,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost: float | Sequence[ExtendedFloat] | CurvePoints | None = Field(
+    marginal_cost: float | FloatArray | CurvePoints | None = Field(
         default=None,
         description=(
             "Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable "
@@ -210,7 +210,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
+    marginal_cost_quadratic: float | FloatArray | None = Field(
         default=None,
         description=(
             "Quadratic marginal cost for 1 MWh of consumption from `bus0`. A static "
@@ -218,7 +218,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    stand_by_cost: float | Sequence[ExtendedFloat] | None = Field(
+    stand_by_cost: float | FloatArray | None = Field(
         default=None,
         description=(
             "Stand-by cost for operating the link. This cost is incurred whenever the "
@@ -274,7 +274,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    start_up_cost: float | Sequence[ExtendedFloat] | None = Field(
+    start_up_cost: float | FloatArray | None = Field(
         default=None,
         description=(
             "Cost to start up the link. Only used if `committable=True`. A static "
@@ -282,7 +282,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    shut_down_cost: float | Sequence[ExtendedFloat] | None = Field(
+    shut_down_cost: float | FloatArray | None = Field(
         default=None,
         description=(
             "Cost to shut down the link. Only used if `committable=True`. A static "
@@ -293,7 +293,7 @@ class Link(ComponentModel):
     min_up_time: int | None = Field(
         default=None,
         description=(
-            "Minimum number of snapshots for status to be 1.  Only used if "
+            "Minimum number of timesteps for status to be 1.  Only used if "
             "`committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
@@ -301,7 +301,7 @@ class Link(ComponentModel):
     min_down_time: int | None = Field(
         default=None,
         description=(
-            "Minimum number of snapshots for status to be 0.  Only used if "
+            "Minimum number of timesteps for status to be 0.  Only used if "
             "`committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
@@ -309,8 +309,8 @@ class Link(ComponentModel):
     up_time_before: int | None = Field(
         default=None,
         description=(
-            "Number of snapshots that the link was online before the first optimized "
-            "snapshot. Replaced by the solved status if earlier snapshots were "
+            "Number of timesteps that the link was online before the first optimized "
+            "timestep. Replaced by the solved status if earlier timesteps were "
             "already optimized. Only used if `committable=True`. Does not consider "
             "snapshot weightings."
         ),
@@ -319,14 +319,14 @@ class Link(ComponentModel):
     down_time_before: int | None = Field(
         default=None,
         description=(
-            "Number of snapshots that the link was offline before the first optimized "
-            "snapshot. Replaced by the solved status if earlier snapshots were "
+            "Number of timesteps that the link was offline before the first optimized "
+            "timestep. Replaced by the solved status if earlier timesteps were "
             "already optimized. Takes precedence over `up_time_before` if positive. "
             "Only used if `committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
-    ramp_limit_up: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
+    ramp_limit_up: float | FloatArray | None = Field(
         default=None,
         description=(
             "Maximum increase from one snapshot to the next, per unit of `p_nom`. "
@@ -335,7 +335,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    ramp_limit_down: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
+    ramp_limit_down: float | FloatArray | None = Field(
         default=None,
         description=(
             "Maximum decrease from one snapshot to the next, per unit of `p_nom`. "
@@ -344,7 +344,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    ramp_limit_start_up: ExtendedFloat | None = Field(
+    ramp_limit_start_up: float | None = Field(
         default=None,
         description=(
             "Maximum increase at start up, per unit of `p_nom`. Only used if "
@@ -352,7 +352,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    ramp_limit_shut_down: ExtendedFloat | None = Field(
+    ramp_limit_shut_down: float | None = Field(
         default=None,
         description=(
             "Maximum decrease at shut down, per unit of `p_nom`. Only used if "
@@ -393,27 +393,27 @@ class Link(ComponentModel):
             bus1: str,
             type: str | None = ...,
             carrier: str | None = ...,
-            efficiency: float | Sequence[ExtendedFloat] | CurvePoints | None = ...,
+            efficiency: float | FloatArray | CurvePoints | None = ...,
             active: bool | None = ...,
             build_year: int | None = ...,
-            lifetime: ExtendedFloat | None = ...,
+            lifetime: float | None = ...,
             p_nom: float | None = ...,
             p_nom_mod: float | None = ...,
             p_nom_extendable: bool | None = ...,
             p_nom_min: float | None = ...,
-            p_nom_max: ExtendedFloat | None = ...,
+            p_nom_max: float | None = ...,
             p_nom_set: float | None = ...,
-            p_set: float | Sequence[ExtendedFloat] | None = ...,
+            p_set: float | FloatArray | None = ...,
             p_init: float | None = ...,
-            p_min_pu: float | Sequence[ExtendedFloat] | None = ...,
-            p_max_pu: float | Sequence[ExtendedFloat] | None = ...,
+            p_min_pu: float | FloatArray | None = ...,
+            p_max_pu: float | FloatArray | None = ...,
             capital_cost: float | CurvePoints | None = ...,
-            overnight_cost: ExtendedFloat | None = ...,
-            discount_rate: ExtendedFloat | None = ...,
+            overnight_cost: float | None = ...,
+            discount_rate: float | None = ...,
             fom_cost: float | None = ...,
-            marginal_cost: float | Sequence[ExtendedFloat] | CurvePoints | None = ...,
-            marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = ...,
-            stand_by_cost: float | Sequence[ExtendedFloat] | None = ...,
+            marginal_cost: float | FloatArray | CurvePoints | None = ...,
+            marginal_cost_quadratic: float | FloatArray | None = ...,
+            stand_by_cost: float | FloatArray | None = ...,
             length: float | None = ...,
             terrain_factor: float | None = ...,
             committable: bool | None = ...,
@@ -421,16 +421,16 @@ class Link(ComponentModel):
             maintenance_duration: float | None = ...,
             maintenance_pu: float | None = ...,
             maintenance_events: int | None = ...,
-            start_up_cost: float | Sequence[ExtendedFloat] | None = ...,
-            shut_down_cost: float | Sequence[ExtendedFloat] | None = ...,
+            start_up_cost: float | FloatArray | None = ...,
+            shut_down_cost: float | FloatArray | None = ...,
             min_up_time: int | None = ...,
             min_down_time: int | None = ...,
             up_time_before: int | None = ...,
             down_time_before: int | None = ...,
-            ramp_limit_up: ExtendedFloat | Sequence[ExtendedFloat] | None = ...,
-            ramp_limit_down: ExtendedFloat | Sequence[ExtendedFloat] | None = ...,
-            ramp_limit_start_up: ExtendedFloat | None = ...,
-            ramp_limit_shut_down: ExtendedFloat | None = ...,
+            ramp_limit_up: float | FloatArray | None = ...,
+            ramp_limit_down: float | FloatArray | None = ...,
+            ramp_limit_start_up: float | None = ...,
+            ramp_limit_shut_down: float | None = ...,
             delay: int | None = ...,
             cyclic_delay: bool | None = ...,
             unmapped: dict[str, MetadataValue] = ...,

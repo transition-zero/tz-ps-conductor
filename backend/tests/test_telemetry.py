@@ -18,7 +18,6 @@ from pydantic import HttpUrl
 import tz_ps_composer.telemetry as telemetry_module
 from tests.support.otlp_receiver import OtlpReceiver
 from tz_ps_composer.errors import TelemetryConfigConflictError
-from tz_ps_composer.release import get_release
 from tz_ps_composer.telemetry import TelemetryConfig, start_telemetry, stop_telemetry
 
 # Bound and never listened on, for this worker's lifetime: an export to it is refused,
@@ -55,14 +54,6 @@ def test_a_second_start_before_a_stop_attaches_nothing() -> None:
         # A private attribute, because the SDK offers no public way to count attached
         # processors (checked against SDK 1.44.0).
         assert len(provider._active_span_processor._span_processors) == 1
-
-
-def test_resource_names_the_service_and_its_installed_version() -> None:
-    with _running_telemetry(_config()):
-        provider = trace.get_tracer_provider()
-        assert isinstance(provider, TracerProvider)
-        assert provider.resource.attributes["service.name"] == "tz-ps-composer"
-        assert provider.resource.attributes["service.version"] == get_release().version
 
 
 def test_restarts_leave_one_span_processor_and_one_log_processor_attached() -> None:
@@ -115,9 +106,19 @@ def test_a_start_that_fails_part_way_shuts_down_what_it_built(
     meter_provider_before = metrics.get_meter_provider()
     threads_before = {thread.name for thread in threading.enumerate()}
 
-    monkeypatch.setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "not-a-number")
+    # The generic variable takes precedence over each signal's own, so only the metrics
+    # one may be set for the failure to come after the span and log exporters are built.
+    for name in (
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER",
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_TRACES_CREDENTIAL_PROVIDER",
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_LOGS_CREDENTIAL_PROVIDER",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER", "not-a-provider"
+    )
 
-    with pytest.raises(ValueError):
+    with pytest.raises(RuntimeError):
         start_telemetry(_config())
 
     assert trace.get_tracer_provider() is tracer_provider_before

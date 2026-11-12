@@ -1,4 +1,4 @@
-.PHONY: install dev lint test check bundle e2e
+.PHONY: install dev lint test check bundle e2e docker-postgresql docker-postgresql-stop
 
 STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
@@ -6,27 +6,35 @@ STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 # run this rather than either subproject's install on a fresh clone.
 install:
 	$(MAKE) -C backend install
+	$(MAKE) -C frontend-sdk install
 	$(MAKE) -C frontend install
+	$(MAKE) -C frontend-next install
 	$(MAKE) -C desktop install
 
-# Both dev servers, backend on :8080 and frontend on :3000. The frontend proxies
-# the API's paths to the backend, so use :3000 — :8080 serves no app.
-# `kill 0` takes down the whole process group, so Ctrl-C stops both.
+# The dev servers: backend on :8080, frontend on :3000 and frontend-next on :5173.
+# Each frontend proxies the API's paths to the backend, so use :3000 or :5173;
+# :8080 serves no app. `kill 0` takes down the whole process group, so Ctrl-C stops
+# all three.
 dev:
 	@trap 'kill 0' INT TERM; \
 	$(MAKE) -C backend serve & \
 	$(MAKE) -C frontend dev & \
+	$(MAKE) -C frontend-next dev & \
 	wait
 
 # Every pre-commit hook, both sides included.
 lint:
 	$(MAKE) -C backend lint
+	$(MAKE) -C frontend-sdk lint
 	$(MAKE) -C frontend lint
+	$(MAKE) -C frontend-next lint
 	$(MAKE) -C desktop lint
 
 test:
 	$(MAKE) -C backend test
+	$(MAKE) -C frontend-sdk test
 	$(MAKE) -C frontend test
+	$(MAKE) -C frontend-next test
 	$(MAKE) -C desktop test
 
 # Neither of these has a backend counterpart: mypy runs as a pre-commit hook, so
@@ -34,8 +42,14 @@ test:
 # package, which `check` does not need. The build is a gate rather than a
 # by-product - an import can resolve for tsc and vitest and still fail the bundler.
 check: lint test
+	$(MAKE) -C frontend-sdk drift
+	$(MAKE) -C frontend-sdk lock-check
+	$(MAKE) -C frontend-sdk typecheck
 	$(MAKE) -C frontend typecheck
 	$(MAKE) -C frontend build
+	$(MAKE) -C frontend mocks-check
+	$(MAKE) -C frontend-next typecheck
+	$(MAKE) -C frontend-next build
 	$(MAKE) -C desktop typecheck
 	$(MAKE) -C desktop build
 
@@ -50,3 +64,11 @@ bundle:
 # Not part of `check`: it needs a browser and starts a backend per worker.
 e2e: bundle
 	$(MAKE) -C frontend e2e
+
+# The PostgreSQL image on :8080, against a PostgreSQL container that keeps its files in
+# POSTGRES_DATA (default .context/postgres). The stop target keeps that folder.
+docker-postgresql:
+	scripts/docker-postgresql.sh start
+
+docker-postgresql-stop:
+	scripts/docker-postgresql.sh stop

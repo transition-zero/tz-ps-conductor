@@ -101,9 +101,9 @@ to sign.
 
 **Decided:** python-build-standalone with the locked environment installed at build time, run as a child process. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
-**As built:** python-build-standalone `20261003` (CPython 3.13.16, `install_only`), pinned by version and SHA-256 in `desktop/scripts/payload.ts`. The payload installs `uv export --locked` of `tz-ps-app` with `--require-hashes`, then the stamped release wheel and the Calliope members' wheels with `--no-deps`, so `get_release()` reports the stamped version. `uv pip check` therefore flags the Calliope members' `tz-ps-*` requirements, which the folded wheel provides under one distribution name. The app starts `python -I -B -m tz_ps_app serve` from `extraResources`, never a launcher script, so that stdin close and a kill reach the real process.
+**As built:** python-build-standalone `20261003` (CPython 3.13.16, `install_only`), pinned by version and SHA-256 in `desktop/scripts/payload.ts`. The payload installs `uv export --locked` of `tz-ps-app` with `--require-hashes`, then the stamped release wheel with `--no-deps`, so `get_release()` reports the stamped version. Until decision 3 was revised, it also installed the Calliope members' wheels, whose `tz-ps-*` requirements `uv pip check` flagged because the folded wheel provides them under one distribution name. The app starts `python -I -B -m tz_ps_app serve` from `extraResources`, never a launcher script, so that stdin close and a kill reach the real process.
 
-### 3. Is Calliope in the desktop app? — **Decided**
+### 3. Is Calliope in the desktop app? — **Decided (changed)**
 
 - **Option A: out**, matching the wheel, which excludes the three Calliope packages
   (`backend/ci_scripts/generate_release_manifest.py:33-37`).
@@ -117,6 +117,15 @@ definition.
 **Decided:** in, desktop only. The desktop payload is built from the workspace lock with the three Calliope packages; the wheel keeps them out. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
 **As built:** the three Calliope packages and what only they pull in (pyomo, the ipykernel stack, jsonschema) are 73.8 MB of the payload (macOS arm64). A Calliope network solves in the packaged app's tests.
+
+**Revised by @jdunkerley (2026-10-26): out, matching the wheel.** The payload installs the
+lock export of `tz-ps-app` without the `calliope` extra, then the stamped wheel, so it
+holds what the wheel holds.
+
+**As built (revised):** the payload carries no Calliope package, which saves the 73.8 MB
+measured above (macOS arm64). The packaged app's tests check that it offers PyPSA as its
+only framework. A Calliope network already in a user's store still opens, on the generic
+framework, because a load is lenient.
 
 ### 4. Is git bundled? — **Decided (changed)**
 
@@ -316,7 +325,7 @@ and Linux; macOS nightlies on a weekly schedule unless the owner wants nightly.
 
 **Decided:** a new `desktop/` subproject with `desktop.yml` (A). Releases build all three platforms; nightlies build Windows and Linux every night and macOS arm64 weekly. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
-**As built:** `desktop.yml` is also a reusable workflow (`workflow_call` with `version`, `wheel_version` and `macos`). `release.yml` builds all three OSes. `nightly-release.yml` builds macOS on Tuesdays (UTC) and on a dispatched run, Windows and Linux every night. On a push or pull request, the Windows and Linux jobs also build the next patch's nightly and run the `update` Playwright project, which installs N and updates it to N+1 from a stand-in GitHub; a release or nightly does not run it. The installers, blockmaps and update metadata are attached to the GitHub Release; `release.yml` and `nightly-release.yml` run `gh release create` only after every desktop build has passed.
+**As built:** `desktop.yml` is also a reusable workflow (`workflow_call` with `version`, `wheel_version` and `macos`). `release.yml` builds all three OSes. `nightly-release.yml` builds Windows and Linux every night, and macOS on any night the self-hosted Mac is online as the nightly starts: macOS moved to that Mac, where a build costs no runner minutes, and @jdunkerley chose to build it every night it can (2026-10-24). On a push or pull request, the Windows and Linux jobs also build the next patch's nightly and run the `update` Playwright project, which installs N and updates it to N+1 from a stand-in GitHub; a release or nightly does not run it. The installers, blockmaps and update metadata are attached to the GitHub Release; `release.yml` and `nightly-release.yml` run `gh release create` only after every desktop build has passed.
 
 ### 14. Is the Python payload trimmed? — **Decided**
 

@@ -8,6 +8,7 @@ from typing import Any
 
 from pandas import DataFrame
 from tz_ps_models import NetworkStatus, Parameter
+from tz_ps_models.float_array import serialize_json_number
 from tz_ps_models.values import MetadataValue
 
 
@@ -24,6 +25,11 @@ class SolvedFrame:
 class SolvedNetwork:
     document: dict[str, Any]
     frames: tuple[SolvedFrame, ...]
+    run_values: DataFrame | None = None
+    """A long frame holding a column for each of ``RUN_VALUES_COLUMNS``, in any order, or
+    None for a solve that computed none."""
+    measures: tuple[str, ...] = ()
+    """Every measure the solve computed, including one that yielded no rows."""
 
 
 @dataclass(frozen=True)
@@ -46,13 +52,13 @@ def build_output_document(
     return {
         "framework_name": framework_name,
         "status": NetworkStatus.SUCCEEDED.value,
-        "metadata": dict(metadata),
+        "metadata": {name: serialize_json_number(value) for name, value in metadata.items()},
         "timesteps": list(timesteps),
         "parameters": [
             {
                 "component_type": solved.component_type,
                 "component_name": solved.component_name,
-                **solved.parameter.model_dump(),
+                **solved.parameter.model_dump(mode="json"),
             }
             for solved in parameters
         ],

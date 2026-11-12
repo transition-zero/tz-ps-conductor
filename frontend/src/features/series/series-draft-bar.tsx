@@ -1,10 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import { useState } from "react";
 import { toast } from "sonner";
 import { type TypeNames, typeNameOf } from "#/features/components/type-label";
+import {
+	UndoButton,
+	type UndoHistory,
+} from "#/features/components/undo-history";
 import { useAppForm } from "#/features/forms/app-form";
 import { plural } from "#/lib/format-number";
-import type { Network } from "#/sdk/generated/model/network";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -22,8 +26,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
-import { readValue } from "./csv";
-import { changedSeries, type SeriesDraft } from "./series-draft";
+import { changedSeries, invalidCells, type SeriesDraft } from "./series-draft";
 import {
 	draftPatch,
 	draftVersionText,
@@ -37,6 +40,7 @@ import {
 	useSeriesPatch,
 	VersionTextFields,
 } from "./series-save";
+import { trackSeriesWritten } from "./track-series";
 
 const seriesCount = (count: number) => plural(count, "series", "series");
 
@@ -44,19 +48,19 @@ export function SeriesDraftBar({
 	network,
 	draft,
 	typeNames,
+	history,
 }: {
 	network: Network;
 	draft: SeriesDraft;
 	typeNames: TypeNames;
+	history?: UndoHistory;
 }) {
 	const [open, setOpen] = useState<"save" | "discard">();
 	const { project, name } = network;
 	const count = changedSeries(draft).length;
 	const stale =
 		network.version_id != null && draft.baseVersion !== network.version_id;
-	const invalid = changedSeries(draft).some(({ cells }) =>
-		Object.values(cells).some((text) => readValue(text) === undefined),
-	);
+	const invalid = invalidCells(draft) > 0;
 	const byGroup = seriesGroups(draft)
 		.map(
 			(group) =>
@@ -70,7 +74,7 @@ export function SeriesDraftBar({
 			className={
 				stale
 					? "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-destructive/40 border-b bg-destructive/10 px-5 py-2.5 text-sm"
-					: "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-warning/40 border-b bg-warning/10 px-5 py-2.5 text-sm"
+					: "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-warning-accent/40 border-b bg-warning-accent/10 px-5 py-2.5 text-sm"
 			}
 		>
 			{stale ? (
@@ -86,7 +90,7 @@ export function SeriesDraftBar({
 				</>
 			) : (
 				<>
-					<Badge className="border-warning/50 bg-warning/10 font-semibold text-[11px] text-warning tracking-wide">
+					<Badge className="border-warning-accent/50 bg-warning-accent/10 font-semibold text-[11px] text-warning tracking-wide">
 						DRAFT
 					</Badge>
 					<span className="font-medium">{seriesCount(count)} changed</span>
@@ -96,6 +100,7 @@ export function SeriesDraftBar({
 				</>
 			)}
 			<div className="ms-auto flex items-center gap-2">
+				{history !== undefined && <UndoButton history={history} />}
 				<Button variant="outline" size="sm" onClick={() => setOpen("discard")}>
 					Discard
 				</Button>
@@ -117,20 +122,13 @@ export function SeriesDraftBar({
 					</Button>
 				)}
 			</div>
-			<SeriesWriteDialog
+			<SaveSeriesDraftDialog
+				network={network}
+				draft={draft}
+				typeNames={typeNames}
 				open={open === "save"}
 				onOpenChange={(next) => setOpen(next ? "save" : undefined)}
-				className="sm:max-w-lg"
-			>
-				{(body) => (
-					<SaveDraft
-						network={network}
-						draft={draft}
-						typeNames={typeNames}
-						{...body}
-					/>
-				)}
-			</SeriesWriteDialog>
+			/>
 			<AlertDialog
 				open={open === "discard"}
 				onOpenChange={(next) => setOpen(next ? "discard" : undefined)}
@@ -158,16 +156,59 @@ export function SeriesDraftBar({
 	);
 }
 
+// `title` names what the save is for, and `onSaved` takes the version the save leaves
+// current.
+export function SaveSeriesDraftDialog({
+	network,
+	draft,
+	typeNames,
+	open,
+	onOpenChange,
+	title,
+	onSaved,
+}: {
+	network: Network;
+	draft: SeriesDraft;
+	typeNames: TypeNames;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	title?: string;
+	onSaved?: (version: string) => void;
+}) {
+	return (
+		<SeriesWriteDialog
+			open={open}
+			onOpenChange={onOpenChange}
+			className="sm:max-w-lg"
+		>
+			{(body) => (
+				<SaveDraft
+					network={network}
+					draft={draft}
+					typeNames={typeNames}
+					title={title}
+					onSaved={onSaved}
+					{...body}
+				/>
+			)}
+		</SeriesWriteDialog>
+	);
+}
+
 function SaveDraft({
 	network,
 	draft,
 	typeNames,
+	title = "Save the series draft",
+	onSaved,
 	onSubmittingChange,
 	onDone,
 }: {
 	network: Network;
 	draft: SeriesDraft;
 	typeNames: TypeNames;
+	title?: string;
+	onSaved?: (version: string) => void;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
@@ -202,19 +243,19 @@ function SaveDraft({
 					setStale(true);
 					return;
 				}
-				const outcome = await save(built.patch, version);
+				const { outcome, written } = await save(built.patch, version);
 				if (outcome === "refused") {
 					return;
 				}
 				writeSeriesDraft(project, name, undefined);
 				if (outcome === "unchanged") {
-					toast(
-						"Nothing to save: the edited series hold these values already.",
-					);
+					toast("Nothing changed.");
 				} else {
+					trackSeriesWritten("series_edited", Object.keys(built.patch));
 					toast.success(`Saved ${seriesCount(built.count)} to ${name}.`);
 				}
 				onDone();
+				onSaved?.(written?.version_id ?? draft.baseVersion);
 			} catch (error) {
 				fail(error);
 			} finally {
@@ -233,7 +274,7 @@ function SaveDraft({
 			className="grid gap-4"
 		>
 			<DialogHeader>
-				<DialogTitle>Save the series draft</DialogTitle>
+				<DialogTitle>{title}</DialogTitle>
 				<DialogDescription>
 					Saves {seriesCount(changedSeries(draft).length)} as one new version of{" "}
 					{name}.

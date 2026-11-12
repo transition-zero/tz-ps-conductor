@@ -1,18 +1,25 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { withFieldGroup } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
-import type { ProblemMapping } from "#/features/forms/problem";
-import { problemSlug, readProblem } from "#/features/forms/problem";
-import { useRefusal } from "#/features/forms/refusal";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
-import type { SeriesPatch } from "#/sdk/generated/model/seriesPatch";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
+import type { NetworkSeriesWrite } from "@tz-ps-composer/sdk/generated/model/networkSeriesWrite";
+import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
 import {
 	useUpdateNetworkSeries,
 	useWriteNetworkSeriesItem,
-} from "#/sdk/generated/networks/networks";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	type ComponentProps,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { withFieldGroup } from "#/features/forms/app-form";
+import { FieldControl, FieldMessage } from "#/features/forms/field-message";
+import type { ProblemMapping } from "#/features/forms/problem";
+import { problemSlug, readProblem } from "#/features/forms/problem";
+import { useRefusal } from "#/features/forms/refusal";
 import {
 	Alert,
 	AlertAction,
@@ -43,11 +50,16 @@ export function SeriesWriteDialog({
 	open,
 	onOpenChange,
 	className,
+	contentProps,
 	children,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	className?: string;
+	contentProps?: Omit<
+		ComponentProps<typeof DialogContent>,
+		"className" | "children"
+	>;
 	children: (body: SeriesDialogBody) => ReactNode;
 }) {
 	const [submitting, setSubmitting] = useState(false);
@@ -60,7 +72,7 @@ export function SeriesWriteDialog({
 				}
 			}}
 		>
-			<DialogContent className={className}>
+			<DialogContent className={className} {...contentProps}>
 				{open &&
 					children({
 						onSubmittingChange: setSubmitting,
@@ -82,6 +94,12 @@ export function sameValues(
 }
 
 export type SaveOutcome = "unchanged" | "saved" | "refused";
+
+// `written` is what the server answered, when the patch was sent.
+export interface PatchSaved {
+	outcome: SaveOutcome;
+	written?: NetworkSeriesWrite;
+}
 
 function isStale(error: unknown): boolean {
 	const problem = readProblem(error);
@@ -115,8 +133,9 @@ export function useSeriesSave({
 	const queryClient = useQueryClient();
 	const [stale, setStale] = useState(false);
 	const { refusal, reset, refuse, clear } = useRefusal<TextField>();
+	const version = held?.version_id ?? network.version_id;
 	const write = useWriteNetworkSeriesItem({
-		request: { headers: ifMatch(held?.version_id ?? network.version_id) },
+		request: { headers: ifMatch(version) },
 	});
 
 	const save = async (
@@ -128,8 +147,9 @@ export function useSeriesSave({
 		if (held !== undefined && sameValues(held.values, values)) {
 			return "unchanged";
 		}
+		let written: NetworkSeriesWrite;
 		try {
-			await write.mutateAsync({
+			written = await write.mutateAsync({
 				project,
 				name,
 				type,
@@ -149,8 +169,10 @@ export function useSeriesSave({
 			}
 			return "refused";
 		}
-		await settle(queryClient, network);
-		return "saved";
+		if (written.created || written.version_id !== version) {
+			await settle(queryClient, network);
+		}
+		return written.created ? "saved" : "unchanged";
 	};
 
 	const reload = async () => {
@@ -193,12 +215,13 @@ export function useSeriesPatch(
 	const save = async (
 		patch: SeriesPatch,
 		{ title, description }: VersionText,
-	): Promise<SaveOutcome> => {
+	): Promise<PatchSaved> => {
 		if (Object.keys(patch).length === 0) {
-			return "unchanged";
+			return { outcome: "unchanged" };
 		}
+		let written: NetworkSeriesWrite;
 		try {
-			await update.mutateAsync({
+			written = await update.mutateAsync({
 				project: network.project,
 				name: network.name,
 				data: patch,
@@ -209,10 +232,14 @@ export function useSeriesPatch(
 			});
 		} catch (error) {
 			fail(error);
-			return "refused";
+			return { outcome: "refused" };
 		}
-		await settle(queryClient, network);
-		return "saved";
+		// A write that changes nothing skips the If-Match check, so it can answer a newer
+		// version than the one sent.
+		if (written.version_id !== version) {
+			await settle(queryClient, network);
+		}
+		return { outcome: written.created ? "saved" : "unchanged", written };
 	};
 
 	const reload = async () => {
@@ -332,20 +359,18 @@ export const VersionTextFields = withFieldGroup({
 							<FieldLabel htmlFor={`${idPrefix}-title`}>
 								Version title
 							</FieldLabel>
-							<Input
-								id={`${idPrefix}-title`}
-								value={field.state.value}
-								aria-invalid={refusal.fields.title !== undefined}
-								onBlur={field.handleBlur}
-								onChange={(event) => {
-									onEdit("title");
-									field.handleChange(event.target.value);
-								}}
-							/>
-							<FieldMessage
-								error={refusal.fields.title}
-								description="Left blank, the server titles the version."
-							/>
+							<FieldControl error={refusal.fields.title}>
+								<Input
+									id={`${idPrefix}-title`}
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(event) => {
+										onEdit("title");
+										field.handleChange(event.target.value);
+									}}
+								/>
+							</FieldControl>
+							<FieldMessage description="Left blank, the server titles the version." />
 						</Field>
 					)}
 				</group.Field>
@@ -358,17 +383,18 @@ export const VersionTextFields = withFieldGroup({
 									(optional)
 								</span>
 							</FieldLabel>
-							<Textarea
-								id={`${idPrefix}-description`}
-								value={field.state.value}
-								placeholder="What changed and why"
-								onBlur={field.handleBlur}
-								onChange={(event) => {
-									onEdit("description");
-									field.handleChange(event.target.value);
-								}}
-							/>
-							<FieldMessage error={refusal.fields.description} />
+							<FieldControl error={refusal.fields.description} place="top-end">
+								<Textarea
+									id={`${idPrefix}-description`}
+									value={field.state.value}
+									placeholder="What changed and why"
+									onBlur={field.handleBlur}
+									onChange={(event) => {
+										onEdit("description");
+										field.handleChange(event.target.value);
+									}}
+								/>
+							</FieldControl>
 						</Field>
 					)}
 				</group.Field>

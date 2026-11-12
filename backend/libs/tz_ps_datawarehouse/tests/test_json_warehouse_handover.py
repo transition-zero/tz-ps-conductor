@@ -26,10 +26,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import NetworkNotFoundError, VersionNotFoundError
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
-    ExtendedFloat,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -77,6 +77,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         series_support=SeriesSupport.OPTIONAL,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
@@ -167,12 +168,12 @@ def _rewrite_the_status(handover: NetworkHandover, status: str) -> None:
         stream.write(json.dumps(document).encode("utf-8"))
 
 
-def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...] | None:
+def _series_of(network: NetworkModel, attribute: str) -> tuple[float, ...] | None:
     held = network.find_component(
         ComponentModel(name="gas", component_type="generator").component_key
     )
     assert held is not None
-    found = {parameter.attribute: parameter.values for parameter in held.parameters}
+    found = {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}
     return found.get(attribute)
 
 

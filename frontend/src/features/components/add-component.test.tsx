@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { describe, expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
@@ -28,7 +28,13 @@ import {
 	version,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
-import { screen, userEvent, waitFor, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
@@ -53,6 +59,11 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				default: 0,
 			}),
 			field("efficiency", { display_name: "Efficiency", default: 1 }),
+			field("overnight_cost", {
+				display_name: "Overnight Cost",
+				unit: "currency/MW",
+				default: "NaN",
+			}),
 			field("p_max_pu", {
 				display_name: "P Max Pu",
 				default: 1,
@@ -64,7 +75,11 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	buses: componentTypeDescription("Bus", "buses", {
 		fields: [field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 })],
 		referenced_by: [
-			{ component_type: "Generator", field: "bus", port_family: false },
+			{
+				component_type: "Generator",
+				field: "bus",
+				pattern: null,
+			},
 		],
 	}),
 	carriers: componentTypeDescription("Carrier", "carriers"),
@@ -183,7 +198,7 @@ async function typeInto(
 	await userEvent.type(input, text);
 }
 
-test("Add puts a create in the draft, shown first in the grid, and the counts stay saved counts", async () => {
+test("Add puts a create in the draft, shown first in the grid, which the tree counts too", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -212,11 +227,25 @@ test("Add puts a create in the draft, shown first in the grid, and the counts st
 	]);
 	const types = tree().getByRole("list", { name: "iberia-base types" });
 	const generators = within(types).getByRole("link", { name: /^Generator/ });
-	expect(generators).toHaveAccessibleName(/2\s*components/);
+	expect(generators).toHaveAccessibleName(/3\s*components/);
 	expect(generators).toHaveTextContent("unsaved changes");
-	expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-		"Generator2",
-	);
+	expect(
+		within(screen.getByRole("main")).getByText(/^3 components/),
+	).toBeInTheDocument();
+});
+
+test("a field's unit is written out in full beside its input, never cut short", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	const unit = sheet.getByText("MW", { exact: true });
+	expect(unit.className).not.toMatch(/truncate|max-w-/);
+	expect(unit).not.toHaveAttribute("title");
 });
 
 test("a type with no saved components stays in the tree while the draft creates one", async () => {
@@ -241,7 +270,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 	// Assert
 	const types = tree().getByRole("list", { name: "iberia-base types" });
 	const loads = await within(types).findByRole("link", { name: /^Load/ });
-	expect(loads).toHaveAccessibleName(/0\s*components/);
+	expect(loads).toHaveAccessibleName(/1\s*component/);
 	expect(loads).toHaveTextContent("unsaved changes");
 	expect(within(types).queryByRole("link", { name: /^Store/ })).toBeNull();
 	expect(within(types).getByText("+ 1 empty type")).toBeVisible();
@@ -256,7 +285,7 @@ test("the sheet offers the required and common fields first, then all, never ser
 	// Act
 	const before = sheet.queryByRole("textbox", { name: "Efficiency" });
 	await userEvent.click(
-		sheet.getByRole("button", { name: "Show all 5 fields" }),
+		sheet.getByRole("button", { name: "Show all 6 fields" }),
 	);
 
 	// Assert
@@ -272,6 +301,23 @@ test("the sheet offers the required and common fields first, then all, never ser
 	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P Max Pu" })).toBeNull();
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
+});
+
+test("a field whose default is NaN shows no default", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Show all 6 fields" }),
+	);
+
+	// Assert
+	expect(
+		sheet.getByRole("textbox", { name: "Overnight Cost" }),
+	).not.toHaveAttribute("placeholder");
 });
 
 test("a column the person shows is among the sheet's common fields", async () => {
@@ -502,6 +548,82 @@ test("a required reference offers only the names listed", async () => {
 	expect(screen.queryByRole("option", { name: /ES9/ })).toBeNull();
 });
 
+test("a required reference with one name to take is filled with it, and closing asks nothing", async () => {
+	// Arrange
+	arrange({ ...SAVED, buses: [component("Bus", "ES1")] });
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	await waitFor(() =>
+		expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent(
+			"ES1",
+		),
+	);
+	expect(
+		sheet.getByRole("combobox", { name: "Carrier" }),
+	).not.toHaveTextContent("solar");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+	);
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+});
+
+test("a required reference with two names to take is left empty", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+	await userEvent.click(sheet.getByRole("combobox", { name: "Bus" }));
+	await screen.findByRole("option", { name: "ES2" });
+
+	// Assert
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent(
+		"Choose a bus",
+	);
+});
+
+test("the sheet tells assistive technology which fields are required", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toBeRequired();
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).not.toBeRequired();
+});
+
+test("each name's own value of a required field is required", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Add another name" }),
+	);
+	await typeInto(sheet, "Name 1", "a");
+	await typeInto(sheet, "Name 2", "b");
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Separate values for Bus" }),
+	);
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name 1" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus for a" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus for b" })).toBeRequired();
+});
+
 test("saving sends the create with only the fields set", async () => {
 	// Arrange
 	const sent = arrange();
@@ -542,7 +664,7 @@ test("a type with no components offers Add once", async () => {
 	// Arrange
 	arrange({ ...SAVED, generators: [] });
 	await renderComponentGrid();
-	await screen.findByText("No generators yet.");
+	await screen.findByText(/^0 components/);
 
 	// Act
 	const adds = screen.getAllByRole("button", { name: "Add generator" });
@@ -762,11 +884,11 @@ test("applying an edit puts exactly the changed fields in the draft, and saving 
 	await waitFor(() =>
 		expect(
 			screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
-		).toHaveClass("bg-warning/25"),
+		).toHaveClass("bg-warning-accent/25"),
 	);
 	expect(
 		screen.getByTestId(gridTestId.cell("ES1-solar", "carrier")),
-	).not.toHaveClass("bg-warning/25");
+	).not.toHaveClass("bg-warning-accent/25");
 	const bar = screen.getByRole("region", { name: "Draft" });
 	expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
 	await userEvent.click(
@@ -942,4 +1064,1007 @@ test("a deleted row has no Edit", async () => {
 			screen.getByTestId(gridTestId.cell("New generator 1", "actions")),
 		).getByRole("button", { name: "Edit New generator 1" }),
 	).toBeInTheDocument();
+});
+
+function discardPrompt() {
+	return screen.findByRole("alertdialog", { name: "Discard your input?" });
+}
+
+test("Escape with input in the sheet asks first, and Keep editing leaves the input as it was", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await typeInto(sheet, "P Nom", "500");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(
+		within(await discardPrompt()).getByRole("button", { name: "Keep editing" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Add generator" })).toBeVisible();
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("500");
+});
+
+test("a click outside the sheet with input in it asks first, and Discard closes it", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await typeInto(sheet, "P Nom", "500");
+
+	// Act
+	await userEvent.click(document.body);
+	await userEvent.click(
+		within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft()).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull(),
+	);
+	await openSheet();
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+});
+
+test("Escape closes a sheet with nothing entered without asking", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await openSheet();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+	);
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+});
+
+test("Escape closes an Edit sheet whose values are as opened, and asks once one is changed", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await edit("ES1-solar");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+	);
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+	const sheet = await edit("ES1-solar");
+
+	// Act
+	await typeInto(sheet, "P Nom", "4300");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(await discardPrompt()).toBeVisible();
+});
+
+test("Escape asks first once the name is changed or another name is added", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.type(sheet.getByRole("textbox", { name: "Name" }), "x");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await userEvent.click(
+		within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+	);
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	const reopened = await openSheet();
+	await userEvent.click(
+		reopened.getByRole("button", { name: "Add another name" }),
+	);
+	await userEvent.keyboard("{Escape}");
+	expect(await discardPrompt()).toBeVisible();
+});
+
+describe("several names", () => {
+	const nameValues = (sheet: ReturnType<typeof within>) =>
+		sheet
+			.getAllByRole("textbox", { name: /^Name \d+$/ })
+			.map((input: HTMLElement) => (input as HTMLInputElement).value);
+
+	test("Add another name adds the next free name, and removing names down to one returns to a single add", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+
+		// Assert
+		expect(nameValues(sheet)).toEqual(["New generator 2", "New generator 3"]);
+		expect(sheet.getByRole("textbox", { name: "Name 2" })).toHaveFocus();
+		expect(
+			sheet.getByRole("button", { name: "Add 2 generators to draft" }),
+		).toBeInTheDocument();
+		await userEvent.click(sheet.getByRole("button", { name: "Remove name 1" }));
+		expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"New generator 3",
+		);
+		expect(sheet.queryByRole("button", { name: /^Remove/ })).toBeNull();
+		expect(
+			sheet.getByRole("button", { name: "Add to draft" }),
+		).toBeInTheDocument();
+	});
+
+	test("a new name counts on from the name above, past the names in use", async () => {
+		// Arrange
+		arrange();
+		storeDraft([
+			{ op: "create", type: "generators", name: "G2", body: { bus: "ES1" } },
+		]);
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await typeInto(sheet, "Name", "G1");
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+
+		// Assert
+		expect(nameValues(sheet)).toEqual(["G1", "G3", "G4"]);
+	});
+
+	test("a name ending in a number too long for a double still counts on", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await typeInto(sheet, "Name", "G12345678901234567890");
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+
+		// Assert
+		expect(nameValues(sheet)).toEqual([
+			"G12345678901234567890",
+			"G12345678901234567891",
+			"G12345678901234567892",
+		]);
+	});
+
+	test("three names with shared values put three creates in the draft, counted on the button and named in the footer", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await typeInto(sheet, "Name", "G1");
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+		await pick(sheet, "Bus", "ES2");
+		await typeInto(sheet, "P Nom", "500");
+		expect(sheet.getByText("Adds G1, G2 and G3.")).toBeVisible();
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add 3 generators to draft" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(storedDraft().entries).toEqual(
+			["G1", "G2", "G3"].map((name) => ({
+				op: "create",
+				type: "generators",
+				name,
+				body: { bus: "ES2", p_nom: 500 },
+			})),
+		);
+		expect(
+			await screen.findByText("Added 3 generators to your draft."),
+		).toBeVisible();
+	});
+
+	const existing = {
+		op: "create",
+		type: "generators",
+		name: "G0",
+		body: { bus: "ES1" },
+	};
+
+	async function addTwo(sheet: ReturnType<typeof within>) {
+		await pick(sheet, "Bus", "ES1");
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add 2 generators to draft" }),
+		);
+	}
+
+	const newGenerator = () =>
+		storedDraft().entries.find(
+			(entry: { name: string }) => entry.name === "New generator 2",
+		);
+
+	const draftUndo = () =>
+		within(screen.getByRole("region", { name: "Draft" })).getByRole("button", {
+			name: "Undo",
+		});
+
+	const gridCell = (row: string, column: string) =>
+		screen.queryByTestId(gridTestId.cell(row, column));
+
+	const addedRowsGone = () =>
+		waitFor(() => {
+			expect(gridCell("New generator 2", "name")).toBeNull();
+			expect(gridCell("New generator 3", "name")).toBeNull();
+		});
+
+	test("the add's toast has no Undo, and the draft bar's Undo restores the draft", async () => {
+		// Arrange
+		arrange();
+		storeDraft([existing]);
+		await renderComponentGrid();
+		await addTwo(await openSheet());
+		const added = await screen.findByText("Added 2 generators to your draft.");
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(3));
+		const toast = added.closest<HTMLElement>("[data-sonner-toast]");
+
+		// Act
+		expect(within(toast as HTMLElement).queryByRole("button")).toBeNull();
+		await waitFor(() => expect(draftUndo()).toBeEnabled());
+		await userEvent.click(draftUndo());
+
+		// Assert
+		expect(storedDraft().entries).toEqual([existing]);
+		await addedRowsGone();
+		expect(gridCell("G0", "name")).not.toBeNull();
+	});
+
+	test("Ctrl+Z restores the draft as it was before a multi-add", async () => {
+		// Arrange
+		arrange();
+		storeDraft([existing]);
+		await renderComponentGrid();
+		await addTwo(await openSheet());
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(3));
+		await waitFor(() => expect(draftUndo()).toBeEnabled());
+
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.cell("G0", "name")),
+		);
+
+		// Act
+		await userEvent.keyboard("{Control>}z{/Control}");
+
+		// Assert
+		await waitFor(() => expect(storedDraft().entries).toEqual([existing]));
+		await addedRowsGone();
+	});
+
+	test("an edit after a multi-add, then two Undos, takes back the edit and then the add", async () => {
+		// Arrange
+		arrange();
+		storeDraft([existing]);
+		await renderComponentGrid();
+		await addTwo(await openSheet());
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(3));
+		await waitFor(() => expect(draftUndo()).toBeEnabled());
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.cell("New generator 2", "p_nom")),
+		);
+		await userEvent.paste("7");
+		await waitFor(() =>
+			expect(newGenerator().body).toMatchObject({ p_nom: 7 }),
+		);
+
+		// Act
+		await userEvent.click(draftUndo());
+
+		// Assert
+		await waitFor(() =>
+			expect(newGenerator().body).not.toHaveProperty("p_nom"),
+		);
+		expect(storedDraft().entries).toHaveLength(3);
+		await waitFor(() =>
+			expect(gridCell("New generator 2", "p_nom")).not.toHaveTextContent("7"),
+		);
+		await userEvent.click(draftUndo());
+		await waitFor(() => expect(storedDraft().entries).toEqual([existing]));
+		await addedRowsGone();
+	});
+
+	test("an edit before a multi-add survives the add's Undo, and the next Undo takes it back", async () => {
+		// Arrange
+		arrange();
+		storeDraft([existing]);
+		await renderComponentGrid();
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.cell("G0", "p_nom")),
+		);
+		await userEvent.paste("7");
+		await waitFor(() => expect(gridCell("G0", "p_nom")).toHaveTextContent("7"));
+		await addTwo(await openSheet());
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(3));
+		await waitFor(() => expect(draftUndo()).toBeEnabled());
+
+		// Act
+		await userEvent.click(draftUndo());
+
+		// Assert
+		await addedRowsGone();
+		expect(gridCell("G0", "p_nom")).toHaveTextContent("7");
+		await userEvent.click(draftUndo());
+		await waitFor(() =>
+			expect(gridCell("G0", "p_nom")).not.toHaveTextContent("7"),
+		);
+		expect(storedDraft().entries).toEqual([existing]);
+	});
+
+	test("an add begun from the network page returns to it after Add to draft", async () => {
+		// Arrange
+		arrange();
+		const { router } = await renderWithRouter({
+			initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+		});
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Add component" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Generator" }),
+		);
+		const sheet = within(
+			await screen.findByRole("dialog", { name: "Add generator" }),
+		);
+		await pick(sheet, "Bus", "ES1");
+
+		// Act
+		await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+		// Assert
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(1));
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base",
+			),
+		);
+	});
+
+	test("a single add gets no toast", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await pick(sheet, "Bus", "ES1");
+
+		// Act
+		await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+		// Assert
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(1));
+		await expect(
+			screen.findByText(/to your draft\./, {}, { timeout: 300 }),
+		).rejects.toThrow();
+	});
+
+	test("a name in use, a name listed twice and an empty name are each refused on their own input", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await typeInto(sheet, "Name", "G1");
+		for (let i = 0; i < 3; i++) {
+			await userEvent.click(
+				sheet.getByRole("button", { name: "Add another name" }),
+			);
+		}
+		await typeInto(sheet, "Name 2", "ES1-solar");
+		await typeInto(sheet, "Name 3", "G1");
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name 4" }));
+		await pick(sheet, "Bus", "ES1");
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add 4 generators to draft" }),
+		);
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "Name 1" })).not.toHaveAttribute(
+			"aria-invalid",
+			"true",
+		);
+		expect(
+			sheet.getByRole("textbox", { name: "Name 2" }),
+		).toHaveAccessibleDescription("ES1-solar is already in use.");
+		expect(
+			sheet.getByRole("textbox", { name: "Name 3" }),
+		).toHaveAccessibleDescription("G1 is listed twice.");
+		expect(
+			sheet.getByRole("textbox", { name: "Name 4" }),
+		).toHaveAccessibleDescription("A name is required.");
+		expect(storedDraft()).toBeNull();
+	});
+
+	test("pasting lines into a name splits them into names on newlines and tabs, never commas", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("G1\r\nG2\tG3,G4\n");
+
+		// Assert
+		expect(nameValues(sheet)).toEqual(["G1", "G2", "G3,G4"]);
+	});
+
+	test("Enter in a name adds the next name after it instead of submitting", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await pick(sheet, "Bus", "ES1");
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+		await userEvent.click(sheet.getByRole("textbox", { name: "Name 1" }));
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(nameValues(sheet)).toEqual([
+			"New generator 2",
+			"New generator 4",
+			"New generator 3",
+		]);
+		expect(sheet.getByRole("textbox", { name: "Name 2" })).toHaveFocus();
+		expect(storedDraft()).toBeNull();
+	});
+
+	test("the sheet takes at most 100 names and points to Import for more", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste(
+			Array.from({ length: 105 }, (_, i) => `G${i + 1}`).join("\n"),
+		);
+
+		// Assert
+		expect(nameValues(sheet)).toHaveLength(100);
+		expect(
+			sheet.queryByRole("button", { name: "Add another name" }),
+		).toBeNull();
+		expect(
+			sheet.getByText(
+				"The sheet adds up to 100 names. Import a file for more.",
+			),
+		).toBeVisible();
+	});
+
+	test("Edit has no Add another name", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+
+		// Act
+		const sheet = await edit("ES1-solar");
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "Name" })).toBeInTheDocument();
+		expect(
+			sheet.queryByRole("button", { name: "Add another name" }),
+		).toBeNull();
+	});
+
+	test("Duplicate adds several copies, each with the source's values", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await duplicate("ES1-solar");
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add 2 generators to draft" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(storedDraft().entries).toEqual(
+			["ES1-solar 2", "ES1-solar 3"].map((name) => ({
+				op: "create",
+				type: "generators",
+				name,
+				body: { bus: "ES1", carrier: "solar", p_nom: 4200 },
+			})),
+		);
+	});
+});
+
+describe("separate values", () => {
+	async function sheetWithNames(names: readonly string[]) {
+		const sheet = await openSheet();
+		await typeInto(sheet, "Name", names[0] ?? "");
+		for (const [index, name] of names.slice(1).entries()) {
+			await userEvent.click(
+				sheet.getByRole("button", { name: "Add another name" }),
+			);
+			await typeInto(sheet, `Name ${index + 2}`, name);
+		}
+		return sheet;
+	}
+
+	const separate = (sheet: ReturnType<typeof within>, field: string) =>
+		userEvent.click(
+			sheet.getByRole("button", { name: `Separate values for ${field}` }),
+		);
+
+	const valuesOf = (
+		sheet: ReturnType<typeof within>,
+		field: string,
+		names: readonly string[],
+	) =>
+		names.map(
+			(name) =>
+				(
+					sheet.getByRole("textbox", {
+						name: `${field} for ${name}`,
+					}) as HTMLInputElement
+				).value,
+		);
+
+	const submit = (sheet: ReturnType<typeof within>, count: number) =>
+		userEvent.click(
+			sheet.getByRole("button", { name: `Add ${count} generators to draft` }),
+		);
+
+	test("Separate values shows only with two or more names", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		const single = sheet.queryByRole("button", {
+			name: "Separate values for P Nom",
+		});
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+
+		// Assert
+		expect(single).toBeNull();
+		expect(
+			sheet.getByRole("button", { name: "Separate values for P Nom" }),
+		).toBeInTheDocument();
+	});
+
+	test("switching to separate values copies the shared value into every name, and focus stays on the link", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2", "G3"]);
+		await typeInto(sheet, "P Nom", "100");
+
+		// Act
+		await separate(sheet, "P Nom");
+
+		// Assert
+		expect(valuesOf(sheet, "P Nom", ["G1", "G2", "G3"])).toEqual([
+			"100",
+			"100",
+			"100",
+		]);
+		expect(sheet.queryByRole("textbox", { name: "P Nom" })).toBeNull();
+		expect(
+			sheet.getByRole("button", { name: "Single value for P Nom" }),
+		).toHaveFocus();
+	});
+
+	test("three names with P Nom separate and Bus shared give three creates", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2", "G3"]);
+		await pick(sheet, "Bus", "ES2");
+		await separate(sheet, "P Nom");
+		await typeInto(sheet, "P Nom for G1", "100");
+		await typeInto(sheet, "P Nom for G2", "250");
+
+		// Act
+		await submit(sheet, 3);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(storedDraft().entries).toEqual([
+			{
+				op: "create",
+				type: "generators",
+				name: "G1",
+				body: { bus: "ES2", p_nom: 100 },
+			},
+			{
+				op: "create",
+				type: "generators",
+				name: "G2",
+				body: { bus: "ES2", p_nom: 250 },
+			},
+			{ op: "create", type: "generators", name: "G3", body: { bus: "ES2" } },
+		]);
+	});
+
+	test("a separate field gives each name its own value, a shared field gives every name the same one, and an empty value is left out", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2", "G3"]);
+		await pick(sheet, "Bus", "ES2");
+		await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+		await typeInto(sheet, "Marginal Cost", "7");
+		await separate(sheet, "P Nom");
+		await typeInto(sheet, "P Nom for G1", "100");
+		await typeInto(sheet, "P Nom for G3", "300");
+
+		// Act
+		await submit(sheet, 3);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(
+			storedDraft().entries.map((entry: { body: unknown }) => entry.body),
+		).toEqual([
+			{ bus: "ES2", marginal_cost: 7, p_nom: 100 },
+			{ bus: "ES2", marginal_cost: 7 },
+			{ bus: "ES2", marginal_cost: 7, p_nom: 300 },
+		]);
+	});
+
+	test("a column pasted into a separate input spreads down the names, split on lines and tabs, never commas", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2", "G3"]);
+		await separate(sheet, "P Nom");
+		await userEvent.click(sheet.getByRole("textbox", { name: "P Nom for G1" }));
+		await userEvent.paste("100,250,400");
+		const unsplit = valuesOf(sheet, "P Nom", ["G1", "G2", "G3"]);
+		await userEvent.clear(sheet.getByRole("textbox", { name: "P Nom for G2" }));
+
+		// Act
+		await userEvent.paste("1,250\r\n400\t500\n");
+
+		// Assert
+		expect(unsplit).toEqual(["100,250,400", "", ""]);
+		expect(valuesOf(sheet, "P Nom", ["G1", "G2", "G3"])).toEqual([
+			"100,250,400",
+			"1,250",
+			"400",
+		]);
+	});
+
+	test("a table pasted into a name, a header row and a row per component, fills the names and each field, sharing a column whose rows agree", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tbus\tp_nom\nG1\tES2\t100\nG2\tES2\t250\n");
+		await submit(sheet, 2);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(storedDraft().entries).toEqual([
+			{
+				op: "create",
+				type: "generators",
+				name: "G1",
+				body: { bus: "ES2", p_nom: 100 },
+			},
+			{
+				op: "create",
+				type: "generators",
+				name: "G2",
+				body: { bus: "ES2", p_nom: 250 },
+			},
+		]);
+	});
+
+	test.each([
+		[
+			"a value under no header",
+			"name\tp_nom\nG1\t100\t5\n",
+			"Column 3 has values but no header.",
+		],
+		[
+			"a row with values and no name",
+			"name\tp_nom\nG1\t100\n\t250\n",
+			"Row 3 has no name.",
+		],
+		[
+			"a column that matches no field",
+			"name\tp_nmo\nG1\t100\n",
+			"p_nmo matches no field.",
+		],
+	])(
+		"a table pasted with %s is refused and leaves the sheet as it was",
+		async (_, text, message) => {
+			// Arrange
+			arrange();
+			await renderComponentGrid();
+			const sheet = await openSheet();
+			await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+			// Act
+			await userEvent.paste(text);
+
+			// Assert
+			expect(sheet.getByText(message)).toBeVisible();
+			expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue("");
+			expect(
+				sheet.getByRole("button", { name: /^Show all/ }),
+			).toBeInTheDocument();
+		},
+	);
+
+	test("a table pasted into a name shows an otherwise hidden field it fills", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tmarginal_cost\nG1\t7\n");
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue(
+			"7",
+		);
+		expect(sheet.queryByRole("button", { name: /^Show all/ })).toBeNull();
+	});
+
+	test("a pasted column with no values leaves what was typed in its field", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+		await typeInto(sheet, "Marginal Cost", "55");
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tmarginal_cost\nG1\t\nG2\t\n");
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue(
+			"55",
+		);
+	});
+
+	test("separate bool and reference fields use their own controls, named for each name", async () => {
+		// Arrange
+		arrange();
+		server.use(
+			http.get("*/frameworks/:framework/component-types/generators", () =>
+				HttpResponse.json(
+					componentTypeDescription("Generator", "generators", {
+						fields: [
+							field("bus", {
+								display_name: "Bus",
+								value_type: "string",
+								required: true,
+								references: fieldReference("Bus"),
+							}),
+							field("committable", {
+								display_name: "Committable",
+								value_type: "bool",
+								default: false,
+								default_rank: 1,
+							}),
+						],
+					}),
+				),
+			),
+		);
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2"]);
+		await separate(sheet, "Bus");
+		await separate(sheet, "Committable");
+
+		// Act
+		await pick(sheet, "Bus for G1", "ES1");
+		await pick(sheet, "Bus for G2", "ES2");
+		await userEvent.click(
+			sheet.getByRole("checkbox", { name: "Committable for G2, default" }),
+		);
+		await submit(sheet, 2);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(
+			storedDraft().entries.map((entry: { body: unknown }) => entry.body),
+		).toEqual([{ bus: "ES1" }, { bus: "ES2", committable: true }]);
+	});
+
+	test("Single value reverts the field to the first name's value, with no prompt", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2"]);
+		await pick(sheet, "Bus", "ES1");
+		await separate(sheet, "P Nom");
+		await typeInto(sheet, "P Nom for G1", "100");
+		await typeInto(sheet, "P Nom for G2", "250");
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Single value for P Nom" }),
+		);
+
+		// Assert
+		expect(screen.queryByRole("alertdialog")).toBeNull();
+		expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("100");
+		expect(
+			sheet.getByRole("button", { name: "Separate values for P Nom" }),
+		).toHaveFocus();
+		await submit(sheet, 2);
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(
+			storedDraft().entries.map((entry: { body: unknown }) => entry.body),
+		).toEqual([
+			{ bus: "ES1", p_nom: 100 },
+			{ bus: "ES1", p_nom: 100 },
+		]);
+	});
+
+	test("a shared required field is checked once, and a separate one on each name with the error on that name's input", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2", "G3"]);
+		await submit(sheet, 3);
+		const shared = sheet.getAllByText("Bus is required.");
+		await separate(sheet, "Bus");
+		await pick(sheet, "Bus for G1", "ES1");
+
+		// Act
+		await submit(sheet, 3);
+
+		// Assert
+		expect(shared).toHaveLength(1);
+		expect(
+			sheet.getByRole("combobox", { name: "Bus for G1" }),
+		).not.toHaveAttribute("aria-invalid", "true");
+		expect(
+			sheet.getByRole("combobox", { name: "Bus for G2" }),
+		).toHaveAccessibleDescription("Bus is required.");
+		expect(
+			sheet.getByRole("combobox", { name: "Bus for G3" }),
+		).toHaveAccessibleDescription("Bus is required.");
+		expect(storedDraft()).toBeNull();
+	});
+
+	test("a separate value that does not parse refuses the add, with the error on that name's input", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2"]);
+		await pick(sheet, "Bus", "ES1");
+		await separate(sheet, "P Nom");
+		await typeInto(sheet, "P Nom for G2", "lots");
+
+		// Act
+		await submit(sheet, 2);
+
+		// Assert
+		expect(
+			sheet.getByRole("textbox", { name: "P Nom for G1" }),
+		).not.toHaveAttribute("aria-invalid", "true");
+		expect(
+			sheet.getByRole("textbox", { name: "P Nom for G2" }),
+		).toHaveAccessibleDescription("Enter a number.");
+		expect(storedDraft()).toBeNull();
+	});
+
+	test("a reference warning shows on the name whose value names nothing", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2"]);
+		await separate(sheet, "Carrier");
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("combobox", { name: "Carrier for G2" }),
+		);
+		await userEvent.type(
+			await screen.findByRole("combobox", { name: "Find a name for Carrier" }),
+			"battery",
+		);
+		await userEvent.click(
+			await screen.findByRole("option", { name: "Use “battery”" }),
+		);
+
+		// Assert
+		expect(
+			sheet.getByRole("combobox", { name: "Carrier for G2" }),
+		).toHaveAccessibleDescription(
+			"No carrier named battery — saving will warn, not refuse.",
+		);
+		expect(
+			sheet.getByRole("combobox", { name: "Carrier for G1" }),
+		).not.toHaveAccessibleDescription();
+	});
+
+	test("a new name copies the separate values of the name above it", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2"]);
+		await separate(sheet, "P Nom");
+		await typeInto(sheet, "P Nom for G1", "100");
+		await typeInto(sheet, "P Nom for G2", "250");
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+
+		// Assert
+		expect(valuesOf(sheet, "P Nom", ["G1", "G2", "G3"])).toEqual([
+			"100",
+			"250",
+			"250",
+		]);
+	});
+
+	test("removing names down to one returns the plain sheet, keeping the remaining name's value", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2"]);
+		await separate(sheet, "P Nom");
+		await typeInto(sheet, "P Nom for G1", "100");
+		await typeInto(sheet, "P Nom for G2", "250");
+
+		// Act
+		await userEvent.click(sheet.getByRole("button", { name: "Remove name 1" }));
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("250");
+		expect(
+			sheet.queryByRole("button", { name: /^(Separate|Single) value/ }),
+		).toBeNull();
+	});
 });

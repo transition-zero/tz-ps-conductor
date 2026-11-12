@@ -2,17 +2,22 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, NoReturn, TypeVar, cast
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, NamedTuple, NoReturn, TypeGuard, TypeVar
 
+import numpy as np
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     PrivateAttr,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
     ValidationError,
     ValidationInfo,
+    WrapSerializer,
     field_serializer,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import InitErrorDetails
@@ -20,6 +25,17 @@ from pydantic_core import InitErrorDetails
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeCollisionError,
+    AttributeFailure,
+    ValueShapeError,
+)
+from tz_ps_models.float_array import (
+    FloatArray,
+    is_same_value,
+    normalise_metadata_value,
+    serialize_json_number,
+    serialize_json_numbers,
+    set_arrays_read_only,
+    set_non_finite_spellings,
 )
 from tz_ps_models.parameter import (
     FieldReference,
@@ -28,7 +44,7 @@ from tz_ps_models.parameter import (
     SeriesSupport,
     ValueKind,
 )
-from tz_ps_models.types import ExtendedFloat, NamedModel, StorableText
+from tz_ps_models.types import NamedModel, StorableText
 from tz_ps_models.values import (
     MetadataValue,
     is_curve_value,
@@ -47,24 +63,20 @@ if TYPE_CHECKING:
 # and `unmapped` holds a mapping rather than one attribute's value.
 NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 
+# A document's attribute names are caller data, and a framework's types live for the
+# process, so each type's memo of found parameter types stops growing at this size.
+MEMOISED_NAME_LIMIT = 1024
 
-_EXTENDED_FLOAT_SENTINELS = ("Infinity", "-Infinity", "NaN")
 
-
-def _as_extended_float(value: object) -> ExtendedFloat | None:
-    """Coerce a static attribute value to an ExtendedFloat, or None.
-
-    Only a numeric value (or one of the ExtendedFloat sentinel strings) is a value
-    in force. Anything else (a string, a bool, ``component_type``) is not, so it
-    becomes ``None`` rather than leaking a non-numeric value past the return type.
-    """
-    if isinstance(value, bool):
+def _as_float(value: object) -> float | None:
+    """Only a number is a value in force: text, a bool or ``component_type`` is not."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str) and value in _EXTENDED_FLOAT_SENTINELS:
-        return cast(ExtendedFloat, value)
-    return None
+    return float(value)
+
+
+def _is_held_array(value: object) -> TypeGuard[FloatArray]:
+    return isinstance(value, np.ndarray) and value.dtype == np.float64 and not value.flags.writeable
 
 
 def _find_attribute_error(
@@ -99,6 +111,17 @@ def _list_written_attributes(value: dict[str, Any], assigned: str | None) -> lis
     ]
 
 
+def _serialize_extra_value(
+    value: Any, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+) -> Any:
+    if isinstance(value, np.ndarray):
+        return serialize_json_numbers(value)
+    return handler(serialize_json_number(value))
+
+
+_ExtraValue = Annotated[Any, WrapSerializer(_serialize_extra_value, when_used="json")]
+
+
 class ComponentKey(NamedTuple):
     """The identity key for a component within a Network: (name, component_type).
 
@@ -118,6 +141,10 @@ class ComponentModel(NamedModel):
     """
 
     model_config = ConfigDict(extra="allow", validate_assignment=True)
+
+    if not TYPE_CHECKING:
+        # A type checker would read it as a field the constructor requires.
+        __pydantic_extra__: dict[str, _ExtraValue]
 
     component_type: StorableText
 
@@ -139,7 +166,7 @@ class ComponentModel(NamedModel):
     def _validate_unmapped(cls, unmapped: dict[str, MetadataValue]) -> dict[str, MetadataValue]:
         for name, value in unmapped.items():
             validate_storable_metadata(name, value)
-        return unmapped
+        return {name: normalise_metadata_value(value) for name, value in unmapped.items()}
 
     series_fields: ClassVar[frozenset[str]] = frozenset()
     """Attributes that may carry a per-timestep series (as well as a static
@@ -242,7 +269,16 @@ class ComponentModel(NamedModel):
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
         copied = super().__deepcopy__(memo)
         copied._is_attached = False
+        copied._set_held_arrays_read_only()
         return copied
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        super().__setstate__(state)
+        self._set_held_arrays_read_only()
+
+    def _set_held_arrays_read_only(self) -> None:
+        set_arrays_read_only(self.__dict__)
+        set_arrays_read_only(self.__pydantic_extra__ or {})
 
     def __eq__(self, other: object) -> bool:
         """Two components are equal when they hold the same data.
@@ -254,10 +290,21 @@ class ComponentModel(NamedModel):
             return NotImplemented
         return (
             type(self) is type(other)
-            and self.__dict__ == other.__dict__
-            and (self.__pydantic_extra__ or {}) == (other.__pydantic_extra__ or {})
+            and is_same_value(self.__dict__, other.__dict__)
+            and is_same_value(self.__pydantic_extra__ or {}, other.__pydantic_extra__ or {})
             and self._explicit_parameters == other._explicit_parameters
         )
+
+    @model_serializer(mode="wrap")
+    def _serialize_non_finite_numbers(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        dumped: dict[str, Any] = handler(self)
+        if info.mode_is_json():
+            set_non_finite_spellings(dumped, self.__dict__)
+            if isinstance(dumped.get("unmapped"), dict):
+                set_non_finite_spellings(dumped["unmapped"], self.unmapped)
+        return dumped
 
     @property
     def component_key(self) -> ComponentKey:
@@ -273,6 +320,9 @@ class ComponentModel(NamedModel):
         # Everything else here is bookkeeping, and all of it happens *after* the
         # write: pydantic validates during the write, so doing it first would let
         # a rejected assignment take the attribute's previous value with it.
+        if name.startswith("_"):
+            super().__setattr__(name, value)
+            return
         if (
             is_curve_value(value)
             and self._is_an_attribute_name(name)
@@ -298,11 +348,11 @@ class ComponentModel(NamedModel):
         if is_series_value(value):
             self._validate_attribute_spelling(name)
             if not type(self).can_hold_series(name):
-                raise ValueError(f"attribute {name!r} is not series-capable for this component")
-            if len(value) == 0:
-                self._clear_field(name)
-            else:
-                super().__setattr__(name, value)
+                raise ValueShapeError(
+                    f"attribute {name!r} is not series-capable for this component",
+                    (AttributeFailure(name, "is not series-capable for this component"),),
+                )
+            self._store_series(name, normalise_series(value))
             self._release_explicit_slot(name)
             return
 
@@ -315,6 +365,8 @@ class ComponentModel(NamedModel):
         # a second spelling is accepted here, saved, and refused only on reload.
         if name not in ("name", "component_type"):
             self._validate_attribute_spelling(name)
+        if self._is_an_attribute_name(name) and name not in type(self).model_fields:
+            value = normalise_metadata_value(value)
         super().__setattr__(name, value)
         self._release_explicit_slot(name)
 
@@ -382,27 +434,27 @@ class ComponentModel(NamedModel):
         return [(name, v) for name, v in candidates if is_curve_value(v)]
 
     @model_validator(mode="after")
-    def _coerce_series_to_tuples(self) -> ComponentModel:
-        # A series set at construction arrives as a raw sequence; coerce it to an
-        # immutable tuple of sentinels, and treat an empty series as "no series"
-        # (clear the field). Assignment and set_parameter store directly and do
-        # not reach here; construction has no prior scalar to remember.
-        for attribute in type(self).model_fields:
-            self._normalise_constructed_series(attribute, getattr(self, attribute, None))
-        extra = self.__pydantic_extra__
-        if extra is not None:
-            for attribute, value in list(extra.items()):
-                self._normalise_constructed_series(attribute, value)
+    def _normalise_written_series(self, info: ValidationInfo) -> ComponentModel:
+        # Construction only: assignment and set_parameter store a series directly, and
+        # an empty series means "no series", so it clears the field.
+        if info.field_name is not None:
+            return self
+        for attribute in self._list_set_fields():
+            value = getattr(self, attribute, None)
+            if is_series_value(value):
+                self._store_series(
+                    attribute, value if _is_held_array(value) else normalise_series(value)
+                )
+        for attribute, value in list((self.__pydantic_extra__ or {}).items()):
+            self._normalise_written_extra(attribute, value)
         return self
 
-    def _normalise_constructed_series(self, attribute: str, value: Any) -> None:
-        if not is_series_value(value):
-            return
-        coerced = normalise_series(value)
-        if len(coerced) == 0:
-            self._write_field(attribute, None)
-        elif not isinstance(value, tuple) or coerced != value:
-            self._write_field(attribute, coerced)
+    def _normalise_written_extra(self, attribute: str, value: Any) -> None:
+        # Pydantic does not validate an extra, so this is the caller's own object.
+        if is_series_value(value):
+            self._store_series(attribute, normalise_series(value))
+        elif attribute not in NOT_ATTRIBUTES and normalise_metadata_value(value) is not value:
+            self._write_field(attribute, normalise_metadata_value(value))
 
     @property
     def metadata(self) -> dict[str, MetadataValue]:
@@ -431,8 +483,12 @@ class ComponentModel(NamedModel):
         list, not in a component body. ``name`` and ``component_type`` are
         always included because every write body requires them.
         """
-        dumped: dict[str, Any] = self.model_dump(exclude_unset=True, exclude_none=True)
-        data = {k: v for k, v in dumped.items() if not is_series_value(v)}
+        data: dict[str, Any] = self.model_dump(
+            mode="json",
+            exclude_unset=True,
+            exclude_none=True,
+            exclude=set(self._series_field_names()),
+        )
         data.update(self._serialize_curves())
         data["name"] = self.name
         data["component_type"] = self.component_type
@@ -442,7 +498,7 @@ class ComponentModel(NamedModel):
             data.pop("unmapped", None)
         return data
 
-    def serialize_stored_body(self) -> dict[str, Any]:
+    def serialize_stored_body(self, mode: str = "python") -> dict[str, Any]:
         """The component's serialized body for a network dump.
 
         Every non-None field except series-valued ones: a series travels in the
@@ -453,8 +509,10 @@ class ComponentModel(NamedModel):
         in and two components holding the same values have to serialize to the
         same bytes.
         """
-        dumped = self.model_dump(exclude_none=True)
-        stored = {k: dumped[k] for k in sorted(dumped) if not is_series_value(dumped[k])}
+        dumped = self.model_dump(
+            mode=mode, exclude_none=True, exclude=set(self._series_field_names())
+        )
+        stored = {k: dumped[k] for k in sorted(dumped)}
         # An empty `unmapped` says nothing, and keeping it would add a key to every
         # component of every stored network the first time each is saved again.
         if not stored.get("unmapped"):
@@ -643,9 +701,9 @@ class ComponentModel(NamedModel):
         value = getattr(self, attribute, None)
         if not is_series_value(value):
             return None
-        return Parameter(attribute=attribute, values=tuple(value))
+        return Parameter.model_construct(attribute=attribute, values=value)
 
-    def find_value(self, attribute: str) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
+    def find_value(self, attribute: str) -> float | FloatArray | None:
         """The value in force for an attribute: series if present, else static.
 
         Returns the attached series when there is one, else the static scalar,
@@ -656,7 +714,7 @@ class ComponentModel(NamedModel):
 
         A curve reads as ``None``. It has no value in force: which value applies
         depends on a quantity the solver chooses. Returning its y values here
-        would hand back a tuple no different in shape from a series. Read it
+        would hand back an array no different in shape from a series. Read it
         with ``find_parameter`` instead.
         """
         parameter = self.find_parameter(attribute)
@@ -664,19 +722,17 @@ class ComponentModel(NamedModel):
             if parameter.value_kind is ValueKind.CURVE:
                 return None
             if parameter.value_kind is ValueKind.CONSTANT:
-                # A constant is one value, so it reads as that value rather than
-                # as a tuple holding it - otherwise every caller has to unwrap.
-                return parameter.values[0] if parameter.values else None
+                return float(parameter.values[0])
             return parameter.values
-        return _as_extended_float(getattr(self, attribute, None))
+        return _as_float(getattr(self, attribute, None))
 
-    def _serialize_curves(self) -> dict[str, dict[float, ExtendedFloat]]:
+    def _serialize_curves(self) -> dict[str, dict[float, float]]:
         """A curve is written in the component body and has no other wire home, so
         it has to come back in one: a body read back must be a body that can be
         sent again.
         """
         return {
-            attribute: dict(zip(parameter.x_values, parameter.values, strict=True))
+            attribute: serialize_curve(parameter)
             for attribute, parameter in self._explicit_parameters.items()
             if parameter.value_kind is ValueKind.CURVE
         }
@@ -733,7 +789,7 @@ class ComponentModel(NamedModel):
         assembled list is deterministic.
         """
         projected: list[Parameter] = [
-            Parameter(attribute=attribute, values=tuple(getattr(self, attribute)))
+            Parameter.model_construct(attribute=attribute, values=getattr(self, attribute))
             for attribute in self._series_field_names()
         ]
         projected += self._explicit_parameters.values()
@@ -744,13 +800,13 @@ class ComponentModel(NamedModel):
         """Whether any parameter is attached, in either store."""
         return bool(self._series_field_names()) or bool(self._explicit_parameters)
 
-    def serialize_parameters(self) -> list[dict[str, Any]]:
+    def serialize_parameters(self, mode: str = "python") -> list[dict[str, Any]]:
         """Each attached parameter as a wire dict, in attribute order.
 
         No component identity: the network adds ``component_type`` /
         ``component_name`` when it assembles the network-level parameters list.
         """
-        return [parameter.model_dump() for parameter in self.parameters]
+        return [parameter.model_dump(mode=mode) for parameter in self.parameters]
 
     def add_serialized_parameter(self, body: Mapping[str, Any]) -> None:
         """Reconstruct a parameter from its wire body and attach it (restore path).
@@ -764,7 +820,8 @@ class ComponentModel(NamedModel):
         a constant holding no values cannot be constructed. On the wire it is a
         hand edit or corruption, and accepting it would drop the entry silently.
         """
-        if not body.get("values", ()):
+        values = body.get("values")
+        if values is None or (is_series_value(values) and len(values) == 0):
             raise ValueError(
                 f"parameter {body.get('attribute')!r} on component {self.name!r} of type "
                 f"{self.component_type!r} holds no values; a stored parameter holds at "
@@ -790,17 +847,21 @@ class ComponentModel(NamedModel):
 
     def _series_field_names(self) -> list[str]:
         """The attributes whose current value is a series."""
-        names = [f for f in type(self).model_fields if is_series_value(getattr(self, f, None))]
+        names = [f for f in self._list_set_fields() if is_series_value(getattr(self, f, None))]
         extra = self.__pydantic_extra__ or {}
         names += [k for k, v in extra.items() if is_series_value(v)]
         return names
 
-    def _store_series(self, attribute: str, values: tuple[ExtendedFloat, ...]) -> None:
+    def _list_set_fields(self) -> list[str]:
+        # An unset field holds its default, which is never a series.
+        return [f for f in self.__pydantic_fields_set__ if f in type(self).model_fields]
+
+    def _store_series(self, attribute: str, values: FloatArray) -> None:
         # An empty series means "no series": clear the field.
-        if len(values) == 0:
+        if values.size == 0:
             self._clear_field(attribute)
             return
-        self._write_field(attribute, tuple(values))
+        self._write_field(attribute, values)
 
     def _clear_field(self, attribute: str) -> None:
         self._write_field(attribute, None)
@@ -814,10 +875,10 @@ class ComponentModel(NamedModel):
     def _write_field(self, attribute: str, value: Any) -> None:
         # Write straight into storage, bypassing the __setattr__ capability guard
         # and validation: the caller has already decided the value is legitimate,
-        # and a direct write guarantees a series stays a tuple even for an extra
-        # (undeclared) attribute, which validated assignment would relax to a list.
+        # and a direct write keeps a series the read-only array it was given even for
+        # an extra (undeclared) attribute, which pydantic does not validate.
         # ``value`` None means "unset the field" (remove series / revert to no
-        # scalar); a scalar reverts to a static; a tuple stores a series.
+        # scalar); a scalar reverts to a static; an array stores a series.
         if attribute in type(self).model_fields:
             self.__dict__[attribute] = value
             if value is None:
@@ -836,6 +897,10 @@ class ComponentModel(NamedModel):
             extra[attribute] = value
 
 
+def serialize_curve(parameter: Parameter) -> dict[float, float]:
+    return dict(zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True))
+
+
 class PortFamily(BaseModel):
     """Fields a type grows beyond those it declares, each described as ``base`` is.
 
@@ -843,6 +908,9 @@ class PortFamily(BaseModel):
     and ``bus3`` from ``bus1``. An output family (``input`` false) is a solved flow.
     ``pattern`` must read the same in Python ``re`` and ECMAScript, so it ends with
     ``(?![\\s\\S])`` rather than ``$``, which Python lets match before a final newline.
+
+    ``members`` says the same as ``pattern`` for a person, such as ``bus2, bus3, …``.
+    A framework that gives none gets ``<name>…``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -851,6 +919,7 @@ class PortFamily(BaseModel):
     base: str
     input: bool
     pattern: str
+    members: str = Field(default_factory=lambda data: f"{data['name']}…")
     references: FieldReference | None = None
 
 
@@ -893,6 +962,29 @@ class ComponentType(NamedModel):
         default=(), description="The families of fields that grow one member per port"
     )
 
+    @model_validator(mode="after")
+    def _validate_paired_inputs(self) -> ComponentType:
+        inputs = {pt.name: pt for pt in self.parameter_types if not pt.is_output_field}
+        for parameter_type in self.parameter_types:
+            if parameter_type.paired_input is None:
+                continue
+            if not parameter_type.is_output_field:
+                raise ValueError(
+                    f"{parameter_type.name!r} is an input and cannot have a paired input"
+                )
+            paired = inputs.get(parameter_type.paired_input)
+            if paired is None:
+                raise ValueError(
+                    f"{parameter_type.name!r} is paired with {parameter_type.paired_input!r}, "
+                    f"which is not an input of {self.name!r}"
+                )
+            if paired.group != parameter_type.group:
+                raise ValueError(
+                    f"{parameter_type.name!r} is in group {parameter_type.group!r} but its "
+                    f"paired input {paired.name!r} is in group {paired.group!r}"
+                )
+        return self
+
     def find_parameter_type(self, attribute: str) -> ParameterType | None:
         """The declared field named exactly ``attribute``, else the base field of the
         first family whose pattern matches it in full, else None."""
@@ -909,7 +1001,13 @@ class ComponentType(NamedModel):
         return None if family is None else family.references
 
     def is_output_attribute(self, attribute: str) -> bool:
-        found = self.find_parameter_type(attribute)
+        memo = self._parameter_type_memo
+        try:
+            found = memo[attribute]
+        except KeyError:
+            found = self.find_parameter_type(attribute)
+            if len(memo) < MEMOISED_NAME_LIMIT:
+                memo[attribute] = found
         return found is not None and found.is_output_field
 
     def _find_family(self, attribute: str) -> PortFamily | None:
@@ -918,11 +1016,11 @@ class ComponentType(NamedModel):
             None,
         )
 
-    # Each index is kept beside the tuple it was built from and rebuilt when the field no
-    # longer holds that tuple, so neither an assignment nor model_copy(update=...), which
-    # copies __dict__, can answer from stale fields. It lives in __dict__ rather than a
-    # private attribute because pydantic's equality compares private attributes but ignores
-    # __dict__ keys that are not fields.
+    # Each index, and the memo of found parameter types, is kept beside the tuples it was
+    # built from and rebuilt when a field no longer holds that tuple, so neither an assignment
+    # nor model_copy(update=...), which copies __dict__, can answer from stale fields. Each
+    # lives in __dict__ rather than a private attribute because pydantic's equality compares
+    # private attributes but ignores __dict__ keys that are not fields.
     @property
     def _parameter_types_by_name(self) -> dict[str, ParameterType]:
         cached: tuple[tuple[ParameterType, ...], dict[str, ParameterType]] | None
@@ -943,6 +1041,16 @@ class ComponentType(NamedModel):
             patterns = tuple((re.compile(family.pattern), family) for family in self.port_families)
             cached = (self.port_families, patterns)
             self.__dict__["_family_index"] = cached
+        return cached[1]
+
+    @property
+    def _parameter_type_memo(self) -> dict[str, ParameterType | None]:
+        fields = (self.parameter_types, self.port_families)
+        cached: tuple[tuple[object, object], dict[str, ParameterType | None]] | None
+        cached = self.__dict__.get("_parameter_type_memo")
+        if cached is None or cached[0][0] is not fields[0] or cached[0][1] is not fields[1]:
+            cached = (fields, {})
+            self.__dict__["_parameter_type_memo"] = cached
         return cached[1]
 
     @property

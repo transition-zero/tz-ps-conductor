@@ -51,8 +51,8 @@ test.describe("Add a component", () => {
 			.getByRole("group")
 			.filter({ has: page.getByRole("textbox").or(page.getByRole("combobox")) })
 			.allInnerTexts();
-		expect(labels[0]).toMatch(/^Name\s+required/);
-		expect(labels[1]).toMatch(/^Bus\s+required/);
+		expect(labels[0]).toMatch(/^Name\s*\*/);
+		expect(labels[1]).toMatch(/^Bus\s*\*/);
 		await expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveText(
 			/Choose a bus/,
 		);
@@ -108,7 +108,7 @@ test("Add puts a green row in the draft, warns of a dangling carrier, and the sa
 	await expect(row).not.toHaveClass(ADDED);
 	await expect(cell(page, "es-biomass", "carrier")).toContainText("biomass");
 	await expect(
-		page.getByRole("main").getByRole("heading", { name: "Generator 13" }),
+		page.getByRole("main").getByText("13 components", { exact: true }),
 	).toBeVisible();
 	await expect(
 		rail.getByRole("link", { name: "Generator 13 components" }),
@@ -198,7 +198,7 @@ test.describe("Delete a bus with referrers", () => {
 		);
 		await page.goto(componentsUrl("Iberia", "Iberia 2030", "generators"));
 		await expect(
-			page.getByRole("main").getByRole("heading", { name: "Generator 8" }),
+			page.getByRole("main").getByText("8 components", { exact: true }),
 		).toBeVisible();
 		await expect(page.getByRole("main").locator('[row-id^="pt-"]')).toHaveCount(
 			0,
@@ -251,7 +251,7 @@ test("deleting a carrier only advisory references name asks a plain confirm", as
 	await expect(cell(page, "es-coal", "carrier")).toContainText("coal");
 });
 
-test("Delete removes the rows selected in the grid", async ({
+test("Delete in the right-click menu removes the rows selected in the grid", async ({
 	page,
 	request,
 }, testInfo) => {
@@ -271,7 +271,14 @@ test("Delete removes the rows selected in the grid", async ({
 	}
 
 	// Act
-	await main.getByRole("button", { name: "Delete", exact: true }).click();
+	await main
+		.locator('[row-id="es-coal"] [col-id="name"]')
+		.first()
+		.click({ button: "right" });
+	await page
+		.getByRole("menu")
+		.getByRole("menuitem", { name: "Delete 2 components" })
+		.click();
 	await page
 		.getByRole("dialog")
 		.getByRole("button", { name: "Delete 2 components" })
@@ -279,9 +286,7 @@ test("Delete removes the rows selected in the grid", async ({
 	await saveDraft(page);
 
 	// Assert
-	await expect(
-		main.getByRole("heading", { name: "Generator 10" }),
-	).toBeVisible();
+	await expect(main.getByText("10 components", { exact: true })).toBeVisible();
 	await expect(main.locator('[row-id="es-coal"]')).toHaveCount(0);
 	await expect(main.locator('[row-id="fr-gas"]')).toHaveCount(0);
 });

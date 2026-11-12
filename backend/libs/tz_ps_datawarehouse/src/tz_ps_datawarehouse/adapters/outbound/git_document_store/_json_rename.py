@@ -19,6 +19,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_aliases_path,
     build_project_record_path,
     build_rename_intent_path,
+    build_run_values_path,
     build_series_directory,
     list_network_record_paths,
     list_rename_intent_paths,
@@ -29,6 +30,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     SERIES_KEY,
     StoredNetwork,
+    find_run_values_name,
 )
 from tz_ps_datawarehouse.errors import CorruptRecordError
 
@@ -85,15 +87,19 @@ def write_intent(root: Path, intent: RenameIntent) -> None:
 
 
 def find_intent(root: Path, old: str) -> RenameIntent | None:
-    path = build_rename_intent_path(root, old)
-    with record_lock_if_present(path) as found:
-        return _read_intent(path) if found else None
+    return _find_intent_in_file(build_rename_intent_path(root, old))
 
 
 def list_intents(root: Path) -> list[RenameIntent]:
     """Read with no project lock held: re-read one with ``find_intent`` under the locks,
-    since another process may have finished it."""
-    return [_read_intent(path) for path in list_rename_intent_paths(root)]
+    since another process may have finished it. Skips an intent finished since the listing."""
+    found = [_find_intent_in_file(path) for path in list_rename_intent_paths(root)]
+    return [intent for intent in found if intent is not None]
+
+
+def _find_intent_in_file(path: Path) -> RenameIntent | None:
+    with record_lock_if_present(path) as found:
+        return _read_intent(path) if found else None
 
 
 def _read_intent(path: Path) -> RenameIntent:
@@ -122,22 +128,30 @@ def read_network_payloads(paths: list[Path]) -> list[dict[str, Any]]:
 
 
 def move_network(root: Path, old_path: Path, payload: dict[str, Any], new_project: str) -> None:
-    """Puts the document's mtime back: it is the version id of a record written before
-    version tokens, and the git mirror's publish marker records it. Leaves the old
-    directory, which holds its lock file, because Windows cannot rename it."""
+    """Renames the document in place and then moves it in one rename, so no stop leaves
+    the network under both projects, where an edit to either would be lost. Puts the
+    document's mtime back: it is the version id of a record written before version
+    tokens, and the git mirror's publish marker records it. Leaves the old directory,
+    which holds its lock file, because Windows cannot rename it."""
     document = payload["network"]
     new_path = build_network_record_path(root, new_project, document["name"])
     series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
     source = build_series_directory(old_path, series)
+    new_path.parent.mkdir(parents=True, exist_ok=True)
     if source.is_dir():
-        new_path.parent.mkdir(parents=True, exist_ok=True)
         os.replace(source, build_series_directory(new_path, series))
+    run_values = find_run_values_name(payload)
+    if run_values is not None and build_run_values_path(old_path, run_values).is_file():
+        os.replace(
+            build_run_values_path(old_path, run_values),
+            build_run_values_path(new_path, run_values),
+        )
     held = old_path.stat()
     moved = {**payload, "network": {**document, "project_name": new_project}}
+    write_atomically(old_path, json.dumps(moved, indent=2) + "\n")
+    os.utime(old_path, ns=(held.st_atime_ns, held.st_mtime_ns))
     with record_lock(new_path):
-        write_atomically(new_path, json.dumps(moved, indent=2) + "\n")
-        os.utime(new_path, ns=(held.st_atime_ns, held.st_mtime_ns))
-    old_path.unlink()
+        os.replace(old_path, new_path)
 
 
 def read_aliases(root: Path) -> list[ProjectAlias]:

@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Protocol
+
+from pydantic import BaseModel, ConfigDict
+from tz_ps_models import (
+    RecordResult,
+    StepRecord,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
+
+
+class WorkflowRunFilter(BaseModel):
+    """Each field given narrows the runs to those that match it; a field left None narrows
+    nothing, so a filter with no project keeps a run that names no project too.
+    ``is_latest_of_each_workflow`` keeps only the newest run of each workflow name in each
+    project, and no run that names no workflow."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str | None = None
+    is_latest_of_each_workflow: bool = False
+
+
+class WorkflowRunStore(Protocol):
+    """Every method but ``create`` raises WorkflowRunNotFoundError for a run that nobody
+    created."""
+
+    def create(
+        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+    ) -> WorkflowRunRecord:
+        """Records the run as queued, run by ``executor_id``. Raises
+        WorkflowRunAlreadyExistsError for a run id that the store holds, and NulCharacterError,
+        writing nothing, when ``run_id`` or ``executor_id`` holds the NUL character."""
+        ...
+
+    def get(self, run_id: str) -> WorkflowRunRecord: ...
+
+    def list_steps(self, run_id: str) -> list[StepRecord]:
+        """In the order that the store first held each step."""
+        ...
+
+    def mark_running(self, run_id: str) -> WorkflowRunStatus:
+        """Answers the status that the run holds after the write. An ended run stays ended,
+        and a repeated start keeps the first ``started_at``."""
+        ...
+
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+        """Adds each step that the store does not hold, and replaces each step that it holds
+        as running, keeping its first ``started_at``. A step that ended is never replaced,
+        so a replay of the run writes again only what the store does not hold as ended."""
+        ...
+
+    def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
+        """Each queued or running run whose executor has no beat at or after ``since``, or that
+        names no executor, in the order the store created them. The runs and the beats are
+        read in one statement, so a run is never seen without the beat written before it."""
+        ...
+
+    def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:
+        """Moves a live run from ``held_by`` to ``executor_id``, and clears its note, in one
+        write guarded on both. So of the processes that take over one run, one alone gets
+        APPLIED; another gets CONFLICT, as does a run that has ended. Raises
+        NulCharacterError, writing nothing, when ``executor_id`` holds the NUL character."""
+        ...
+
+    def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult:
+        """Sets the note of a live run that ``held_by`` still runs, for example what it waits
+        for. A run that another process took over, or that has ended, keeps its note, and the
+        answer is CONFLICT. Raises NulCharacterError, writing nothing, when ``note`` holds the
+        NUL character."""
+        ...
+
+    def record_cancel_request(self, run_id: str) -> RecordResult:
+        """Marks a live run to stop before its next step. A run that has ended is left as it
+        is, and the answer is CONFLICT."""
+        ...
+
+    def record_outcome(
+        self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
+    ) -> RecordResult:
+        """Ends a live run that ``held_by`` still runs. A process that another took the run from
+        gets CONFLICT. No recorded end is ever replaced. ``note`` says why a run failed before
+        any step could. Raises ValueError when ``status`` is not an end, and NulCharacterError
+        when ``note`` holds the NUL character, writing nothing either way."""
+        ...
+
+    # Anything annotated `list[...]` must sit above `def list`, here and in every
+    # implementer: after it, `list` in an annotation resolves to the method.
+    def list(
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]:
+        """The runs that ``filter`` keeps, newest first, skipping ``offset`` and holding at
+        most ``limit``. A run that a newer vocabulary wrote is logged and left out, so a
+        window can hold fewer than ``limit``. An implementer must take the window in the
+        query, and must put runs created at one time in the same order in every window."""
+        ...
+
+    def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
+        """How many runs ``filter`` keeps, with each run that ``list`` leaves out."""
+        ...
+
+
+class AsyncWorkflowRunStore(Protocol):
+    """Each method keeps the contract that ``WorkflowRunStore`` documents for its namesake."""
+
+    async def create(
+        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+    ) -> WorkflowRunRecord: ...
+
+    async def get(self, run_id: str) -> WorkflowRunRecord: ...
+
+    async def list_steps(self, run_id: str) -> list[StepRecord]: ...
+
+    async def mark_running(self, run_id: str) -> WorkflowRunStatus: ...
+
+    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None: ...
+
+    async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]: ...
+
+    async def record_takeover(
+        self, run_id: str, held_by: str | None, executor_id: str
+    ) -> RecordResult: ...
+
+    async def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult: ...
+
+    async def record_cancel_request(self, run_id: str) -> RecordResult: ...
+
+    async def record_outcome(
+        self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
+    ) -> RecordResult: ...
+
+    async def list(
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]: ...
+
+    async def read_count(self, filter: WorkflowRunFilter | None = None) -> int: ...

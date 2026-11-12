@@ -1,17 +1,19 @@
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
-import { type ReactNode, useId, useState } from "react";
 import {
-	FieldMessage,
-	type FieldMessages,
-	messageOf,
-} from "#/features/forms/field-message";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
+	type ClipboardEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
+import { FieldControl } from "#/features/forms/field-message";
 import { Button } from "#/ui/components/button";
 import { Field, FieldGroup, FieldLabel } from "#/ui/components/field";
-import { Input } from "#/ui/components/input";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -42,71 +44,45 @@ import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular } from "../type-label";
 import { useDraft } from "../use-draft";
 
-// A field's help shows while focus is inside the row and is otherwise left to screen
-// readers, through the input's aria-describedby. It floats over the rows below and
-// lets clicks through: in the flow, its collapse on blur would move the next row
-// between mousedown and mouseup, and a click on a checkbox there would be lost.
-function SheetRow({
+export function SheetRow({
 	label,
 	htmlFor,
+	attribute,
+	required = false,
 	hint,
-	help,
 	invalid,
-	message,
+	after,
 	children,
 }: {
 	label: string;
 	htmlFor: string;
+	attribute?: string;
+	required?: boolean;
 	hint?: string;
-	help?: string;
 	invalid: boolean;
-	message: FieldMessages;
-	children: (describedBy: string | undefined) => ReactNode;
+	after?: ReactNode;
+	children: ReactNode;
 }) {
-	const [focused, setFocused] = useState(false);
-	const helpId = useId();
-	const messageId = useId();
-	const helped = help !== undefined && help !== "";
-	const shown = messageOf(message) !== null;
-	const describedBy =
-		[...(shown ? [messageId] : []), ...(helped ? [helpId] : [])].join(" ") ||
-		undefined;
 	return (
-		<Field
-			data-invalid={invalid}
-			className="gap-1 @sm:grid @sm:grid-cols-[9rem_minmax(0,1fr)] @sm:items-start @sm:gap-x-3"
-			onFocus={() => setFocused(true)}
-			onBlur={(event) => {
-				if (!event.currentTarget.contains(event.relatedTarget)) {
-					setFocused(false);
-				}
-			}}
-		>
-			<div className="flex min-w-0 flex-col @sm:min-h-7 @sm:justify-center">
-				<FieldLabel htmlFor={htmlFor} className="break-words leading-tight">
+		<Field data-invalid={invalid} className="gap-1.5">
+			<div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+				<FieldLabel htmlFor={htmlFor} className="gap-0 leading-tight">
 					{label}
+					{required && (
+						<span aria-hidden className="ms-0.5 text-destructive">
+							*
+						</span>
+					)}
 				</FieldLabel>
-				{hint !== undefined && (
-					<span className="text-muted-foreground text-xs">{hint}</span>
+				{(attribute !== undefined || hint !== undefined) && (
+					<span className="text-muted-foreground/70 text-xs">
+						{[attribute, hint].filter(Boolean).join(" · ")}
+					</span>
 				)}
 			</div>
-			<div className="relative flex min-w-0 flex-col gap-1">
-				{children(describedBy)}
-				<div id={messageId} className="empty:hidden">
-					<FieldMessage {...message} compact />
-				</div>
-				{helped && (
-					<p
-						id={helpId}
-						className={
-							focused
-								? "pointer-events-none absolute inset-x-0 top-full z-10 mt-1 rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md"
-								: "sr-only"
-						}
-					>
-						{help}
-					</p>
-				)}
+			<div className="flex min-w-0 flex-col gap-1">
+				{children}
+				{after}
 			</div>
 		</Field>
 	);
@@ -129,7 +105,7 @@ export function SheetSection({
 			>
 				{title}
 			</SectionLabel>
-			<FieldGroup className="gap-2">{children}</FieldGroup>
+			<FieldGroup className="gap-3">{children}</FieldGroup>
 		</section>
 	);
 }
@@ -151,143 +127,244 @@ export function HeldNote({
 	);
 }
 
-export function NameField({
-	value,
-	error,
-	onChange,
-}: {
-	value: string;
+function hintOf(targets: readonly ReferenceTarget[]): string | undefined {
+	return targets.length === 0
+		? undefined
+		: `→ ${targets.map((target) => target.componentType).join(" or ")}`;
+}
+
+export interface SheetCell {
+	text: string;
 	error: string | undefined;
-	onChange: (value: string) => void;
+	warning: string | undefined;
+	onText: (text: string) => void;
+	onWarning: (warning: string | undefined) => void;
+	onListedError: (error: string | undefined) => void;
+	// Called once, when the names have loaded, if the field is empty and exactly one
+	// name may fill it.
+	onOnlyName?: (name: string) => void;
+}
+
+export interface NameCell extends SheetCell {
+	id: number;
+	name: string;
+	onPaste: (lines: readonly string[]) => void;
+}
+
+// A comma is a thousands separator in a number, so it never splits a column.
+function pastedColumn(event: ClipboardEvent<HTMLInputElement>) {
+	const text = event.clipboardData.getData("text");
+	if (!/[\r\n\t]/.test(text)) {
+		return undefined;
+	}
+	event.preventDefault();
+	const lines = text.split(/\r\n|\r|\n|\t/).map((line) => line.trim());
+	while (lines.at(-1) === "") {
+		lines.pop();
+	}
+	return lines;
+}
+
+function CellControl({
+	id,
+	label,
+	scope,
+	field,
+	targets,
+	cell,
+	helpers,
+	helperContext,
+	onPaste,
+	className,
+	"aria-invalid": invalid,
+	"aria-describedby": describedBy,
+}: {
+	id: string;
+	label?: string;
+	scope: NetworkScope;
+	field: FieldDescription;
+	targets: readonly ReferenceTarget[];
+	cell: SheetCell;
+	helpers: readonly FieldHelper[];
+	helperContext: FieldHelperContext;
+	onPaste?: (event: ClipboardEvent<HTMLInputElement>) => void;
+	className?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
 }) {
-	return (
-		<SheetRow
-			label="Name"
-			htmlFor="add-component-name"
-			hint="required"
-			invalid={error !== undefined}
-			message={{ error, value }}
-		>
-			{(describedBy) => (
-				<Input
-					id="add-component-name"
-					value={value}
-					onChange={(event) => onChange(event.target.value)}
-					aria-invalid={error !== undefined}
-					aria-describedby={describedBy}
-					className="h-7"
+	const { text, onText } = cell;
+	const required = field.required === true;
+	if (targets.length > 0) {
+		return (
+			<ReferenceInput
+				id={id}
+				label={label}
+				scope={scope}
+				field={field}
+				targets={targets}
+				text={text}
+				invalid={invalid}
+				required={required}
+				describedBy={describedBy}
+				className={className}
+				onText={onText}
+				onWarning={cell.onWarning}
+				onListedError={cell.onListedError}
+				onOnlyName={cell.onOnlyName}
+			/>
+		);
+	}
+	if (field.value_type === "bool") {
+		return (
+			<div className={cn("flex min-h-7 items-center", className)}>
+				<BoolToggle
+					id={id}
+					name={label ?? field.display_name}
+					value={text === "" ? null : text === "true"}
+					fallback={asBool(field.default)}
+					resettable={!required}
+					required={required}
+					invalid={invalid}
+					describedBy={describedBy}
+					onChange={(value) => onText(value === null ? "" : String(value))}
 				/>
+			</div>
+		);
+	}
+	return (
+		<InputGroup className={cn("h-7", className)}>
+			<InputGroupInput
+				id={id}
+				aria-label={label}
+				value={text}
+				placeholder={defaultPlaceholder(field)}
+				aria-invalid={invalid}
+				aria-required={required || undefined}
+				aria-describedby={describedBy}
+				className="h-full"
+				onChange={(event) => onText(event.target.value)}
+				onPaste={onPaste}
+			/>
+			{(field.unit !== null || helpers.length > 0) && (
+				<InputGroupAddon align="inline-end">
+					{field.unit !== null && (
+						<InputGroupText className="whitespace-nowrap text-[11px] tabular-nums">
+							{field.unit}
+						</InputGroupText>
+					)}
+					{helpers.map((helper) => (
+						<FieldHelperButton
+							key={helper.label}
+							helper={helper}
+							context={helperContext}
+							field={field}
+							current={text}
+							onUse={(value) => onText(String(value))}
+						/>
+					))}
+				</InputGroupAddon>
 			)}
-		</SheetRow>
+		</InputGroup>
 	);
 }
 
-function hintOf(
-	field: FieldDescription,
-	targets: readonly ReferenceTarget[],
-): string | undefined {
-	const parts = [
-		...(field.required === true ? ["required"] : []),
-		...(targets.length > 0
-			? [`→ ${targets.map((target) => target.componentType).join(" or ")}`]
-			: []),
-	];
-	return parts.length === 0 ? undefined : parts.join(" · ");
-}
-
+// `perName` holds a cell per name once the field takes separate values; `onSeparate`
+// is absent while there is only one name.
 export function SheetField({
 	scope,
 	field,
 	targets,
-	text,
-	error,
-	warning,
+	shared,
+	perName,
 	helpers,
 	helperContext,
-	onText,
-	onWarning,
-	onListedError,
+	onSeparate,
 }: {
 	scope: NetworkScope;
 	field: FieldDescription;
 	targets: readonly ReferenceTarget[];
-	text: string;
-	error: string | undefined;
-	warning: string | undefined;
+	shared: SheetCell;
+	perName: readonly NameCell[] | undefined;
 	helpers: readonly FieldHelper[];
 	helperContext: FieldHelperContext;
-	onText: (text: string) => void;
-	onWarning: (warning: string | undefined) => void;
-	onListedError: (error: string | undefined) => void;
+	onSeparate: ((separate: boolean) => void) | undefined;
 }) {
 	const id = `add-component-${field.name}`;
-	const invalid = error !== undefined;
+	const cellId = (cell: NameCell) => `${id}-${cell.id}`;
+	const separate = perName !== undefined;
+	const first = perName?.[0];
+	const toggle = onSeparate !== undefined && (
+		<Button
+			type="button"
+			variant="link"
+			aria-label={`${separate ? "Single value" : "Separate values"} for ${field.display_name}`}
+			className="h-auto self-end p-0 text-xs"
+			onClick={() => onSeparate(!separate)}
+		>
+			{separate ? "Single value" : "Separate values"}
+		</Button>
+	);
 	return (
 		<SheetRow
 			label={field.display_name}
-			htmlFor={id}
-			hint={hintOf(field, targets)}
-			help={field.description}
-			invalid={invalid}
-			message={{ error, warning }}
+			htmlFor={first === undefined ? id : cellId(first)}
+			attribute={field.name}
+			required={field.required === true}
+			hint={hintOf(targets)}
+			// A separate field marks only the names with a problem.
+			invalid={!separate && shared.error !== undefined}
+			after={toggle}
 		>
-			{(describedBy) =>
-				targets.length > 0 ? (
-					<ReferenceInput
+			{perName === undefined ? (
+				<FieldControl error={shared.error} warning={shared.warning}>
+					<CellControl
 						id={id}
 						scope={scope}
 						field={field}
 						targets={targets}
-						text={text}
-						invalid={invalid}
-						describedBy={describedBy}
-						onText={onText}
-						onWarning={onWarning}
-						onListedError={onListedError}
+						cell={shared}
+						helpers={helpers}
+						helperContext={helperContext}
 					/>
-				) : field.value_type === "bool" ? (
-					<div className="flex min-h-7 items-center">
-						<BoolToggle
-							id={id}
-							name={field.display_name}
-							value={text === "" ? null : text === "true"}
-							fallback={asBool(field.default)}
-							resettable={field.required !== true}
-							describedBy={describedBy}
-							onChange={(value) => onText(value === null ? "" : String(value))}
-						/>
-					</div>
-				) : (
-					<InputGroup className="h-7">
-						<InputGroupInput
-							id={id}
-							value={text}
-							placeholder={defaultPlaceholder(field)}
-							aria-invalid={invalid}
-							aria-describedby={describedBy}
-							className="h-full"
-							onChange={(event) => onText(event.target.value)}
-						/>
-						{(field.unit !== null || helpers.length > 0) && (
-							<InputGroupAddon align="inline-end">
-								{field.unit !== null && (
-									<InputGroupText>{field.unit}</InputGroupText>
-								)}
-								{helpers.map((helper) => (
-									<FieldHelperButton
-										key={helper.label}
-										helper={helper}
-										context={helperContext}
-										field={field}
-										current={text}
-										onUse={(value) => onText(String(value))}
-									/>
-								))}
-							</InputGroupAddon>
-						)}
-					</InputGroup>
-				)
-			}
+				</FieldControl>
+			) : (
+				<div className="flex flex-col gap-1">
+					{perName.map((cell) => (
+						<div
+							key={cell.id}
+							className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2"
+						>
+							<label
+								htmlFor={cellId(cell)}
+								className="truncate text-muted-foreground text-xs"
+							>
+								{cell.name}
+							</label>
+							<FieldControl
+								error={cell.error}
+								warning={cell.warning ?? shared.warning}
+							>
+								<CellControl
+									id={cellId(cell)}
+									label={`${field.display_name} for ${cell.name}`}
+									scope={scope}
+									field={field}
+									targets={targets}
+									cell={cell}
+									helpers={[]}
+									helperContext={helperContext}
+									onPaste={(event) => {
+										const lines = pastedColumn(event);
+										if (lines !== undefined && lines.length > 0) {
+											cell.onPaste(lines);
+										}
+									}}
+								/>
+							</FieldControl>
+						</div>
+					))}
+				</div>
+			)}
 		</SheetRow>
 	);
 }
@@ -298,26 +375,34 @@ function describeTargets(targets: readonly ReferenceTarget[]): string {
 
 function ReferenceInput({
 	id,
+	label,
 	scope,
 	field,
 	targets,
 	text,
 	invalid,
+	required,
 	describedBy,
+	className,
 	onText,
 	onWarning,
 	onListedError,
+	onOnlyName,
 }: {
 	id: string;
+	label: string | undefined;
 	scope: NetworkScope;
 	field: FieldDescription;
 	targets: readonly ReferenceTarget[];
 	text: string;
-	invalid: boolean;
+	invalid: boolean | undefined;
+	required: boolean;
 	describedBy: string | undefined;
+	className: string | undefined;
 	onText: (text: string) => void;
 	onWarning: (warning: string | undefined) => void;
 	onListedError: (error: string | undefined) => void;
+	onOnlyName: ((name: string) => void) | undefined;
 }) {
 	const [open, setOpen] = useState(false);
 	const strength = field.references?.strength ?? null;
@@ -344,6 +429,18 @@ function ReferenceInput({
 	);
 	const names = describeTargets(targets);
 
+	const loaded = useRef(false);
+	useEffect(() => {
+		if (listed === undefined || loaded.current) {
+			return;
+		}
+		loaded.current = true;
+		const [only, ...more] = listed;
+		if (text === "" && only !== undefined && more.length === 0) {
+			onOnlyName?.(only);
+		}
+	}, [listed, text, onOnlyName]);
+
 	const pick = (value: string | null) => {
 		const chosen = value ?? "";
 		onText(chosen);
@@ -367,7 +464,9 @@ function ReferenceInput({
 			<PopoverTrigger
 				id={id}
 				role="combobox"
+				aria-label={label}
 				aria-invalid={invalid}
+				aria-required={required || undefined}
 				aria-describedby={describedBy}
 				render={
 					<Button
@@ -376,6 +475,7 @@ function ReferenceInput({
 						className={cn(
 							"h-7 w-full justify-between font-normal",
 							text === "" && "text-muted-foreground",
+							className,
 						)}
 					/>
 				}

@@ -38,7 +38,7 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
 file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
 Individual environment variables do not override it, except `TZ_PS_COMPOSER_CHECK_RELEASES`; the Docker image ships its own
-(the repository's `deploy/config.json`). Each top-level key belongs to one package, which owns its schema
+(the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
@@ -109,6 +109,41 @@ A git warehouse written before the mirror existed holds records it has never pub
 one for. Those are backfilled on the next construction, so `NON_VERSIONED` reads them
 too — there is no separate conversion step to run.
 
+### A PostgreSQL warehouse
+
+`POSTGRESQL` keeps every version of each network in one PostgreSQL database, with the runs,
+the jobs and DBOS's checkpoints. It needs:
+
+1. The driver. Install the `postgresql` extra: `tz-ps-composer[postgresql]` from a release,
+   or `DATABASE=postgresql` for `make serve` and the image. Without the driver, the service
+   stops at start with `PostgresqlDriverNotInstalledError`, which names the extra.
+2. An empty database, and a role that can create tables and a schema in it. The service
+   creates and migrates every table when it starts, so there is no migration step to run.
+3. The config. `warehouse_settings.url` must start `postgresql+asyncpg://`, must name the
+   database and must hold no password. Give the password in `PGPASSWORD` or in a
+   `~/.pgpass` file.
+
+   ```json
+   {
+     "storage": {
+       "root_path": "/data",
+       "warehouse_kind": "POSTGRESQL",
+       "warehouse_settings": {
+         "url": "postgresql+asyncpg://composer@db-host:5432/composer"
+       }
+     }
+   }
+   ```
+4. A writable `root_path`. It still holds the object store, DuckDB's scratch folders and
+   the logs, so run one process only (see [Operating notes](#operating-notes)).
+
+DuckDB downloads its `postgres` extension the first time the service reaches the database,
+so the machine must reach the internet once. The image installs it when it is built.
+
+`storage.warehouse_settings.keyframe_interval`, 50 by default, is how many changed rows a
+read of an old version applies past its nearest keyframe. A lower value makes an old
+version faster to read, and each extra keyframe costs another copy of the network's rows.
+
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:
 
@@ -118,6 +153,57 @@ from tz_ps_datawarehouse import StorageConfig
 
 root = get_config(StorageConfig).resolved_root_path()
 ```
+
+### Logging
+
+The service writes one log, to the console and to a file, in one format. Three settings
+under `logging` control it:
+
+```json
+{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-composer/logs/service.log", "level": "INFO"}}}
+```
+
+- `console_level` is the lowest level the console shows. It is `WARNING` by default.
+- `file.path` and `file.level` name the log file and its lowest level. `level` is `INFO`
+  by default. With no `path`, the file is `logs/tz-ps-composer.log` under the storage
+  root, so `{"file": {"level": "DEBUG"}}` keeps that file and follows the storage root.
+- A level is `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`, in any case. The service
+  refuses to start with any other level or any other key under `logging`.
+
+When the document has no `file` key, the log goes to `logs/tz-ps-composer.log` under the
+storage root, at `INFO`. Set `"file": null` to write no file. The file rotates at
+midnight, and the service keeps 14 days of it.
+
+A line holds the time, the level, the logger, the ids of the work it belongs to, and the
+message:
+
+```text
+2026-10-24 09:15:02,431 INFO tz_ps_runner.worker [run=3f2a… job=91c4…] job '91c4…' attempt 1 started on 'pypsa'
+```
+
+The ids are `request=` for a line made while the service answers a request, and `run=`
+and `job=` for a line made for a run. Only the ids that apply are shown, so
+`grep run=<id>` over the file follows one run from its submission to its outcome.
+
+| Level | What you see | Examples |
+| --- | --- | --- |
+| `DEBUG` | Each operation. Never on by default. | each git command, each lock, each read |
+| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status |
+| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure |
+| `ERROR` | A fault that lost work or needs a person. | a storage failure, a failed publish of results, a request answered with a 5xx status, with its traceback |
+| `CRITICAL` | Not used. A failure at start-up stops the process. | |
+
+The PostgreSQL warehouse writes only a network's first version so far. It logs that as
+"created network", and no "version written" line for a later save or a solve.
+
+The same handlers write the service's own packages and these libraries: `uvicorn`, `dbos`,
+`alembic`, `httpx` and `sqlalchemy`. `sqlalchemy` logs at `WARNING` and above only, because
+its `INFO` is every SQL statement. The libraries an installed framework or solver package
+declares under the `tz_ps_composer.library_loggers` entry point, such as `pypsa`, also reach
+the console and the file at `WARNING` and above only, including those from a solve process.
+The solver's own detail is in the run log, not here: see [The solver log](#the-solver-log).
+
+To export these records to a collector, see [Sending telemetry](#sending-telemetry).
 
 ### Sending telemetry
 
@@ -134,6 +220,13 @@ or `/v1/logs`, so `http://collector:4318/tenant/otlp` sends traces to
 has no endpoint, or if the endpoint is not an HTTP URL or carries a query string, a
 fragment, or a user name or password. Collector credentials go in
 `OTEL_EXPORTER_OTLP_HEADERS`.
+
+The logs are the service's own log records: each one the log file gets, at the file's
+level (the console's when `logging.file` is `null`), including those a solve process
+sends. A record made during a request, a run or a job carries `request.id`, `run.id` or
+`job.id`, and one logged with an exception carries `exception.type`,
+`exception.message` and `exception.stacktrace`; a solve process's record holds its
+traceback in the body instead.
 
 Every signal names the service `tz-ps-composer`, with the installed package version. The
 OpenTelemetry SDK's own tuning variables, such as `OTEL_EXPORTER_OTLP_TIMEOUT`, still
@@ -180,7 +273,7 @@ make serve
 ```
 
 This runs `scripts/serve.sh`, which syncs the workspace with
-`--package tz-ps-http --extra pypsa --extra calliope` and starts the API on
+`--package tz-ps-http --no-dev --extra pypsa --extra git` and starts the API on
 `http://127.0.0.1:8080`. The `pypsa` extra
 brings the framework, its solver, and the pypsa runtime, so a submitted run is
 solved for real. The `calliope` extra brings the Calliope framework, its solver and the
@@ -192,6 +285,14 @@ Change the address under `http_server` in the config file (see
 
 ```bash
 TZ_PS_COMPOSER_CONFIG=/path/to/config.json make serve
+```
+
+`DATABASE` chooses the warehouse's database and installs only its driver: `git`, the
+default, or `postgresql`. With no `TZ_PS_COMPOSER_CONFIG`, `postgresql` needs the database
+in `WAREHOUSE_URL`; with one, the document names it:
+
+```bash
+make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@localhost/composer
 ```
 
 With no `TZ_PS_COMPOSER_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
@@ -276,6 +377,7 @@ backend/
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.
 - `tz_ps_duckdb_filesystem` — the fsspec filesystem DuckDB resolves an `objectstore://` URL through; fsspec lives only here.
 - `tz_ps_app` — the `tz-ps-composer` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_composer`.
+- `tz_ps_workflow` — the fluent API that builds a workflow from `@step` functions and writes the Python module it generates.
 - `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
 
 ## Durable jobs
@@ -288,31 +390,59 @@ dependency.
 Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 
 ```json
-{"durable": {"worker_concurrency": 4, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
+{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
 ```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `worker_concurrency` | `4` | How many solves run at once in this process; the rest queue. Imports have a queue of their own with the same limit. |
+| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Each process also has a queue of its own for its workflow runs, with the same limit. With one more for the measures backfill, it also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
+| `import_concurrency` | `2` | How many network file imports run at once in this process, on a queue of their own; the rest queue. |
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
 | `backoff_rate` | `2.0` | Multiplier applied to the wait after each further attempt. |
 | `log_head_lines` | `1000` | How many of an attempt's first solver log lines are kept. See [The solver log](#the-solver-log). |
 | `log_tail_lines` | `9000` | How many of an attempt's last solver log lines are kept. |
 | `log_poll_seconds` | `1.0` | How often a running solve's log file is read into the run store. |
+| `cancel_poll_seconds` | `1.0` | How often a running solve checks if its run is cancelled. See [Cancelling a run](#cancelling-a-run). |
+| `heartbeat_seconds` | `10.0` | How often this process writes a heartbeat to the jobs database. |
+| `takeover_seconds` | `300.0` | How old the last heartbeat of a process is before a live process takes over its work. It must be longer than `heartbeat_seconds`. |
 
 The three retry fields are read when a job is submitted and travel with it. Changing
 them affects jobs submitted afterwards; a job already in flight keeps the policy it
 started with, including across a restart.
 
-`worker_concurrency` and the three log fields are fixed when the process launches and
-cannot be changed without restarting it.
+`worker_concurrency`, `import_concurrency`, `cancel_poll_seconds`, the three log fields and the two
+heartbeat fields are fixed when the process launches and cannot be changed without restarting it.
+
+### The measures backfill
+
+When the server starts, it queues one more durable job: the measures backfill. It gives
+each succeeded run the measures its framework now declares and its version does not hold,
+such as a measure an update added. It works out only what a run lacks, from the run's
+stored version, in a process of its own as a solve does, and adds it to that version. The
+backfill has a queue of its own and works on one run at a time, in a process that takes
+the solve memory limit. A restart resumes it without working out a finished run again.
+When it cannot work out a run's measures, it records the reason on the run's version and
+does not try that run again until a release of the service changes how measures are
+worked out. A PostgreSQL warehouse keeps no measures, so
+there the server queues no backfill.
+
+To run it by hand, with no server running on the same storage root:
+
+```bash
+tz-ps-composer backfill-measures [--root <path>]
+```
+
+It prints how many runs gained measures, names each run that failed on standard error,
+and exits 1 when any failed.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
 checkpoints) and `jobs.sqlite` (the run, job and import records), an `imports` directory
-holding each uploaded file until its import ends, and the object store at
-`objects`, which holds an attempt's input and output until the attempt is recorded,
+holding each uploaded file until its import ends, and the object store at `objects`. A
+`POSTGRESQL` warehouse keeps the run, job and import records in its own database instead,
+beside the networks, and DBOS's checkpoints in the `dbos` schema. The object store holds
+an attempt's input and output until the attempt is recorded,
 and a series upload until it is stored. Results are not kept there: a solve writes them
 as a version of the network it read, in the warehouse.
 
@@ -324,25 +454,67 @@ the other solves keep running. If the service stops, each solve process stops to
 DBOS runs the solve again when the service starts.
 
 Each solve process may use `compute.solve_memory_limit_bytes` more memory than it holds
-when the solve starts. Left out, the limit is four times `compute.memory_limit_bytes`, the
-memory a solve's queries may use before they spill to disk, so 4 GiB by default. A solve
-fails with reason `out_of_memory`, and is not retried, when an allocation fails in Python
-(a `MemoryError`) or in a query (DuckDB's out-of-memory error). It fails the same way when
-any other error occurs while the solve is within 64 MiB of its limit, because a library
-that cannot get memory often reports its own error. A limit that you set must be above
+when the solve starts. Left out, the limit is worked out when the service starts:
+`compute.solve_memory_fraction` (default `0.8`, from `0.1` to `0.95`) of the memory the
+process can see, divided by `durable.worker_concurrency` plus one. The one is the
+[measures backfill](#the-measures-backfill), which can run one solve-sized process beside
+the solves. The memory the process can see is
+the container's cgroup limit when one is set (v2 `memory.max`, v1
+`memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
+than 256 MiB, the service does not start, and its error names the memory it saw. A solve
+gets at least 4 GiB, but never more than 80% of the visible memory (a fixed share, whatever
+`solve_memory_fraction` is), so all the solves together may use more than the fraction.
+Only the process's own cgroup files are read. On a host that limits Composer through a
+systemd slice without a cgroup namespace, set `compute.solve_memory_fraction` or
+`compute.solve_memory_limit_bytes` explicitly. A `solve_memory_limit_bytes` below 4 is
+refused, since a quarter of it would leave the queries no memory.
+
+`compute.memory_limit_bytes` is the memory a solve's queries may use before they spill to
+disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
+
+| Memory the process can see | Each solve (2 at once) | Its queries |
+| --- | --- | --- |
+| 2 GiB container | 1.6 GiB | 409.6 MiB |
+| 8 GiB machine | 4 GiB | 1 GiB |
+| 16 GiB machine | 4.27 GiB | 1 GiB |
+| 32 GiB machine | 8.53 GiB | 1 GiB |
+
+A solve fails with reason `out_of_memory`, and is not retried, when the memory it uses
+goes over its limit, when an allocation fails in Python (a `MemoryError`) or in a query
+(DuckDB's out-of-memory error). It fails the same way when any other error occurs while
+the solve is within 64 MiB of its hard limit, because a library that cannot get memory
+often reports its own error. A solve limit must be above
 `compute.memory_limit_bytes`, or the service does not start:
 
 ```json
 {"compute": {"memory_limit_bytes": 1073741824, "solve_memory_limit_bytes": 4294967296}}
 ```
 
-Choose the limits so that they fit the machine or the container:
-`durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory the API
-uses, must be less than the container's limit.
+A limit that you set wins over the fraction. Choose it so that it fits the machine or the
+container: `durable.worker_concurrency` plus one, for the measures backfill, times
+`solve_memory_limit_bytes`, plus the memory the API uses, must be less than the
+container's limit.
 
-The limit counts what the solve adds after it starts, on every platform. Linux counts
-the data address space, macOS the whole address space and Windows the committed memory,
-so what one solve can reach in resident memory depends on the platform.
+`compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
+and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap,
+where the machine has it, and can take a long time; without swap, or inside a container
+whose own limit it reaches, the solve is killed and fails as `solver_error` (below).
+The queries still spill: left out, `compute.memory_limit_bytes` is a quarter of the memory
+the process can see, and never more than 1 GiB. The service does not start when
+`solve_memory_unlimited` and `solve_memory_limit_bytes` are both set, or when
+`solve_memory_unlimited` is set with `durable.worker_concurrency` above 1. A PyPSA solve
+estimated to need more than the memory the process can see writes a warning to its log,
+and runs.
+
+The limit counts what the solve adds after it starts, on every platform. On Linux and
+macOS it counts the memory the solve uses, not the memory it reserves: the service reads
+the solve process's footprint every 0.1 seconds and stops the solve when it goes over.
+macOS counts `phys_footprint`, which Activity Monitor shows as Memory, and Linux the
+resident anonymous and shared memory and the swap, without the files the process maps. The
+hard limit is set at twice the limit, and it stops a single allocation that would take the
+solve past twice the limit: Linux counts the data address space against it, and macOS the
+whole address space. On Windows the hard limit is the limit itself, and counts the
+committed memory.
 
 A solve process that ends with no response cannot report `out_of_memory`, so it fails
 with reason `solver_error`. This occurs when a native library stops the
@@ -370,6 +542,18 @@ the run page's Log tab shows them as they arrive.
 - **The console.** HiGHS still writes to the server's console too, so the terminal or
   `docker logs` shows every solve's output, interleaved when solves run at once.
 
+### Cancelling a run
+
+`POST /api/runs/{id}/cancel`, or `run.cancel()` on the `SolveRun` that `Network.solve`
+returns, cancels a queued or running run. The run reads as `cancelled` at once and
+starts no further attempt. A solve that runs now stops within about
+`cancel_poll_seconds`, when its solve process is killed, even when a notebook that shares
+the storage started it. A cancelled run has no results and writes no network version.
+
+A run that succeeded or failed is not cancelled: the API answers 409 `run-finished`, and
+its result stands. A run that began to write its results is not cancelled either: the API
+answers 409 `run-writing-results`, and the run reads as `running` until the write ends.
+
 ### Retrying a transient failure
 
 A solve is retried only when the solver says the failure was environmental, by raising
@@ -384,22 +568,32 @@ reason `retries_exhausted`.
 
 ### Operating notes
 
-- **Recovery happens at startup, not on first request.** The HTTP app's lifespan
-  builds the runner when the process starts and releases it on shutdown, so a
-  service that restarts overnight gets its interrupted solves moving again without
-  waiting for traffic.
+- **Recovery is a take-over, `takeover_seconds` after a process stops.** Each launch has an
+  executor id of its own and writes a heartbeat every `heartbeat_seconds`. A live process
+  continues the work of a process whose last heartbeat is older than `takeover_seconds`:
+  its solves and imports, and each workflow run whose step packages it has. A restarted
+  process does not know its old id, so its own interrupted work continues after that
+  limit, 5 minutes by default, not at once. The HTTP app's lifespan builds the runner when
+  the process starts, so the take-over runs without waiting for traffic.
+- **A process paused for longer than `takeover_seconds` looks stopped.** A live process
+  then takes over its workflow runs and runs the current step again. When the paused
+  process continues, it also runs that step to the end, so the side effects of the step
+  happen twice. DBOS keeps one recorded output, and the run store refuses the end that the
+  paused process reports. That process logs the run as failed with
+  `DBOSWorkflowConflictIDError`.
 - **Run a single process.** A SQLite system database is a file on one machine, so
   the process that owns it must be the only one launching DBOS — `--workers 1`.
-  Moving to Postgres is a connection-string change. This constrains DBOS only:
+  A `POSTGRESQL` warehouse does not lift this: every process recovers workflows as the
+  same DBOS executor, and the object store is a local folder. This constrains DBOS only:
   because completion travels the runner's inbound seam rather than `DBOS.recv`, a
   future webhook or queue consumer reporting outcomes need not share that database.
 - **Results are the network version the run wrote**, so a run that finished before a
   restart still answers for its objective and its outputs afterwards.
   `GET /api/runs/{id}/results` answers 409 `run-unfinished` for a run that has
   not succeeded, and 409 `results-expired` once that version, or its network, is deleted.
+  A run that writes its result to a handover answers 409 `result-not-stored`.
 - **The application version is pinned, and bumping it is a deliberate act.** DBOS
-  recovers a workflow only when its executor id *and* application version match the
-  current process. Left derived, that version is a hash of the workflow source, so
+  recovers a workflow only when its application version matches the current process. Left derived, that version is a hash of the workflow source, so
   any unrelated edit would strand every in-flight job. `runtime.py` therefore pins
   it to a constant. Bump that constant whenever a step is added, removed or
   reordered in the solve workflow, because recovery replays by step position.

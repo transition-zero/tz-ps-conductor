@@ -1,14 +1,14 @@
 import { MagicWandIcon } from "@phosphor-icons/react";
-import { HttpResponse, http } from "msw";
-import { expect, test, vi } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storedDraft } from "#/test/draft";
 import {
 	component,
@@ -117,7 +117,9 @@ test("a helper the page gives offers its button in the Add sheet, and Use writes
 	await waitFor(() =>
 		expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("10"),
 	);
-	expect(screen.queryByRole("dialog", { name: "Suggestion" })).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Suggestion" })).toBeNull(),
+	);
 	expect(
 		sheet.queryByRole("button", { name: "Suggest Marginal Cost" }),
 	).toBeNull();

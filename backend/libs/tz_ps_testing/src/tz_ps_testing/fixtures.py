@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -16,21 +17,53 @@ if TYPE_CHECKING:
     )
     from tz_ps_ports import ObjectStore
     from tz_ps_runner import Runner, SolverRegistry
+    from tz_ps_testing.announced_entry_point import AnnouncedEntryPoint
+
+    from tz_ps_composer import Project
 
 BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
 
 
+@pytest.fixture(scope="session")
+def duckdb_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One ``~/.duckdb`` for each test process, which every test's home links to: DuckDB
+    installs its 42 MB ``postgres`` extension under the home, and one copy for each test
+    fills a CI runner's disk."""
+    return tmp_path_factory.mktemp("duckdb")
+
+
+@pytest.fixture(scope="session")
+def matplotlib_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One matplotlib config folder for each test process: PyPSA imports matplotlib, which
+    builds its font cache under the home, about 14 seconds a solve process on a Mac."""
+    return tmp_path_factory.mktemp("matplotlib")
+
+
 @pytest.fixture(autouse=True)
-def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def isolated_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, duckdb_folder: Path, matplotlib_folder: Path
+) -> Path:
     """Config defaults resolve through expanduser, so a test that builds the real
     dependencies without a `storage` section would otherwise read and write the
     developer's real ~/tz-ps-composer.
     """
     home = tmp_path / "home"
     home.mkdir()
+    _create_folder_link(home / ".duckdb", duckdb_folder)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))  # the Windows leg of the CI matrix
+    monkeypatch.setenv("MPLCONFIGDIR", str(matplotlib_folder))
     return home
+
+
+def _create_folder_link(link: Path, target: Path) -> None:
+    if sys.platform != "win32":
+        link.symlink_to(target, target_is_directory=True)
+        return
+    import _winapi
+
+    # A junction, because a symbolic link needs a privilege a Windows runner may lack.
+    _winapi.CreateJunction(str(target), str(link))
 
 
 @pytest.fixture(autouse=True)
@@ -48,12 +81,40 @@ def registry_without_discovery() -> Iterator[None]:
         yield
 
 
+@pytest.fixture()
+def announce(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
+    """Adds warehouse entry points beside the ones this install has, and rediscovers."""
+    # Imported inside the body: this module is a pytest11 plugin and loads for every suite.
+    from importlib.metadata import entry_points
+
+    from tz_ps_datawarehouse import WAREHOUSE_ENTRY_POINT_GROUP
+    from tz_ps_datawarehouse import backends as backends_module
+
+    installed = list(entry_points(group=WAREHOUSE_ENTRY_POINT_GROUP))
+    announced: list[AnnouncedEntryPoint] = []
+    monkeypatch.setattr(backends_module, "entry_points", lambda group: [*installed, *announced])
+
+    def add(*more: AnnouncedEntryPoint) -> None:
+        announced.extend(more)
+        backends_module.discover_backends.cache_clear()
+
+    yield add
+    backends_module.discover_backends.cache_clear()
+
+
 @pytest.fixture
 def object_store() -> ObjectStore:
     """The in-memory object store, so a suite gets it without naming an adapter."""
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
     return InMemoryObjectStore()
+
+
+@pytest.fixture
+def run_project() -> Project:
+    from tz_ps_testing.workflow_runs import create_run_project
+
+    return create_run_project()
 
 
 @pytest.fixture(scope="session")
@@ -71,6 +132,27 @@ def postgresql_url(postgresql_server: URL) -> Iterator[str]:
     from tz_ps_testing.postgresql import create_test_database
 
     yield from create_test_database(postgresql_server)
+
+
+@pytest.fixture()
+def answered_numbers() -> Iterator[list[str]]:
+    """Every statement whose answer held series numbers: the column ``values``, or its binary
+    form, which the PostgreSQL warehouse labels ``series_bytes``."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    statements: list[str] = []
+    watched = {"values", "series_bytes"}
+
+    def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
+        if watched.intersection(column[0] for column in cursor.description or ()):
+            statements.append(statement)
+
+    event.listen(Engine, "after_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(Engine, "after_cursor_execute", record)
 
 
 @pytest.fixture
@@ -114,7 +196,13 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
     # Imported inside the body, not at module scope: this module is a pytest11 plugin
     # and so loads for every suite in the workspace, including ones with no durable
     # dependency at all.
-    from tz_ps_datawarehouse import StorageConfig, build_run_store
+    from tz_ps_datawarehouse import (
+        StorageConfig,
+        build_heartbeat_store,
+        build_run_store,
+        build_solved_network_writer,
+        build_workflow_run_store,
+    )
     from tz_ps_durable_runner import (
         DbosExecutor,
         DurableConfig,
@@ -145,11 +233,13 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
             # The port, not an adapter: only tz_ps_composer may name one, and this
             # runtime and its solver share one process, so a store in memory serves.
-            handover=HandoverSpace(InMemoryObjectStore()),
+            handover=HandoverSpace(InMemoryObjectStore(), build_solved_network_writer(storage)),
         )
         start_durable_runtime(
             DurableRuntime(
                 system_database_url=build_workflows_url(storage),
+                heartbeats=build_heartbeat_store(storage),
+                workflow_run_store=build_workflow_run_store(storage),
                 work=runner.worker,
                 config=config,
             )

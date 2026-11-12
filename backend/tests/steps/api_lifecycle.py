@@ -13,10 +13,10 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import DurableRunStore, StorageConfig
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
-from tz_ps_models import FailureReason, NetworkRef, SeriesIdentity
+from tz_ps_models import FailureReason, RunInput, RunTarget, SeriesIdentity
 from tz_ps_ports import (
     NetworkHandover,
     ObjectStore,
@@ -51,14 +51,21 @@ from tests.steps.api_client import (
     poll_until_terminal,
     post,
     store_dispatch_network,
+    use_storage,
 )
-from tz_ps_composer.dependencies import build_object_store, get_config, get_warehouse
+from tz_ps_composer.dependencies import (
+    build_object_store,
+    get_config,
+    get_persistence,
+    get_warehouse,
+)
 
 
 @dataclass
 class LifecycleContext:
     stack: ExitStack
     client: TestClient | None = None
+    runner: Runner | None = None
     response: Response | None = None
     component_responses: list[Response] = field(default_factory=list)
     run_id: str = ""
@@ -66,6 +73,7 @@ class LifecycleContext:
     run_result_responses: list[Response] = field(default_factory=list)
     created_at: str = ""
     version_id: str = ""
+    version_count: int = 0
     listed_names: list[str] = field(default_factory=list)
     project_created_at: str = ""
     project_updated_at: str = ""
@@ -73,7 +81,7 @@ class LifecycleContext:
 
 
 @pytest.fixture
-def lifecycle_context() -> Generator[LifecycleContext, None, None]:
+def lifecycle_context() -> Generator[LifecycleContext]:
     with ExitStack() as stack:
         yield LifecycleContext(stack)
 
@@ -121,9 +129,14 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def cancel_solve(self, job_id: str) -> None:
+        return None
+
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         assert self._worker is not None, "no worker bound"
-        attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
+        attempt = self._worker.solve(SolveTask(job_id, input, target, params, 1))
         self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
 
 
@@ -142,7 +155,7 @@ def _stub_runner(
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(store),
+        handover=HandoverSpace(store, build_solved_network_writer(get_config(StorageConfig))),
     )
     executor.bind(runner.worker)
     return runner
@@ -232,7 +245,7 @@ def _(unregister_framework: Callable[[str], None], name: str) -> None:
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
 ) -> None:
     client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
@@ -257,6 +270,7 @@ def _start_with_solver(
     is_provisioned: bool = True,
 ) -> None:
     runner = _stub_runner(run_store, solved, is_provisioned=is_provisioned)
+    context.runner = runner
     context.client = build_client(context.stack, {get_runner_dependency: lambda: runner})
 
 
@@ -289,6 +303,27 @@ def _(
 ) -> None:
     gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
     _start_with_solver(lifecycle_context, run_store, _with_series(name, gapped))
+
+
+@given(
+    parsers.parse(
+        "a running API against an empty {backend} warehouse whose solver reports a p series "
+        'with a gap for generator "{name}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, object]],
+    backend: str,
+    name: str,
+) -> None:
+    gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
+    use_storage(monkeypatch, storage_by_backend[backend])
+    runner = _stub_runner(get_persistence().run_store, _with_series(name, gapped))
+    lifecycle_context.client = build_client(
+        lifecycle_context.stack, {get_runner_dependency: lambda: runner}
+    )
 
 
 @given(parsers.parse('a running API whose solver refuses the model as "{reason}"'))
@@ -757,20 +792,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert listed == lifecycle_context.listed_names, listed
 
 
-@when(parsers.parse('every component of network "{network}" of "{project}" is listed'))
-def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
-    lifecycle_context.response = get(
-        _client(lifecycle_context), f"{network_url(project, network)}/components"
-    )
-
-
-@then(parsers.cfparse("the components are grouped under {tokens}"))
-def _(lifecycle_context: LifecycleContext, tokens: str) -> None:
-    expected = {token.strip().strip('"') for token in tokens.split(" and ")}
-    grouped = _body(lifecycle_context)["components"]
-    assert expected <= set(grouped), grouped
-
-
 @when(parsers.parse('the results of network "{network}" of "{project}" are fetched'))
 def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = get(
@@ -862,6 +883,12 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     )
 
 
+@then(parsers.parse('the outputs report a "{attribute}" for generator "{name}"'))
+def _(lifecycle_context: LifecycleContext, attribute: str, name: str) -> None:
+    generators = _body(lifecycle_context)["outputs"].get("generators", {})
+    assert name in generators.get(attribute, {}), generators
+
+
 @then(parsers.parse('the outputs report no "{attribute}" for any generator'))
 def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
     generators = _body(lifecycle_context)["outputs"].get("generators", {})
@@ -871,6 +898,11 @@ def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
 @then(parsers.parse("the objective is {objective:f}"))
 def _(lifecycle_context: LifecycleContext, objective: float) -> None:
     assert _body(lifecycle_context)["objective"] == objective
+
+
+@then("the results report no objective")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["objective"] is None
 
 
 @then(parsers.parse("the snapshots are {labels}"))

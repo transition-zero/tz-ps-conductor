@@ -1,14 +1,20 @@
 [project]
 name = "tz-ps-testing"
 version = "0.1.0"
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.13,<3.15"
 # Fixtures shared across the members' suites. Never a runtime dependency of anything:
 # a consumer puts it in its dev group.
 dependencies = [
-    "duckdb>=1.1",
+    "duckdb>=1.1,<2",
     # The PostgreSQL fixtures run a real server from a wheel, on Linux and Windows.
     "embedded-postgres>=18.6.3",
+    # The memory tests read the RSS of their child processes.
+    "psutil>=7",
     "pytest>=8",
+    # A generated workflow module imports its steps by name, so the steps the workflow
+    # tests use live in an installed package, this one.
+    "tz-ps-composer-backend",
+    "tz-ps-workflow",
     # The fixtures build a run store (sqlite), a warehouse, which reaches duckdb once a
     # series outgrows max_inline_series_length, and PostgreSQL databases (postgresql).
     "tz-ps-datawarehouse[sqlite,postgresql]",
@@ -27,7 +33,14 @@ dependencies = [
 [project.entry-points.pytest11]
 tz_ps_testing = "tz_ps_testing.fixtures"
 
+# A run uses only the steps an entry point announces, so the workflow tests' steps are
+# announced too.
+[project.entry-points."tz_ps_workflow.steps"]
+testing = "tz_ps_testing.workflow_steps"
+
 [tool.uv.sources]
+tz-ps-composer-backend = { workspace = true }
+tz-ps-workflow = { workspace = true }
 tz-ps-datawarehouse = { workspace = true }
 tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-durable-runner = { workspace = true }

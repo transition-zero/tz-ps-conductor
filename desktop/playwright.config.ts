@@ -18,9 +18,13 @@ export default defineConfig({
 			testMatch: [
 				"supervisor.spec.ts",
 				"settings.spec.ts",
+				"config-document.spec.ts",
+				"settings-apply.spec.ts",
+				"settings-controller.spec.ts",
 				"payload.spec.ts",
 				"updates.spec.ts",
 				"preferences.spec.ts",
+				"product-tips.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,

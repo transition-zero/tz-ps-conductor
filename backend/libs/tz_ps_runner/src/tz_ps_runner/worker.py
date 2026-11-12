@@ -8,44 +8,66 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from tz_ps_datawarehouse import (
+    InputsChange,
     NetworkNotFoundError,
     NetworkWarehouse,
     ProjectWarehouse,
     SolveResult,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.renames import find_current_key
 from tz_ps_models import (
     FailureReason,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
     JobStatus,
     LogLine,
+    MethodPrecondition,
+    MethodWrites,
     NetworkKey,
     NetworkRecord,
     NetworkRef,
+    NetworkStatus,
+    NewVersionTarget,
+    ObjectKey,
     Outcome,
     RecordResult,
     Run,
     RunAttempt,
+    RunInput,
     RunMeasurements,
+    RunMethod,
+    RunTarget,
+    RunWarning,
+    StoredVersionInput,
     VersionId,
     VersionInfo,
+    build_run_warnings,
 )
+from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
+    NetworkHandover,
     Published,
     SolveAttempt,
+    SolveCancelledError,
     SolveError,
     Solver,
     SolveRequest,
     SolveTask,
     TransientSolveError,
+    build_log_context,
+    set_log_context,
 )
 
-from tz_ps_runner.errors import UnknownSolverError
+from tz_ps_runner.errors import RunTargetMismatchError, UnknownSolverError
 from tz_ps_runner.fold import as_network_status
 from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
@@ -53,17 +75,85 @@ from tz_ps_runner.registry import SolverRegistry
 logger = logging.getLogger(__name__)
 
 
+def find_versioned_network(input: RunInput, target: RunTarget) -> NetworkRef | None:
+    """The stored network that the run writes a new version of. None for a run that reads
+    or writes a handover."""
+    if isinstance(input, StoredVersionInput) and isinstance(target, NewVersionTarget):
+        return input.network
+    return None
+
+
+class HandoverRun(NamedTuple):
+    input: HandoverInput
+    target: HandoverTarget
+
+
+def find_handover_run(input: RunInput, target: RunTarget) -> HandoverRun | None:
+    """None for a run that reads or writes a stored version."""
+    if isinstance(input, HandoverInput) and isinstance(target, HandoverTarget):
+        return HandoverRun(input, target)
+    return None
+
+
+def validate_matching_target(input: RunInput, target: RunTarget) -> None:
+    if find_versioned_network(input, target) is None and find_handover_run(input, target) is None:
+        raise RunTargetMismatchError(input.kind, target.kind)
+
+
+def _build_mismatch_outcome(input: RunInput, target: RunTarget) -> Outcome:
+    return Outcome.build_failure(
+        FailureReason.INVALID, str(RunTargetMismatchError(input.kind, target.kind))
+    )
+
+
 def _build_network_key(network: NetworkRef) -> NetworkKey:
     return NetworkKey(project=network.project, name=network.name)
 
 
-def read_current_key(projects: ProjectWarehouse, run: Run, network: NetworkRef) -> NetworkKey:
-    renamed = projects.find_renamed_project(network.project, as_of=run.created_at)
-    return NetworkKey(project=renamed or network.project, name=network.name)
+def read_current_key(
+    projects: ProjectWarehouse, networks: NetworkWarehouse, run: Run, network: NetworkRef
+) -> NetworkKey:
+    key = _build_network_key(network)
+    found = find_current_key(
+        projects.list_aliases(), networks.list_aliases(), key, as_of=run.created_at
+    )
+    return found or key
+
+
+def find_run_method(run: Run, framework_name: str) -> RunMethod | None:
+    return get_framework_or_fallback(framework_name).find_method(run.method)
+
+
+def is_writing_inputs(method: RunMethod | None) -> bool:
+    return method is not None and method.writes is MethodWrites.INPUTS
+
+
+def _build_title(method: RunMethod | None, parent_number: int) -> str:
+    label = f"{method.label} run" if method is not None else "Run"
+    return f"{label} of v{parent_number}"
 
 
 def _build_storage_failure(error: Exception) -> Outcome:
     return Outcome.build_failure(FailureReason.STORAGE_ERROR, f"{type(error).__name__}: {error}")
+
+
+def _build_failed_publish(attempt: SolveAttempt, failure: Exception) -> Published:
+    if not attempt.outcome.is_success:
+        # The solve already failed; the failed write is not what to report.
+        return Published(attempt.outcome, None)
+    return Published(_build_storage_failure(failure), None)
+
+
+def _build_failed_target_write(attempt: SolveAttempt, failure: Exception) -> Published:
+    """A failed solve keeps its own reason, and the detail says the target is missing: a
+    handover run has no output version whose absence would say so."""
+    outcome = attempt.outcome
+    if outcome.is_success or outcome.failure_reason is None:
+        return _build_failed_publish(attempt, failure)
+    detail = f"the target was not written: {type(failure).__name__}: {failure}"
+    if outcome.detail:
+        detail = f"{outcome.detail}; {detail}"
+    return Published(Outcome.build_failure(outcome.failure_reason, detail), None)
 
 
 class _StorageFailed(Exception):
@@ -104,39 +194,58 @@ class _AuthoredVersion:
     parent_version_id: VersionId
     author: RunAttempt
     title: str
+    description: str
+    is_writing_inputs: bool
 
     @classmethod
     def build_for_attempt(
-        cls, job_id: str, run: Run, network: NetworkRef, key: NetworkKey
+        cls,
+        job_id: str,
+        run: Run,
+        network: NetworkRef,
+        key: NetworkKey,
+        record: NetworkRecord,
     ) -> _AuthoredVersion:
+        method = find_run_method(run, record.framework_name)
         return cls(
             key=key,
             parent_version_id=network.version_id or VersionId.LATEST,
             author=RunAttempt(run_id=run.run_id, attempt_id=job_id),
-            title=f"results of run {run.run_id}",
+            title=_build_title(method, record.version.version_number),
+            description=f"Run {run.run_id}",
+            is_writing_inputs=is_writing_inputs(method),
         )
 
 
-def _build_no_network_outcome(task: SolveTask) -> Outcome:
+def _build_no_network_outcome(network: NetworkRef) -> Outcome:
     """Do not report a deleted network as ``STORAGE_ERROR``: nothing is wrong with the
     disk, and a re-publish would find nothing to publish."""
     return Outcome.build_failure(
         FailureReason.UNKNOWN,
         detail=(
-            f"version {task.network.version_id} of network {task.network.name!r} "
-            f"in project {task.network.project!r} is no longer stored"
+            f"version {network.version_id} of network {network.name!r} "
+            f"in project {network.project!r} is no longer stored"
         ),
+    )
+
+
+def _build_no_handover_outcome(missing: ObjectKey) -> Outcome:
+    """Not ``SOLVER_ERROR``: the step that wrote the input is what failed."""
+    return Outcome.build_failure(
+        FailureReason.UNKNOWN, detail=f"the input handover {missing!r} is not stored"
     )
 
 
 class JobLifecycle(Protocol):
     """The inbound seam the worker reports to: 'started' and 'finished'."""
 
-    def get_run_of_job(self, job_id: str) -> Run:
-        """The solve this job is an attempt at, with the network and version it read."""
-        ...
+    def get_run_of_job(self, job_id: str) -> Run: ...
+
+    def get_job_status(self, job_id: str) -> JobStatus: ...
 
     def mark_running(self, job_id: str) -> JobStatus: ...
+
+    def mark_publishing(self, job_id: str) -> JobStatus: ...
 
     def record_outcome(
         self,
@@ -154,6 +263,21 @@ class RunLogWriter(Protocol):
     def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None: ...
 
     def restart_log(self, job_id: str, attempt: int) -> None: ...
+
+
+class _JobCancellation:
+    def __init__(self, lifecycle: JobLifecycle, job_id: str) -> None:
+        self._lifecycle = lifecycle
+        self._job_id = job_id
+
+    def is_cancelled(self) -> bool:
+        try:
+            return self._lifecycle.get_job_status(self._job_id) is JobStatus.CANCELLED
+        except Exception:
+            logger.warning(
+                "could not read whether job %r is cancelled", self._job_id, exc_info=True
+            )
+            return False
 
 
 class _AttemptLog:
@@ -203,12 +327,22 @@ class LocalSolveWorker:
         self._log = log
 
     def solve(self, task: SolveTask) -> SolveAttempt:
-        """Do not narrow the guard below to the failures a conforming solver raises. Only
+        """Do not narrow the guards below to the failures a conforming solver raises. Only
         ``TransientSolveError`` may leave here; any other escape strands the job in
         RUNNING.
         """
+        with set_log_context(job=task.job_id):
+            try:
+                run_id = self._lifecycle.get_run_of_job(task.job_id).run_id
+            except Exception as failure:
+                logger.exception("job %r could not reach its storage", task.job_id)
+                return SolveAttempt(_build_storage_failure(failure))
+            with set_log_context(run=run_id):
+                return self._solve_as_run(task, run_id)
+
+    def _solve_as_run(self, task: SolveTask, run_id: str) -> SolveAttempt:
         try:
-            return self._solve_one_attempt(task)
+            return self._solve_one_attempt(task, run_id)
         except TransientSolveError:
             raise
         except Exception as failure:
@@ -219,63 +353,220 @@ class LocalSolveWorker:
                 )
             )
 
-    def _solve_one_attempt(self, task: SolveTask) -> SolveAttempt:
+    def _solve_one_attempt(self, task: SolveTask, run_id: str) -> SolveAttempt:
         try:
-            return self._solve_the_stored_version(task)
+            return self._solve_the_input(task, run_id)
         except _StorageFailed as failed:
-            logger.warning("job %r could not reach its storage", task.job_id)
+            logger.exception("job %r could not reach its storage", task.job_id)
             return SolveAttempt(_build_storage_failure(failed.reason))
+        except SolveError as failure:
+            logger.info("job %r failed: %s: %s", task.job_id, failure.reason.value, failure.detail)
+            # A SolveError a non-conforming solver malformed is refused by Outcome, and
+            # the guard in _solve_as_run turns that refusal into a solver error.
+            return SolveAttempt(Outcome.build_failure(failure.reason, failure.detail))
+        except SolveCancelledError:
+            logger.info("job %r stopped solving because its run was cancelled", task.job_id)
+            return self._discard_the_cancelled_attempt(task.job_id)
+
+    def _solve_the_input(self, task: SolveTask, run_id: str) -> SolveAttempt:
+        network = find_versioned_network(task.input, task.target)
+        if network is not None:
+            return self._solve_the_stored_version(task, run_id, network)
+        handovers = find_handover_run(task.input, task.target)
+        if handovers is None:
+            logger.warning("job %r writes a target its input does not match", task.job_id)
+            return SolveAttempt(_build_mismatch_outcome(task.input, task.target))
+        return self._solve_in_place(task, run_id, handovers.input)
+
+    def _solve_the_stored_version(
+        self, task: SolveTask, run_id: str, network: NetworkRef
+    ) -> SolveAttempt:
+        try:
+            return self._solve_a_copy(task, run_id, network)
         except (NetworkNotFoundError, VersionNotFoundError):
             logger.warning("job %r reads a network that is no longer stored", task.job_id)
-            return SolveAttempt(_build_no_network_outcome(task))
-        except SolveError as failure:
-            # A SolveError a non-conforming solver malformed is refused by Outcome, and
-            # the guard in solve turns that refusal into a solver error.
-            return SolveAttempt(Outcome.build_failure(failure.reason, failure.detail))
+            return SolveAttempt(_build_no_network_outcome(network))
 
-    def _solve_the_stored_version(self, task: SolveTask) -> SolveAttempt:
-        key = _build_network_key(task.network)
-        version_id = task.network.version_id or VersionId.LATEST
+    def _solve_a_copy(self, task: SolveTask, run_id: str, network: NetworkRef) -> SolveAttempt:
+        with _report_a_storage_failure():
+            run = self._lifecycle.get_run_of_job(task.job_id)
+            key = read_current_key(self._projects, self._networks, run, network)
+        version_id = network.version_id or VersionId.LATEST
         record = self._read_the_record(key, version_id)
         solver = self._get_solver(record.framework_name)
+        read_from = self._get_version_to_read(run, key, record, version_id)
+        if self._mark_running(task, record.framework_name) is JobStatus.CANCELLED:
+            return self._discard_the_cancelled_attempt(task.job_id)
+        input_handover = self._write_the_input(task, key, read_from)
+        request = self._build_solve_request(task, run, input_handover)
+        return self._solve_unless_cancelled(task.job_id, solver, request)
+
+    def _solve_in_place(self, task: SolveTask, run_id: str, input: HandoverInput) -> SolveAttempt:
+        missing = self._find_missing_input_key(input.keys)
+        if missing is not None:
+            logger.warning("job %r reads a handover that is not stored", task.job_id)
+            return SolveAttempt(_build_no_handover_outcome(missing))
+        solver = self._get_solver(input.framework)
         with _report_a_storage_failure():
-            self._lifecycle.mark_running(task.job_id)
-        request = self._build_solve_request(task, key, version_id)
-        return SolveAttempt(Outcome.build_success(), solver.solve(request).as_record())
+            run = self._lifecycle.get_run_of_job(task.job_id)
+        if self._mark_running(task, input.framework) is JobStatus.CANCELLED:
+            return self._discard_the_cancelled_attempt(task.job_id)
+        input_handover = self._handover.build_handover_from_record(input.keys)
+        request = self._build_solve_request(task, run, input_handover)
+        return self._solve_unless_cancelled(task.job_id, solver, request)
+
+    def _find_missing_input_key(self, keys: HandoverKeys) -> ObjectKey | None:
+        with _report_a_storage_failure():
+            return self._handover.find_missing_key(keys)
+
+    def _mark_running(self, task: SolveTask, framework: str) -> JobStatus:
+        with _report_a_storage_failure():
+            status = self._lifecycle.mark_running(task.job_id)
+        if status is not JobStatus.CANCELLED:
+            logger.info("job %r attempt %d started on %r", task.job_id, task.attempt, framework)
+        return status
+
+    def _solve_unless_cancelled(
+        self, job_id: str, solver: Solver, request: SolveRequest
+    ) -> SolveAttempt:
+        """A cancel can end a solve with any answer, such as a success the solver wrote
+        before its next poll or a ``SolveError`` from a killed process, so the status
+        decides, whatever the solver gave."""
+        try:
+            handover = solver.solve(request)
+        except Exception:
+            if request.cancellation.is_cancelled():
+                return self._discard_the_cancelled_attempt(job_id)
+            raise
+        if request.cancellation.is_cancelled():
+            return self._discard_the_cancelled_attempt(job_id)
+        return SolveAttempt(Outcome.build_success(), handover.as_record())
+
+    def _discard_the_cancelled_attempt(self, job_id: str) -> SolveAttempt:
+        """A cancelled workflow never reaches ``record_outcome``, the other step that
+        discards the handovers."""
+        self._handover.discard_handovers(job_id)
+        return SolveAttempt(Outcome.build_cancelled())
 
     def _read_the_record(self, key: NetworkKey, version_id: VersionId) -> NetworkRecord:
         with _report_a_storage_failure():
             return self._networks.get_record(key, version_id=version_id)
 
-    def _build_solve_request(
+    def _get_version_to_read(
+        self, run: Run, key: NetworkKey, record: NetworkRecord, version_id: VersionId
+    ) -> VersionId:
+        """The version the run solves, or for a method that needs results, the version
+        holding the results it shows, whose input handover carries them: on a versioned
+        backend that can be a child of the run's version. The submission checked every
+        precondition, but on a backend that keeps no history the stored version can
+        change before the solve, so ``has_results`` is checked again here; a kind the
+        components answer is the framework solver's to check on its input."""
+        method = get_framework_or_fallback(record.framework_name).find_method(run.method)
+        if method is None or MethodPrecondition.HAS_RESULTS not in method.preconditions:
+            return version_id
+        with _report_a_storage_failure():
+            results = self._find_results_version(key, record.version, version_id)
+        if results is None:
+            raise SolveError(
+                FailureReason.INVALID, detail=MethodPrecondition.HAS_RESULTS.unmet_detail
+            )
+        return results
+
+    def _find_results_version(
+        self, key: NetworkKey, version: VersionInfo, version_id: VersionId
+    ) -> VersionId | None:
+        """As ``Network.get_results`` finds them, from version metadata alone."""
+        keeps_history = self._networks.keeps_history
+        if version.status is NetworkStatus.SUCCEEDED and (
+            version.authoring_run_id is not None or not keeps_history
+        ):
+            return version_id
+        if not keeps_history:
+            return None
+        solved = self._networks.list_versions(
+            key, status=NetworkStatus.SUCCEEDED, parent_version_id=version.version_id
+        )
+        return solved[-1].version_id if solved else None
+
+    def _write_the_input(
         self, task: SolveTask, key: NetworkKey, version_id: VersionId
-    ) -> SolveRequest:
+    ) -> NetworkHandover:
         input_handover = self._handover.build_input_handover(task.job_id, task.attempt)
         with _report_a_storage_failure():
             self._networks.write_handover(key, input_handover, version_id)
-            solve_id = self._lifecycle.get_run_of_job(task.job_id).run_id
+        return input_handover
+
+    def _build_solve_request(
+        self, task: SolveTask, run: Run, input_handover: NetworkHandover
+    ) -> SolveRequest:
         log = _AttemptLog(self._log, task.job_id, task.attempt)
         # A recovered step repeats its attempt, so the lines its first run wrote go.
         log.restart()
         return SolveRequest(
-            solve_id=solve_id,
+            solve_id=run.run_id,
             params=task.params,
+            method=run.method,
             input_handover=input_handover,
             output_handover=self._handover.build_output_handover(task.job_id, task.attempt),
             log=log,
+            log_context=build_log_context(),
+            cancellation=_JobCancellation(self._lifecycle, task.job_id),
         )
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
+        with set_log_context(job=job_id):
+            try:
+                run = self._lifecycle.get_run_of_job(job_id)
+                status = self._lifecycle.mark_publishing(job_id)
+            except Exception as failure:
+                # Escaping here would strand the job in RUNNING: the workflow never
+                # reaches its record step.
+                logger.exception("could not read the run of job %r", job_id)
+                return Published(_build_storage_failure(failure), None)
+            with set_log_context(run=run.run_id):
+                if status is JobStatus.CANCELLED:
+                    return Published(Outcome.build_cancelled(), None)
+                handovers = find_handover_run(run.input, run.target)
+                if handovers is not None:
+                    return self._write_the_target(job_id, run, handovers, attempt)
+                network = find_versioned_network(run.input, run.target)
+                if network is None or network.version_id is None:
+                    logger.info(
+                        "job %r wrote no version: its run does not solve a stored version "
+                        "into a new version",
+                        job_id,
+                    )
+                    return Published(attempt.outcome, None)
+                return self._write_the_authored_version(job_id, run, network, attempt)
+
+    def _write_the_target(
+        self, job_id: str, run: Run, handovers: HandoverRun, attempt: SolveAttempt
+    ) -> Published:
         try:
-            run = self._lifecycle.get_run_of_job(job_id)
+            self._write_the_solve_into_the_target(run, handovers, attempt)
         except Exception as failure:
-            # Escaping here would strand the job in RUNNING: the workflow never
-            # reaches its record step.
-            logger.exception("could not read the run of job %r", job_id)
-            return Published(_build_storage_failure(failure), None)
-        if run.network is None or run.network.version_id is None:
-            return Published(attempt.outcome, None)
-        return self._write_the_authored_version(job_id, run, run.network, attempt)
+            logger.exception("could not write the target of job %r", job_id)
+            return _build_failed_target_write(attempt, failure)
+        return Published(attempt.outcome, None)
+
+    def _write_the_solve_into_the_target(
+        self, run: Run, handovers: HandoverRun, attempt: SolveAttempt
+    ) -> None:
+        if attempt.handover is None:
+            # As for a stored version: a failed attempt left no objects to author from.
+            self._handover.write_network_without_results(
+                handovers.input.keys, handovers.target.keys, as_network_status(attempt.outcome)
+            )
+            return
+        if is_writing_inputs(find_run_method(run, handovers.input.framework)):
+            self._handover.write_changed_inputs(
+                handovers.input.keys, attempt.handover, handovers.target.keys
+            )
+            return
+        self._handover.write_results_run_id(attempt.handover, run.run_id)
+        self._handover.write_solved_network(
+            handovers.input.keys, attempt.handover, handovers.target.keys
+        )
 
     def _write_the_authored_version(
         self, job_id: str, run: Run, network: NetworkRef, attempt: SolveAttempt
@@ -289,10 +580,7 @@ class LocalSolveWorker:
             return Published(attempt.outcome, None)
         except Exception as failure:
             logger.exception("could not write a version for job %r", job_id)
-            if not attempt.outcome.is_success:
-                # The solve already failed; the failed write is not what to report.
-                return Published(attempt.outcome, None)
-            return Published(_build_storage_failure(failure), None)
+            return _build_failed_publish(attempt, failure)
         return Published(attempt.outcome, info.version_id)
 
     def _update_under_the_current_name(
@@ -300,19 +588,28 @@ class LocalSolveWorker:
     ) -> VersionInfo:
         """Retried once under a fresh lookup: a rename committing between the lookup and
         the save moves the network."""
-        key = read_current_key(self._projects, run, network)
+        key = read_current_key(self._projects, self._networks, run, network)
         try:
             return self._update_the_network(
-                _AuthoredVersion.build_for_attempt(job_id, run, network, key), attempt
+                self._build_authored(job_id, run, network, key), attempt
             )
         except NetworkNotFoundError:
             reread = self._lifecycle.get_run_of_job(job_id)
-            moved = read_current_key(self._projects, reread, network)
+            moved = read_current_key(self._projects, self._networks, reread, network)
             if moved == key:
                 raise
             return self._update_the_network(
-                _AuthoredVersion.build_for_attempt(job_id, reread, network, moved), attempt
+                self._build_authored(job_id, reread, network, moved), attempt
             )
+
+    def _build_authored(
+        self, job_id: str, run: Run, network: NetworkRef, key: NetworkKey
+    ) -> _AuthoredVersion:
+        """The method is looked up on the framework of the version the run read, or of the
+        stored version where only one is kept, since an edit may have replaced it."""
+        version_id = network.version_id if self._networks.keeps_history else None
+        record = self._networks.get_record(key, version_id=version_id)
+        return _AuthoredVersion.build_for_attempt(job_id, run, network, key, record)
 
     def _update_the_network(self, asked: _AuthoredVersion, attempt: SolveAttempt) -> VersionInfo:
         if attempt.handover is None:
@@ -324,46 +621,81 @@ class LocalSolveWorker:
                 SolveResult(asked.author),
                 asked.title,
                 status=as_network_status(attempt.outcome),
+                description=asked.description,
                 parent_version_id=asked.parent_version_id,
             )
+        handover = self._handover.build_handover_from_record(attempt.handover)
+        if asked.is_writing_inputs:
+            return self._networks.update(
+                asked.key,
+                InputsChange(asked.author, handover),
+                asked.title,
+                description=asked.description,
+                parent_version_id=asked.parent_version_id,
+            )
+        self._handover.write_results_run_id(attempt.handover, asked.author.run_id)
         # No status: the solver wrote one into the handover's topology document, and the
         # warehouse copies it. The runner names a status only where there is no handover
         # to read one from.
         return self._networks.update(
             asked.key,
-            SolveResult(asked.author, self._handover.build_handover_from_record(attempt.handover)),
+            SolveResult(asked.author, handover),
             asked.title,
+            description=asked.description,
             parent_version_id=asked.parent_version_id,
         )
 
     def record_outcome(self, job_id: str, published: Published) -> None:
-        try:
-            self._lifecycle.record_outcome(
-                job_id,
-                published.outcome,
-                output_version_id=published.output_version_id,
-                measurements=self._find_measurements(job_id, published),
-            )
-        except Exception:
-            logger.exception("could not record the outcome for job %r", job_id)
-        self._handover.discard_handovers(job_id)
+        with set_log_context(job=job_id, run=self._find_run_id(job_id)):
+            measurements, warnings = self._find_what_job_measured(job_id, published)
+            outcome = published.outcome.model_copy(update={"warnings": warnings})
+            try:
+                self._lifecycle.record_outcome(
+                    job_id,
+                    outcome,
+                    output_version_id=published.output_version_id,
+                    measurements=measurements,
+                )
+            except Exception:
+                logger.exception("could not record the outcome for job %r", job_id)
+            self._handover.discard_handovers(job_id)
 
-    def _find_measurements(self, job_id: str, published: Published) -> RunMeasurements | None:
-        """Read off the version's record, never its model, so no output number becomes a
-        Python float. A failed read or conversion costs the measurements, not the outcome."""
-        version_id = published.output_version_id
-        if not published.outcome.is_success or version_id is None:
+    def _find_run_id(self, job_id: str) -> str | None:
+        """``None`` when the run cannot be read: the outcome is recorded without it."""
+        try:
+            return self._lifecycle.get_run_of_job(job_id).run_id
+        except Exception:
             return None
+
+    def _find_what_job_measured(
+        self, job_id: str, published: Published
+    ) -> tuple[RunMeasurements | None, tuple[RunWarning, ...]]:
+        """Read off a version's record or a target's topology, never a model, so no output
+        number becomes a Python float. A failed read or conversion costs the measurements
+        and the warnings, not the outcome."""
+        if not published.outcome.is_success:
+            return None, ()
         try:
             run = self._lifecycle.get_run_of_job(job_id)
-            if run.network is None:
-                return None
-            key = read_current_key(self._projects, run, run.network)
-            record = self._networks.get_record(key, version_id=version_id)
-            return RunMeasurements.build_from_metadata(record.metadata)
+            metadata = self._find_solved_metadata(run, published.output_version_id)
+            if metadata is None:
+                return None, ()
+            return RunMeasurements.build_from_metadata(metadata), build_run_warnings(metadata)
         except Exception:
             logger.exception("could not read what job %r measured", job_id)
+            return None, ()
+
+    def _find_solved_metadata(
+        self, run: Run, version_id: VersionId | None
+    ) -> Mapping[str, MetadataValue] | None:
+        handovers = find_handover_run(run.input, run.target)
+        if handovers is not None:
+            return self._handover.read_metadata(handovers.target.keys)
+        network = find_versioned_network(run.input, run.target)
+        if network is None or version_id is None:
             return None
+        key = read_current_key(self._projects, self._networks, run, network)
+        return self._networks.get_record(key, version_id=version_id).metadata
 
     def _get_solver(self, framework: str) -> Solver:
         # Translate every resolution failure into the one SolveError channel.

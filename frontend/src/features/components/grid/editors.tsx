@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { cn } from "cn";
 import {
 	type ChangeEvent,
@@ -9,8 +10,12 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { type DataGridEditorProps, editorPortalClass } from "#/lib/data-grid";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import {
+	cellsOf,
+	type DataGridEditorProps,
+	editorPortalClass,
+	type PastedCell,
+} from "#/lib/data-grid";
 import { Alert } from "#/ui/components/alert";
 import { Input } from "#/ui/components/input";
 import {
@@ -19,17 +24,19 @@ import {
 	InputGroupInput,
 } from "#/ui/components/input-group";
 import { type DraftRow, overlayRows } from "../draft/draft";
-import { type FieldHelper, FieldHelperButton } from "../field-helper";
 import {
-	type NetworkScope,
-	ReferenceCommand,
-	type ReferenceTarget,
-} from "../reference-command";
-import { componentRowsQueryOptions } from "../rows/component-rows";
+	type FieldHelper,
+	FieldHelperButton,
+	helpersFor,
+} from "../field-helper";
+import { type NetworkScope, ReferenceCommand } from "../reference-command";
+import { componentRowsWithOutputsQueryOptions } from "../rows/component-rows";
 import { useDraft } from "../use-draft";
-import { isNumeric } from "./grid-fields";
+import { isNumeric, referenceTargets } from "./grid-fields";
+import { useEditScope } from "./grid-scope";
 import {
 	defaultPlaceholder,
+	hasShownDefault,
 	nameProblem,
 	namesInUse,
 	parseValue,
@@ -41,6 +48,7 @@ export interface EditContext extends NetworkScope {
 	helpers: readonly FieldHelper[];
 	edit: (row: DraftRow, field: string, value: unknown) => void;
 	rename: (row: DraftRow, name: string) => void;
+	writeCells: (cells: readonly PastedCell[]) => void;
 }
 
 type EditorProps = DataGridEditorProps<DraftRow>;
@@ -61,9 +69,9 @@ function EditorPanel({
 }
 
 function defaultLabel(field: FieldDescription): string {
-	return field.default === null || field.default === ""
-		? "Reset to default"
-		: `Reset to default (${String(field.default)})`;
+	return hasShownDefault(field)
+		? `Reset to default (${String(field.default)})`
+		: "Reset to default";
 }
 
 // Enter or a click elsewhere keeps a valid edit; Escape, or an edit that does not
@@ -78,6 +86,7 @@ export function TextEditor({
 	onCommit,
 	close,
 	addon,
+	onCommitAll,
 }: {
 	label: string;
 	initial: string;
@@ -89,6 +98,8 @@ export function TextEditor({
 	close: () => void;
 	// Ends the edit with `value`, whatever has been typed.
 	addon?: (commit: (value: unknown) => void) => ReactNode;
+	// Takes a Ctrl/Cmd+Enter in place of `onCommit`, once the text checks.
+	onCommitAll?: (text: string, value: unknown) => void;
 }) {
 	const [text, setText] = useState(initial);
 	const [error, setError] = useState<string>();
@@ -123,13 +134,19 @@ export function TextEditor({
 		close();
 	};
 
-	const submit = (): boolean => {
+	const submit = (all: boolean): boolean => {
 		const checked = check(text);
 		if ("error" in checked) {
 			setError(checked.error);
 			return false;
 		}
-		commit(checked.value);
+		if (all && onCommitAll !== undefined) {
+			pending.current.settled = true;
+			onCommitAll(text, checked.value);
+			close();
+		} else {
+			commit(checked.value);
+		}
 		return true;
 	};
 
@@ -159,7 +176,7 @@ export function TextEditor({
 				return;
 			}
 			event.preventDefault();
-			if (!submit()) {
+			if (!submit(event.ctrlKey || event.metaKey)) {
 				event.stopPropagation();
 			}
 		},
@@ -205,101 +222,105 @@ function asText(value: unknown): string {
 	return value === null || value === undefined ? "" : String(value);
 }
 
-export function valueEditor(
-	field: FieldDescription,
-	fields: readonly FieldDescription[],
-	context: EditContext,
-	helpers: readonly FieldHelper[],
-) {
-	return function ValueEditor({ row, close, cell }: EditorProps) {
-		const initial = asText(row.body[field.name]);
-		return (
-			<TextEditor
-				label={field.display_name}
-				initial={initial}
-				placeholder={defaultPlaceholder(field)}
-				numeric={isNumeric(field)}
-				cell={cell}
-				check={(text) => parseValue(field, text)}
-				onCommit={(value) => context.edit(row, field.name, value)}
-				close={close}
-				{...(helpers.length > 0 && {
-					addon: (commit) =>
-						helpers.map((helper) => (
-							<FieldHelperButton
-								key={helper.label}
-								helper={helper}
-								context={{
-									project: context.project,
-									network: context.network,
-									framework: context.framework,
-									type: context.type,
-									fields,
-									values: row.body,
-								}}
-								field={field}
-								current={initial}
-								popupClassName={editorPortalClass}
-								onUse={commit}
-							/>
-						)),
-				})}
+export function ValueEditor({ row, colId, close, cell, range }: EditorProps) {
+	const { fields, context, field } = useEditScope(colId);
+	if (field === undefined) {
+		return null;
+	}
+	const helpers = helpersFor(context.helpers, field, context.type);
+	const initial = asText(row.body[field.name]);
+	return (
+		<TextEditor
+			label={field.display_name}
+			initial={initial}
+			placeholder={defaultPlaceholder(field)}
+			numeric={isNumeric(field)}
+			cell={cell}
+			check={(text) => parseValue(field, text)}
+			onCommit={(value) => context.edit(row, field.name, value)}
+			onCommitAll={(text, value) =>
+				range === undefined
+					? context.edit(row, field.name, value)
+					: context.writeCells(cellsOf(range, () => text))
+			}
+			close={close}
+			{...(helpers.length > 0 && {
+				addon: (commit) =>
+					helpers.map((helper) => (
+						<FieldHelperButton
+							key={helper.label}
+							helper={helper}
+							context={{
+								project: context.project,
+								network: context.network,
+								framework: context.framework,
+								type: context.type,
+								fields,
+								values: row.body,
+							}}
+							field={field}
+							current={initial}
+							popupClassName={editorPortalClass}
+							onUse={commit}
+						/>
+					)),
+			})}
+		/>
+	);
+}
+
+export function ReferenceEditor({ row, colId, close }: EditorProps) {
+	const { context, field } = useEditScope(colId);
+	if (field === undefined) {
+		return null;
+	}
+	const pick = (value: string | null) => {
+		context.edit(row, field.name, value);
+		close();
+	};
+	return (
+		<EditorPanel title={field.display_name}>
+			<ReferenceCommand
+				scope={context}
+				field={field}
+				targets={referenceTargets(field.references, context.tokens)}
+				current={row.body[field.name]}
+				onPick={pick}
+				resetLabel={defaultLabel(field)}
 			/>
-		);
-	};
+		</EditorPanel>
+	);
 }
 
-export function referenceEditor(
-	field: FieldDescription,
-	targets: readonly ReferenceTarget[],
-	context: EditContext,
-) {
-	return function ReferenceEditor({ row, close }: EditorProps) {
-		const pick = (value: string | null) => {
-			context.edit(row, field.name, value);
-			close();
-		};
-		return (
-			<EditorPanel title={field.display_name}>
-				<ReferenceCommand
-					scope={context}
-					field={field}
-					targets={targets}
-					current={row.body[field.name]}
-					onPick={pick}
-					resetLabel={defaultLabel(field)}
-				/>
-			</EditorPanel>
-		);
-	};
-}
-
-export function nameEditor(context: EditContext) {
-	return function NameEditor({ row, close, cell }: EditorProps) {
-		const { data } = useSuspenseQuery(
-			componentRowsQueryOptions(context.project, context.network, context.type),
-		);
-		const draft = useDraft(context.project, context.network);
-		const rows = overlayRows(
-			draft,
+export function NameEditor({ row, colId, close, cell }: EditorProps) {
+	const { context } = useEditScope(colId);
+	const { data } = useSuspenseQuery(
+		componentRowsWithOutputsQueryOptions(
+			context.project,
+			context.network,
 			context.type,
-			context.componentType,
-			data.items,
-		);
-		const inUse = namesInUse(rows.filter((other) => other.key !== row.key));
-		return (
-			<TextEditor
-				label="Name"
-				initial={row.body.name}
-				cell={cell}
-				check={(text) => {
-					const name = text.trim();
-					const problem = nameProblem(name, row.body.name, inUse);
-					return problem === undefined ? { value: name } : { error: problem };
-				}}
-				onCommit={(name) => context.rename(row, name as string)}
-				close={close}
-			/>
-		);
-	};
+		),
+	);
+	const draft = useDraft(context.project, context.network);
+	const rows = overlayRows(
+		draft,
+		context.type,
+		context.componentType,
+		data.items,
+	);
+	const inUse = namesInUse(rows.filter((other) => other.key !== row.key));
+	return (
+		<TextEditor
+			label="Name"
+			initial={row.body.name}
+			cell={cell}
+			check={(text) => {
+				const name = text.trim();
+				const problem = nameProblem(name, row.body.name, inUse);
+				return problem === undefined ? { value: name } : { error: problem };
+			}}
+			onCommit={(name) => context.rename(row, name as string)}
+			close={close}
+		/>
+	);
 }

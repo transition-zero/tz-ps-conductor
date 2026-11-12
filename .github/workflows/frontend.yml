@@ -1,27 +1,36 @@
 name: Frontend
 
-# `contracts/**` is in the filter because the SDK is generated from it: a contract
-# change with no frontend change still has to prove the committed client still
-# matches. Biome and the boundary check are not here — lint.yml runs the root
-# `make lint`, which covers both for this side already.
+# `contracts/**` is in the filter because the expression parser is generated from
+# it, and `frontend-sdk/**` because the app compiles the SDK as its own source; the
+# SDK's drift check is in frontend-sdk.yml. Biome, and with it the layer rules, is
+# not here — lint.yml runs the root `make lint`, which covers this side already.
 on:
   push:
     branches: [main]
     paths:
       - "frontend/**"
       - "!frontend/**/*.md"
+      - "frontend-sdk/**"
+      - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend.yml"
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "frontend/**"
       - "!frontend/**/*.md"
+      - "frontend-sdk/**"
+      - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend.yml"
 
 permissions:
   contents: read
+
+# A PR labelled `macos`, from this repository and not a fork, also runs the check on the
+# self-hosted Mac, but only if it touches the paths above: they filter `labeled` too.
+# `labeled` fires for every label, so each other job skips a `labeled` run and only the
+# macOS one acts on it.
 
 # Every `run` step executes inside frontend/. This does NOT apply to `uses:`
 # actions, whose paths stay repo-relative.
@@ -32,40 +41,45 @@ defaults:
 jobs:
   check:
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
-    runs-on: ubuntu-latest
+      || github.event.pull_request.base.ref == 'main')
+      && (github.event.action != 'labeled'
+      || github.event.label.name == 'macos' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+    strategy:
+      fail-fast: false
+      # A `labeled` run is the macOS leg alone: the Linux one already ran on the push.
+      matrix:
+        os: ${{ fromJSON(github.event.action == 'labeled' && '["macos-self-hosted"]' || contains(github.event.pull_request.labels.*.name, 'macos') && github.event.pull_request.head.repo.full_name == github.repository && '["ubuntu-latest", "macos-self-hosted"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # src/sdk/generated is committed, so this is what stops it drifting from the
-      # contract. It runs first: everything below compiles against its output.
-      - name: Regenerate the API client
-        run: make api
+      # The expression parser is committed, so this is what stops it drifting from
+      # contracts/grammar. antlr-ng generates it with no Java.
+      - name: Regenerate the expression parser
+        run: make grammar
 
-      # git diff cannot see a file Orval has only just created, so a new contract
-      # path would otherwise slip through as an uncommitted, untracked client.
-      - name: Check the committed client matches the contract
+      - name: Check the committed parser matches the grammar
         run: |
-          git diff --exit-code -- src/sdk/generated
-          untracked=$(git ls-files --others --exclude-standard -- src/sdk/generated)
+          git diff --exit-code -- src/lib/expressions/generated
+          untracked=$(git ls-files --others --exclude-standard -- src/lib/expressions/generated)
           if [ -n "$untracked" ]; then
             echo "Generated but not committed:" >&2
             echo "$untracked" >&2
@@ -75,7 +89,9 @@ jobs:
       - name: Typecheck
         run: make typecheck
 
+      # Linux runs the tests in the `test` job's shards.
       - name: Test
+        if: matrix.os == 'macos-self-hosted'
         run: make test
 
       # An import can resolve for tsc and vitest but not for the bundler, so the
@@ -83,7 +99,45 @@ jobs:
       - name: Build
         run: make build
 
+      - name: Check the build holds no mocks
+        run: make mocks-check
+
       # The build regenerates the route tree, so a hand edit to it, or a new route
       # whose regenerated tree was not committed, shows up here as a diff.
       - name: Check the committed route tree matches the routes
         run: git diff --exit-code -- src/routeTree.gen.ts
+
+  # A runner has two cores, so vitest's `maxWorkers: "50%"` gives it one worker; the
+  # files split across runners instead.
+  test:
+    if: >-
+      (github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm test --shard=${{ matrix.shard }}

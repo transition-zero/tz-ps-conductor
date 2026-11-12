@@ -12,16 +12,17 @@ missing is reconciled the same way an edited one is
 
 from __future__ import annotations
 
+import json
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from shutil import rmtree
 from typing import Any, NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import SolveResult
-from tz_ps_datawarehouse.adapters.outbound._series_codec import Row, StoredSeries
+from tz_ps_datawarehouse import CorruptRecordError, SolveResult, StepSave
+from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     json_network_warehouse,
@@ -50,15 +51,19 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
+    AuthoringStep,
     ComponentKey,
     ComponentModel,
-    ExtendedFloat,
+    FloatArray,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     Parameter,
     ProjectModel,
     RunAttempt,
+    RunValueKind,
+    RunValueName,
+    SeriesIdentity,
 )
 from tz_ps_ports import NetworkHandover
 
@@ -123,11 +128,13 @@ def _solved_handover(build_solved_handover: Callable[..., Any]) -> NetworkHandov
     return handover
 
 
-def _solved_values(network: NetworkModel) -> tuple[ExtendedFloat, ...] | None:
+def _solved_values(network: NetworkModel) -> tuple[float, ...] | None:
     """What the solve wrote for the one component it wrote for, if anything."""
     held = network.find_component(_SOLVED)
     assert held is not None
-    return {parameter.attribute: parameter.values for parameter in held.parameters}.get("p")
+    return {
+        parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+    }.get("p")
 
 
 class TestTheImportLeavesItsSource:
@@ -152,6 +159,34 @@ class TestTheImportLeavesItsSource:
 
         # Assert
         assert git.networks.list_versions(KEY)[0].authoring_import_id == "import-1"
+
+    def test_the_network_it_imported_names_the_workflow_step_that_created_it(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        step = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+        original = _json_pair(tmp_path)
+        original.projects.create(ProjectModel(name="acme"))
+        original.networks.add(_network(), "workflow save", authoring_step=step)
+
+        # Act
+        git = _git_pair(tmp_path)
+
+        # Assert
+        assert git.networks.list_versions(KEY)[0].authoring_step == step
+
+    def test_a_malformed_workflow_step_is_a_corrupt_record(self, tmp_path: Path) -> None:
+        # Arrange
+        original = _json_pair(tmp_path)
+        original.projects.create(ProjectModel(name="acme"))
+        original.networks.add(_network(), "v1")
+        record = build_network_record_path(tmp_path, KEY.project, KEY.name)
+        stored = json.loads(record.read_text(encoding="utf-8"))
+        record.write_text(json.dumps({**stored, "authoring_step": "not a step"}), encoding="utf-8")
+
+        # Act and assert
+        with pytest.raises(CorruptRecordError, match="baseline"):
+            _git_pair(tmp_path)
 
     @pytest.mark.parametrize(
         ("earlier", "earlier_import_id"),
@@ -185,6 +220,57 @@ class TestTheImportLeavesItsSource:
         assert [version.version_id for version in recreated.networks.list_versions(KEY)] == [
             refs.current
         ]
+
+    def test_a_run_s_values_survive_the_import_and_a_mirror_republish(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        json = _json_pair(tmp_path)
+        json.projects.create(ProjectModel(name="acme"))
+        created = json.networks.add(_solvable(), "v1")
+        solved = build_solved_handover(
+            run_values=[("measure", "capex", "Generator", "gas", "north", None, 10.0)]
+        )
+        json.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1"), solved.handover),
+            "run output",
+            parent_version_id=created.version_id,
+        )
+        expected = [RunValueName(RunValueKind.MEASURE, "capex")]
+
+        # Act
+        git = _git_pair(tmp_path)
+
+        # Assert
+        assert git.networks.list_run_value_names(KEY) == expected
+        _strip_the_mirror(tmp_path, KEY)
+        republished = _git_pair(tmp_path)
+        assert republished.networks.list_run_value_names(KEY) == expected
+        assert JsonNetworkWarehouse(tmp_path).list_run_value_names(KEY) == expected
+
+    def test_a_network_recreated_on_json_leaves_no_run_values_added_to_its_old_history(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        first = git.networks.add(_network(), "v1", authoring_import_id="import-1")
+        added = build_solved_handover(
+            run_values=[("measure", "revenue", "Generator", "gas", None, None, 70.0)],
+            computed_measures=("revenue",),
+            prefix="measures/run-1",
+        ).handover.run_values
+        git.networks.update_run_values(KEY, added, version_id=first.version_id)
+        json = _json_pair(tmp_path)
+        json.networks.delete(KEY)
+        json.networks.add(_network(), "Import iberia.nc", authoring_import_id="import-2")
+
+        # Act
+        _git_pair(tmp_path)
+
+        # Assert
+        assert _git.list_refs(tmp_path, _git.RUN_VALUES_REFS_PREFIX) == []
 
     def test_the_project_it_imported_is_still_readable_on_json(self, tmp_path: Path) -> None:
         _json_pair(tmp_path).projects.create(ProjectModel(name="acme", description="kept"))
@@ -259,6 +345,50 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
         assert mirrored.network.status is NetworkStatus.SUCCEEDED
         assert _solved_values(mirrored.network) == (1.5, 2.5, 3.5)
+
+    def test_a_successful_run_publishes_its_run_values_where_json_reads_them(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        created = git.networks.add(_solvable(), "v1")
+        solved = build_solved_handover(
+            run_values=[("measure", "capex", "Generator", "gas", "north", None, 10.0)]
+        )
+
+        git.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1"), solved.handover),
+            "run output",
+            parent_version_id=created.version_id,
+        )
+
+        assert JsonNetworkWarehouse(tmp_path).list_run_value_names(KEY) == [
+            RunValueName(RunValueKind.MEASURE, "capex")
+        ]
+
+    def test_a_solve_s_commit_names_its_run_values_file_as_every_earlier_release_did(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        created = git.networks.add(_solvable(), "v1")
+        solved = build_solved_handover(
+            run_values=[("measure", "capex", "Generator", "gas", "north", None, 10.0)]
+        )
+
+        # Act
+        info = git.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1"), solved.handover),
+            "run output",
+            parent_version_id=created.version_id,
+        )
+
+        # Assert
+        listed = _git._run_git(["ls-tree", "-r", "--name-only", info.version_id], cwd=tmp_path)
+        assert "run_values.parquet" in {Path(line).name for line in listed.decode().splitlines()}
 
     def test_a_successful_run_a_person_overtook_leaves_the_json_record(
         self, tmp_path: Path, build_solved_handover: Callable[..., Any]
@@ -346,9 +476,60 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
+
+    def test_a_save_writes_its_long_series_once(self, tmp_path: Path) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        written: list[Path] = []
+        write = StoredSeries.write
+
+        def counting_write(dataset: StoredSeries, *arguments: Any, **options: Any) -> None:
+            written.append(dataset.location)
+            write(dataset, *arguments, **options)
+
+        # Act
+        # Its own context: `undo` on the test's `monkeypatch` would also undo
+        # `clear_registry`.
+        with pytest.MonkeyPatch.context() as counting:
+            counting.setattr(StoredSeries, "write", counting_write)
+            git.networks.add(_build_long_series_network(), "v1")
+
+        # Assert
+        assert len(written) == 1, written
+
+    def test_the_json_record_holds_the_partitions_the_commit_holds_byte_for_byte(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+
+        # Act
+        git.networks.add(_build_long_series_network(_ROWS_DUCKDB_WRITES_IN_PARALLEL), "v1")
+
+        # Assert
+        current = GitJsonNetworkWarehouse.build_network_current_ref(
+            encode_project_segment(KEY.project), encode_segment(KEY.name)
+        )
+        commit_sha = _git.find_ref_sha(tmp_path, current)
+        assert commit_sha is not None
+        committed = {
+            path: _git.read_blob(tmp_path, blob_sha)
+            for path, blob_sha in _git.list_blobs_under(tmp_path, commit_sha, "series")
+        }
+        [directory] = list_series_directories(
+            build_network_record_path(tmp_path, KEY.project, KEY.name)
+        )
+        mirrored = {
+            f"series/{file.relative_to(directory).as_posix()}": file.read_bytes()
+            for file in directory.rglob("*.parquet")
+        }
+        assert committed
+        assert mirrored == committed
 
     def test_the_json_record_carries_gits_creation_time(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -371,6 +552,33 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         # Assert
         json_networks = JsonNetworkWarehouse(tmp_path)
         assert json_networks.list_versions(KEY)[0].authoring_import_id == "import-1"
+
+    def test_the_json_record_names_the_workflow_step_that_created_it(self, tmp_path: Path) -> None:
+        # Arrange
+        step = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+
+        # Act
+        git.networks.add(_network(), "workflow save", authoring_step=step)
+
+        # Assert
+        assert JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].authoring_step == step
+
+    def test_the_json_record_names_no_step_after_a_later_step_save(self, tmp_path: Path) -> None:
+        # Arrange
+        step = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        first = git.networks.add(_network(), "v1")
+
+        # Act
+        git.networks.update(
+            KEY, StepSave(_network(), step), "workflow save", parent_version_id=first.version_id
+        )
+
+        # Assert
+        assert JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].authoring_step is None
 
     def test_a_rejected_ref_write_writes_no_json_record(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -660,6 +868,22 @@ class TestAMirrorRecordThatWentMissing:
             JsonProjectWarehouse(tmp_path, json_networks).get("acme").project.description == "kept"
         )
 
+    def test_a_root_that_was_never_mirrored_logs_no_error(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.networks.add(_network(), "v1")
+        _strip_the_mirror(tmp_path, KEY)
+        rmtree(tmp_path / "projects")
+
+        # Act
+        with caplog.at_level(logging.DEBUG):
+            _git_pair(tmp_path)
+
+        # Assert
+        assert [record for record in caplog.records if record.levelno >= logging.ERROR] == []
+
     def test_a_network_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
@@ -695,6 +919,22 @@ class TestAMirrorRecordThatWentMissing:
         # Assert
         json_networks = JsonNetworkWarehouse(tmp_path)
         assert json_networks.list_versions(KEY)[0].authoring_import_id == "import-1"
+
+    def test_the_backfilled_record_names_the_workflow_step_that_created_it(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        step = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.networks.add(_network(), "workflow save", authoring_step=step)
+        _strip_the_mirror(tmp_path, KEY)
+
+        # Act
+        _git_pair(tmp_path)
+
+        # Assert
+        assert JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].authoring_step == step
 
     def test_a_project_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -812,9 +1052,9 @@ class TestAMirrorRecordThatWentMissing:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
 
     def test_the_backfill_decodes_no_partition(self, tmp_path: Path) -> None:
         """`StoredSeries.read` is the only route a stored number takes into Python, so
@@ -823,7 +1063,7 @@ class TestAMirrorRecordThatWentMissing:
         generators over a year of hours."""
         values = _seed_a_long_series(tmp_path)
 
-        def _refuse(dataset: StoredSeries) -> Iterator[Row]:
+        def _refuse(dataset: StoredSeries) -> dict[SeriesIdentity, FloatArray]:
             raise AssertionError("a backfill must decode no partition")
 
         # Its own context, not the test's `monkeypatch`: `undo` on that one would also
@@ -835,9 +1075,25 @@ class TestAMirrorRecordThatWentMissing:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
+
+
+_ROWS_DUCKDB_WRITES_IN_PARALLEL = 200_000
+"""Per series, over four series: enough rows that two writes of them give different
+bytes, which a save that wrote its partitions twice would show."""
+
+
+def _build_long_series_network(length: int = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1) -> NetworkModel:
+    values = tuple(index / 7 for index in range(length))
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(len(values)))
+    for name in ("gas", "wind", "solar", "hydro"):
+        generator = ComponentModel(name=name, component_type="Generator")
+        network.add_or_replace(generator)
+        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+    return network
 
 
 def _seed_a_long_series(root: Path) -> tuple[float, ...]:

@@ -1,10 +1,10 @@
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.13"
 # ///
 """Emit the Python versions CI runs on, derived from ``requires-python``.
 
-Writes ``key=value`` lines for ``$GITHUB_OUTPUT``: ``all`` is the JSON matrix
-of every supported 3.x, ``latest`` is the newest of them.
+Writes ``version=3.x``, the floor that pull requests and the shipped builds use, and
+``all=["3.x", ...]``, every version the nightly tests, for ``$GITHUB_OUTPUT``.
 """
 
 from __future__ import annotations
@@ -18,14 +18,14 @@ from pathlib import Path
 _PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 # Only `>=3.x` and `<3.x` are understood; anything else raises rather than
-# guessing a matrix from a specifier this cannot evaluate.
+# guessing a version from a specifier this cannot evaluate.
 _CLAUSE = re.compile(r"(?P<operator>>=|<)3\.(?P<minor>\d+)")
 
 
 def main() -> int:
-    versions = supported_versions(read_requires_python())
-    print(f"all={json.dumps(versions)}")
-    print(f"latest={versions[-1]}")
+    supported = list_supported_versions(read_requires_python())
+    print(f"version={supported[0]}")
+    print(f"all={json.dumps(supported, separators=(',', ':'))}")
     return 0
 
 
@@ -35,13 +35,11 @@ def read_requires_python() -> str:
     return requires_python
 
 
-def supported_versions(requires_python: str) -> list[str]:
-    """Every supported 3.x, oldest first."""
+def list_supported_versions(requires_python: str) -> list[str]:
     oldest, beyond_newest = _bounds(requires_python)
-    versions = [f"3.{minor}" for minor in range(oldest, beyond_newest)]
-    if not versions:
-        raise ValueError(f"requires-python {requires_python!r} admits no version")
-    return versions
+    if beyond_newest <= oldest:
+        raise ValueError(f"requires-python {requires_python!r} admits no 3.x")
+    return [f"3.{minor}" for minor in range(oldest, beyond_newest)]
 
 
 def _bounds(requires_python: str) -> tuple[int, int]:

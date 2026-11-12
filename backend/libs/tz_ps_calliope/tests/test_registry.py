@@ -20,6 +20,7 @@ from tz_ps_calliope.registry import (
     parse_registry,
     read_registry_version,
 )
+from tz_ps_expressions import find_built_in, find_measure
 
 requires_calliope = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
@@ -127,6 +128,31 @@ def test_every_output_records_its_foreach() -> None:
         "datesteps",
     )
     assert registry.math_files["milp"].dimensions == ()
+
+
+@pytest.mark.parametrize(
+    ("measure", "source"),
+    [
+        ("optimal_capacity", "flow_cap"),
+        ("supply", "flow_out"),
+        ("withdrawal", "flow_in"),
+        ("capex", "cost"),
+        ("opex", "cost"),
+        ("capacity_factor", "capacity_factor"),
+    ],
+)
+def test_a_measure_on_calliope_is_in_the_unit_the_registry_gives_its_source(
+    measure: str, source: str
+) -> None:
+    # Arrange
+    declared = find_measure(measure) or find_built_in(measure)
+    assert declared is not None
+
+    # Act
+    unit = declared.get_unit("calliope")
+
+    # Assert
+    assert unit == load_registry().entries[source].unit
 
 
 def test_the_four_global_settings_are_declared_as_settings() -> None:
@@ -245,12 +271,6 @@ def test_the_loader_resolves_a_scalar_as_calliope_does(scalar: str) -> None:
     theirs = YAML(typ="safe").load(f"a: {scalar}")["a"]
 
     assert (type(ours), repr(ours)) == (type(theirs), repr(theirs))
-
-
-def test_a_non_finite_float_hashes_as_its_sentinel() -> None:
-    assert hash_math_content({"a": float("inf")}) == hash_math_content({"a": "Infinity"})
-    assert hash_math_content({"a": float("nan")}) == hash_math_content({"a": "NaN"})
-    assert hash_math_content({"a": 1}) != hash_math_content({"a": 2})
 
 
 def test_a_dotted_key_hashes_as_the_nested_mapping_calliope_expands_it_to() -> None:

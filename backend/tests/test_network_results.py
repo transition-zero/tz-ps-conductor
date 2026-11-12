@@ -4,27 +4,107 @@ objective, which read the results a network holds."""
 
 from __future__ import annotations
 
+import json
 import math
 import subprocess
 import sys
 
+import numpy as np
 import pandas as pd
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import ProjectNotFoundError, SolveResult
+from tz_ps_datawarehouse import ProjectNotFoundError, SolveResult, WarehouseKind
 from tz_ps_models import (
     NetworkModel,
     NetworkStatus,
     RunAttempt,
     UnknownComponentTypeError,
+    VersionInfo,
 )
 from tz_ps_pypsa.models import Generator
 
 from tests.conftest import SolvedGenerators, TwiceSolvedNetwork
 from tz_ps_composer import NetworkNotSolvedError
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
+
+
+@pytest.fixture(
+    params=[WarehouseKind.GIT, WarehouseKind.NON_VERSIONED], ids=lambda kind: kind.value
+)
+def warehouse_kind(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> WarehouseKind:
+    kind: WarehouseKind = request.param
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"warehouse_kind": kind.value}}))
+    clear_dependencies()
+    return kind
+
+
+def _publish_a_solve_of(parent: VersionInfo) -> VersionInfo:
+    return get_warehouse().networks.update(
+        NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw").network_key,
+        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+        "results of run-1",
+        status=NetworkStatus.SUCCEEDED,
+        parent_version_id=parent.version_id,
+    )
+
+
+@pytest.mark.usefixtures("acme_framework")
+def test_the_network_a_solve_ran_against_answers_its_results(
+    warehouse_kind: WarehouseKind,
+) -> None:
+    # Arrange
+    project = Project.create("acme")
+    held = Network(name="baseline", framework="acme-fw")
+    saved = project.save_network(held, title="v1")
+    solved = _publish_a_solve_of(saved)
+
+    # Act
+    results = held.get_results()
+
+    # Assert
+    assert held.has_results()
+    assert results.version == solved.version_id
+    assert results.model.status is NetworkStatus.SUCCEEDED
+
+
+@pytest.mark.usefixtures("acme_framework")
+def test_an_edit_saved_after_the_solve_leaves_no_results(warehouse_kind: WarehouseKind) -> None:
+    # Arrange
+    project = Project.create("acme")
+    saved = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
+    _publish_a_solve_of(saved)
+    edited = project.get_network("baseline")
+    edited.description = "an edit after the solve"
+    edited.save(title="an edit after the solve")
+
+    # Act / Assert
+    assert not edited.has_results()
+    with pytest.raises(NetworkNotSolvedError):
+        edited.get_results()
+
+
+@pytest.mark.usefixtures("acme_framework")
+def test_on_git_a_version_before_a_hand_save_does_not_answer_the_solve_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"warehouse_kind": "GIT"}}))
+    clear_dependencies()
+    project = Project.create("acme")
+    held = Network(name="baseline", framework="acme-fw")
+    project.save_network(held, title="v1")
+    hand_saved = project.get_network("baseline")
+    hand_saved.description = "a hand save off v1"
+    _publish_a_solve_of(hand_saved.save(title="v2"))
+
+    # Act / Assert
+    assert not held.has_results()
+    with pytest.raises(NetworkNotSolvedError):
+        held.get_results()
 
 
 def test_results_are_the_solve_of_the_version_held(
@@ -156,7 +236,7 @@ def test_a_frame_puts_inputs_beside_outputs(solved_generators: SolvedGenerators)
     assert frame.loc["gas", "bus"] == "b0"
     assert frame.loc["wind", "bus"] == "b0"
     assert frame.loc["wind", "p_nom_extendable"] is True
-    assert pd.isna(frame.loc["wind", "marginal_cost"])
+    assert frame.isna().at["wind", "marginal_cost"]
 
 
 @pytest.mark.parametrize("component_type", ["generator", " Generator ", Generator])
@@ -194,7 +274,10 @@ def test_a_series_attribute_in_a_frame(solved_generators: SolvedGenerators) -> N
 
     assert list(frame.index) == ["gas", "wind"]
     assert frame.loc["wind", "p_nom_opt"] == 150.0
-    assert frame.loc["wind", "p_max_pu"] == (0.3, 0.7)
+    held = frame.loc["wind", "p_max_pu"]
+    assert isinstance(held, np.ndarray)
+    assert not held.flags.writeable
+    assert held.tolist() == [0.3, 0.7]
     assert frame.loc["gas", "p_max_pu"] == 0.9
 
 
@@ -229,7 +312,7 @@ def test_a_component_holding_no_attributes_keeps_its_row() -> None:
     frame = network.build_frame("Bus")
 
     assert list(frame.index) == ["b0", "b1"]
-    assert pd.isna(frame.loc["b0", "v_nom"])
+    assert frame.isna().at["b0", "v_nom"]
 
 
 def test_a_curve_sits_in_its_cell() -> None:
@@ -243,7 +326,7 @@ def test_a_curve_sits_in_its_cell() -> None:
     frame = network.build_frame("Generator")
 
     assert frame.loc["wind", "capital_cost"] == {0.0: 0.0, 500.0: 400.0}
-    assert pd.isna(frame.loc["gas", "capital_cost"])
+    assert frame.isna().at["gas", "capital_cost"]
 
 
 def test_an_unmapped_value_appears_as_a_column() -> None:
@@ -254,7 +337,7 @@ def test_an_unmapped_value_appears_as_a_column() -> None:
     frame = network.build_frame("Generator")
 
     assert frame.loc["gas", "planning_zone"] == "north"
-    assert pd.isna(frame.loc["wind", "planning_zone"])
+    assert frame.isna().at["wind", "planning_zone"]
     assert "unmapped" not in frame.columns
 
 
@@ -364,7 +447,10 @@ def test_a_results_network_on_an_unregistered_framework_answers_its_objective(
 
 
 def test_a_solved_network_with_no_objective_recorded(solved_project: Project) -> None:
-    assert solved_project.get_network("baseline").get_results().objective == "NaN"
+    objective = solved_project.get_network("baseline").get_results().objective
+
+    assert type(objective) is float
+    assert math.isnan(objective)
 
 
 @pytest.mark.parametrize("copy", ["saved again unedited", "parsed from a dump"])
@@ -385,25 +471,24 @@ def test_a_succeeded_network_answers_its_objective_without_get_results(
 @pytest.mark.parametrize(
     ("stored", "answer"),
     [
-        (math.inf, "Infinity"),
-        (-math.inf, "-Infinity"),
-        (math.nan, "NaN"),
-        ("Infinity", "Infinity"),
+        (math.inf, math.inf),
+        (-math.inf, -math.inf),
+        (math.nan, math.nan),
+        ("Infinity", math.inf),
+        ("NaN", math.nan),
     ],
 )
-def test_a_non_finite_objective_answers_its_extended_float_spelling(
-    solved_generators: SolvedGenerators, stored: object, answer: str
+def test_a_non_finite_objective_answers_a_float(
+    solved_generators: SolvedGenerators, stored: object, answer: float
 ) -> None:
     results = _read_results(solved_generators, metadata={"objective": stored})
 
-    assert results.objective == answer
+    assert type(results.objective) is float
+    assert repr(results.objective) == repr(answer)
 
 
-@pytest.mark.parametrize(
-    ("stored", "answer"),
-    [(math.inf, "Infinity"), (-math.inf, "-Infinity"), (math.nan, "NaN")],
-)
-def test_a_non_finite_objective_survives_a_save_and_a_reload(stored: float, answer: str) -> None:
+@pytest.mark.parametrize("stored", [math.inf, -math.inf, math.nan])
+def test_a_non_finite_objective_survives_a_save_and_a_reload(stored: float) -> None:
     network = _build_in_memory_generators()
     network.model.status = NetworkStatus.SUCCEEDED
     network.model.metadata = {"objective": stored}
@@ -411,4 +496,4 @@ def test_a_non_finite_objective_survives_a_save_and_a_reload(stored: float, answ
 
     project.save_network(network, title="by hand")
 
-    assert project.get_network("hand").objective == answer
+    assert repr(project.get_network("hand").objective) == repr(stored)

@@ -48,6 +48,10 @@ _Avoid_: Class, table, category
 One named item of one component type in a network, for example the generator `wind`.
 _Avoid_: Asset, element, object, row
 
+**Component selection**:
+The components of one component type that one read asks for, in name order. A selection can keep only the names that start with a prefix, skip a number of them, and stop after a count.
+_Avoid_: Slice, page, filter
+
 **Attribute**:
 One named property of a component type, for example `p_nom` or `bus`.
 _Avoid_: Field, column, property
@@ -59,6 +63,25 @@ _Avoid_: Parameter, setting
 **Output attribute**:
 An attribute that only a solve writes, for example the power `p` of a generator.
 _Avoid_: Result field, variable
+
+**Statistic**:
+A number, or a number for each component or timestep, worked out from the results of a run. A statistic is a Measure that the framework declares, or a custom statistic that a person writes on the network, which the API calls a derived value.
+_Avoid_: Metric, KPI
+
+**Measure**:
+A built-in statistic of a framework, worked out when a solve ends and stored with its run, for example `optimal_capacity` or `supply`.
+_Avoid_: Built-in value
+
+**Shadow price**:
+The change in the objective for one more unit of a constraint's limit, as the solver reports it. A component keeps it in an output attribute named `mu_…`, and a custom constraint reports its own as its dual.
+_Avoid_: Marginal price
+
+**Attribute group**:
+The section a client lists an attribute under, one of a fixed list that every framework shares and that the API publishes in column order, for example `capacity` or `unit_commitment`. An attribute has no group until its framework assigns one.
+_Avoid_: Category, section
+
+**`paired_input`**:
+For an output attribute, the input attribute of the same component type that it sits after and shares a group with, for example `p_nom` for `p_nom_opt`.
 
 **Constant**:
 One number that an attribute holds for every snapshot.
@@ -118,6 +141,10 @@ _Avoid_: Index, horizon, timesteps
 One point in time on the time axis, usually a date and time such as `2030-01-01 00:00`. No two snapshots of one time axis are the same.
 _Avoid_: Timestep, period, hour
 
+**Slice**:
+A new version that keeps only some snapshots of the time axis, and cuts every series to them.
+_Avoid_: Cut, trim, subset
+
 ### Versions
 
 **Version**:
@@ -127,6 +154,14 @@ _Avoid_: Revision, commit
 **Current version**:
 The version that a read of a network gives when the read names no version.
 _Avoid_: Latest, head, tip
+
+**Last updated**:
+For a network, when its current version was recorded, whether a person saved it or a solve wrote it. For a project, the later of its own last change and the last updated of each of its networks.
+_Avoid_: Modified, last edited, last activity
+
+**Last solve**:
+The solve state of a network's current version. Solves of earlier versions do not count: a network at version 10 that only version 9 was solved for reads not run.
+_Avoid_: Last run
 
 **Parent version**:
 The version that a new version was built on.

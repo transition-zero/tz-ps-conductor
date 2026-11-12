@@ -1,7 +1,9 @@
 """Turns a run's ``solve_params`` into the keyword arguments of ``Network.optimize``.
 
 Only a name the framework declares is read, so an unknown key never reaches PyPSA. With
-no params the call is ``optimize(include_objective_constant=False)``, as it always was.
+no params the call is ``optimize(solver_name='highs', io_api='direct', set_names=False,
+include_objective_constant=False, assign_all_duals=True)``; ``pass_names_to_solver`` is
+HiGHS's, and a run may turn it on. ``assign_all_duals`` is on unless a run turns it off.
 """
 
 from __future__ import annotations
@@ -10,12 +12,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from tz_ps_pypsa.solve_options import (
+    ALGORITHM,
+    ASSIGN_ALL_DUALS,
     CROSSOVER,
     HIGHS,
     HIGHS_SOLVER_OPTIONS,
     INCLUDE_OBJECTIVE_CONSTANT,
-    METHOD,
     MIP_GAP,
+    PASS_NAMES_TO_SOLVER,
     PYPSA_KEYWORD_OPTIONS,
     SOLVER,
     SOLVER_OPTIONS,
@@ -25,14 +29,19 @@ from tz_ps_pypsa.solve_options import (
 
 
 def build_optimize_arguments(params: Mapping[str, object]) -> dict[str, Any]:
+    """HiGHS gets the model directly, not through an LP file that HiGHS parses with every
+    name and linopy reads back whole, which peaks higher and runs slower. Without
+    ``pass_names_to_solver`` HiGHS logs rows and columns by index. Another solver keeps the file
+    route, the one tested with it."""
     arguments: dict[str, Any] = {}
-    solver = params.get(SOLVER)
-    if solver is not None:
-        arguments["solver_name"] = solver
-    solver_options = _build_highs_options(params) if solver in (None, HIGHS) else {}
-    if solver_options:
-        arguments["solver_options"] = solver_options
+    solver = params.get(SOLVER) or HIGHS
+    arguments["solver_name"] = solver
+    if solver == HIGHS:
+        if solver_options := _build_highs_options(params):
+            arguments["solver_options"] = solver_options
+        arguments |= {"io_api": "direct", "set_names": params.get(PASS_NAMES_TO_SOLVER) is True}
     arguments[INCLUDE_OBJECTIVE_CONSTANT] = False
+    arguments[ASSIGN_ALL_DUALS] = params.get(ASSIGN_ALL_DUALS) is not False
     for name in PYPSA_KEYWORD_OPTIONS:
         if params.get(name) is not None:
             arguments[name] = params[name]
@@ -44,8 +53,17 @@ def describe_optimize_call(arguments: Mapping[str, object]) -> str:
     return f"Solving with optimize({listed})"
 
 
+def build_solver_banner(arguments: Mapping[str, object]) -> str | None:
+    """HiGHS's own banner, which names its version, no longer reaches the run log."""
+    if arguments.get("solver_name", HIGHS) != HIGHS:
+        return None
+    import highspy
+
+    return f"Solving with HiGHS {highspy.Highs().version()}"  # type: ignore[no-untyped-call]
+
+
 _HIGHS_NAMES = {
-    METHOD: "solver",
+    ALGORITHM: "solver",
     THREADS: "threads",
     TIME_LIMIT: "time_limit",
     MIP_GAP: "mip_rel_gap",

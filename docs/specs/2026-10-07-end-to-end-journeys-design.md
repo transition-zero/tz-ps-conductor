@@ -195,7 +195,7 @@ Each journey is pinned by its spec. (V) marks a visual snapshot in light and dar
   - client name rules refuse a bad name;
   - a name that needs escaping (`50% RES + Việt Nam`) round-trips.
 - **On the project page:**
-  - rename and describe in place, with a refusal reverting;
+  - rename from the actions menu, a refusal staying in its dialog at the field; describe in place, a refusal reverting;
   - the networks grid lists versions and statuses. (V)
 - **Delete:** disabled while the project holds networks; an empty project deletes from its page and from the tree, with no stale row.
 

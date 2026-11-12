@@ -1,7 +1,6 @@
 import logging
 from typing import Any
 
-import numpy as np
 import pandas as pd
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -14,6 +13,11 @@ from tz_ps_models import (
 )
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
+from tz_ps_pypsa.component_names import (
+    build_groups_with_stripped_names,
+    find_name_changes,
+    log_name_changes,
+)
 from tz_ps_pypsa.constraint_import import import_constraints
 from tz_ps_pypsa.invalid_values import (
     find_invalid_fields,
@@ -55,21 +59,12 @@ def _as_python_scalar(value: Any) -> Any:
     """Turn a numpy scalar type (e.g. np.float64, np.int64, np.bool_) to native
     Python scalars, since ComponentModel only accepts bool | int | float | str."""
     item = getattr(value, "item", None)
-    python_scalar = item() if callable(item) else value
-
-    if isinstance(python_scalar, float):
-        if np.isnan(python_scalar):
-            return "NaN"
-        elif np.isinf(python_scalar):
-            return "Infinity" if python_scalar > 0 else "-Infinity"
-
-    return python_scalar
+    return item() if callable(item) else value
 
 
 def _is_scalar_equal(left: Any, right: Any) -> bool:
     """NaN-aware scalar equality: both NaN -> equal, one NaN -> not equal, else
-    compare through _as_python_scalar. Checks raw values first so pd.isna() sees a
-    real NaN before _as_python_scalar stringifies it."""
+    compare through _as_python_scalar."""
     left_absent, right_absent = pd.isna(left), pd.isna(right)
     if left_absent or right_absent:
         return bool(left_absent and right_absent)
@@ -140,8 +135,6 @@ def _build_unmapped_values(
     values: dict[str, Any] = {}
     for column in undeclared:
         raw = statics.at[component_name, column]
-        # Absence is judged on the raw value, before conversion: `_as_python_scalar`
-        # turns a NaN into the string "NaN", which reads as a value that is present.
         if raw is None or _is_missing(raw):
             continue
         value = _as_python_scalar(raw)
@@ -432,6 +425,9 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
     # then iterated again during import. Without this, a generator would be exhausted
     # by the first iteration and no components would be imported.
     network_components = tuple(raw_components)
+    name_changes = find_name_changes(network_components)
+    log_name_changes(name_changes)
+    network_components = build_groups_with_stripped_names(network_components, name_changes)
 
     referenced = _build_referenced_type_names(network_components)
 

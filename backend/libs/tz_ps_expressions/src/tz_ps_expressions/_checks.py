@@ -1,0 +1,395 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Protocol
+
+from tz_ps_expressions._dimensions import COMPONENTS, TIME
+from tz_ps_expressions._functions import find_function, list_functions
+from tz_ps_expressions._messages import build_check_message
+from tz_ps_expressions._tree import (
+    Call,
+    Comparison,
+    Condition,
+    Expression,
+    Filter,
+    FilterOperator,
+    LogicalNot,
+    LogicalOperation,
+    Negation,
+    Number,
+    Operation,
+    Operator,
+    ParsedConstraint,
+    Quantity,
+    Selection,
+    find_start,
+)
+from tz_ps_expressions.errors import ConstraintCheckError
+from tz_ps_expressions.kinds import AttributeKind
+from tz_ps_expressions.measures import Measure, find_built_in, find_measure
+
+_NAME_KEY = "name"
+_WHERE = "where"
+_RESULT_SUFFIX = "_opt"
+
+
+@dataclass(frozen=True)
+class AttributeFacts:
+    kind: AttributeKind
+    is_over_time: bool
+    references: str | None = None
+    """The one component type the attribute's value names, which a step follows."""
+
+
+class ConstraintLookup(Protocol):
+    """What a framework tells the checker about its attributes and a network."""
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None: ...
+
+    def has_network(self) -> bool:
+        """False where no network is at hand, which skips the alignment check."""
+        ...
+
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
+        """The sorted names of the components ``quantity``'s selection admits."""
+        ...
+
+
+@dataclass(frozen=True)
+class Shape:
+    has_components: bool
+    has_time: bool
+
+
+@dataclass(frozen=True)
+class _Checked:
+    shape: Shape
+    variable: str | None
+    """The first variable the expression holds, by name."""
+    names: frozenset[str] | None
+    """The components it is aligned over, where it has some and they are known."""
+    is_condition: bool = False
+
+
+_SCALAR = _Checked(Shape(has_components=False, has_time=False), None, None)
+
+
+@dataclass(frozen=True)
+class _Rules:
+    lookup: ConstraintLookup
+    derived_on: str | None = None
+    """The framework a derived value is read on, or None for a constraint."""
+
+
+def build_constraint_shape(parsed: ParsedConstraint, lookup: ConstraintLookup) -> Shape:
+    """The shape of the constraint's rows, by decision 20: ``sum`` and ``mean`` collapse
+    what ``over=`` names, or both; sides align by component name and broadcast a
+    dimension only one holds; one name written alone drops the component dimension.
+    Raises ``ConstraintCheckError`` at the first construct a constraint refuses."""
+    rules = _Rules(lookup)
+    left = _build_checked_value(parsed.left, rules)
+    right = _build_checked_value(parsed.right, rules)
+    return _build_combined(left, right, parsed.sense_position, parsed.sense_end).shape
+
+
+def build_derived_shape(expression: Expression, lookup: ConstraintLookup, framework: str) -> Shape:
+    """The shape of a derived value on ``framework``, by the rules of a constraint's shape.
+    It reads results and the measures ``framework`` provides, and multiplies or divides
+    anything, since it is evaluated after the solve. Raises ``ConstraintCheckError`` at the
+    first construct it refuses."""
+    return _build_checked_value(expression, _Rules(lookup, framework)).shape
+
+
+def _build_checked(node: Expression, rules: _Rules) -> _Checked:
+    match node:
+        case Number():
+            return _SCALAR
+        case Negation(operand=operand):
+            return _build_checked_value(operand, rules)
+        case Operation():
+            return _build_checked_operation(node, rules)
+        case Comparison() | LogicalOperation() | LogicalNot():
+            return _build_checked_condition(node, rules)
+        case Call():
+            return _build_checked_call(node, rules)
+        case Quantity():
+            return _build_checked_quantity(node, rules)
+        case Selection(component_type=component_type, position=position, end=end):
+            raise _build_error("selection", position, end, type=component_type)
+
+
+def _build_checked_value(node: Expression, rules: _Rules) -> _Checked:
+    checked = _build_checked(node, rules)
+    if checked.is_condition:
+        raise _build_error("condition_here", find_start(node), node.end)
+    return checked
+
+
+def _build_checked_condition(node: Condition, rules: _Rules) -> _Checked:
+    """A condition is a derived value's alone, by decision 5. Each side of a comparison is a
+    value, and each operand of ``and``, ``or`` and ``not`` a condition."""
+    if rules.derived_on is None:
+        raise _build_error("condition_in_constraint", find_start(node), node.end)
+    match node:
+        case Comparison(left=left, right=right, position=position):
+            checked = _build_combined(
+                _build_checked_value(left, rules),
+                _build_checked_value(right, rules),
+                position,
+                node.operator_end,
+            )
+        case LogicalOperation(operator=operator, left=left, right=right, position=position):
+            checked = _build_combined(
+                _build_checked_test(left, rules, operator),
+                _build_checked_test(right, rules, operator),
+                position,
+                node.operator_end,
+            )
+        case LogicalNot(operand=operand):
+            checked = _build_checked_test(operand, rules, "not")
+    return replace(checked, is_condition=True)
+
+
+def _build_checked_test(node: Expression, rules: _Rules, word: str) -> _Checked:
+    checked = _build_checked(node, rules)
+    if not checked.is_condition:
+        raise _build_error("condition_wanted", find_start(node), node.end, word=word)
+    return checked
+
+
+def _build_checked_operation(node: Operation, rules: _Rules) -> _Checked:
+    left = _build_checked_value(node.left, rules)
+    right = _build_checked_value(node.right, rules)
+    if rules.derived_on is None:
+        if node.operator is Operator.MULTIPLY and left.variable and right.variable:
+            raise _build_error("product", node.position, node.operator_end)
+        if node.operator is Operator.DIVIDE and right.variable:
+            raise _build_error("divisor", node.position, node.operator_end, name=right.variable)
+    return _build_combined(left, right, node.position, node.operator_end)
+
+
+def _build_combined(left: _Checked, right: _Checked, position: int, end: int) -> _Checked:
+    """``position`` and ``end`` mark what joins the two: an operator, a sense, or a call."""
+    names = left.names if right.names is None else right.names
+    if left.names is not None and right.names is not None:
+        names = left.names & right.names
+        if not names:
+            raise _build_error("intersection", position, end)
+    shape = Shape(
+        left.shape.has_components or right.shape.has_components,
+        left.shape.has_time or right.shape.has_time,
+    )
+    return _Checked(shape, left.variable or right.variable, names)
+
+
+def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
+    function = node.function
+    collapsing = list_functions("collapsing")
+    inputs_only = list_functions("inputs_only")
+    is_result = function in list_functions("results")
+    if is_result and rules.derived_on is None:
+        raise _build_error("measure", node.position, node.end, function=function)
+    if function in list_functions("run_level"):
+        return _build_checked_run_level(node)
+    if is_result:
+        assert rules.derived_on is not None
+        return _build_checked_measure(node, rules, rules.derived_on)
+    if function == _WHERE:
+        return _build_checked_where(node, rules)
+    if function not in collapsing | inputs_only:
+        raise _build_error("unknown_function", node.position, node.end, function=function)
+    _validate_arity(node)
+    if node.over is not None and node.over_position is not None:
+        if function not in collapsing:
+            raise _build_over_error("over_function", node, function=function)
+        if node.over not in (COMPONENTS, TIME):
+            raise _build_over_error("over", node)
+    argument = _build_checked(node.arguments[0], rules)
+    if argument.is_condition and function not in list_functions("conditional"):
+        raise _build_error("condition_here", find_start(node.arguments[0]), node.arguments[0].end)
+    if rules.derived_on is None and function in inputs_only and argument.variable:
+        raise _build_error(
+            "inputs_only", node.position, node.end, function=function, name=argument.variable
+        )
+    if function in list_functions("elementwise"):
+        return argument
+    shape = argument.shape
+    if node.over == COMPONENTS:
+        return _Checked(Shape(False, shape.has_time), argument.variable, None)
+    if node.over == TIME:
+        return _Checked(Shape(shape.has_components, False), argument.variable, argument.names)
+    return _Checked(Shape(False, False), argument.variable, None)
+
+
+def _validate_arity(node: Call) -> None:
+    signature = find_function(node.function)
+    assert signature is not None
+    if signature.min_arguments <= len(node.arguments) <= signature.max_arguments:
+        return
+    raise _build_error(signature.arity_message, node.position, node.end, function=node.function)
+
+
+def _build_checked_run_level(node: Call) -> _Checked:
+    """``total_timestep_weight()`` and ``objective()`` are one number for the whole run."""
+    if node.over is not None and node.over_position is not None:
+        raise _build_over_error("over_function", node, function=node.function)
+    _validate_arity(node)
+    return _SCALAR
+
+
+def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
+    """``where(condition, value)`` leaves out each cell the condition does not hold for, and
+    ``where(condition, value, otherwise)`` takes ``otherwise`` there (decision 24)."""
+    if rules.derived_on is None:
+        raise _build_error("condition_in_constraint", node.position, node.end)
+    if node.over is not None and node.over_position is not None:
+        raise _build_over_error("over_function", node, function=node.function)
+    _validate_arity(node)
+    condition, *values = node.arguments
+    checked = _build_checked_test(condition, rules, _WHERE)
+    for value in values:
+        checked = _build_combined(
+            checked, _build_checked_value(value, rules), node.position, node.end
+        )
+    return checked
+
+
+def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checked:
+    """A measure is stored per component, so it takes a selection of components, or none
+    for every component that holds it."""
+    function = node.function
+    measure = _get_measure(node, framework)
+    if node.over is not None and node.over_position is not None:
+        raise _build_over_error("over_function", node, function=function)
+    if len(node.arguments) > 1:
+        raise _build_error("arguments", node.position, node.end, function=function)
+    if not node.arguments:
+        return _Checked(Shape(True, measure.is_over_time), None, None)
+    selection = node.arguments[0]
+    if not isinstance(selection, Selection):
+        raise _build_error("measure_selection", node.position, node.end, function=function)
+    has_components = not is_one_name(selection.filters)
+    lookup = rules.lookup
+    names = (
+        frozenset(lookup.list_matches(selection))
+        if has_components and lookup.has_network()
+        else None
+    )
+    return _Checked(Shape(has_components, measure.is_over_time), None, names)
+
+
+def _get_measure(node: Call, framework: str) -> Measure:
+    measure = find_measure(node.function) or find_built_in(node.function)
+    if measure is None:
+        raise _build_error("not_yet", node.position, node.end, function=node.function)
+    if framework.strip().lower() not in measure.frameworks:
+        raise _build_error(
+            "no_prices" if measure.is_priced else "unavailable",
+            node.position,
+            node.end,
+            function=node.function,
+            framework=framework,
+        )
+    return measure
+
+
+def validate_derived_measures(expression: Expression, framework: str) -> None:
+    """Raises ``ConstraintCheckError`` at the first call of a result that ``framework``
+    does not provide, for a framework that cannot check a derived value's names."""
+    match expression:
+        case Negation(operand=operand) | LogicalNot(operand=operand):
+            validate_derived_measures(operand, framework)
+        case (
+            Operation(left=left, right=right)
+            | Comparison(left=left, right=right)
+            | LogicalOperation(left=left, right=right)
+        ):
+            validate_derived_measures(left, framework)
+            validate_derived_measures(right, framework)
+        case Call(function=function, arguments=arguments):
+            if function in list_functions("results") - list_functions("run_level"):
+                _get_measure(expression, framework)
+            for argument in arguments:
+                validate_derived_measures(argument, framework)
+
+
+def _build_checked_quantity(node: Quantity, rules: _Rules) -> _Checked:
+    lookup = rules.lookup
+    for found in node.filters:
+        if found.step is not None:
+            where = (found.position, found.end)
+            target = _get_step_target(lookup, node.component_type, found.key, where)
+            facts = _get_facts(lookup, target, found.step, where)
+            if facts.kind is not AttributeKind.INPUT:
+                raise _build_error(
+                    "filter_input",
+                    *where,
+                    name=f"{target}.{found.step}",
+                    kind=facts.kind.value,
+                )
+    owner = node.component_type
+    if node.step is not None and node.step_position is not None and node.step_end is not None:
+        owner = _get_step_target(lookup, owner, node.step, (node.step_position, node.step_end))
+    where = (node.attribute_position, node.attribute_end)
+    facts = _get_facts(lookup, owner, node.attribute, where)
+    name = f"{owner}.{node.attribute}"
+    if facts.kind is AttributeKind.RESULT and rules.derived_on is None:
+        raise _build_result_error(lookup, owner, node.attribute, where)
+    has_components = not is_one_name(node.filters)
+    names = (
+        frozenset(lookup.list_matches(node)) if has_components and lookup.has_network() else None
+    )
+    return _Checked(
+        Shape(has_components, facts.is_over_time),
+        name if facts.kind is AttributeKind.VARIABLE else None,
+        names,
+    )
+
+
+def is_one_name(filters: tuple[Filter, ...]) -> bool:
+    """Only ``Type["name"]`` or ``Type[name="x"]`` names one component; any other selection
+    keeps its component dimension, so a shape never depends on the data."""
+    match filters:
+        case (Filter(key=key, values=(_,), operator=FilterOperator.EQUAL, step=None),):
+            return key == _NAME_KEY
+    return False
+
+
+def _get_step_target(
+    lookup: ConstraintLookup, component_type: str, attribute: str, where: tuple[int, int]
+) -> str:
+    """``where`` is the position and end a refusal marks."""
+    facts = _get_facts(lookup, component_type, attribute, where)
+    if facts.references is None:
+        raise _build_error("step", *where, name=f"{component_type}.{attribute}")
+    return facts.references
+
+
+def _get_facts(
+    lookup: ConstraintLookup, component_type: str, attribute: str, where: tuple[int, int]
+) -> AttributeFacts:
+    facts = lookup.find_attribute(component_type, attribute)
+    if facts is None:
+        raise _build_error("unknown_attribute", *where, name=f"{component_type}.{attribute}")
+    return facts
+
+
+def _build_result_error(
+    lookup: ConstraintLookup, component_type: str, attribute: str, where: tuple[int, int]
+) -> ConstraintCheckError:
+    name = f"{component_type}.{attribute}"
+    if attribute.endswith(_RESULT_SUFFIX):
+        stem = attribute.removesuffix(_RESULT_SUFFIX)
+        variable = lookup.find_attribute(component_type, stem)
+        if variable is not None and variable.kind is AttributeKind.VARIABLE:
+            return _build_error("result_of", *where, name=name, variable=f"{component_type}.{stem}")
+    return _build_error("result", *where, name=name)
+
+
+def _build_over_error(key: str, node: Call, **values: str) -> ConstraintCheckError:
+    assert node.over_position is not None and node.over_end is not None
+    return _build_error(key, node.over_position, node.over_end, **values)
+
+
+def _build_error(key: str, position: int, end: int, **values: str) -> ConstraintCheckError:
+    return ConstraintCheckError(build_check_message(key, **values), position, end)

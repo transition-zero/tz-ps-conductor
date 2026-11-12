@@ -5,19 +5,36 @@ across them picks up the app's conftest instead of this one.
 
 from __future__ import annotations
 
+import contextlib
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import override
 
 import pytest
+from dbos import DBOS
+from tz_ps_datawarehouse.adapters.outbound.sqlite.heartbeat_store import (
+    SqliteExecutorHeartbeatStore,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
+    SqliteWorkflowRunStore,
+)
 from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
     start_durable_runtime,
     stop_durable_runtime,
 )
-from tz_ps_models import NetworkRef, Outcome, VersionId
-from tz_ps_ports import Published, SolveAttempt, SolveSteps, SolveTask
+from tz_ps_models import NetworkRef, Outcome, StoredVersionInput, VersionId
+from tz_ps_ports import (
+    MeasuresSteps,
+    Published,
+    ScheduledJobs,
+    SolveAttempt,
+    SolveSteps,
+    SolveTask,
+)
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -61,6 +78,39 @@ class BlockingWork:
         return None
 
 
+class _Collect(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.ERROR)
+        self.records: list[logging.LogRecord] = []
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+@pytest.fixture
+def dbos_errors() -> Iterator[list[logging.LogRecord]]:
+    dbos_logger = logging.getLogger("dbos")
+    handler = _Collect()
+    dbos_logger.addHandler(handler)
+    yield handler.records
+    dbos_logger.removeHandler(handler)
+
+
+@pytest.fixture
+def run_through_dbos() -> Callable[..., None]:
+    """Starts the workflow the way a queue does, so DBOS logs how it ended, and returns
+    only once DBOS has stopped, which it does after that log."""
+
+    def _run(workflow: Callable[..., None], *args: object) -> None:
+        handle = DBOS.start_workflow(workflow, *args)
+        with contextlib.suppress(Exception):
+            handle.get_result()
+        DBOS.destroy(workflow_completion_timeout_sec=int(_TIMEOUT_SECONDS))
+
+    return _run
+
+
 @pytest.fixture
 def recording_work() -> type[RecordingWork]:
     return RecordingWork
@@ -82,17 +132,23 @@ def jobs_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def runtime_for(build_workflows_url: str) -> RuntimeFactory:
+def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
     def _runtime(
         work: SolveSteps,
         *,
         url: str | None = None,
         config: DurableConfig | None = None,
+        measures: MeasuresSteps | None = None,
+        scheduled_jobs: ScheduledJobs | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
             system_database_url=url or build_workflows_url,
             work=work,
             config=config or DurableConfig(),
+            heartbeats=SqliteExecutorHeartbeatStore(jobs_url),
+            workflow_run_store=SqliteWorkflowRunStore(jobs_url),
+            measures=measures,
+            scheduled_jobs=scheduled_jobs,
         )
 
     return _runtime
@@ -111,7 +167,9 @@ def start_durable(runtime_for: RuntimeFactory) -> Iterator[Callable[[SolveSteps]
 
 
 @pytest.fixture
-def network() -> NetworkRef:
+def stored_version() -> StoredVersionInput:
     """No warehouse backs this reference: the member depends on the contracts alone,
     and nothing here reads the version it names."""
-    return NetworkRef(project="acme", name="example-1", version_id=VersionId("v1"))
+    return StoredVersionInput(
+        network=NetworkRef(project="acme", name="example-1", version_id=VersionId("v1"))
+    )

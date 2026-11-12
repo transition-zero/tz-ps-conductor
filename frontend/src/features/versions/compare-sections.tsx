@@ -1,10 +1,10 @@
 import { Link, linkOptions } from "@tanstack/react-router";
+import type { ComponentTypeComparison } from "@tz-ps-composer/sdk/generated/model/componentTypeComparison";
+import type { NetworkVersionComparison } from "@tz-ps-composer/sdk/generated/model/networkVersionComparison";
+import type { TimestepsSummary } from "@tz-ps-composer/sdk/generated/model/timestepsSummary";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { displayValue } from "#/features/components/format-value";
-import type { ComponentTypeComparison } from "#/sdk/generated/model/componentTypeComparison";
-import type { NetworkVersionComparison } from "#/sdk/generated/model/networkVersionComparison";
-import type { TimestepsSummary } from "#/sdk/generated/model/timestepsSummary";
 import { SectionLabel } from "#/ui/components/page-header";
 
 export function compareLink(
@@ -47,7 +47,7 @@ function changeCounts<A, R, C>(
 const TONE: Record<ChangeKind, string> = {
 	added: "border-success/40 bg-success/10 text-success",
 	removed: "border-destructive/40 bg-destructive/10 text-destructive",
-	changed: "border-warning/40 bg-warning/15 text-warning",
+	changed: "border-warning-accent/40 bg-warning-accent/15 text-warning",
 };
 
 const CHIP = "rounded-full border px-2.5 py-0.5 text-sm";

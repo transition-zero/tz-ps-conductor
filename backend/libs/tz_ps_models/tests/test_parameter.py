@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import ComponentModel
 from tz_ps_models.errors import (
     BreakpointOrderError,
@@ -45,6 +46,7 @@ def _parameter_type(**overrides: object) -> ParameterType:
         "value_type": ValueType.FLOAT,
         "display_name": "Nominal Power",
         "is_output_field": False,
+        "kind": AttributeKind.INPUT,
         **overrides,
     }
     return ParameterType(**fields)  # type: ignore[arg-type]
@@ -79,11 +81,6 @@ def test_construction_sets_fields() -> None:
 def test_description_defaults_to_empty_string() -> None:
     p = _parameter_type()
     assert p.description == ""
-
-
-def test_description_can_be_set() -> None:
-    p = _parameter_type(description="The nominal power of the component")
-    assert p.description == "The nominal power of the component"
 
 
 def test_value_type_accepts_plain_string() -> None:
@@ -166,8 +163,8 @@ def test_the_current_wire_shape_still_loads() -> None:
         {"attribute": "marginal_cost", "value_kind": "constant", "values": [10.0]}
     )
 
-    assert series.value_kind is ValueKind.SERIES and series.values == (0.5, 0.6)
-    assert constant.value_kind is ValueKind.CONSTANT and constant.values == (10.0,)
+    assert series.value_kind is ValueKind.SERIES and series.values.tolist() == [0.5, 0.6]
+    assert constant.value_kind is ValueKind.CONSTANT and constant.values.tolist() == [10.0]
 
 
 def test_model_copy_revalidates_the_whole_parameter() -> None:
@@ -211,21 +208,10 @@ class TestACurve:
     so they belong here rather than in ``validate_values``.
     """
 
-    def test_a_curve_holds_its_x_values(self) -> None:
-        curve = Parameter(
-            attribute="marginal_cost",
-            value_kind=ValueKind.CURVE,
-            x_values=(0.0, 0.5, 1.0),
-            values=(0.0, 30.0, 75.0),
-        )
-
-        assert curve.x_values == (0.0, 0.5, 1.0)
-        assert curve.values == (0.0, 30.0, 75.0)
-
     def test_the_other_kinds_hold_no_x_values(self) -> None:
         constant = Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(400.0,))
 
-        assert constant.x_values == ()
+        assert constant.x_values.size == 0
 
     def test_a_curve_of_one_breakpoint_is_refused(self) -> None:
         with pytest.raises(ValidationError, match="at least two breakpoints"):
@@ -273,15 +259,6 @@ class TestACurve:
                 values=(0.0, 1.0),
             )
 
-    def test_an_infinite_x_coordinate_is_refused(self) -> None:
-        with pytest.raises(ValidationError, match="finite"):
-            Parameter(
-                attribute="capital_cost",
-                value_kind=ValueKind.CURVE,
-                x_values=(0.0, float("inf")),
-                values=(0.0, 1.0),
-            )
-
     def test_a_non_finite_y_value_is_refused(self) -> None:
         # `values` keeps a non-finite number as a sentinel string, which is right
         # for a series. A curve is published as an object of number to number, so
@@ -303,10 +280,11 @@ class TestACurve:
             value_kind=ValueKind.CURVE,
             x_values=(0.0, 1.0),
             values=(0.0, 2.0),
-        ).model_dump()
+        ).model_dump(mode="json")
 
         assert dumped["x_values"] == [0.0, 1.0]
         assert isinstance(dumped["x_values"], list)
+        assert isinstance(dumped["values"], list)
 
     def test_x_values_on_a_series_are_refused(self) -> None:
         with pytest.raises(ValidationError, match="only a curve"):

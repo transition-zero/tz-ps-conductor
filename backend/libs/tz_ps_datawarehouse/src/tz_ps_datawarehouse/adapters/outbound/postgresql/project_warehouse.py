@@ -12,6 +12,9 @@ from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecor
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound.postgresql._deleted_networks import (
+    build_hide_statement,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
     PROJECT_COLUMNS,
@@ -97,6 +100,12 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         aliases = [ProjectAlias.model_validate(row._mapping) for row in rows]
         return find_renamed_project(aliases, name, as_of=as_of)
 
+    async def list_aliases(self) -> list[ProjectAlias]:
+        statement = select(PROJECT_ALIAS).order_by(PROJECT_ALIAS.c.renamed_at)
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).all()
+        return [ProjectAlias.model_validate(row._mapping) for row in rows]
+
     async def get(self, name: str) -> ProjectRecord:
         async with self._engine.connect() as connection:
             row = (
@@ -111,7 +120,8 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         async with self._engine.begin() as connection:
             project_id = await _lock_project(connection, name)
             if cascade:
-                await connection.execute(delete(NETWORK).where(NETWORK.c.project_id == project_id))
+                hide = build_hide_statement().where(NETWORK.c.project_id == project_id)
+                await connection.execute(hide)
             await _validate_holds_no_networks(connection, name, project_id)
             await connection.execute(delete(PROJECT).where(PROJECT.c.project_id == project_id))
         logger.info("deleted project %r", name)

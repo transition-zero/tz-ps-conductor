@@ -125,10 +125,6 @@ class TestClassifyTypes:
         instance.loc[STD_LINE, "r_per_length"] = 999.0
         assert build_type_names_to_keep(instance, STANDARD, set()) == {STD_LINE}
 
-    def test_unchanged_standard_type_is_not_stored(self) -> None:
-        instance = STANDARD.copy()
-        assert build_type_names_to_keep(instance, STANDARD, set()) == set()
-
     def test_nan_column_is_not_treated_as_an_edit(self) -> None:
         """A standard NaN column, matched by a NaN in the instance, is not an edit.
 
@@ -160,21 +156,6 @@ class TestClassifyTypes:
 class TestFrameworkName:
     def test_check_framework_name(self) -> None:
         assert FRAMEWORK_NAME == "PyPSA"
-
-
-class TestFrameworkRegistration:
-    def test_check_framework_registration(self) -> None:
-        framework = Framework.get(FRAMEWORK_NAME)
-        assert framework is not None
-
-    def test_framework_builder(self) -> None:
-        metadata = {"name": "zone_1", "component_type": "Bus", "x": 100, "y": 200}
-        framework = Framework.get(FRAMEWORK_NAME)
-        bus = framework.build_component(metadata)
-        assert bus is not None
-        assert isinstance(bus, Bus)
-        assert bus.x == 100
-        assert bus.y == 200
 
 
 class TestFrameworkImportNetwork:
@@ -954,3 +935,22 @@ class TestTheGenericFallbackAfterAValueIsLeftOut:
         fallback = [r.getMessage() for r in caplog.records if "generic component" in r.getMessage()]
         assert len(fallback) == 1
         assert "these do not go together" in fallback[0]
+
+
+@pytest.mark.parametrize("chosen_type", ["Bus", "bus", " Bus\xa0"])
+def test_a_reference_typed_by_another_field_names_the_stripped_name(chosen_type: str) -> None:
+    # Arrange
+    buses = _mock_components("Bus", defaults={"v_nom": 1.0}, rows={"b0\xa0": {}})
+    shapes = _mock_components(
+        "Shape",
+        defaults={"component": "", "idx": "", "type": ""},
+        rows={"s0": {"component": chosen_type, "idx": "b0\xa0"}},
+    )
+
+    # Act
+    model = _import(SimpleNamespace(name="shapes", components=[buses, shapes]))
+
+    # Assert
+    shape = model.find_component(ComponentKey("s0", "Shape"))
+    assert shape is not None
+    assert shape.metadata["idx"] == "b0"

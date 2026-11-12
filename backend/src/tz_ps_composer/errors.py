@@ -39,6 +39,11 @@ class ComponentNotFoundError(ComposerError): ...
 class SeriesNotFoundError(ComposerError): ...
 
 
+class SeriesValuesNotReadError(ComposerError):
+    """Raised when a network read without its series' values is asked for one, or for a save
+    that would need one."""
+
+
 _SERIES_NAMED_IN_A_MESSAGE = 5
 
 
@@ -138,3 +143,9 @@ class StorageRootInUseError(ComposerError):
             "process, or use another root"
         )
         self.root = root
+
+
+class MeasuresNotWorkedOutError(ComposerError):
+    def __init__(self, framework: str) -> None:
+        super().__init__(f"the {framework} solver cannot work out the measures of a run")
+        self.framework = framework

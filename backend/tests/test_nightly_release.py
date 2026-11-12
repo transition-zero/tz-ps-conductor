@@ -18,12 +18,10 @@ def _run(
     base: str = "0.1.0",
     date: str = "20261001",
     dry_run: bool = False,
-    every_target: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(_SCRIPT), "--base", base, "--head", _HEAD, "--date", date]
-        + (["--dry-run"] if dry_run else [])
-        + (["--every-target"] if every_target else []),
+        + (["--dry-run"] if dry_run else []),
         input="".join(f"{line}\n" for line in lines),
         capture_output=True,
         text=True,
@@ -31,14 +29,9 @@ def _run(
     )
 
 
-def _plan(
-    tags: dict[str, str], *, base: str = "0.1.0", date: str = "20261001", every_target: bool = False
-) -> dict[str, str]:
+def _plan(tags: dict[str, str], *, base: str = "0.1.0", date: str = "20261001") -> dict[str, str]:
     completed = _run(
-        [f"{commit}\trefs/tags/{tag}" for tag, commit in tags.items()],
-        base=base,
-        date=date,
-        every_target=every_target,
+        [f"{commit}\trefs/tags/{tag}" for tag, commit in tags.items()], base=base, date=date
     )
     assert completed.returncode == 0, completed.stderr
     return dict(line.split("=", 1) for line in completed.stdout.splitlines())
@@ -164,26 +157,3 @@ def test_the_desktop_app_of_a_nightly_is_versioned_as_its_tag() -> None:
     plan = _plan({"v1.2.3": _OTHER}, base="1.2.3", date="20261001")
 
     assert plan["app_version"] == "1.2.4-nightly.20261001"
-
-
-@pytest.mark.parametrize(
-    ("date", "macos"),
-    [
-        ("20261019", "false"),
-        ("20261020", "true"),
-        ("20261021", "false"),
-        ("20261024", "false"),
-        ("20261025", "false"),
-        ("20261027", "true"),
-    ],
-)
-def test_a_nightly_builds_the_macos_app_on_tuesdays_only(date: str, macos: str) -> None:
-    plan = _plan({}, date=date)
-
-    assert plan["macos"] == macos
-
-
-def test_a_nightly_asked_for_every_target_builds_the_macos_app_on_any_day() -> None:
-    plan = _plan({}, date="20261019", every_target=True)
-
-    assert plan["macos"] == "true"

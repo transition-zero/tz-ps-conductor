@@ -5,15 +5,19 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_http.config import HttpServerConfig
+from tz_ps_testing.paths import REPOSITORY
 
 from tz_ps_composer.logging_config import LoggingConfig
 
-_REPOSITORY = Path(__file__).resolve().parents[2]
-_DEPLOY = _REPOSITORY / "deploy"
+_DEPLOY = REPOSITORY / "deploy"
+
+_DATABASES = ["git", "postgresql"]
 
 _POSIX_ONLY = pytest.mark.skipif(
     sys.platform == "win32",
@@ -32,17 +36,19 @@ echo "$$ ${0##*/} $*" >> "$FAKE_CALLS"
 """
 
 
-def _read_deploy_config() -> dict[str, object]:
-    document: dict[str, object] = json.loads((_DEPLOY / "config.json").read_text(encoding="utf-8"))
+def _read_deploy_config(database: str = "git") -> dict[str, object]:
+    path = _DEPLOY / f"config.{database}.json"
+    document: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
     return document
 
 
-def test_the_image_config_names_only_keys_a_package_claims() -> None:
+@pytest.mark.parametrize("database", _DATABASES)
+def test_the_image_config_names_only_keys_a_package_claims(database: str) -> None:
     # Arrange
     claimed = {StorageConfig.key, HttpServerConfig.key, LoggingConfig.key}
 
     # Act
-    document = _read_deploy_config()
+    document = _read_deploy_config(database)
 
     # Assert
     assert set(document) == claimed
@@ -54,13 +60,139 @@ def test_the_image_keeps_every_version_under_data() -> None:
 
     # Assert
     assert storage.root_path == "/data"
-    assert storage.warehouse_kind is WarehouseKind.GIT
+    assert storage.warehouse_kind == WarehouseKind.GIT
+
+
+def test_the_postgresql_image_needs_the_deployment_to_name_its_database() -> None:
+    # Act
+    storage = _read_deploy_config("postgresql")["storage"]
+
+    # Assert
+    assert isinstance(storage, dict)
+    assert storage["warehouse_kind"] == WarehouseKind.POSTGRESQL.value
+    with pytest.raises(ValidationError, match=r"warehouse_settings\.url\s+Field required"):
+        StorageConfig.model_validate(storage)
 
 
 def _read_runtime_instructions() -> list[str]:
-    lines = (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    """The last stage's instructions as Docker reads them, each continued line joined."""
+    lines = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
     last_stage = max(index for index, line in enumerate(lines) if line.startswith("FROM "))
-    return [line.strip() for line in lines[last_stage:]]
+    joined = "\n".join(lines[last_stage:]).replace("\\\n", " ")
+    return [line.strip() for line in joined.splitlines()]
+
+
+def test_the_image_takes_its_database_as_a_build_argument_that_defaults_to_git() -> None:
+    # Act
+    instructions = _read_runtime_instructions()
+
+    # Assert
+    assert "ARG DATABASE=git" in instructions
+    assert any(
+        line.startswith("ENV TZ_PS_COMPOSER_CONFIG=/app/deploy/config.${DATABASE}.json")
+        for line in instructions
+    )
+
+
+class _CommandRun(NamedTuple):
+    returncode: int
+    stderr: str
+    calls: list[str]
+
+
+def _run_instruction(marker: str, database: str, tmp_path: Path) -> _CommandRun:
+    """Runs the one RUN of the last stage that holds ``marker``, with stand-ins for every
+    program that would change the machine."""
+    [command] = [
+        line.removeprefix("RUN ")
+        for line in _read_runtime_instructions()
+        if line.startswith("RUN ") and marker in line
+    ]
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for program in ("apt-get", "git", "pip", "python", "rm"):
+        fake = bin_dir / program
+        fake.write_text('#!/bin/sh\necho "${0##*/} $*" >> "$FAKE_CALLS"\n', encoding="utf-8")
+        fake.chmod(0o755)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "tz_ps_composer-1.0.0-py3-none-any.whl").touch()
+    calls = tmp_path / "calls"
+    process = subprocess.run(
+        ["sh", "-c", command.replace("/tmp/dist", str(dist))],
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+            "DATABASE": database,
+            "FAKE_CALLS": str(calls),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    lines = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+    return _CommandRun(process.returncode, process.stderr, lines)
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize("database", _DATABASES)
+def test_the_image_accepts_each_database(database: str, tmp_path: Path) -> None:
+    # Act
+    run = _run_instruction("DATABASE must be", database, tmp_path)
+
+    # Assert
+    assert run.returncode == 0
+
+
+@_POSIX_ONLY
+def test_the_image_refuses_a_database_it_does_not_know(tmp_path: Path) -> None:
+    # Act
+    run = _run_instruction("DATABASE must be", "sqlite", tmp_path)
+
+    # Assert
+    assert run.returncode == 64
+    assert "not 'sqlite'" in run.stderr
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(("database", "is_installed"), [("git", True), ("postgresql", False)])
+def test_only_the_git_image_installs_git(database: str, is_installed: bool, tmp_path: Path) -> None:
+    # Act
+    run = _run_instruction("apt-get install", database, tmp_path)
+
+    # Assert
+    assert run.returncode == 0
+    is_git_installed = "apt-get install -y --no-install-recommends git" in run.calls
+    assert is_git_installed is is_installed
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(
+    ("database", "requirement"),
+    [("git", "py3-none-any.whl"), ("postgresql", "py3-none-any.whl[postgresql]")],
+)
+def test_the_image_installs_the_wheel_with_the_extra_of_its_database(
+    database: str, requirement: str, tmp_path: Path
+) -> None:
+    # Act
+    run = _run_instruction("pip install", database, tmp_path)
+
+    # Assert
+    assert run.returncode == 0
+    [install] = [call for call in run.calls if call.startswith("pip install")]
+    assert install.endswith(requirement)
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(("database", "is_installed"), [("git", False), ("postgresql", True)])
+def test_only_the_postgresql_image_installs_the_duckdb_postgres_extension(
+    database: str, is_installed: bool, tmp_path: Path
+) -> None:
+    # Act
+    run = _run_instruction("INSTALL postgres", database, tmp_path)
+
+    # Assert
+    assert run.returncode == 0
+    assert any(call.startswith("python ") for call in run.calls) is is_installed
 
 
 def test_the_image_serves_as_an_unprivileged_user_that_owns_the_data_volume() -> None:
@@ -73,6 +205,23 @@ def test_the_image_serves_as_an_unprivileged_user_that_owns_the_data_volume() ->
     assert any("useradd" in line and "--uid 10001" in line for line in instructions)
     assert any("chown 10001:10001 /data" in line for line in instructions)
     assert 'VOLUME ["/data"]' in instructions
+
+
+def test_the_image_installs_the_duckdb_postgres_extension_for_the_user_that_serves() -> None:
+    """DuckDB installs an extension under the home folder of the user that runs it, and a
+    container may have no network to download it from at runtime."""
+    # Act
+    instructions = _read_runtime_instructions()
+
+    # Assert
+    serving = max(index for index, line in enumerate(instructions) if line.startswith("USER "))
+    installing = [
+        index
+        for index, line in enumerate(instructions)
+        if line.startswith("RUN ") and "INSTALL postgres" in line
+    ]
+    assert installing != []
+    assert min(installing) > serving
 
 
 def test_git_trusts_the_data_volume_alone_whoever_owns_it() -> None:

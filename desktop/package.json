@@ -16,22 +16,22 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "start": "tsc -p tsconfig.build.json && electron .",
+    "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.page.json && node scripts/copy-static.ts",
+    "start": "pnpm build && electron .",
     "test": "playwright test",
     "typecheck": "tsc --noEmit",
     "check": "biome check",
-    "package": "tsc -p tsconfig.build.json && electron-builder --publish never"
+    "package": "pnpm build && electron-builder --publish never"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
-    "@playwright/test": "1.64.1",
+    "@biomejs/biome": "2.6.6",
+    "@playwright/test": "1.65.0",
     "@types/node": "22.20.5",
-    "electron": "44.9.0",
-    "electron-builder": "26.15.3",
+    "electron": "45.2.3",
+    "electron-builder": "26.18.0",
     "typescript": "7.0.2"
   },
   "dependencies": {
-    "electron-updater": "6.8.10"
+    "electron-updater": "6.8.11"
   }
 }

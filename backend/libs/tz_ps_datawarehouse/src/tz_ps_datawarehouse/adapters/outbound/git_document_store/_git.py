@@ -6,8 +6,8 @@ directly - never a working tree or content-mutating porcelain commands
 like `git commit`/`git checkout`.
 
 Two narrow exceptions read/write repository setup rather than content:
- -`git init` (ensure_repo, to create the repository)
- - `git config` (to read the committer identity, and to set `core.longpaths`).
+ -`git init` (create_repository_if_absent, to create the repository)
+ - `git config` (to read the committer identity, and to write `_REPOSITORY_SETTINGS`).
 
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
 Every git invocation here is scoped to that repository.
@@ -25,11 +25,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import tempfile
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -38,26 +39,30 @@ from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from tz_ps_models import (
+    AuthoringStep,
     CopiedFrom,
     NetworkKey,
     NetworkModel,
     ProjectModel,
     ProjectRecord,
+    SeriesIdentity,
     VersionId,
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._run_values import RUN_VALUES_FILE
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
     VersionToWrite,
-    build_restored_document,
     build_version_to_write,
     holds_a_partition,
     parse_partition_pair,
     parse_partition_pairs,
+    parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_run_values_path,
     encode_project_segment,
     encode_segment,
     list_network_record_paths,
@@ -69,6 +74,8 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     StoredNetwork,
+    find_run_values_name,
+    parse_authoring_step,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
@@ -78,6 +85,9 @@ logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
 ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
+RUN_VALUES_REFS_PREFIX = f"{REF_ROOT}/run-values/"
+"""Where a version's run values live once added after its commit, keyed by the commit, so
+the version keeps its id. A ref there wins over the commit's own run values file."""
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -93,6 +103,12 @@ _RESTORED_FROM_TRAILER = "Restored-From"
 
 _AUTHORING_IMPORT_TRAILER = "Authoring-Import"
 """On the first commit of a network a file import created, and absent on every other."""
+
+_AUTHORING_WORKFLOW_RUN_TRAILER = "Authoring-Workflow-Run"
+"""Written with the one below, on a version a workflow step saved, and absent on every
+other."""
+
+_AUTHORING_STEP_TRAILER = "Authoring-Step"
 
 _STATUS_TRAILER = "Status"
 
@@ -168,20 +184,37 @@ def create_repository_if_absent(
         logger.info("initializing git repository at %s", root)
         _run_git(["init", "--quiet"], cwd=root)
 
-    """A ref nests two encoded segments and a 40-character commit id, which
-    passes Windows' 260-character limit on names well short of the length
-    the models allow; git enforces that limit itself unless told not to."""
-    held = _run_git(
-        ["config", "--local", "--get", "core.longpaths"], cwd=root, on_error_raise=False
-    )
-    if held.strip() != b"true":
-        _run_git(["config", "--local", "core.longpaths", "true"], cwd=root)
+    _write_repository_settings(root)
 
     if before_the_scan is not None:
         before_the_scan(root)
     _migrate_if_needed(root)
 
     return not git_existed
+
+
+_REPOSITORY_SETTINGS = {
+    "core.longpaths": "true",
+}
+"""``core.longpaths``: a ref nests two encoded segments and a 40-character commit id,
+which passes Windows' 260-character limit on names well short of the length the models
+allow; git enforces that limit itself unless told not to.
+
+Each key is in lower case, as git answers it, or it is written again on every start."""
+
+
+def _write_repository_settings(root: Path) -> None:
+    pattern = "^(" + "|".join(re.escape(key) for key in _REPOSITORY_SETTINGS) + ")$"
+    output = _run_git(
+        ["config", "--local", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False
+    ).decode("utf-8")
+    held: dict[str, str] = {}
+    for entry in output.split("\0"):
+        key, _, value = entry.partition("\n")
+        held[key] = value
+    for key, value in _REPOSITORY_SETTINGS.items():
+        if held.get(key, "").strip() != value:
+            _run_git(["config", "--local", key, value], cwd=root)
 
 
 def commit_tree(
@@ -198,6 +231,7 @@ def commit_tree(
     restored_from: str | None = None,
     identity: CommitIdentity | None = None,
     authoring_import_id: str | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     return _commit_tree(
         root,
@@ -213,6 +247,7 @@ def commit_tree(
         restored_from=restored_from,
         identity=identity,
         authoring_import_id=authoring_import_id,
+        authoring_step=authoring_step,
     )
 
 
@@ -415,13 +450,31 @@ def write_object(root: Path, data: bytes) -> str:
 
 def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
     """One ``hash-object`` for every path, answering in the order given. ``--no-filters``
-    stores each file's own bytes whatever ``core.autocrlf`` says."""
+    stores each file's own bytes whatever ``core.autocrlf`` says.
+
+    Each object is stored uncompressed, loose or, above ``core.bigFileThreshold``,
+    streamed into a pack: a series read extracts a whole partition, which
+    can be over 100 MB, and inflating it costs about three times what copying it does.
+    Only a partition goes through here, so the network document and every other object
+    keep git's default compression. Git packs and repacks at its own level, which
+    nothing in the warehouse sets or triggers."""
+    if not paths:
+        return []
     for path in paths:
         if not path.is_absolute() or any(character in str(path) for character in "\n\r"):
             raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
     listing = "".join(f"{path}\n" for path in paths)
     output = _run_git(
-        ["hash-object", "-w", "--no-filters", "--stdin-paths"],
+        [
+            "-c",
+            "core.loosecompression=0",
+            "-c",
+            "pack.compression=0",
+            "hash-object",
+            "-w",
+            "--no-filters",
+            "--stdin-paths",
+        ],
         cwd=root,
         input_bytes=listing.encode("utf-8"),
     )
@@ -443,11 +496,15 @@ def write_network_tree(
     root: Path,
     name_segment: str,
     version_to_write: VersionToWrite,
-    limits: DuckdbLimits,
+    dataset: StoredSeries,
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
+    sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
+    run_values: Path | None = None,
 ) -> str:
-    """A version's document and every partition it names, as one tree.
+    """A version's document and every partition it names, as one tree, with its run
+    values file when it has one. The partitions are written to ``dataset`` and left there
+    for the caller.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -457,39 +514,50 @@ def write_network_tree(
     change as a small diff when the text moves as little as the content did. That is
     why `NetworkModel` orders its components and `indent=2` stays.
     """
-    with tempfile.TemporaryDirectory() as scratch:
-        document = Path(scratch) / f"{name_segment}.json"
-        document.write_bytes(_serialize_document(version_to_write.document))
-        dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
-        dataset.write(
-            version_to_write.rows,
-            version_to_write.series_to_copy_from_update,
-            SeriesToCopy.build_if_any(
-                carried_from,
-                version_to_write.series_to_copy_from_previous_version,
-                kept_timesteps,
-            ),
-        )
-        partitions = dataset.list_files()
-        names = [
-            f"{name_segment}.json",
-            *(f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions),
-        ]
-        blobs = write_objects_from_files(root, [document, *partitions])
-        return write_tree(root, dict(zip(names, blobs, strict=True)))
+    dataset.write(
+        version_to_write.series_values,
+        version_to_write.series_to_copy_from_update,
+        SeriesToCopy.build_if_any(
+            carried_from,
+            version_to_write.series_to_copy_from_previous_version,
+            kept_timesteps,
+            sources,
+        ),
+    )
+    partitions = dataset.list_files()
+    entries = {
+        f"{name_segment}.json": write_object(root, _serialize_document(version_to_write.document))
+    }
+    names = [f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions]
+    files = list(partitions)
+    if run_values is not None:
+        names.append(RUN_VALUES_FILE)
+        files.append(run_values)
+    entries.update(zip(names, write_objects_from_files(root, files), strict=True))
+    return write_tree(root, entries)
 
 
 def write_network_tree_over_partitions(
-    root: Path, name_segment: str, document: dict[str, Any], partitions_from: str
+    root: Path,
+    name_segment: str,
+    document: dict[str, Any],
+    partitions_from: str,
+    *,
+    keeps_run_values: bool = False,
 ) -> str:
     """A version's document and the partitions of commit ``partitions_from`` it still
     names, each carried by its blob sha, so no partition is read or written. ``document``
-    must name no partition that commit does not hold."""
+    must name no partition that commit does not hold. ``keeps_run_values`` carries that
+    commit's run values file the same way."""
     wanted = parse_partition_pairs(document)
     entries = {f"{name_segment}.json": write_object(root, _serialize_document(document))}
     for path, blob_sha in list_blobs_under(root, partitions_from, SERIES_DIRECTORY):
         if parse_partition_pair(path[len(SERIES_DIRECTORY) + 1 :]) in wanted:
             entries[path] = blob_sha
+    if keeps_run_values:
+        held = find_run_values_sha(root, partitions_from)
+        if held is not None:
+            entries[RUN_VALUES_FILE] = held
     return write_tree(root, entries)
 
 
@@ -560,6 +628,7 @@ def _build_message(
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
     authoring_import_id: str | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     parts = [title]
     if description:
@@ -578,6 +647,9 @@ def _build_message(
         parts.append(f"{_RESTORED_FROM_TRAILER}: {restored_from}")
     if authoring_import_id is not None:
         parts.append(f"{_AUTHORING_IMPORT_TRAILER}: {authoring_import_id}")
+    if authoring_step is not None:
+        parts.append(f"{_AUTHORING_WORKFLOW_RUN_TRAILER}: {authoring_step.workflow_run_id}")
+        parts.append(f"{_AUTHORING_STEP_TRAILER}: {authoring_step.step_key}")
     parts.append(f"{_STATUS_TRAILER}: {status}")
     parts.append(f"{_WRITTEN_AT_TRAILER}: {written_at.isoformat()}")
     parts.append(f"{_VERSION_NUMBER_TRAILER}: {version_number}")
@@ -599,6 +671,7 @@ def _commit_tree(
     restored_from: str | None = None,
     identity: CommitIdentity | None = None,
     authoring_import_id: str | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
@@ -618,6 +691,7 @@ def _commit_tree(
         copied_from,
         restored_from,
         authoring_import_id,
+        authoring_step,
     )
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
@@ -656,6 +730,7 @@ class CommitMetadata:
     copied_from: CopiedFrom | None = None
     restored_from: str | None = None
     authoring_import_id: str | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
@@ -683,6 +758,7 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
         copied_from=parsed.copied_from,
         restored_from=parsed.restored_from,
         authoring_import_id=parsed.authoring_import_id,
+        authoring_step=parsed.authoring_step,
     )
 
 
@@ -698,6 +774,7 @@ class _ParsedMessage:
     copied_from: CopiedFrom | None = None
     restored_from: str | None = None
     authoring_import_id: str | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 def _parse_message(message: str) -> _ParsedMessage:
@@ -711,6 +788,7 @@ def _parse_message(message: str) -> _ParsedMessage:
     copied_from = _parse_copied_from(trailers)
     restored_from = trailers.get(_RESTORED_FROM_TRAILER)
     authoring_import_id = trailers.get(_AUTHORING_IMPORT_TRAILER)
+    authoring_step = _parse_authoring_step(trailers)
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
@@ -725,6 +803,7 @@ def _parse_message(message: str) -> _ParsedMessage:
             copied_from,
             restored_from,
             authoring_import_id,
+            authoring_step,
         )
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
@@ -740,6 +819,16 @@ def _parse_message(message: str) -> _ParsedMessage:
         copied_from,
         restored_from,
         authoring_import_id,
+        authoring_step,
+    )
+
+
+def _parse_authoring_step(trailers: Mapping[str, str]) -> AuthoringStep | None:
+    if _AUTHORING_STEP_TRAILER not in trailers:
+        return None
+    return AuthoringStep(
+        workflow_run_id=trailers[_AUTHORING_WORKFLOW_RUN_TRAILER],
+        step_key=trailers[_AUTHORING_STEP_TRAILER],
     )
 
 
@@ -788,6 +877,8 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
         _AUTHORING_ATTEMPT_TRAILER,
         _RESTORED_FROM_TRAILER,
         _AUTHORING_IMPORT_TRAILER,
+        _AUTHORING_WORKFLOW_RUN_TRAILER,
+        _AUTHORING_STEP_TRAILER,
         _STATUS_TRAILER,
         _WRITTEN_AT_TRAILER,
         _COPIED_FROM_PROJECT_TRAILER,
@@ -825,10 +916,10 @@ def load_network_from_commit(
     """The segments in a ref are one-way, so names come from the stored network."""
     document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
     if not holds_a_partition(document):
-        return NetworkModel.model_validate(build_restored_document(document, ()))
+        return parse_stored_network(document, {})
     with tempfile.TemporaryDirectory() as scratch:
         dataset = extract_series(reads.root, commit_sha, Path(scratch), limits)
-        return NetworkModel.model_validate(build_restored_document(document, dataset.read()))
+        return parse_stored_network(document, dataset.read())
 
 
 def extract_series(
@@ -857,12 +948,104 @@ def extract_series(
     return dataset
 
 
+def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+    """The version's run values file, extracted into ``scratch``, or None when the version
+    holds none."""
+    blob_sha = find_run_values_sha(root, commit_sha)
+    if blob_sha is None:
+        return None
+    destination = scratch / RUN_VALUES_FILE
+    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
+    return destination
+
+
+def build_run_values_ref(commit_sha: str) -> str:
+    return f"{RUN_VALUES_REFS_PREFIX}{commit_sha}"
+
+
+def list_run_values_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """The (ref, blob sha) pairs of ``refs`` holding run values added to one of
+    ``commit_shas``. A delete of those versions takes them, since no read reaches them
+    after it."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(RUN_VALUES_REFS_PREFIX)
+        and ref.removeprefix(RUN_VALUES_REFS_PREFIX) in commit_shas
+    ]
+
+
+def find_run_values_sha(root: Path, commit_sha: str) -> str | None:
+    """The blob of the version's run values: the ref's when any were added after its
+    commit, otherwise the commit's own file, or None when it holds neither."""
+    added = find_ref_sha(root, build_run_values_ref(commit_sha))
+    if added is not None:
+        return added
+    return next(
+        (
+            entry.sha
+            for entry in list_tree_entries(root, commit_sha)
+            if entry.kind == "blob" and entry.name == RUN_VALUES_FILE
+        ),
+        None,
+    )
+
+
+def list_tree_entries_with_run_values(root: Path, commit_sha: str) -> list[TreeEntry]:
+    """``list_tree_entries``, with the run values file the version holds now, so a commit
+    carrying the tree forward also carries the run values added after it."""
+    entries = [
+        entry
+        for entry in list_tree_entries(root, commit_sha)
+        if not (entry.kind == "blob" and entry.name == RUN_VALUES_FILE)
+    ]
+    blob_sha = find_run_values_sha(root, commit_sha)
+    if blob_sha is not None:
+        entries.append(TreeEntry("100644", "blob", blob_sha, RUN_VALUES_FILE))
+    return entries
+
+
+def find_run_values_ref_sha(root: Path, commit_sha: str) -> str:
+    """The version's run values ref's sha, or UNBORN when none were added after its
+    commit."""
+    return find_ref_sha(root, build_run_values_ref(commit_sha)) or UNBORN
+
+
+def write_run_values_ref(root: Path, commit_sha: str, run_values: Path, *, expected: str) -> None:
+    """Points the version's run values ref at ``run_values``' bytes. Raises GitCommandError
+    when the ref no longer holds ``expected``, which the caller reads before it reads the
+    run values ``run_values`` was built from."""
+    ref = build_run_values_ref(commit_sha)
+    (blob_sha,) = write_objects_from_files(root, [run_values])
+    update_refs(root, [RefUpdate(ref, blob_sha, expected)])
+
+
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
     return _run_git(["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root)
 
 
 def read_blob(root: Path, sha: str) -> bytes:
     return _run_git(["cat-file", "-p", sha], cwd=root)
+
+
+def _read_document_blob(root: Path, commit_sha: str, entry_name: str) -> bytes:
+    """A version written before its network was renamed holds its document under the name
+    it had then, so a missing entry reads the commit's one top-level document instead."""
+    try:
+        return read_blob_at_path(root, commit_sha, entry_name)
+    except GitCommandError:
+        if not entry_name.endswith(".json"):
+            raise
+    documents = [
+        entry.name
+        for entry in list_tree_entries(root, commit_sha)
+        if entry.kind == "blob" and entry.name.endswith(".json")
+    ]
+    if len(documents) != 1:
+        raise_logged(logger, CorruptRecordError(f"{root}@{commit_sha}:{entry_name}"))
+    return read_blob_at_path(root, commit_sha, documents[0])
 
 
 _CACHED_COMMITS = 1024
@@ -932,7 +1115,7 @@ class CachedReads:
             lambda commit_sha: _read_root_commit(root, commit_sha)
         )
         self._blobs_at_path = _DocumentCache(
-            lambda commit_sha, entry_name: read_blob_at_path(root, commit_sha, entry_name),
+            lambda commit_sha, entry_name: _read_document_blob(root, commit_sha, entry_name),
             _CACHED_DOCUMENT_BYTES,
             _LARGEST_CACHED_DOCUMENT,
         )
@@ -1166,7 +1349,7 @@ def _parse_batch(output: bytes) -> dict[str, str]:
         if len(header) < 3:
             continue
         sha, size = header[0], int(header[2])
-        # Tolerant, like the single-blob read in mirror_unchanged_since_publish: the
+        # Tolerant, like the single-blob read in is_mirror_unchanged_since_publish: the
         # ref decides which blob this is, so its bytes are only as trustworthy as the
         # ref. `_parse_mirror_publish` already answers None for a payload nothing here
         # wrote, and raising in front of it would fail construction instead.
@@ -1248,7 +1431,7 @@ def _migrate_network_file(
     The key comes from the document alone, read the same cheap way a listing does -
     with no series joined and no model built. A key git already holds a ref for costs
     one more cheap check - the mirror's current mtime against the one recorded the
-    last time this warehouse published to it (`mirror_unchanged_since_publish`) -
+    last time this warehouse published to it (`is_mirror_unchanged_since_publish`) -
     rather than a full load: only a record that has genuinely changed since pays for
     the document (and its parquet).
 
@@ -1300,6 +1483,13 @@ def _migrate_network_file(
 
         stored = StoredNetwork.load(path, DuckdbLimits.build_default(root))
         import_id = payload.get(AUTHORING_IMPORT_KEY)
+        run_values_name = find_run_values_name(payload)
+        run_values = (
+            build_run_values_path(path, run_values_name) if run_values_name is not None else None
+        )
+        if run_values is not None and not run_values.is_file():
+            run_values = None
+        authoring_step = parse_authoring_step(payload, path)
         replaced = (
             _list_refs_a_recreated_network_replaces(root, project, name)
             if current_sha is not None and _is_recreated(root, current_sha, import_id)
@@ -1332,6 +1522,8 @@ def _migrate_network_file(
                 version_number=_MIGRATED_VERSION_NUMBER,
                 author_date=stored.created_at,
                 authoring_import_id=import_id,
+                run_values=run_values,
+                authoring_step=authoring_step,
             )
             logger.info("imported network %r (project %r)", key.name, key.project)
         else:
@@ -1343,6 +1535,7 @@ def _migrate_network_file(
                 parent_sha=current_sha,
                 title=_RECONCILED_TITLE,
                 version_number=version_number,
+                run_values=run_values,
             )
             logger.info(
                 "imported an update made outside git to network %r (project %r) as version %d",
@@ -1380,7 +1573,8 @@ def _list_refs_a_recreated_network_replaces(
     versions = list_refs(root, f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/")
     shas = {sha for _, sha in versions}
     attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
-    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts]]
+    added = list_run_values_refs_naming(list_refs(root, RUN_VALUES_REFS_PREFIX), shas)
+    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added]]
 
 
 def _is_network_at_git_tip(
@@ -1393,8 +1587,8 @@ def _is_network_at_git_tip(
     at_tip = load_network_from_commit(
         CachedReads(root), name_segment, commit_sha, DuckdbLimits.build_default(root)
     )
-    # Serialised rather than compared with ==, which ignores the status and metadata.
-    return at_tip.model_dump_json() == network.model_dump_json()
+    # Hashed rather than compared with ==, which ignores the status and metadata.
+    return at_tip.hash_content() == network.hash_content()
 
 
 def _commit_network(
@@ -1407,6 +1601,8 @@ def _commit_network(
     version_number: int,
     author_date: datetime | None = None,
     authoring_import_id: str | None = None,
+    run_values: Path | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     """A fresh import (``parent_sha=None``) carries fixed, empty title/description:
     the pre-migration JSON file stores neither, so there is nothing to recover. A
@@ -1414,10 +1610,18 @@ def _commit_network(
     no pinned `author_date` - it is dated now, when the reconciliation happened, not
     whenever the file on disk was last touched.
     """
-    version_to_write = build_version_to_write(network.model_dump(mode="json"))
-    tree_sha = write_network_tree(
-        root, name_segment, version_to_write, DuckdbLimits.build_default(root)
+    version_to_write = build_version_to_write(
+        network.serialize_with_series_lengths(),
+        series_values=dict(network.iterate_series_values()),
     )
+    with tempfile.TemporaryDirectory() as scratch:
+        tree_sha = write_network_tree(
+            root,
+            name_segment,
+            version_to_write,
+            StoredSeries(Path(scratch) / SERIES_DIRECTORY, DuckdbLimits.build_default(root)),
+            run_values=run_values,
+        )
     return _commit_tree(
         root,
         tree_sha,
@@ -1428,6 +1632,7 @@ def _commit_network(
         author_date=author_date,
         status=network.status.value,
         authoring_import_id=authoring_import_id,
+        authoring_step=authoring_step,
     )
 
 

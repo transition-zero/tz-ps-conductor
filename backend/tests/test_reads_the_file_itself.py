@@ -28,12 +28,13 @@ import pytest
 
 # Arrives with pytest-bdd, which the backend declares in its dev group.
 from packaging.version import Version
+from tz_ps_testing.paths import REPOSITORY
 
 from tests.generated_networks import OLD_WRITER
 
 # Deepens every comparison below when a local copy exists. Not in the repository, so it
 # is absent on a fresh clone and in CI. Named the way the scale checks name the same file.
-WORKING_FIXTURE = Path(__file__).resolve().parents[2] / "data/pypsa/networks/solved_2030_base.nc"
+WORKING_FIXTURE = REPOSITORY / "data/pypsa/networks/solved_2030_base.nc"
 
 # The fixture each case reads, by the name it reports as. Named rather than positional
 # so a case that skips cannot shift which file the others run against.
@@ -111,7 +112,7 @@ def test_the_timesteps_are_the_same(from_the_file: Any, through_the_framework: A
 def test_the_series_are_the_same(from_the_file: Any, through_the_framework: Any) -> None:
     def series(model: Any) -> dict[tuple[str, str, str], tuple[float, ...]]:
         return {
-            (c.component_type, c.name, p.attribute): p.values
+            (c.component_type, c.name, p.attribute): tuple(p.values.tolist())
             for c in model.components
             for p in c.parameters
         }

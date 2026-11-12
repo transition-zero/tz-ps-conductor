@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
 import { shortId } from "#/lib/short-id";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import { getGetNetworkVersionQueryOptions } from "#/sdk/generated/networks/networks";
 import { Badge } from "#/ui/components/badge";
 
 // An output is never edited, and nor is any series of a version that is not the

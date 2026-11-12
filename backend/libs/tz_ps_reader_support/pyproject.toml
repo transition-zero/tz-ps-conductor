@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-reader-support"
 version = "0.1.0"
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.13,<3.15"
 # What every NetCDF reader does before it knows which framework wrote the file: refuse a
 # URL or a directory, open the file with xarray, and turn a failure into a typed reason.
 # It names no framework, so each framework's reader depends on it.

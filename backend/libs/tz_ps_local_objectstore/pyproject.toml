@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-local-objectstore"
 version = "0.1.0"
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.13,<3.15"
 # One object store backend, named in the distribution: LocalObjectStore needs the standard
 # library alone, so this carries no driver at all, and an S3 or GCS adapter arrives as its
 # own tz-ps-<backend>-objectstore rather than as an extra here.

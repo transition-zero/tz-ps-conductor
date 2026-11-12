@@ -1,6 +1,9 @@
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
+import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
+import type { ReferenceTarget } from "../reference-command";
 
 // attribute -> component name -> number of timesteps
 export type TypeSeries = Readonly<
@@ -8,6 +11,19 @@ export type TypeSeries = Readonly<
 >;
 
 export const NO_SERIES: TypeSeries = {};
+
+export function referenceTargets(
+	reference: FieldReference | null,
+	tokens: ReadonlyMap<string, string>,
+): ReferenceTarget[] {
+	if (reference?.kind !== "component") {
+		return [];
+	}
+	return reference.component_types.flatMap((componentType) => {
+		const token = tokens.get(componentType);
+		return token === undefined ? [] : [{ componentType, token }];
+	});
+}
 
 export const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
@@ -50,6 +66,27 @@ function memberField(
 	};
 }
 
+// The port-family member `key` names, described as its family's base is.
+export function familyMember(
+	description: ComponentTypeDescription,
+	key: string,
+): { field: FieldDescription; input: boolean } | undefined {
+	for (const family of description.port_families) {
+		const base = description.fields.find((field) => field.name === family.base);
+		if (base !== undefined && new RegExp(family.pattern).test(key)) {
+			const suffix = memberSuffix(family.name, key);
+			return {
+				field: {
+					...memberField(base, key, suffix),
+					references: family.references,
+				},
+				input: family.input && !base.is_output,
+			};
+		}
+	}
+	return undefined;
+}
+
 // Port numbers in number order, so `bus10` follows `bus3`; anything else in
 // code-point order of the name, as the API lists components.
 function compareSuffixes(a: string, b: string): number {
@@ -57,34 +94,6 @@ function compareSuffixes(a: string, b: string): number {
 		return Number(a) - Number(b);
 	}
 	return a < b ? -1 : a > b ? 1 : 0;
-}
-
-// An output named for an input with `_opt` (`p_nom_opt`) is that input's optimised
-// value, so it sits beside it.
-function besideItsInput(
-	fields: readonly FieldDescription[],
-): FieldDescription[] {
-	const inputs = new Set(
-		fields.filter((field) => !field.is_output).map((field) => field.name),
-	);
-	const paired = new Map(
-		fields
-			.filter(
-				(field) =>
-					field.is_output &&
-					field.name.endsWith("_opt") &&
-					inputs.has(field.name.slice(0, -"_opt".length)),
-			)
-			.map((field) => [field.name.slice(0, -"_opt".length), field]),
-	);
-	const moved = new Set([...paired.values()]);
-	return fields.flatMap((field) => {
-		if (moved.has(field)) {
-			return [];
-		}
-		const output = paired.get(field.name);
-		return output === undefined ? [field] : [field, output];
-	});
 }
 
 // Ranked inputs, then ranked outputs, each in rank order, then the rest as declared.
@@ -97,21 +106,51 @@ function inRankOrder(fields: readonly FieldDescription[]): FieldDescription[] {
 	);
 }
 
+// Each output follows the input it is paired with, after the rank order has parted them,
+// unless the output is ranked and its input is not: it then keeps its rank.
+function afterItsInput(
+	fields: readonly FieldDescription[],
+): FieldDescription[] {
+	const byName = new Map(fields.map((field) => [field.name, field]));
+	const paired = (field: FieldDescription) => {
+		const input =
+			field.paired_input === null ? undefined : byName.get(field.paired_input);
+		return (
+			input !== undefined &&
+			(field.default_rank === null || input.default_rank !== null)
+		);
+	};
+	return fields
+		.filter((field) => !paired(field))
+		.flatMap((field) => [
+			field,
+			...fields.filter(
+				(each) => paired(each) && each.paired_input === field.name,
+			),
+		]);
+}
+
 // The input fields a row may carry, ranked first, each port-family member a row or
 // `series` holds (a name the family's published `pattern` matches) placed after its
-// family's base, and with `outputs` the output fields and output family members too,
-// except that an `_opt` output follows its input.
+// family's base, and with `outputs` the output fields and output family members too;
+// `extraKeys` are further names a member may be found among, such as an output's.
 export function gridFields(
 	description: ComponentTypeDescription,
 	rows: readonly ComponentBody[],
 	{
 		outputs = false,
 		series = NO_SERIES,
-	}: { outputs?: boolean; series?: TypeSeries } = {},
+		extraKeys = [],
+	}: {
+		outputs?: boolean;
+		series?: TypeSeries;
+		extraKeys?: Iterable<string>;
+	} = {},
 ): FieldDescription[] {
 	const keys = new Set([
 		...rows.flatMap((row) => Object.keys(row)),
 		...Object.keys(series),
+		...extraKeys,
 	]);
 	const membersByBase = new Map<string, FieldDescription[]>();
 	for (const family of description.port_families) {
@@ -130,29 +169,12 @@ export function gridFields(
 			}));
 		membersByBase.set(family.base, members);
 	}
-	return besideItsInput(
+	return afterItsInput(
 		inRankOrder(
 			description.fields.filter((field) => outputs || !field.is_output),
 		),
 	).flatMap((field) => [field, ...(membersByBase.get(field.name) ?? [])]);
 }
-
-// PyPSA's unit-commitment inputs, which mean something only once a component is
-// committable. A framework without a `committable` field never shows them this way.
-const UNIT_COMMITMENT = new Set([
-	"committable",
-	"start_up_cost",
-	"shut_down_cost",
-	"stand_by_cost",
-	"min_up_time",
-	"min_down_time",
-	"up_time_before",
-	"down_time_before",
-	"ramp_limit_up",
-	"ramp_limit_down",
-	"ramp_limit_start_up",
-	"ramp_limit_shut_down",
-]);
 
 // Pass `series` where a series is the field's point, as in a solved grid; elsewhere
 // a field only a series holds is left to the column chooser.
@@ -170,8 +192,36 @@ export function defaultColumns(
 					field.required === true ||
 					series[field.name] !== undefined ||
 					rows.some((row) => isSet(row, field.name)) ||
-					(committable && UNIT_COMMITMENT.has(field.name)),
+					(committable &&
+						!field.is_output &&
+						field.group === ParameterGroup.unit_commitment),
 			)
 			.map((field) => field.name),
 	);
+}
+
+// `fields` in the order the server lists the type's attributes, which is by group with
+// each output after its input. A family member follows its base.
+export function inDeclaredOrder(
+	description: ComponentTypeDescription,
+	fields: readonly FieldDescription[],
+): FieldDescription[] {
+	const patterns = description.port_families.map((family) => ({
+		pattern: new RegExp(family.pattern),
+		base: family.base,
+	}));
+	const place = (field: FieldDescription) => {
+		const named = description.fields.findIndex(
+			(each) => each.name === field.name,
+		);
+		if (named >= 0) {
+			return named;
+		}
+		const family = patterns.find((each) => each.pattern.test(field.name));
+		return description.fields.findIndex((each) => each.name === family?.base);
+	};
+	return fields
+		.map((field) => ({ field, position: place(field) }))
+		.sort((a, b) => a.position - b.position)
+		.map(({ field }) => field);
 }

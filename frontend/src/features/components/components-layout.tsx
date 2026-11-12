@@ -7,12 +7,14 @@ import {
 	useState,
 } from "react";
 import type { BatchRefusal } from "./draft/batch-problem";
+import { readDraft, writeDraft } from "./draft/store";
 import { DraftBar } from "./draft-bar";
 import {
 	type CellTarget,
 	type ComponentsEditor,
 	ComponentsEditorContext,
 } from "./editor-context";
+import { useUndoHistory } from "./undo-history";
 import { useDraft } from "./use-draft";
 
 export function ComponentsLayout({
@@ -60,9 +62,17 @@ export function ComponentsLayout({
 		});
 	};
 
+	const history = useUndoHistory(
+		`${project}/${network}`,
+		draft,
+		() => readDraft(project, network),
+		(before) => writeDraft(project, network, before),
+	);
+	const { undoable, undo } = history;
+
 	const editor = useMemo<ComponentsEditor>(
-		() => ({ refusals: refused, clearRefusal, focus }),
-		[refused, clearRefusal, focus],
+		() => ({ refusals: refused, clearRefusal, focus, undoable, undo }),
+		[refused, clearRefusal, focus, undoable, undo],
 	);
 
 	return (
@@ -73,6 +83,7 @@ export function ComponentsLayout({
 					network={network}
 					onRefused={setRefused}
 					onGoTo={goTo}
+					history={history}
 				/>
 				{children}
 			</div>

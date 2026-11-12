@@ -3,10 +3,15 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any, NamedTuple, TypeAlias, TypeGuard
 
+import numpy as np
+import numpy.typing as npt
+
 from tz_ps_models.errors import AttributeFailure, BreakpointOrderError
-from tz_ps_models.types import ExtendedFloat, validate_storable_text
+from tz_ps_models.float_array import FloatArrayLike, build_float_array
+from tz_ps_models.types import validate_storable_text
 
 # bool must come before float: in Python bool is a subclass of int, and Pydantic
 # would otherwise coerce True/False to 1.0/0.0 if float were matched first.
@@ -16,9 +21,8 @@ MetadataValue: TypeAlias = bool | int | float | str
 CurvePoints: TypeAlias = Mapping[float, float] | Mapping[int, float] | Mapping[str, float]
 
 
-def is_series_value(value: Any) -> TypeGuard[list[Any] | tuple[Any, ...]]:
-    """A string or bytes is a scalar, never a series."""
-    return isinstance(value, (list, tuple)) and not isinstance(value, (str, bytes))
+def is_series_value(value: Any) -> TypeGuard[list[Any] | tuple[Any, ...] | npt.NDArray[Any]]:
+    return isinstance(value, (list, tuple, np.ndarray))
 
 
 def is_metadata_value(value: Any) -> bool:
@@ -65,25 +69,20 @@ def normalise_extended_float(value: Any) -> Any:
 
 def normalise_curve(
     value: Mapping[Any, Any], attribute: str
-) -> tuple[tuple[float, ...], tuple[ExtendedFloat, ...]]:
-    """Split a written curve into its x and y tuples, sorted by x.
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[Any]]:
+    """Split a written curve into its x and y arrays, sorted by x. The y values are kept
+    as written, for ``Parameter`` to refuse one that is not a number.
 
     Sorted rather than taken in the order given: a JSON object's member order
     carries no meaning, so a proxy or a serializer may reorder one, and the
     order a curve arrives in must not decide whether it is valid. A repeated x
     survives the sort and ``Parameter`` refuses it.
-
-    Keyed on x alone: sorting the pairs themselves compares the y values
-    wherever two x values tie, which raises a raw ``TypeError`` when they are
-    not all numbers.
     """
     items = list(value.items())
-    x_values = _parse_x_coordinates(items, attribute)
-    paired = sorted(zip(x_values, (y for _, y in items), strict=True), key=lambda pair: pair[0])
-    return (
-        tuple(x for x, _ in paired),
-        tuple(normalise_extended_float(y) for _, y in paired),
-    )
+    x_values = np.array(_parse_x_coordinates(items, attribute), dtype=np.float64)
+    y_values = np.array([y for _, y in items], dtype=object)
+    order = np.argsort(x_values, kind="stable")
+    return x_values[order], y_values[order]
 
 
 BREAKPOINT_PATTERN = r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?"
@@ -132,8 +131,8 @@ def _parse_x_coordinate(x: Any) -> float:
     return float(x)
 
 
-def normalise_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
-    return tuple(normalise_extended_float(item) for item in value)
+def normalise_series(value: FloatArrayLike) -> npt.NDArray[np.float64]:
+    return build_float_array(value)
 
 
 def validate_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
@@ -171,11 +170,13 @@ def normalise_timestep(item: Any) -> str:
 
     A ``None`` timestep is rejected (never coerced to ``"None"``); a tuple is
     a MultiIndex timestep and is rejected; a string is kept verbatim; a
-    datetime-like value (duck-typed on ``isoformat``) becomes its
-    ``isoformat()``; an integer-valued number is normalised to its integer
-    form (so ``1`` and ``1.0`` agree); any other scalar becomes ``str(item)``.
+    ``datetime`` (a pandas ``Timestamp`` is one) is written as pandas writes it to
+    a CSV, ``2013-01-01 00:00:00``, keeping any fraction and zone that form shows;
+    another value with an ``isoformat`` (a ``date``) becomes its ``isoformat()``;
+    an integer-valued number is normalised to its integer form (so ``1`` and
+    ``1.0`` agree); any other scalar becomes ``str(item)``.
 
-    Canonicalisation is by representation: framework-neutral (no numpy/pandas
+    Canonicalisation is by representation: framework-neutral (no pandas
     import), so two representations of the *same* datetime that differ in what
     they expose (e.g. a pandas ``Timestamp`` vs a bare ``numpy.datetime64``)
     can produce different strings. Callers pass a consistent representation;
@@ -190,6 +191,8 @@ def normalise_timestep(item: Any) -> str:
         )
     if isinstance(item, str):
         return item
+    if isinstance(item, datetime):
+        return item.isoformat(sep=" ")
     isoformat = getattr(item, "isoformat", None)
     if callable(isoformat):
         try:
@@ -245,7 +248,7 @@ def build_written_value(
     """A value ready to assign, or the refusal that explains why it cannot be.
 
     A list or tuple is read by position and its count is checked once the timesteps
-    are known. A Series is read by its index, which must equal the timesteps.
+    are known. A Series is read by its index, which must name the timesteps in order.
     """
     if is_curve_value(value):
         return Refusal(build_mapping_failure(attribute))
@@ -285,13 +288,43 @@ def _build_indexed_series_value(
         labels = tuple(normalise_timestep(label) for label in series.index)
     except ValueError as error:
         return Refusal(AttributeFailure(attribute, f"has an index that is not a timestep: {error}"))
-    for position, (label, timestep) in enumerate(zip(labels, timesteps, strict=True)):
-        if label != timestep:
-            return Refusal(
-                AttributeFailure(
-                    attribute,
-                    f"has an index label {label!r} at position {position}, "
-                    f"where the network's timestep is {timestep!r}",
-                )
+    position = find_unmatched_timestep(labels, timesteps)
+    if position is not None:
+        return Refusal(
+            AttributeFailure(
+                attribute,
+                f"has an index label {labels[position]!r} at position {position}, "
+                f"where the network's timestep is {timesteps[position]!r}",
             )
-    return Accepted(tuple(series))
+        )
+    return Accepted(np.asarray(series))
+
+
+_DATE_TIME = re.compile(
+    r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?"
+)
+
+
+def _build_timestep_key(label: str) -> tuple[str, ...]:
+    match = _DATE_TIME.fullmatch(label)
+    if match is None:
+        return (label,)
+    date, minute, second, fraction, zone = match.groups()
+    if zone == "Z":
+        zone = "+00:00"
+    elif zone is not None and ":" not in zone:
+        zone = f"{zone[:3]}:{zone[3:]}"
+    return (date, minute, second or "00", (fraction or "").rstrip("0"), zone or "")
+
+
+def find_unmatched_timestep(labels: Sequence[str], timesteps: Sequence[str]) -> int | None:
+    """The first position at which two equally long axes name different timesteps.
+
+    Two labels name the same timestep when their text is equal, or when both read as
+    the same date and time: ``T`` or a space, with or without zero seconds or fraction.
+    A label that is not a date and time matches only its own text.
+    """
+    for position, (label, timestep) in enumerate(zip(labels, timesteps, strict=True)):
+        if label != timestep and _build_timestep_key(label) != _build_timestep_key(timestep):
+            return position
+    return None

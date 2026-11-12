@@ -6,15 +6,17 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from datetime import datetime
-from typing import NamedTuple, cast
+from typing import Annotated, Literal, NamedTuple, cast
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from tz_ps_models.component import _EXTENDED_FLOAT_SENTINELS
 from tz_ps_models.errors import UnpinnedNetworkError
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.job import Job
+from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME
-from tz_ps_models.types import ExtendedFloat
+from tz_ps_models.run_warning import RunWarning
+from tz_ps_models.types import ExtendedFloat, StorableText
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_models.version import VersionId
 
@@ -22,27 +24,74 @@ from tz_ps_models.version import VersionId
 class NetworkRef(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    project: str
-    name: str
+    project: StorableText
+    name: StorableText
     version_id: VersionId | None = None
 
 
-def validate_a_pinned_version(network: NetworkRef | None) -> NetworkRef | None:
-    """``version_id`` is optional on NetworkRef, so a solve against "latest" would record
-    no version and its results could never be tied back to the input they answer for."""
-    if network is not None and network.version_id is None:
-        raise UnpinnedNetworkError(f"network {network.name!r} is named at no version")
-    return network
-
-
-class Run(BaseModel):
-    """``network`` is None for a solve of a model that was never saved."""
+class HandoverKeys(BaseModel):
+    """The recorded form of a handover. A durable step's return value is written into a
+    database and read back in a later process, so this holds keys and never a live store."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    topology: ObjectKey
+    series: ObjectKey
+    run_values: ObjectKey | None = None
+
+
+class StoredVersionInput(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["stored-version"] = "stored-version"
+    network: NetworkRef
+
+
+class HandoverInput(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["handover"] = "handover"
+    framework: str
+    keys: HandoverKeys
+
+
+RunInput = Annotated[StoredVersionInput | HandoverInput, Field(discriminator="kind")]
+
+
+class NewVersionTarget(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["new-version"] = "new-version"
+
+
+class HandoverTarget(BaseModel):
+    """A run replaces the network at ``keys``, and a write that fails discards both objects,
+    also when ``keys`` held a network before."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["handover"] = "handover"
+    keys: HandoverKeys
+
+
+RunTarget = Annotated[NewVersionTarget | HandoverTarget, Field(discriminator="kind")]
+
+
+def validate_a_pinned_version(input: RunInput) -> None:
+    """``version_id`` is optional on NetworkRef, so a solve against "latest" would record
+    no version and its results could never be tied back to the input they answer for."""
+    if isinstance(input, StoredVersionInput) and input.network.version_id is None:
+        raise UnpinnedNetworkError(f"network {input.network.name!r} is named at no version")
+
+
+class Run(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
     run_id: str
-    network: NetworkRef | None = None
+    input: RunInput
+    target: RunTarget
     solve_params: Mapping[str, JsonValue] = {}
+    method: str
     created_at: datetime
     # Only a success stamps this, so it means the results are readable; a run whose
     # attempts all failed keeps None. When an attempt ended, whatever its outcome, is
@@ -50,10 +99,12 @@ class Run(BaseModel):
     finished_at: datetime | None = None
     # The version this run wrote its results onto. Held here as well as on that
     # version, so naming it costs no scan of the network's history. None until the
-    # run reaches a terminal outcome, and for a solve of a model never saved.
+    # run reaches a terminal outcome, and for a run with no ``NewVersionTarget``.
     output_version_id: VersionId | None = None
     objective: ExtendedFloat | None = None
     solve_seconds: float | None = None
+    # A success's outcome's warnings, kept as its measurements are.
+    warnings: tuple[RunWarning, ...] = ()
 
 
 class RunMeasurements(BaseModel):
@@ -75,7 +126,7 @@ def _as_objective(value: MetadataValue | None) -> ExtendedFloat | None:
         return None
     normalised = normalise_extended_float(value)
     if isinstance(normalised, str):
-        return cast(ExtendedFloat, normalised) if normalised in _EXTENDED_FLOAT_SENTINELS else None
+        return cast(ExtendedFloat, normalised) if normalised in NON_FINITE_BY_SPELLING else None
     return float(normalised)
 
 

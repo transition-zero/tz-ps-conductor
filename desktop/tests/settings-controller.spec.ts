@@ -1,0 +1,850 @@
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { CONFIG_VARIABLE, DEFAULT_SETTINGS } from "../src/config-document.ts";
+import { ROOT_VARIABLE } from "../src/settings.ts";
+import type { Pending, SaveResult } from "../src/settings-window/bridge.ts";
+import { SettingsController } from "../src/settings-window/controller.ts";
+import {
+	BackendStartError,
+	RootInUseError,
+	type TrialStart,
+} from "../src/supervisor.ts";
+
+const GIB = 1024 ** 3;
+const MACHINE = { cpus: 8, memoryBytes: 32 * GIB };
+const LISTENING: TrialStart = {
+	outcome: "listening",
+	backend: { url: "http://127.0.0.1:8123/", pid: 1 },
+};
+
+const POLL_MS = 5;
+
+let scratch: string;
+let home: string;
+let controllers: SettingsController[];
+
+test.beforeEach(() => {
+	scratch = mkdtempSync(path.join(tmpdir(), "desktop-settings-controller-"));
+	home = path.join(scratch, "home");
+	controllers = [];
+});
+
+test.afterEach(() => {
+	for (const controller of controllers) {
+		controller.dropPending();
+	}
+	rmSync(scratch, { recursive: true, force: true });
+});
+
+function configFile() {
+	return path.join(home, "tz-ps-composer", "config.json");
+}
+
+function writeConfig(document: unknown) {
+	mkdirSync(path.dirname(configFile()), { recursive: true });
+	writeFileSync(configFile(), JSON.stringify(document));
+}
+
+function readConfig() {
+	return JSON.parse(readFileSync(configFile(), "utf8"));
+}
+
+function control({
+	env = {},
+	runs = 0,
+	trial = LISTENING,
+	gitInstalled = true,
+}: {
+	env?: NodeJS.ProcessEnv;
+	/** Undefined while the backend is down. */
+	runs?: number | undefined | (() => number | undefined);
+	trial?: TrialStart;
+	gitInstalled?: boolean;
+} = {}) {
+	const calls: string[] = [];
+	const started: unknown[] = [];
+	const pending: [Pending | undefined, SaveResult | undefined][] = [];
+	const controller = new SettingsController({
+		env,
+		home,
+		platform: "darwin",
+		machine: MACHINE,
+		backend: {
+			start: () => calls.push("start"),
+			startTrial: async () => {
+				calls.push("start trial");
+				started.push(existsSync(configFile()) ? readConfig() : undefined);
+				return trial;
+			},
+			stop: async () => {
+				calls.push("stop");
+			},
+		},
+		countRuns: async () => (typeof runs === "function" ? runs() : runs),
+		isGitInstalled: () => gitInstalled,
+		onApplying: () => calls.push("applying"),
+		onPending: (shown, result) => pending.push([shown, result]),
+		pollMs: POLL_MS,
+	});
+	controllers.push(controller);
+	return { controller, calls, started, pending };
+}
+
+function polls(count: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, count * POLL_MS));
+}
+
+test("shows the document's settings over the defaults, and the machine, from a file it may write", () => {
+	// Arrange
+	writeConfig({ durable: { worker_concurrency: 3 }, other: { kept: true } });
+	const { controller } = control();
+
+	// Act
+	const view = controller.view();
+
+	// Assert
+	expect(view).toEqual({
+		access: { kind: "file", path: configFile() },
+		settings: { ...DEFAULT_SETTINGS, "durable.worker_concurrency": 3 },
+		machine: MACHINE,
+		storage: {
+			folder: path.join(home, "tz-ps-composer"),
+			defaultFolder: path.join(home, "tz-ps-composer"),
+			gitFound: true,
+		},
+		fileManager: "Finder",
+	});
+});
+
+test("shows inline settings as read-only", () => {
+	// Arrange
+	const { controller } = control({
+		env: {
+			[CONFIG_VARIABLE]: JSON.stringify({ durable: { worker_concurrency: 3 } }),
+		},
+	});
+
+	// Act
+	const view = controller.view();
+
+	// Assert
+	expect(view.access).toEqual({ kind: "inline" });
+	expect(view.settings["durable.worker_concurrency"]).toBe(3);
+});
+
+test("shows an unreadable file as read-only, with its error and the defaults", () => {
+	// Arrange
+	mkdirSync(path.dirname(configFile()), { recursive: true });
+	writeFileSync(configFile(), "{ not json");
+	const { controller } = control();
+
+	// Act
+	const view = controller.view();
+
+	// Assert
+	expect(view.access).toMatchObject({ kind: "unreadable", path: configFile() });
+	expect(view.access.kind === "unreadable" && view.access.error).toMatch(
+		/JSON/,
+	);
+	expect(view.settings).toEqual(DEFAULT_SETTINGS);
+});
+
+test("checks changed settings, and gives the memory each solve may use", () => {
+	// Arrange
+	const { controller } = control();
+
+	// Act
+	const valid = controller.check({ "durable.worker_concurrency": 4 });
+	const invalid = controller.check({ "compute.solve_memory_fraction": 0.05 });
+
+	// Assert
+	expect(valid).toEqual({
+		errors: {},
+		solveBytes: Math.floor((0.8 * 32 * GIB) / 5),
+		overcommitted: false,
+	});
+	expect(invalid.errors).toEqual({
+		"compute.solve_memory_fraction": "Use 10% to 95%",
+	});
+});
+
+test("gives a hand-set limit as the memory each solve may use", () => {
+	// Arrange
+	writeConfig({ compute: { solve_memory_limit_bytes: 6 * GIB } });
+	const { controller } = control();
+
+	// Act
+	const kept = controller.check({});
+	const shared = controller.check({
+		"compute.solve_memory_limit_bytes": undefined,
+	});
+
+	// Assert
+	expect(kept.solveBytes).toBe(6 * GIB);
+	expect(shared.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 3));
+});
+
+test("gives no memory each solve may use when a solve has no limit", () => {
+	// Arrange
+	writeConfig({ durable: { worker_concurrency: 1 } });
+	const { controller } = control();
+
+	// Act
+	const checked = controller.check({ "compute.solve_memory_unlimited": true });
+
+	// Assert
+	expect(checked).toEqual({
+		errors: {},
+		solveBytes: undefined,
+		overcommitted: false,
+	});
+});
+
+test("saves only the changed settings, then restarts the backend", async () => {
+	// Arrange
+	writeConfig({ other: { kept: true } });
+	const { controller, calls } = control();
+
+	// Act
+	const result = await controller.save({ "durable.worker_concurrency": 3 });
+
+	// Assert
+	expect(result).toEqual({ outcome: "applied" });
+	expect(readConfig()).toEqual({
+		other: { kept: true },
+		durable: { worker_concurrency: 3 },
+	});
+	expect(calls).toEqual(["applying", "stop", "start trial"]);
+});
+
+test("removes a hand-set limit when told to use a share of memory", async () => {
+	// Arrange
+	writeConfig({ compute: { solve_memory_limit_bytes: 6 * GIB } });
+	const { controller } = control();
+
+	// Act
+	await controller.save({ "compute.solve_memory_limit_bytes": undefined });
+
+	// Assert
+	expect(readConfig()).toEqual({});
+});
+
+test("asks first while solves are queued or running, and restarts only when told to", async () => {
+	// Arrange
+	const { controller, calls } = control({ runs: 2 });
+
+	// Act
+	const asked = await controller.save({ "durable.worker_concurrency": 3 });
+	const writtenWhenAsked = existsSync(configFile());
+	const restarted = await controller.saveNow({
+		"durable.worker_concurrency": 3,
+	});
+
+	// Assert
+	expect(asked).toEqual({ outcome: "runs in progress", count: 2 });
+	expect(writtenWhenAsked).toBe(false);
+	expect(restarted).toEqual({ outcome: "applied" });
+	expect(calls).toEqual(["applying", "stop", "start trial"]);
+});
+
+test("refuses a change that breaks a rule, and writes nothing", async () => {
+	// Arrange
+	const { controller, calls } = control();
+
+	// Act
+	const result = await controller.saveNow({ "durable.worker_concurrency": 0 });
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "invalid",
+		errors: {
+			"durable.worker_concurrency": "Use 1 to 8, the number of processors",
+		},
+	});
+	expect(existsSync(configFile())).toBe(false);
+	expect(calls).toEqual([]);
+});
+
+test("refuses to save over inline settings", async () => {
+	// Arrange
+	const { controller, calls } = control({
+		env: { [CONFIG_VARIABLE]: "{}" },
+	});
+
+	// Act
+	const result = await controller.saveNow({ "durable.worker_concurrency": 3 });
+
+	// Assert
+	expect(result).toEqual({ outcome: "read-only" });
+	expect(calls).toEqual([]);
+});
+
+test("says the folder is in use when another Composer holds it", async () => {
+	// Arrange
+	const { controller, calls } = control({
+		trial: {
+			outcome: "refused",
+			error: new RootInUseError("Composer is already running on /x"),
+		},
+	});
+
+	// Act
+	const result = await controller.saveNow({ "durable.worker_concurrency": 3 });
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "rolled back",
+		message:
+			"Another Composer is using that folder, so Composer went back to the previous settings.",
+	});
+	expect(calls.at(-1)).toBe("start");
+});
+
+test("names the changed settings, in a sentence for how the server stopped, when it refuses them", async () => {
+	// Arrange
+	const refusing = control({
+		trial: {
+			outcome: "refused",
+			error: new BackendStartError("invalid 'compute' config", {
+				code: 3,
+				signal: null,
+			}),
+		},
+	}).controller;
+	const crashing = control({
+		trial: {
+			outcome: "refused",
+			error: new BackendStartError("Segmentation fault", {
+				code: null,
+				signal: "SIGSEGV",
+			}),
+		},
+	}).controller;
+	const changes = {
+		"durable.worker_concurrency": 3,
+		"compute.solve_memory_fraction": 0.5,
+		"compute.solve_memory_limit_bytes": undefined,
+	};
+
+	// Act
+	const refused = await refusing.saveNow(changes);
+	const crashed = await crashing.saveNow(changes);
+
+	// Assert
+	expect([refused, crashed]).toEqual([
+		{
+			outcome: "rolled back",
+			message:
+				"The server refused the new Solves at once and Memory for all solves, so Composer went back to the previous settings.",
+		},
+		{
+			outcome: "rolled back",
+			message:
+				"The server stopped as it started with the new Solves at once and Memory for all solves, so Composer went back to the previous settings.",
+		},
+	]);
+});
+
+test("shows the folder the document names, and the folder TZ_PS_COMPOSER_DESKTOP_ROOT fixes", () => {
+	// Arrange
+	writeConfig({ storage: { root_path: "~/elsewhere" } });
+	const fixed = path.join(scratch, "fixed");
+
+	// Act
+	const named = control().controller.view().storage;
+	const pinned = control({ env: { [ROOT_VARIABLE]: fixed } }).controller.view()
+		.storage;
+
+	// Assert
+	expect(named).toEqual({
+		folder: path.join(home, "elsewhere"),
+		defaultFolder: path.join(home, "tz-ps-composer"),
+		gitFound: true,
+	});
+	expect(pinned).toEqual({
+		folder: fixed,
+		defaultFolder: path.join(home, "tz-ps-composer"),
+		fixedBy: ROOT_VARIABLE,
+		gitFound: true,
+	});
+});
+
+test("refuses a folder that nests with the current one, on its control, and writes nothing", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	writeConfig({ storage: { root_path: old } });
+	const { controller, calls } = control();
+
+	// Act
+	const inside = controller.check({
+		"storage.root_path": path.join(old, "inner"),
+	});
+	const around = await controller.saveNow({ "storage.root_path": scratch });
+
+	// Assert
+	expect(inside.errors).toEqual({
+		"storage.root_path": "This folder is inside the current one",
+	});
+	expect(around).toEqual({
+		outcome: "invalid",
+		errors: { "storage.root_path": "The current folder is inside this one" },
+	});
+	expect(readConfig()).toEqual({ storage: { root_path: old } });
+	expect(calls).toEqual([]);
+});
+
+test("refuses a folder that cannot be written to", async () => {
+	test.skip(
+		process.platform === "win32",
+		"Windows ignores the POSIX mode bits that make the folder read-only",
+	);
+	// Arrange
+	const locked = path.join(scratch, "locked");
+	mkdirSync(locked);
+	chmodSync(locked, 0o500);
+	const { controller, calls } = control();
+
+	// Act
+	const result = await controller.saveNow({ "storage.root_path": locked });
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "invalid",
+		errors: { "storage.root_path": "This folder cannot be written to" },
+	});
+	expect(calls).toEqual([]);
+});
+
+test("refuses a change of folder while TZ_PS_COMPOSER_DESKTOP_ROOT sets it", async () => {
+	// Arrange
+	const { controller, calls } = control({
+		env: { [ROOT_VARIABLE]: path.join(scratch, "fixed") },
+	});
+
+	// Act
+	const result = await controller.saveNow({
+		"storage.root_path": path.join(scratch, "new"),
+	});
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "invalid",
+		errors: { "storage.root_path": `Set by ${ROOT_VARIABLE}` },
+	});
+	expect(calls).toEqual([]);
+});
+
+test("switches the folder, moving nothing and leaving version history the user did not touch", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	const project = path.join(old, "projects", "kept.json");
+	mkdirSync(path.dirname(project), { recursive: true });
+	writeFileSync(project, "{}");
+	writeConfig({ storage: { root_path: old, warehouse_kind: "GIT" } });
+	const fresh = path.join(scratch, "new");
+	const { controller, calls } = control();
+
+	// Act
+	const result = await controller.save({ "storage.root_path": fresh });
+
+	// Assert
+	expect(result).toEqual({ outcome: "applied" });
+	expect(readConfig()).toEqual({
+		storage: { root_path: fresh, warehouse_kind: "GIT" },
+	});
+	expect(readFileSync(project, "utf8")).toBe("{}");
+	expect(existsSync(fresh)).toBe(false);
+	expect(calls).toEqual(["applying", "stop", "start trial"]);
+});
+
+test("a folder chosen back to the default removes it from the document", async () => {
+	// Arrange
+	writeConfig({ storage: { root_path: path.join(scratch, "old") } });
+	const { controller } = control();
+
+	// Act
+	await controller.save({
+		"storage.root_path": path.join(home, "tz-ps-composer"),
+	});
+
+	// Assert
+	expect(readConfig()).toEqual({});
+});
+
+test("turning version history off removes the warehouse settings", async () => {
+	// Arrange
+	writeConfig({
+		storage: {
+			warehouse_settings: { git_path: "/opt/git/bin/git" },
+			other: 1,
+		},
+	});
+	const { controller } = control();
+
+	// Act
+	const result = await controller.save({
+		"storage.warehouse_kind": "NON_VERSIONED",
+	});
+
+	// Assert
+	expect(result).toEqual({ outcome: "applied" });
+	expect(readConfig()).toEqual({
+		storage: { warehouse_kind: "NON_VERSIONED", other: 1 },
+	});
+});
+
+test("shows a bad hand-set log level, endpoint or retry setting on its control, whatever the save changes", () => {
+	// Arrange
+	writeConfig({
+		logging: { file: { level: "LOUD" } },
+		telemetry: { endpoint: "https://otel.example.org/?token=x" },
+		durable: { max_attempts: 0, backoff_seconds: -1, backoff_rate: 0.5 },
+	});
+	const { controller } = control();
+
+	// Act
+	const { errors } = controller.check({ "durable.worker_concurrency": 3 });
+
+	// Assert
+	expect(Object.keys(errors).sort()).toEqual([
+		"durable.backoff_rate",
+		"durable.backoff_seconds",
+		"durable.max_attempts",
+		"logging.file.level",
+		"telemetry.endpoint",
+	]);
+});
+
+test("log detail writes the file's level beside a hand-set path, and alone when there is none", async () => {
+	// Arrange
+	writeConfig({ logging: { file: { path: "/var/log/composer.log" } } });
+	const { controller } = control();
+
+	// Act
+	await controller.save({ "logging.file.level": "DEBUG" });
+	const beside = readConfig();
+	writeConfig({});
+	await controller.save({ "logging.file.level": "ERROR" });
+	const alone = readConfig();
+
+	// Assert
+	expect(beside).toEqual({
+		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+	});
+	expect(alone).toEqual({ logging: { file: { level: "ERROR" } } });
+});
+
+test("Apply when they finish writes the file, does not restart, and shows the settings waiting", async () => {
+	// Arrange
+	writeConfig({ other: { kept: true } });
+	const { controller, calls } = control({ runs: 2 });
+
+	// Act
+	const result = await controller.saveWhenFinished({
+		"durable.worker_concurrency": 3,
+	});
+	await polls(4);
+
+	// Assert
+	const waiting = { waitingFor: "runs", count: 2 };
+	expect(result).toEqual({ outcome: "waiting", pending: waiting });
+	expect(readConfig()).toEqual({
+		other: { kept: true },
+		durable: { worker_concurrency: 3 },
+	});
+	expect(calls).toEqual([]);
+	expect(controller.view().pending).toEqual(waiting);
+});
+
+test("restarts the backend once, with the new document, when no solve is queued or running", async () => {
+	// Arrange
+	let runs = 1;
+	const { controller, calls, started, pending } = control({
+		runs: () => runs,
+	});
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+
+	// Act
+	runs = 0;
+
+	// Assert
+	await expect.poll(() => calls).toEqual(["applying", "stop", "start trial"]);
+	await polls(4);
+	expect(calls).toEqual(["applying", "stop", "start trial"]);
+	expect(started).toEqual([{ durable: { worker_concurrency: 3 } }]);
+	expect(pending.at(-1)).toEqual([undefined, { outcome: "applied" }]);
+	expect(controller.view().pending).toBeUndefined();
+});
+
+test("a second save while waiting replaces the pending document, and one restart follows", async () => {
+	// Arrange
+	let runs = 1;
+	const { controller, calls, started } = control({ runs: () => runs });
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+
+	// Act
+	await controller.saveWhenFinished({ "compute.solve_memory_fraction": 0.5 });
+	runs = 0;
+
+	// Assert
+	await expect.poll(() => calls).toEqual(["applying", "stop", "start trial"]);
+	await polls(4);
+	expect(calls).toEqual(["applying", "stop", "start trial"]);
+	expect(started).toEqual([
+		{
+			durable: { worker_concurrency: 3 },
+			compute: { solve_memory_fraction: 0.5 },
+		},
+	]);
+});
+
+test("a hand edit to a key the window does not own, made while waiting, survives the restart", async () => {
+	// Arrange
+	let runs = 1;
+	const { controller, calls, started } = control({ runs: () => runs });
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+	writeConfig({ ...readConfig(), custom: { kept: true } });
+
+	// Act
+	runs = 0;
+
+	// Assert
+	await expect.poll(() => calls).toEqual(["applying", "stop", "start trial"]);
+	expect(started).toEqual([
+		{ durable: { worker_concurrency: 3 }, custom: { kept: true } },
+	]);
+});
+
+test("waits for the backend while it is down, and restarts once it is up with nothing running", async () => {
+	// Arrange
+	let runs: number | undefined = 1;
+	const { controller, calls, pending } = control({ runs: () => runs });
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+
+	// Act
+	runs = undefined;
+
+	// Assert
+	await expect
+		.poll(() => controller.view().pending)
+		.toEqual({ waitingFor: "backend" });
+	expect(pending.at(-1)).toEqual([{ waitingFor: "backend" }, undefined]);
+	await polls(4);
+	expect(calls).toEqual([]);
+	runs = 0;
+	await expect.poll(() => calls).toEqual(["applying", "stop", "start trial"]);
+});
+
+test("a quit drops the pending restart", async () => {
+	// Arrange
+	let runs = 1;
+	const { controller, calls } = control({ runs: () => runs });
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+
+	// Act
+	controller.dropPending();
+	runs = 0;
+	await polls(6);
+
+	// Assert
+	expect(calls).toEqual([]);
+	expect(controller.view().pending).toBeUndefined();
+	expect(readConfig()).toEqual({ durable: { worker_concurrency: 3 } });
+});
+
+test("a pending restart the backend refuses puts back the document from before the first save", async () => {
+	// Arrange
+	writeConfig({ other: { kept: true } });
+	let runs = 1;
+	const { controller, pending } = control({
+		runs: () => runs,
+		trial: {
+			outcome: "refused",
+			error: new BackendStartError("invalid 'durable' config", {
+				code: 3,
+				signal: null,
+			}),
+		},
+	});
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+	await controller.saveWhenFinished({ "durable.max_attempts": 5 });
+
+	// Act
+	runs = 0;
+
+	// Assert
+	await expect
+		.poll(() => pending.at(-1))
+		.toEqual([
+			undefined,
+			{
+				outcome: "rolled back",
+				message:
+					"The server refused the new Solves at once and Tries, so Composer went back to the previous settings.",
+			},
+		]);
+	expect(readConfig()).toEqual({ other: { kept: true } });
+});
+
+test("Save and restart while waiting restarts at once, and drops the pending restart", async () => {
+	// Arrange
+	writeConfig({ other: { kept: true } });
+	const { controller, calls } = control({
+		runs: 1,
+		trial: {
+			outcome: "refused",
+			error: new BackendStartError("invalid 'durable' config", {
+				code: 3,
+				signal: null,
+			}),
+		},
+	});
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+
+	// Act
+	const result = await controller.saveNow({ "durable.max_attempts": 5 });
+	await polls(4);
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "rolled back",
+		message:
+			"The server refused the new Solves at once and Tries, so Composer went back to the previous settings.",
+	});
+	expect(readConfig()).toEqual({ other: { kept: true } });
+	expect(calls).toEqual(["applying", "stop", "start trial", "start"]);
+	expect(controller.view().pending).toBeUndefined();
+});
+
+test("a pending restart starts on the file as it stands, without writing it again", async () => {
+	// Arrange
+	let runs = 1;
+	const { controller, calls, pending } = control({ runs: () => runs });
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+	mkdirSync(`${configFile()}.${process.pid}.tmp`);
+
+	// Act
+	runs = 0;
+
+	// Assert
+	await expect
+		.poll(() => pending.at(-1))
+		.toEqual([undefined, { outcome: "applied" }]);
+	expect(calls).toEqual(["applying", "stop", "start trial"]);
+});
+
+test("leaves a hand-set count of solves above the CPU count alone unless the save changes it", async () => {
+	// Arrange
+	writeConfig({ durable: { worker_concurrency: 9 } });
+	const { controller } = control();
+
+	// Act
+	const untouched = controller.check({ "logging.file.level": "DEBUG" });
+	const saved = await controller.save({ "logging.file.level": "DEBUG" });
+	const changed = controller.check({ "durable.worker_concurrency": 10 });
+
+	// Assert
+	expect(untouched.errors).toEqual({});
+	expect(saved).toEqual({ outcome: "applied" });
+	expect(changed.errors).toEqual({
+		"durable.worker_concurrency": "Use 1 to 8, the number of processors",
+	});
+});
+
+test("warns when the solves times a hand-set limit pass 80% of the memory", () => {
+	// Arrange
+	writeConfig({ compute: { solve_memory_limit_bytes: 8 * GIB } });
+	const { controller } = control();
+
+	// Act
+	const warned = [
+		controller.check({}).overcommitted,
+		controller.check({ "durable.worker_concurrency": 3 }).overcommitted,
+	];
+
+	// Assert
+	expect(warned).toEqual([false, true]);
+});
+
+test("asks first when the solves cannot be counted", async () => {
+	// Arrange
+	const { controller, calls } = control({
+		runs: () => {
+			throw new TypeError("fetch failed");
+		},
+	});
+
+	// Act
+	const result = await controller.save({ "durable.worker_concurrency": 3 });
+
+	// Assert
+	expect(result).toEqual({ outcome: "runs unknown" });
+	expect(calls).toEqual([]);
+});
+
+test("refuses a git program path that is not a program, before saving", async () => {
+	test.skip(
+		process.platform === "win32",
+		"Windows has no execute bit to take away",
+	);
+	// Arrange
+	const program = path.join(scratch, "git");
+	writeFileSync(program, "#!/bin/sh\n", { mode: 0o755 });
+	const notProgram = path.join(scratch, "notes.txt");
+	writeFileSync(notProgram, "", { mode: 0o644 });
+	const { controller, calls } = control();
+
+	// Act
+	const found = controller.check({
+		"storage.warehouse_settings.git_path": program,
+	});
+	const missing = await controller.saveNow({
+		"storage.warehouse_settings.git_path": path.join(scratch, "gti"),
+	});
+	const plain = controller.check({
+		"storage.warehouse_settings.git_path": notProgram,
+	});
+
+	// Assert
+	expect(found.errors).toEqual({});
+	expect(missing).toEqual({
+		outcome: "invalid",
+		errors: {
+			"storage.warehouse_settings.git_path": "No program at this path",
+		},
+	});
+	expect(plain.errors).toEqual({
+		"storage.warehouse_settings.git_path": "No program at this path",
+	});
+	expect(calls).toEqual([]);
+});
+
+test("refuses version history turned on with no git, and leaves the backend's own fallback alone", () => {
+	// Arrange
+	writeConfig({ storage: { warehouse_kind: "NON_VERSIONED" } });
+	const { controller } = control({ gitInstalled: false });
+	const fallback = control({ gitInstalled: false }).controller;
+
+	// Act
+	const turnedOn = controller.check({ "storage.warehouse_kind": "GIT" });
+	writeConfig({});
+	const untouched = fallback.check({ "logging.file.level": "DEBUG" });
+
+	// Assert
+	expect(turnedOn.errors).toEqual({
+		"storage.warehouse_settings.git_path":
+			"Git is not installed. Install git, or choose the program.",
+	});
+	expect(untouched.errors).toEqual({});
+	expect(fallback.view().storage.gitFound).toBe(false);
+});

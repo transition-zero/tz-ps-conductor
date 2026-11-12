@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
 from tz_ps_models import (
+    AuthoringStep,
+    FloatArray,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -18,15 +21,14 @@ from tz_ps_models import (
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    Row,
     SeriesReader,
     SeriesToCopy,
     StoredSeries,
-    build_restored_document,
     build_version_to_write,
     build_version_with_incoming_series,
     build_version_without_removed_series,
     holds_a_partition,
+    parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
@@ -45,14 +47,27 @@ existed has none."""
 
 AUTHORING_IMPORT_KEY = "authoring_import_id"
 
+RUN_VALUES_KEY = "run_values"
+"""The record key naming its run values file. A record with none holds no run values."""
+
+AUTHORING_STEP_KEY = "authoring_step"
+
+
+def parse_authoring_step(payload: Mapping[str, Any], path: Path) -> AuthoringStep | None:
+    held = payload.get(AUTHORING_STEP_KEY)
+    try:
+        return None if held is None else AuthoringStep.model_validate(held)
+    except ValidationError as unreadable:
+        raise CorruptRecordError(path) from unreadable
+
 
 @dataclass(frozen=True)
 class SplitRecord:
-    """A record as it is stored: the document, and the rows its long series left for.
+    """A record as it is stored: the document, and the values its long series left for.
     An adapter persists the two however it can, as files or as blobs in a commit."""
 
     payload: dict[str, Any]
-    rows: list[Row]
+    series_values: Mapping[SeriesIdentity, FloatArray] = field(default_factory=dict)
 
     series_to_copy_from_update: SeriesToCopy[StoredObject] | None = None
 
@@ -60,10 +75,14 @@ class SplitRecord:
     """Without it a version built on a stored document names numbers that nothing
     holds."""
 
-    def serialize(self, series_name: str, version_id: str) -> str:
+    def serialize(
+        self, series_name: str, version_id: str, run_values_name: str | None = None
+    ) -> str:
         """The document as it is written, naming the directory that holds its
-        partitions and the version it is."""
+        partitions, its run values file when it has one, and the version it is."""
         record = {**self.payload, SERIES_KEY: series_name, VERSION_KEY: version_id}
+        if run_values_name is not None:
+            record[RUN_VALUES_KEY] = run_values_name
         return json.dumps(record, indent=2) + "\n"
 
 
@@ -75,35 +94,40 @@ def build_split_record(
     carried_from: StoredSeries | None = None,
     removed_series: frozenset[SeriesIdentity] = frozenset(),
     kept_timesteps: tuple[int, ...] | None = None,
+    series_values: Mapping[SeriesIdentity, FloatArray] | None = None,
+    series_sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
 ) -> SplitRecord:
     """The same split a ``StoredNetwork`` dump makes, for a caller holding the document
     itself: the warehouse authors a run's version without ever building the model.
 
     ``carried_from`` is the parquet of the version ``document`` came from. A caller that
-    holds a fresh ``NetworkModel`` dump passes none, because such a document holds every
-    one of its numbers. ``kept_timesteps`` cuts what is copied from ``carried_from`` to
-    a sliced axis, which ``document`` already holds.
+    holds a fresh ``NetworkModel`` dump passes none, because that dump and its
+    ``series_values`` hold every one of its numbers. ``kept_timesteps`` cuts what is
+    copied from ``carried_from`` to a sliced axis, which ``document`` already holds.
     """
     version_to_write = build_version_without_removed_series(
         build_version_with_incoming_series(
-            build_version_to_write(document, max_inline_length), reader
+            build_version_to_write(document, max_inline_length, series_values), reader
         ),
         removed_series,
     )
     return SplitRecord(
         _build_payload(version_to_write.document, created_at),
-        version_to_write.rows,
+        version_to_write.series_values,
         version_to_write.series_to_copy_from_update,
         SeriesToCopy.build_if_any(
-            carried_from, version_to_write.series_to_copy_from_previous_version, kept_timesteps
+            carried_from,
+            version_to_write.series_to_copy_from_previous_version,
+            kept_timesteps,
+            series_sources,
         ),
     )
 
 
 def build_unsplit_record(document: dict[str, Any], created_at: datetime) -> SplitRecord:
-    """A record holding ``document`` as it stands, for a version that keeps the partitions
-    its parent wrote: ``document`` is already split, and names them."""
-    return SplitRecord(_build_payload(document, created_at), [])
+    """A record holding ``document`` as it stands: ``document`` is already split, and the
+    caller supplies the partitions it names."""
+    return SplitRecord(_build_payload(document, created_at))
 
 
 def _build_payload(document: dict[str, Any], created_at: datetime) -> dict[str, Any]:
@@ -121,7 +145,11 @@ class StoredNetwork:
         reader: SeriesReader | None = None,
     ) -> SplitRecord:
         return build_split_record(
-            self.network.model_dump(mode="json"), self.created_at, max_inline_length, reader
+            self.network.serialize_with_series_lengths(),
+            self.created_at,
+            max_inline_length,
+            reader,
+            series_values=dict(self.network.iterate_series_values()),
         )
 
     @classmethod
@@ -160,13 +188,13 @@ class StoredNetwork:
         record whose series are all inline opens no connection.
         """
         document = raw["network"]
-        rows: Iterable[Row] = ()
+        series_values: Mapping[SeriesIdentity, FloatArray] = {}
         if holds_a_partition(document):
             name = str(raw.get(SERIES_KEY, SERIES_DIRECTORY))
-            rows = StoredSeries(build_series_directory(record, name), limits).read()
+            series_values = StoredSeries(build_series_directory(record, name), limits).read()
         return StoredNetwork(
             created_at=datetime.fromisoformat(raw["created_at"]),
-            network=NetworkModel.model_validate(build_restored_document(document, rows)),
+            network=parse_stored_network(document, series_values),
         )
 
 
@@ -187,6 +215,7 @@ def build_record(
         timesteps=tuple(str(label) for label in document.get("timesteps") or ()),
         description=str(document.get("description") or ""),
         constraints=tuple(document.get("constraints") or ()),
+        derived_values=tuple(document.get("derived_values") or ()),
         component_counts=_count_components_by_type(document),
     )
 
@@ -199,3 +228,8 @@ def _count_components_by_type(document: Mapping[str, Any]) -> dict[str, int]:
             if component.get("component_type")
         )
     )
+
+
+def find_run_values_name(payload: dict[str, Any]) -> str | None:
+    name = payload.get(RUN_VALUES_KEY)
+    return name if isinstance(name, str) else None

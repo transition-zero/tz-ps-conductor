@@ -1,4 +1,6 @@
-import { describe, expect, test } from "vitest";
+import type { ReactNode } from "react";
+import { createContext, useContext } from "react";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { captureDownloads } from "#/test/download";
 import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
 import {
@@ -7,7 +9,8 @@ import {
 	type DataGridEditorProps,
 	gridEdition,
 } from ".";
-import { gridTestId } from "./testing";
+import { gridTestId, stubGridWidth } from "./testing";
+import { gridTheme } from "./theme";
 
 interface Plant {
 	id: string;
@@ -61,7 +64,14 @@ test("each row renders under its id", async () => {
 	const rows = PLANTS;
 
 	// Act
-	renderWithQuery(<DataGrid columns={COLUMNS} rows={rows} rowId={plantId} />);
+	renderWithQuery(
+		<DataGrid
+			aria-label="Plants"
+			columns={COLUMNS}
+			rows={rows}
+			rowId={plantId}
+		/>,
+	);
 
 	// Assert
 	expect(
@@ -77,7 +87,14 @@ test("a column's default sort orders the rows", async () => {
 	const rows = [...PLANTS].reverse();
 
 	// Act
-	renderWithQuery(<DataGrid columns={COLUMNS} rows={rows} rowId={plantId} />);
+	renderWithQuery(
+		<DataGrid
+			aria-label="Plants"
+			columns={COLUMNS}
+			rows={rows}
+			rowId={plantId}
+		/>,
+	);
 
 	// Assert
 	await screen.findByTestId(gridTestId.rowNode("p1"));
@@ -95,6 +112,7 @@ test("a set filter and grouping map to the edition the grid has", async () => {
 	// Act
 	renderWithQuery(
 		<DataGrid
+			aria-label="Plants"
 			columns={EDITION_SPECIFIC_COLUMNS}
 			rows={PLANTS}
 			rowId={plantId}
@@ -127,7 +145,12 @@ test("a numeric column with a class of its own stays right-aligned", async () =>
 
 	// Act
 	renderWithQuery(
-		<DataGrid columns={CLASSED_NUMERIC_COLUMNS} rows={rows} rowId={plantId} />,
+		<DataGrid
+			aria-label="Plants"
+			columns={CLASSED_NUMERIC_COLUMNS}
+			rows={rows}
+			rowId={plantId}
+		/>,
 	);
 
 	// Assert
@@ -140,6 +163,7 @@ test("the quick filter hides the rows that do not match", async () => {
 	// Arrange
 	renderWithQuery(
 		<DataGrid
+			aria-label="Plants"
 			columns={COLUMNS}
 			rows={PLANTS}
 			rowId={plantId}
@@ -171,7 +195,12 @@ test("a wrapping column shows a long value whole and grows its row to fit", asyn
 
 	// Act
 	renderWithQuery(
-		<DataGrid columns={WRAPPING_COLUMNS} rows={rows} rowId={plantId} />,
+		<DataGrid
+			aria-label="Plants"
+			columns={WRAPPING_COLUMNS}
+			rows={rows}
+			rowId={plantId}
+		/>,
 	);
 
 	// Assert
@@ -183,13 +212,36 @@ test("a wrapping column shows a long value whole and grows its row to fit", asyn
 test("a grid sized to its rows grows with them instead of scrolling", async () => {
 	// Act
 	const { container } = renderWithQuery(
-		<DataGrid columns={COLUMNS} rows={PLANTS} rowId={plantId} fitRows />,
+		<DataGrid
+			aria-label="Plants"
+			columns={COLUMNS}
+			rows={PLANTS}
+			rowId={plantId}
+			fitRows
+		/>,
 	);
 
 	// Assert
 	await screen.findByTestId(gridTestId.cell("p1", "name"));
 	expect(container.querySelector(".ag-layout-auto-height")).not.toBeNull();
 });
+
+test("a grid sized to its rows has no minimum body height", () => {
+	// Act
+	const css = (
+		gridTheme as unknown as { _getParamsCss(): string }
+	)._getParamsCss();
+
+	// Assert
+	expect(css).toMatch(
+		/--ag-auto-height-min-body-height: var\(--ag-inherited-auto-height-min-body-height, 0(px)?\);/,
+	);
+});
+
+async function exportAs(item: string) {
+	await userEvent.click(screen.getByRole("button", { name: "Export" }));
+	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
 
 describe("export", () => {
 	const downloads = captureDownloads();
@@ -198,11 +250,12 @@ describe("export", () => {
 		// Arrange
 		renderWithQuery(
 			<DataGrid
+				aria-label="Plants"
 				columns={COLUMNS}
 				rows={PLANTS}
 				rowId={plantId}
 				filterPlaceholder="Filter…"
-				exportFileName="plants.csv"
+				exportName="plants"
 			/>,
 		);
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
@@ -214,7 +267,7 @@ describe("export", () => {
 		);
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+		await exportAs("CSV (selected columns)");
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -230,32 +283,128 @@ describe("export", () => {
 		// Arrange
 		const rows: Plant[] = [
 			{ id: "p1", name: "=HYPERLINK(1)", technology: "@solar", capacity: -5 },
+			{ id: "p2", name: "'=quoted", technology: "\nhydro", capacity: 1 },
 		];
 		renderWithQuery(
 			<DataGrid
+				aria-label="Plants"
 				columns={COLUMNS}
 				rows={rows}
 				rowId={plantId}
-				exportFileName="plants.csv"
+				exportName="plants"
 			/>,
 		);
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+		await exportAs("CSV (selected columns)");
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+		expect((await downloads[0]?.text)?.split("\r\n")).toEqual([
 			'"Name","Technology","Capacity"',
+			`"''=quoted","'\nhydro","1"`,
 			`"'=HYPERLINK(1)","'@solar","-5"`,
 		]);
 	});
 
-	test("a grid with no file name offers no export", async () => {
+	test("a column's export header and value replace its own, and a row exportRow refuses is left out", async () => {
+		// Arrange
+		const columns: DataGridColumn<Plant>[] = [
+			{ field: "name", headerName: "Name", exportHeader: "name" },
+			{
+				field: "technology",
+				headerName: "Technology",
+				exportValue: (plant) =>
+					plant.technology === "wind" ? null : `=${plant.technology}`,
+			},
+			{ field: "capacity", headerName: "Capacity" },
+		];
+		renderWithQuery(
+			<DataGrid
+				aria-label="Plants"
+				columns={columns}
+				rows={PLANTS}
+				rowId={plantId}
+				exportName="plants"
+				exportRow={(plant) => plant.id !== "p2"}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await exportAs("CSV (selected columns)");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","Technology","Capacity"',
+			`"Alqueva","'=hydro","520"`,
+			'"Tarifa","","90"',
+		]);
+	});
+
+	test("CSV of all columns includes a hidden one, and neither CSV a column not exported", async () => {
+		// Arrange
+		const columns: DataGridColumn<Plant>[] = [
+			{ field: "name", headerName: "Name" },
+			{ field: "technology", headerName: "Technology", hide: true },
+			{ colId: "tools", headerName: "", exported: false },
+		];
+		renderWithQuery(
+			<DataGrid
+				aria-label="Plants"
+				columns={columns}
+				rows={PLANTS.slice(0, 1)}
+				rowId={plantId}
+				exportName="plants"
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await exportAs("CSV (selected columns)");
+		await exportAs("CSV (all columns)");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(2));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"Name"',
+			'"Alqueva"',
+		]);
+		expect((await downloads[1]?.text)?.split(/\r?\n/)).toEqual([
+			'"Name","Technology"',
+			'"Alqueva","hydro"',
+		]);
+	});
+
+	test("the Export menu offers CSV and no JSON", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				aria-label="Plants"
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				exportName="plants"
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+		// Assert
+		expect(
+			(await screen.findAllByRole("menuitem")).map((item) => item.textContent),
+		).toEqual(["CSV (selected columns)", "CSV (all columns)"]);
+	});
+
+	test("a grid with no export name offers no export", async () => {
 		// Act
 		renderWithQuery(
 			<DataGrid
+				aria-label="Plants"
 				columns={COLUMNS}
 				rows={PLANTS}
 				rowId={plantId}
@@ -266,7 +415,7 @@ describe("export", () => {
 		// Assert
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 		expect(
-			screen.queryByRole("button", { name: "Export CSV" }),
+			screen.queryByRole("button", { name: "Export" }),
 		).not.toBeInTheDocument();
 	});
 });
@@ -305,6 +454,7 @@ test("no rows shows the empty slot instead of the grid", () => {
 	// Act
 	renderWithQuery(
 		<DataGrid
+			aria-label="Plants"
 			columns={COLUMNS}
 			rows={rows}
 			rowId={plantId}
@@ -317,22 +467,95 @@ test("no rows shows the empty slot instead of the grid", () => {
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
 });
 
-describe("editing", () => {
-	function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
-		return (
-			<input
-				aria-label="New capacity"
-				onKeyDown={(event) => {
-					if (event.key === "Enter") {
-						edits.push(`${row.id}=${event.currentTarget.value}`);
-						close();
-					}
-				}}
-			/>
-		);
-	}
+test("a grid first shown empty reports its width once, when its rows arrive", async () => {
+	// Arrange
+	stubGridWidth(640);
+	const onMeasured = vi.fn();
+	const grid = (rows: Plant[]) => (
+		<DataGrid
+			aria-label="Plants"
+			columns={COLUMNS}
+			rows={rows}
+			rowId={plantId}
+			empty={<p>No plants yet</p>}
+			onMeasured={onMeasured}
+		/>
+	);
+	const { rerender } = renderWithQuery(grid([]));
 
-	const edits: string[] = [];
+	// Act
+	rerender(grid(PLANTS.slice(0, 1)));
+	await screen.findByTestId(gridTestId.rowNode("p1"));
+	rerender(grid(PLANTS));
+	await screen.findByTestId(gridTestId.rowNode("p2"));
+
+	// Assert
+	expect(onMeasured).toHaveBeenCalledExactlyOnceWith(640);
+});
+
+test("a changed widthsReset restores a dragged column to its defined width", async () => {
+	// Arrange
+	const columns: DataGridColumn<Plant>[] = [
+		{ field: "name", headerName: "Name", width: 200 },
+		{ field: "technology", headerName: "Technology", width: 200 },
+	];
+	const grid = (reset: number) => (
+		<DataGrid
+			aria-label="Plants"
+			columns={columns}
+			rows={PLANTS}
+			rowId={plantId}
+			widthsReset={reset}
+		/>
+	);
+	const { rerender, container } = renderWithQuery(grid(0));
+	await screen.findByTestId(gridTestId.rowNode("p1"));
+	const header = screen.getByTestId(gridTestId.headerCell("name"));
+	const handle = container.querySelector(
+		'[col-id="name"] .ag-header-cell-resize',
+	);
+	await userEvent.pointer([
+		{
+			keys: "[MouseLeft>]",
+			target: handle as Element,
+			coords: { clientX: 200 },
+		},
+		{ coords: { clientX: 320 } },
+		{ keys: "[/MouseLeft]", coords: { clientX: 320 } },
+	]);
+	expect(header.style.width).toBe("320px");
+
+	// Act
+	rerender(grid(1));
+
+	// Assert
+	await waitFor(() => expect(header.style.width).toBe("200px"));
+});
+
+const edits: string[] = [];
+
+function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
+	return (
+		<input
+			aria-label="New capacity"
+			onKeyDown={(event) => {
+				if (event.key === "Enter") {
+					edits.push(`${row.id}=${event.currentTarget.value}`);
+					close();
+				}
+			}}
+		/>
+	);
+}
+
+const UnitContext = createContext("none");
+
+function UnitEditor({ colId }: DataGridEditorProps<Plant>) {
+	const unit = useContext(UnitContext);
+	return <output aria-label="Editing">{`${colId} in ${unit}`}</output>;
+}
+
+describe("editing", () => {
 	const EDITABLE_COLUMNS: DataGridColumn<Plant>[] = [
 		{ field: "name", headerName: "Name" },
 		{
@@ -348,7 +571,12 @@ describe("editing", () => {
 		// Arrange
 		edits.length = 0;
 		renderWithQuery(
-			<DataGrid columns={EDITABLE_COLUMNS} rows={PLANTS} rowId={plantId} />,
+			<DataGrid
+				aria-label="Plants"
+				columns={EDITABLE_COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
 		);
 		const cell = await screen.findByTestId(gridTestId.cell("p2", "capacity"));
 
@@ -369,7 +597,12 @@ describe("editing", () => {
 		// Arrange
 		edits.length = 0;
 		renderWithQuery(
-			<DataGrid columns={EDITABLE_COLUMNS} rows={PLANTS} rowId={plantId} />,
+			<DataGrid
+				aria-label="Plants"
+				columns={EDITABLE_COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
 		);
 		// 100 ms a key: the edit outlasts ag-grid's 200 ms check that an open
 		// editor's cell is still on the page.
@@ -388,10 +621,47 @@ describe("editing", () => {
 		expect(edits).toEqual(["p2=1000"]);
 	});
 
+	test("an editor is told its column, and reads a context provided around the grid", async () => {
+		// Arrange
+		renderWithQuery(
+			<UnitContext.Provider value="MW">
+				<DataGrid
+					aria-label="Plants"
+					columns={[
+						{ field: "name", headerName: "Name" },
+						{
+							field: "capacity",
+							headerName: "Capacity",
+							editable: true,
+							editor: UnitEditor,
+						},
+					]}
+					rows={PLANTS}
+					rowId={plantId}
+				/>
+			</UnitContext.Provider>,
+		);
+
+		// Act
+		await userEvent.dblClick(
+			await screen.findByTestId(gridTestId.cell("p2", "capacity")),
+		);
+
+		// Assert
+		expect(await screen.findByLabelText("Editing")).toHaveTextContent(
+			"capacity in MW",
+		);
+	});
+
 	test("a row the column does not allow editing opens no editor", async () => {
 		// Arrange
 		renderWithQuery(
-			<DataGrid columns={EDITABLE_COLUMNS} rows={PLANTS} rowId={plantId} />,
+			<DataGrid
+				aria-label="Plants"
+				columns={EDITABLE_COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
 		);
 
 		// Act
@@ -407,6 +677,7 @@ describe("editing", () => {
 		// Act
 		renderWithQuery(
 			<DataGrid
+				aria-label="Plants"
 				columns={EDITABLE_COLUMNS}
 				rows={PLANTS}
 				rowId={plantId}
@@ -431,6 +702,7 @@ test("a row's class leaves when its row no longer matches", async () => {
 	const big = { big: (plant: Plant) => plant.capacity > 500 };
 	const { rerender } = renderWithQuery(
 		<DataGrid
+			aria-label="Plants"
 			columns={COLUMNS}
 			rows={PLANTS}
 			rowId={plantId}
@@ -444,6 +716,7 @@ test("a row's class leaves when its row no longer matches", async () => {
 	// Act
 	rerender(
 		<DataGrid
+			aria-label="Plants"
 			columns={COLUMNS}
 			rows={PLANTS.map((plant) => ({ ...plant, capacity: 100 }))}
 			rowId={plantId}
@@ -461,6 +734,7 @@ test("a cell to focus is focused once the rows render", async () => {
 	// Act
 	renderWithQuery(
 		<DataGrid
+			aria-label="Plants"
 			columns={COLUMNS}
 			rows={PLANTS}
 			rowId={plantId}
@@ -485,6 +759,7 @@ describe("selection", () => {
 		const reported: string[][] = [];
 		renderWithQuery(
 			<DataGrid
+				aria-label="Plants"
 				columns={COLUMNS}
 				rows={PLANTS}
 				rowId={plantId}
@@ -505,6 +780,7 @@ describe("selection", () => {
 		const reported: string[][] = [];
 		renderWithQuery(
 			<DataGrid
+				aria-label="Plants"
 				columns={COLUMNS}
 				rows={PLANTS}
 				rowId={plantId}
@@ -536,6 +812,7 @@ describe("selection", () => {
 		// Arrange
 		const { rerender } = renderWithQuery(
 			<DataGrid
+				aria-label="Plants"
 				columns={COLUMNS}
 				rows={PLANTS}
 				rowId={plantId}
@@ -548,6 +825,7 @@ describe("selection", () => {
 		// Act
 		rerender(
 			<DataGrid
+				aria-label="Plants"
 				columns={COLUMNS}
 				rows={PLANTS}
 				rowId={plantId}
@@ -564,7 +842,12 @@ describe("selection", () => {
 	test("a grid with no selection has no checkboxes", async () => {
 		// Act
 		renderWithQuery(
-			<DataGrid columns={COLUMNS} rows={PLANTS} rowId={plantId} />,
+			<DataGrid
+				aria-label="Plants"
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
 		);
 
 		// Assert
@@ -572,5 +855,241 @@ describe("selection", () => {
 		expect(
 			screen.queryByTestId(gridTestId.selectionColumnCheckbox("p2")),
 		).not.toBeInTheDocument();
+	});
+});
+
+describe("a header's end content", () => {
+	const withEnd = (end: ReactNode): DataGridColumn<Plant>[] => [
+		{ field: "name", headerName: "Name" },
+		{ field: "technology", headerName: "Technology", headerEnd: end },
+		{ field: "capacity", headerName: "Capacity" },
+	];
+
+	test("Tab from a header whose end holds no control moves to the next header", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				aria-label="Plants"
+				columns={withEnd(<span>2 series</span>)}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
+		);
+		const user = userEvent.setup();
+		const technology = await screen.findByTestId(
+			gridTestId.headerCell("technology"),
+		);
+		technology.focus();
+
+		// Act
+		await user.tab();
+
+		// Assert
+		expect(screen.getByTestId(gridTestId.headerCell("capacity"))).toHaveFocus();
+	});
+
+	test("Shift+Tab from the control in a header's end returns to that header", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				aria-label="Plants"
+				columns={withEnd(<a href="/series">2 series</a>)}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
+		);
+		const user = userEvent.setup();
+		const technology = await screen.findByTestId(
+			gridTestId.headerCell("technology"),
+		);
+		(await screen.findByRole("link", { name: "2 series" })).focus();
+
+		// Act
+		await user.tab({ shift: true });
+
+		// Assert
+		expect(technology).toHaveFocus();
+	});
+});
+
+describe("a row's keyboard and controls", () => {
+	afterEach(() => {
+		window.location.hash = "";
+	});
+
+	test("Enter on a cell opens its row", async () => {
+		// Arrange
+		const onRowOpen = vi.fn();
+		renderWithQuery(
+			<DataGrid
+				aria-label="Plants"
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				onRowOpen={onRowOpen}
+			/>,
+		);
+		const cell = await screen.findByTestId(gridTestId.cell("p3", "name"));
+
+		// Act
+		cell.focus();
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]);
+	});
+
+	test("Enter on a cell holding a link follows the link, not the row", async () => {
+		// Arrange
+		const onRowOpen = vi.fn();
+		const linked: DataGridColumn<Plant>[] = [
+			{
+				field: "name",
+				headerName: "Name",
+				cellRenderer: ({ value }: { value: string }) => (
+					<a href={`#${value}`}>{value}</a>
+				),
+			},
+		];
+		renderWithQuery(
+			<DataGrid
+				aria-label="Plants"
+				columns={linked}
+				rows={PLANTS}
+				rowId={plantId}
+				onRowOpen={onRowOpen}
+			/>,
+		);
+		const cell = await screen.findByTestId(gridTestId.cell("p2", "name"));
+
+		// Act
+		cell.focus();
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(window.location.hash).toBe("#Cestas");
+		expect(onRowOpen).not.toHaveBeenCalled();
+	});
+
+	test("Enter on a cell holding a select moves focus into it", async () => {
+		// Arrange
+		const onRowOpen = vi.fn();
+		const withSelect: DataGridColumn<Plant>[] = [
+			{
+				colId: "pick",
+				headerName: "Pick",
+				cellRenderer: () => (
+					<select aria-label="Pick">
+						<option>act</option>
+					</select>
+				),
+			},
+		];
+		renderWithQuery(
+			<DataGrid
+				aria-label="Plants"
+				columns={withSelect}
+				rows={PLANTS.slice(0, 1)}
+				rowId={plantId}
+				onRowOpen={onRowOpen}
+			/>,
+		);
+		const select = await screen.findByRole("combobox", { name: "Pick" });
+
+		// Act
+		(select.closest(".ag-cell") as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(select).toHaveFocus();
+		expect(onRowOpen).not.toHaveBeenCalled();
+	});
+
+	test.each([
+		{
+			name: "select",
+			control: () => (
+				<select aria-label="Pick">
+					<option>act</option>
+				</select>
+			),
+		},
+		{
+			name: "textarea",
+			control: () => <textarea aria-label="Note" defaultValue="act" />,
+		},
+	])(
+		"a click on a $name in a cell does not open its row",
+		async ({ name, control }) => {
+			// Arrange
+			const onRowOpen = vi.fn();
+			const withControl: DataGridColumn<Plant>[] = [
+				{ field: "name", headerName: "Name" },
+				{ colId: "control", headerName: "Control", cellRenderer: control },
+			];
+			renderWithQuery(
+				<DataGrid
+					aria-label="Plants"
+					columns={withControl}
+					rows={PLANTS.slice(0, 1)}
+					rowId={plantId}
+					onRowOpen={onRowOpen}
+				/>,
+			);
+			await screen.findByText("Alqueva");
+
+			// Act
+			await userEvent.click(
+				document.querySelector(`.ag-cell ${name}`) as Element,
+			);
+
+			// Assert
+			expect(onRowOpen).not.toHaveBeenCalled();
+		},
+	);
+});
+
+describe("a grid's name", () => {
+	test("the grid is named by its label", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				aria-label="Plants"
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
+		);
+
+		// Assert
+		expect(
+			await screen.findByRole("grid", { name: "Plants" }),
+		).toBeInTheDocument();
+	});
+
+	test("a new label renames the grid", async () => {
+		// Arrange
+		const { rerender } = renderWithQuery(
+			<DataGrid
+				aria-label="Before"
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
+		);
+		await screen.findByRole("grid", { name: "Before" });
+
+		// Act
+		rerender(
+			<DataGrid
+				aria-label="After"
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
+		);
+
+		// Assert
+		expect(screen.getByRole("grid", { name: "After" })).toBeInTheDocument();
 	});
 });

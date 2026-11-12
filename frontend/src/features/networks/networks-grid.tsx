@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
+import type { Framework } from "@tz-ps-composer/sdk/generated/model/framework";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useMemo } from "react";
-import { frameworkName } from "#/features/frameworks/framework-name";
 import { VersionName } from "#/features/versions/version-name";
 import {
 	DataGrid,
@@ -9,9 +11,7 @@ import {
 	type DataGridColumn,
 } from "#/lib/data-grid";
 import { formatDate } from "#/lib/format-date";
-import type { Framework } from "#/sdk/generated/model/framework";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
+import { plural } from "#/lib/format-number";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import {
@@ -21,6 +21,7 @@ import {
 	EmptyHeader,
 	EmptyTitle,
 } from "#/ui/components/empty";
+import { frameworkName } from "./framework-name";
 import { NetworkActions } from "./network-actions";
 import { NetworkStatus, statusLabel } from "./network-status";
 import { NewNetworkButton } from "./new-network-dialog";
@@ -123,6 +124,7 @@ export function NetworksGrid({
 	project: string;
 	networks: Network[];
 }) {
+	const navigate = useNavigate();
 	const installed = useQuery(getListFrameworksQueryOptions());
 	const columns = useMemo(
 		() => columnsFor(installed.data?.items),
@@ -130,9 +132,18 @@ export function NetworksGrid({
 	);
 	return (
 		<DataGrid
+			aria-label="Networks"
 			columns={columns}
 			rows={networks}
 			rowId={networkId}
+			filterPlaceholder="Filter…"
+			summary={plural(networks.length, "network")}
+			onRowOpen={(network) =>
+				navigate({
+					to: "/projects/$project/networks/$name",
+					params: { project: network.project, name: network.name },
+				})
+			}
 			empty={
 				<Empty>
 					<EmptyHeader>

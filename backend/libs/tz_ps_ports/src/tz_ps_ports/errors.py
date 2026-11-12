@@ -95,6 +95,11 @@ class TransientSolveError(Exception):
         self.detail = detail
 
 
+class SolveCancelledError(Exception):
+    """A solver raises it when it stopped because ``SolveRequest.cancellation`` answered
+    True. The run already holds its cancelled outcome."""
+
+
 class ObjectNotFoundError(Exception):
     """No object sits at the key an ``ObjectStore`` was asked to read.
 
@@ -112,7 +117,7 @@ class ObjectNotFoundError(Exception):
 
 
 class DuplicateHandoverKeyError(Exception):
-    """One key was given for both halves of a handover, so they address one object.
+    """One key was given for two objects of a handover, so they address one object.
 
     The key reaches ``Exception.__init__`` so that ``args`` matches the constructor, for
     the reason ``TransientSolveError`` gives above.
@@ -123,4 +128,32 @@ class DuplicateHandoverKeyError(Exception):
         self.key = key
 
     def __str__(self) -> str:
-        return f"a handover's topology and series cannot both be {str(self.key)!r}"
+        return f"a handover's objects cannot share the key {str(self.key)!r}"
+
+
+class UnknownScheduledJobError(Exception):
+    """The name reaches ``Exception.__init__`` so that ``args`` matches the constructor, as
+    ``ObjectNotFoundError`` does."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.name = name
+
+    def __str__(self) -> str:
+        return f"no scheduled job is named {self.name!r}"
+
+
+class StepNotRecordedError(Exception):
+    """A ``StepRecorder`` raises it when it cannot record a step, so the step runs again when
+    the run continues.
+
+    The step key reaches ``Exception.__init__`` so that ``args`` matches the constructor, for
+    the reason ``TransientSolveError`` gives above.
+    """
+
+    def __init__(self, step_key: str) -> None:
+        super().__init__(step_key)
+        self.step_key = step_key
+
+    def __str__(self) -> str:
+        return f"the recorder did not record the step {self.step_key!r}"

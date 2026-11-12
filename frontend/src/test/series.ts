@@ -1,17 +1,22 @@
-import { HttpResponse, http } from "msw";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
+import { readFileSync } from "node:fs";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
+import type { NetworkSeriesWrite } from "@tz-ps-composer/sdk/generated/model/networkSeriesWrite";
+import type { SeriesCsvSelection } from "@tz-ps-composer/sdk/generated/model/seriesCsvSelection";
+import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
+import type { SeriesRef } from "@tz-ps-composer/sdk/generated/model/seriesRef";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	component,
 	componentPage,
@@ -69,7 +74,7 @@ export function arrangeSeries({
 }: {
 	series?: NetworkSeriesIndexSeries;
 	timesteps?: string[];
-	version?: string;
+	version?: string | null;
 } = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: version,
@@ -103,6 +108,7 @@ export interface SeriesRead {
 	offset: string | null;
 	limit: string | null;
 	version: string | null;
+	components?: string[];
 }
 
 export function serveSeries(
@@ -145,7 +151,7 @@ export async function openSheet(name: string) {
 
 function cellOf(name: string): [string, string] {
 	const [, attribute, row] =
-		/(?:Open the|Add a) (\S+) series (?:of|for) (\S+)/.exec(name) ?? [];
+		/(?:Open the|Add series for) (\S+) (?:series )?of (\S+)/.exec(name) ?? [];
 	return [row ?? "", attribute ?? ""];
 }
 
@@ -167,7 +173,9 @@ export function serveTypeSeries(
 				offset: query.get("offset"),
 				limit: query.get("limit"),
 				version: query.get("version"),
+				components: query.getAll("component"),
 			});
+			const only = query.getAll("component");
 			const offset = Number(query.get("offset") ?? 0);
 			const end = offset + Number(query.get("limit") ?? labels.length);
 			return HttpResponse.json({
@@ -176,10 +184,9 @@ export function serveTypeSeries(
 				series: {
 					generators: {
 						p_max_pu: Object.fromEntries(
-							Object.entries(series).map(([name, values]) => [
-								name,
-								values.slice(offset, end),
-							]),
+							Object.entries(series)
+								.filter(([name]) => only.length === 0 || only.includes(name))
+								.map(([name, values]) => [name, values.slice(offset, end)]),
 						),
 					},
 				},
@@ -196,34 +203,110 @@ export interface Patch {
 	body: unknown;
 }
 
-export function capturePatches(answer?: () => Response | undefined) {
+// Every series a patch names, as the server lists it under `changed` or `unchanged`.
+export function seriesRefs(body: unknown): SeriesRef[] {
+	return Object.entries(body as SeriesPatch).flatMap(([type, attributes]) =>
+		Object.entries(attributes).flatMap(([attribute, components]) =>
+			Object.keys(components).map((component) => ({
+				type,
+				attribute,
+				component,
+			})),
+		),
+	);
+}
+
+// Unless `answer` answers, the server takes every series in the patch as changed.
+export function capturePatches(
+	answer?: (patch: Patch) => Response | undefined,
+) {
 	const patches: Patch[] = [];
 	server.use(
 		http.patch(
 			"*/projects/:project/networks/:name/series",
 			async ({ request }) => {
 				const query = new URL(request.url).searchParams;
-				patches.push({
+				const patch = {
 					ifMatch: request.headers.get("If-Match"),
 					title: query.get("title"),
 					description: query.get("description"),
 					body: await request.json(),
-				});
-				return (
-					answer?.() ??
-					HttpResponse.json({
-						version_id: "v-10",
-						version_number: 10,
-						title: query.get("title") ?? "update series",
-						created_at: "2026-10-11T09:00:00Z",
-						parent_version_id: "v-7",
-						authoring_run_id: null,
-						restored_from: null,
-						copied_from: null,
-					})
-				);
+				};
+				patches.push(patch);
+				const written: NetworkSeriesWrite = {
+					version_id: "v-10",
+					version_number: 10,
+					title: query.get("title") ?? "update series",
+					created_at: "2026-10-11T09:00:00Z",
+					parent_version_id: "v-7",
+					authoring_run_id: null,
+					restored_from: null,
+					copied_from: null,
+					created: true,
+					changed: seriesRefs(patch.body),
+					unchanged: [],
+				};
+				return answer?.(patch) ?? HttpResponse.json(written);
 			},
 		),
 	);
 	return patches;
+}
+
+// The server's answer when nothing in the patch changed: the version it was sent at.
+export function answerUnchanged(version = "v-7") {
+	return (patch: Patch) =>
+		HttpResponse.json<NetworkSeriesWrite>({
+			version_id: version,
+			version_number: 7,
+			title: "update series",
+			created_at: "2026-10-11T08:00:00Z",
+			created: false,
+			changed: [],
+			unchanged: seriesRefs(patch.body),
+		});
+}
+
+export interface WideSeriesFixture {
+	type: string;
+	attribute: string;
+	unit: string;
+	timesteps: string[];
+	components: string[];
+	series: Record<string, ExtendedFloat[]>;
+	csv: string;
+}
+
+// The backend checks its series CSV against the same file, so the server's CSV and
+// `writeWideCsv`'s stay byte for byte the same.
+// Vitest runs from frontend/, and Vite serves nothing outside it.
+export const WIDE_SERIES: WideSeriesFixture = JSON.parse(
+	readFileSync("../contracts/fixtures/wide-series.json", "utf8"),
+);
+
+export interface SeriesCsvRequest {
+	body: SeriesCsvSelection;
+}
+
+// Answers `POST …/series:csv` with `answer`'s text as the CSV, or with its response.
+export function serveSeriesCsv(
+	answer: (request: SeriesCsvRequest) => string | Response,
+) {
+	const requests: SeriesCsvRequest[] = [];
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/series\\:csv",
+			async ({ request }) => {
+				const sent = { body: (await request.json()) as SeriesCsvSelection };
+				requests.push(sent);
+				const answered = answer(sent);
+				return typeof answered === "string"
+					? new HttpResponse(answered, {
+							headers: { "Content-Type": "text/csv" },
+						})
+					: answered;
+			},
+		),
+	);
+	return requests;
 }

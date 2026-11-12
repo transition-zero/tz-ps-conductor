@@ -1,8 +1,8 @@
 [project]
 name = "tz-ps-runner"
 version = "0.1.0"
-requires-python = ">=3.12,<3.14"
-dependencies = ["pydantic>=2.7", "tz-ps-models", "tz-ps-ports", "tz-ps-datawarehouse"]
+requires-python = ">=3.13,<3.15"
+dependencies = ["pydantic>=2.12", "tz-ps-models", "tz-ps-ports", "tz-ps-datawarehouse"]
 
 [dependency-groups]
 # Its tests run against the real SqliteRunStore; the runtime dependency above is on

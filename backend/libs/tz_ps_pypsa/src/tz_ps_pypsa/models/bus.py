@@ -1,16 +1,15 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
+# Registry hash: sha256:054b59f59783901f2caf11281c4136effb4044b842b96d144dcff15fa49309af
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Bus component model (input fields only)."""
 
-from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
-from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models import ComponentModel, FloatArray
 
 
 class Bus(ComponentModel):
@@ -69,7 +68,7 @@ class Bus(ComponentModel):
             "be used for aggregation with `n.statistics`."
         ),
     )
-    v_mag_pu_set: float | Sequence[ExtendedFloat] | None = Field(
+    v_mag_pu_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "Voltage magnitude set point, per unit of `v_nom`. A static scalar, or a "
@@ -85,7 +84,7 @@ class Bus(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    v_mag_pu_max: ExtendedFloat | None = Field(
+    v_mag_pu_max: float | None = Field(
         default=None,
         description=(
             "Maximum desired voltage, per unit of `v_nom`.  Placeholder attribute not "

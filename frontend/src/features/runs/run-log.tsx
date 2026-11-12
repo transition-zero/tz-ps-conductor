@@ -1,6 +1,6 @@
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import { cn } from "cn";
 import type { ReactNode } from "react";
-import type { Run } from "#/sdk/generated/model/run";
 import { PageSection } from "#/ui/components/page-header";
 import { StatusDot, type Tone } from "#/ui/components/status";
 import { CopyButton } from "./copy-button";
@@ -13,7 +13,7 @@ import {
 import { Elapsed } from "./run-status";
 import { SolverOutput } from "./solver-output";
 
-type StepState = "done" | "current" | "pending" | "failed";
+type StepState = "done" | "current" | "pending" | "failed" | "cancelled";
 
 interface Step {
 	label: string;
@@ -27,6 +27,7 @@ const TONE: Record<StepState, Tone> = {
 	current: "active",
 	pending: "muted",
 	failed: "danger",
+	cancelled: "danger",
 };
 
 function at(moment: string): Pick<Step, "detail" | "moment"> {
@@ -40,7 +41,8 @@ function outcome(run: Run): Step {
 			: run.status === "cancelled"
 				? "Cancelled"
 				: "Finished";
-	const state = run.status === "failed" ? "failed" : "done";
+	const state =
+		run.status === "failed" || run.status === "cancelled" ? run.status : "done";
 	if (run.finished_at == null) {
 		return { label, state };
 	}
@@ -113,6 +115,7 @@ function Timeline({ run }: { run: Run }) {
 					className="grid grid-cols-[1rem_8rem_1fr] items-center gap-2 border-b py-2"
 				>
 					<StatusDot
+						{...markOutcome(step.state)}
 						tone={TONE[step.state]}
 						pulse={step.state === "current"}
 						className={cn(
@@ -141,6 +144,12 @@ function Timeline({ run }: { run: Run }) {
 			))}
 		</ol>
 	);
+}
+
+function markOutcome(state: StepState) {
+	return TONE[state] === "danger"
+		? { role: "img", "aria-label": "Did not succeed" }
+		: {};
 }
 
 function sentence(text: string): string {

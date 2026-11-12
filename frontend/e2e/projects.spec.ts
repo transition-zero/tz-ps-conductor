@@ -28,9 +28,8 @@ function countCreates(page: Page) {
 async function openNewProject(page: Page) {
 	await page.goto("/projects");
 	await page
-		.getByRole("main")
+		.getByRole("banner")
 		.getByRole("button", { name: "New project" })
-		.first()
 		.click();
 	const dialog = page.getByRole("dialog", { name: "New project" });
 	await expect(dialog.getByLabel("Name")).toHaveValue(/^New project \d+$/);
@@ -54,13 +53,18 @@ test.describe("a warehouse of three projects", () => {
 			description: "Retire coal by 2035.",
 		});
 		await createProject(request, { name: "Scratch" });
+		await createNetwork(request, "_unassigned", {
+			name: "Loose",
+			framework: "PyPSA",
+			timesteps: hourlyTimesteps("2030-01-01T00:00", 24),
+		});
 
 		// Act
 		await page.goto("/projects");
 
 		// Assert
 		const main = page.getByRole("main");
-		await expect(main.getByText("3 projects").first()).toBeVisible();
+		await expect(main.getByText("4 projects").first()).toBeVisible();
 		await main
 			.getByRole("columnheader", { name: "Name" })
 			.getByText("Name")
@@ -175,7 +179,7 @@ test.describe("New project", () => {
 });
 
 test.describe("the project page", () => {
-	test("renames and describes the project in place", async ({
+	test("renames the project from its actions, and describes it in place", async ({
 		page,
 		request,
 	}, testInfo) => {
@@ -185,14 +189,19 @@ test.describe("the project page", () => {
 		await createProject(request, { name: before });
 		await page.goto(projectUrl(before));
 		const main = page.getByRole("main");
+		const header = page.getByRole("banner");
 		const rail = page.getByRole("navigation", { name: "Projects" });
 
 		// Act
-		await main.getByRole("button", { name: `Edit name: ${before}` }).click();
-		await main.getByRole("textbox", { name: "Name" }).fill(after);
-		await main.getByRole("textbox", { name: "Name" }).press("Enter");
+		await header.getByRole("button", { name: "Project actions" }).click();
+		await page.getByRole("menuitem", { name: "Rename project…" }).click();
+		const dialog = page.getByRole("dialog", { name: "Rename project" });
+		await expect(dialog.getByLabel("Name")).toHaveValue(before);
+		await dialog.getByLabel("Name").fill(after);
+		await dialog.getByLabel("Name").press("Enter");
 
 		// Assert
+		await expect(dialog).toBeHidden();
 		await expect(
 			page.getByText(`Renamed ${before} to ${after}.`),
 		).toBeVisible();
@@ -206,16 +215,16 @@ test.describe("the project page", () => {
 		).toHaveCount(0);
 
 		// Act
-		await main
+		await header
 			.getByRole("button", { name: "Edit description: No description" })
 			.click();
-		await main
+		await header
 			.getByRole("textbox", { name: "Description" })
 			.fill("Kept after a reload.");
-		await main.getByRole("textbox", { name: "Description" }).press("Enter");
+		await header.getByRole("textbox", { name: "Description" }).press("Enter");
 
 		// Assert
-		const description = main.getByRole("button", {
+		const description = header.getByRole("button", {
 			name: "Edit description: Kept after a reload.",
 		});
 		await expect(description).toBeEnabled();
@@ -223,7 +232,7 @@ test.describe("the project page", () => {
 		await expect(description).toBeVisible();
 	});
 
-	test("a refused rename or description reverts", async ({
+	test("a refused rename stays in its dialog, and a refused description reverts", async ({
 		page,
 		request,
 	}, testInfo) => {
@@ -233,22 +242,28 @@ test.describe("the project page", () => {
 		await createProject(request, { name: project, description: "Before." });
 		await page.goto(projectUrl(project));
 		const main = page.getByRole("main");
+		const header = page.getByRole("banner");
 		await expect(main.getByRole("heading", { name: project })).toBeVisible();
 		await createProject(request, { name: taken });
 
 		// Act
-		await main.getByRole("button", { name: `Edit name: ${project}` }).click();
-		await main.getByRole("textbox", { name: "Name" }).fill(taken);
-		await main.getByRole("textbox", { name: "Name" }).press("Enter");
+		await header.getByRole("button", { name: "Project actions" }).click();
+		await page.getByRole("menuitem", { name: "Rename project…" }).click();
+		const dialog = page.getByRole("dialog", { name: "Rename project" });
+		await dialog.getByLabel("Name").fill(taken);
+		await dialog.getByLabel("Name").press("Enter");
 
 		// Assert
-		await expect(
-			page.getByText(`project '${taken}' already exists`),
-		).toBeVisible();
-		await expect(
-			main.getByRole("button", { name: `Edit name: ${project}` }),
-		).toBeEnabled();
+		const field = dialog.getByLabel("Name");
+		await expect(field).toHaveAttribute("aria-invalid", "true");
+		await expect(field).toHaveAccessibleDescription(
+			new RegExp(`project '${taken}' already exists`),
+		);
+		await expect(dialog).toBeVisible();
+		await dialog.getByRole("button", { name: "Cancel" }).click();
+		await expect(dialog).toBeHidden();
 		await expect(page).toHaveURL(projectUrl(project));
+		await expect(main.getByRole("heading", { name: project })).toBeVisible();
 
 		// Arrange
 		const moved = uniqueName(testInfo, "Moved");
@@ -261,16 +276,16 @@ test.describe("the project page", () => {
 		expect(renamed.ok()).toBe(true);
 
 		// Act
-		await main
+		await header
 			.getByRole("button", { name: "Edit description: Before." })
 			.click();
-		await main.getByRole("textbox", { name: "Description" }).fill("After.");
-		await main.getByRole("textbox", { name: "Description" }).press("Enter");
+		await header.getByRole("textbox", { name: "Description" }).fill("After.");
+		await header.getByRole("textbox", { name: "Description" }).press("Enter");
 
 		// Assert
 		await expect(page.getByText(`no project '${project}'`)).toBeVisible();
 		await expect(
-			main.getByRole("button", { name: "Edit description: Before." }),
+			header.getByRole("button", { name: "Edit description: Before." }),
 		).toBeEnabled();
 	});
 

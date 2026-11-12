@@ -1,27 +1,29 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import {
+	getGetProjectQueryKey,
+	getListProjectsQueryKey,
+	getListProjectsQueryOptions,
+	useCreateProject,
+	useUpdateProject,
+} from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import {
 	nameRefusal,
 	nextNewName,
 	projectNameProblem,
 } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
-import type { Project } from "#/sdk/generated/model/project";
-import {
-	getListProjectsQueryKey,
-	getListProjectsQueryOptions,
-	useCreateProject,
-} from "#/sdk/generated/projects/projects";
+import { track } from "#/features/product-tips/track";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
 	DialogContent,
-	DialogDescription,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
@@ -32,9 +34,9 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "#/ui/components/field";
-import { Input } from "#/ui/components/input";
 import { Textarea } from "#/ui/components/textarea";
 import { allProjectNames, FIRST_PROJECTS_PAGE } from "./project-pages";
+import { removeQueriesUnder } from "./remove-queries-under";
 
 type ProjectField = "name" | "description";
 
@@ -43,11 +45,17 @@ const FIELDS: readonly ProjectField[] = ["name", "description"];
 interface NewProjectDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	// Renames this project instead: the name alone, starting from its own.
+	renaming?: string;
+	// Called with the new project's name in place of going to its page.
+	onCreated?: (project: string) => void;
 }
 
 export function NewProjectDialog({
 	open,
 	onOpenChange,
+	renaming,
+	onCreated,
 }: NewProjectDialogProps) {
 	const [submitting, setSubmitting] = useState(false);
 
@@ -63,6 +71,8 @@ export function NewProjectDialog({
 			<DialogContent className="sm:max-w-md">
 				{open && (
 					<NewProjectForm
+						renaming={renaming}
+						onCreated={onCreated}
 						onSubmittingChange={setSubmitting}
 						onDone={() => onOpenChange(false)}
 					/>
@@ -93,21 +103,53 @@ export function NewProjectButton({
 }
 
 function NewProjectForm({
+	renaming,
+	onCreated,
 	onSubmittingChange,
 	onDone,
 }: {
+	renaming: string | undefined;
+	onCreated: ((project: string) => void) | undefined;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const createProject = useCreateProject();
+	const updateProject = useUpdateProject();
 	const { refusal, reset, refuse, clear } = useRefusal<ProjectField>();
 
 	const first = useQuery(getListProjectsQueryOptions(FIRST_PROJECTS_PAGE));
-	const names = useQueries(allProjectNames(first.data));
+	const names = useQueries(allProjectNames(first.data)).filter(
+		(name) => name !== renaming,
+	);
 	const suggestion = nextNewName("New project", names);
-	const [defaultName] = useState(suggestion);
+	const [defaultName] = useState(renaming ?? suggestion);
+
+	const rename = async (project: string, name: string) => {
+		let renamed: Project;
+		try {
+			renamed = await updateProject.mutateAsync({ project, data: { name } });
+		} catch (error) {
+			refuse(error, FIELDS);
+			return;
+		}
+		track("project_renamed");
+		// The old name's queries go only after leaving: the still-mounted page would
+		// refetch them and throw to the not-found state.
+		queryClient.setQueryData(getGetProjectQueryKey(renamed.name), renamed);
+		await queryClient.invalidateQueries({
+			queryKey: getListProjectsQueryKey(),
+		});
+		onDone();
+		await navigate({
+			to: "/projects/$project",
+			params: { project: renamed.name },
+			replace: true,
+		});
+		removeQueriesUnder(queryClient, getGetProjectQueryKey(project)[0]);
+		toast.success(`Renamed ${project} to ${renamed.name}.`);
+	};
 
 	const form = useAppForm({
 		defaultValues: { name: defaultName, description: "" },
@@ -115,19 +157,34 @@ function NewProjectForm({
 			reset();
 			onSubmittingChange(true);
 			try {
+				const name = value.name.trim();
+				if (renaming !== undefined) {
+					if (name === renaming) {
+						onDone();
+					} else {
+						await rename(renaming, name);
+					}
+					return;
+				}
 				let created: Project;
 				try {
 					created = await createProject.mutateAsync({
-						data: { ...value, name: value.name.trim() },
+						data: { ...value, name },
 					});
 				} catch (error) {
 					refuse(error, FIELDS);
 					return;
 				}
+				track("project_created");
 				await queryClient.invalidateQueries({
 					queryKey: getListProjectsQueryKey(),
 				});
 				toast.success(`Created ${created.name}.`);
+				if (onCreated !== undefined) {
+					onCreated(created.name);
+					onDone();
+					return;
+				}
 				onDone();
 				await navigate({
 					to: "/projects/$project",
@@ -140,10 +197,10 @@ function NewProjectForm({
 	});
 
 	useEffect(() => {
-		if (!form.getFieldMeta("name")?.isDirty) {
+		if (renaming === undefined && !form.getFieldMeta("name")?.isDirty) {
 			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
 		}
-	}, [form, suggestion]);
+	}, [form, suggestion, renaming]);
 
 	return (
 		<form
@@ -155,10 +212,9 @@ function NewProjectForm({
 			className="grid gap-4"
 		>
 			<DialogHeader>
-				<DialogTitle>New project</DialogTitle>
-				<DialogDescription>
-					A name and, if you like, a description. Networks go in afterwards.
-				</DialogDescription>
+				<DialogTitle>
+					{renaming === undefined ? "New project" : "Rename project"}
+				</DialogTitle>
 			</DialogHeader>
 			{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
 			<FieldGroup>
@@ -174,7 +230,7 @@ function NewProjectForm({
 						return (
 							<Field data-invalid={message !== undefined}>
 								<FieldLabel htmlFor="new-project-name">Name</FieldLabel>
-								<Input
+								<MessageInput
 									id="new-project-name"
 									value={field.state.value}
 									onBlur={field.handleBlur}
@@ -182,46 +238,48 @@ function NewProjectForm({
 										clear("name");
 										field.handleChange(event.target.value);
 									}}
-									aria-invalid={message !== undefined}
+									error={message}
 								/>
-								<FieldMessage error={message} value={field.state.value} />
 							</Field>
 						);
 					}}
 				</form.Field>
-				<form.Field name="description">
-					{(field) => (
-						<Field data-invalid={refusal.fields.description !== undefined}>
-							<FieldLabel htmlFor="new-project-description">
-								Description
-							</FieldLabel>
-							<Textarea
-								id="new-project-description"
-								value={field.state.value}
-								onChange={(event) => {
-									clear("description");
-									field.handleChange(event.target.value);
-								}}
-								onKeyDown={(event) => {
-									if (
-										event.key === "Enter" &&
-										!event.shiftKey &&
-										!event.nativeEvent.isComposing
-									) {
-										event.preventDefault();
-										if (!form.state.isSubmitting) {
-											void form.handleSubmit();
-										}
-									}
-								}}
-							/>
-							<FieldMessage
-								error={refusal.fields.description}
-								description="Optional."
-							/>
-						</Field>
-					)}
-				</form.Field>
+				{renaming === undefined && (
+					<form.Field name="description">
+						{(field) => (
+							<Field data-invalid={refusal.fields.description !== undefined}>
+								<FieldLabel htmlFor="new-project-description">
+									Description
+								</FieldLabel>
+								<FieldControl
+									error={refusal.fields.description}
+									place="top-end"
+								>
+									<Textarea
+										id="new-project-description"
+										value={field.state.value}
+										onChange={(event) => {
+											clear("description");
+											field.handleChange(event.target.value);
+										}}
+										onKeyDown={(event) => {
+											if (
+												event.key === "Enter" &&
+												!event.shiftKey &&
+												!event.nativeEvent.isComposing
+											) {
+												event.preventDefault();
+												if (!form.state.isSubmitting) {
+													void form.handleSubmit();
+												}
+											}
+										}}
+									/>
+								</FieldControl>
+							</Field>
+						)}
+					</form.Field>
+				)}
 			</FieldGroup>
 			<form.Subscribe selector={(state) => state.isSubmitting}>
 				{(submitting) => (
@@ -235,7 +293,13 @@ function NewProjectForm({
 							Cancel
 						</Button>
 						<Button type="submit" disabled={submitting}>
-							{submitting ? "Creating…" : "Create project"}
+							{renaming === undefined
+								? submitting
+									? "Creating…"
+									: "Create project"
+								: submitting
+									? "Renaming…"
+									: "Rename"}
 						</Button>
 					</DialogFooter>
 				)}

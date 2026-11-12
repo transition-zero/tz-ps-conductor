@@ -5,8 +5,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict
+
+from tz_ps_models.run_warning import RunWarning
 
 
 class FailureReason(Enum):
@@ -33,49 +36,65 @@ class JobStatus(Enum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
     @property
     def is_terminal(self) -> bool:
-        return self in {JobStatus.SUCCEEDED, JobStatus.FAILED}
+        return self in {JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED}
 
 
 class RecordResult(Enum):
     """The disposition of a write a redelivery can repeat.
 
-    CONFLICT is a genuine fault (two different terminal outcomes for one job); the
-    store logs it and an out-of-process caller should alert on it and ack — never
-    retry, since redelivery cannot reconcile a contradiction.
+    For a job's outcome, CONFLICT is a genuine fault (two different terminal outcomes for
+    one job); the store logs it and an out-of-process caller should alert on it and ack —
+    never retry, since redelivery cannot reconcile a contradiction. A workflow run store
+    also answers CONFLICT when another process holds or ended the run, which is a lost
+    race and no fault.
     """
 
     APPLIED = "applied"  # the outcome was written (job was non-terminal)
     DUPLICATE = "duplicate"  # same terminal status already recorded; first write stands
-    CONFLICT = "conflict"  # a *different* terminal status was refused
+    CONFLICT = "conflict"  # a different terminal status, or a write another process won
+    CANCELLED = "cancelled"  # the job was cancelled first; the cancel stands, and no fault
 
 
 class Outcome(BaseModel):
-    """The terminal disposition of a job; build via :meth:`build_success` /
-    :meth:`build_failure`."""
+    """The terminal disposition of a job; build via :meth:`build_success`,
+    :meth:`build_failure` or :meth:`build_cancelled`."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    is_success: bool
+    status: Annotated[
+        Literal[JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED],
+        BeforeValidator(lambda stored: JobStatus(stored)),
+    ]
     failure_reason: FailureReason | None = None
     detail: str | None = None
+    warnings: tuple[RunWarning, ...] = ()
 
     @classmethod
-    def build_success(cls) -> Outcome:
-        return cls(is_success=True)
+    def build_success(cls, *, warnings: tuple[RunWarning, ...] = ()) -> Outcome:
+        return cls(status=JobStatus.SUCCEEDED, warnings=warnings)
 
     @classmethod
     def build_failure(cls, reason: FailureReason, detail: str | None = None) -> Outcome:
         """A failed outcome; ``detail`` is optional except for ``UNKNOWN``, which requires it."""
         if reason is FailureReason.UNKNOWN and not detail:
             raise ValueError("FailureReason.UNKNOWN requires a custom detail message")
-        return cls(is_success=False, failure_reason=reason, detail=detail)
+        return cls(status=JobStatus.FAILED, failure_reason=reason, detail=detail)
+
+    @classmethod
+    def build_cancelled(cls) -> Outcome:
+        return cls(status=JobStatus.CANCELLED)
 
     @property
-    def status(self) -> JobStatus:
-        return JobStatus.SUCCEEDED if self.is_success else JobStatus.FAILED
+    def is_success(self) -> bool:
+        return self.status is JobStatus.SUCCEEDED
+
+    @property
+    def is_failure(self) -> bool:
+        return self.status is JobStatus.FAILED
 
 
 class Job(BaseModel):

@@ -11,6 +11,8 @@ const STOP_TIMEOUT_MS = 10_000;
 export interface ComposerServer {
 	url: string;
 	root: string;
+	// The server's TZ_PS_COMPOSER_CONFIG, for a second process on its storage.
+	config: string;
 	stop: () => Promise<void>;
 }
 
@@ -72,17 +74,17 @@ export async function startServer(): Promise<ComposerServer> {
 	const root = await mkdtemp(join(tmpdir(), "tz-ps-e2e-"));
 	const port = await freePort();
 	const url = `http://127.0.0.1:${port}/`;
-	const config = {
+	const config = JSON.stringify({
 		storage: { root_path: root, warehouse_kind: "GIT" },
 		http_server: { host: "127.0.0.1", port },
 		logging: { file: null },
-	};
+	});
 	const child = spawn(
 		"uv",
 		["run", "--no-sync", "tz-ps-composer", "serve", "--no-open"],
 		{
 			cwd: BACKEND,
-			env: { ...process.env, TZ_PS_COMPOSER_CONFIG: JSON.stringify(config) },
+			env: { ...process.env, TZ_PS_COMPOSER_CONFIG: config },
 			stdio: ["ignore", "pipe", "pipe"],
 		},
 	);
@@ -108,5 +110,5 @@ export async function startServer(): Promise<ComposerServer> {
 		await stop();
 		throw error;
 	}
-	return { url, root, stop };
+	return { url, root, config, stop };
 }

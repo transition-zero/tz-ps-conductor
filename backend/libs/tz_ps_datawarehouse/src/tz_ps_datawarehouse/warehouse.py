@@ -25,11 +25,19 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeAlias
 
 from tz_ps_models import (
+    AuthoringStep,
+    ComponentKey,
+    ComponentModel,
+    ComponentSelection,
     CopiedFrom,
     CustomConstraint,
+    DerivedValue,
+    MeasureFailure,
+    NamedModel,
+    NetworkAlias,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -41,11 +49,15 @@ from tz_ps_models import (
     ProjectModel,
     ProjectRecord,
     RunAttempt,
+    RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
     VersionId,
     VersionInfo,
+    validate_addressable_name,
     validate_project_name,
     validate_storable_text,
 )
@@ -92,6 +104,24 @@ class SolveResult:
 
 
 @dataclass(frozen=True)
+class InputsChange:
+    """The content of a version a run authored by changing inputs: the solve's output
+    handover holds the changed inputs, and the version holds no results."""
+
+    authored_by: RunAttempt
+    handover: NetworkHandover
+
+
+@dataclass(frozen=True)
+class StepSave:
+    """The content of a version a workflow step saved: a whole network, written under the
+    rule of a run's save."""
+
+    network: NetworkModel
+    authored_by: AuthoringStep
+
+
+@dataclass(frozen=True)
 class SeriesChange:
     """The content of a version a person authored by writing series: one parquet object
     of series to write, and the series to remove."""
@@ -99,6 +129,17 @@ class SeriesChange:
     series_to_write: StoredObject
     removed_series: frozenset[SeriesIdentity] = frozenset()
     """A removal carries no numbers, so it cannot travel in the parquet."""
+
+
+@dataclass(frozen=True)
+class SeriesWriteResult:
+    """``version`` is the version the write made, or the current one when ``created`` is
+    False. ``changed`` and ``unchanged`` split every series the change named."""
+
+    version: VersionInfo
+    created: bool
+    changed: frozenset[SeriesIdentity]
+    unchanged: frozenset[SeriesIdentity]
 
 
 @dataclass(frozen=True)
@@ -119,8 +160,52 @@ class ConstraintsChange:
     constraints: tuple[CustomConstraint, ...]
 
 
+@dataclass(frozen=True)
+class DerivedValuesChange:
+    """The content of a version a person authored by replacing the derived values. It is
+    no change to the inputs, so the version keeps its parent's results."""
+
+    derived_values: tuple[DerivedValue, ...]
+
+
+@dataclass(frozen=True)
+class PutComponent:
+    """A component a person's version holds under its key, in place of any component the
+    parent holds there."""
+
+    component: ComponentModel
+    """Holds no series value."""
+
+    kept_series: frozenset[SeriesIdentity] = frozenset()
+    """Input series of the parent that the component holds under its own key, each with the
+    same attribute: its own series, or those of a component it renames."""
+
+
+@dataclass(frozen=True)
+class ComponentsChange:
+    """The content of a version a person authored by removing and putting components."""
+
+    removed_components: frozenset[ComponentKey] = frozenset()
+    put_components: tuple[PutComponent, ...] = ()
+    network_description: str | None = None
+    """None keeps the parent's."""
+
+
+VersionContent: TypeAlias = (
+    NetworkModel
+    | SolveResult
+    | InputsChange
+    | StepSave
+    | TimestepsChange
+    | ConstraintsChange
+    | DerivedValuesChange
+    | ComponentsChange
+    | None
+)
+
+
 def validate_update_arguments(
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None,
+    content: VersionContent,
     status: NetworkStatus | None,
     parent_version_id: VersionId,
     expected_version_id: VersionId | None = None,
@@ -135,9 +220,10 @@ def validate_update_arguments(
     )
     if not carries_numbers and status is None:
         raise ValueError("an update must carry content, a status, or both")
-    if isinstance(content, SolveResult) and parent_version_id == VersionId.LATEST:
+    is_authored = isinstance(content, SolveResult | InputsChange | StepSave)
+    if is_authored and parent_version_id == VersionId.LATEST:
         raise ValueError("an authored version must name the parent_version_id its run read")
-    if isinstance(content, SolveResult) and expected_version_id is not None:
+    if is_authored and expected_version_id is not None:
         raise ValueError("an authored version takes no expected_version_id: it never conflicts")
     if expected_version_id == VersionId.LATEST:
         raise ValueError("an expected_version_id names a stored version, never the latest")
@@ -215,6 +301,11 @@ def validate_renameable(
     validate_project_name(new_name)
     if description is not None:
         validate_storable_text(description)
+
+
+def validate_network_name(name: str) -> None:
+    NamedModel(name=name)
+    validate_addressable_name(name)
 
 
 def validate_version_text(title: str, description: str) -> None:
@@ -304,6 +395,10 @@ class ProjectWarehouse(Protocol):
         """Whether a project record currently exists for this name."""
         ...
 
+    def list_aliases(self) -> list[ProjectAlias]:
+        """Every rename of a project, in the order they were recorded."""
+        ...
+
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         """Every network filed under this project (by name or ProjectModel), each as its
         record at its current version.
@@ -336,6 +431,19 @@ class NetworkWarehouse(Protocol):
         one version and no genealogy (``NON_VERSIONED``)."""
         ...
 
+    @property
+    def keeps_run_values(self) -> bool:
+        """Whether a run's version keeps the run values its handover holds. Where False, a
+        solve still succeeds and its run values are dropped."""
+        ...
+
+    @property
+    def has_unique_version_ids(self) -> bool:
+        """Whether a version id, once given, never names other content. False where a
+        network deleted and added again under its name gives its earlier ids again
+        (``POSTGRESQL`` numbers each network's versions)."""
+        ...
+
     def add(
         self,
         network: NetworkModel,
@@ -344,13 +452,15 @@ class NetworkWarehouse(Protocol):
         description: str = "",
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo:
         """Create the first version of a network filed under ``network.project``.
 
-        ``copied_from`` and ``authoring_import_id`` are answered on this version alone,
-        on every read. A ``NON_VERSIONED`` backend keeps no genealogy, so it stores no
-        ``copied_from``; it must keep ``authoring_import_id`` until the network's next
-        write, which is long enough for a replayed import to find the network it saved.
+        ``copied_from``, ``authoring_import_id`` and ``authoring_step`` are answered on this
+        version alone, on every read. A ``NON_VERSIONED`` backend keeps no genealogy, so it
+        stores no ``copied_from``; it must keep ``authoring_import_id`` and
+        ``authoring_step`` until the network's next write, which is long enough for a
+        replayed import or workflow step to find the network it saved.
 
         The project-record lock is held across the project-existence check and the
         write. ``ProjectWarehouse.delete`` checks for remaining networks under that
@@ -368,12 +478,7 @@ class NetworkWarehouse(Protocol):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | SeriesChange
-        | TimestepsChange
-        | ConstraintsChange
-        | None,
+        content: VersionContent,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -384,36 +489,47 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of five
+        ``content`` says where the new version's content comes from, in one of nine
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
-        document. A ``SolveResult`` is a run's version: its handover names two objects in
+        document. A ``StepSave`` is stored as it stands too, under the rule of a run's
+        save below. A ``SolveResult`` is a run's version: its handover names two objects in
         an object store, and the version is the parent carrying that handover's outputs
         with the parent's own outputs dropped, so a version can never report the previous
         solve's numbers as this one's; none of those numbers becomes a Python object,
         because an implementer copies parquet to parquet. A ``SolveResult`` with no
         handover is the parent with its outputs dropped and nothing added, which is how a
-        solve that produced no results reaches the network. A ``SeriesChange`` names one
-        parquet object holding input series and the series to remove, and the version is
-        the parent carrying that change, again with the parent's outputs dropped: a change
-        is an edit, so it clears the last solve the way every other edit does. A series
-        the change does not name is carried forward unchanged. A ``TimestepsChange`` is
-        the parent cut to the timesteps it keeps, every series with it, again with the
-        outputs dropped; parquet is filtered and renumbered parquet to parquet, and
-        indexes that are empty, not strictly increasing or past the parent's axis raise
+        solve that produced no results reaches the network. An ``InputsChange`` is a run's
+        version too, written under the same rules as a ``SolveResult``: the parent with
+        its outputs dropped, and each input its handover holds for a component the parent
+        holds written in place of the parent's value, a constant as a field of its
+        component, as an edit writes one. It takes no output, no metadata and
+        no run values from the handover, and reports ``NetworkStatus.NOT_RUN``, because the
+        run wrote no results; its parquet is copied parquet to parquet. A
+        ``TimestepsChange`` is the parent cut to the timesteps it keeps, every series with it,
+        again with the outputs dropped; parquet is filtered and renumbered parquet to
+        parquet, and indexes that are empty, not strictly increasing or past the parent's
+        axis raise ValueError before anything is written. A ``DerivedValuesChange`` is the parent's
+        document with its derived values replaced and everything else kept, its outputs,
+        its run values, its metadata and its status included, so the parent's results stay
+        the results of the new version; nothing a series holds is read or written, and a
+        name held twice raises
         ValueError before anything is written. A ``ConstraintsChange`` is the parent's
         document with its constraints replaced and its outputs dropped; the parent's input
-        partitions are carried as they are, neither read nor written again, and a name
-        held twice raises ValueError before anything is written. None is the parent with
-        its outputs dropped. A call giving neither numbers nor ``status`` asks for nothing
-        and raises ValueError.
+        partitions are carried as they are, neither read nor written again, and a name held
+        twice raises ValueError before anything is written. A ``ComponentsChange`` is the
+        parent's document with its outputs dropped, each component it removes taken out with
+        its series, each component it puts written in place of any the parent holds under
+        that key, and the network description it names; a put component holds the input
+        series ``kept_series`` names, renamed to its key, and no other. No series number is
+        read or written: the kept series are copied inside storage. The change is built
+        against ``parent_version_id``, so a backend that keeps one version raises
+        VersionConflictError when the stored version is not that one. A change that does not
+        fit its parent raises ComponentsChangeRefusedError, naming every reason, before
+        anything is written. None is the parent with its outputs dropped. A call giving
+        neither numbers nor ``status`` asks for nothing and raises ValueError.
 
-        A series change is checked against the parent document and refused as a whole
-        when any of its series names a component the network has not got, names an
-        attribute the framework does not let carry a series, is not as long as the
-        network's timesteps, or does not index those timesteps 0 to n-1. The refusal is
-        ``SeriesChangeRefusedError``, which names every refused series. A solve's
-        handover is filtered instead of refused, because a solve that reported one bad
-        series still produced results.
+        A solve's handover is filtered rather than refused, because a solve that
+        reported one bad series still produced results.
 
         ``key`` is the caller's and never the content's. A model handed to a solve carries
         whatever names its caller held it under, so an implementer stamps ``key`` into the
@@ -432,8 +548,9 @@ class NetworkWarehouse(Protocol):
         only while that version is still the current one, and raises
         VersionConflictError otherwise, whatever ``parent_version_id`` names. Both
         adapters honour it, ``NON_VERSIONED`` included, and make the comparison and the
-        write one step. A ``SolveResult`` takes none, because a run's save never
-        conflicts, and ``VersionId.LATEST`` is refused, because no stored version has it.
+        write one step. A ``SolveResult``, an ``InputsChange`` or a ``StepSave`` takes none,
+        because a run's save never conflicts, and ``VersionId.LATEST`` is refused, because
+        no stored version has it.
 
         For a backend that keeps version genealogy, the write is guarded on what the
         record held when this call read it, so a caller never overwrites a version
@@ -451,9 +568,9 @@ class NetworkWarehouse(Protocol):
         stored as given, not checked. A backend with no genealogy stores none, as it
         stores no parent.
 
-        A ``SolveResult`` marks a version a run produced. It is written off
-        ``parent_version_id``, which must name a real version rather than being left at
-        ``VersionId.LATEST``.
+        A ``SolveResult`` marks a version a run produced, and a ``StepSave`` a version a
+        workflow step saved. Each is written off ``parent_version_id``, which must name a
+        real version rather than being left at ``VersionId.LATEST``.
 
         **A version becomes the current version when the current version is still the one
         its writer built on.** That is the whole rule, and the outcome of the solve does
@@ -474,21 +591,59 @@ class NetworkWarehouse(Protocol):
         while a retry of the same run authors its own. Keyed on the attempt, not the
         run — a failed attempt authors a version too, carrying its status and no
         outputs, so a guard keyed on the run would answer a retry with that empty
-        version and the run would name results it does not hold.
+        version and the run would name results it does not hold. One version is written
+        per ``StepSave.authored_by`` on the same terms, and that version's
+        ``VersionInfo.authoring_step`` reports it on every read.
 
         An adapter with no version genealogy (``NON_VERSIONED``) accepts a ``SolveResult``
-        and stores neither id — the same rule it follows for ``title``, ``description``
-        and ``parent_version_id``. Its answer names no run and no parent, and a replayed
-        publish rewrites its one version rather than answering with an earlier one. Only
-        the results survive, as the stored network.
+        or a ``StepSave`` and stores no id of either — the same rule it follows for
+        ``title``, ``description`` and ``parent_version_id``. Its answer names no run and no
+        parent, and a replayed publish rewrites its one version rather than answering with
+        an earlier one. Only the content survives, as the stored network.
 
         Raises NetworkNotFoundError if the network key does not exist, on every adapter.
         Raises NulCharacterError, writing nothing, when ``title`` or ``description`` holds
         the NUL character. A versioned adapter also raises VersionNotFoundError when
-        ``parent_version_id`` names no version of this network. A write that is not a
-        ``SolveResult`` raises VersionConflictError when the record moved on while it was
-        being prepared; an authored write does not, for the reason above — it keeps its
-        version and leaves the current one where the other writer put it.
+        ``parent_version_id`` names no version of this network. A write that is neither a
+        ``SolveResult`` nor a ``StepSave`` raises VersionConflictError when the record moved
+        on while it was being prepared; an authored write does not, for the reason above —
+        it keeps its version and leaves the current one where the other writer put it. An
+        adapter that keeps its runs in the database that holds its versions raises
+        RunNotFoundError, and writes nothing, when a ``SolveResult`` names a run its run
+        store does not hold.
+        """
+        ...
+
+    def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult:
+        """Append the version ``change`` makes of the current one, unless it changes nothing.
+
+        Each series the change names is compared with what the current version holds,
+        reading only those series and never through a full load. A write is unchanged
+        when the held series has the same length and every value is equal as a float64,
+        a NaN matching a NaN; a removal is unchanged when the component holds no value for
+        that attribute. The new version carries only the changed series, with the
+        parent's outputs dropped, as every edit drops them. A change where nothing changed
+        writes no version and answers the current one, its outputs kept.
+
+        The change is checked against the current document first, and refused as a whole
+        with ``SeriesChangeRefusedError``, which names every refused series, when any
+        series names a component the network has not got, names an attribute the
+        framework does not let carry a series, is not as long as the network's timesteps,
+        or does not index those timesteps 0 to n-1.
+
+        ``expected_version_id`` guards the tip as ``update``'s does when a version is
+        written. A change that changes nothing against the current version writes
+        nothing to guard, so it answers the current version whatever the guard names, as
+        an unchanged component edit does. Raises what ``update`` raises for a person's
+        save.
         """
         ...
 
@@ -522,7 +677,8 @@ class NetworkWarehouse(Protocol):
         object in ``SERIES_COLUMNS``, and answer that version's record.
 
         Every input series the selection keeps is written, whether the version holds it
-        in its document or apart from it; no output a solve wrote is. An implementer
+        in its document or apart from it; an output a solve wrote is written only where
+        the selection ``includes_results``. An implementer
         copies parquet to parquet, so none of a stored series' numbers becomes a Python
         object, and reads the record and the series in one step, so the record names the
         version the series came from. A version holding no such series writes an object
@@ -549,8 +705,45 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def get_document(
+    def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        """``write_input_series`` for the series a solve wrote: every output series the
+        selection keeps, and no input. A series is an output exactly when
+        ``write_input_series`` leaves it out as one, so the two reads never share a series.
+
+        A non-finite number is copied as it is stored. An implementer that keeps a version's
+        series in partitions reads only the partitions of the series the selection keeps,
+        and none of an input. A version with no results writes an object with no rows.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        """``get_series_index`` for the output series a solve wrote: it lists the series
+        ``write_output_series`` would copy, and no other. A version with no results lists
+        none.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def get_document(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSelection | None = None,
     ) -> NetworkDocument:
         """One stored version's document as written, with that version's record and the
         input series it holds, read in one step.
@@ -558,6 +751,11 @@ class NetworkWarehouse(Protocol):
         An implementer must not build a ``NetworkModel``, extract a series or decode a
         partition: a caller comparing two versions of a network holding a year of series
         must pay for neither's numbers. ``series`` lists what ``get_series_index`` would.
+
+        With ``components``, the document holds only the components the selection selects, in
+        its order, and only their parameter entries; ``series`` lists only their series,
+        ``component_total`` counts what the selection matched, and the record is unchanged. A
+        backend that stores components as rows must not read the other components' rows.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -605,6 +803,67 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        """The run values one stored version holds, each kind and name once, sorted: read
+        at ``version_id``, or at the current version by default.
+
+        Only a run's version holds any, and only those its handover held; every other
+        write keeps none, so an edit drops them as it drops the outputs. An implementer
+        reads the names off the version's run values file and builds no ``NetworkModel``.
+
+        Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
+        NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        """The run values one stored version holds, kept and grouped as ``query`` says,
+        with the version's framework and time axis. A version holding none answers no
+        groups.
+
+        The groups are sorted by name and then by their group values, None first. An
+        implementer sums parquet in place, and reads a component's grouping and filter
+        values off the version's stored document; it builds no ``NetworkModel``.
+
+        Raises as ``list_run_value_names`` does.
+        """
+        ...
+
+    def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        """Add the measures in ``run_values``, an object in ``RUN_VALUES_COLUMNS`` that
+        names what it computed as a solve's does, to those version ``version_id`` holds.
+        The version keeps every value it holds and its id: a measure it already computed
+        keeps its values, and ``run_values``' rows for it are dropped, so a repeated call
+        changes nothing. ``list_run_value_names`` then lists each measure computed.
+
+        Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
+        NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        """Record that the measures of ``failures`` could not be added to version
+        ``version_id``, each in place of a failure recorded before for its measure. The
+        version keeps every value it holds and its id, and a measure ``update_run_values``
+        adds later is no longer failed. Raises as ``update_run_values`` does.
+        """
+        ...
+
+    def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        """The failures recorded on the version, by measure. Raises as
+        ``list_run_value_names`` does."""
+        ...
+
     def list_versions(
         self,
         key: NetworkKey,
@@ -635,6 +894,32 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def rename(
+        self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord:
+        """Move the network, every version and its results to ``new_name`` within its
+        project, answering its record at the current version.
+
+        Keeps ``created_at`` and every version id, so a run's ``output_version_id`` still
+        names its results, and records a ``NetworkAlias``. A backend that keeps history
+        adds a version for the rename, as a project rename does; one that keeps one
+        version writes none. ``new_name == key.name`` writes nothing. Given,
+        ``expected_version_id`` must still name the current version.
+
+        Holds the project lock, then both network locks ordered by record path, then the
+        network alias lock, to the end. ``renamed_at`` must fall after the last read that
+        could reach ``key`` and before the locks are released, or a run that read ``key``
+        during the rename resolves to nothing. A stop part way is finished by the next
+        construction, or by the next ``add`` or ``rename`` in the project.
+
+        Raises NetworkNotFoundError for an absent ``key`` before checking ``new_name``;
+        ValueError for a ``new_name`` NetworkModel refuses; NetworkAlreadyExistsError when
+        ``new_name`` is taken in the project; VersionConflictError when the current
+        version is not ``expected_version_id``; NetworkRenameNotSupportedError on a
+        backend that cannot rename a network. A refused rename moves nothing.
+        """
+        ...
+
     def delete(self, key: NetworkKey) -> None:
         """Delete a network record and all its version history.
 
@@ -662,6 +947,10 @@ class NetworkWarehouse(Protocol):
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
+    def list_aliases(self) -> list[NetworkAlias]:
+        """Every rename of a network, in the order they were recorded."""
+        ...
+
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
         """The same networks as ``list``, with each one's record-level facts.
 
@@ -699,6 +988,8 @@ class AsyncProjectWarehouse(Protocol):
 
     async def exists(self, name: str) -> bool: ...
 
+    async def list_aliases(self) -> list[ProjectAlias]: ...
+
     async def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]: ...
 
     async def list(self) -> list[ProjectRecord]: ...
@@ -710,6 +1001,12 @@ class AsyncNetworkWarehouse(Protocol):
     @property
     def keeps_history(self) -> bool: ...
 
+    @property
+    def keeps_run_values(self) -> bool: ...
+
+    @property
+    def has_unique_version_ids(self) -> bool: ...
+
     async def add(
         self,
         network: NetworkModel,
@@ -718,17 +1015,13 @@ class AsyncNetworkWarehouse(Protocol):
         description: str = "",
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo: ...
 
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | SeriesChange
-        | TimestepsChange
-        | ConstraintsChange
-        | None,
+        content: VersionContent,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -737,6 +1030,16 @@ class AsyncNetworkWarehouse(Protocol):
         expected_version_id: VersionId | None = None,
         restored_from: VersionId | None = None,
     ) -> VersionInfo: ...
+
+    async def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult: ...
 
     async def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
@@ -755,8 +1058,25 @@ class AsyncNetworkWarehouse(Protocol):
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex: ...
 
-    async def get_document(
+    async def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord: ...
+
+    async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex: ...
+
+    async def get_document(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSelection | None = None,
     ) -> NetworkDocument: ...
 
     async def get_version(
@@ -771,6 +1091,26 @@ class AsyncNetworkWarehouse(Protocol):
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkRecord: ...
 
+    async def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]: ...
+
+    async def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable: ...
+
+    async def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None: ...
+
+    async def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None: ...
+
+    async def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]: ...
+
     async def list_versions(
         self,
         key: NetworkKey,
@@ -781,11 +1121,17 @@ class AsyncNetworkWarehouse(Protocol):
         parent_version_id: VersionId | None = None,
     ) -> list[VersionInfo]: ...
 
+    async def rename(
+        self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord: ...
+
     async def delete(self, key: NetworkKey) -> None: ...
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None: ...
 
     async def exists(self, key: NetworkKey) -> bool: ...
+
+    async def list_aliases(self) -> list[NetworkAlias]: ...
 
     async def list_records(
         self, project: str | ProjectModel | None = None

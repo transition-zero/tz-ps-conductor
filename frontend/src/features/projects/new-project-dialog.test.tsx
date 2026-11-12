@@ -1,9 +1,9 @@
-import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
 import {
 	getCreateProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { HttpResponse, http } from "msw";
+import { describe, expect, test } from "vitest";
 import { project, projectPage } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
@@ -14,6 +14,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 // The name field opens holding a suggested name; a test types over it.
 async function typeName(dialog: HTMLElement, text: string) {
@@ -25,9 +26,9 @@ async function typeName(dialog: HTMLElement, text: string) {
 async function openDialog() {
 	await renderWithRouter({ initialLocation: "/projects" });
 	await userEvent.click(
-		within(screen.getByRole("main")).getAllByRole("button", {
+		await within(screen.getByRole("banner")).findByRole("button", {
 			name: "New project",
-		})[0] as HTMLElement,
+		}),
 	);
 	return screen.findByRole("dialog", { name: "New project" });
 }
@@ -56,6 +57,46 @@ test("a refusal because the name is taken is shown on the name field", async () 
 		"aria-invalid",
 		"true",
 	);
+	expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription(
+		"A project named Sandbox already exists.",
+	);
+	expect(within(dialog).queryByText("Optional.")).not.toBeInTheDocument();
+});
+
+test("a refusal is announced as an alert when it appears", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects", () =>
+			problemResponse(
+				409,
+				"project-exists",
+				"A project named Sandbox already exists.",
+			),
+		),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "Sandbox{Enter}");
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"A project named Sandbox already exists.",
+	);
+});
+
+test("a warning is announced as a status when it appears", async () => {
+	// Arrange
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "Iberia 2035 ");
+
+	// Assert
+	expect(within(dialog).getByRole("status")).toHaveTextContent(
+		"The spaces at the start and end will be removed.",
+	);
+	expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
 });
 
 test("a created project is announced, listed and opened", async () => {
@@ -385,10 +426,7 @@ test("spaces around the name are warned about and trimmed before it is sent", as
 			"The spaces at the start and end will be removed.",
 		),
 	).toBeInTheDocument();
-	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
-		"aria-invalid",
-		"false",
-	);
+	expect(within(dialog).getByLabelText("Name")).not.toBeInvalid();
 
 	// Act
 	await userEvent.click(
@@ -398,6 +436,47 @@ test("spaces around the name are warned about and trimmed before it is sent", as
 	// Assert
 	expect(await screen.findByText("Created Iberia 2035.")).toBeInTheDocument();
 	expect(sent?.name).toBe("Iberia 2035");
+});
+
+test("a field's message shows on hovering its icon or on keyboard focus, not on a click", async () => {
+	// Arrange
+	const message = "The spaces at the start and end will be removed.";
+	const tooltip = () =>
+		screen.queryByText(message, { selector: "[data-slot=tooltip-content]" });
+	const dialog = await openDialog();
+	await typeName(dialog, " Iberia 2035 ");
+	const name = within(dialog).getByLabelText("Name");
+	expect(tooltip()).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.tab();
+	await userEvent.tab({ shift: true });
+
+	// Assert
+	expect(name).toHaveFocus();
+	await waitFor(() => expect(tooltip()).toBeInTheDocument());
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	await waitFor(() => expect(tooltip()).not.toBeInTheDocument());
+
+	// Act
+	await userEvent.click(name);
+
+	// Assert
+	expect(tooltip()).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.hover(
+		name.parentElement?.querySelector(
+			"[data-slot=tooltip-trigger]",
+		) as HTMLElement,
+	);
+
+	// Assert
+	await waitFor(() => expect(tooltip()).toBeInTheDocument());
 });
 
 test("a name already in use in any case is refused before it is sent", async () => {
@@ -422,4 +501,43 @@ test("a name already in use in any case is refused before it is sent", async () 
 		await within(dialog).findByText("A project named Sandbox already exists."),
 	).toBeInTheDocument();
 	expect(posted).toBe(false);
+});
+
+test("a created project sends project_created once, with no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCreateProjectMockHandler(project("Iberia 2035")),
+		getListProjectsMockHandler(projectPage([project("_unassigned")])),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "Iberia 2035");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create project" }),
+	);
+
+	// Assert
+	await screen.findByText("Created Iberia 2035.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("project_created");
+});
+
+test("a refused create sends nothing", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects", () =>
+			problemResponse(409, "project-exists", "A project named Sandbox exists."),
+		),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "Sandbox{Enter}");
+
+	// Assert
+	await within(dialog).findByText("A project named Sandbox exists.");
+	expect(track).not.toHaveBeenCalled();
 });
