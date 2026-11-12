@@ -66,6 +66,7 @@ existing labels stay.
 | `size:M` | One to two days, or one PR across two packages | — |
 | `size:L` | Several days, or a stack of PRs | — |
 | `size:XL` | Too big to start; split it first | Never |
+| `size:XXL` | An epic of more than about 5,000 lines of production code; only a person sets it | Never |
 | `agent:build` | You opt the issue in to be built, whatever its size | Yes, first in the queue |
 | `nightly:generated` | On a PR: the nightly run opened it | — |
 | `nightly:paused` | On the pinned issue: the next run does nothing | — |
@@ -86,7 +87,7 @@ marked ready, or asks a reviewer.
 **The queue**, in order:
 
 1. Issues labelled `agent:build`, oldest first, whatever their size or type (not
-   `type:design` or `size:XL`).
+   `type:design`, `size:XL` or `size:XXL`).
 2. Issues classified `size:S` and `type:bug` or `type:feature`, with acceptance criteria,
    oldest first.
 

@@ -8,6 +8,7 @@ size:S	c2e0c6	Under half a day, one package, no contract change
 size:M	fef2c0	One to two days, or one PR across two packages
 size:L	f9d0c4	Several days, or a stack of PRs
 size:XL	e99695	Too big to start; split it first
+size:XXL	b60205	An epic of more than about 5,000 lines of production code
 agent:build	1d76db	Opt in: the nightly run builds this issue, whatever its size
 hold	bfbfbf	Paused by a person: the nightly run neither builds nor pushes it
 nightly:generated	bfd4f2	Opened by the nightly run

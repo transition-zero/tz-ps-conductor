@@ -143,7 +143,8 @@ Labels and their meanings are in `labels.tsv`.
      changes.
    - `size:S` under half a day, one package, no contract change · `size:M` one to two
      days, or one PR across two packages · `size:L` several days, or a stack · `size:XL`
-     too big to start; split first.
+     too big to start; split first · `size:XXL` an epic of more than about 5,000 lines of
+     production code, which only a person sets.
 3. **Apply only the missing label.** A `type:` or `size:` label already on the issue was
    set by a person and wins; if the run disagrees, it says so in the digest.
 4. Note an issue with no acceptance criteria; it is never built automatically.
@@ -151,7 +152,8 @@ Labels and their meanings are in `labels.tsv`.
 ## Phase 2 · Builds
 
 1. **Queue**, in order, up to the cap:
-   1. issues labelled `agent:build`, oldest first, unless `type:design` or `size:XL`;
+   1. issues labelled `agent:build`, oldest first, unless `type:design`, `size:XL` or
+      `size:XXL`;
    2. `size:S` issues of `type:bug` or `type:feature` with acceptance criteria, oldest
       first.
 
