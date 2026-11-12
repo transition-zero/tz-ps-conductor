@@ -145,12 +145,34 @@ describe("Built-in statistics", () => {
 			"Component type",
 			"Component",
 			"Optimal CapacityGW",
-			"SupplyTWh · total over time",
+			"SupplyTWh",
 		]);
+		expect(
+			table
+				.querySelector("[col-id='measure:supply'] [title]")
+				?.getAttribute("title"),
+		).toBe("Total over time");
 		expect(rowsOf(table)).toEqual([
 			["Generator", "ES1-ccgt", "3.6", "1.5"],
 			["Generator", "ES1-solar", "6.912", "2.25"],
 		]);
+	});
+
+	test("the key columns are narrow enough for more measures to fit at 1440 px", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures();
+
+		// Act
+		await renderPage();
+		const table = await findGrid();
+
+		// Assert
+		const width = (colId: string) =>
+			table.querySelector<HTMLElement>(`[role=columnheader][col-id='${colId}']`)
+				?.style.width;
+		expect(width("group:component_type")).toBe("150px");
+		expect(width("group:component")).toBe("150px");
 	});
 
 	test("a column shows every row in one unit, the one its largest value takes", async () => {
