@@ -48,10 +48,7 @@ class ImportDsl:
         self._import_file(network, chosen.framework, chosen.path)
 
     def import_legacy_file(self, weighting: float, network: str | None = None) -> None:
-        name = optional(network, default=_NETWORK)
-        project = self._root.project.name
-        self._driver.import_legacy_file(project, name, LEGACY_PYPSA_FILES[weighting])
-        self._root.drivers.network.has_imported_network(project, name)
+        self._import_file(network, _FRAMEWORK, LEGACY_PYPSA_FILES[weighting])
 
     def import_network(self, network: str | None = None) -> None:
         name = optional(network, default=_NETWORK)
