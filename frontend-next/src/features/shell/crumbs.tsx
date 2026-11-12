@@ -41,7 +41,6 @@ import { placeLink, useCurrentPlace } from "./tab-links";
 type FooterItem = {
 	label: string;
 	Icon: LucideIcon;
-	// null draws the item disabled, as coming soon.
 	link: ReactElement | null;
 };
 
