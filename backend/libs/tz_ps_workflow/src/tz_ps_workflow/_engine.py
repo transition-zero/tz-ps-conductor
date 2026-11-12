@@ -156,17 +156,8 @@ class _ActiveRun:
     async def _run_reused_step(self, step_key: str) -> object:
         """Calls no function, and writes no object."""
         self.report.record_step_started(step_key)
-        try:
+        with record_reused_read_error_end(self.report, step_key):
             reused = await asyncio.to_thread(self.read_reused_output, step_key)
-        except asyncio.CancelledError:
-            self.report.record_step_cancelled(step_key)
-            raise
-        except Exception as error:
-            self.report.record_step_failed(step_key, error)
-            raise
-        except BaseException as error:
-            self.report.record_step_failed(step_key, error)
-            raise _build_step_exited_error(step_key, error) from error
         self.report.record_row_reused(step_key, reused.run_id)
         log_row_reused("step", self.report.get_step(step_key))
         await self._validate_not_stop(step_key)
@@ -242,6 +233,21 @@ class _ActiveRun:
         record = self.outputs.write_output(step_key, output)
         attempt.set_output(output)
         return record
+
+
+@contextmanager
+def record_reused_read_error_end(report: RunReport, row_key: str) -> Iterator[None]:
+    try:
+        yield
+    except asyncio.CancelledError:
+        report.record_step_cancelled(row_key)
+        raise
+    except Exception as error:
+        report.record_step_failed(row_key, error)
+        raise
+    except BaseException as error:
+        report.record_step_failed(row_key, error)
+        raise _build_step_exited_error(row_key, error) from error
 
 
 def _build_step_exited_error(step_key: str, error: BaseException) -> StepExitedError:

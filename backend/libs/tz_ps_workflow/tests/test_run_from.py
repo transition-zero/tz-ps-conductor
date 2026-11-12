@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import importlib
 import logging
 import types
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -747,6 +749,85 @@ def test_a_cancel_during_the_read_of_a_reused_pass_wins_over_a_stop_after_it(
     ended = get_finished_run(runs[0])
     assert ended.get_status().status is WorkflowRunStatus.CANCELLED
     assert _list_reuses(ended)["count/1"] == (StepStatus.REUSED, earlier.run_id)
+
+
+@dataclass(frozen=True)
+class _EndedRead:
+    """The read of ``row_key`` raises ``ending``, and ``rows`` are the rows that it ends."""
+
+    build: Callable[[types.ModuleType], Workflow]
+    start: str
+    row_key: str
+    ending: type[BaseException]
+    run_status: WorkflowRunStatus
+    rows: dict[str, tuple[StepStatus, str | None]]
+
+
+_READS_THAT_END = {
+    "an exit in a reused pass": _EndedRead(
+        _build_workflow,
+        "count/3",
+        "count/1",
+        SystemExit,
+        WorkflowRunStatus.FAILED,
+        {
+            "count/1": (StepStatus.FAILED, "SystemExit"),
+            "count": (StepStatus.FAILED, "StepExitedError"),
+        },
+    ),
+    "an exit in a loop reused whole": _EndedRead(
+        _build_workflow_with_a_step_after,
+        "after",
+        "count",
+        SystemExit,
+        WorkflowRunStatus.FAILED,
+        {"count": (StepStatus.FAILED, "SystemExit")},
+    ),
+    "a cancel in a reused pass": _EndedRead(
+        _build_workflow,
+        "count/3",
+        "count/1",
+        asyncio.CancelledError,
+        WorkflowRunStatus.CANCELLED,
+        {"count/1": (StepStatus.CANCELLED, None), "count": (StepStatus.CANCELLED, None)},
+    ),
+    "a cancel in a loop reused whole": _EndedRead(
+        _build_workflow_with_a_step_after,
+        "after",
+        "count",
+        asyncio.CancelledError,
+        WorkflowRunStatus.CANCELLED,
+        {"count": (StepStatus.CANCELLED, None)},
+    ),
+}
+
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.parametrize("case", sorted(_READS_THAT_END))
+def test_a_read_of_a_reused_row_that_exits_or_cancels_ends_its_rows_and_the_run(
+    steps: types.ModuleType, calls: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    # Arrange
+    ended_read = _READS_THAT_END[case]
+    earlier = _run_earlier(steps, calls)
+    read = RunStart.read_reused_output
+
+    def end_or_read(run_start: RunStart, outputs: StepOutputs, row_key: str) -> ReusedOutput:
+        if row_key == ended_read.row_key:
+            raise ended_read.ending()
+        return read(run_start, outputs, row_key)
+
+    monkeypatch.setattr(RunStart, "read_reused_output", end_or_read)
+
+    # Act
+    again = get_finished_run(ended_read.build(steps).run_from(earlier, ended_read.start))
+
+    # Assert
+    assert again.get_status().status is ended_read.run_status
+    ended = {
+        record.step_key: (record.status, record.error_type) for record in again.list_step_statuses()
+    }
+    assert {key: ended[key] for key in ended_read.rows} == ended_read.rows
 
 
 _STOPS_IN_A_REUSED_ROW = {

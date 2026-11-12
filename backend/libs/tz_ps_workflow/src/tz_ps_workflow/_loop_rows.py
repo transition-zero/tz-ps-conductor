@@ -17,6 +17,7 @@ from tz_ps_workflow._engine import (
     get_active_reused_output_reader,
     get_active_start,
     get_active_stop,
+    record_reused_read_error_end,
     set_pass_key,
     validate_run_not_cancelled,
 )
@@ -109,11 +110,8 @@ class LoopRows:
         self.stop.validate_not_stop(row_key)
 
     def _run_reused_row(self, row_key: str, kind: str) -> object:
-        try:
+        with record_reused_read_error_end(self.report, row_key):
             reused = self.read_reused_output(row_key)
-        except Exception as error:
-            self.report.record_step_failed(row_key, error)
-            raise
         self.report.record_row_reused(row_key, reused.run_id)
         log_row_reused(kind, self.report.get_step(row_key))
         self._validate_not_stop_within(row_key)
