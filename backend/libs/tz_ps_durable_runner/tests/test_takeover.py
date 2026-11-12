@@ -8,10 +8,12 @@ import pytest
 from tz_ps_datawarehouse import (
     ExecutorHeartbeatStore,
     StorageConfig,
+    WarehouseKind,
     WorkflowRunStore,
     build_heartbeat_store,
     build_workflow_run_store,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_durable_runner import takeover
 from tz_ps_durable_runner.takeover import TakeOver
 from tz_ps_models import RecordResult, WorkflowRunRecord, WorkflowRunRequest
@@ -110,12 +112,22 @@ class _EveryStepPackage:
         return None
 
 
+@pytest.fixture(params=["sqlite", "postgresql"])
+def storage(request: pytest.FixtureRequest, tmp_path: Path) -> StorageConfig:
+    if request.param == "sqlite":
+        return StorageConfig(root_path=str(tmp_path))
+    return StorageConfig(
+        root_path=str(tmp_path),
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=request.getfixturevalue("postgresql_url")),
+    )
+
+
 def test_a_run_whose_executor_beat_after_the_live_read_is_not_taken_over(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, storage: StorageConfig
 ) -> None:
     # Arrange
     monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
-    storage = StorageConfig(root_path=str(tmp_path))
     store = build_workflow_run_store(storage)
     hand_offs: list[str] = []
 
