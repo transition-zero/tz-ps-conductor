@@ -681,8 +681,9 @@ export function ComponentTypeGridPage({
 						setSourced(undefined);
 						if (add) {
 							void navigate({
-								to: "/projects/$project/networks/$name",
-								params: { project, name: network },
+								to: "/projects/$project/networks/$name/components/$type",
+								params: { project, name: network, type },
+								search: ({ add: _, ...rest }) => rest,
 								replace: true,
 							});
 						}

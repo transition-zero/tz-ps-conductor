@@ -1422,7 +1422,43 @@ describe("several names", () => {
 		expect(storedDraft().entries).toEqual([existing]);
 	});
 
-	test("an add begun from the network page returns to it after Add to draft", async () => {
+	test("closing an add begun from the network page stays on the type's grid", async () => {
+		// Arrange
+		arrange();
+		const { router } = await renderWithRouter({
+			initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+		});
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Add component" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Generator" }),
+		);
+		await screen.findByRole("dialog", { name: "Add generator" });
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Add generator" }),
+			).not.toBeInTheDocument(),
+		);
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-base/components/generators",
+		);
+		expect(router.state.location.search).not.toHaveProperty("add");
+		expect(screen.getByRole("button", { name: /import/i })).toBeVisible();
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+		expect(
+			await screen.findByRole("dialog", { name: "Add generator" }),
+		).toBeVisible();
+	});
+
+	test("an add begun from the network page stays on the type's grid after Add to draft", async () => {
 		// Arrange
 		arrange();
 		const { router } = await renderWithRouter({
@@ -1446,7 +1482,7 @@ describe("several names", () => {
 		await waitFor(() => expect(storedDraft().entries).toHaveLength(1));
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe(
-				"/projects/Iberia 2035/networks/iberia-base",
+				"/projects/Iberia 2035/networks/iberia-base/components/generators",
 			),
 		);
 	});
