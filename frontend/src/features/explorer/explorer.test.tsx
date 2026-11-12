@@ -7,7 +7,6 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getGetWorkflowRunGraphResponseMock } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.faker";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getListWorkflowsMockHandler,
@@ -22,6 +21,7 @@ import {
 	projectPage,
 	workflow,
 	workflowPage,
+	workflowRunGraph,
 } from "#/test/fixtures";
 import { serveIberiaWithBase } from "#/test/networks";
 import {
@@ -441,7 +441,7 @@ test("on the page of a workflow's latest run, the workflow is selected", async (
 	server.use(
 		getGetWorkflowRunGraphMockHandler(async () => {
 			await delay(300);
-			return getGetWorkflowRunGraphResponseMock();
+			return workflowRunGraph("3f2a9c0d5e");
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects/Demo" });
