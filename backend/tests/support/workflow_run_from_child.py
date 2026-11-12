@@ -2,7 +2,8 @@
 end, then run it from ``years/8`` after the design's change to the load of 2032, and block in
 the solve of 2033, so the parent can kill this process there.
 
-Run: python workflow_run_from_child.py <state_dir>
+Run: python workflow_run_from_child.py <state_dir> <seconds>, where ``seconds`` is the
+parent's ``TIMEOUT_SECONDS``, as this script cannot import ``tests``.
 
 The composition root's solvers are replaced before the runtime starts, so each solve runs in
 this process and notes the year that it solves.
@@ -44,7 +45,6 @@ _NETWORK = "ten-years"
 _YEARS = range(2025, 2035)
 _HOURS = 3
 _BLOCK_SECONDS = 600
-_RUN_SECONDS = 600.0
 
 
 class YearNotingSolver(PyPSASolver):
@@ -101,12 +101,12 @@ def save_ten_year_network() -> NetworkRef:
     return NetworkRef(project=RUN_PROJECT, name=_NETWORK)
 
 
-def main(state_dir: Path) -> None:
+def main(state_dir: Path, seconds: float) -> None:
     solvers = build_year_noting_solvers(state_dir, "child", BLOCKED_YEAR)
     with patch.object(dependencies, "build_solvers", solvers):
         base = save_ten_year_network()
         earlier = build_ten_years_workflow().run(project=RUN_PROJECT, base=base)
-        get_finished_run(earlier, seconds=_RUN_SECONDS)
+        get_finished_run(earlier, seconds=seconds)
         (state_dir / EARLIER_RUN_ID).write_text(earlier.run_id, encoding="utf-8")
         (state_dir / _ARMED).touch()
         again = build_raised_2032_workflow().run_from(earlier, "years/8")
@@ -115,4 +115,4 @@ def main(state_dir: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), float(sys.argv[2]))

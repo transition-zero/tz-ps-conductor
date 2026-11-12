@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Final
 
 import pytest
@@ -15,13 +16,11 @@ from tz_ps_testing.workflow_runs import (
 from tz_ps_workflow import WorkflowRun
 from tz_ps_workflow.steps import SolveResult
 
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tests.support.workflow_run_from_child import save_ten_year_network
 from tz_ps_composer.dependencies import get_persistence
 
 _LOAD: Final = ComponentKey(component_type="Load", name="demand")
-
-# Thirteen PyPSA solves, each in a process of its own.
-_RUN_SECONDS: Final = 600.0
 
 
 @dataclass
@@ -56,6 +55,21 @@ def _list_pass_rows(run: WorkflowRun, numbers: range) -> list[StepRecord]:
     return [rows[f"years/{number}"] for number in numbers]
 
 
+def _wait_for_passes(run: WorkflowRun, numbers: range) -> WorkflowRun:
+    """Each pass solves once, so each solve gets the whole guard of ``wait_until``."""
+    for number in numbers:
+        wait_until(partial(_has_pass_ended, run, number), f"the end of 'years/{number}'")
+    return get_finished_run(run, seconds=TIMEOUT_SECONDS)
+
+
+def _has_pass_ended(run: WorkflowRun, number: int) -> bool:
+    if run.get_status().status.is_terminal:
+        return True
+    rows = {record.step_key: record for record in run.list_step_statuses()}
+    row = rows.get(f"years/{number}")
+    return row is not None and row.finished_at is not None
+
+
 def _read_solved_load(run: WorkflowRun, pass_number: int) -> float:
     result = run.get_step_output(f"years/{pass_number}/solve")
     assert isinstance(result, SolveResult)
@@ -72,7 +86,7 @@ def _(run_from_context: RunFromContext) -> None:
 @given("the ten-years workflow ran to its end")
 def _(run_from_context: RunFromContext) -> None:
     run = build_ten_years_workflow().run(project=RUN_PROJECT, base=run_from_context.base)
-    run_from_context.earlier = get_finished_run(run, seconds=_RUN_SECONDS)
+    run_from_context.earlier = _wait_for_passes(run, range(1, 11))
     assert run_from_context.earlier.get_status().status is WorkflowRunStatus.SUCCEEDED
 
 
@@ -80,7 +94,7 @@ def _(run_from_context: RunFromContext) -> None:
 def _(run_from_context: RunFromContext, step_key: str) -> None:
     run_from_context.solves_before = _count_solves()
     run = build_raised_2032_workflow().run_from(_get_earlier(run_from_context), step_key)
-    run_from_context.again = get_finished_run(run, seconds=_RUN_SECONDS)
+    run_from_context.again = _wait_for_passes(run, range(8, 11))
 
 
 @then(parsers.parse('the run from a step ends "{status}"'))
