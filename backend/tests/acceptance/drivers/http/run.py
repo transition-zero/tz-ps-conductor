@@ -139,6 +139,12 @@ class HttpRunDriver(HttpDriver):
             raise AssertionError(
                 f"expected one row of {measure} for {component_type} {component!r}, found {rows}"
             )
+        values = rows[0]["values"]
+        if values is None or None in values:
+            raise AssertionError(
+                f"expected {measure} of {component_type} {component!r} in every snapshot, "
+                f"found {rows[0]}"
+            )
         return rows[0]
 
     def _read_series(self, component_type: str, name: str, attribute: str) -> list[float]:
