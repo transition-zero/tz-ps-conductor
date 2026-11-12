@@ -33,8 +33,8 @@ class WorkflowBuilder(StepBlock):
     def add_network_variable(
         self, name: str, *, framework: str, default: object = Parameter.empty
     ) -> Self:
-        """A run refuses a network of another framework, and keeps a version that ``default``
-        names."""
+        """``framework`` must be one that this process registers. A run refuses a network of
+        another framework, and keeps a version that ``default`` names."""
         framework = validate_framework(name, framework)
         return self._add_variable_to_graph(Variable(name, NetworkRef, default, framework))
 

@@ -6,6 +6,7 @@ from typing import Annotated
 
 import pytest
 from tz_ps_models import NetworkRef, VersionId
+from tz_ps_models import UnknownFrameworkError as ModelsUnknownFrameworkError
 from tz_ps_testing.workflow_steps import (
     calculate_component_count,
     load,
@@ -24,6 +25,7 @@ from tz_ps_workflow import (
     StepNotFoundError,
     TypeMismatchError,
     UndeclaredFrameworkError,
+    UnknownFrameworkError,
     UnsupportedVariableTypeError,
     Var,
     Workflow,
@@ -138,6 +140,28 @@ def test_add_network_variable_refuses_a_framework_that_is_not_a_str(framework: o
 
     with pytest.raises(TypeMismatchError, match="'base'"):
         add_network_variable("base", framework=framework)
+
+
+def test_add_network_variable_refuses_a_framework_that_nothing_registers() -> None:
+    with pytest.raises(
+        UnknownFrameworkError, match="'base' is 'pyspa'.*registers 'Calliope', 'PyPSA'"
+    ):
+        Workflow("raise-gas").add_network_variable("base", framework="pyspa")
+
+
+def test_an_unknown_framework_is_the_unknown_framework_error_of_the_models() -> None:
+    with pytest.raises(ModelsUnknownFrameworkError):
+        Workflow("raise-gas").add_network_variable("base", framework="pyspa")
+
+
+def test_add_network_variable_keeps_the_spelling_of_a_registered_framework() -> None:
+    workflow = (
+        Workflow("raise-gas")
+        .add_network_variable("base", framework=" PyPSA ")
+        .add_step("load", load, Var("base"))
+    )
+
+    assert workflow.list_network_frameworks("load") == [("version", " PyPSA ")]
 
 
 def test_add_network_variable_refuses_a_default_that_is_not_a_network_ref() -> None:

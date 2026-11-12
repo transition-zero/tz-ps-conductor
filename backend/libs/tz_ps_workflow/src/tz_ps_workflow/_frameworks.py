@@ -5,9 +5,10 @@ from typing import Annotated, get_args, get_origin
 
 from pydantic import BaseModel
 from tz_ps_models import NamedModel, NetworkRef
+from tz_ps_models.framework import Framework
 
 from tz_ps_composer import Network
-from tz_ps_workflow.errors import MalformedNameError, TypeMismatchError
+from tz_ps_workflow.errors import MalformedNameError, TypeMismatchError, UnknownFrameworkError
 
 
 @dataclass(frozen=True)
@@ -28,7 +29,19 @@ def validate_framework(variable_name: str, framework: object) -> str:
             f"the framework of the variable {variable_name!r} is {framework!r}, which names no "
             "framework"
         )
+    _validate_registered_framework(variable_name, framework)
+    # The author's spelling, not the registered one: the generated module must give the same text.
     return framework
+
+
+def _validate_registered_framework(variable_name: str, framework: str) -> None:
+    if Framework.is_registered(framework):
+        return
+    registered = ", ".join(repr(name) for name in sorted(Framework.list_framework_names()))
+    raise UnknownFrameworkError(
+        f"the framework of the variable {variable_name!r} is {framework!r}, which this process "
+        f"does not register; it registers {registered or 'no framework'}"
+    )
 
 
 def is_other_framework(first: str | None, second: str | None) -> bool:

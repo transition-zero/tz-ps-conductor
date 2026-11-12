@@ -66,6 +66,8 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
+pytestmark = pytest.mark.usefixtures("registered_frameworks")
+
 _GAS: Final = ComponentId(component_type="Generator", name="gas")
 
 

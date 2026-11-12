@@ -40,6 +40,7 @@ from tz_ps_workflow import (
     StepPackageBrokenError,
     TypeMismatchError,
     UnknownArgumentError,
+    UnknownFrameworkError,
     UnsupportedVariableTypeError,
     Var,
     Workflow,
@@ -1291,6 +1292,10 @@ _CAUSED: dict[str, tuple[_Edit, type[Exception]]] = {
     "a network variable with a blank framework": (
         _Edit(_CHEAP_GAS, 'OfFramework("pypsa")', 'OfFramework(" ")', "base: Annotated"),
         MalformedNameError,
+    ),
+    "a network variable of a framework that nothing registers": (
+        _Edit(_CHEAP_GAS, 'OfFramework("pypsa")', 'OfFramework("pyspa")', "base: Annotated"),
+        UnknownFrameworkError,
     ),
     "a value of the wrong type": (
         _Edit(_CHEAP_GAS, "cost_per_mwh=35.0", 'cost_per_mwh="35"', "set_fuel_cost(load_output"),
