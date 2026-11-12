@@ -3,25 +3,31 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import itertools
+import json
 import math
 from collections import defaultdict
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from typing import Annotated, Any, Final, TypeVar
+from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
-from pydantic import AfterValidator
+from fastapi.routing import APIRoute
+from pydantic import AfterValidator, ValidationError
 from starlette.background import BackgroundTask
 from starlette.convertors import PathConvertor, register_url_convertor
+from starlette.datastructures import Headers
+from starlette.routing import Match
+from starlette.types import Scope
 from tz_ps_datawarehouse import (
     ImportStore,
     NetworkNotFoundError,
     ProjectNotFoundError,
     RunFilter,
+    SeriesChangeRefusedError,
     UnknownResultError,
     VersionConflictError,
     VersionNotFoundError,
@@ -169,7 +175,12 @@ from tz_ps_http.measures import (
     build_run_values_query,
     build_unavailable_measures,
 )
-from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
+from tz_ps_http.multipart import (
+    FORM_MEDIA_TYPE,
+    LeadingAndStreamedParts,
+    open_file_part,
+    open_leading_and_streamed_parts,
+)
 from tz_ps_http.results import (
     build_component_outputs,
     build_constraint_results,
@@ -1955,8 +1966,66 @@ def get_component_referrers(
     )
 
 
+COMPONENT_BATCH_PATH = "/projects/{project}/networks/{name}/components:batch"
+BATCH_FORM_PART = "batch"
+SERIES_FORM_PART = "series"
+
+
+class _FormBodyRoute(APIRoute):
+    """Reached only by a request whose body is a form, so every other request at its path
+    and method goes on to the route registered after it."""
+
+    @override
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        match, child_scope = super().matches(scope)
+        if match is Match.FULL and not _holds_form(scope):
+            return Match.NONE, {}
+        return match, child_scope
+
+
+def _holds_form(scope: Scope) -> bool:
+    given = Headers(scope=scope).get("content-type", "")
+    return given.split(";")[0].strip().lower() == FORM_MEDIA_TYPE
+
+
+async def write_components_and_series(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.ComponentBatchWrite:
+    """The form behind `edit_components`, which the contract describes. The series part is
+    streamed as `update_network_series` streams its body, so no number in it becomes a
+    Python float."""
+    body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
+    content_type = request.headers["content-type"]
+
+    def write() -> tuple[str, schemas.ComponentBatchWrite]:
+        parts = open_leading_and_streamed_parts(
+            body, content_type, BATCH_FORM_PART, SERIES_FORM_PART
+        )
+        return _write_batch_form(project, name, parts, request, projects, if_match)
+
+    version_id, written = await asyncio.to_thread(write)
+    _set_etag(response, version_id)
+    return written
+
+
+# Ahead of `edit_components`, which takes every request this route does not.
+router.add_api_route(
+    COMPONENT_BATCH_PATH,
+    write_components_and_series,
+    methods=["POST"],
+    response_model=schemas.ComponentBatchWrite,
+    include_in_schema=False,
+    route_class_override=_FormBodyRoute,
+)
+
+
 @router.post(
-    "/projects/{project}/networks/{name}/components:batch",
+    COMPONENT_BATCH_PATH,
     operation_id="edit_components",
     response_model=schemas.ComponentBatchWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
@@ -1964,8 +2033,23 @@ def get_component_referrers(
     description=(
         "Apply create, update and delete operations in order, and save them as one "
         "version: all of them or none. The references are checked once, after the last "
-        "operation."
+        "operation. As a form, a `batch` part holds the batch and an optional `series` "
+        "part, after it, holds a series change as `PATCH …/series` takes it, naming each "
+        "component as the batch leaves it; both are saved as one version."
     ),
+    openapi_extra={
+        "requestBody": {
+            "content": {
+                FORM_MEDIA_TYPE: {
+                    "schema": {"$ref": "#/components/schemas/ComponentBatchWithSeries"},
+                    "encoding": {
+                        BATCH_FORM_PART: {"contentType": JSON_MEDIA_TYPE},
+                        SERIES_FORM_PART: {"contentType": JSON_MEDIA_TYPE},
+                    },
+                }
+            }
+        }
+    },
 )
 def edit_components(
     project: ProjectSegment,
@@ -1976,25 +2060,102 @@ def edit_components(
     projects: ProjectsDep,
     if_match: IfMatch = None,
 ) -> schemas.ComponentBatchWrite:
+    _validate_operation_bodies(batch)
+    network = _get_network_without_series_values(project, name, projects)
+    edits = _build_edits(network, batch, if_match)
+    version_id = _save_edits(network, edits, batch, request, if_match)
+    _set_etag(response, version_id)
+    return _build_batch_write(network, edits, version_id)
+
+
+def _write_batch_form(
+    project: str,
+    name: str,
+    parts: LeadingAndStreamedParts,
+    request: Request,
+    projects: ProjectFactory,
+    if_match: VersionId | None,
+) -> tuple[str, schemas.ComponentBatchWrite]:
+    batch = _parse_batch_part(parts.leading)
+    _validate_operation_bodies(batch)
+    holder = projects.get(project)
+    network = holder.get_network_without_series_values(name)
+    edits = _build_edits(network, batch, if_match)
+    if parts.streamed is None:
+        version_id = _save_edits(network, edits, batch, request, if_match)
+        return version_id, _build_batch_write(network, edits, version_id)
+    with (
+        _validate_if_match(if_match),
+        _refuse_a_stale_read_before_a_refusal(network, if_match),
+        _locate_network_values_problems(edits.written_by),
+    ):
+        written = holder.write_series(
+            name,
+            parts.streamed,
+            title=_build_batch_title(batch),
+            description=_build_version_description(batch.description, request),
+            staging_id=get_correlation_id(request),
+            expected_version_id=if_match,
+            components_change=network.build_components_change(),
+        )
+    version_id = written.version.version_id
+    return version_id, _build_batch_write(network, edits, version_id)
+
+
+def _parse_batch_part(content: bytes) -> schemas.ComponentBatch:
+    location = ("body", BATCH_FORM_PART)
+    try:
+        parsed = json.loads(content)
+    except ValueError as malformed:
+        raise RequestValidationError(
+            [{"loc": location, "msg": f"the batch part is not JSON: {malformed}"}]
+        ) from malformed
+    try:
+        return schemas.ComponentBatch.model_validate(parsed)
+    except ValidationError as invalid:
+        raise RequestValidationError(
+            [{**error, "loc": (*location, *error["loc"])} for error in invalid.errors()]
+        ) from invalid
+
+
+def _validate_operation_bodies(batch: schemas.ComponentBatch) -> None:
     for index, operation in enumerate(batch.operations):
         with _locate_operation(index):
             _validate_operation_body(operation)
-    network = _get_network_without_series_values(project, name, projects)
+
+
+def _build_edits(
+    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
+) -> _ComponentEdits:
     edits = _ComponentEdits(network)
     with _refuse_a_stale_read_before_a_refusal(network, if_match):
         for index, operation in enumerate(batch.operations):
             with _locate_operation(index):
                 edits.apply(index, operation)
         edits.validate_no_required_referrers()
-    version_id = _get_version_id(network)
-    if edits.has_changed:
-        with _validate_if_match(if_match), _locate_network_values_problems(edits.written_by):
-            version_id = network.save(
-                title=_build_batch_title(batch),
-                description=_build_version_description(batch.description, request),
-                expected_version_id=if_match,
-            ).version_id
-    _set_etag(response, version_id)
+    return edits
+
+
+def _save_edits(
+    network: Network,
+    edits: _ComponentEdits,
+    batch: schemas.ComponentBatch,
+    request: Request,
+    if_match: VersionId | None,
+) -> str:
+    if not edits.has_changed:
+        return _get_version_id(network)
+    with _validate_if_match(if_match), _locate_network_values_problems(edits.written_by):
+        return network.save(
+            title=_build_batch_title(batch),
+            description=_build_version_description(batch.description, request),
+            expected_version_id=if_match,
+        ).version_id
+
+
+def _build_batch_write(
+    network: Network, edits: _ComponentEdits, version_id: str
+) -> schemas.ComponentBatchWrite:
     return schemas.ComponentBatchWrite(
         version_id=version_id,
         components=edits.components,
@@ -2156,7 +2317,7 @@ def _refuse_a_stale_read_before_a_refusal(
     """Only on a refusal: a batch that changes nothing answers 200 whatever If-Match says."""
     try:
         yield
-    except BatchRefusedError as refusal:
+    except (BatchRefusedError, SeriesChangeRefusedError) as refusal:
         if if_match is not None and if_match != _get_version_id(network):
             raise PreconditionFailedError(if_match, _get_version_id(network)) from refusal
         raise

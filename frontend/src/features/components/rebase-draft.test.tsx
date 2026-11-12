@@ -9,8 +9,12 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { storeDraft, storedDraft } from "#/test/draft";
+import { expect, test, vi } from "vitest";
+import {
+	storeDraft,
+	storeDraftFromAnotherTab,
+	storedDraft,
+} from "#/test/draft";
 import {
 	capabilities,
 	component,
@@ -27,7 +31,6 @@ import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import { screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
-import { draftKey } from "./draft/store";
 
 const GENERATORS = componentTypeDescription("Generator", "generators", {
 	fields: [
@@ -388,15 +391,6 @@ const CREATE_WIND = {
 	body: component("Generator", "ES1-wind", { p_nom: 500 }),
 };
 
-function storeDraftFromAnotherTab(entries: unknown[]) {
-	storeDraft(entries);
-	window.dispatchEvent(
-		new StorageEvent("storage", {
-			key: draftKey("Iberia 2035", "iberia-base"),
-		}),
-	);
-}
-
 test("an entry another tab adds while the dialog is open is shown and saved", async () => {
 	// Arrange
 	const sent = arrange({ at: "v-9" });
@@ -437,16 +431,20 @@ test("an entry another tab adds while re-applying stops the save", async () => {
 				componentTypeSummary("Generator", "generators"),
 			]),
 		),
-		http.get("*/frameworks/:framework/component-types/:type", ({ params }) => {
-			if (params.type === "buses") {
-				return HttpResponse.json(componentTypeDescription("Bus", "buses"));
-			}
-			if (saving) {
-				saving = false;
-				storeDraftFromAnotherTab([create, CREATE_WIND]);
-			}
-			return HttpResponse.json(GENERATORS);
-		}),
+		http.get(
+			"*/frameworks/:framework/component-types/:type",
+			async ({ params }) => {
+				if (params.type === "buses") {
+					return HttpResponse.json(componentTypeDescription("Bus", "buses"));
+				}
+				if (saving) {
+					saving = false;
+					storeDraftFromAnotherTab([create, CREATE_WIND]);
+					await vi.waitFor(() => expect(storedDraft().entries).toHaveLength(2));
+				}
+				return HttpResponse.json(GENERATORS);
+			},
+		),
 	);
 	storeDraft([create]);
 	await renderComponentGrid("buses");

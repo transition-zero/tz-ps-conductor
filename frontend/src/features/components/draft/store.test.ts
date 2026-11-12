@@ -1,104 +1,281 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { waitFor } from "@testing-library/react";
+import { toast } from "sonner";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { axisFingerprint, withEdits } from "#/features/series/series-draft";
 import { component } from "#/test/fixtures";
-import { editField, emptyDraft } from "./draft";
-import { readDraft, subscribeDrafts, writeDraft } from "./store";
+import {
+	indexedDbReads,
+	refuseIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "#/test/indexed-db";
+import {
+	createComponent,
+	deleteComponent,
+	editField,
+	emptyDraft,
+	renameComponent,
+	restoreComponent,
+	revertEntry,
+} from "./draft";
+import { seriesAfterBatch } from "./record";
+import {
+	DRAFT_VALUE_CAP,
+	draftsSettled,
+	forgetLoadedDrafts,
+	loadDraft,
+	readDraft,
+	readSeriesDraft,
+	subscribeDrafts,
+	updateDraft,
+	writeDraft,
+	writeSeriesDraft,
+} from "./store";
 
 const CCGT = component("Generator", "ES1-ccgt", { p_nom: 3300 });
-const edited = editField(
-	emptyDraft("v-8"),
-	{ type: "generators", name: "ES1-ccgt" },
-	"p_nom",
-	3450,
-	CCGT,
-);
+const CCGT_KEY = { type: "generators", name: "ES1-ccgt" };
+const edited = editField(emptyDraft("v-8"), CCGT_KEY, "p_nom", 3450, CCGT);
+const SOLAR_CELLS = {
+	baseVersion: "v-8",
+	changes: { generators: { p_max_pu: { "ES1-solar": { "0": "0.5" } } } },
+};
 
 afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-test("a draft is kept under the network's key and read back as it was", () => {
+async function reload() {
+	await draftsSettled();
+	forgetLoadedDrafts();
+	await loadDraft("p", "n");
+}
+
+test("a draft with components and series survives a reload", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+
 	// Act
-	writeDraft("Iberia 2035", "iberia-base", edited);
+	await reload();
 
 	// Assert
-	expect(
-		JSON.parse(
-			localStorage.getItem("composer.draft.Iberia 2035/iberia-base") ?? "",
+	expect(readDraft("p", "n")).toEqual(edited);
+	expect(readSeriesDraft("p", "n")?.draft).toEqual(SOLAR_CELLS);
+	expect(readDraft("p", "other")).toBeUndefined();
+});
+
+test("a whole series survives a reload as numbers", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const values = new Float64Array([0.1, Number.NaN, 0.3]);
+	writeSeriesDraft("p", "n", {
+		baseVersion: "v-8",
+		changes: {},
+		values: { generators: { p_max_pu: { "ES1-solar": values } } },
+	});
+
+	// Act
+	await reload();
+
+	// Assert
+	const kept = readSeriesDraft("p", "n")?.draft?.values?.generators?.p_max_pu;
+	expect(Object.prototype.toString.call(kept?.["ES1-solar"])).toBe(
+		"[object Float64Array]",
+	);
+	expect([...(kept?.["ES1-solar"] ?? [])]).toEqual([0.1, Number.NaN, 0.3]);
+});
+
+test("a series write leaves the component part the same object, and the other way round", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+	const components = readDraft("p", "n");
+	const series = readSeriesDraft("p", "n");
+
+	// Act
+	writeSeriesDraft(
+		"p",
+		"n",
+		withEdits(
+			SOLAR_CELLS,
+			{ version: "v-8", axis: axisFingerprint([]) },
+			"generators",
+			"p_max_pu",
+			[{ component: "ES1-solar", index: 1, text: "0.6" }],
 		),
-	).toEqual(edited);
-	expect(readDraft("Iberia 2035", "iberia-base")).toEqual(edited);
-	expect(readDraft("Iberia 2035", "other")).toBeUndefined();
-});
-
-test("reading twice gives the same object until the draft changes", () => {
-	// Arrange
-	writeDraft("p", "n", edited);
-
-	// Act
-	const first = readDraft("p", "n");
-	const second = readDraft("p", "n");
+	);
+	const afterSeries = readDraft("p", "n");
+	writeDraft("p", "n", editField(edited, CCGT_KEY, "p_nom", 3500, CCGT));
 
 	// Assert
-	expect(second).toBe(first);
+	expect(afterSeries).toBe(components);
+	expect(readSeriesDraft("p", "n")).not.toBe(series);
+	expect(readSeriesDraft("p", "n")?.draft?.changes).toEqual({
+		generators: { p_max_pu: { "ES1-solar": { "0": "0.5", "1": "0.6" } } },
+	});
 });
 
-test("an empty draft, or none, clears the key", () => {
+test("an edit copies only the changed series, and Undo snapshots share the rest", async () => {
 	// Arrange
+	await loadDraft("p", "n");
+	const whole = new Float64Array(8760);
+	writeSeriesDraft("p", "n", {
+		baseVersion: "v-8",
+		changes: {
+			generators: {
+				p_max_pu: { "ES1-solar": { "0": "0.5" }, "ES1-wind": { "0": "0.7" } },
+			},
+		},
+		values: { generators: { p_max_pu: { "ES2-solar": whole } } },
+	});
+	const snapshot = readSeriesDraft("p", "n")?.draft;
+
+	// Act
+	writeSeriesDraft(
+		"p",
+		"n",
+		withEdits(
+			snapshot,
+			{ version: "v-8", axis: axisFingerprint([]) },
+			"generators",
+			"p_max_pu",
+			[{ component: "ES1-solar", index: 1, text: "0.6" }],
+		),
+	);
+
+	// Assert
+	const after = readSeriesDraft("p", "n")?.draft;
+	expect(after?.changes.generators?.p_max_pu?.["ES1-wind"]).toBe(
+		snapshot?.changes.generators?.p_max_pu?.["ES1-wind"],
+	);
+	expect(after?.values?.generators?.p_max_pu?.["ES2-solar"]).toBe(whole);
+	expect(snapshot?.changes.generators?.p_max_pu?.["ES1-solar"]).toEqual({
+		"0": "0.5",
+	});
+	expect(after?.changes.generators?.p_max_pu?.["ES1-solar"]).toEqual({
+		"0": "0.5",
+		"1": "0.6",
+	});
+});
+
+test("a pair of old drafts on one base migrates into one record", async () => {
+	// Arrange
+	localStorage.setItem("composer.draft.p/n", JSON.stringify(edited));
+	storeInIndexedDb("composer", "series-drafts", "p/n", SOLAR_CELLS);
+
+	// Act
+	await loadDraft("p", "n");
+
+	// Assert
+	expect(readDraft("p", "n")).toEqual(edited);
+	expect(readSeriesDraft("p", "n")?.draft).toEqual(SOLAR_CELLS);
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toEqual({
+		baseVersion: "v-8",
+		entries: edited.entries,
+		series: SOLAR_CELLS.changes,
+	});
+	expect(localStorage.getItem("composer.draft.p/n")).toBeNull();
+	expect(storedInIndexedDb("composer", "series-drafts", "p/n")).toBeUndefined();
+});
+
+test("a pair on different bases keeps the component draft and flags the series part stale", async () => {
+	// Arrange
+	localStorage.setItem("composer.draft.p/n", JSON.stringify(edited));
+	storeInIndexedDb("composer", "series-drafts", "p/n", {
+		...SOLAR_CELLS,
+		baseVersion: "v-7",
+	});
+
+	// Act
+	await loadDraft("p", "n");
+
+	// Assert
+	expect(readDraft("p", "n")).toEqual(edited);
+	expect(readSeriesDraft("p", "n")?.draft?.baseVersion).toBe("v-7");
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		baseVersion: "v-8",
+		seriesBaseVersion: "v-7",
+	});
+});
+
+test("a component edit leaves a series part on another base where it rests", async () => {
+	// Arrange
+	localStorage.setItem("composer.draft.p/n", JSON.stringify(edited));
+	storeInIndexedDb("composer", "series-drafts", "p/n", {
+		...SOLAR_CELLS,
+		baseVersion: "v-7",
+	});
+	await loadDraft("p", "n");
+
+	// Act
+	updateDraft("p", "n", "v-8", (draft) =>
+		editField(draft, CCGT_KEY, "p_nom", 3500, CCGT),
+	);
+
+	// Assert
+	expect(readSeriesDraft("p", "n")?.draft?.baseVersion).toBe("v-7");
+	await draftsSettled();
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		baseVersion: "v-8",
+		seriesBaseVersion: "v-7",
+	});
+});
+
+test("a stored record that is not a draft reads as none", async () => {
+	// Arrange
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-1",
+		entries: [{ op: "rename", type: "buses", name: "b" }],
+		series: {},
+	});
+	storeInIndexedDb("composer", "drafts", "p/m", { entries: 3 });
+
+	// Act
+	const drafts = [await loadDraft("p", "n"), await loadDraft("p", "m")];
+
+	// Assert
+	expect(drafts).toEqual([undefined, undefined]);
+});
+
+test("an emptied draft is removed from storage", async () => {
+	// Arrange
+	await loadDraft("p", "n");
 	writeDraft("p", "n", edited);
+	await waitFor(() =>
+		expect(storedInIndexedDb("composer", "drafts", "p/n")).toBeDefined(),
+	);
 
 	// Act
 	writeDraft("p", "n", emptyDraft("v-8"));
 
 	// Assert
-	expect(localStorage.getItem("composer.draft.p/n")).toBeNull();
+	await waitFor(() =>
+		expect(storedInIndexedDb("composer", "drafts", "p/n")).toBeUndefined(),
+	);
 	expect(readDraft("p", "n")).toBeUndefined();
 });
 
-test("a stored value that is not a draft reads as none", () => {
+test("a write before the stored draft is read keeps what was stored", async () => {
 	// Arrange
-	localStorage.setItem("composer.draft.p/n", '{"entries": 3}');
-	localStorage.setItem("composer.draft.p/m", "not json");
-	localStorage.setItem(
-		"composer.draft.p/o",
-		'{"baseVersion": "v-1", "entries": [{"op": "rename", "type": "buses", "name": "b"}]}',
-	);
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-8",
+		entries: [],
+		series: SOLAR_CELLS.changes,
+	});
 
 	// Act
-	const drafts = ["n", "m", "o"].map((network) => readDraft("p", network));
+	updateDraft("p", "n", "v-8", () => edited);
 
 	// Assert
-	expect(drafts).toEqual([undefined, undefined, undefined]);
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
+	expect(readSeriesDraft("p", "n")?.draft).toEqual(SOLAR_CELLS);
 });
 
-test.each([
-	["a create without a body", { op: "create" }],
-	["an update without a patch", { op: "update", before: {} }],
-	["an update without its before-values", { op: "update", patch: {} }],
-	["a delete without a cascade flag", { op: "delete", referrers: [] }],
-	["a delete without referrers", { op: "delete", cascade: true }],
-	[
-		"a delete with a referrer that is not a key",
-		{ op: "delete", cascade: true, referrers: [{ type: "links" }] },
-	],
-])("a stored draft holding %s reads as none", (_, fields) => {
+test("a write tells every subscriber", async () => {
 	// Arrange
-	localStorage.setItem(
-		"composer.draft.p/n",
-		JSON.stringify({
-			baseVersion: "v-1",
-			entries: [{ type: "buses", name: "b", ...fields }],
-		}),
-	);
-
-	// Act
-	const draft = readDraft("p", "n");
-
-	// Assert
-	expect(draft).toBeUndefined();
-});
-
-test("a write tells every subscriber", () => {
-	// Arrange
+	await loadDraft("p", "n");
 	const listener = vi.fn();
 	const unsubscribe = subscribeDrafts(listener);
 
@@ -111,24 +288,271 @@ test("a write tells every subscriber", () => {
 	expect(listener).toHaveBeenCalledTimes(1);
 });
 
-test("storage that throws keeps the draft in memory for the page's life", () => {
+test("a draft another tab writes reaches this one", async () => {
 	// Arrange
-	vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-		throw new DOMException("denied", "SecurityError");
+	await loadDraft("p", "n");
+	const listener = vi.fn();
+	const unsubscribe = subscribeDrafts(listener);
+
+	// Act
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-8",
+		entries: edited.entries,
+		series: {},
 	});
-	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-		throw new DOMException("full", "QuotaExceededError");
+	const other = new BroadcastChannel("composer.drafts");
+	other.postMessage("p/n");
+	other.close();
+
+	// Assert
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
+	expect(listener).toHaveBeenCalled();
+	unsubscribe();
+});
+
+test("a write the browser refuses keeps the draft in the tab and warns once", async () => {
+	// Arrange
+	const warning = vi.spyOn(toast, "warning");
+	await loadDraft("p", "n");
+	refuseIndexedDbWrites();
+
+	// Act
+	writeDraft("p", "n", edited);
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+
+	// Assert
+	await waitFor(() => expect(warning).toHaveBeenCalled());
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(warning).toHaveBeenCalledTimes(1);
+	expect(warning).toHaveBeenCalledWith(
+		"This browser would not store your draft.",
+		expect.anything(),
+	);
+	expect(readDraft("p", "n")).toEqual(edited);
+	expect(readSeriesDraft("p", "n")?.draft).toEqual(SOLAR_CELLS);
+});
+
+test("a draft over the cap of values warns once", async () => {
+	// Arrange
+	const warning = vi.spyOn(toast, "warning");
+	await loadDraft("p", "n");
+	const large = {
+		baseVersion: "v-8",
+		changes: {},
+		values: {
+			generators: {
+				p_max_pu: { "ES1-solar": new Float64Array(DRAFT_VALUE_CAP) },
+			},
+		},
+	};
+
+	// Act
+	writeSeriesDraft("p", "n", {
+		...large,
+		values: {
+			generators: { p_max_pu: { "ES1-solar": new Float64Array(10) } },
+		},
 	});
-	vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
-		throw new DOMException("denied", "SecurityError");
+	writeSeriesDraft("p", "n", large);
+	writeSeriesDraft(
+		"p",
+		"n",
+		withEdits(
+			large,
+			{ version: "v-8", axis: axisFingerprint([]) },
+			"generators",
+			"p_max_pu",
+			[{ component: "ES1-solar", index: 0, text: "1" }],
+		),
+	);
+
+	// Assert
+	expect(warning).toHaveBeenCalledTimes(1);
+	expect(warning).toHaveBeenCalledWith(
+		"This draft holds over 2,000,000 values.",
+		expect.anything(),
+	);
+});
+
+const NEW_WIND = { type: "generators", name: "New wind" };
+const windSeries = (name: string) => ({
+	baseVersion: "v-8",
+	changes: { generators: { p_max_pu: { [name]: { "0": "0.4" } } } },
+});
+
+test("a created component's series follow its rename and leave with its create", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const created = createComponent(emptyDraft("v-8"), "generators", {
+		name: "New wind",
+		bus: "ES1",
+	});
+	writeDraft("p", "n", created);
+	writeSeriesDraft("p", "n", windSeries("New wind"));
+
+	// Act
+	updateDraft("p", "n", "v-8", (draft) =>
+		renameComponent(draft, NEW_WIND, "Wind 2", undefined, []),
+	);
+	const renamed = readSeriesDraft("p", "n")?.draft;
+	updateDraft("p", "n", "v-8", (draft) =>
+		revertEntry(draft, { ...NEW_WIND, name: "Wind 2" }, []),
+	);
+
+	// Assert
+	expect(renamed).toEqual(windSeries("Wind 2"));
+	expect(readSeriesDraft("p", "n")?.draft).toBeUndefined();
+});
+
+test("a deleted component keeps its series out of the save, and Restore brings them back", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	writeSeriesDraft("p", "n", windSeries("ES1-ccgt"));
+	const deletion = { cascade: false, referrers: [] };
+
+	// Act
+	updateDraft("p", "n", "v-8", (draft) =>
+		deleteComponent(draft, CCGT_KEY, deletion, []),
+	);
+	const deleted = readDraft("p", "n");
+	const savedWhileDeleted = seriesAfterBatch(windSeries("ES1-ccgt"), deleted);
+	updateDraft("p", "n", "v-8", (draft) => restoreComponent(draft, CCGT_KEY));
+
+	// Assert
+	expect(savedWhileDeleted.changes).toEqual({});
+	expect(readSeriesDraft("p", "n")?.draft).toEqual(windSeries("ES1-ccgt"));
+});
+
+test("the save keys a renamed component's series by its name after the batch", () => {
+	// Arrange
+	const renamed = renameComponent(edited, CCGT_KEY, "ES1-gas", CCGT, []);
+
+	// Act
+	const saved = seriesAfterBatch(windSeries("ES1-ccgt"), renamed);
+
+	// Assert
+	expect(saved).toEqual(windSeries("ES1-gas"));
+});
+
+test("a write made before the stored draft is read is stored once the drafts settle", async () => {
+	// Arrange
+	writeDraft("p", "n", edited);
+
+	// Act
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
+test("a series edit made before another tab's component write is read keeps both", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const unsubscribe = subscribeDrafts(() => {});
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-8",
+		entries: edited.entries,
+		series: {},
+		stamp: "another tab",
+	});
+	const other = new BroadcastChannel("composer.drafts");
+	other.postMessage("p/n");
+	other.close();
+
+	// Act
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+	await draftsSettled();
+
+	// Assert
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
+	expect(readSeriesDraft("p", "n")?.draft).toEqual(SOLAR_CELLS);
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		entries: edited.entries,
+		series: SOLAR_CELLS.changes,
+	});
+	unsubscribe();
+});
+
+test("a write after this tab's own reads no stored record", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+	const before = indexedDbReads();
+
+	// Act
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+	await draftsSettled();
+
+	// Assert
+	expect(indexedDbReads()).toBe(before);
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		entries: edited.entries,
+		series: SOLAR_CELLS.changes,
+	});
+});
+
+test("a write after another tab's unannounced write keeps both", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+	await draftsSettled();
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-8",
+		entries: edited.entries,
+		series: {},
+		stamp: "another tab",
 	});
 
 	// Act
-	writeDraft("blocked", "n", edited);
-	const kept = readDraft("blocked", "n");
-	writeDraft("blocked", "n", undefined);
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+	await draftsSettled();
 
 	// Assert
-	expect(kept).toEqual(edited);
-	expect(readDraft("blocked", "n")).toBeUndefined();
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		entries: edited.entries,
+		series: SOLAR_CELLS.changes,
+	});
+	expect(readDraft("p", "n")).toEqual(edited);
+});
+
+test("a write is announced to other tabs while nothing here subscribes", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const heard: unknown[] = [];
+	const other = new BroadcastChannel("composer.drafts");
+	onTestFinished(() => other.close());
+	other.onmessage = (event) => heard.push(event.data);
+
+	// Act
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+
+	// Assert
+	await waitFor(() => expect(heard).toContain("p/n"));
+});
+
+test("a draft another tab writes while nothing here subscribes is shown once a page subscribes again", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	subscribeDrafts(() => {})();
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-8",
+		entries: edited.entries,
+		series: {},
+		stamp: "another tab",
+	});
+	const other = new BroadcastChannel("composer.drafts");
+	other.postMessage("p/n");
+	other.close();
+
+	// Act
+	const unsubscribe = subscribeDrafts(() => {});
+	onTestFinished(unsubscribe);
+
+	// Assert
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
 });

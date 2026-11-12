@@ -2,10 +2,12 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
-import { forgetUnstoredDrafts } from "#/features/components/draft/store";
+import {
+	draftsSettled,
+	forgetLoadedDrafts,
+} from "#/features/components/draft/store";
 import { forgetFolderImports } from "#/features/networks/folder-imports";
 import { closeImportNetworks } from "#/features/networks/import-networks-opener";
-import { forgetLoadedSeriesDrafts } from "#/features/series/series-draft-store";
 import { registerGridModules } from "#/lib/data-grid";
 import { configureGridForTests } from "#/lib/data-grid/testing";
 import { forgetDrawnPaths, installCanvas } from "./canvas";
@@ -64,7 +66,7 @@ beforeAll(async () => {
 	server.listen({ onUnhandledFrame: "error" });
 });
 
-afterEach(() => {
+afterEach(async () => {
 	delete window.userpilot;
 	// Sonner keeps its toasts in a module-level store that outlives the Toaster.
 	toast.dismiss();
@@ -72,9 +74,9 @@ afterEach(() => {
 	forgetDrawnPaths();
 	server.resetHandlers();
 	localStorage.clear();
+	await draftsSettled();
 	clearIndexedDb();
-	forgetLoadedSeriesDrafts();
-	forgetUnstoredDrafts();
+	forgetLoadedDrafts();
 	// Before the close, which would otherwise send a running import to a toast.
 	forgetFolderImports();
 	closeImportNetworks();

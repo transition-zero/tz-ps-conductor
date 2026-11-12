@@ -498,22 +498,21 @@ test.describe("series", () => {
 		await editCell(page, "4", "es-wind", "0.1");
 
 		// Assert
-		const bar = page.getByRole("region", { name: "Series draft" });
+		const bar = page.getByRole("region", { name: "Draft" });
 		await expect(bar).toContainText("2 series changed");
 		await expect(cell(page, "3", "es-gas")).toHaveText("0.5");
 		await page.reload();
 		await expect(bar).toContainText("2 series changed");
 
 		// Act
-		await bar.getByRole("button", { name: "Save as version…" }).click();
+		await bar.getByRole("button", { name: "Save version…" }).click();
 		await page
-			.getByRole("dialog")
-			.getByRole("button", { name: /^Save/ })
-			.last()
+			.getByRole("dialog", { name: "Save a new version" })
+			.getByRole("button", { name: "Save version" })
 			.click();
 
 		// Assert
-		await expect(page.getByText(`Saved 2 series to ${network}.`)).toBeVisible();
+		await expect(page.getByText(/^Saved v\d+\.$/)).toBeVisible();
 		await expect(bar).toBeHidden();
 		await expect(
 			main.getByRole("columnheader", { name: /es-gas/ }),
@@ -615,5 +614,79 @@ test.describe("series", () => {
 				name: "Open the marginal_cost series of es-coal",
 			}),
 		).toHaveText("Series · 24");
+	});
+
+	test("a generator added in the draft takes a profile, keeps it through a rename, and saves as one version with it", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const { project, network } = await iberia(request, {
+			project: uniqueName(testInfo, "Iberia"),
+			network: "Iberia 2030",
+		});
+		const csv = testInfo.outputPath("profile.csv");
+		await writeFile(
+			csv,
+			`p_max_pu\n${Array.from({ length: 24 }, (_, hour) => (hour % 2 === 0 ? "0.25" : "0.75")).join("\n")}\n`,
+		);
+		const batches = countBatches(page);
+		const patches = countSeriesPatches(page);
+		await page.goto(componentsUrl(project, network, "generators"));
+		await page.getByRole("button", { name: "Add generator" }).click();
+		const add = page.getByRole("dialog", { name: "Add generator" });
+		await add.getByRole("textbox", { name: "Name" }).fill("es-solar-new");
+		await add.getByRole("combobox", { name: "Bus", exact: true }).click();
+		await page
+			.getByRole("combobox", { name: "Find a name for Bus" })
+			.fill("ES");
+		await page.getByRole("option", { name: "ES", exact: true }).click();
+		await add.getByRole("button", { name: "Add to draft" }).click();
+		await expect(add).toBeHidden();
+		const empty = await revealCell(page, "es-solar-new", "p_max_pu");
+		await empty
+			.getByRole("button", { name: "Add series for p_max_pu of es-solar-new" })
+			.click();
+		const sheet = page.getByRole("dialog", { name: "es-solar-new · p_max_pu" });
+		await sheet.getByRole("button", { name: "Load from CSV" }).click();
+		const load = page.getByRole("dialog", {
+			name: "Load p_max_pu for es-solar-new",
+		});
+		const chooser = page.waitForEvent("filechooser");
+		await load.getByRole("button", { name: "Choose file" }).click();
+		await (await chooser).setFiles(csv);
+		await load.getByRole("button", { name: "Load 24 values" }).click();
+		await expect(load).toBeHidden();
+		await expect(
+			sheet.locator('[row-id="1"] [col-id="es-solar-new"]'),
+		).toHaveText("0.75");
+		await sheet.getByRole("button", { name: "Done" }).click();
+		await editCell(page, "es-solar-new", "name", "es-solar-big");
+		await expect(draftBar(page)).toContainText(
+			"1 unsaved change · 1 series changed",
+		);
+
+		// Act
+		const dialog = await openSave(page);
+		await dialog.getByRole("button", { name: "Save version" }).click();
+
+		// Assert
+		await expect(page.getByText("Saved v4.")).toBeVisible();
+		await expect(draftBar(page)).toBeHidden();
+		expect(batches).toHaveLength(1);
+		expect(patches).toHaveLength(0);
+		const held = await revealCell(page, "es-solar-big", "p_max_pu");
+		await held
+			.getByRole("button", { name: "Open the p_max_pu series of es-solar-big" })
+			.click();
+		const saved = page.getByRole("dialog", { name: "es-solar-big · p_max_pu" });
+		await expect(
+			saved.locator('[row-id="1"] [col-id="es-solar-big"]'),
+		).toHaveText("0.75");
+		await page.goto(
+			`/projects/${encodeURIComponent(project)}/networks/${encodeURIComponent(network)}`,
+		);
+		await expect(page.getByRole("link", { name: /^v4 / })).toBeVisible();
+		await expect(page.getByRole("link", { name: /^v5 / })).toHaveCount(0);
 	});
 });
