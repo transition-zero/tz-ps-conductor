@@ -34,8 +34,9 @@ interface Props {
 export function SetWeightingsButton({
 	network,
 	weightings,
+	disabled,
 	onOpen,
-}: Props & { onOpen: () => void }) {
+}: Props & { disabled: boolean; onOpen: () => void }) {
 	const [open, setOpen] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 
@@ -44,6 +45,7 @@ export function SetWeightingsButton({
 			<Button
 				variant="outline"
 				size="sm"
+				disabled={disabled}
 				onClick={() => {
 					onOpen();
 					setOpen(true);
@@ -85,10 +87,13 @@ function SetWeightings({
 }) {
 	const queryClient = useQueryClient();
 	const { refusal, reset, refuse, show, clear } = useRefusal<string>();
+	// The weightings the form was filled from. A refresh after a refusal must not move
+	// If-Match on to a version the form never showed.
+	const [opened] = useState(weightings);
 	const write = useWriteNetworkSnapshotWeightings({
-		request: { headers: ifMatch(weightings.version_id) },
+		request: { headers: ifMatch(opened.version_id) },
 	});
-	const held = weightings.weightings;
+	const held = opened.weightings;
 
 	const form = useAppForm({
 		defaultValues: {

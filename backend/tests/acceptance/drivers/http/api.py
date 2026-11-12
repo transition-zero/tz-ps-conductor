@@ -16,9 +16,21 @@ class HttpDriver:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url
         self._api = f"{base_url}api"
+        self._framework = ""
+        self._url_tokens: dict[str, dict[str, str]] = {}
 
     def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
         return httpx.request(method, f"{self._api}{path}", **arguments)
+
+    def _get_url_token(self, component_type: str) -> str:
+        if self._framework not in self._url_tokens:
+            response = self._send("GET", f"/frameworks/{self._framework}/component-types")
+            expect(response, httpx.codes.OK)
+            self._url_tokens[self._framework] = {
+                summary["component_type"]: summary["url_token"]
+                for summary in response.json()["items"]
+            }
+        return self._url_tokens[self._framework][component_type]
 
     def _import_file(
         self, project: str, network: str, framework: str, path: Path

@@ -19,7 +19,8 @@ import {
 } from "#/test/render";
 import { server } from "#/test/server";
 
-// The specification is time_axis_weightings.feature; each test is one of its scenarios.
+// The tests named after a scenario of time_axis_weightings.feature are that scenario;
+// the others are not in it.
 
 const PYPSA_WEIGHTINGS = ["objective", "generators", "stores"] as const;
 
@@ -33,7 +34,8 @@ function givenNetwork(
 	{
 		framework: frameworkName = "PyPSA",
 		weighting = 1,
-	}: { framework?: string; weighting?: number } = {},
+		values,
+	}: { framework?: string; weighting?: number; values?: number[] } = {},
 ) {
 	const names = frameworkName === "PyPSA" ? PYPSA_WEIGHTINGS : [];
 	const state = {
@@ -43,8 +45,13 @@ function givenNetwork(
 			timesteps,
 		}) as Network,
 		weightings: Object.fromEntries(
-			names.map((name) => [name, timesteps.map(() => weighting)]),
+			names.map((name) => [name, values ?? timesteps.map(() => weighting)]),
 		) as Record<string, number[]>,
+		// The version the weightings read answers with, when it is not the network's.
+		weightingsVersion: undefined as string | undefined,
+		weightingsRead: undefined as Promise<void> | undefined,
+		weightingsReadFails: false,
+		ifMatches: [] as (string | null)[],
 		written: [] as Written[],
 		weightingReads: 0,
 	};
@@ -55,19 +62,34 @@ function givenNetwork(
 			version_id: state.network.version_id ?? "",
 			series: {},
 		})),
-		getGetNetworkSnapshotWeightingsMockHandler(() => {
-			state.weightingReads += 1;
-			return {
-				version_id: state.network.version_id ?? "",
-				weightings: state.weightings,
-			};
-		}),
+		http.get(
+			"*/projects/:project/networks/:name/snapshot-weightings",
+			async () => {
+				state.weightingReads += 1;
+				await state.weightingsRead;
+				return state.weightingsReadFails
+					? problemResponse(503, "storage-unavailable", "unreachable")
+					: undefined;
+			},
+		),
+		getGetNetworkSnapshotWeightingsMockHandler(() => ({
+			version_id: state.weightingsVersion ?? state.network.version_id ?? "",
+			weightings: state.weightings,
+		})),
+		http.put(
+			"*/projects/:project/networks/:name/snapshot-weightings",
+			({ request }) => {
+				const ifMatch = request.headers.get("If-Match");
+				state.ifMatches.push(ifMatch);
+				return ifMatch === `"${state.network.version_id}"`
+					? undefined
+					: problemResponse(412, "precondition-failed", "stale");
+			},
+		),
 		getWriteNetworkSnapshotWeightingsMockHandler(async ({ request }) => {
+			const ifMatch = request.headers.get("If-Match");
 			const body = (await request.json()) as Written;
-			state.written.push({
-				ifMatch: request.headers.get("If-Match"),
-				weightings: body.weightings,
-			});
+			state.written.push({ ifMatch, weightings: body.weightings });
 			state.weightings = Object.fromEntries(
 				names.map((name) => [
 					name,
@@ -294,3 +316,131 @@ test.each([
 		expect(timeAxis().queryByRole("alert")).toBeNull();
 	},
 );
+
+test("After a stale-version refusal, Set in the same dialog is refused again, not written over the newer weightings", async () => {
+	// Arrange
+	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4, 3));
+	const { queryClient } = await openTimeAxis();
+	await userEvent.click(
+		await timeAxis().findByRole("button", { name: "Set weightings" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set snapshot weightings",
+	});
+	const field = within(dialog).getByLabelText("Objective");
+	await userEvent.clear(field);
+	await userEvent.type(field, "3");
+	state.network = { ...state.network, version_id: "v-8" };
+	state.weightings = { ...state.weightings, objective: [5, 5, 5, 5] };
+	const setButton = within(dialog).getByRole("button", {
+		name: "Set weightings",
+	});
+	await userEvent.click(setButton);
+	await waitFor(() => expect(state.ifMatches.length).toBeGreaterThan(0));
+	await within(dialog).findByText(/changed since you opened this/);
+	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+	// Act
+	await userEvent.click(setButton);
+
+	// Assert
+	await waitFor(() => expect(state.ifMatches).toHaveLength(2));
+	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+	expect(state.ifMatches).toEqual(['"v-7"', '"v-7"']);
+	expect(state.written).toEqual([]);
+});
+
+test("Set from spacing guards the network version whose snapshots it reads", async () => {
+	// Arrange
+	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4));
+	state.weightingsVersion = "v-6";
+	await openTimeAxis();
+
+	// Act
+	await setWeightingsFromSpacing();
+
+	// Assert
+	await waitFor(() => expect(state.ifMatches).toHaveLength(1));
+	expect(state.ifMatches).toEqual(['"v-7"']);
+});
+
+test("Both actions stay off until Set from spacing has refreshed the weightings", async () => {
+	// Arrange
+	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4));
+	await openTimeAxis();
+	await shownWeighting("Objective");
+	let release = () => {};
+	state.weightingsRead = new Promise((resolve) => {
+		release = resolve;
+	});
+	const reads = state.weightingReads;
+
+	// Act
+	await setWeightingsFromSpacing();
+
+	// Assert
+	await waitFor(() => expect(state.written).toHaveLength(1));
+	await waitFor(() => expect(state.weightingReads).toBeGreaterThan(reads));
+	expect(
+		timeAxis().getByRole("button", { name: "Set from spacing" }),
+	).toBeDisabled();
+	expect(
+		timeAxis().getByRole("button", { name: "Set weightings" }),
+	).toBeDisabled();
+	release();
+	await waitFor(() =>
+		expect(
+			timeAxis().getByRole("button", { name: "Set from spacing" }),
+		).toBeEnabled(),
+	);
+	expect(
+		timeAxis().getByRole("button", { name: "Set weightings" }),
+	).toBeEnabled();
+});
+
+test("A failed refresh keeps the shown weightings and their actions", async () => {
+	// Arrange
+	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4));
+	const { queryClient } = await openTimeAxis();
+	await shownWeighting("Objective");
+	state.weightingsReadFails = true;
+
+	// Act
+	await queryClient.refetchQueries();
+
+	// Assert
+	expect(await shownWeighting("Objective")).toEqual(["1 on 4 snapshots"]);
+	expect(
+		timeAxis().getByRole("button", { name: "Set from spacing" }),
+	).toBeInTheDocument();
+	expect(timeAxis().queryByText("Snapshot weightings unavailable.")).toBeNull();
+});
+
+test("One value past those listed reads as one more value", async () => {
+	// Arrange
+	givenNetwork(hoursFrom("2030-01-01T00:00:00", 5), {
+		values: [1, 2, 3, 4, 5],
+	});
+
+	// Act
+	await openTimeAxis();
+
+	// Assert
+	expect((await shownWeighting("Objective")).at(-1)).toBe("+1 more value");
+});
+
+test("Values that read the same are one row", async () => {
+	// Arrange
+	givenNetwork(hoursFrom("2030-01-01T00:00:00", 4), {
+		values: [1, 1.0000001, 1.0000002, 2],
+	});
+
+	// Act
+	await openTimeAxis();
+
+	// Assert
+	expect(await shownWeighting("Objective")).toEqual([
+		"1 on 3 snapshots",
+		"2 on 1 snapshot",
+	]);
+});

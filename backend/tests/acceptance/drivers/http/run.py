@@ -33,13 +33,11 @@ class HttpRunDriver(HttpDriver):
         self._run: dict[str, Any] | None = None
         self._refusal: httpx.Response | None = None
         self._results: dict[str, Any] | None = None
-        self._url_tokens: dict[str, str] = {}
-        self._framework = ""
 
-    def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
-        read = self._send("GET", f"/projects/{project}/networks/{network}")
-        expect(read, httpx.codes.OK)
-        self._framework = read.json()["framework"]
+    def solve(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
+        self._framework = framework
         response = self._send(
             "POST",
             f"/projects/{project}/networks/{network}/runs",
@@ -191,16 +189,6 @@ class HttpRunDriver(HttpDriver):
                 f"found {values!r}"
             )
         return [float(value) for value in values]
-
-    def _get_url_token(self, component_type: str) -> str:
-        if not self._url_tokens:
-            response = self._send("GET", f"/frameworks/{self._framework}/component-types")
-            expect(response, httpx.codes.OK)
-            self._url_tokens = {
-                summary["component_type"]: summary["url_token"]
-                for summary in response.json()["items"]
-            }
-        return self._url_tokens[component_type]
 
 
 def _is_refused_weighting(response: httpx.Response) -> bool:
