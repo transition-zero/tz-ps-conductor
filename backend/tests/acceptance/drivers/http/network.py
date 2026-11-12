@@ -404,7 +404,10 @@ class HttpNetworkDriver:
         return [float(values)] * self._count_snapshots()
 
     def _expand_all(self, value: float) -> dict[str, list[float]]:
-        return {name: self._expand(value) for name in self._read_weightings(self._name)}
+        return {
+            name: [float(value)] * len(held)
+            for name, held in self._read_weightings(self._name).items()
+        }
 
     def _confirm_weightings(self, name: str, expected: Mapping[str, Sequence[float]]) -> None:
         held = self._read_weightings(name)
