@@ -1,6 +1,7 @@
+import { getGetCapabilitiesQueryKey } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import type { NetworkExport } from "@tz-ps-composer/sdk/generated/model/networkExport";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
@@ -132,6 +133,105 @@ test("a network whose framework has no format that can export shows no export it
 	await within(menu).findByRole("menuitem", { name: "Delete network" });
 	expect(
 		within(menu).queryByRole("menuitem", { name: /^Export as/ }),
+	).not.toBeInTheDocument();
+});
+
+test("while the formats are read, the menu says so and offers no export", async () => {
+	// Arrange
+	serveIberiaWithBase();
+	server.use(
+		http.get("*/capabilities", async () => {
+			await delay("infinite");
+			return HttpResponse.json({});
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+
+	// Act
+	const menu = await openNetworkActions();
+
+	// Assert
+	expect(
+		await within(menu).findByRole("menuitem", {
+			name: "Reading which files this server exports.",
+		}),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		within(menu).queryByRole("menuitem", { name: /^Export as/ }),
+	).not.toBeInTheDocument();
+});
+
+test("a failed read of the formats says so in the menu, and Try again reads them again", async () => {
+	// Arrange
+	serveIberiaWithBase();
+	server.use(
+		http.get("*/capabilities", () =>
+			problemResponse(503, "unavailable", "The server is busy."),
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	const menu = await openNetworkActions();
+	expect(
+		await within(menu).findByRole("group", {
+			name: "Could not read which files this server exports.",
+		}),
+	).toBeInTheDocument();
+	expect(
+		within(menu).queryByRole("menuitem", { name: /^Export as/ }),
+	).not.toBeInTheDocument();
+	serveFormats(fileFormat("pypsa-netcdf", { can_export: true }));
+
+	// Act
+	await userEvent.click(
+		within(menu).getByRole("menuitem", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(
+		await within(menu).findByRole("menuitem", {
+			name: "Export as PyPSA NetCDF (.nc)",
+		}),
+	).toBeInTheDocument();
+	expect(
+		within(menu).queryByRole("group", {
+			name: "Could not read which files this server exports.",
+		}),
+	).not.toBeInTheDocument();
+});
+
+test("formats already read still offer the export after a later read fails", async () => {
+	// Arrange
+	serveIberiaWithBase();
+	const { queryClient } = await renderWithRouter({
+		initialLocation: NETWORK_PAGE,
+	});
+	await within(await openNetworkActions()).findByRole("menuitem", {
+		name: "Export as PyPSA NetCDF (.nc)",
+	});
+	await userEvent.keyboard("{Escape}");
+	server.use(
+		http.get("*/capabilities", () =>
+			problemResponse(503, "unavailable", "The server is busy."),
+		),
+	);
+	await act(() =>
+		queryClient.refetchQueries({ queryKey: getGetCapabilitiesQueryKey() }),
+	);
+	expect(queryClient.getQueryState(getGetCapabilitiesQueryKey())?.status).toBe(
+		"error",
+	);
+
+	// Act
+	const menu = await openNetworkActions();
+
+	// Assert
+	expect(
+		await within(menu).findByRole("menuitem", {
+			name: "Export as PyPSA NetCDF (.nc)",
+		}),
+	).toBeInTheDocument();
+	expect(
+		within(menu).queryByRole("menuitem", { name: "Try again" }),
 	).not.toBeInTheDocument();
 });
 

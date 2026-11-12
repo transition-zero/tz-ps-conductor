@@ -1,12 +1,15 @@
-import { DotsThreeIcon } from "@phosphor-icons/react";
+import { DotsThreeIcon, SpinnerIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
 import { type ReactElement, useState } from "react";
 import { exportableFormatsQueryOptions } from "#/features/capabilities/capabilities";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
+	DropdownMenuGroup,
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/ui/components/dropdown-menu";
@@ -75,9 +78,28 @@ export function NetworkActions({
 }
 
 function ExportItems({ network }: { network: Network }) {
-	const { data: formats = [] } = useQuery(
-		exportableFormatsQueryOptions(network.framework),
-	);
+	const read = useQuery(exportableFormatsQueryOptions(network.framework));
+	if (read.data !== undefined) {
+		return <ExportFormatItems network={network} formats={read.data} />;
+	}
+	if (read.isError) {
+		return (
+			<ExportFormatsNotRead
+				isRetrying={read.isFetching}
+				onRetry={() => void read.refetch()}
+			/>
+		);
+	}
+	return <ReadingExportFormats />;
+}
+
+function ExportFormatItems({
+	network,
+	formats,
+}: {
+	network: Network;
+	formats: NetworkFileFormat[];
+}) {
 	if (formats.length === 0) {
 		return null;
 	}
@@ -92,6 +114,44 @@ function ExportItems({ network }: { network: Network }) {
 					{exportLabel(format)}
 				</DropdownMenuItem>
 			))}
+		</>
+	);
+}
+
+function ExportFormatsNotRead({
+	isRetrying,
+	onRetry,
+}: {
+	isRetrying: boolean;
+	onRetry: () => void;
+}) {
+	return (
+		<>
+			<DropdownMenuSeparator />
+			<DropdownMenuGroup>
+				<DropdownMenuLabel className="text-destructive">
+					Could not read which files this server exports.
+				</DropdownMenuLabel>
+				<DropdownMenuItem
+					closeOnClick={false}
+					disabled={isRetrying}
+					onClick={onRetry}
+				>
+					Try again
+				</DropdownMenuItem>
+			</DropdownMenuGroup>
+		</>
+	);
+}
+
+function ReadingExportFormats() {
+	return (
+		<>
+			<DropdownMenuSeparator />
+			<DropdownMenuItem disabled>
+				<SpinnerIcon aria-hidden className="animate-spin" />
+				Reading which files this server exports.
+			</DropdownMenuItem>
 		</>
 	);
 }
