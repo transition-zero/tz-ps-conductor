@@ -7,6 +7,12 @@ from typing import TYPE_CHECKING
 
 from tz_ps_models import NetworkFileWarning
 
+from tests.acceptance.drivers.pypsa_import import (
+    FILE_NAME,
+    FRAMEWORK,
+    LOCATIONS_BY_TOPIC,
+    WEIGHTING_OTHER_THAN_ONE,
+)
 from tests.acceptance.support.pypsa_files import build_pypsa_network, write_pypsa_file
 from tz_ps_composer import Network, Project
 from tz_ps_composer.logging_config import add_log_handler
@@ -19,10 +25,6 @@ if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import Weighting
 
 _TITLE = "acceptance"
-_FRAMEWORK = "PyPSA"
-_FILE_NAME = "weighted.nc"
-_WEIGHTING_OTHER_THAN_ONE = 2.0
-_LOCATIONS_BY_TOPIC = {"snapshot weightings": ("snapshots_", "snapshot_weightings")}
 
 
 class _WarningRecords(logging.Handler):
@@ -52,7 +54,7 @@ class PythonImportDriver:
         self._project = Project.create(project)
 
     def has_pypsa_file(self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]) -> None:
-        self._file = write_pypsa_file(self._files / _FILE_NAME, snapshots, weightings)
+        self._file = write_pypsa_file(self._files / FILE_NAME, snapshots, weightings)
 
     def has_pypsa_network(
         self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]
@@ -67,18 +69,15 @@ class PythonImportDriver:
             imported = Network.load_network_file(framework, chosen, name=network)
         self._save(project, imported)
 
-    def import_legacy_file(self, project: str, network: str, path: Path) -> None:
-        self.import_file(project, network, _FRAMEWORK, path)
-
     def import_network(self, project: str, network: str) -> None:
         if self._pypsa_network is None:
             raise AssertionError("expected a PyPSA network from the scenario's set-up, found none")
         with self._record_warnings():
-            imported = Network.import_network(_FRAMEWORK, self._pypsa_network, name=network)
+            imported = Network.import_network(FRAMEWORK, self._pypsa_network, name=network)
         self._save(project, imported)
 
     def confirm_no_warning_about(self, topic: str) -> None:
-        prefixes = _LOCATIONS_BY_TOPIC[topic]
+        prefixes = LOCATIONS_BY_TOPIC[topic]
         about = [warning for warning in self._warnings if warning.location.startswith(prefixes)]
         if about:
             raise AssertionError(f"expected no warning about {topic}, found {about}")
@@ -86,7 +85,7 @@ class PythonImportDriver:
     def confirm_weightings_unchanged_against_unweighted(self) -> None:
         project = self._get_project()
         held = project.get_network(self._name).snapshot_weightings
-        other = {name: [_WEIGHTING_OTHER_THAN_ONE] * len(values) for name, values in held.items()}
+        other = {name: [WEIGHTING_OTHER_THAN_ONE] * len(values) for name, values in held.items()}
         project.update_snapshot_weightings(self._name, other, title=_TITLE)
         project.update_snapshot_weightings(self._name, {}, title=_TITLE)
         versions = project.list_versions(self._name)

@@ -152,9 +152,11 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   feature-specific names (`series_context`), and define shared wording once.
 
   Unit tests, including those under `libs/*/tests/`, stay plain pytest. BDD is for
-  app-level acceptance behaviour, except the HTTP surface, which is covered by scenarios
-  only. HTTP and library scenarios share no driver: an HTTP scenario names the status
-  code, media type and problem slug it expects.
+  app-level acceptance behaviour: a scenario describes behaviour. A check that names a
+  route, status code, media type, JSON body or problem slug is plain pytest under
+  `tests/contract/`, and a scenario in `tests/acceptance/` names none of them. In
+  `tests/features/`, HTTP and library scenarios share no driver: an HTTP scenario there
+  names the status code, media type and problem slug it expects.
 
   **A scenario names its warehouse by what it keeps, never by its adapter:** `versioned`
   or `unversioned`, through the `storage_by_backend` fixture. A step that writes its own
