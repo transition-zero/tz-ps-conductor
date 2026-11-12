@@ -23,6 +23,7 @@ from starlette.datastructures import Headers
 from starlette.routing import Match
 from starlette.types import Scope
 from tz_ps_datawarehouse import (
+    ComponentsChangeRefusedError,
     ImportStore,
     NetworkNotFoundError,
     ProjectNotFoundError,
@@ -2087,6 +2088,7 @@ def _write_batch_form(
     with (
         _validate_if_match(if_match),
         _refuse_a_stale_read_before_a_refusal(network, if_match),
+        _validate_if_match_after_a_write_refusal(holder, name, if_match),
         _locate_network_values_problems(edits.written_by),
     ):
         written = holder.write_series(
@@ -2320,6 +2322,24 @@ def _refuse_a_stale_read_before_a_refusal(
     except (BatchRefusedError, SeriesChangeRefusedError) as refusal:
         if if_match is not None and if_match != _get_version_id(network):
             raise PreconditionFailedError(if_match, _get_version_id(network)) from refusal
+        raise
+
+
+@contextmanager
+def _validate_if_match_after_a_write_refusal(
+    holder: Project, name: str, if_match: VersionId | None
+) -> Iterator[None]:
+    """``write_series`` checks its change against the current version before
+    ``expected_version_id``, so a change that lost a race to another writer arrives as a
+    refusal, not as a VersionConflictError."""
+    try:
+        yield
+    except (ComponentsChangeRefusedError, SeriesChangeRefusedError) as refusal:
+        if if_match is None:
+            raise
+        current = holder.get_network_record(name).version.version_id
+        if current != if_match:
+            raise PreconditionFailedError(if_match, current) from refusal
         raise
 
 

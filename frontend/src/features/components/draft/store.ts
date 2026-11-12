@@ -40,6 +40,9 @@ const loaded = new Map<string, { record: DraftRecord | undefined }>();
 const loading = new Map<string, Promise<void>>();
 // Drafts the browser refused to store; another tab's draft does not replace them.
 const unstored = new Set<string>();
+// Drafts whose old entries outlived their migration. A later load would migrate them
+// again over a saved or discarded draft, so the next stored write removes them.
+const unmigrated = new Set<string>();
 const revisions = new Map<string, number>();
 const writes = new Map<string, number>();
 // The stamp of the stored record each draft rests on. A write that finds another stamp
@@ -180,16 +183,22 @@ async function migrate(key: string): Promise<DraftRecord | undefined> {
 		await run(DRAFT_STORE, "readwrite", (store) => store.put(record, key));
 	} catch {
 		unstored.add(key);
+		unmigrated.add(key);
 		warnUnstored();
 		return record;
 	}
+	await removeOldDrafts(key);
+	return record;
+}
+
+async function removeOldDrafts(key: string): Promise<void> {
 	try {
 		localStorage.removeItem(oldComponentKey(key));
-	} catch {}
-	await run(OLD_SERIES_STORE, "readwrite", (store) => store.delete(key)).catch(
-		() => undefined,
-	);
-	return record;
+		await run(OLD_SERIES_STORE, "readwrite", (store) => store.delete(key));
+		unmigrated.delete(key);
+	} catch {
+		unmigrated.add(key);
+	}
 }
 
 // A record that does not parse is dropped rather than half-read.
@@ -341,7 +350,7 @@ function store(
 				notify();
 			}
 			listen().postMessage(key);
-			return true;
+			return unmigrated.has(key) ? removeOldDrafts(key).then(() => true) : true;
 		},
 		() => {
 			unstored.add(key);
@@ -741,6 +750,7 @@ export function forgetLoadedDrafts(): void {
 	loaded.clear();
 	loading.clear();
 	unstored.clear();
+	unmigrated.clear();
 	stamps.clear();
 	behind.clear();
 	warnedUnstored = false;

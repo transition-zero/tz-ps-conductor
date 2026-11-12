@@ -175,3 +175,17 @@ Feature: Components and their series in one request
       | backend     |
       | versioned   |
       | unversioned |
+
+  Scenario Outline: A request under an If-Match that loses to another writer is answered 412, as the JSON batch is: <refusal>
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And another writer deletes generator "gas" of "acme"/"baseline" just before each series write
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And <batch> is sent as a batch to "acme"/"baseline" with the series <series>, if it is still at version "before"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+
+    Examples:
+      | refusal                    | batch                                                                   | series                                             |
+      | a components change refused | {"operations": [{"op": "delete", "type": "generators", "name": "gas"}]} | {"loads": {"p_set": {"demand": [10.0, 5.0]}}}       |
+      | a series refused            | {"operations": [{"op": "create", "type": "buses", "name": "b"}]}        | {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}}  |

@@ -4,6 +4,7 @@ import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { axisFingerprint, withEdits } from "#/features/series/series-draft";
 import { component } from "#/test/fixtures";
 import {
+	clearIndexedDb,
 	indexedDbReads,
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
@@ -20,15 +21,18 @@ import {
 } from "./draft";
 import { seriesAfterBatch } from "./record";
 import {
+	clearSaved,
 	DRAFT_VALUE_CAP,
 	draftsSettled,
 	forgetLoadedDrafts,
 	loadDraft,
 	readDraft,
+	readDraftRecord,
 	readSeriesDraft,
 	subscribeDrafts,
 	updateDraft,
 	writeDraft,
+	writeDraftRecord,
 	writeSeriesDraft,
 } from "./store";
 
@@ -331,6 +335,38 @@ test("a write the browser refuses keeps the draft in the tab and warns once", as
 	expect(readDraft("p", "n")).toEqual(edited);
 	expect(readSeriesDraft("p", "n")?.draft).toEqual(SOLAR_CELLS);
 });
+
+test.each([
+	["discarded", () => writeDraftRecord("p", "n", undefined)],
+	[
+		"saved",
+		() => {
+			const saved = readDraftRecord("p", "n");
+			if (saved !== undefined) {
+				clearSaved("p", "n", saved);
+			}
+		},
+	],
+])(
+	"a draft %s after its migration was refused does not come back on a reload",
+	async (_, end) => {
+		// Arrange
+		localStorage.setItem("composer.draft.p/n", JSON.stringify(edited));
+		storeInIndexedDb("composer", "series-drafts", "p/n", SOLAR_CELLS);
+		refuseIndexedDbWrites();
+		await loadDraft("p", "n");
+		clearIndexedDb();
+		storeInIndexedDb("composer", "series-drafts", "p/n", SOLAR_CELLS);
+
+		// Act
+		end();
+		await reload();
+
+		// Assert
+		expect(readDraft("p", "n")).toBeUndefined();
+		expect(readSeriesDraft("p", "n")?.draft).toBeUndefined();
+	},
+);
 
 test("a draft over the cap of values warns once", async () => {
 	// Arrange
