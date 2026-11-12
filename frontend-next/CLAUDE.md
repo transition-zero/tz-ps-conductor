@@ -114,16 +114,15 @@ Change a row there and in this table together.
 
 ## Routes
 
-- **A route and its component read a query through one query-options call,** the SDK's
-  own or a feature's wrapper that fixes its parameters. If the options differ, the cache
-  keys differ, and the component fetches again what the route already waited for.
-- **A write invalidates what it changed inline, where it lands** (a mutation's
-  `onSuccess`, a poll that sees a run settle), with `invalidatePath(queryClient, "/projects")`
-  from `@/lib/query-client`, or the SDK's `get…QueryKey` for one exact query. No
-  per-resource invalidation files.
-- **A missing resource maps to the shell's not-found with `isApiNotFound` from
-  `@/lib/errors`:** `if (isApiNotFound(error)) throw notFound(); throw error;`. The
-  router's `isNotFound` tests for its own not-found, not an API 404.
+- **A route loads its own data with the SDK's query options,** with no load functions
+  between them:
+  - `beforeLoad` awaits `ensureQueryData` for what the route cannot render without, and
+    maps a 404 in place: `if (isApiNotFound(error)) throw notFound(); throw error;`,
+    with `isApiNotFound` from `@/lib/errors`, not the router's `isNotFound`. A redirect
+    that depends on data goes here too.
+  - `loader` starts what the page will want with `void queryClient.prefetchQuery(...)`.
+  - A component calls `useSuspenseQuery` or `useQuery` with the same options at the call
+    site, so the caller sees whether it suspends.
 - Otherwise a route file is wiring: its components come from `src/features`.
 - **`_shell.tsx` is the pathless layout every page sits under.** A new page goes in
   `src/routes/_shell/`.
@@ -139,7 +138,7 @@ Change a row there and in this table together.
   project site sets it to `/tz-ps-composer/`, and `VITE_API_BASE_URL` then names the
   API's origin plus `/api`. A test of a URL under the base reads
   `router.history.location`, not `router.state.location`, which never carries it.
-- **A not-found shows inside the shell.** A route throws `notFound()` and `_shell`'s
+- **A not-found shows inside the shell.** A `beforeLoad` throws `notFound()` and `_shell`'s
   one `notFoundComponent` draws it; an unmatched URL reaches it through `_shell/$`.
 
 ## UI
@@ -148,13 +147,13 @@ Change a row there and in this table together.
   `src/ui/`. The CLI writes `import { cn } from "cn"`; point it at `@/lib/utils`, which
   knows the tokens. A component built from them goes flat in `src/components/`. Flat
   directories, not atomic design.
-- **`src/styles.css` stays lean: shadcn's variables, plus a token only for what they and
-  Tailwind's scale cannot say:** a themed value, or one used across features. A one-off
-  size, offset or effect takes the nearest step of Tailwind's scale (`text-xl`,
-  `top-23.5`), and an arbitrary value (`text-[1.625rem]`) only when no step fits. The
-  radius scale steps off `--radius` (`0.625rem`, shadcn's default), so a corner takes the
-  nearest step. Outside `src/ui` a colour still names a token: Biome's
-  `noTailwindRawColors` rejects a raw one.
+- **Outside `src/ui`, a class names a token from `src/styles.css`.** Biome's Tailwind
+  rules reject a raw colour or an arbitrary value there, with no
+  exemption list; a missing token is added to `styles.css`, not worked around.
+- **A token is added only for what shadcn's variables and Tailwind's scale cannot say:** a
+  themed value, or one used across features. The radius scale steps off `--radius`
+  (`0.625rem`, shadcn's default), so a corner takes the nearest step, and a design value
+  between steps is an arbitrary value inside `src/ui`, as the `elevated` menu's are.
 - **Content that scrolls inside a container goes in `ScrollArea` from `@/ui/scroll-area`,**
   not a bare `overflow-*-auto`, with `orientation="horizontal"` for a sideways one. Its
   viewport draws the same thin scrollbar on Windows as on macOS, and fades each edge along
@@ -165,14 +164,11 @@ Change a row there and in this table together.
   design's 24px is `xs`, 26–28px `sm`, 30–32px `default`, 36–40px `lg` (40px), and the
   `icon-*` sizes follow the same steps. Add no size variant for a height the design uses.
 - **A piece used a second time moves to `src/components`.**
-- **A file under `src/features` exports one thing, named for the file:** `project-card.tsx`
-  exports `ProjectCard`, and a hook's file is `use-<name>.ts`. A helper
-  only that file uses stays in it, unexported; one another file needs gets its own file.
-  Two exceptions: ShadCN-style parts that carry the file's name as a prefix
-  (`HomeSection`, `HomeSectionTitle` in `home-section.tsx`), and a constant or the query
-  options the export is built on, when its route needs them too.
 - **Every icon comes from `@/ui/icons`,** the one file that imports `lucide-react`. A
   hover animation goes in `src/ui/icons.css` under `prefers-reduced-motion: no-preference`.
+- **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR to
+  `main` with nothing else in it.** Another epic that needs it waits for that PR or
+  merges it in, and never adds its own copy.
 
 ## Grids
 
