@@ -311,7 +311,7 @@ def encode_project_segment(name: str) -> str:
     return encode_segment(name)
 
 
-def _resolve_lock_key(path: Path) -> Path:
+def _normalise_lock_path(path: Path) -> Path:
     """The one spelling both locks on ``path`` are keyed by, so two string or relative
     spellings of the same file share them.
 
@@ -384,7 +384,7 @@ def _hold_both_locks(path: Path) -> Iterator[None]:
     lock is held per process, so two threads of one process would each take it and
     neither would exclude the other; the in-process lock outside is what settles them.
     """
-    resolved = _resolve_lock_key(path)
+    resolved = _normalise_lock_path(path)
     with _build_shared_lock(resolved), _hold_file_lock(resolved):
         yield
 
