@@ -3,32 +3,34 @@ serves the app in this process, imports a network, exports it through the API, d
 file, and prints the size of the file and the framework libraries it imported. It reads its
 storage from the inherited ``TZ_PS_COMPOSER_CONFIG``.
 
-Run: python export_api_child.py <network file>
+Run from backend/: python -m tests.support.export_api_child <network file>
 """
 
 from __future__ import annotations
 
 import json
 import sys
-import time
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
-from httpx import Response
 from tz_ps_http.app import build_app
+
+from tests.support.waits import wait_until
 
 _FRAMEWORK_LIBRARIES = ("pypsa", "calliope")
 _TERMINAL_STATUSES = ("succeeded", "failed")
-_TIMEOUT_SECONDS = 120.0
 
 
-def _poll(client: TestClient, location: str) -> Response:
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
-    while True:
-        response: Response = client.get(location)
-        if response.json()["status"] in _TERMINAL_STATUSES or time.monotonic() > deadline:
-            return response
-        time.sleep(0.05)
+def _wait_for_the_end(client: TestClient, location: str) -> dict[str, Any]:
+    ended: dict[str, Any] = {}
+
+    def has_ended() -> bool:
+        ended.update(client.get(location).json())
+        return ended["status"] in _TERMINAL_STATUSES
+
+    wait_until(has_ended, f"{location} to end")
+    return ended
 
 
 def main(network_file: Path) -> None:
@@ -39,16 +41,17 @@ def main(network_file: Path) -> None:
             params={"name": "iberia", "format": "pypsa-netcdf"},
             files={"file": (network_file.name, network_file.read_bytes(), "application/x-netcdf")},
         )
-        assert _poll(client, uploaded.headers["Location"]).json()["status"] == "succeeded"
+        imported = _wait_for_the_end(client, uploaded.headers["Location"])
+        assert imported["status"] == "succeeded", imported
         exported = client.post(
             "/api/projects/acme/networks/iberia:export", params={"format": "pypsa-netcdf"}
         )
-        ended = _poll(client, exported.headers["Location"]).json()
+        ended = _wait_for_the_end(client, exported.headers["Location"])
         assert ended["status"] == "succeeded", ended
         downloaded = client.get(f"/api/exports/{ended['id']}/file")
         downloaded.raise_for_status()
-    imported = [name for name in _FRAMEWORK_LIBRARIES if name in sys.modules]
-    print(json.dumps({"file_bytes": len(downloaded.content), "imported": imported}))
+    libraries = [name for name in _FRAMEWORK_LIBRARIES if name in sys.modules]
+    print(json.dumps({"file_bytes": len(downloaded.content), "imported": libraries}))
 
 
 if __name__ == "__main__":
