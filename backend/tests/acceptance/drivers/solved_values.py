@@ -26,6 +26,11 @@ def confirm_delay(
 ) -> None:
     """``delivered`` is the link's output at its far end, which PyPSA reports as negative."""
     count = len(taken)
+    if len(delivered) != count:
+        raise AssertionError(
+            f"expected link {link!r} to deliver {count} values, as it took, "
+            f"found {len(delivered)}: {list(delivered)}"
+        )
     arriving = [-delivered[(index + snapshots) % count] for index in range(count)]
     if not _match(arriving, taken):
         raise AssertionError(
