@@ -19,6 +19,7 @@ from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
     DurableRunStore,
     ExecutorHeartbeatStore,
+    ExportStore,
     ImportStore,
     LogCap,
     NetworkWarehouse,
@@ -27,6 +28,7 @@ from tz_ps_datawarehouse import (
     StorageConfig,
     WarehouseKind,
     WorkflowRunStore,
+    build_export_store,
     build_heartbeat_store,
     build_import_store,
     build_warehouse,
@@ -61,6 +63,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     WORKFLOW_STEPS as POSTGRESQL_WORKFLOW_STEPS,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import PostgresqlExportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
     PostgresqlExecutorHeartbeatStore,
 )
@@ -83,6 +86,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStor
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
     SyncExecutorHeartbeatStore,
+    SyncExportStore,
     SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
@@ -90,6 +94,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
+    ThreadedExportStore,
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
@@ -249,6 +254,39 @@ def _postgresql_import_store(request: pytest.FixtureRequest) -> ImportStore:
 )
 def import_store(request: pytest.FixtureRequest) -> ImportStore:
     store: ImportStore = request.param(request)
+    return store
+
+
+def _sqlite_export_store(request: pytest.FixtureRequest) -> ExportStore:
+    root = request.getfixturevalue("tmp_path")
+    return build_export_store(StorageConfig(root_path=str(root)))
+
+
+def _sqlite_export_store_through_the_async_form(request: pytest.FixtureRequest) -> ExportStore:
+    threaded = ThreadedExportStore(_sqlite_export_store(request))
+    return SyncExportStore(threaded, request.getfixturevalue("event_loop_thread"))
+
+
+def _postgresql_export_store(request: pytest.FixtureRequest) -> ExportStore:
+    loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
+    url = request.getfixturevalue("postgresql_url")
+    limits = PostgresqlLimits()
+    migrate_to_head(url, limits)
+    engine = build_engine(url, limits)
+    request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
+    return SyncExportStore(PostgresqlExportStore(engine), loop_thread)
+
+
+@pytest.fixture(
+    params=[
+        _sqlite_export_store,
+        _sqlite_export_store_through_the_async_form,
+        _postgresql_export_store,
+    ],
+    ids=["sqlite", "sqlite-through-async", "postgresql"],
+)
+def export_store(request: pytest.FixtureRequest) -> ExportStore:
+    store: ExportStore = request.param(request)
     return store
 
 

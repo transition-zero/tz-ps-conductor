@@ -17,6 +17,7 @@ from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
     DuplicateWarehouseKindError,
     EmptyIdempotencyKeyError,
+    ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
     LastVersionError,
@@ -42,10 +43,13 @@ from tz_ps_datawarehouse.errors import (
     WorkflowRunAlreadyExistsError,
     WorkflowRunNotFoundError,
 )
+from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
 from tz_ps_datawarehouse.factories import (
+    build_async_export_store,
     build_async_import_store,
     build_async_run_store,
     build_async_warehouse,
+    build_export_store,
     build_heartbeat_store,
     build_import_store,
     build_log_location,
@@ -117,6 +121,7 @@ __all__ = [
     # contracts
     "AsyncDurableRunStore",
     "AsyncExecutorHeartbeatStore",
+    "AsyncExportStore",
     "AsyncImportStore",
     "AsyncNetworkWarehouse",
     "AsyncProjectWarehouse",
@@ -124,6 +129,7 @@ __all__ = [
     "AsyncWarehouse",
     "AsyncWorkflowRunStore",
     "DurableRunStore",
+    "ExportStore",
     "ImportStore",
     "ExecutorHeartbeatStore",
     "NetworkWarehouse",
@@ -153,6 +159,7 @@ __all__ = [
     "CurrentVersionCannotBeDeletedError",
     "EmptyIdempotencyKeyError",
     "IdempotencyConflictError",
+    "ExportNotFoundError",
     "ImportNotFoundError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
@@ -179,9 +186,11 @@ __all__ = [
     "WorkflowRunAlreadyExistsError",
     "WorkflowRunNotFoundError",
     # factories
+    "build_async_export_store",
     "build_async_import_store",
     "build_async_run_store",
     "build_async_warehouse",
+    "build_export_store",
     "build_import_store",
     "build_log_location",
     "build_persistence",
