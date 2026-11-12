@@ -71,7 +71,6 @@ export function RecentRuns() {
 	);
 }
 
-// A run that lands moves its network's current version and its project's update time.
 function useInvalidateOnSettle(runs: Run[] | undefined) {
 	const queryClient = useQueryClient();
 	const inFlightIds = useRef(new Set<string>());
@@ -84,9 +83,6 @@ function useInvalidateOnSettle(runs: Run[] | undefined) {
 		if (landed) void invalidateProjects(queryClient);
 	}, [runs, queryClient]);
 }
-
-const card =
-	"flex min-h-24 flex-col justify-between gap-3 rounded-xl border bg-card p-4 text-start";
 
 function RunCard({ run }: { run: Run }) {
 	const { t } = useLingui();
@@ -118,15 +114,17 @@ function RunCard({ run }: { run: Run }) {
 		</>
 	);
 
-	if (!run.network) return <div className={card}>{body}</div>;
+	if (!run.network)
+		return (
+			<div className="flex min-h-24 flex-col justify-between gap-3 rounded-xl border bg-card p-4 text-start">
+				{body}
+			</div>
+		);
 	return (
 		<Link
 			to="/projects/$project/networks/$name"
 			params={{ project: run.network.project, name: run.network.name }}
-			className={cn(
-				card,
-				"transition-colors hover:border-border-strong hover:bg-accent",
-			)}
+			className="flex min-h-24 flex-col justify-between gap-3 rounded-xl border bg-card p-4 text-start transition-colors hover:border-border-strong hover:bg-accent"
 		>
 			{body}
 		</Link>

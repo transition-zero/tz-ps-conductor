@@ -1,6 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ReactElement } from "react";
-import { ComingSoon } from "@/components/coming-soon";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -25,33 +23,23 @@ export function NewNetworkButton({
 	const disabled = !onBlank || !onImport || !onCopy;
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
-			<Soon when={disabled}>
-				<Button
-					disabled={disabled}
-					focusableWhenDisabled
-					onClick={onBlank}
-					className="rounded-e-none aria-disabled:opacity-50"
-				>
-					<PlusIcon />
-					{t`New network`}
-				</Button>
-			</Soon>
+			<Button disabled={disabled} onClick={onBlank} className="rounded-e-none">
+				<PlusIcon />
+				{t`New network`}
+			</Button>
 			<DropdownMenu>
-				<Soon when={disabled}>
-					<DropdownMenuTrigger
-						disabled={disabled}
-						render={
-							<Button
-								focusableWhenDisabled
-								size="icon"
-								aria-label={t`More ways to make a network`}
-								className="rounded-s-none border-s-primary-foreground/25 aria-disabled:opacity-50"
-							/>
-						}
-					>
-						<ChevronDownIcon />
-					</DropdownMenuTrigger>
-				</Soon>
+				<DropdownMenuTrigger
+					disabled={disabled}
+					render={
+						<Button
+							size="icon"
+							aria-label={t`More ways to make a network`}
+							className="rounded-s-none border-s-primary-foreground/25"
+						/>
+					}
+				>
+					<ChevronDownIcon />
+				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
 					<DropdownMenuItem onClick={onImport}>
 						<UploadIcon />
@@ -69,8 +57,4 @@ export function NewNetworkButton({
 			</DropdownMenu>
 		</span>
 	);
-}
-
-function Soon({ when, children }: { when: boolean; children: ReactElement }) {
-	return when ? <ComingSoon>{children}</ComingSoon> : children;
 }

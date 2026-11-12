@@ -34,7 +34,6 @@ import {
 	SearchIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 import { keepsNetworkHistory } from "./keeps-history";
 import { useReadOnlyVersion } from "./read-only-version";
 import { placeLink, useCurrentPlace } from "./tab-links";
@@ -67,7 +66,6 @@ function Switcher({
 	children?: ReactNode;
 	footer: FooterItem[];
 }) {
-	const { t } = useLingui();
 	return (
 		<Menu.FilterProvider {...query} filter={null}>
 			<DropdownMenu>
@@ -110,15 +108,10 @@ function Switcher({
 										<span className="truncate">{label}</span>
 									</DropdownMenuItem>
 								) : (
-									<Tooltip key={label}>
-										<TooltipTrigger render={<div />}>
-											<DropdownMenuItem label={label} disabled>
-												<Icon />
-												<span className="truncate">{label}</span>
-											</DropdownMenuItem>
-										</TooltipTrigger>
-										<TooltipContent>{t`Coming soon`}</TooltipContent>
-									</Tooltip>
+									<DropdownMenuItem key={label} label={label} disabled>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
 								),
 							)}
 						</div>

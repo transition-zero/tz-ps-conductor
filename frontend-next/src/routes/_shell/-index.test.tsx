@@ -10,14 +10,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import {
-	act,
-	renderWithRouter,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "@/test/render";
+import { act, renderWithRouter, screen, waitFor, within } from "@/test/render";
 import { server } from "@/test/server";
 
 const minutesAgo = (minutes: number) =>
@@ -255,26 +248,6 @@ test("an empty Unassigned project gets no card, and six projects are shown at mo
 	);
 });
 
-test("a project card's menu offers Rename and Delete, not yet available", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: "/" });
-
-	// Act
-	await userEvent.click(
-		await (await section("Projects")).findByRole("button", {
-			name: "Actions for gb",
-		}),
-	);
-
-	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: "Rename…" }),
-	).toHaveAttribute("aria-disabled", "true");
-	expect(
-		screen.getByRole("menuitem", { name: "Delete project…" }),
-	).toHaveAttribute("aria-disabled", "true");
-});
-
 test("the Unassigned project's page names it Unassigned", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
@@ -343,25 +316,4 @@ test("a failed project read shows its detail in Projects alone", async () => {
 	expect(
 		await (await section("Recent runs")).findByRole("link", { name: /^r1/ }),
 	).toBeVisible();
-});
-
-test("New network and New project are disabled and say Coming soon", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: "/" });
-	const newNetwork = await screen.findByRole("button", { name: "New network" });
-
-	// Act
-	await userEvent.hover(newNetwork);
-
-	// Assert
-	expect(await screen.findByText("Coming soon")).toBeVisible();
-	expect(newNetwork).toHaveAttribute("aria-disabled", "true");
-	const more = screen.getByRole("button", {
-		name: "More ways to make a network",
-	});
-	expect(more).toHaveAttribute("aria-disabled", "true");
-	expect(screen.getByRole("button", { name: "New project" })).toHaveAttribute(
-		"aria-disabled",
-		"true",
-	);
 });

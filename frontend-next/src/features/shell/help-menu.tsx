@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
-import { ComingSoon } from "@/components/coming-soon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -62,16 +61,14 @@ export function HelpMenu() {
 					<Form onBack={() => setKind(null)} onDone={() => setOpen(false)} />
 				) : (
 					<div className="flex w-60 flex-col p-1">
-						<ComingSoon>
-							<button
-								type="button"
-								aria-disabled
-								className="flex h-9 w-full cursor-default items-center gap-2.5 rounded-md px-2.5 text-start text-sm opacity-50 [&>svg]:size-4 [&>svg]:text-foreground-secondary"
-							>
-								<BookOpenIcon />
-								{t`Documentation`}
-							</button>
-						</ComingSoon>
+						<button
+							type="button"
+							disabled
+							className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-sm opacity-50 [&>svg]:size-4 [&>svg]:text-foreground-secondary"
+						>
+							<BookOpenIcon />
+							{t`Documentation`}
+						</button>
 						<div className="-mx-1 my-1 h-px bg-border" />
 						{kinds.map(([value, Icon, label]) => (
 							<button

@@ -2,7 +2,6 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
-import { ComingSoon } from "@/components/coming-soon";
 import { ProjectName, UNASSIGNED } from "@/features/projects/project-name";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Button } from "@/ui/button";
@@ -56,26 +55,15 @@ function ProjectMenu({ name }: { name: string }) {
 				<EllipsisIcon />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-48">
-				<ComingSoon>
-					<DropdownMenuItem
-						disabled
-						className="data-disabled:pointer-events-auto"
-					>
-						<PencilIcon />
-						{t`Rename…`}
-					</DropdownMenuItem>
-				</ComingSoon>
+				<DropdownMenuItem disabled>
+					<PencilIcon />
+					{t`Rename…`}
+				</DropdownMenuItem>
 				<DropdownMenuSeparator />
-				<ComingSoon>
-					<DropdownMenuItem
-						disabled
-						variant="destructive"
-						className="data-disabled:pointer-events-auto"
-					>
-						<Trash2Icon />
-						{t`Delete project…`}
-					</DropdownMenuItem>
-				</ComingSoon>
+				<DropdownMenuItem disabled variant="destructive">
+					<Trash2Icon />
+					{t`Delete project…`}
+				</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

@@ -104,8 +104,6 @@ msgstr "Column filter"
 msgid "Column filtered"
 msgstr "Column filtered"
 
-#: src/components/coming-soon.tsx
-#: src/features/shell/crumbs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
 msgstr "Coming soon"

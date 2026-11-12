@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 test.each(["src/features/projects", "src/components"])(
-	"a raw colour in %s fails, and an arbitrary value passes",
+	"a raw colour in %s fails",
 	(dir) => {
 		// Arrange
 		const file = `${dir}/fixture.tsx`;

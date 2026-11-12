@@ -201,3 +201,33 @@
 		@apply font-sans overscroll-none;
 	}
 }
+
+/* border-image with a 100vmax outset paints past the element's sides without widening it. */
+@utility full-bleed-background {
+	&::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		pointer-events: none;
+		border-image: linear-gradient(var(--background) 0 0) fill 0 / 0 / 0 100vmax;
+	}
+}
+
+@utility full-bleed-bottom-shadow {
+	&::after {
+		content: "";
+		position: absolute;
+		inset-inline: 0;
+		top: 100%;
+		height: 0.5rem;
+		pointer-events: none;
+		border-image: linear-gradient(
+				to bottom,
+				var(--border) 0 1px,
+				light-dark(rgb(28 25 23 / 6%), rgb(0 0 0 / 40%)) 1px,
+				transparent 0.5rem
+			)
+			fill 0 / 0 / 0 100vmax;
+	}
+}
