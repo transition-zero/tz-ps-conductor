@@ -61,10 +61,10 @@ class _FileWarehouseBackend(ABC):
             workflow_run_store=self.build_workflow_run_store(storage),
             heartbeat_store=self.build_heartbeat_store(storage),
             stop=warehouse.stop,
-            scheduled_jobs=self._build_scheduled_jobs(warehouse),
+            scheduled_jobs=self.build_scheduled_jobs(warehouse),
         )
 
-    def _build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
+    def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
         return None
 
     def build_run_store(self, storage: StorageConfig, log_cap: LogCap) -> DurableRunStore:
@@ -130,7 +130,7 @@ class GitBackend(_FileWarehouseBackend):
         projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
         return Warehouse(networks=networks, projects=projects)
 
-    def _build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
+    def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
             git_json_network_warehouse,
             scheduled_jobs,

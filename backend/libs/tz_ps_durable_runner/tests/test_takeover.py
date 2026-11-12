@@ -85,6 +85,17 @@ def test_a_stranded_run_is_handed_off_again_only_while_this_process_owns_it(
     assert take_over.stranded_run_ids == set()
 
 
+_LATE = "late-process"
+
+
+class _BeatsThatArriveLate(_Heartbeats):
+    def __init__(self) -> None:
+        self.live: set[str] = set()
+
+    def list_live_executor_ids(self, since: float) -> list[str]:
+        return sorted(self.live)
+
+
 class _NotebookStartsBetweenTheReads:
     """Writes a notebook's first beat and its run as soon as the cycle has read the live
     executors, which is the moment a notebook that starts then reaches."""
@@ -146,15 +157,17 @@ def test_a_run_whose_executor_beat_after_the_live_read_is_not_taken_over(
     assert hand_offs == []
 
 
-_LATE = "late-process"
-
-
-class _BeatsThatArriveLate(_Heartbeats):
-    def __init__(self) -> None:
-        self.live: set[str] = set()
-
-    def list_live_executor_ids(self, since: float) -> list[str]:
-        return sorted(self.live)
+def _build_late_take_over(heartbeats: _BeatsThatArriveLate, store: _RunStore) -> TakeOver:
+    return TakeOver(
+        executor_id=_THIS_PROCESS,
+        heartbeats=cast(ExecutorHeartbeatStore, heartbeats),
+        workflow_run_store=cast(WorkflowRunStore, store),
+        workflow_runs=cast(WorkflowRuns, _EveryStepPackage()),
+        takeover_seconds=1.0,
+        submit_taken_over_run=lambda run_id: True,
+        holds_run_workflow=lambda run_id: False,
+        stranded_run_ids=set(),
+    )
 
 
 def test_a_workflow_whose_executor_beat_after_the_first_beat_read_is_not_recovered(
@@ -172,19 +185,9 @@ def test_a_workflow_whose_executor_beat_after_the_first_beat_read_is_not_recover
     )
     recovered: list[list[str]] = []
     monkeypatch.setattr(DBOS, "_recover_pending_workflows", recovered.append)
-    take_over = TakeOver(
-        executor_id=_THIS_PROCESS,
-        heartbeats=cast(ExecutorHeartbeatStore, heartbeats),
-        workflow_run_store=cast(WorkflowRunStore, _RunStore(_LATE)),
-        workflow_runs=cast(WorkflowRuns, _EveryStepPackage()),
-        takeover_seconds=1.0,
-        submit_taken_over_run=lambda run_id: True,
-        holds_run_workflow=lambda run_id: False,
-        stranded_run_ids=set(),
-    )
 
     # Act
-    take_over.run_cycle()
+    _build_late_take_over(heartbeats, _RunStore(_LATE)).run_cycle()
 
     # Assert
     assert recovered == []
