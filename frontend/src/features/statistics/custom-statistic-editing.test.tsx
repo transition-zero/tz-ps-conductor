@@ -1398,3 +1398,76 @@ test("a custom statistic save whose version has another parent than the draft's 
 	// Assert
 	expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-7");
 });
+
+test("closing a sheet whose expression was changed asks to discard, and Keep editing keeps it open", async () => {
+	// Arrange
+	serveDerivedValues([PRICE]);
+	serveTypes();
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Edit Mean price" }),
+	);
+	const sheet = await screen.findByRole("dialog", {
+		name: "Edit custom statistic",
+	});
+	const box = within(sheet).getByLabelText("Expression");
+	await userEvent.click(box);
+	await userEvent.paste("1");
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	const ask = await screen.findByRole("alertdialog", {
+		name: "Discard changes?",
+	});
+	await userEvent.click(
+		within(ask).getByRole("button", { name: "Keep editing" }),
+	);
+	await waitFor(() =>
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+	);
+	expect(
+		screen.getByRole("dialog", { name: "Edit custom statistic" }),
+	).toBeInTheDocument();
+	expect(box).toHaveValue(`${PRICE.expression}1`);
+
+	// Act
+	await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Discard",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+});
+
+test("typing and then undoing closes the sheet without asking", async () => {
+	// Arrange
+	serveDerivedValues([PRICE]);
+	serveTypes();
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Edit Mean price" }),
+	);
+	const sheet = await screen.findByRole("dialog", {
+		name: "Edit custom statistic",
+	});
+	const box = within(sheet).getByLabelText("Expression");
+	await userEvent.click(box);
+	await userEvent.keyboard("{End}1{Backspace}{Escape}");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});

@@ -576,3 +576,32 @@ test("a field with no static value or default offers no start from the static va
 		sheet.queryByRole("button", { name: "Start from the static value" }),
 	).toBeNull();
 });
+
+test("Escape in a cell's editor cancels the edit and keeps the panel open, and the next Escape closes it", async () => {
+	// Arrange
+	await openPanel();
+	await userEvent.dblClick(await cell(1));
+	const input = await screen.findByRole("textbox", {
+		name: `ES1-solar at ${LABELS[1]}`,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "0.9");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(input).not.toBeInTheDocument());
+	await new Promise((settled) => setTimeout(settled, 300));
+	expect(screen.getByRole("dialog")).toBeInTheDocument();
+	expect(await cell(1)).toHaveTextContent("0.2");
+	expect(draftChanges()).toBeUndefined();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+});
