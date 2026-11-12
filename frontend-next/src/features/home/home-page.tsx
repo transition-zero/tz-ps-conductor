@@ -16,7 +16,7 @@ export function HomePage() {
 			<div ref={sentinelRef} aria-hidden className="absolute -top-23.5 h-px" />
 			<header
 				className={cn(
-					"sticky top-23.5 z-20 border-b bg-background transition-all duration-200",
+					"sticky top-23.5 z-20 border-b bg-background transition-all duration-200 motion-reduce:transition-none",
 					scrolledPast
 						? "mb-15 py-2 shadow-sm"
 						: "mb-10 border-transparent pt-8",
@@ -25,7 +25,7 @@ export function HomePage() {
 				<div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-8">
 					<h1
 						className={cn(
-							"font-heading font-semibold transition-all duration-200",
+							"font-heading font-semibold transition-all duration-200 motion-reduce:transition-none",
 							scrolledPast ? "text-xl/8" : "text-2xl/9",
 						)}
 					>
