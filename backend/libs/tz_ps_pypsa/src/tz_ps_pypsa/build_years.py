@@ -16,6 +16,8 @@ _CAPACITY_BY_TYPE: Final[dict[str, str]] = {
     "Store": "e_nom",
     "Transformer": "s_nom",
 }
+# A copy of a branch is a parallel branch of the same impedance, so it carries half the flow.
+_PASSIVE_BRANCH_TYPES: Final = frozenset({"Line", "Transformer"})
 _BUILD_YEAR: Final = "build_year"
 _LIFETIME: Final = "lifetime"
 _EXTENDABLE: Final = "{capacity}_extendable"
@@ -45,10 +47,16 @@ def _iterate_assets(network: NetworkModel) -> Iterator[tuple[ComponentModel, str
 
 
 def _iterate_built_assets(network: NetworkModel) -> Iterator[tuple[ComponentModel, str, float]]:
-    for asset, capacity in _iterate_assets(network):
+    for asset, capacity in _iterate_assets_of_carried_types(network):
         built = _find_number(asset, _SOLVED_CAPACITY.format(capacity=capacity))
         if _is_extendable(asset, capacity) and built is not None and built > 0:
             yield asset, capacity, built
+
+
+def _iterate_assets_of_carried_types(network: NetworkModel) -> Iterator[tuple[ComponentModel, str]]:
+    for asset, capacity in _iterate_assets(network):
+        if asset.component_type not in _PASSIVE_BRANCH_TYPES:
+            yield asset, capacity
 
 
 def _build_fixed_values(capacity: str, built: float, year: int) -> dict[str, MetadataValue]:
