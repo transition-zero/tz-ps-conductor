@@ -106,6 +106,37 @@ test("typing into a cell changes the series draft and writes nothing to the netw
 	expect(writes).toEqual([]);
 });
 
+test("typing over a selected cell replaces its value without opening it first", async () => {
+	// Arrange
+	await openPanel();
+	const user = userEvent.setup();
+	await user.click(await cell(1));
+
+	// Act
+	await user.keyboard("75{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(draftChanges()).toEqual({
+			generators: { p_max_pu: { "ES1-solar": { "1": "75" } } },
+		}),
+	);
+});
+
+test("an edited cell reads formatted like a saved one, and invalid text reads as typed", async () => {
+	// Arrange
+	await openPanel([4000, 0.2, 0.3]);
+
+	// Act
+	await typeInto(1, "30000");
+	await typeInto(2, "1e");
+
+	// Assert
+	expect(await cell(0)).toHaveTextContent("4,000");
+	expect(await cell(1)).toHaveTextContent("30,000");
+	expect(await cell(2)).toHaveTextContent("1e");
+});
+
 test("Set selected cells writes one value into every selected cell, as draft cells only", async () => {
 	// Arrange
 	const writes = writesSent();

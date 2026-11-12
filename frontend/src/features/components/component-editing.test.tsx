@@ -276,6 +276,23 @@ test("a value that does not parse as its field's type stays in the editor with t
 	expect(storedDraft()).toBeNull();
 });
 
+test("typing over a selected number cell replaces its value", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const user = userEvent.setup();
+	await user.click(await cell("ES1-ccgt", "p_nom"));
+
+	// Act
+	await user.keyboard("75{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(storedDraft().entries[0].patch).toEqual({ p_nom: 75 }),
+	);
+	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("75");
+});
+
 test("an Enter that confirms a composed character keeps the editor open", async () => {
 	// Arrange
 	arrange();
