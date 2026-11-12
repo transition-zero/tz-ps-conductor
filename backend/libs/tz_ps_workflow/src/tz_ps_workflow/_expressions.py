@@ -14,8 +14,8 @@ from tz_ps_expressions import (
     list_derived_form_problems,
     parse_derived_value,
 )
-from tz_ps_models import ConstraintProblem, Framework, ProblemSeverity
-from tz_ps_models.expressions import Cells, ValueLookup
+from tz_ps_models import Framework, ProblemSeverity
+from tz_ps_models.expressions import Cells, ExpressionProblem, ValueLookup
 
 from tz_ps_composer import Network
 from tz_ps_workflow._arguments import iterate_bound_arguments
@@ -129,7 +129,7 @@ def _build_syntax_refusal(refusal: ConstraintSyntaxError, subject: str) -> Inval
 
 
 def _build_check_refusal(
-    refusal: ConstraintCheckError | ConstraintProblem, framework: str, subject: str
+    refusal: ConstraintCheckError | ExpressionProblem, framework: str, subject: str
 ) -> InvalidExpressionError:
     return InvalidExpressionError(
         f"{subject} is refused on {framework} at position {refusal.position}: {refusal.message}"

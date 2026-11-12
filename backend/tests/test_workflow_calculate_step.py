@@ -23,7 +23,6 @@ from tz_ps_workflow.steps import Scale, calculate, load, solve, update_constrain
 from tz_ps_composer.network import Network
 
 _WIND_MW: Final = 'sum(Generator[carrier="wind"].p_nom)'
-_UNREGISTERED_FRAMEWORK: Final = "nowhere"
 _STUB_FRAMEWORK: Final = "stub-fw"
 
 
@@ -157,12 +156,10 @@ def test_a_loop_refuses_a_calculate_step_in_its_body_that_names_an_unknown_attri
         workflow.add_loop_until("cut-loop", max_passes=3, body=body)
 
 
-@pytest.fixture(params=["unregistered", "registered-with-no-calculation"])
-def framework_with_no_check(
-    request: pytest.FixtureRequest, register_stub_framework: Callable[[str], Framework]
-) -> str:
-    if request.param == "unregistered":
-        return _UNREGISTERED_FRAMEWORK
+@pytest.fixture
+def framework_with_no_check(register_stub_framework: Callable[[str], Framework]) -> str:
+    """A registered framework that offers no lookup, so the check reads the syntax alone.
+    A framework this process does not register cannot name a network variable at all."""
     register_stub_framework(_STUB_FRAMEWORK)
     return _STUB_FRAMEWORK
 
