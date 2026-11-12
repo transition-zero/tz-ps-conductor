@@ -212,3 +212,22 @@ def test_opex_with_no_cost_type_reported_has_no_timestep_values() -> None:
 
     # Assert
     assert _build_timestep_rows("opex", pd.CategoricalDtype(["opex"]), contributions).empty
+
+
+def test_opex_asks_pypsa_once_for_each_weighting() -> None:
+    # Arrange
+    asked: list[list[str]] = []
+
+    def statistic(cost_types: list[str], **arguments: Any) -> pd.DataFrame:
+        asked.append(sorted(cost_types))
+        return pd.DataFrame()
+
+    # Act
+    _build_contributions(pypsa.Network(), "opex", statistic)
+
+    # Assert
+    assert sorted(asked) == [
+        ["marginal_cost", "marginal_cost_quadratic", "marginal_cost_storage", "spill_cost"]
+        + ["stand_by_cost"],
+        ["shut_down_cost", "start_up_cost"],
+    ]
