@@ -488,10 +488,6 @@ msgstr "Project {project}, switch project"
 msgid "Projects"
 msgstr "Projects"
 
-#: src/features/runs/option-words.ts
-msgid "PyPSA"
-msgstr "PyPSA"
-
 #: src/features/runs/run-controls.tsx
 msgid "Queued"
 msgstr "Queued"

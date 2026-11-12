@@ -39,18 +39,9 @@ export function controlOf(option: SolveOption): Control {
 export const SOLVER = "solver";
 export const ALGORITHM = "algorithm";
 
-export interface OptionGroup {
-	// The solver every option in the group applies to; undefined for those that apply to any.
-	solver: string | undefined;
-	options: SolveOption[];
-}
-
-function solverOf(option: SolveOption): string | undefined {
-	const value = option.applies_when?.find(
-		(condition) => condition.option === SOLVER,
-	)?.values[0];
-	return value === undefined ? undefined : String(value);
-}
+// A method with at most this many options shows them all; one with more keeps its
+// choices of string on top and the rest under Advanced, as frontend/ does.
+const SHOWN_WHOLE = 6;
 
 const CONTROL_RANK: Record<Control, number> = {
 	number: 0,
@@ -60,36 +51,23 @@ const CONTROL_RANK: Record<Control, number> = {
 	rows: 2,
 };
 
-/** The design's layout: the solver and its algorithm on top, then a group for each solver an option applies to, then one for the rest, each with its boxes before its switches. */
+/** Where each option goes: a field on top, a row always shown, or a row under Advanced, its boxes before its switches as the design has them. */
 export function layOutOptions(options: readonly SolveOption[]): {
 	top: SolveOption[];
-	groups: OptionGroup[];
+	shown: SolveOption[];
+	advanced: SolveOption[];
 } {
-	const top = [SOLVER, ALGORITHM].flatMap(
-		(name) => options.find((option) => option.name === name) ?? [],
-	);
-	const groups: OptionGroup[] = [];
-	for (const option of options) {
-		if (top.includes(option)) continue;
-		const solver = solverOf(option);
-		let group = groups.find((each) => each.solver === solver);
-		if (group === undefined) {
-			group = { solver, options: [] };
-			groups.push(group);
-		}
-		group.options.push(option);
+	if (options.length <= SHOWN_WHOLE) {
+		return { top: [], shown: [...options], advanced: [] };
 	}
-	for (const group of groups) {
-		group.options.sort(
-			(a, b) => CONTROL_RANK[controlOf(a)] - CONTROL_RANK[controlOf(b)],
-		);
-	}
+	const isTop = (option: SolveOption) =>
+		option.value_type === "string" && controlOf(option) === "select";
 	return {
-		top,
-		groups: [
-			...groups.filter((group) => group.solver !== undefined),
-			...groups.filter((group) => group.solver === undefined),
-		],
+		top: options.filter(isTop),
+		shown: [],
+		advanced: options
+			.filter((option) => !isTop(option))
+			.sort((a, b) => CONTROL_RANK[controlOf(a)] - CONTROL_RANK[controlOf(b)]),
 	};
 }
 

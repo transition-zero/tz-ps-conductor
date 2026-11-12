@@ -235,14 +235,13 @@ test("a chosen method and options are sent, and only the ones changed from their
 	});
 });
 
-test("choosing another method sends it with that method's options", async () => {
+test("choosing another method shows its few options without Advanced, and sends them", async () => {
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
 
 	// Act
 	await pick(dialog, "Solve with", "Power flow");
-	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
 	await userEvent.clear(
 		dialog.getByRole("textbox", { name: "Mismatch tolerance" }),
 	);
@@ -253,6 +252,7 @@ test("choosing another method sends it with that method's options", async () => 
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
+	expect(dialog.queryByRole("button", { name: /^Advanced/ })).toBeNull();
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.body).toEqual({
 		method: "pf",
@@ -404,7 +404,7 @@ test("an option that applies only to another solver is disabled, says why, and i
 	// Act
 	await pick(dialog, "Solver", "Gurobi");
 	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
-	const note = dialog.getByText("Applies only when the solver is HiGHS.");
+	const [note] = dialog.getAllByText("Applies only when the solver is HiGHS.");
 	const algorithm = dialog.getByRole("combobox", { name: "Method" });
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
@@ -573,18 +573,15 @@ test("a retry after no answer, reopened once the network has a newer version, go
 	expect(sent[1]?.key).not.toBe(sent[0]?.key);
 });
 
-test("Advanced holds a tab for the options that apply to HiGHS and one for those that apply to any solver", async () => {
+test("Advanced holds every option but the solver's choices, in one list", async () => {
 	// Arrange
 	const dialog = await openSolve();
-	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
-	const threads = dialog.getByRole("textbox", { name: "Threads" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("tab", { name: "PyPSA" }));
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
 
 	// Assert
-	expect(dialog.getByRole("tab", { name: "HiGHS" })).toBeVisible();
-	await waitFor(() => expect(threads).not.toBeInTheDocument());
+	expect(dialog.getByRole("textbox", { name: "Threads" })).toBeVisible();
 	expect(
 		dialog.getByRole("switch", { name: "Include objective constant" }),
 	).toBeVisible();
@@ -624,7 +621,7 @@ test("the dialog opens on the last run's options, and solving sends them again",
 	});
 });
 
-test("the server's refusal of an option on another tab opens that tab", async () => {
+test("the server's refusal of an option under Advanced opens it", async () => {
 	// Arrange
 	runsAnswer(
 		refused("/problems/invalid-solve-params", 422, {
@@ -647,8 +644,8 @@ test("the server's refusal of an option on another tab opens that tab", async ()
 			"Include objective constant: Not with this network.",
 		),
 	).toBeVisible();
-	expect(dialog.getByRole("tab", { name: "PyPSA" })).toHaveAttribute(
-		"aria-selected",
+	expect(dialog.getByRole("button", { name: /^Advanced/ })).toHaveAttribute(
+		"aria-expanded",
 		"true",
 	);
 });

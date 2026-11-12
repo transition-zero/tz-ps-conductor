@@ -49,7 +49,6 @@ import {
 	SelectValue,
 } from "@/ui/select";
 import { Switch } from "@/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 import { latestRunQueryOptions } from "./latest-run";
 import { useOptionWords } from "./option-words";
@@ -61,7 +60,6 @@ import {
 	choiceProblems,
 	controlOf,
 	layOutOptions,
-	type OptionGroup,
 	problemOfChoice,
 	type RawRow,
 	type SolveChoice,
@@ -172,7 +170,7 @@ function SolveForm({
 			? (remembered ?? declared?.[0])
 			: declared?.find((each) => each.name === methodName);
 	const options = method?.options ?? [];
-	const { top, groups } = layOutOptions(options);
+	const layout = layOutOptions(options);
 	const form = useForm({ defaultValues: { solve: {} as SolveChoice } });
 	const touched = useStore(form.store, (state) => state.values.solve);
 	const choice: SolveChoice = {
@@ -185,7 +183,6 @@ function SolveForm({
 	const [methodRefusal, setMethodRefusal] = useState<string>();
 	const [alert, setAlert] = useState<string>();
 	const [advanced, setAdvanced] = useState(false);
-	const [tab, setTab] = useState<string>();
 	const [busy, setBusy] = useState(false);
 
 	const judged =
@@ -198,12 +195,8 @@ function SolveForm({
 
 	const refuse = (fields: Record<string, string>) => {
 		setRefusals(fields);
-		const refused = groups.find((group) =>
-			group.options.some((option) => fields[option.name] !== undefined),
-		);
-		if (refused !== undefined) {
+		if (layout.advanced.some((option) => fields[option.name] !== undefined)) {
 			setAdvanced(true);
-			setTab(refused.solver ?? ANY_SOLVER);
 		}
 	};
 
@@ -298,7 +291,6 @@ function SolveForm({
 
 	const n = version.data?.version_number;
 	const chosen = Object.keys(solveParams(options, choice) ?? {}).length;
-	const activeTab = tab ?? groups[0]?.solver ?? ANY_SOLVER;
 	const problemOfOption = (option: SolveOption) =>
 		refusals[option.name] ??
 		(choice[option.name] === undefined
@@ -315,18 +307,15 @@ function SolveForm({
 			onChange={(value) => edit(option.name, value)}
 		/>
 	);
-	const rows = (group: OptionGroup) => (
-		<GroupRows
-			blocked={group.options
-				.map((option) => blockingCondition(option, options, choice))
-				.find((condition) => condition !== undefined)}
-			problems={group.options.flatMap((option) => {
+	const rows = (list: SolveOption[]) => (
+		<OptionRows
+			problems={list.flatMap((option) => {
 				const problem = problemOfOption(option);
 				return problem === undefined ? [] : [{ option, problem }];
 			})}
 		>
-			{group.options.map(row)}
-		</GroupRows>
+			{list.map(row)}
+		</OptionRows>
 	);
 
 	return (
@@ -384,11 +373,10 @@ function SolveForm({
 								onChange={(next) => {
 									setMethodRefusal(undefined);
 									setRefusals({});
-									setTab(undefined);
 									setMethodName(next);
 								}}
 							/>
-							{top.map((option) => (
+							{layout.top.map((option) => (
 								<TopOption
 									key={option.name}
 									option={option}
@@ -400,16 +388,19 @@ function SolveForm({
 								/>
 							))}
 						</div>
-						{groups.length > 0 && (
+						{layout.shown.length > 0 && (
+							<div className="rounded-xl bg-background px-3 py-4">
+								{rows(layout.shown)}
+							</div>
+						)}
+						{layout.advanced.length > 0 && (
 							<Advanced
 								open={advanced}
 								chosen={chosen}
-								groups={groups}
-								tab={activeTab}
 								onOpenChange={setAdvanced}
-								onTabChange={setTab}
-								rows={rows}
-							/>
+							>
+								{rows(layout.advanced)}
+							</Advanced>
 						)}
 					</div>
 				</ScrollArea>
@@ -441,9 +432,6 @@ function SolveForm({
 		</form>
 	);
 }
-
-// The tab of the options that apply to any solver.
-const ANY_SOLVER = "*";
 
 function Help({ label, help }: { label: string; help: string | undefined }) {
 	const { t } = useLingui();
@@ -585,31 +573,28 @@ function TopOption({
 function Advanced({
 	open,
 	chosen,
-	groups,
-	tab,
 	onOpenChange,
-	onTabChange,
-	rows,
+	children,
 }: {
 	open: boolean;
 	chosen: number;
-	groups: OptionGroup[];
-	tab: string;
 	onOpenChange: (open: boolean) => void;
-	onTabChange: (tab: string) => void;
-	rows: (group: OptionGroup) => ReactNode;
+	children: ReactNode;
 }) {
 	const { t, i18n } = useLingui();
-	const words = useOptionWords();
-	const tabbed = groups.length > 1;
-	const head = (
-		<div className="flex items-center justify-between gap-3">
+	return (
+		<div
+			className={cn(
+				"flex flex-col rounded-xl bg-background",
+				open ? "gap-3 px-3 py-4" : "p-0",
+			)}
+		>
 			<button
 				type="button"
 				aria-expanded={open}
 				onClick={() => onOpenChange(!open)}
 				className={cn(
-					"flex min-w-0 flex-1 items-center gap-2 text-start text-form font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
+					"flex min-w-0 items-center gap-2 text-start text-form font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
 					open
 						? "-my-1 -ms-2 min-h-9 rounded-md px-2"
 						: "min-h-11 rounded-xl px-4 transition-colors hover:bg-accent",
@@ -629,58 +614,15 @@ function Advanced({
 					</span>
 				)}
 			</button>
-			{open && tabbed && (
-				<TabsList>
-					{groups.map((group) => (
-						<TabsTrigger
-							key={group.solver ?? ANY_SOLVER}
-							value={group.solver ?? ANY_SOLVER}
-						>
-							{words.group(group.solver)}
-						</TabsTrigger>
-					))}
-				</TabsList>
-			)}
+			{open && children}
 		</div>
-	);
-	const panel = cn(
-		"flex flex-col rounded-xl bg-background",
-		open ? "gap-3 px-3 py-4" : "p-0",
-	);
-	if (!tabbed) {
-		return (
-			<div className={panel}>
-				{head}
-				{open && groups[0] !== undefined && rows(groups[0])}
-			</div>
-		);
-	}
-	return (
-		<Tabs
-			value={tab}
-			onValueChange={(next) => onTabChange(String(next))}
-			className={panel}
-		>
-			{head}
-			{open &&
-				groups.map((group) => (
-					<TabsContent
-						key={group.solver ?? ANY_SOLVER}
-						value={group.solver ?? ANY_SOLVER}
-					>
-						{rows(group)}
-					</TabsContent>
-				))}
-		</Tabs>
 	);
 }
 
-function GroupRows({
-	blocked,
+function OptionRows({
 	problems,
 	children,
 }: {
-	blocked: SolveOptionCondition | undefined;
 	problems: {
 		option: SolveOption;
 		problem: string | MessageDescriptor;
@@ -691,11 +633,6 @@ function GroupRows({
 	const words = useOptionWords();
 	return (
 		<div className="flex flex-col gap-3">
-			{blocked !== undefined && (
-				<p className="text-sm text-muted-foreground">
-					{words.blocked(blocked)}
-				</p>
-			)}
 			<div className="flex flex-col gap-1">{children}</div>
 			{problems.length > 0 && (
 				<p className="text-sm text-destructive">
@@ -731,10 +668,11 @@ function OptionRow({
 	const items = useItems(option);
 	const id = useId();
 	const label = words.label(option.name);
-	const help =
-		blocked === undefined ? option.description : words.blocked(blocked);
 	const off = disabled || blocked !== undefined;
 	const kind = controlOf(option);
+	const note = blocked !== undefined && (
+		<p className="text-sm text-muted-foreground">{words.blocked(blocked)}</p>
+	);
 	const rows = Array.isArray(value) ? value : [];
 	const name = (
 		<span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-form text-foreground-secondary">
@@ -744,7 +682,7 @@ function OptionRow({
 					{rows.length}
 				</span>
 			)}
-			<Help label={label} help={help} />
+			<Help label={label} help={option.description} />
 		</span>
 	);
 	if (kind === "rows") {
@@ -772,10 +710,11 @@ function OptionRow({
 						onChange={onChange}
 					/>
 				)}
+				{note}
 			</div>
 		);
 	}
-	return (
+	const control = (
 		<div
 			className={cn(
 				"flex min-h-8 items-center justify-between gap-3",
@@ -810,6 +749,14 @@ function OptionRow({
 					onChange={(event) => onChange(event.target.value)}
 				/>
 			)}
+		</div>
+	);
+	return blocked === undefined ? (
+		control
+	) : (
+		<div className="flex flex-col gap-0.5">
+			{control}
+			{note}
 		</div>
 	);
 }

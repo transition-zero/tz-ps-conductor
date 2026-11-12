@@ -47,8 +47,6 @@ export function useOptionWords() {
 	return {
 		label,
 		value,
-		group: (solver: string | undefined) =>
-			solver === undefined ? t`PyPSA` : value(solver),
 		blocked: (condition: SolveOptionCondition) => {
 			const name = label(condition.option).toLowerCase();
 			const allowed = condition.values
