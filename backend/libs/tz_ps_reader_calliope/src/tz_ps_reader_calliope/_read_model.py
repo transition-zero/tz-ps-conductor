@@ -129,14 +129,14 @@ def _read_inputs(inputs: xr.Dataset, custom: Mapping[str, Any]) -> dict[str, pd.
             values = values.astype(bool)
         if name == _TIMESTEP_WEIGHTS:
             if not bool((values == 1).all()):
-                _warn_on_timestep_weights()
+                _log_timestep_weights_left_out()
             continue
         if not values.empty:
             read[str(name)] = values
     return read
 
 
-def _warn_on_timestep_weights() -> None:
+def _log_timestep_weights_left_out() -> None:
     logger.warning(
         "the timestep weights are not all 1, and are left out: Calliope %s weighs every "
         "timestep of a model that is not clustered 1, and Composer refuses clustering",
