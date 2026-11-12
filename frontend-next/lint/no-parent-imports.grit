@@ -1,5 +1,9 @@
-// Flags an import from "../". Crossing folders through "@/" lets biome.json's layer
-// bans see it.
+// What: no import that climbs a folder with "../".
+// Why: the layer bans in biome.json match "@/" paths only, so "../" would cross a layer
+//   unseen.
+// Fails: import { x } from "../projects/x";
+// Passes: import { x } from "@/features/projects/x"; or "./x"
+// Scope: src/, set in biome.json
 
 language js
 

@@ -1,6 +1,11 @@
-// Flags a physical Tailwind class (ml-, mr-, pl-, pr-, left-, right-, border-l/r,
-// rounded-l/r/tl/tr/bl/br, scroll-ml/mr/pl/pr, text-left/right, float-, clear-) in a
-// className, cn() or cva(). Reports the first one in each.
+// What: no physical Tailwind class in a className, cn() or cva(): ml-, mr-, pl-,
+//   pr-, left-, right-, border-l/r, rounded-l/r/tl/tr/bl/br, scroll-ml/mr/pl/pr,
+//   text-left/right, float-, clear-. Reports only the first in each string.
+// Why: the app is translated, and logical classes (ms-, me-, ps-, pe-, start-, end-,
+//   text-start, rounded-s) flip for a right-to-left language.
+// Fails: className="text-sm ml-2"
+// Passes: className="text-sm ms-2"
+// Scope: src/, except src/ui/ (shadcn output, whose sides are physical), set in biome.json
 
 language js
 

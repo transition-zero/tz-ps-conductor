@@ -1,5 +1,9 @@
-// Flags an import of a TanStack devtools package. src/devtools.tsx, the one file that
-// loads them, is exempt in biome.json.
+// What: TanStack devtools are imported only by src/devtools.tsx.
+// Why: inside the route tree they throw on unmount under jsdom, and they are opt-in
+//   through VITE_TANSTACK_DEVTOOLS.
+// Fails: import { TanStackDevtools } from "@tanstack/react-devtools"; in __root.tsx
+// Passes: the same import in src/devtools.tsx
+// Scope: src/, except src/devtools.tsx, set in biome.json
 
 language js
 

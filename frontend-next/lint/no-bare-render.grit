@@ -1,5 +1,9 @@
-// Flags Testing Library's render. Tests render through @/test/render; src/test is
-// exempt in biome.json.
+// What: tests never import render from @testing-library/react.
+// Why: renderWithQuery and renderWithRouter in src/test/render.tsx give every test the
+//   app's providers and router, so tests run under the app's own options.
+// Fails: import { render } from "@testing-library/react";
+// Passes: import { renderWithRouter } from "@/test/render";
+// Scope: src/, except src/test/, set in biome.json
 
 language js
 

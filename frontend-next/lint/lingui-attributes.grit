@@ -1,6 +1,10 @@
-// Flags a literal string in aria-label, aria-description, aria-placeholder,
-// aria-roledescription, aria-valuetext, title, placeholder, alt or label. An empty alt
-// passes.
+// What: no literal text in aria-label, aria-description, aria-placeholder,
+//   aria-roledescription, aria-valuetext, title, placeholder, alt or label.
+// Why: that text reaches users, so it goes through Lingui. noJsxLiterals catches JSX text
+//   but not attributes.
+// Fails: <button aria-label="Close" />
+// Passes: <button aria-label={t`Close`} />, <img alt="" />
+// Scope: src/, except tests and src/test/, set in biome.json
 
 language js
 

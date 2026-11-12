@@ -1,4 +1,9 @@
-// Flags an exported use* hook in a file not named use-<name>.ts(x).
+// What: an exported hook lives in a file named use-<name>.ts(x).
+// Why: a feature file exports one thing named for the file, so a hook is found by its
+//   name.
+// Fails: export function useCurrentPlace() in tab-links.ts
+// Passes: the same export in use-current-place.ts
+// Scope: src/features/, except tests, set in biome.json
 
 language js
 

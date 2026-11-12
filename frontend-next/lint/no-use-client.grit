@@ -1,4 +1,9 @@
-// Flags a "use client" or "use server" directive: Next.js only, inert in this Vite SPA.
+// What: no "use client" or "use server" directive.
+// Why: they are Next.js directives and do nothing in this Vite SPA. The shadcn CLI writes
+//   "use client" into the components it adds.
+// Fails: "use client";
+// Passes: (no directive)
+// Scope: src/, set in biome.json
 
 language js
 
