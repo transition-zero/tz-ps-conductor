@@ -4,9 +4,11 @@ import itertools
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 
+from pydantic import JsonValue
 from tz_ps_models import StepRecord, WorkflowRunStatus
 
 from tz_ps_workflow._graph import (
+    ForEachStep,
     Loop,
     Step,
     WorkflowGraph,
@@ -20,21 +22,25 @@ from tz_ps_workflow._step_keys import build_pass_key, build_pass_row_key, build_
 @dataclass(frozen=True)
 class PassState:
     """``passes`` holds the pass of each loop around the loop, the outer loop first, and then
-    the number of this pass: the ``passes`` of each node in the pass."""
+    the number of this pass: the ``passes`` of each node in the pass. ``item`` is the item of a
+    pass of a loop over a list, as JSON."""
 
     loop_key: str
     passes: tuple[int, ...]
     status: NodeStatus
     detail: str | None = None
+    item: JsonValue = None
 
 
 def list_pass_statuses(
     graph: WorkflowGraph, step_records: Iterable[StepRecord], run_status: WorkflowRunStatus
 ) -> list[PassState]:
     """One state for each pass that ``list_node_statuses`` gives a loop, a pass before the
-    passes of a loop inside it. A pass answers the status and the reason of its own row, which
-    the engine writes. A pass with no row answers ``skipped`` when its loop is skipped, and
-    ``not_started`` in every other case."""
+    passes of a loop inside it. A pass answers the status, the reason and the item of its own
+    row, which the engine writes. A pass with no row answers ``skipped`` or ``reused`` when its
+    loop is skipped or reused, and ``not_started`` in every other case. A loop over a list
+    knows its count of passes only when it starts, so a pass of it with no row has no state,
+    and nor has a loop inside that pass."""
     records = list(step_records)
     node_states = list_node_statuses(graph, records, run_status)
     walk = _PassWalk(
@@ -53,7 +59,10 @@ class _PassWalk:
         for loop in iterate_loops_in_pass(steps):
             loop_state = self.states[build_step_key_in_pass(pass_key, loop.step_id)]
             for number in self._iterate_pass_numbers(loop, loop_state):
-                yield self._build_pass_state(loop_state, number)
+                row = self.rows.get(build_pass_row_key(loop_state.step_key, number))
+                if row is None and isinstance(loop, ForEachStep):
+                    continue
+                yield _build_pass_state(loop_state, number, row)
                 inner_pass_key = build_pass_key(loop_state.step_key, number)
                 yield from self.iterate_pass_states(loop.steps, inner_pass_key)
 
@@ -68,11 +77,12 @@ class _PassWalk:
                 return
             yield number
 
-    def _build_pass_state(self, loop_state: NodeState, number: int) -> PassState:
-        passes = (*loop_state.passes, number)
-        row = self.rows.get(build_pass_row_key(loop_state.step_key, number))
-        if row is not None:
-            return PassState(loop_state.step_key, passes, NodeStatus(row.status.value), row.reason)
-        if loop_state.status is NodeStatus.SKIPPED:
-            return PassState(loop_state.step_key, passes, NodeStatus.SKIPPED)
-        return PassState(loop_state.step_key, passes, NodeStatus.NOT_STARTED)
+
+def _build_pass_state(loop_state: NodeState, number: int, row: StepRecord | None) -> PassState:
+    passes = (*loop_state.passes, number)
+    if row is not None:
+        status = NodeStatus(row.status.value)
+        return PassState(loop_state.step_key, passes, status, row.reason, row.item)
+    if loop_state.status in {NodeStatus.SKIPPED, NodeStatus.REUSED}:
+        return PassState(loop_state.step_key, passes, loop_state.status)
+    return PassState(loop_state.step_key, passes, NodeStatus.NOT_STARTED)

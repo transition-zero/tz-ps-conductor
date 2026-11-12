@@ -19,6 +19,12 @@ Feature: Reading the graph of a workflow run, and the status of each node
     And the graph describes the steps "workflow.load, workflow.check, workflow.solve, workflow.change, workflow.save" as this server installs them
     And the graph holds the values that workflow run "watched" stored
 
+  Scenario: The graph of a run of the ten-year workflow answers its loop over a list in the JSON form
+    Given workflow run "ten" of the ten-years workflow is stored in project "Demo"
+    When the graph of workflow run "ten" is read
+    Then the API answers 200
+    And the graph holds the JSON form of the ten-years workflow
+
   Scenario: A run whose step package the server does not install answers 409 with the reason
     Given workflow run "foreign" of a workflow whose step module no package announces is stored
     When the graph of workflow run "foreign" is read
@@ -72,6 +78,100 @@ Feature: Reading the graph of a workflow run, and the status of each node
       | loop_key   | passes | status     | detail                      |
       | raise-loop | 1      | infeasible | the load exceeds the supply |
       | raise-loop | 2      | running    |                             |
+
+  Scenario: Before a loop over a list starts, the nodes answer its body for pass 1 and no pass of it
+    Given workflow run "ten" of the ten-years workflow is stored in project "Demo"
+    And workflow run "ten" starts
+    And workflow run "ten" records these steps
+      | step_key      | status    | error_type | error_message | detail |
+      | load          | succeeded |            |               |        |
+      | years-of-base | running   |            |               |        |
+    When the nodes of workflow run "ten" are read
+    Then the API answers 200
+    And the node listing reads
+      | step_key           | step_id       | passes | status      | detail |
+      | load               | load          |        | succeeded   |        |
+      | years-of-base      | years-of-base |        | running     |        |
+      | years              | years         |        | not_started |        |
+      | years/1/cut-year   | cut-year      | 1      | not_started |        |
+      | years/1/solve      | solve         | 1      | not_started |        |
+      | years/1/carry      | carry         | 1      | not_started |        |
+      | years/1/grow-load  | grow-load     | 1      | not_started |        |
+    And the pass listing reads
+      | loop_key | passes | status | detail | item |
+
+  Scenario: Each pass of a loop over a list that started answers its item
+    Given workflow run "ten" of the ten-years workflow is stored in project "Demo"
+    And workflow run "ten" starts
+    And workflow run "ten" records these steps
+      | step_key         | status    | error_type | error_message | detail | item |
+      | load             | succeeded |            |               |        |      |
+      | years-of-base    | succeeded |            |               |        |      |
+      | years            | running   |            |               |        |      |
+      | years/1          | succeeded |            |               |        | 2025 |
+      | years/1/cut-year | succeeded |            |               |        |      |
+      | years/2          | running   |            |               |        | 2026 |
+      | years/2/cut-year | running   |            |               |        |      |
+    When the nodes of workflow run "ten" are read
+    Then the API answers 200
+    And the pass listing reads
+      | loop_key | passes | status    | detail | item |
+      | years    | 1      | succeeded |        | 2025 |
+      | years    | 2      | running   |        | 2026 |
+
+  Scenario: Each node of a pass that a run from a step reused reads reused
+    Given workflow run "again" of the ten-years workflow is stored in project "Demo"
+    And workflow run "again" starts
+    And workflow run "again" records these steps
+      | step_key          | status    | error_type | error_message | detail | item |
+      | load              | reused    |            |               |        |      |
+      | years-of-base     | succeeded |            |               |        |      |
+      | years             | succeeded |            |               |        |      |
+      | years/1           | reused    |            |               |        | 2025 |
+      | years/2           | succeeded |            |               |        | 2026 |
+      | years/2/cut-year  | succeeded |            |               |        |      |
+      | years/2/solve     | succeeded |            |               |        |      |
+      | years/2/carry     | succeeded |            |               |        |      |
+      | years/2/grow-load | succeeded |            |               |        |      |
+    And workflow run "again" ends "succeeded"
+    When the nodes of workflow run "again" are read
+    Then the API answers 200
+    And the node listing reads
+      | step_key          | step_id       | passes | status    | detail |
+      | load              | load          |        | reused    |        |
+      | years-of-base     | years-of-base |        | succeeded |        |
+      | years             | years         |        | succeeded |        |
+      | years/1/cut-year  | cut-year      | 1      | reused    |        |
+      | years/1/solve     | solve         | 1      | reused    |        |
+      | years/1/carry     | carry         | 1      | reused    |        |
+      | years/1/grow-load | grow-load     | 1      | reused    |        |
+      | years/2/cut-year  | cut-year      | 2      | succeeded |        |
+      | years/2/solve     | solve         | 2      | succeeded |        |
+      | years/2/carry     | carry         | 2      | succeeded |        |
+      | years/2/grow-load | grow-load     | 2      | succeeded |        |
+    And the pass listing reads
+      | loop_key | passes | status    | detail | item |
+      | years    | 1      | reused    |        | 2025 |
+      | years    | 2      | succeeded |        | 2026 |
+
+  Scenario: A run that stopped after a pass reads stopped, with the loop that it stopped in
+    Given workflow run "first-part" of the ten-years workflow is stored in project "Demo"
+    And workflow run "first-part" starts
+    And workflow run "first-part" records these steps
+      | step_key          | status    | error_type | error_message | detail | item |
+      | load              | succeeded |            |               |        |      |
+      | years-of-base     | succeeded |            |               |        |      |
+      | years             | stopped   |            |               |        |      |
+      | years/1           | succeeded |            |               |        | 2025 |
+      | years/1/cut-year  | succeeded |            |               |        |      |
+      | years/1/solve     | succeeded |            |               |        |      |
+      | years/1/carry     | succeeded |            |               |        |      |
+      | years/1/grow-load | succeeded |            |               |        |      |
+    And workflow run "first-part" ends "stopped", noted "after 'years/1'"
+    When the nodes of workflow run "first-part" are read
+    Then the API answers 200
+    And the nodes read the run as "stopped"
+    And node "years" reads "stopped"
 
   Scenario: The reason of a failed node is its error message
     Given workflow run "broken" of the raise-gas workflow is stored in project "Demo"

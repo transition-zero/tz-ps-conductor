@@ -54,7 +54,7 @@
  */
 
 /**
- * `not_converged` is a run that stopped at the pass limit of a loop before the loop finished.
+ * `not_converged` is a run that stopped at the pass limit of a loop before the loop finished. `stopped` is a run that ended after the step key that its request named as the last to run.
  */
 export type WorkflowRunStatus = typeof WorkflowRunStatus[keyof typeof WorkflowRunStatus];
 
@@ -66,4 +66,5 @@ export const WorkflowRunStatus = {
   not_converged: 'not_converged',
   failed: 'failed',
   cancelled: 'cancelled',
+  stopped: 'stopped',
 } as const;

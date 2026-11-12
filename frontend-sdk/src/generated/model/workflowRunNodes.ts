@@ -63,6 +63,6 @@ export interface WorkflowRunNodes {
   status: WorkflowRunStatus;
   /** One entry for each step, loop and condition, for each pass of the loops around it, in the order of the graph. A finished-when test has no entry. A loop that has not started gives its body for pass 1. */
   nodes: WorkflowRunNode[];
-  /** One entry for each pass that `nodes` gives a loop. A pass comes before the passes of a loop inside it. */
+  /** One entry for each pass that `nodes` gives a loop. A pass comes before the passes of a loop inside it. A loop over a list knows its count of passes only when it starts, so it has an entry only for each pass that started, and has no entry for a pass, or for a loop inside a pass, that did not start. */
   passes: WorkflowRunPass[];
 }

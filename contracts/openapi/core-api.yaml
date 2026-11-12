@@ -2828,8 +2828,9 @@ components:
         note:
           type: [string, 'null']
           description: >-
-            Why the run failed before a step could run, what a live run waits for, or
-            `cancel requested` while a live run waits to stop.
+            Why the run failed before a step could run, what a live run waits for,
+            `cancel requested` while a live run waits to stop, or the step key after
+            which a stopped run stopped, as `after 'years/7'`.
         submitted_at:
           type: string
           format: date-time
@@ -2847,8 +2848,9 @@ components:
       type: string
       description: >-
         `not_converged` is a run that stopped at the pass limit of a loop before the
-        loop finished.
-      enum: [queued, running, succeeded, not_converged, failed, cancelled]
+        loop finished. `stopped` is a run that ended after the step key that its request
+        named as the last to run.
+      enum: [queued, running, succeeded, not_converged, failed, cancelled, stopped]
 
     WorkflowRunPage:
       type: object
@@ -2910,8 +2912,10 @@ components:
       type: string
       description: >-
         `infeasible` is a step whose solve was not feasible. `not_converged` is a loop
-        that stopped at its pass limit.
-      enum: [running, succeeded, infeasible, not_converged, failed, cancelled]
+        that stopped at its pass limit. `stopped` is a loop, or a pass, around the step
+        after which a stopped run stopped. `reused` is a step, a pass or a loop of a run
+        from a step that gives the recorded output of an earlier run, and runs nothing.
+      enum: [running, succeeded, infeasible, not_converged, failed, cancelled, stopped, reused]
 
     WorkflowRunStepPage:
       type: object
@@ -2998,11 +3002,12 @@ components:
 
     WorkflowNode:
       description: >-
-        One node of a workflow. `kind` tells the four kinds apart.
+        One node of a workflow. `kind` tells the five kinds apart.
       oneOf:
         - $ref: '#/components/schemas/WorkflowStepNode'
         - $ref: '#/components/schemas/WorkflowConditionNode'
         - $ref: '#/components/schemas/WorkflowLoopUntilNode'
+        - $ref: '#/components/schemas/WorkflowForEachNode'
         - $ref: '#/components/schemas/WorkflowFinishedWhenNode'
       discriminator:
         propertyName: kind
@@ -3010,6 +3015,7 @@ components:
           step: '#/components/schemas/WorkflowStepNode'
           condition: '#/components/schemas/WorkflowConditionNode'
           loop_until: '#/components/schemas/WorkflowLoopUntilNode'
+          for_each: '#/components/schemas/WorkflowForEachNode'
           finished_when: '#/components/schemas/WorkflowFinishedWhenNode'
 
     WorkflowStepNode:
@@ -3076,6 +3082,34 @@ components:
           description: The nodes of one pass. One of them is the finished-when test.
           items: {$ref: '#/components/schemas/WorkflowNode'}
 
+    WorkflowForEachNode:
+      type: object
+      description: >-
+        A loop over a list, which runs its body once for each item of `items`, in order.
+        Its first pass reads `start`, and each later pass reads the output of the pass
+        before it. The loop gives the output of its last pass.
+      required: [kind, id, items, body]
+      properties:
+        kind: {type: string, const: for_each}
+        id: {type: string}
+        start:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to what the first pass reads. Absent when the first pass reads
+            what it reads by default: the output of the node before the loop, the input
+            of the pass for a loop first in a loop body, or the input of the condition
+            for a loop first in a branch.
+        items:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to the list of items, such as the `$output` of a step that gives
+            a list. Its count of items is known only when the loop starts.
+        body:
+          type: array
+          description: >-
+            The nodes of one pass. A `$loop_item` in it reads the item of the pass.
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+
     WorkflowFinishedWhenNode:
       type: object
       description: >-
@@ -3106,6 +3140,7 @@ components:
           * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
             step, or a field of it.
           * `{"$loop_input": {}}`: the input of the current pass of a loop.
+          * `{"$loop_item": {}}`: the item of the current pass of a loop over a list.
           * `{"$pass_number": {}}`: the number of the current pass of a loop, from 1.
           * `{"$previous": <output>}`: what an `$output` gave in the pass before. In
             pass 1 it gives no value, and a comparison with it does not hold.
@@ -3157,7 +3192,9 @@ components:
           type: array
           description: >-
             One entry for each pass that `nodes` gives a loop. A pass comes before the
-            passes of a loop inside it.
+            passes of a loop inside it. A loop over a list knows its count of passes only
+            when it starts, so it has an entry only for each pass that started, and has
+            no entry for a pass, or for a loop inside a pass, that did not start.
           items: {$ref: '#/components/schemas/WorkflowRunPass'}
 
     WorkflowRunNode:
@@ -3182,7 +3219,7 @@ components:
 
     WorkflowRunPass:
       type: object
-      required: [loop_key, passes, status, detail]
+      required: [loop_key, passes, status, detail, item]
       properties:
         loop_key:
           type: string
@@ -3199,6 +3236,11 @@ components:
           description: >-
             The reason of the first node with the status of the pass, or of the loop.
             Null unless the status is `failed` or `infeasible`.
+        item:
+          type: [object, array, string, number, boolean, 'null']
+          description: >-
+            The item of a pass of a loop over a list, as JSON, such as `2025`. Null for
+            a pass of a `loop_until`.
 
     NodeStatus:
       type: string
@@ -3206,8 +3248,20 @@ components:
         Each value of `StepStatus`, and two more. `not_started` is a node that the run
         did not reach yet, or did not reach before it ended. `skipped` is a node in a
         branch that the run did not take, or after the finished-when test in the last
-        pass of a loop. A condition is `succeeded` when the run went through it.
-      enum: [not_started, running, succeeded, infeasible, not_converged, failed, cancelled, skipped]
+        pass of a loop. A condition is `succeeded` when the run went through it. Each
+        node inside a `reused` pass or loop is `reused`, as is each pass of a `reused`
+        loop.
+      enum:
+        - not_started
+        - running
+        - succeeded
+        - infeasible
+        - not_converged
+        - failed
+        - cancelled
+        - stopped
+        - reused
+        - skipped
 
     MeasureQuery:
       type: object

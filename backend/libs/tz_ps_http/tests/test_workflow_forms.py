@@ -24,16 +24,20 @@ from tz_ps_testing.workflow_runs import (
     GAS_SHARE,
     RAISE_GAS_FORM,
     RUN_PROJECT,
+    TEN_YEARS_FORM,
     WIND_MW,
     build_cut_gas_workflow,
     build_fixed_passes_workflow,
     build_raise_gas_workflow,
+    build_raised_2032_workflow,
+    build_ten_years_workflow,
     write_run_code,
 )
 from tz_ps_testing.workflow_steps import (
     Fuel,
     Retirement,
     calculate_component_count,
+    list_amounts,
     remove_components,
     set_carrier,
     set_component_values,
@@ -56,7 +60,7 @@ from tz_ps_workflow import (
     Workflow,
     list_steps,
 )
-from tz_ps_workflow.graph import ForEachStep, StepCall, Variable, WorkflowGraph, read_run_graph
+from tz_ps_workflow.graph import StepCall, Variable, WorkflowGraph, read_run_graph
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
@@ -463,6 +467,71 @@ def test_a_loop_test_reads_the_pass_number_as_a_dollar_object(tmp_path: Path) ->
     }
 
 
+def test_the_proving_workflow_of_the_loop_over_a_list_reads_into_its_json_form(
+    tmp_path: Path,
+) -> None:
+    # Act
+    form = _build_form(build_ten_years_workflow(), tmp_path)
+
+    # Assert
+    assert form == TEN_YEARS_FORM
+
+
+def test_a_condition_on_the_item_of_a_pass_reads_the_item_as_a_dollar_object(
+    tmp_path: Path,
+) -> None:
+    # Act
+    form = _build_form(build_raised_2032_workflow(), tmp_path)
+
+    # Assert
+    body = _list_steps_by_id(form)["years"]["body"]
+    assert isinstance(body, list)
+    assert body[1]["condition"] == {
+        "$compare": {"left": {"$loop_item": {}}, "operator": "==", "right": 2032}
+    }
+
+
+def test_a_loop_over_a_list_gives_its_start_only_when_it_is_not_what_it_reads_by_default(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    def build_body(step_id: str) -> LoopBody:
+        return LoopBody().add_step(step_id, set_marginal_cost, LoopInput(), "gas", LoopItem())
+
+    workflow = (
+        Workflow("starts")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_cheap", bool, default=True)
+        .add_step("load", load_for_testing, Var("base"))
+        .add_step("costs", list_amounts, Output("load"), [10.0, 20.0])
+        .add_step("cheaper", set_marginal_cost, Output("load"), "gas", 5.0)
+        .add_for_each("after-cheaper", items=Output("costs"), body=build_body("a"))
+        .add_for_each(
+            "from-load", start=Output("load"), items=Output("costs"), body=build_body("b")
+        )
+        .add_condition(
+            "is-cheap",
+            Var("is_cheap"),
+            then=Branch().add_for_each("in-branch", items=Output("costs"), body=build_body("c")),
+            otherwise=Branch(),
+        )
+    )
+
+    # Act
+    form = _build_form(workflow, tmp_path)
+
+    # Assert
+    nodes = _list_steps_by_id(form)
+    then = nodes["is-cheap"]["then"]
+    assert isinstance(then, list)
+    loops = [nodes["after-cheaper"], nodes["from-load"], then[0]]
+    assert [(loop["id"], loop.get("start")) for loop in loops] == [
+        ("after-cheaper", None),
+        ("from-load", {"$output": "load", "attributes": []}),
+        ("in-branch", None),
+    ]
+
+
 @pytest.mark.parametrize(
     "key",
     [1, True, None, Fuel.COAL],
@@ -580,17 +649,6 @@ def test_a_step_that_no_usable_step_of_the_server_holds_is_refused(
             r"server is"
         ),
     ):
-        build_workflow_form(graph)
-
-
-def test_a_loop_over_a_list_is_refused_with_its_id() -> None:
-    # Arrange
-    call = StepCall("describe", set_description, (LoopInput(),), (("description", LoopItem()),))
-    loop = ForEachStep("years", Var("base"), Output("years-of-base"), (call,))
-    graph = WorkflowGraph("years", (Variable("base", NetworkRef, framework="pypsa"),), (loop,))
-
-    # Act and assert
-    with pytest.raises(UnconvertibleGraphError, match="^the loop 'years' is a loop over a list"):
         build_workflow_form(graph)
 
 
