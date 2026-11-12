@@ -12,6 +12,12 @@ def _build_driver_answering(problem: dict[str, Any]) -> HttpRunDriver:
     driver = HttpRunDriver("http://127.0.0.1:1/")
 
     def send(method: str, path: str, **arguments: Any) -> httpx.Response:
+        if method == "GET":
+            return httpx.Response(
+                httpx.codes.OK,
+                json={"framework": "PyPSA"},
+                request=httpx.Request(method, f"http://127.0.0.1:1/api{path}"),
+            )
         return httpx.Response(
             httpx.codes.UNPROCESSABLE_ENTITY,
             json=problem,
