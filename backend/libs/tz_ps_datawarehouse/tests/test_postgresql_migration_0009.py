@@ -68,7 +68,7 @@ def _build_storage(url: str) -> StorageConfig:
     return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
 
 
-def test_a_run_from_before_the_stop_runs_all_its_steps(postgresql_url: str) -> None:
+def test_a_run_from_before_the_stop_reads_back_with_no_stop(postgresql_url: str) -> None:
     # Arrange
     _insert_workflow_run_at_0008(postgresql_url)
 
