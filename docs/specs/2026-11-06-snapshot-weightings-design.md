@@ -239,7 +239,7 @@ Sub-issue 1 builds the part of the #1303 support code these scenarios need, to #
 PyPSA gives every new snapshot an objective weighting of 1 (`pypsa/network/index.py:51`, `:111-113`), and so does Composer (decision 2). A 0 appears only when a modeller or a file sets it, for example to leave warm-up snapshots out of the cost.
 
 - A network stores and imports an objective weighting of 0.
-- The solve preflight refuses a network whose objective weighting is 0 at any snapshot, and names up to 20 of those snapshots. PyPSA divides each bus price by the objective weighting, so the price, and the revenue that uses it, would be undefined there.
+- The solve preflight refuses a network whose objective weighting is 0 at any snapshot, and names up to 20 of those snapshots. PyPSA divides each bus price by the objective weighting, so the price, and the revenue that uses it, would be undefined there. Only a method with an objective (`RunMethod.has_objective`) is refused, so a power flow still runs.
 - A generators or stores weighting of 0 solves, because neither the price nor the revenue depends on it.
 
 Decided by @jed72 on 2026-11-05.
