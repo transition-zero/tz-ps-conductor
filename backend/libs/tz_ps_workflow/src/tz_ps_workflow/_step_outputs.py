@@ -143,9 +143,14 @@ def _build_adapter(output_type: Any) -> TypeAdapter[tuple[Any]]:
 
 
 def _build_not_recorded_error(step_key: str) -> StepOutputNotRecordedError:
+    if is_pass_number(parse_step_key(step_key)[-1]):
+        return StepOutputNotRecordedError(
+            f"the pass {step_key!r} has no recorded output: a pass keeps one when it ends, and a "
+            "run from an earlier release keeps none"
+        )
     return StepOutputNotRecordedError(
-        f"the step {step_key!r} has no recorded output: a RECOMPUTE step keeps none, and a "
-        "RECORD step keeps one when it answers"
+        f"the step {step_key!r} has no recorded output: a RECOMPUTE step keeps none, a RECORD "
+        "step keeps one when it answers, and a loop keeps one when it ends"
     )
 
 
