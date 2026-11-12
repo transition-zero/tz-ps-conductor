@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import {
 	forgetLoadedDrafts,
+	readSeriesDraft,
 	writeSeriesDraft,
 } from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -79,6 +80,9 @@ async function saved() {
 async function reapply() {
 	const dialog = within(
 		await screen.findByRole("dialog", { name: /^Re-apply your changes/ }),
+	);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Keep my edits" }),
 	);
 	await userEvent.click(
 		await dialog.findByRole("button", { name: "Save version…" }),
@@ -275,7 +279,7 @@ test("an invalid cell is marked and keeps Save off", async () => {
 	).toBeDisabled();
 });
 
-test("a stale save opens Re-apply, which carries the changes onto the newer version, then saves against it", async () => {
+test("a stale save opens Re-apply, where keeping my edits saves them over the newer version's series", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
@@ -302,7 +306,22 @@ test("a stale save opens Re-apply, which carries the changes onto the newer vers
 		}
 		refuse = false;
 		current = "v-8";
-		serveTypeSeries({ "ES1-solar": [0.4, 0.2, 0.6] }, LABELS, "v-8");
+		server.use(
+			http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+				const at = new URL(request.url).searchParams.get("version") ?? current;
+				return HttpResponse.json({
+					version_id: at,
+					timesteps: LABELS,
+					series: {
+						generators: {
+							p_max_pu: {
+								"ES1-solar": at === "v-7" ? [0.1, 0.2, 0.3] : [0.4, 0.2, 0.6],
+							},
+						},
+					},
+				});
+			}),
+		);
 		return problemResponse(412, "precondition-failed", "stale");
 	});
 	await renderPage();
@@ -349,7 +368,7 @@ function servePSetAt(
 			if (query.get("attribute") !== "p_set") {
 				return undefined;
 			}
-			const at = version();
+			const at = query.get("version") ?? version();
 			return HttpResponse.json({
 				version_id: at,
 				timesteps: LABELS,
@@ -1203,4 +1222,22 @@ test("saving the series draft sends series_edited once, with the component type 
 	expect(
 		track.mock.calls.filter(([event]) => event === "series_edited"),
 	).toEqual([["series_edited", { component_type: "generators" }]]);
+});
+
+test("a draft begun by typing a cell records the time axis it was typed against", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+
+	// Act
+	await editCell(1, "ES1-solar", "0.5");
+
+	// Assert
+	await waitFor(() =>
+		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toMatchObject({
+			baseVersion: "v-7",
+			baseAxis: { count: 3, first: LABELS[0], last: LABELS[2] },
+		}),
+	);
 });
