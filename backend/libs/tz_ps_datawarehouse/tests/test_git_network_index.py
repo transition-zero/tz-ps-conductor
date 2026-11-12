@@ -416,6 +416,38 @@ def test_a_damaged_file_is_moved_aside_and_built_new(tmp_path: Path) -> None:
     assert index.read_summary_page(NetworkOrder.NAME, limit=10, offset=0)[1] == 1
 
 
+def test_constructors_on_one_damaged_path_do_not_clash(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    damaged = b"not a database " * 100
+    path.write_bytes(damaged)
+    barrier = threading.Barrier(4)
+    built: list[NetworkIndex] = []
+    errors: list[BaseException] = []
+
+    def construct() -> None:
+        try:
+            barrier.wait()
+            built.append(NetworkIndex(path))
+        except BaseException as error:  # noqa: BLE001
+            errors.append(error)
+
+    threads = [threading.Thread(target=construct) for _ in range(4)]
+    # Act
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    built[0].save_networks([build_indexed("acme", "a")])
+    # Assert
+    assert errors == []
+    assert [moved.read_bytes() for moved in tmp_path.glob(f"{INDEX_FILE_NAME}.corrupt-*")] == [
+        damaged
+    ]
+    assert len(built[0].read_version_shas()) == 1
+    assert sum(index.is_new for index in built) == 1
+
+
 def test_a_damaged_file_that_cannot_move_raises_an_error_that_names_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

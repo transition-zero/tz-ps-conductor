@@ -13,6 +13,7 @@ from tz_ps_models import NetworkKey, NetworkOrder, NetworkStatus, NetworkSummary
 from tz_ps_models.project import serialize_project_name
 
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import record_lock
 from tz_ps_datawarehouse.errors import DamagedIndexFileError, StorageUnwritableError
 
 logger = logging.getLogger(__name__)
@@ -183,6 +184,17 @@ class NetworkIndex:
         return {(project, name): sha for project, name, sha in rows}
 
     def _open_or_replace_damaged(self) -> bool:
+        try:
+            return self._open_or_create()
+        except sqlite3.DatabaseError as error:
+            if not _is_damaged(error):
+                raise
+        with record_lock(self._path):
+            return self._replace_damaged_file()
+
+    def _replace_damaged_file(self) -> bool:
+        """Opens the path again under the lock: another builder can have replaced the file
+        between the open above and the lock, and a second move would take its new file."""
         try:
             return self._open_or_create()
         except sqlite3.DatabaseError as error:
