@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Iterable
 from concurrent.futures import Future
 from typing import NamedTuple
 
@@ -17,13 +18,14 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.renames import list_name_spans
+from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
 from tz_ps_models import (
     FailureReason,
     Framework,
     Job,
     JobStatus,
     NetworkKey,
+    NetworkRecord,
     NetworkStatus,
     Outcome,
     RecordResult,
@@ -35,6 +37,7 @@ from tz_ps_models import (
     RunValueTable,
     RunView,
     SolveOptions,
+    StoredVersionInput,
     VersionId,
 )
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
@@ -204,6 +207,37 @@ class Runner:
             filter.network,
         )
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
+
+    def read_unfinished_run_statuses(
+        self, records: Iterable[NetworkRecord]
+    ) -> dict[NetworkKey, JobStatus]:
+        """Each of ``records`` whose latest run, the one ``list_runs`` with ``limit=1``
+        answers for it, has not ended. A run submitted before the network was created
+        belongs to a deleted network that had its name, so it is left out."""
+        unfinished = self.runs.list(RunFilter(is_in_flight=True))
+        if not unfinished:
+            return {}
+        project_aliases = self.projects.list_aliases()
+        network_aliases = self.networks.list_aliases()
+        created_at = {record.key: record.created_at for record in records}
+        found: set[NetworkKey] = set()
+        for view in unfinished:
+            if isinstance(view.run.input, StoredVersionInput):
+                network = view.run.input.network
+                key = NetworkKey(project=network.project, name=network.name)
+                moved = find_current_key(
+                    project_aliases, network_aliases, key, as_of=view.run.created_at
+                )
+                found.add(moved or key)
+        statuses: dict[NetworkKey, JobStatus] = {}
+        for key in found & created_at.keys():
+            spans = list_name_spans(project_aliases, network_aliases, key.project, key.name)
+            [latest] = self.runs.list(RunFilter(spans=tuple(spans)), limit=1)
+            if latest.run.created_at < created_at[key]:
+                continue
+            if not latest.latest_attempt.status.is_terminal:
+                statuses[key] = latest.latest_attempt.status
+        return statuses
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status

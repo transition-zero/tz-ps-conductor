@@ -542,7 +542,10 @@ def test_a_wrong_git_path_is_reported_as_a_startup_failed_event(
     # Arrange
     missing = tmp_path / "no-such-git"
     config = {
-        "storage": {"root_path": str(tmp_path / "root"), "git_path": str(missing)},
+        "storage": {
+            "root_path": str(tmp_path / "root"),
+            "warehouse_settings": {"git_path": str(missing)},
+        },
         "http_server": {"port": 0},
     }
 

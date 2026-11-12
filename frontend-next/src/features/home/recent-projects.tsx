@@ -51,7 +51,7 @@ export function RecentProjects() {
 								<ProjectCard key={project.name} project={project} />
 							))
 						: PLACEHOLDERS.map((key) => (
-								<Skeleton key={key} className="min-h-29 rounded-panel" />
+								<Skeleton key={key} className="min-h-29 rounded-xl" />
 							))}
 				</HomeSectionContent>
 			)}

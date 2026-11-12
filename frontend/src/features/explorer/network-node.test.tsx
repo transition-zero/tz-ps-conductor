@@ -355,6 +355,33 @@ test("a network that has not run has a play button, which asks before running", 
 	expect(posted).toEqual(["iberia-base"]);
 });
 
+test("the unsaved-changes dot sits inside the name's text, so it takes no width from the name", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 1 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	const link = await tree().findByRole("link", { name: /^iberia-base/ });
+	expect(link.children).toHaveLength(1);
+	expect(link.firstElementChild).toHaveTextContent(
+		"iberia-base, unsaved changes",
+	);
+});
+
 test("a network with unsaved changes asks to save them before running", async () => {
 	// Arrange
 	arrange();

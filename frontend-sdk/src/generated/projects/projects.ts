@@ -185,6 +185,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateProjectMutationVariables = {data: ProjectCreate}
 
     /**
+ * A network belongs to a project, and the project must exist before
+ * one can be created in it.
  * @summary Create a project.
  */
 export const useCreateProject = <TError = ErrorType<Error>,
@@ -259,6 +261,7 @@ export type ListProjectsQueryResult = NonNullable<Awaited<ReturnType<typeof list
 export type ListProjectsQueryError = ErrorType<Error>
 
 
+/** @summary List the projects. */
 export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<Error>>(
  params: undefined |  ListProjectsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -269,6 +272,7 @@ export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the projects. */
 export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<Error>>(
  params?: ListProjectsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -279,14 +283,12 @@ export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the projects. */
 export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<Error>>(
  params?: ListProjectsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary List the projects.
- */
-
+/** @summary List the projects. */
 export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<Error>>(
  params?: ListProjectsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -326,22 +328,22 @@ export type ListProjectsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typ
 export type ListProjectsSuspenseQueryError = ErrorType<Error>
 
 
+/** @summary List the projects. */
 export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<Error>>(
  params: undefined |  ListProjectsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the projects. */
 export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<Error>>(
  params?: ListProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the projects. */
 export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<Error>>(
  params?: ListProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary List the projects.
- */
-
+/** @summary List the projects. */
 export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<Error>>(
  params?: ListProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -414,6 +416,7 @@ export type GetProjectQueryResult = NonNullable<Awaited<ReturnType<typeof getPro
 export type GetProjectQueryError = ErrorType<Error>
 
 
+/** @summary Read a project. */
 export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<Error>>(
  project: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -424,6 +427,7 @@ export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TE
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read a project. */
 export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -434,14 +438,12 @@ export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TE
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read a project. */
 export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Read a project.
- */
-
+/** @summary Read a project. */
 export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -481,22 +483,22 @@ export type GetProjectSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeo
 export type GetProjectSuspenseQueryError = ErrorType<Error>
 
 
+/** @summary Read a project. */
 export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<Error>>(
  project: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read a project. */
 export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read a project. */
 export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Read a project.
- */
-
+/** @summary Read a project. */
 export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -594,6 +596,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateProjectMutationVariables = {project: string;data: ProjectUpdate}
 
     /**
+ * Renames the project, changes its description, or both in one write. A rename
+ * keeps the project's creation time, its networks and every version of them.
+ * The old name is not redirected: it answers 404 `project-not-found` once the
+ * rename is written. Runs solved before the rename still report their results.
  * @summary Rename a project or change its description.
  */
 export const useUpdateProject = <TError = ErrorType<Error>,
@@ -685,6 +691,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteProjectMutationVariables = {project: string;params?: DeleteProjectParams}
 
     /**
+ * Cascades only when asked. Without `cascade=true`, refused while the project
+ * still holds networks; delete each first with
+ * `DELETE /projects/{project}/networks/{name}` (`delete_network`).
+ *
+ * With `cascade=true`, deletes every network of the project and then the
+ * project. Runs that solved those networks keep their records, and their
+ * results answer 409 `results-expired`. A file-backed warehouse deletes the
+ * networks one at a time, so a cascade that fails part way can leave some of
+ * them deleted; sending it again finishes the job.
  * @summary Delete a project.
  */
 export const useDeleteProject = <TError = ErrorType<Error>,

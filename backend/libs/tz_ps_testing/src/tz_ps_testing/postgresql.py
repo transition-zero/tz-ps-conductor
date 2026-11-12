@@ -13,7 +13,7 @@ from embedded_postgres.postgres_server import PostgresServer, get_server
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
-from tz_ps_datawarehouse.config import POSTGRESQL_SCHEME
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import POSTGRESQL_SCHEME
 
 
 @contextmanager

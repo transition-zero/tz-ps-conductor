@@ -252,8 +252,9 @@ test("a queued run names itself, its status, the network and version it solves, 
 
 	// Assert
 	const heading = screen.getByRole("heading", { level: 1 });
-	expect(heading).toHaveTextContent("Run 3f2a91c4");
-	expect(within(heading).getByTitle(ID)).toBeInTheDocument();
+	await waitFor(() => expect(heading).toHaveTextContent("Optimize run of v9"));
+	expect(header().getByText(ID)).toBeInTheDocument();
+	expect(header().getByRole("button", { name: "Copy" })).toBeInTheDocument();
 	expect(header().getByText("Queued")).toBeInTheDocument();
 	expect(
 		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
@@ -268,7 +269,7 @@ test("a queued run names itself, its status, the network and version it solves, 
 	expect(screen.queryByRole("button", { name: /Run again/ })).toBeNull();
 });
 
-test("the breadcrumbs mark only the run's id as the current page, under a link to Runs", async () => {
+test("the breadcrumbs mark only the run's title as the current page, under a link to Runs", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -278,8 +279,11 @@ test("the breadcrumbs mark only the run's id as the current page, under a link t
 
 	// Assert
 	const trail = screen.getByRole("navigation", { name: "breadcrumb" });
+	await within(trail).findByText("Optimize run of v9");
 	const current = trail.querySelectorAll('[aria-current="page"]');
-	expect([...current].map((crumb) => crumb.textContent)).toEqual([ID]);
+	expect([...current].map((crumb) => crumb.textContent)).toEqual([
+		"Optimize run of v9",
+	]);
 	expect(within(trail).getByRole("link", { name: "Runs" })).toHaveAttribute(
 		"href",
 		"/runs",
@@ -470,7 +474,9 @@ test("a failed run shows its reason in words and its error verbatim, which Copy 
 	await renderRun();
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Copy" }));
+	await user.click(
+		within(screen.getByRole("main")).getByRole("button", { name: "Copy" }),
+	);
 
 	// Assert
 	expect(screen.getByText("Failed · infeasible")).toBeInTheDocument();

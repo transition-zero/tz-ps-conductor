@@ -1512,10 +1512,13 @@ test("a folder another Composer holds rolls back, and the window says it is in u
 	await app.close();
 });
 
-test("version history On shows the git path, and turning it Off removes the git path", async () => {
+test("version history On shows the git path, and turning it Off removes the warehouse settings", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({
-		storage: { warehouse_kind: "GIT", git_path: "/opt/git/bin/git" },
+		storage: {
+			warehouse_kind: "GIT",
+			warehouse_settings: { git_path: "/opt/git/bin/git" },
+		},
 	});
 	const settings = await openSettings(app);
 	const history = settings.getByRole("checkbox", { name: "Version history" });

@@ -348,6 +348,72 @@ def test_the_module_holds_only_its_own_names():
 
 
 @_RUNS_MUTMUT
+def test_check_names_a_test_that_fails_only_in_mutmuts_stats_run(tmp_path: Path) -> None:
+    # Arrange
+    stats_test = """
+
+def test_runs_outside_the_stats_run():
+    import os
+    assert os.environ.get("MUTANT_UNDER_TEST") != "stats"
+"""
+    settings = _write_project(tmp_path, extra_tests=stats_test)
+
+    # Act
+    completed = _run_kit(settings, "check")
+
+    # Assert
+    assert completed.returncode == 1
+    assert "tests/test_unit.py::test_runs_outside_the_stats_run" in completed.stdout
+
+
+@_RUNS_MUTMUT
+def test_a_mutant_that_breaks_an_import_in_a_conftest_errors_every_test_it_plans(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    double_test = """
+
+def test_double_answers():
+    from calc.maths import double
+    assert double(2) is not None
+"""
+    settings = _write_project(tmp_path, extra_tests=double_test)
+    maths = tmp_path / "src" / "calc" / "maths.py"
+    maths.write_text(maths.read_text() + "\nassert double(1) == 2\n")
+    (tmp_path / "tests" / "conftest.py").write_text("import calc.maths  # noqa: F401\n")
+
+    # Act
+    _run_week(settings, tmp_path / "results")
+
+    # Assert
+    rows = _read_rows(tmp_path / "results" / "report" / "kills.jsonl")
+    results = {row["result"] for row in rows if ".x_double__" in row["mutant"]}
+    assert results == {"error"}
+
+
+@_RUNS_MUTMUT
+def test_a_mutant_whose_tests_have_a_pytest_config_of_their_own_keeps_its_rows(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    member = tmp_path / "tests" / "member"
+    member.mkdir()
+    (tmp_path / "tests" / "test_describe.py").rename(member / "test_describe.py")
+    (member / "pyproject.toml").write_text(
+        '[tool.pytest.ini_options]\nmarkers = ["inspects_code: x"]\n'
+    )
+
+    # Act
+    _run_week(settings, tmp_path / "results")
+
+    # Assert
+    rows = _read_rows(tmp_path / "results" / "report" / "kills.jsonl")
+    tests = {row["test"] for row in rows if ".x_describe__" in row["mutant"]}
+    assert tests == {"tests/member/test_describe.py::test_describe_names_a_positive_value"}
+
+
+@_RUNS_MUTMUT
 def test_a_pytest_pythonpath_that_hides_the_mutants_stops_the_matrix(tmp_path: Path) -> None:
     # Arrange
     settings = _write_project(tmp_path, pytest_config='pythonpath = ["src"]')
@@ -364,6 +430,66 @@ def test_a_pytest_pythonpath_that_hides_the_mutants_stops_the_matrix(tmp_path: P
     # Assert
     assert completed.returncode != 0
     assert "pythonpath setting, hides it" in completed.stderr
+
+
+@_RUNS_MUTMUT
+def test_a_matrix_that_cannot_find_the_tests_of_the_coverage_run_stops(tmp_path: Path) -> None:
+    # Arrange
+    renaming_conftest = """
+import os
+
+import pytest
+
+
+@pytest.fixture(autouse=True, params=[os.environ.get("COVERAGE_CORE", "unset")])
+def core(request):
+    return request.param
+"""
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "conftest.py").write_text(renaming_conftest)
+    results = tmp_path / "results"
+    assert _run_kit(settings, "coverage", "--output", str(results / "coverage")).returncode == 0
+
+    # Act
+    completed = _run_kit(
+        settings,
+        *("mutate", "--package", "calc", "--coverage", str(results / "coverage")),
+        *("--output", str(results / "packages" / "calc")),
+    )
+
+    # Assert
+    assert completed.returncode != 0
+    assert "cannot tell which test kills a mutant" in completed.stderr
+
+
+@_RUNS_MUTMUT
+def test_a_matrix_whose_tests_fail_with_no_mutant_stops(tmp_path: Path) -> None:
+    # Arrange
+    matrix_only_conftest = """
+import os
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def passes_outside_the_matrix():
+    assert "MUTATION_KIT_RECORD" not in os.environ or "COVERAGE_CORE" in os.environ
+"""
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "conftest.py").write_text(matrix_only_conftest)
+    results = tmp_path / "results"
+    assert _run_kit(settings, "coverage", "--output", str(results / "coverage")).returncode == 0
+
+    # Act
+    completed = _run_kit(
+        settings,
+        *("mutate", "--package", "calc", "--coverage", str(results / "coverage")),
+        *("--output", str(results / "packages" / "calc")),
+    )
+
+    # Assert
+    assert completed.returncode != 0
+    assert "cannot tell which test kills a mutant" in completed.stderr
 
 
 def test_the_backend_settings_name_every_package_but_the_test_fixtures() -> None:

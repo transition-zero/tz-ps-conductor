@@ -46,7 +46,7 @@ export function HelpMenu() {
 				}
 			>
 				<LifeBuoyIcon
-					className="size-4 motion-safe:transition-transform motion-safe:duration-flourish motion-safe:ease-spring motion-safe:group-hover/help:rotate-45"
+					className="size-4 motion-safe:transition-transform motion-safe:duration-450 motion-safe:ease-spring motion-safe:group-hover/help:rotate-45"
 					strokeWidth={1.75}
 				/>
 			</PopoverTrigger>
@@ -77,7 +77,7 @@ export function HelpMenu() {
 							<button
 								key={value}
 								type="button"
-								className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-sm transition-colors hover:bg-accent [&>svg]:size-4 [&>svg]:text-foreground-secondary"
+								className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-start text-sm transition-colors hover:bg-accent [&>svg]:size-4 [&>svg]:text-foreground-secondary"
 								onClick={() => setKind(value)}
 							>
 								<Icon />

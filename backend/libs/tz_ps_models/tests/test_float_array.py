@@ -389,6 +389,7 @@ def _count_python_steps() -> Iterator[list[int]]:
         sys.settrace(previous)
 
 
+@pytest.mark.inspects_code
 def test_no_read_or_check_visits_a_series_one_value_at_a_time() -> None:
     timestep_count = 100_000
     numbers = np.linspace(0.0, 1.0, timestep_count)

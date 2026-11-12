@@ -1636,8 +1636,8 @@ components:
     NetworkSummary:
       type: object
       required:
-        [project, name, framework, created_at, updated_at, version_id,
-         component_counts, snapshot_count]
+        [project, name, framework, created_at, updated_at, version_id, status,
+         unfinished_run_status, component_counts, snapshot_count]
       description: >-
         A network as `Network` reports its current version, without its time axis,
         metadata, constraints or derived values.
@@ -1648,6 +1648,20 @@ components:
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         version_id: {type: string}
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+          description: >-
+            What the last solve made of the current version, as `Network.status`.
+            A network saved after a solve reads `not_run`.
+        unfinished_run_status:
+          type: [string, 'null']
+          enum: [queued, running, null]
+          description: >-
+            The status of the network's latest run while it is unfinished, the run
+            `list_runs` with `project`, `network` and `limit=1` answers; null once it
+            ends, or when the network has no run. A client polls that query only for
+            a network where this is not null.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}

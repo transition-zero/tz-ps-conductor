@@ -77,6 +77,60 @@ test("typing 2030 in the network switcher leaves the two 2030 networks", async (
 	]);
 });
 
+test.each([
+	[
+		"Network zonal 2030, switch network",
+		"Search networks",
+		"No networks match “hydro”",
+	],
+	[
+		"Project gb, switch project",
+		"Search projects",
+		"No projects match “hydro”",
+	],
+])(
+	"%s says so when nothing matches the search",
+	async (button, search, empty) => {
+		// Arrange
+		await renderWithRouter({
+			initialLocation: "/projects/gb/networks/zonal%202030",
+		});
+		await userEvent.click(await screen.findByRole("button", { name: button }));
+		await screen.findAllByRole("menuitem");
+
+		// Act
+		await userEvent.type(
+			screen.getByRole("searchbox", { name: search }),
+			"hydro",
+		);
+
+		// Assert
+		expect(await screen.findByText(empty)).toBeVisible();
+	},
+);
+
+test("picking another network from its map opens that network's map", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal%202030/map",
+	});
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Network zonal 2030, switch network",
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "zonal 2019" }),
+	);
+
+	// Assert
+	expect(router.state.location.pathname).toBe(
+		"/projects/gb/networks/zonal 2019/map",
+	);
+});
+
 test("the project switcher lists the projects and opens the one chosen", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({

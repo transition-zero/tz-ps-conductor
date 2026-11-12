@@ -481,8 +481,8 @@ test("with input series held, the dialog names the series in the way and slices 
 		{ ifMatch: '"v-7"', body: { keep: HOURS.slice(1, 4) } },
 	]);
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(await timeAxisOf().findByText("2030-01-01T01:00")).toBeInTheDocument();
-	expect(timeAxisOf().getByText("2030-01-01T03:00")).toBeInTheDocument();
+	expect(await timeAxisOf().findByText("2030-01-01 01:00")).toBeInTheDocument();
+	expect(timeAxisOf().getByText("2030-01-01 03:00")).toBeInTheDocument();
 });
 
 test("a range ending before it starts is refused before it is sent", async () => {

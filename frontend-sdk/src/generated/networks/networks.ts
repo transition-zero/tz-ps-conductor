@@ -206,6 +206,7 @@ export type ListAllNetworksQueryResult = NonNullable<Awaited<ReturnType<typeof l
 export type ListAllNetworksQueryError = ErrorType<Error>
 
 
+/** @summary List every project's networks. */
 export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params: undefined |  ListAllNetworksParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -216,6 +217,7 @@ export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetw
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List every project's networks. */
 export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -226,14 +228,12 @@ export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetw
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List every project's networks. */
 export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary List every project's networks.
- */
-
+/** @summary List every project's networks. */
 export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -273,22 +273,22 @@ export type ListAllNetworksSuspenseQueryResult = NonNullable<Awaited<ReturnType<
 export type ListAllNetworksSuspenseQueryError = ErrorType<Error>
 
 
+/** @summary List every project's networks. */
 export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params: undefined |  ListAllNetworksParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List every project's networks. */
 export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List every project's networks. */
 export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary List every project's networks.
- */
-
+/** @summary List every project's networks. */
 export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -361,6 +361,7 @@ export type ListNetworksQueryResult = NonNullable<Awaited<ReturnType<typeof list
 export type ListNetworksQueryError = ErrorType<Error>
 
 
+/** @summary List the project's networks. */
 export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -371,6 +372,7 @@ export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the project's networks. */
 export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -381,14 +383,12 @@ export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the project's networks. */
 export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary List the project's networks.
- */
-
+/** @summary List the project's networks. */
 export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -428,22 +428,22 @@ export type ListNetworksSuspenseQueryResult = NonNullable<Awaited<ReturnType<typ
 export type ListNetworksSuspenseQueryError = ErrorType<Error>
 
 
+/** @summary List the project's networks. */
 export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the project's networks. */
 export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the project's networks. */
 export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary List the project's networks.
- */
-
+/** @summary List the project's networks. */
 export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -536,9 +536,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateNetworkMutationError = ErrorType<Error>
     export type CreateNetworkMutationVariables = {project: string;data: NetworkCreate}
 
-    /**
- * @summary Create a network.
- */
+    /** @summary Create a network. */
 export const useCreateNetwork = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createNetwork>>, TError,CreateNetworkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -619,6 +617,7 @@ export type GetNetworkQueryResult = NonNullable<Awaited<ReturnType<typeof getNet
 export type GetNetworkQueryError = ErrorType<Error>
 
 
+/** @summary Get one network. */
 export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -631,6 +630,7 @@ export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TE
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get one network. */
 export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -643,16 +643,14 @@ export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TE
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get one network. */
 export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get one network.
- */
-
+/** @summary Get one network. */
 export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -696,28 +694,28 @@ export type GetNetworkSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeo
 export type GetNetworkSuspenseQueryError = ErrorType<Error>
 
 
+/** @summary Get one network. */
 export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get one network. */
 export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get one network. */
 export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get one network.
- */
-
+/** @summary Get one network. */
 export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -827,6 +825,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateNetworkMutationVariables = {project: string;name: string;data: NetworkUpdate}
 
     /**
+ * A new description saves a new version holding it, so its results are dropped
+ * and the network reports `not_run`, as for any other edit. The description the
+ * network already holds writes nothing, and the body reports the current version.
+ *
+ * A new name moves the network within its project, with every version, its id
+ * and its results. A versioned warehouse records the rename as a version of its
+ * own. Runs solved before the rename still report their results and are listed
+ * under the new name; the old name then answers 404. Given both, the rename comes
+ * first, guarded on the `If-Match`, and the description is then saved on the new
+ * name, guarded on the renamed version when an `If-Match` was sent. A refused
+ * rename (a taken name, or a warehouse that cannot rename) saves no description
+ * either.
  * @summary Rename a network, change its description, or both.
  */
 export const useUpdateNetwork = <TError = ErrorType<Error>,
@@ -905,6 +915,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteNetworkMutationVariables = {project: string;name: string}
 
     /**
+ * Deletes the network and every version of it. The name can then be used for a
+ * new network. Runs that solved it are kept: `GET /runs/{id}` still reports
+ * them, and `GET /runs/{id}/results` answers 409 `results-expired`.
  * @summary Delete a network.
  */
 export const useDeleteNetwork = <TError = ErrorType<Error>,
@@ -1001,6 +1014,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CopyNetworkMutationVariables = {project: string;name: string;data: NetworkCopy}
 
     /**
+ * Writes one version of the network, the current one unless `version_id` names
+ * another, as the first version of a new network, in this project unless
+ * `project` names another. The copy holds no results and reports `not_run`, and
+ * its first version names the source as `copied_from`. The source is not
+ * written. A file-backed warehouse holds only the current version, so it copies
+ * only that one.
  * @summary Copy a network under a new name.
  */
 export const useCopyNetwork = <TError = ErrorType<Error>,
@@ -1101,6 +1120,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WriteNetworkTimestepsMutationVariables = {project: string;name: string;data: NetworkTimesteps}
 
     /**
+ * Saves a new version holding the new timesteps, while the network holds no
+ * input series. Its results are dropped and the network reports `not_run`, as
+ * for any other edit. An output series a solve wrote does not count, so a
+ * network created with no axis and then solved can still take one. The axis the
+ * network already holds writes nothing, and the body reports the current
+ * version, whatever `If-Match` says.
+ *
+ * While any input series is held, every change is refused: extending,
+ * reordering, relabelling and cutting alike, because each series is aligned to
+ * the axis by position. Remove the series first.
  * @summary Replace a network's time axis.
  */
 export const useWriteNetworkTimesteps = <TError = ErrorType<Error>,
@@ -1201,6 +1230,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WriteNetworkConstraintsMutationVariables = {project: string;name: string;data: NetworkConstraints}
 
     /**
+ * Saves a new version holding the constraints sent, in place of every one the
+ * network held. Its results are dropped and the network reports `not_run`, as
+ * for any other edit. The list the network already holds writes nothing, and
+ * the body reports the current version, whatever `If-Match` says.
+ *
+ * Each expression is checked against the shared grammar and the network's
+ * framework before anything is written, and the whole list is refused when one
+ * holds an error, or when the network's framework takes no custom constraints.
+ * A warning, such as a filter that matches no component, is not refused;
+ * `POST …/constraints:check` reports both.
  * @summary Replace a network's custom constraints.
  */
 export const useWriteNetworkConstraints = <TError = ErrorType<Error>,
@@ -1301,6 +1340,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WriteNetworkDerivedValuesMutationVariables = {project: string;name: string;data: NetworkDerivedValues}
 
     /**
+ * Saves a new version holding the derived values sent, in place of every one
+ * the network held. The inputs are unchanged, so the new version keeps the
+ * results of the version it follows: its status, outputs, metadata and run
+ * values, and `GET …/results` with no `version` answers it. The list the
+ * network already holds writes nothing, and the body reports the current
+ * version, whatever `If-Match` says.
+ *
+ * Each expression is checked against the shared grammar and the network's
+ * framework before anything is written, and the whole list is refused when one
+ * holds an error.
  * @summary Replace a network's derived values.
  */
 export const useWriteNetworkDerivedValues = <TError = ErrorType<Error>,
@@ -1396,6 +1445,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CheckNetworkConstraintsMutationVariables = {project: string;name: string;data: NetworkConstraints}
 
     /**
+ * Checks each constraint sent against the network's current version, as a save
+ * would, and answers, per constraint, its errors and warnings with their
+ * positions, and how many components each of its quantities matches. A save
+ * refuses a constraint holding an error and keeps one holding only warnings.
+ * Nothing is written.
  * @summary Check custom constraints against a network, writing nothing.
  */
 export const useCheckNetworkConstraints = <TError = ErrorType<Error>,
@@ -1490,6 +1544,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CheckNetworkDerivedValuesMutationVariables = {project: string;name: string;data: NetworkDerivedValues}
 
     /**
+ * Checks each derived value sent against the network's current version, as a
+ * save would, and answers, per derived value, its errors and warnings with
+ * their positions. A save refuses a derived value holding an error and keeps
+ * one holding only warnings. Nothing is written.
  * @summary Check derived values against a network, writing nothing.
  */
 export const useCheckNetworkDerivedValues = <TError = ErrorType<Error>,
@@ -1586,6 +1644,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PreviewNetworkExpressionMutationVariables = {project: string;name: string;data: ExpressionPreviewRequest}
 
     /**
+ * What the first reference in `reference` reads on the network, as an editor
+ * shows it: the components it matches, and the first `limit` components'
+ * values over the first `limit` timesteps where its mode reads one. A
+ * constraint reads an input's values; a derived value also reads an output's,
+ * from the version holding the latest results. A reference the mode refuses
+ * answers its problem. Writes nothing.
  * @summary Preview what a reference in an expression reads.
  */
 export const usePreviewNetworkExpression = <TError = ErrorType<Error>,
@@ -1683,6 +1747,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SliceNetworkTimestepsMutationVariables = {project: string;name: string;data: TimestepsSlice}
 
     /**
+ * Saves one new version holding only the timesteps named in `keep`. Every
+ * series, inline or not, keeps the values at those timesteps, in order. The
+ * network holds no results afterwards and reports `not_run`, and
+ * `GET …/results` with no `version` answers 409 `network-not-solved` until it is
+ * solved again; the results of earlier versions stay readable with `version`.
+ * Keeping every label writes nothing, and the body reports the current version,
+ * whatever `If-Match` says. A network holding no series is sliced the same way.
  * @summary Keep some of a network's timesteps, cutting every series to them.
  */
 export const useSliceNetworkTimesteps = <TError = ErrorType<Error>,
@@ -1790,6 +1861,26 @@ export type GetNetworkSeriesQueryResult = NonNullable<Awaited<ReturnType<typeof 
 export type GetNetworkSeriesQueryError = ErrorType<Error>
 
 
+/**
+ * The network's input series in the shape `PATCH` takes, with the timesteps
+ * they are aligned to and the version they were read at, so a client can send
+ * a read straight back. No series a solve wrote is included; those are read
+ * from `GET /projects/{project}/networks/{name}/results`.
+ *
+ * `type`, `attribute` and `component` each narrow the read to the series
+ * naming one of the values given, and may each be repeated; the three AND
+ * together. A component that is not held, or an attribute no series names,
+ * narrows to nothing rather than being refused.
+ *
+ * `offset` and `limit` take a window of the timesteps by index: `timesteps`
+ * holds only the window, and every series is cut to it. A window starting
+ * past the last timestep holds no timesteps, and every series is then `[]`,
+ * which a `PATCH` reads as a removal.
+ *
+ * The body is streamed as the server builds it, without making a Python
+ * object for any number.
+ * @summary Read the per-timestep series of a network.
+ */
 export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -1802,6 +1893,26 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The network's input series in the shape `PATCH` takes, with the timesteps
+ * they are aligned to and the version they were read at, so a client can send
+ * a read straight back. No series a solve wrote is included; those are read
+ * from `GET /projects/{project}/networks/{name}/results`.
+ *
+ * `type`, `attribute` and `component` each narrow the read to the series
+ * naming one of the values given, and may each be repeated; the three AND
+ * together. A component that is not held, or an attribute no series names,
+ * narrows to nothing rather than being refused.
+ *
+ * `offset` and `limit` take a window of the timesteps by index: `timesteps`
+ * holds only the window, and every series is cut to it. A window starting
+ * past the last timestep holds no timesteps, and every series is then `[]`,
+ * which a `PATCH` reads as a removal.
+ *
+ * The body is streamed as the server builds it, without making a Python
+ * object for any number.
+ * @summary Read the per-timestep series of a network.
+ */
 export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -1814,6 +1925,26 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The network's input series in the shape `PATCH` takes, with the timesteps
+ * they are aligned to and the version they were read at, so a client can send
+ * a read straight back. No series a solve wrote is included; those are read
+ * from `GET /projects/{project}/networks/{name}/results`.
+ *
+ * `type`, `attribute` and `component` each narrow the read to the series
+ * naming one of the values given, and may each be repeated; the three AND
+ * together. A component that is not held, or an attribute no series names,
+ * narrows to nothing rather than being refused.
+ *
+ * `offset` and `limit` take a window of the timesteps by index: `timesteps`
+ * holds only the window, and every series is cut to it. A window starting
+ * past the last timestep holds no timesteps, and every series is then `[]`,
+ * which a `PATCH` reads as a removal.
+ *
+ * The body is streamed as the server builds it, without making a Python
+ * object for any number.
+ * @summary Read the per-timestep series of a network.
+ */
 export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -1821,9 +1952,25 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The network's input series in the shape `PATCH` takes, with the timesteps
+ * they are aligned to and the version they were read at, so a client can send
+ * a read straight back. No series a solve wrote is included; those are read
+ * from `GET /projects/{project}/networks/{name}/results`.
+ *
+ * `type`, `attribute` and `component` each narrow the read to the series
+ * naming one of the values given, and may each be repeated; the three AND
+ * together. A component that is not held, or an attribute no series names,
+ * narrows to nothing rather than being refused.
+ *
+ * `offset` and `limit` take a window of the timesteps by index: `timesteps`
+ * holds only the window, and every series is cut to it. A window starting
+ * past the last timestep holds no timesteps, and every series is then `[]`,
+ * which a `PATCH` reads as a removal.
+ *
+ * The body is streamed as the server builds it, without making a Python
+ * object for any number.
  * @summary Read the per-timestep series of a network.
  */
-
 export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -1867,18 +2014,52 @@ export type GetNetworkSeriesSuspenseQueryResult = NonNullable<Awaited<ReturnType
 export type GetNetworkSeriesSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * The network's input series in the shape `PATCH` takes, with the timesteps
+ * they are aligned to and the version they were read at, so a client can send
+ * a read straight back. No series a solve wrote is included; those are read
+ * from `GET /projects/{project}/networks/{name}/results`.
+ *
+ * `type`, `attribute` and `component` each narrow the read to the series
+ * naming one of the values given, and may each be repeated; the three AND
+ * together. A component that is not held, or an attribute no series names,
+ * narrows to nothing rather than being refused.
+ *
+ * `offset` and `limit` take a window of the timesteps by index: `timesteps`
+ * holds only the window, and every series is cut to it. A window starting
+ * past the last timestep holds no timesteps, and every series is then `[]`,
+ * which a `PATCH` reads as a removal.
+ *
+ * The body is streamed as the server builds it, without making a Python
+ * object for any number.
+ * @summary Read the per-timestep series of a network.
+ */
 export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkSeriesParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: GetNetworkSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The network's input series in the shape `PATCH` takes, with the timesteps
+ * they are aligned to and the version they were read at, so a client can send
+ * a read straight back. No series a solve wrote is included; those are read
+ * from `GET /projects/{project}/networks/{name}/results`.
+ *
+ * `type`, `attribute` and `component` each narrow the read to the series
+ * naming one of the values given, and may each be repeated; the three AND
+ * together. A component that is not held, or an attribute no series names,
+ * narrows to nothing rather than being refused.
+ *
+ * `offset` and `limit` take a window of the timesteps by index: `timesteps`
+ * holds only the window, and every series is cut to it. A window starting
+ * past the last timestep holds no timesteps, and every series is then `[]`,
+ * which a `PATCH` reads as a removal.
+ *
+ * The body is streamed as the server builds it, without making a Python
+ * object for any number.
+ * @summary Read the per-timestep series of a network.
+ */
 export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -1886,9 +2067,51 @@ export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof ge
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The network's input series in the shape `PATCH` takes, with the timesteps
+ * they are aligned to and the version they were read at, so a client can send
+ * a read straight back. No series a solve wrote is included; those are read
+ * from `GET /projects/{project}/networks/{name}/results`.
+ *
+ * `type`, `attribute` and `component` each narrow the read to the series
+ * naming one of the values given, and may each be repeated; the three AND
+ * together. A component that is not held, or an attribute no series names,
+ * narrows to nothing rather than being refused.
+ *
+ * `offset` and `limit` take a window of the timesteps by index: `timesteps`
+ * holds only the window, and every series is cut to it. A window starting
+ * past the last timestep holds no timesteps, and every series is then `[]`,
+ * which a `PATCH` reads as a removal.
+ *
+ * The body is streamed as the server builds it, without making a Python
+ * object for any number.
  * @summary Read the per-timestep series of a network.
  */
-
+export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The network's input series in the shape `PATCH` takes, with the timesteps
+ * they are aligned to and the version they were read at, so a client can send
+ * a read straight back. No series a solve wrote is included; those are read
+ * from `GET /projects/{project}/networks/{name}/results`.
+ *
+ * `type`, `attribute` and `component` each narrow the read to the series
+ * naming one of the values given, and may each be repeated; the three AND
+ * together. A component that is not held, or an attribute no series names,
+ * narrows to nothing rather than being refused.
+ *
+ * `offset` and `limit` take a window of the timesteps by index: `timesteps`
+ * holds only the window, and every series is cut to it. A window starting
+ * past the last timestep holds no timesteps, and every series is then `[]`,
+ * which a `PATCH` reads as a removal.
+ *
+ * The body is streamed as the server builds it, without making a Python
+ * object for any number.
+ * @summary Read the per-timestep series of a network.
+ */
 export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2033,6 +2256,44 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateNetworkSeriesMutationVariables = {project: string;name: string;data: SeriesPatch;params?: UpdateNetworkSeriesParams}
 
     /**
+ * Name only the series you want to change. A series the body does not name
+ * is carried forward unchanged, which is why this is `PATCH` and not `PUT`.
+ *
+ * An empty array or `null` removes that attribute's value from that
+ * component, leaving the attribute unset. An attribute holds one value, so
+ * a series written here replaces any static value it had and a removal
+ * never uncovers one. Nothing else removes one, so an
+ * omitted key never deletes.
+ *
+ * The body streams into storage as it arrives, and the server stages it to
+ * parquet without making a Python object for any number. The staging parses
+ * the body whole, within the server's DuckDB memory limit, so a body too
+ * large for that limit fails with 500.
+ *
+ * The results of the previous version are dropped, as they are for any
+ * other edit, and the network reports `not_run` again.
+ *
+ * Each series in the body is compared with what the current version holds,
+ * and the answer lists it under `changed` or `unchanged`. A written series is
+ * unchanged when every value equals the held one exactly as a float64, `NaN`
+ * matching `NaN`; a removal is unchanged when the component holds no value
+ * for that attribute. The new version holds only the changed series. When
+ * nothing changed, no version is saved: the answer is the current version,
+ * with its `ETag`, its results kept, and `created` false, whatever version
+ * `If-Match` names, as an unchanged component edit answers.
+ *
+ * Every series in the body must name a url token the framework declares,
+ * name a component the network holds, name an attribute the framework lets
+ * carry a series and that a solve does not write, hold one value per
+ * timestep of the network with no `null` among them, each a JSON number or
+ * `"Infinity"`, `"-Infinity"` or `"NaN"`, and be named once in the body. A body failing any of these is refused whole with 422
+ * `invalid-uploaded-series`, whose `errors` member names each failing
+ * series as `<component_type>.<component_name>.<attribute>`. A url token
+ * that no component type answers is named in the caller's own spelling, as
+ * `<url_token>.<component_name>.<attribute>`.
+ *
+ * A body that is not a JSON object of this shape, or that names no series
+ * to write or remove, is refused with 422 `malformed-series-change`.
  * @summary Change the per-timestep series of a network.
  */
 export const useUpdateNetworkSeries = <TError = ErrorType<Error>,
@@ -2130,6 +2391,16 @@ export type GetNetworkSeriesIndexQueryResult = NonNullable<Awaited<ReturnType<ty
 export type GetNetworkSeriesIndexQueryError = ErrorType<Error>
 
 
+/**
+ * Every input series `GET /projects/{project}/networks/{name}/series` would
+ * answer, keyed the same way, with the count of values it holds in place of
+ * the values. No value is read, so this is cheap whatever the network's size.
+ * No series a solve wrote is listed.
+ *
+ * `type`, `attribute` and `component` narrow it as they narrow the read, and
+ * may each be repeated; the three AND together.
+ * @summary List which series a network holds, and how long each is.
+ */
 export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2142,6 +2413,16 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every input series `GET /projects/{project}/networks/{name}/series` would
+ * answer, keyed the same way, with the count of values it holds in place of
+ * the values. No value is read, so this is cheap whatever the network's size.
+ * No series a solve wrote is listed.
+ *
+ * `type`, `attribute` and `component` narrow it as they narrow the read, and
+ * may each be repeated; the three AND together.
+ * @summary List which series a network holds, and how long each is.
+ */
 export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2154,6 +2435,16 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every input series `GET /projects/{project}/networks/{name}/series` would
+ * answer, keyed the same way, with the count of values it holds in place of
+ * the values. No value is read, so this is cheap whatever the network's size.
+ * No series a solve wrote is listed.
+ *
+ * `type`, `attribute` and `component` narrow it as they narrow the read, and
+ * may each be repeated; the three AND together.
+ * @summary List which series a network holds, and how long each is.
+ */
 export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2161,9 +2452,15 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Every input series `GET /projects/{project}/networks/{name}/series` would
+ * answer, keyed the same way, with the count of values it holds in place of
+ * the values. No value is read, so this is cheap whatever the network's size.
+ * No series a solve wrote is listed.
+ *
+ * `type`, `attribute` and `component` narrow it as they narrow the read, and
+ * may each be repeated; the three AND together.
  * @summary List which series a network holds, and how long each is.
  */
-
 export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2207,18 +2504,32 @@ export type GetNetworkSeriesIndexSuspenseQueryResult = NonNullable<Awaited<Retur
 export type GetNetworkSeriesIndexSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * Every input series `GET /projects/{project}/networks/{name}/series` would
+ * answer, keyed the same way, with the count of values it holds in place of
+ * the values. No value is read, so this is cheap whatever the network's size.
+ * No series a solve wrote is listed.
+ *
+ * `type`, `attribute` and `component` narrow it as they narrow the read, and
+ * may each be repeated; the three AND together.
+ * @summary List which series a network holds, and how long each is.
+ */
 export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkSeriesIndexParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every input series `GET /projects/{project}/networks/{name}/series` would
+ * answer, keyed the same way, with the count of values it holds in place of
+ * the values. No value is read, so this is cheap whatever the network's size.
+ * No series a solve wrote is listed.
+ *
+ * `type`, `attribute` and `component` narrow it as they narrow the read, and
+ * may each be repeated; the three AND together.
+ * @summary List which series a network holds, and how long each is.
+ */
 export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2226,9 +2537,31 @@ export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<type
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Every input series `GET /projects/{project}/networks/{name}/series` would
+ * answer, keyed the same way, with the count of values it holds in place of
+ * the values. No value is read, so this is cheap whatever the network's size.
+ * No series a solve wrote is listed.
+ *
+ * `type`, `attribute` and `component` narrow it as they narrow the read, and
+ * may each be repeated; the three AND together.
  * @summary List which series a network holds, and how long each is.
  */
-
+export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every input series `GET /projects/{project}/networks/{name}/series` would
+ * answer, keyed the same way, with the count of values it holds in place of
+ * the values. No value is read, so this is cheap whatever the network's size.
+ * No series a solve wrote is listed.
+ *
+ * `type`, `attribute` and `component` narrow it as they narrow the read, and
+ * may each be repeated; the three AND together.
+ * @summary List which series a network holds, and how long each is.
+ */
 export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2345,6 +2678,25 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type GetNetworkSeriesCsvMutationVariables = {project: string;name: string;data: SeriesCsvSelection}
 
     /**
+ * Writes the input series of one attribute, across the components the body
+ * names, at the version it names, as a CSV attachment. Nothing is written to
+ * the network; it is a `POST` because a large set of names does not fit in a
+ * URL.
+ *
+ * The first column is the time axis, headed `timestep`. Then each named
+ * component that holds a series of the attribute at that version gets a
+ * column, in the order named, headed by its name and, where the attribute has
+ * one, its unit in brackets (`gas [per unit]`). A component holding no such
+ * series, or one the network does not hold, gets no column. A name or time
+ * label opening with `=`, `+`, `-`, `@`, a tab, a carriage return or a line
+ * feed, after any leading `'`, takes one more leading `'`, so a spreadsheet
+ * does not run it as a formula. Numbers are written as JavaScript writes
+ * them, and a non-finite one as `NaN`, `Infinity` or `-Infinity`; a timestep
+ * a series holds no value for is an empty cell. Cells are separated by
+ * commas, and one holding a comma, a quote, a line break or a byte order mark,
+ * or a space at either end, is quoted with its quotes doubled. Rows end in
+ * CRLF, and the last row has no line ending. So the file reads back through
+ * the series import as all unchanged.
  * @summary Download one attribute's series across a set of components as a CSV.
  */
 export const useGetNetworkSeriesCsv = <TError = ErrorType<Error>,
@@ -2446,6 +2798,16 @@ export type GetNetworkSeriesItemQueryResult = NonNullable<Awaited<ReturnType<typ
 export type GetNetworkSeriesItemQueryError = ErrorType<Error>
 
 
+/**
+ * One input series, with the timesteps it is aligned to and the version it
+ * was read at. A series is held once a write sets it; a component that holds
+ * no series for the attribute answers 404 `series-not-found`, and a
+ * component the network does not hold answers 404 `component-not-found`.
+ *
+ * `offset` and `limit` take a window of the timesteps by index, as they do
+ * on `GET /projects/{project}/networks/{name}/series`.
+ * @summary Read one series of a network.
+ */
 export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2461,6 +2823,16 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One input series, with the timesteps it is aligned to and the version it
+ * was read at. A series is held once a write sets it; a component that holds
+ * no series for the attribute answers 404 `series-not-found`, and a
+ * component the network does not hold answers 404 `component-not-found`.
+ *
+ * `offset` and `limit` take a window of the timesteps by index, as they do
+ * on `GET /projects/{project}/networks/{name}/series`.
+ * @summary Read one series of a network.
+ */
 export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2476,6 +2848,16 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One input series, with the timesteps it is aligned to and the version it
+ * was read at. A series is held once a write sets it; a component that holds
+ * no series for the attribute answers 404 `series-not-found`, and a
+ * component the network does not hold answers 404 `component-not-found`.
+ *
+ * `offset` and `limit` take a window of the timesteps by index, as they do
+ * on `GET /projects/{project}/networks/{name}/series`.
+ * @summary Read one series of a network.
+ */
 export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2486,9 +2868,15 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * One input series, with the timesteps it is aligned to and the version it
+ * was read at. A series is held once a write sets it; a component that holds
+ * no series for the attribute answers 404 `series-not-found`, and a
+ * component the network does not hold answers 404 `component-not-found`.
+ *
+ * `offset` and `limit` take a window of the timesteps by index, as they do
+ * on `GET /projects/{project}/networks/{name}/series`.
  * @summary Read one series of a network.
  */
-
 export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2538,6 +2926,16 @@ export type GetNetworkSeriesItemSuspenseQueryResult = NonNullable<Awaited<Return
 export type GetNetworkSeriesItemSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * One input series, with the timesteps it is aligned to and the version it
+ * was read at. A series is held once a write sets it; a component that holds
+ * no series for the attribute answers 404 `series-not-found`, and a
+ * component the network does not hold answers 404 `component-not-found`.
+ *
+ * `offset` and `limit` take a window of the timesteps by index, as they do
+ * on `GET /projects/{project}/networks/{name}/series`.
+ * @summary Read one series of a network.
+ */
 export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2547,15 +2945,16 @@ export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeo
     params: undefined |  GetNetworkSeriesItemParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    type: string,
-    attribute: string,
-    componentName: string,
-    params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One input series, with the timesteps it is aligned to and the version it
+ * was read at. A series is held once a write sets it; a component that holds
+ * no series for the attribute answers 404 `series-not-found`, and a
+ * component the network does not hold answers 404 `component-not-found`.
+ *
+ * `offset` and `limit` take a window of the timesteps by index, as they do
+ * on `GET /projects/{project}/networks/{name}/series`.
+ * @summary Read one series of a network.
+ */
 export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2566,9 +2965,34 @@ export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * One input series, with the timesteps it is aligned to and the version it
+ * was read at. A series is held once a write sets it; a component that holds
+ * no series for the attribute answers 404 `series-not-found`, and a
+ * component the network does not hold answers 404 `component-not-found`.
+ *
+ * `offset` and `limit` take a window of the timesteps by index, as they do
+ * on `GET /projects/{project}/networks/{name}/series`.
  * @summary Read one series of a network.
  */
-
+export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One input series, with the timesteps it is aligned to and the version it
+ * was read at. A series is held once a write sets it; a component that holds
+ * no series for the attribute answers 404 `series-not-found`, and a
+ * component the network does not hold answers 404 `component-not-found`.
+ *
+ * `offset` and `limit` take a window of the timesteps by index, as they do
+ * on `GET /projects/{project}/networks/{name}/series`.
+ * @summary Read one series of a network.
+ */
 export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2698,6 +3122,20 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WriteNetworkSeriesItemMutationVariables = {project: string;name: string;type: string;attribute: string;componentName: string;data: SeriesValues;params?: WriteNetworkSeriesItemParams}
 
     /**
+ * Replace the series whole, or set it where the component holds none, saving
+ * a new version. It is checked as `PATCH
+ * /projects/{project}/networks/{name}/series` checks a series, and refused
+ * with 422 `invalid-uploaded-series` located at
+ * `<component_type>.<component_name>.<attribute>` when the attribute cannot
+ * carry a series, the count is not the network's timestep count, or a value
+ * is not a number. An empty `values` is refused the same way; `DELETE`
+ * removes a series. A body that is not `{"values": [...]}` is refused with
+ * 422 `malformed-series-change`.
+ *
+ * A write of the values already held saves no version, answers the
+ * current one and reports `created` false, with the series under
+ * `unchanged`. The results of the previous version are dropped, as they
+ * are for any other edit.
  * @summary Replace one series of a network.
  */
 export const useWriteNetworkSeriesItem = <TError = ErrorType<Error>,
@@ -2792,6 +3230,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteNetworkSeriesItemMutationVariables = {project: string;name: string;type: string;attribute: string;componentName: string;params?: DeleteNetworkSeriesItemParams}
 
     /**
+ * Remove the series, saving a new version. The attribute is left unset, not
+ * back at a static value; set one with an update in
+ * `POST …/components:batch`. A series the current version does not hold
+ * answers 404 `series-not-found`.
  * @summary Remove one series from a network.
  */
 export const useDeleteNetworkSeriesItem = <TError = ErrorType<Error>,
@@ -2884,6 +3326,19 @@ export type ListNetworkVersionsQueryResult = NonNullable<Awaited<ReturnType<type
 export type ListNetworkVersionsQueryError = ErrorType<Error>
 
 
+/**
+ * Narrowed by whichever filters are given, and the filters AND together.
+ *
+ * `solved` is provenance and `status` is content: an unedited copy of a
+ * solved version keeps `succeeded` and names no authoring run, and a failed
+ * attempt authors a version with no results. A read that wants results
+ * narrows on `status`.
+ *
+ * A file-backed warehouse keeps one version and records no genealogy, so
+ * on it `solved=true`, `run_id` and `parent_version_id` answer nothing,
+ * while `status` still narrows and `solved=false` answers that version.
+ * @summary List the network's versions, oldest first.
+ */
 export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2896,6 +3351,19 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Narrowed by whichever filters are given, and the filters AND together.
+ *
+ * `solved` is provenance and `status` is content: an unedited copy of a
+ * solved version keeps `succeeded` and names no authoring run, and a failed
+ * attempt authors a version with no results. A read that wants results
+ * narrows on `status`.
+ *
+ * A file-backed warehouse keeps one version and records no genealogy, so
+ * on it `solved=true`, `run_id` and `parent_version_id` answer nothing,
+ * while `status` still narrows and `solved=false` answers that version.
+ * @summary List the network's versions, oldest first.
+ */
 export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2908,6 +3376,19 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Narrowed by whichever filters are given, and the filters AND together.
+ *
+ * `solved` is provenance and `status` is content: an unedited copy of a
+ * solved version keeps `succeeded` and names no authoring run, and a failed
+ * attempt authors a version with no results. A read that wants results
+ * narrows on `status`.
+ *
+ * A file-backed warehouse keeps one version and records no genealogy, so
+ * on it `solved=true`, `run_id` and `parent_version_id` answer nothing,
+ * while `status` still narrows and `solved=false` answers that version.
+ * @summary List the network's versions, oldest first.
+ */
 export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2915,9 +3396,18 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Narrowed by whichever filters are given, and the filters AND together.
+ *
+ * `solved` is provenance and `status` is content: an unedited copy of a
+ * solved version keeps `succeeded` and names no authoring run, and a failed
+ * attempt authors a version with no results. A read that wants results
+ * narrows on `status`.
+ *
+ * A file-backed warehouse keeps one version and records no genealogy, so
+ * on it `solved=true`, `run_id` and `parent_version_id` answer nothing,
+ * while `status` still narrows and `solved=false` answers that version.
  * @summary List the network's versions, oldest first.
  */
-
 export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2961,18 +3451,38 @@ export type ListNetworkVersionsSuspenseQueryResult = NonNullable<Awaited<ReturnT
 export type ListNetworkVersionsSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * Narrowed by whichever filters are given, and the filters AND together.
+ *
+ * `solved` is provenance and `status` is content: an unedited copy of a
+ * solved version keeps `succeeded` and names no authoring run, and a failed
+ * attempt authors a version with no results. A read that wants results
+ * narrows on `status`.
+ *
+ * A file-backed warehouse keeps one version and records no genealogy, so
+ * on it `solved=true`, `run_id` and `parent_version_id` answer nothing,
+ * while `status` still narrows and `solved=false` answers that version.
+ * @summary List the network's versions, oldest first.
+ */
 export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  ListNetworkVersionsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: ListNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Narrowed by whichever filters are given, and the filters AND together.
+ *
+ * `solved` is provenance and `status` is content: an unedited copy of a
+ * solved version keeps `succeeded` and names no authoring run, and a failed
+ * attempt authors a version with no results. A read that wants results
+ * narrows on `status`.
+ *
+ * A file-backed warehouse keeps one version and records no genealogy, so
+ * on it `solved=true`, `run_id` and `parent_version_id` answer nothing,
+ * while `status` still narrows and `solved=false` answers that version.
+ * @summary List the network's versions, oldest first.
+ */
 export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -2980,9 +3490,37 @@ export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Narrowed by whichever filters are given, and the filters AND together.
+ *
+ * `solved` is provenance and `status` is content: an unedited copy of a
+ * solved version keeps `succeeded` and names no authoring run, and a failed
+ * attempt authors a version with no results. A read that wants results
+ * narrows on `status`.
+ *
+ * A file-backed warehouse keeps one version and records no genealogy, so
+ * on it `solved=true`, `run_id` and `parent_version_id` answer nothing,
+ * while `status` still narrows and `solved=false` answers that version.
  * @summary List the network's versions, oldest first.
  */
-
+export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: ListNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Narrowed by whichever filters are given, and the filters AND together.
+ *
+ * `solved` is provenance and `status` is content: an unedited copy of a
+ * solved version keeps `succeeded` and names no authoring run, and a failed
+ * attempt authors a version with no results. A read that wants results
+ * narrows on `status`.
+ *
+ * A file-backed warehouse keeps one version and records no genealogy, so
+ * on it `solved=true`, `run_id` and `parent_version_id` answer nothing,
+ * while `status` still narrows and `solved=false` answers that version.
+ * @summary List the network's versions, oldest first.
+ */
 export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3081,6 +3619,18 @@ export type CompareNetworkVersionsQueryResult = NonNullable<Awaited<ReturnType<t
 export type CompareNetworkVersionsQueryError = ErrorType<Error>
 
 
+/**
+ * What differs from one version to another, whichever derives from which:
+ * the components added, removed and changed field by field, the time axis,
+ * the description, the custom constraints by name, and the input series by
+ * identity and length. Each version's results are left out, and no series'
+ * values are read, so this is cheap whatever the network's size.
+ *
+ * Comparing a version with itself answers no difference. A file-backed
+ * warehouse keeps one version, so only the current version's id resolves
+ * on it.
+ * @summary Compare two versions of the network.
+ */
 export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3093,6 +3643,18 @@ export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof comp
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What differs from one version to another, whichever derives from which:
+ * the components added, removed and changed field by field, the time axis,
+ * the description, the custom constraints by name, and the input series by
+ * identity and length. Each version's results are left out, and no series'
+ * values are read, so this is cheap whatever the network's size.
+ *
+ * Comparing a version with itself answers no difference. A file-backed
+ * warehouse keeps one version, so only the current version's id resolves
+ * on it.
+ * @summary Compare two versions of the network.
+ */
 export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3105,6 +3667,18 @@ export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof comp
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What differs from one version to another, whichever derives from which:
+ * the components added, removed and changed field by field, the time axis,
+ * the description, the custom constraints by name, and the input series by
+ * identity and length. Each version's results are left out, and no series'
+ * values are read, so this is cheap whatever the network's size.
+ *
+ * Comparing a version with itself answers no difference. A file-backed
+ * warehouse keeps one version, so only the current version's id resolves
+ * on it.
+ * @summary Compare two versions of the network.
+ */
 export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3112,9 +3686,17 @@ export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof comp
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * What differs from one version to another, whichever derives from which:
+ * the components added, removed and changed field by field, the time axis,
+ * the description, the custom constraints by name, and the input series by
+ * identity and length. Each version's results are left out, and no series'
+ * values are read, so this is cheap whatever the network's size.
+ *
+ * Comparing a version with itself answers no difference. A file-backed
+ * warehouse keeps one version, so only the current version's id resolves
+ * on it.
  * @summary Compare two versions of the network.
  */
-
 export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3158,18 +3740,36 @@ export type CompareNetworkVersionsSuspenseQueryResult = NonNullable<Awaited<Retu
 export type CompareNetworkVersionsSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * What differs from one version to another, whichever derives from which:
+ * the components added, removed and changed field by field, the time axis,
+ * the description, the custom constraints by name, and the input series by
+ * identity and length. Each version's results are left out, and no series'
+ * values are read, so this is cheap whatever the network's size.
+ *
+ * Comparing a version with itself answers no difference. A file-backed
+ * warehouse keeps one version, so only the current version's id resolves
+ * on it.
+ * @summary Compare two versions of the network.
+ */
 export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: CompareNetworkVersionsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params: CompareNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What differs from one version to another, whichever derives from which:
+ * the components added, removed and changed field by field, the time axis,
+ * the description, the custom constraints by name, and the input series by
+ * identity and length. Each version's results are left out, and no series'
+ * values are read, so this is cheap whatever the network's size.
+ *
+ * Comparing a version with itself answers no difference. A file-backed
+ * warehouse keeps one version, so only the current version's id resolves
+ * on it.
+ * @summary Compare two versions of the network.
+ */
 export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3177,9 +3777,35 @@ export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typ
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * What differs from one version to another, whichever derives from which:
+ * the components added, removed and changed field by field, the time axis,
+ * the description, the custom constraints by name, and the input series by
+ * identity and length. Each version's results are left out, and no series'
+ * values are read, so this is cheap whatever the network's size.
+ *
+ * Comparing a version with itself answers no difference. A file-backed
+ * warehouse keeps one version, so only the current version's id resolves
+ * on it.
  * @summary Compare two versions of the network.
  */
-
+export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What differs from one version to another, whichever derives from which:
+ * the components added, removed and changed field by field, the time axis,
+ * the description, the custom constraints by name, and the input series by
+ * identity and length. Each version's results are left out, and no series'
+ * values are read, so this is cheap whatever the network's size.
+ *
+ * Comparing a version with itself answers no difference. A file-backed
+ * warehouse keeps one version, so only the current version's id resolves
+ * on it.
+ * @summary Compare two versions of the network.
+ */
 export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3262,6 +3888,7 @@ export type GetNetworkVersionQueryResult = NonNullable<Awaited<ReturnType<typeof
 export type GetNetworkVersionQueryError = ErrorType<Error>
 
 
+/** @summary Get one version of the network. */
 export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3274,6 +3901,7 @@ export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetwor
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get one version of the network. */
 export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3286,16 +3914,14 @@ export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetwor
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get one version of the network. */
 export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get one version of the network.
- */
-
+/** @summary Get one version of the network. */
 export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3339,28 +3965,28 @@ export type GetNetworkVersionSuspenseQueryResult = NonNullable<Awaited<ReturnTyp
 export type GetNetworkVersionSuspenseQueryError = ErrorType<Error>
 
 
+/** @summary Get one version of the network. */
 export function useGetNetworkVersionSuspense<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     versionId: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get one version of the network. */
 export function useGetNetworkVersionSuspense<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     versionId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get one version of the network. */
 export function useGetNetworkVersionSuspense<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     versionId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get one version of the network.
- */
-
+/** @summary Get one version of the network. */
 export function useGetNetworkVersionSuspense<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3472,6 +4098,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RestoreNetworkVersionMutationVariables = {project: string;name: string;versionId: string;data?: VersionRestore}
 
     /**
+ * Saves the version's content as a new version whose parent is the current
+ * version, whichever branch the restored version is on, so history is kept.
+ * The new version names the restored one in `restored_from`, holds no
+ * results and reports `not_run`; `GET …/results` with no `version` answers
+ * 409 `network-not-solved` until a later solve succeeds. Every number is
+ * written again, so a large network takes as long as a save of it.
+ *
+ * Restoring the current version writes nothing and answers 200 with it,
+ * whatever `If-Match` says, as a batch that changes nothing does.
+ *
+ * The body may be left out. A file-backed warehouse keeps one version, so
+ * only the current version's id resolves on it.
  * @summary Restore an earlier version of the network as a new version.
  */
 export const useRestoreNetworkVersion = <TError = ErrorType<Error>,
@@ -3554,6 +4192,7 @@ export type GetNetworkResultsQueryResult = NonNullable<Awaited<ReturnType<typeof
 export type GetNetworkResultsQueryError = ErrorType<Error>
 
 
+/** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3566,6 +4205,7 @@ export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetwor
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3578,16 +4218,14 @@ export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetwor
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary What the solve that wrote this version produced.
- */
-
+/** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3631,28 +4269,28 @@ export type GetNetworkResultsSuspenseQueryResult = NonNullable<Awaited<ReturnTyp
 export type GetNetworkResultsSuspenseQueryError = ErrorType<Error>
 
 
+/** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkResultsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary What the solve that wrote this version produced.
- */
-
+/** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3746,6 +4384,13 @@ export type GetNetworkDerivedValueResultsQueryResult = NonNullable<Awaited<Retur
 export type GetNetworkDerivedValueResultsQueryError = ErrorType<Error>
 
 
+/**
+ * The version's own derived values, worked out from the results of the solve
+ * that wrote it. With no `version`, the version `GET …/results` answers. A
+ * derived value that cannot be worked out answers its problem in place of a
+ * value. Only the series and measures each expression names are read.
+ * @summary The version's derived values, worked out from its results.
+ */
 export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3758,6 +4403,13 @@ export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<type
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The version's own derived values, worked out from the results of the solve
+ * that wrote it. With no `version`, the version `GET …/results` answers. A
+ * derived value that cannot be worked out answers its problem in place of a
+ * value. Only the series and measures each expression names are read.
+ * @summary The version's derived values, worked out from its results.
+ */
 export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3770,6 +4422,13 @@ export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<type
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The version's own derived values, worked out from the results of the solve
+ * that wrote it. With no `version`, the version `GET …/results` answers. A
+ * derived value that cannot be worked out answers its problem in place of a
+ * value. Only the series and measures each expression names are read.
+ * @summary The version's derived values, worked out from its results.
+ */
 export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3777,9 +4436,12 @@ export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<type
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The version's own derived values, worked out from the results of the solve
+ * that wrote it. With no `version`, the version `GET …/results` answers. A
+ * derived value that cannot be worked out answers its problem in place of a
+ * value. Only the series and measures each expression names are read.
  * @summary The version's derived values, worked out from its results.
  */
-
 export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3823,18 +4485,26 @@ export type GetNetworkDerivedValueResultsSuspenseQueryResult = NonNullable<Await
 export type GetNetworkDerivedValueResultsSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * The version's own derived values, worked out from the results of the solve
+ * that wrote it. With no `version`, the version `GET …/results` answers. A
+ * derived value that cannot be worked out answers its problem in place of a
+ * value. Only the series and measures each expression names are read.
+ * @summary The version's derived values, worked out from its results.
+ */
 export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkDerivedValueResultsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The version's own derived values, worked out from the results of the solve
+ * that wrote it. With no `version`, the version `GET …/results` answers. A
+ * derived value that cannot be worked out answers its problem in place of a
+ * value. Only the series and measures each expression names are read.
+ * @summary The version's derived values, worked out from its results.
+ */
 export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3842,9 +4512,25 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The version's own derived values, worked out from the results of the solve
+ * that wrote it. With no `version`, the version `GET …/results` answers. A
+ * derived value that cannot be worked out answers its problem in place of a
+ * value. Only the series and measures each expression names are read.
  * @summary The version's derived values, worked out from its results.
  */
-
+export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The version's own derived values, worked out from the results of the solve
+ * that wrote it. With no `version`, the version `GET …/results` answers. A
+ * derived value that cannot be worked out answers its problem in place of a
+ * value. Only the series and measures each expression names are read.
+ * @summary The version's derived values, worked out from its results.
+ */
 export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3955,6 +4641,22 @@ export type GetNetworkOutputSeriesQueryResult = NonNullable<Awaited<ReturnType<t
 export type GetNetworkOutputSeriesQueryError = ErrorType<Error>
 
 
+/**
+ * The output series of one version, in the shape and with the narrowing,
+ * window and streaming of `GET /projects/{project}/networks/{name}/series`,
+ * which reads the input series. No input series is included, and no output
+ * a solve reported as one number: those are read from
+ * `GET /projects/{project}/networks/{name}/results`.
+ *
+ * A non-finite value is kept, as its `ExtendedFloat` string, where `…/results`
+ * leaves the whole series out.
+ *
+ * With no `version` this reads the current version, as the input reads do,
+ * not the most recent solve as `…/results` does. The current version holds no
+ * results once an edit follows the solve, so a client that shows a solve's
+ * outputs names its version.
+ * @summary Read the output series a solve wrote.
+ */
 export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3967,6 +4669,22 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The output series of one version, in the shape and with the narrowing,
+ * window and streaming of `GET /projects/{project}/networks/{name}/series`,
+ * which reads the input series. No input series is included, and no output
+ * a solve reported as one number: those are read from
+ * `GET /projects/{project}/networks/{name}/results`.
+ *
+ * A non-finite value is kept, as its `ExtendedFloat` string, where `…/results`
+ * leaves the whole series out.
+ *
+ * With no `version` this reads the current version, as the input reads do,
+ * not the most recent solve as `…/results` does. The current version holds no
+ * results once an edit follows the solve, so a client that shows a solve's
+ * outputs names its version.
+ * @summary Read the output series a solve wrote.
+ */
 export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3979,6 +4697,22 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The output series of one version, in the shape and with the narrowing,
+ * window and streaming of `GET /projects/{project}/networks/{name}/series`,
+ * which reads the input series. No input series is included, and no output
+ * a solve reported as one number: those are read from
+ * `GET /projects/{project}/networks/{name}/results`.
+ *
+ * A non-finite value is kept, as its `ExtendedFloat` string, where `…/results`
+ * leaves the whole series out.
+ *
+ * With no `version` this reads the current version, as the input reads do,
+ * not the most recent solve as `…/results` does. The current version holds no
+ * results once an edit follows the solve, so a client that shows a solve's
+ * outputs names its version.
+ * @summary Read the output series a solve wrote.
+ */
 export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -3986,9 +4720,21 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The output series of one version, in the shape and with the narrowing,
+ * window and streaming of `GET /projects/{project}/networks/{name}/series`,
+ * which reads the input series. No input series is included, and no output
+ * a solve reported as one number: those are read from
+ * `GET /projects/{project}/networks/{name}/results`.
+ *
+ * A non-finite value is kept, as its `ExtendedFloat` string, where `…/results`
+ * leaves the whole series out.
+ *
+ * With no `version` this reads the current version, as the input reads do,
+ * not the most recent solve as `…/results` does. The current version holds no
+ * results once an edit follows the solve, so a client that shows a solve's
+ * outputs names its version.
  * @summary Read the output series a solve wrote.
  */
-
 export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4032,18 +4778,44 @@ export type GetNetworkOutputSeriesSuspenseQueryResult = NonNullable<Awaited<Retu
 export type GetNetworkOutputSeriesSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * The output series of one version, in the shape and with the narrowing,
+ * window and streaming of `GET /projects/{project}/networks/{name}/series`,
+ * which reads the input series. No input series is included, and no output
+ * a solve reported as one number: those are read from
+ * `GET /projects/{project}/networks/{name}/results`.
+ *
+ * A non-finite value is kept, as its `ExtendedFloat` string, where `…/results`
+ * leaves the whole series out.
+ *
+ * With no `version` this reads the current version, as the input reads do,
+ * not the most recent solve as `…/results` does. The current version holds no
+ * results once an edit follows the solve, so a client that shows a solve's
+ * outputs names its version.
+ * @summary Read the output series a solve wrote.
+ */
 export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkOutputSeriesParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The output series of one version, in the shape and with the narrowing,
+ * window and streaming of `GET /projects/{project}/networks/{name}/series`,
+ * which reads the input series. No input series is included, and no output
+ * a solve reported as one number: those are read from
+ * `GET /projects/{project}/networks/{name}/results`.
+ *
+ * A non-finite value is kept, as its `ExtendedFloat` string, where `…/results`
+ * leaves the whole series out.
+ *
+ * With no `version` this reads the current version, as the input reads do,
+ * not the most recent solve as `…/results` does. The current version holds no
+ * results once an edit follows the solve, so a client that shows a solve's
+ * outputs names its version.
+ * @summary Read the output series a solve wrote.
+ */
 export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4051,9 +4823,43 @@ export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typ
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The output series of one version, in the shape and with the narrowing,
+ * window and streaming of `GET /projects/{project}/networks/{name}/series`,
+ * which reads the input series. No input series is included, and no output
+ * a solve reported as one number: those are read from
+ * `GET /projects/{project}/networks/{name}/results`.
+ *
+ * A non-finite value is kept, as its `ExtendedFloat` string, where `…/results`
+ * leaves the whole series out.
+ *
+ * With no `version` this reads the current version, as the input reads do,
+ * not the most recent solve as `…/results` does. The current version holds no
+ * results once an edit follows the solve, so a client that shows a solve's
+ * outputs names its version.
  * @summary Read the output series a solve wrote.
  */
-
+export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The output series of one version, in the shape and with the narrowing,
+ * window and streaming of `GET /projects/{project}/networks/{name}/series`,
+ * which reads the input series. No input series is included, and no output
+ * a solve reported as one number: those are read from
+ * `GET /projects/{project}/networks/{name}/results`.
+ *
+ * A non-finite value is kept, as its `ExtendedFloat` string, where `…/results`
+ * leaves the whole series out.
+ *
+ * With no `version` this reads the current version, as the input reads do,
+ * not the most recent solve as `…/results` does. The current version holds no
+ * results once an edit follows the solve, so a client that shows a solve's
+ * outputs names its version.
+ * @summary Read the output series a solve wrote.
+ */
 export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4158,6 +4964,16 @@ export type GetNetworkOutputSeriesIndexQueryResult = NonNullable<Awaited<ReturnT
 export type GetNetworkOutputSeriesIndexQueryError = ErrorType<Error>
 
 
+/**
+ * Every output series `GET /projects/{project}/networks/{name}/results/series`
+ * would answer, keyed the same way, with the count of values it holds in
+ * place of the values. No value is read. A component that holds no value of
+ * an output is not listed under it, so this says which components hold each.
+ *
+ * `version`, `type`, `attribute` and `component` read and narrow it as they
+ * do the output read.
+ * @summary List which output series a solve wrote, and how long each is.
+ */
 export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4170,6 +4986,16 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every output series `GET /projects/{project}/networks/{name}/results/series`
+ * would answer, keyed the same way, with the count of values it holds in
+ * place of the values. No value is read. A component that holds no value of
+ * an output is not listed under it, so this says which components hold each.
+ *
+ * `version`, `type`, `attribute` and `component` read and narrow it as they
+ * do the output read.
+ * @summary List which output series a solve wrote, and how long each is.
+ */
 export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4182,6 +5008,16 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every output series `GET /projects/{project}/networks/{name}/results/series`
+ * would answer, keyed the same way, with the count of values it holds in
+ * place of the values. No value is read. A component that holds no value of
+ * an output is not listed under it, so this says which components hold each.
+ *
+ * `version`, `type`, `attribute` and `component` read and narrow it as they
+ * do the output read.
+ * @summary List which output series a solve wrote, and how long each is.
+ */
 export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4189,9 +5025,15 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Every output series `GET /projects/{project}/networks/{name}/results/series`
+ * would answer, keyed the same way, with the count of values it holds in
+ * place of the values. No value is read. A component that holds no value of
+ * an output is not listed under it, so this says which components hold each.
+ *
+ * `version`, `type`, `attribute` and `component` read and narrow it as they
+ * do the output read.
  * @summary List which output series a solve wrote, and how long each is.
  */
-
 export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4235,18 +5077,32 @@ export type GetNetworkOutputSeriesIndexSuspenseQueryResult = NonNullable<Awaited
 export type GetNetworkOutputSeriesIndexSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * Every output series `GET /projects/{project}/networks/{name}/results/series`
+ * would answer, keyed the same way, with the count of values it holds in
+ * place of the values. No value is read. A component that holds no value of
+ * an output is not listed under it, so this says which components hold each.
+ *
+ * `version`, `type`, `attribute` and `component` read and narrow it as they
+ * do the output read.
+ * @summary List which output series a solve wrote, and how long each is.
+ */
 export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkOutputSeriesIndexParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every output series `GET /projects/{project}/networks/{name}/results/series`
+ * would answer, keyed the same way, with the count of values it holds in
+ * place of the values. No value is read. A component that holds no value of
+ * an output is not listed under it, so this says which components hold each.
+ *
+ * `version`, `type`, `attribute` and `component` read and narrow it as they
+ * do the output read.
+ * @summary List which output series a solve wrote, and how long each is.
+ */
 export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4254,9 +5110,31 @@ export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnTyp
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Every output series `GET /projects/{project}/networks/{name}/results/series`
+ * would answer, keyed the same way, with the count of values it holds in
+ * place of the values. No value is read. A component that holds no value of
+ * an output is not listed under it, so this says which components hold each.
+ *
+ * `version`, `type`, `attribute` and `component` read and narrow it as they
+ * do the output read.
  * @summary List which output series a solve wrote, and how long each is.
  */
-
+export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every output series `GET /projects/{project}/networks/{name}/results/series`
+ * would answer, keyed the same way, with the count of values it holds in
+ * place of the values. No value is read. A component that holds no value of
+ * an output is not listed under it, so this says which components hold each.
+ *
+ * `version`, `type`, `attribute` and `component` read and narrow it as they
+ * do the output read.
+ * @summary List which output series a solve wrote, and how long each is.
+ */
 export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4360,6 +5238,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type GetNetworkOutputSeriesCsvMutationVariables = {project: string;name: string;data: SeriesCsvSelection}
 
     /**
+ * Writes the output series of one attribute, across the components the body
+ * names, at the version it names, as a CSV attachment laid out and spelled
+ * exactly as `POST /projects/{project}/networks/{name}/series:csv` writes the
+ * input series. A non-finite value is written as `NaN`, `Infinity` or
+ * `-Infinity`. The series import takes no output, so the file is for reading,
+ * not for sending back. Nothing is written to the network.
  * @summary Download one attribute's output series across a set of components as a CSV.
  */
 export const useGetNetworkOutputSeriesCsv = <TError = ErrorType<Error>,
@@ -4464,6 +5348,19 @@ export type GetNetworkOutputSeriesItemQueryResult = NonNullable<Awaited<ReturnTy
 export type GetNetworkOutputSeriesItemQueryError = ErrorType<Error>
 
 
+/**
+ * One output series, with the timesteps it is aligned to and the version it
+ * was read at, read as
+ * `GET /projects/{project}/networks/{name}/results/series` reads it. A
+ * version that holds no successful solve's results answers 409
+ * `network-not-solved`. Otherwise a component that holds no such output
+ * answers 404 `series-not-found`, and a component the version does not hold
+ * answers 404 `component-not-found`; neither check reads the network's
+ * series.
+ *
+ * `version`, `offset` and `limit` read as they do on the output read.
+ * @summary Read one output series a solve wrote.
+ */
 export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4479,6 +5376,19 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One output series, with the timesteps it is aligned to and the version it
+ * was read at, read as
+ * `GET /projects/{project}/networks/{name}/results/series` reads it. A
+ * version that holds no successful solve's results answers 409
+ * `network-not-solved`. Otherwise a component that holds no such output
+ * answers 404 `series-not-found`, and a component the version does not hold
+ * answers 404 `component-not-found`; neither check reads the network's
+ * series.
+ *
+ * `version`, `offset` and `limit` read as they do on the output read.
+ * @summary Read one output series a solve wrote.
+ */
 export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4494,6 +5404,19 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One output series, with the timesteps it is aligned to and the version it
+ * was read at, read as
+ * `GET /projects/{project}/networks/{name}/results/series` reads it. A
+ * version that holds no successful solve's results answers 409
+ * `network-not-solved`. Otherwise a component that holds no such output
+ * answers 404 `series-not-found`, and a component the version does not hold
+ * answers 404 `component-not-found`; neither check reads the network's
+ * series.
+ *
+ * `version`, `offset` and `limit` read as they do on the output read.
+ * @summary Read one output series a solve wrote.
+ */
 export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4504,9 +5427,18 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * One output series, with the timesteps it is aligned to and the version it
+ * was read at, read as
+ * `GET /projects/{project}/networks/{name}/results/series` reads it. A
+ * version that holds no successful solve's results answers 409
+ * `network-not-solved`. Otherwise a component that holds no such output
+ * answers 404 `series-not-found`, and a component the version does not hold
+ * answers 404 `component-not-found`; neither check reads the network's
+ * series.
+ *
+ * `version`, `offset` and `limit` read as they do on the output read.
  * @summary Read one output series a solve wrote.
  */
-
 export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4556,6 +5488,19 @@ export type GetNetworkOutputSeriesItemSuspenseQueryResult = NonNullable<Awaited<
 export type GetNetworkOutputSeriesItemSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * One output series, with the timesteps it is aligned to and the version it
+ * was read at, read as
+ * `GET /projects/{project}/networks/{name}/results/series` reads it. A
+ * version that holds no successful solve's results answers 409
+ * `network-not-solved`. Otherwise a component that holds no such output
+ * answers 404 `series-not-found`, and a component the version does not hold
+ * answers 404 `component-not-found`; neither check reads the network's
+ * series.
+ *
+ * `version`, `offset` and `limit` read as they do on the output read.
+ * @summary Read one output series a solve wrote.
+ */
 export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4565,15 +5510,19 @@ export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType
     params: undefined |  GetNetworkOutputSeriesItemParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    type: string,
-    attribute: string,
-    componentName: string,
-    params?: GetNetworkOutputSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One output series, with the timesteps it is aligned to and the version it
+ * was read at, read as
+ * `GET /projects/{project}/networks/{name}/results/series` reads it. A
+ * version that holds no successful solve's results answers 409
+ * `network-not-solved`. Otherwise a component that holds no such output
+ * answers 404 `series-not-found`, and a component the version does not hold
+ * answers 404 `component-not-found`; neither check reads the network's
+ * series.
+ *
+ * `version`, `offset` and `limit` read as they do on the output read.
+ * @summary Read one output series a solve wrote.
+ */
 export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -4584,9 +5533,40 @@ export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * One output series, with the timesteps it is aligned to and the version it
+ * was read at, read as
+ * `GET /projects/{project}/networks/{name}/results/series` reads it. A
+ * version that holds no successful solve's results answers 409
+ * `network-not-solved`. Otherwise a component that holds no such output
+ * answers 404 `series-not-found`, and a component the version does not hold
+ * answers 404 `component-not-found`; neither check reads the network's
+ * series.
+ *
+ * `version`, `offset` and `limit` read as they do on the output read.
  * @summary Read one output series a solve wrote.
  */
-
+export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkOutputSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One output series, with the timesteps it is aligned to and the version it
+ * was read at, read as
+ * `GET /projects/{project}/networks/{name}/results/series` reads it. A
+ * version that holds no successful solve's results answers 409
+ * `network-not-solved`. Otherwise a component that holds no such output
+ * answers 404 `series-not-found`, and a component the version does not hold
+ * answers 404 `component-not-found`; neither check reads the network's
+ * series.
+ *
+ * `version`, `offset` and `limit` read as they do on the output read.
+ * @summary Read one output series a solve wrote.
+ */
 export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
  project: string,
     name: string,

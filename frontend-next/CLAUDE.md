@@ -10,19 +10,29 @@ comments and docstrings. `.github/CLAUDE.md` holds the rules every workflow foll
 
 ## Design and code
 
-Two sources, and each decides one half.
+**"The design" is the redesign's high-fidelity prototype,** an app our design team built
+in place of static screens. Each epic names where it runs and the files that draw its
+screens; its numbered decision comments (`D651: …`) carry the design team's reasoning.
 
-- **The design prototype decides what the user sees:** layout, spacing, type, colour,
-  motion, copy and interaction. It is a separate throwaway app; each epic names its
-  location and the files that draw its screens, and its numbered `D123` comments carry
-  the designer's reasoning. Read it for behaviour, then write the code to this tree's
-  rules. Its code is unreviewed: no file, component, hook or dependency comes over from
-  it.
-- **`frontend/` decides how the code is built:** routes, state, data fetching, the SDK and
-  tests. Port from it only what can be reshaped to match the design; a `frontend/` screen
-  is never the design.
-- **A state the prototype does not draw is undesigned.** Raise it on the issue rather
-  than build it from guesswork.
+**This tree looks and behaves exactly as the design renders in the browser, and is built
+as `frontend/` is built.** Port neither: the design's code has no architecture, and
+`frontend/`'s screens are the old look.
+
+- **The design decides what the user sees and does:** layout, spacing, type, colour,
+  motion, copy, the control each choice uses, and how a flow moves. Read its source as a
+  spec for exact values, then rebuild with this tree's primitives, tokens, Lingui and
+  layers.
+- **The design is the default in its `src/lib/style-lab.ts`.** Some screens have
+  alternatives behind switches there; an option marked archived or "Was:", and a
+  component's fallback branch, are not the design.
+- **`frontend/` decides how the code is built and what a feature can do:** routes, state,
+  data fetching, forms, validation, errors, tests, and every option and state the API
+  offers.
+- **An undesigned state is one `frontend/` or the API has and the design does not draw:**
+  loading, empty, an error, a refusal, an option. Expect them on every screen. Before
+  building a screen, list its undesigned states, draw each in the design's own patterns
+  (its dialogs, rows and fields), and record each as a decision in the PR. The epic's
+  Design changes name most of them.
 
 ## Setting things up
 
@@ -49,6 +59,10 @@ concrete demands it.
   are stale.
 - `vite dev` and `vite build` regenerate the route tree; `make routes` is for when
   neither has run.
+- **The TanStack devtools are opt-in:** `VITE_TANSTACK_DEVTOOLS=true` in `.env.local`
+  shows them in `dev`, so a fork's `dev` shows none, and no build carries them. No
+  `@tanstack/devtools-vite`: its dev server takes unauthenticated install commands on a
+  local port.
 
 ## Layer rules
 
@@ -134,11 +148,13 @@ Change a row there and in this table together.
   `src/ui/`. The CLI writes `import { cn } from "cn"`; point it at `@/lib/utils`, which
   knows the tokens. A component built from them goes flat in `src/components/`. Flat
   directories, not atomic design.
-- **`src/styles.css` stays lean: ShadCN's variables, plus a token only for a value the
-  design uses on more than one screen.** A one-off size, offset or effect takes the
-  nearest step of Tailwind's own scale (`text-xl`, `top-23.5`), and an arbitrary value
-  (`text-[1.625rem]`) only when no step fits. Outside `src/ui` a colour still names a
-  token: Biome's `noTailwindRawColors` rejects a raw one.
+- **`src/styles.css` stays lean: shadcn's variables, plus a token only for what they and
+  Tailwind's scale cannot say:** a themed value, or one used across features. A one-off
+  size, offset or effect takes the nearest step of Tailwind's scale (`text-xl`,
+  `top-23.5`), and an arbitrary value (`text-[1.625rem]`) only when no step fits. The
+  radius scale steps off `--radius` (`0.625rem`, shadcn's default), so a corner takes the
+  nearest step. Outside `src/ui` a colour still names a token: Biome's
+  `noTailwindRawColors` rejects a raw one.
 - **Content that scrolls inside a container goes in `ScrollArea` from `@/ui/scroll-area`,**
   not a bare `overflow-*-auto`, with `orientation="horizontal"` for a sideways one. Its
   viewport draws the same thin scrollbar on Windows as on macOS, and fades each edge along
@@ -172,7 +188,7 @@ is the exception to flat directories under `src/components`.
 
 ## Text and formatting
 
-The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
+Its spec is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 
 - **Every user-facing string goes through Lingui,** attributes included: `` t`Run solve` ``
   from `useLingui()` in `@lingui/react/macro`. `<Trans>` only where the message holds
@@ -200,9 +216,16 @@ The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 
 ## Pull requests
 
-A PR that changes what the app looks like embeds a light and a dark screenshot of each
-affected screen, at 1440x900. These stand in for Playwright screenshot baselines, which
-`frontend-next/e2e` does not keep.
+**A PR that changes what the app looks like proves it matches the design before it
+leaves draft.** For each state it changes, light and dark at 1440x900:
+
+- a state the design draws: the design and this tree side by side, then every difference
+  between them, each fixed or named as a Design change;
+- an undesigned state: this tree beside the design screen whose pattern it borrows,
+  captioned with its decision.
+
+These stand in for Playwright screenshot baselines, which `frontend-next/e2e` does not
+keep.
 
 ## Style
 

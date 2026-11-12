@@ -25,7 +25,7 @@ export function ProjectCard({ project }: { project: Project }) {
 			<Link
 				to="/projects/$project"
 				params={{ project: project.name }}
-				className="flex min-h-29 flex-col justify-between gap-3 rounded-panel border bg-card px-4 py-3.5 transition-colors group-hover/card:border-border-strong"
+				className="flex min-h-29 flex-col justify-between gap-3 rounded-xl border bg-card px-4 py-3.5 transition-colors group-hover/card:border-border-strong"
 			>
 				<span className="truncate pe-8 text-base font-medium">
 					<ProjectName name={project.name} />
