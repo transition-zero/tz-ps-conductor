@@ -310,17 +310,16 @@ test("an accepted cancel moves focus to Solve, which replaces Cancel solve", asy
 	);
 });
 
-test("the ⋯ menu's items are disabled and say they are coming soon", async () => {
+test("the ⋯ menu's items are disabled", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Network menu" }),
 	);
 	const menu = within(await screen.findByRole("menu"));
 	const items = menu.getAllByRole("menuitem");
-
-	// Act
-	await userEvent.hover(items[1] as HTMLElement);
 
 	// Assert
 	expect(items.map((item) => item.textContent)).toEqual([
@@ -331,9 +330,4 @@ test("the ⋯ menu's items are disabled and say they are coming soon", async () 
 	for (const item of items) {
 		expect(item).toHaveAttribute("aria-disabled", "true");
 	}
-	await waitFor(() =>
-		expect(
-			document.querySelector('[data-slot="tooltip-content"]'),
-		).toHaveTextContent("Coming soon"),
-	);
 });

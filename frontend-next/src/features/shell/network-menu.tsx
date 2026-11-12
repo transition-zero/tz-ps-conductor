@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { ComingSoon } from "@/components/coming-soon";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -27,34 +26,19 @@ export function NetworkMenu() {
 				<EllipsisIcon strokeWidth={1.75} />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-57.5">
-				<ComingSoon>
-					<DropdownMenuItem
-						disabled
-						className="data-disabled:pointer-events-auto"
-					>
-						<CopyIcon />
-						{t`Make a copy…`}
-					</DropdownMenuItem>
-				</ComingSoon>
-				<ComingSoon>
-					<DropdownMenuItem
-						disabled
-						className="data-disabled:pointer-events-auto"
-					>
-						<FolderInputIcon />
-						{t`Move to project…`}
-					</DropdownMenuItem>
-				</ComingSoon>
+				<DropdownMenuItem disabled>
+					<CopyIcon />
+					{t`Make a copy…`}
+				</DropdownMenuItem>
+				<DropdownMenuItem disabled>
+					<FolderInputIcon />
+					{t`Move to project…`}
+				</DropdownMenuItem>
 				<DropdownMenuSeparator />
-				<ComingSoon>
-					<DropdownMenuItem
-						disabled
-						className="data-disabled:pointer-events-auto"
-					>
-						<DownloadIcon />
-						{t`Export netCDF`}
-					</DropdownMenuItem>
-				</ComingSoon>
+				<DropdownMenuItem disabled>
+					<DownloadIcon />
+					{t`Export netCDF`}
+				</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

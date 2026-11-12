@@ -259,22 +259,17 @@ test("picking v1 in the badge menu opens it read-only with Restore in the row", 
 	).toBeVisible();
 });
 
-test("Make a copy… is disabled and says it is coming soon", async () => {
+test("Make a copy… is disabled", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
-	const menu = await openMenu();
-	const copy = await menu.findByRole("menuitem", { name: "Make a copy…" });
 
 	// Act
-	await userEvent.hover(copy.parentElement as HTMLElement);
+	const menu = await openMenu();
 
 	// Assert
-	expect(copy).toHaveAttribute("aria-disabled", "true");
-	await waitFor(() =>
-		expect(
-			document.querySelector('[data-slot="tooltip-content"]'),
-		).toHaveTextContent("Coming soon"),
-	);
+	expect(
+		await menu.findByRole("menuitem", { name: "Make a copy…" }),
+	).toHaveAttribute("aria-disabled", "true");
 });
 
 test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", async () => {

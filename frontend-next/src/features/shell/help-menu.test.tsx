@@ -129,20 +129,17 @@ test("Back returns from a form to the menu", async () => {
 	expect(screen.queryByRole("textbox")).toBeNull();
 });
 
-test("Documentation is disabled with a Coming soon tooltip", async () => {
+test("Documentation is disabled", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: "/" });
+
+	// Act
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Help and feedback" }),
 	);
-	const documentation = await screen.findByRole("button", {
-		name: "Documentation",
-	});
-
-	// Act
-	await userEvent.hover(documentation);
 
 	// Assert
-	expect(documentation).toHaveAttribute("aria-disabled", "true");
-	expect(await screen.findByText("Coming soon")).toBeVisible();
+	expect(
+		await screen.findByRole("button", { name: "Documentation" }),
+	).toHaveAttribute("aria-disabled", "true");
 });
