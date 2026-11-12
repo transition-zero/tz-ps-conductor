@@ -97,7 +97,9 @@ def test_each_pass_and_its_loop_over_a_list_keep_their_output(steps: types.Modul
     assert [run.get_step_output(key) for key in keys] == [15.0, 18.0, 25.0, 25.0]
 
 
-def test_a_pass_keeps_its_output_as_it_was_when_the_pass_ended(steps: types.ModuleType) -> None:
+def test_a_pass_and_its_loop_keep_their_output_as_it_was_when_each_ended(
+    steps: types.ModuleType,
+) -> None:
     # Arrange
     body = LoopBody().add_step("append", steps.append, LoopInput(), LoopItem())
     workflow = (
@@ -106,6 +108,7 @@ def test_a_pass_keeps_its_output_as_it_was_when_the_pass_ended(steps: types.Modu
         .add_step("amounts", steps.list_amounts, Var("start"), amounts=[5, 3])
         .add_step("first", steps.begin, Var("start"))
         .add_for_each("count", start=Output("first"), items=Output("amounts"), body=body)
+        .add_step("after", steps.append, Output("count"), 9)
     )
 
     # Act
@@ -114,6 +117,7 @@ def test_a_pass_keeps_its_output_as_it_was_when_the_pass_ended(steps: types.Modu
     # Assert
     assert run.get_step_output("count/1") == [1.0, 5.0]
     assert run.get_step_output("count/2") == [1.0, 5.0, 3.0]
+    assert run.get_step_output("count") == [1.0, 5.0, 3.0]
 
 
 def test_each_pass_of_a_loop_until_keeps_the_value_that_it_passes_on(
