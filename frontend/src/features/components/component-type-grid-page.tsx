@@ -64,6 +64,7 @@ import {
 	useColumnChoice,
 } from "./grid/column-chooser";
 import {
+	canAddSeries,
 	componentColumns,
 	DRAFT_ROW_CLASSES,
 	exportedRow,
@@ -402,7 +403,30 @@ export function ComponentTypeGridPage({
 			selectedRows.length > 0
 				? selectedRows
 				: rows.filter((row) => ids.has(row.key) && row.status !== "deleted");
+		const [rowId] = range.rowIds;
+		const [colId] = range.colIds;
+		const row =
+			range.rowIds.length === 1
+				? rows.find((one) => one.key === rowId)
+				: undefined;
+		const field =
+			range.colIds.length === 1
+				? fields.find((one) => one.name === colId)
+				: undefined;
+		const addSeries =
+			row !== undefined &&
+			field !== undefined &&
+			canAddSeries(field, row, shownSeries)
+				? [
+						{
+							label: "Add series",
+							icon: <ChartLineIcon />,
+							onSelect: () => openSeries(field, row),
+						},
+					]
+				: [];
 		return [
+			...addSeries,
 			{
 				label: "Set selected cells…",
 				icon: <CursorTextIcon />,

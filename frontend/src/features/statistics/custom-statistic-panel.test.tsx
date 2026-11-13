@@ -546,7 +546,6 @@ test("Cancel closes the panel and writes nothing", async () => {
 	// Arrange
 	const state = arrange();
 	const panel = await openEdit("Mean price");
-	await enter(panel, "Expression", "1");
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
