@@ -8,7 +8,12 @@
 
 language js
 
-or { JsModuleSource(), JsImportCallExpression() } as $source where {
-	$source <: r"(?:import\s*\(\s*)?[\"']@tanstack/[a-z-]*devtools.*",
+or {
+	JsModuleSource() as $source,
+	JsImportCallExpression() as $call where {
+		$call <: contains JsStringLiteralExpression() as $source
+	}
+} where {
+	$source <: r"[\"']@tanstack/[a-z-]*devtools.*",
 	register_diagnostic(span=$source, message="The devtools load only from src/devtools.tsx: inside the route tree they throw on unmount under jsdom.")
 }

@@ -16,7 +16,7 @@ or { JsxAttribute(name=r"className"), `cn($_)`, `cva($_)` } as $owner where {
 		JsxString(),
 		JsStringLiteralExpression(),
 		JsTemplateChunkElement(),
-		JsLiteralMemberName()
+		JsLiteralMemberName() as $key where { $key <: within `cn($_)` }
 	} as $classes where {
 		$classes <: not within or { `$_ === $_`, `$_ !== $_`, `$_ == $_`, `$_ != $_` },
 		$classes <: r"(?s)(?:.*[\s\"'`:!])?-?(?:(?:ml|mr|pl|pr|left|right|scroll-ml|scroll-mr|scroll-pl|scroll-pr)-[^\s\"'`]*|(?:border-l|border-r|rounded-l|rounded-r|rounded-tl|rounded-tr|rounded-bl|rounded-br)(?:-[^\s\"'`]*)?|text-left|text-right|float-left|float-right|clear-left|clear-right)(?:[\s\"'`].*)?"

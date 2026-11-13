@@ -6,7 +6,12 @@
 
 language js
 
-or { JsModuleSource(), JsImportCallExpression() } as $source where {
-	$source <: r"(?:import\s*\(\s*)?[\"']cn[\"'].*",
+or {
+	JsModuleSource() as $source,
+	JsImportCallExpression() as $call where {
+		$call <: contains JsStringLiteralExpression() as $source
+	}
+} where {
+	$source <: r"[\"']cn[\"']",
 	register_diagnostic(span=$source, message="Import cn from @/lib/utils, which knows the tokens.")
 }

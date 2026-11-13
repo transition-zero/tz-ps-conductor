@@ -64,8 +64,8 @@ person's approval first,** and states its reason.
   or a feature's wrapper that fixes its parameters, so both use the same query key and
   the component reads what the route loaded.
 - **`beforeLoad` awaits `queryClient.query({ ...options, staleTime: "static" })` for
-  what the page cannot render without,** and holds any redirect that depends on data. The rest loads in `loader`,
-  with a `pendingComponent` drawn while it does.
+  what the page cannot render without,** and holds any redirect that depends on data.
+  The rest loads in `loader`, with a `pendingComponent` drawn while it does.
 - **A write invalidates what it changed where it lands** (`onSuccess`, a poll that sees
   a run settle) with the SDK's `get…QueryKey`. No per-resource invalidation files.
 - **An API 404 is `isApiNotFound` from `@/lib/errors`:**

@@ -7,7 +7,12 @@
 
 language js
 
-or { JsModuleSource(), JsImportCallExpression() } as $source where {
-	$source <: r"(?:import\s*\(\s*)?[\"']lucide-react[\"'].*",
+or {
+	JsModuleSource() as $source,
+	JsImportCallExpression() as $call where {
+		$call <: contains JsStringLiteralExpression() as $source
+	}
+} where {
+	$source <: r"[\"']lucide-react[\"']",
 	register_diagnostic(span=$source, message="Import icons from @/ui/icons, the one place that imports lucide-react.")
 }

@@ -7,7 +7,12 @@
 
 language js
 
-or { JsModuleSource(), JsImportCallExpression() } as $source where {
-	$source <: r"(?:import\s*\(\s*)?[\"'](?:\./)*\.\.(?:[/\"'].*)?",
+or {
+	JsModuleSource() as $source,
+	JsImportCallExpression() as $call where {
+		$call <: contains JsStringLiteralExpression() as $source
+	}
+} where {
+	$source <: r"[\"'](?:\./)*\.\.(?:/.*)?[\"']",
 	register_diagnostic(span=$source, message="Import through @/, not a ../ path.")
 }

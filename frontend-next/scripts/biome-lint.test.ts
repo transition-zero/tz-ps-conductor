@@ -402,6 +402,18 @@ test.each([
 		`import { cn } from "@/lib/utils";\nexport const X = ({ open }: { open: boolean }) => <div className={cn({ "ml-2": open })} />;`,
 		PLUGIN.logical,
 	],
+	[
+		"a relative dynamic import across lines",
+		"src/features/x.ts",
+		`export const x = () =>\n\timport(\n\t\t"../components/a-module-with-a-name-long-enough-to-wrap"\n\t);`,
+		PLUGIN.relative,
+	],
+	[
+		"a dynamic import of lucide-react behind a comment",
+		"src/features/x.ts",
+		`export const x = () =>\n\timport(\n\t\t// lazy\n\t\t"lucide-react"\n\t);`,
+		PLUGIN.lucide,
+	],
 ])("%s fails", (_, file, content, message) => {
 	// Act
 	const categories = lint(file, content);
@@ -510,6 +522,16 @@ test.each([
 		"a namespace import of the test helpers",
 		"src/features/x.test.tsx",
 		`import * as r from "@/test/render";\nexport const x = r.renderWithRouter;`,
+	],
+	[
+		"a cva variant named like a class",
+		"src/components/x.ts",
+		`import { cva } from "class-variance-authority";\nexport const x = cva("flex", { variants: { icon: { "left-icon": "flex-row" } } });`,
+	],
+	[
+		"an object key in a className outside cn",
+		"src/features/x.tsx",
+		`export const X = () => <div className={Object.values({ "left-panel": "ms-2" }).join(" ")} />;`,
 	],
 ])("%s passes", (_, file, content) => {
 	// Act
