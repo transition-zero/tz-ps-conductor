@@ -79,6 +79,7 @@ from tz_ps_composer import (
     VersionNotFoundError,
     get_config,
     get_import_store,
+    get_run_retention,
     get_runner,
     get_warehouse,
     start_root_lock,
@@ -753,6 +754,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     try:
         # Before anything opens the root, so a second process on it touches nothing.
         start_root_lock()
+        # A plan nobody offers stops the start here, before the server answers anything.
+        get_run_retention()
         # A versioned backend opens its storage here, so an unusable root stops
         # startup before the runner recovers jobs against it.
         get_warehouse()

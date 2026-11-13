@@ -33,7 +33,7 @@ from tz_ps_durable_runner import (
     submit_measures_backfill,
 )
 from tz_ps_local_objectstore import LocalObjectStore
-from tz_ps_models import Config
+from tz_ps_models import Config, RunRetention
 from tz_ps_models.framework import Framework
 from tz_ps_ports import (
     FILE_LOADER_ENTRY_POINT_GROUP,
@@ -59,6 +59,7 @@ from tz_ps_composer.capabilities import (
     Capabilities,
     CapabilityReason,
     build_network_history,
+    build_run_history,
     build_run_measures,
 )
 from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
@@ -71,6 +72,7 @@ from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_composer.root_lock import RootLock
+from tz_ps_composer.run_history import RETENTION_BY_PLAN, RunHistoryConfig
 from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
 from tz_ps_composer.visible_memory import read_visible_memory_bytes
@@ -538,7 +540,12 @@ def build_capabilities() -> Capabilities:
     return Capabilities(
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
+        run_history=build_run_history(get_run_retention()),
     )
+
+
+def get_run_retention() -> RunRetention:
+    return RETENTION_BY_PLAN[get_config(RunHistoryConfig).plan]
 
 
 def _read_raw_sections() -> dict[str, object]:

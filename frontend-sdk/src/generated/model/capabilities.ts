@@ -62,4 +62,6 @@ export interface Capabilities {
   network_history: Capability;
   /** Whether the server keeps the measures each run computes, such as a component's supply or capex. When it does not, a solve still succeeds, and its measures and per-cell constraint duals cannot be read. */
   run_measures: Capability;
+  /** Whether this server's plan keeps the earlier runs of a workflow. The free plan (`free-plan`) keeps only the latest run of each workflow; a paid plan (`paid-plan`) keeps the earlier runs. Either way the server keeps a run for a fixed number of days, which the `detail` gives. */
+  run_history: Capability;
 }

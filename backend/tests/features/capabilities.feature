@@ -84,3 +84,22 @@ Feature: What this server can do
     And the capabilities are read again with the ETag they were served
     Then the API answers 200
     And network history is not available, because "configured"
+
+  Scenario: A server whose config names no plan keeps only the latest run of each workflow
+    Given a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the API answers 200
+    And run history is not available, because "free-plan"
+    And the run history detail is "The free plan keeps only the latest run of each workflow, for 30 days."
+
+  Scenario: A server on the paid plan keeps the earlier runs of each workflow
+    Given a running API on the "paid" plan
+    When the capabilities are read
+    Then the API answers 200
+    And run history is available, because "paid-plan"
+    And the run history detail is "This plan keeps every run of each workflow, for 30 days."
+
+  Scenario: A server whose config names a plan nobody offers does not start
+    Given a config that names the "gold" plan
+    When the API starts
+    Then the start fails, naming the "run_history" config

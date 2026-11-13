@@ -897,5 +897,11 @@ export function capabilities(
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
 		},
+		run_history: {
+			is_available: false,
+			reason: "free-plan",
+			detail:
+				"The free plan keeps only the latest run of each workflow, for 30 days.",
+		},
 	};
 }
