@@ -531,6 +531,55 @@ test("the project list leaves out Unassigned and offers New project last", async
 	]);
 });
 
+function listProjectsPaged(count: number) {
+	return getListProjectsMockHandler(({ request }) => {
+		const params = new URL(request.url).searchParams;
+		const limit = Number(params.get("limit"));
+		const offset = Number(params.get("offset") ?? 0);
+		const items = Array.from({ length: count }, (_, i) =>
+			getGetProjectResponseMock({
+				name: `p${i + 1}`,
+				network_count: 1,
+				last_updated_at: minutesAgo(i + 1),
+			}),
+		).slice(offset, offset + limit);
+		return { items, total: count, limit, offset };
+	});
+}
+
+test("a project beyond the first page of 200 can be chosen", async () => {
+	// Arrange
+	server.use(listProjectsPaged(250));
+	const { dialog } = await openDialog();
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+
+	// Act
+	await userEvent.click(await screen.findByRole("option", { name: "p250" }));
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+		"p250",
+	);
+});
+
+test("a new project's name is checked against projects beyond the first page", async () => {
+	// Arrange
+	server.use(listProjectsPaged(250));
+	const { dialog } = await openDialog();
+	await chooseProject(dialog, "New project");
+
+	// Act
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Project name" }),
+		"{Control>}a{/Control}p250",
+	);
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A project of that name already exists.",
+	);
+});
+
 test("choosing New project offers the next free Project number, checked as typed", async () => {
 	// Arrange
 	server.use(

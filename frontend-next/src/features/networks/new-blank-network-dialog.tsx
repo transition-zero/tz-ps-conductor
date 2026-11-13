@@ -10,7 +10,6 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getListProjectsQueryKey,
-	getListProjectsQueryOptions,
 	useCreateProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
@@ -28,6 +27,7 @@ import {
 } from "@/features/networks/time-axis/utils";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { UNASSIGNED } from "@/features/projects/constants";
+import { useAllProjects } from "@/features/projects/use-all-projects";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -110,12 +110,10 @@ function NewBlankNetworkForm({
 	const [takenProject, setTakenProject] = useState<string>();
 	const [problem, setProblem] = useState<string>();
 
-	const projects = useQuery(
-		getListProjectsQueryOptions({ sort: "-last_updated_at", limit: 200 }),
-	);
+	const projects = useAllProjects();
 	const frameworks = useQuery(getListFrameworksQueryOptions());
 
-	const projectNames = projects.data?.items.map((item) => item.name) ?? [];
+	const projectNames = projects.items?.map((item) => item.name) ?? [];
 	const owned = projectNames.filter((name) => name !== UNASSIGNED);
 	const frameworkNames = frameworks.data?.items.map((item) => item.name) ?? [];
 	const defaultProject = initialProject ?? owned[0] ?? NEW_PROJECT;
@@ -217,9 +215,9 @@ function NewBlankNetworkForm({
 	const projectNameSuggestion = nextNewName(t`Project`, projectNames);
 
 	useEffect(() => {
-		if (projects.data && !form.getFieldMeta("project")?.isDirty)
+		if (projects.items && !form.getFieldMeta("project")?.isDirty)
 			form.setFieldValue("project", defaultProject, { dontUpdateMeta: true });
-	}, [form, projects.data, defaultProject]);
+	}, [form, projects.items, defaultProject]);
 	useEffect(() => {
 		if (frameworks.data && !form.getFieldMeta("framework")?.isDirty)
 			form.setFieldValue("framework", defaultFramework, {
@@ -227,11 +225,11 @@ function NewBlankNetworkForm({
 			});
 	}, [form, frameworks.data, defaultFramework]);
 	useEffect(() => {
-		if (projects.data && !form.getFieldMeta("projectName")?.isDirty)
+		if (projects.isSuccess && !form.getFieldMeta("projectName")?.isDirty)
 			form.setFieldValue("projectName", projectNameSuggestion, {
 				dontUpdateMeta: true,
 			});
-	}, [form, projects.data, projectNameSuggestion]);
+	}, [form, projects.isSuccess, projectNameSuggestion]);
 	useEffect(() => {
 		if (
 			values.project !== "" &&
