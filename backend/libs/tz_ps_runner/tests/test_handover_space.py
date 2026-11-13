@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_datawarehouse import RunStore
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import FailureReason, HandoverKeys, ObjectKey, Outcome
 from tz_ps_ports import ObjectStore
 from tz_ps_runner import HandoverSpace, discard_orphan_handovers
@@ -18,8 +19,8 @@ def object_store() -> ObjectStore:
 
 
 @pytest.fixture
-def space(object_store: ObjectStore) -> HandoverSpace:
-    return HandoverSpace(object_store)
+def space(object_store: ObjectStore, handover_writer: SolvedNetworkWriter) -> HandoverSpace:
+    return HandoverSpace(object_store, handover_writer)
 
 
 def _write(space: HandoverSpace, job_id: str, attempt: int) -> None:
@@ -42,12 +43,15 @@ class TestWhereTheObjectsSit:
             series=ObjectKey("handover/job-7/1/input/series.parquet"),
         )
 
-    def test_the_output_sits_under_its_own_segment(self, space: HandoverSpace) -> None:
+    def test_the_output_sits_under_its_own_segment_with_its_run_values(
+        self, space: HandoverSpace
+    ) -> None:
         record = space.build_output_handover("job-7", 1).as_record()
 
         assert record == HandoverKeys(
             topology=ObjectKey("handover/job-7/1/output/topology.json"),
             series=ObjectKey("handover/job-7/1/output/series.parquet"),
+            run_values=ObjectKey("handover/job-7/1/output/run_values.parquet"),
         )
 
     def test_two_attempts_of_one_job_do_not_share_a_key(self, space: HandoverSpace) -> None:
@@ -162,11 +166,11 @@ class TestJobIds:
         assert space.list_job_ids() == ["job-7", "job-8"]
 
 
-def test_an_object_at_the_prefix_itself_names_no_job() -> None:
+def test_an_object_at_the_prefix_itself_names_no_job(handover_writer: SolvedNetworkWriter) -> None:
     # iterate_keys_under answers a key at the prefix as well as under it, so a split
     # would read past the end of a one-segment key.
     store = InMemoryObjectStore()
-    space = HandoverSpace(store)
+    space = HandoverSpace(store, handover_writer)
     with store.open_for_write(ObjectKey("handover")) as stream:
         stream.write(b"not a job's object")
 

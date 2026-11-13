@@ -4,31 +4,38 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, delete, insert, select
+from sqlalchemy import Row, Select, insert, select
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
+    AuthoringStep,
     ComponentKey,
     ComponentSelection,
     CopiedFrom,
     HeldSeries,
+    MeasureFailure,
     NetworkAlias,
     NetworkAwaitingSeries,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
+    RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -38,6 +45,7 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
@@ -61,10 +69,13 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
     build_change_without_outputs,
     build_components_change,
     build_constraints_change,
+    build_derived_values_change,
     build_fields,
+    build_inputs_change,
     build_model_change,
     build_series_change,
     build_sliced_change,
+    build_snapshot_weightings_change,
     build_solved_change,
     write_staged_content,
 )
@@ -72,6 +83,9 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
     copy_series,
     write_handover_objects,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._deleted_networks import (
+    build_hide_statement,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._deletes import (
     build_delete_refusal,
@@ -99,7 +113,6 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
     build_network_record,
     build_network_record_query,
-    build_network_records_query,
     build_version_info,
     share_project_row,
 )
@@ -119,6 +132,16 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     VERSION,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import discard_staged_rows
+from tz_ps_datawarehouse.adapters.outbound.postgresql._statistics import (
+    list_tables_to_analyze,
+    read_inserted_row_counts,
+    update_statistics,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import (
+    build_network_summary,
+    build_summary_page_query,
+    build_summary_total_query,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
     build_document_from_scalar_groups,
@@ -133,6 +156,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkRenameNotSupportedError,
     ProjectNotFoundError,
     RunNotFoundError,
+    RunValuesNotKeptError,
     VersionConflictError,
     VersionNotFoundError,
 )
@@ -140,10 +164,15 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     ComponentsChange,
     ConstraintsChange,
+    DerivedValuesChange,
+    InputsChange,
     SeriesChange,
     SeriesWriteResult,
+    SnapshotWeightingsChange,
     SolveResult,
+    StepSave,
     TimestepsChange,
+    VersionContent,
     list_selected_versions,
     validate_update_arguments,
     validate_version_text,
@@ -237,6 +266,10 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         return True
 
     @property
+    def keeps_run_values(self) -> bool:
+        return False
+
+    @property
     def has_unique_version_ids(self) -> bool:
         return False
 
@@ -248,6 +281,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         description: str = "",
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo:
         validate_version_text(title, description)
         incoming = await asyncio.to_thread(build_incoming_model, network)
@@ -255,6 +289,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             build_fields(incoming.document, title, description),
             copied_from=copied_from,
             authoring_import_id=authoring_import_id,
+            authoring_step=authoring_step,
         )
         content = incoming.content
         change = Change(
@@ -263,6 +298,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             copied_values=IncomingSeries.build(fields.framework_name, content.series),
         )
         async with self._engine.begin() as connection:
+            at_start = await read_inserted_row_counts(connection)
             project_id = await share_project_row(connection, network.project_name)
             if project_id is None:
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
@@ -270,18 +306,15 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             row = await _create_first_version(connection, network_id, fields)
             await write_change(connection, network_id, FIRST_VERSION, fields.framework_name, change)
             await write_first_keyframe(connection, network_id, FIRST_VERSION, row.keyframe_id)
+            at_end = await read_inserted_row_counts(connection)
+        await update_statistics(self._engine, list_tables_to_analyze(at_start, at_end))
         logger.info("created network %r (project %r)", network.name, network.project_name)
         return build_version_info(row)
 
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | TimestepsChange
-        | ConstraintsChange
-        | ComponentsChange
-        | None,
+        content: VersionContent,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -296,7 +329,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key, content, title, status, description, expected_version_id, restored_from
         )
         async with self._build_attempt_lock(request):
-            if isinstance(content, SolveResult):
+            if isinstance(content, SolveResult | InputsChange):
                 replayed = await self._find_replayed_version(key, content.authored_by.attempt_id)
                 if replayed is not None:
                     return build_version_info(replayed)
@@ -315,11 +348,21 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
         validate_version_text(title, description)
-        request = UpdateRequest(key, change, title, None, description, expected_version_id, None)
+        request = UpdateRequest(
+            key,
+            change,
+            title,
+            None,
+            description,
+            expected_version_id,
+            None,
+            components_change if holds_changes(components_change) else None,
+        )
         staged = await asyncio.to_thread(write_staged_content, self._attachment, key, change)
         try:
             written = await self._write_series_in_one_transaction(request, staged)
@@ -339,33 +382,40 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> SeriesWriteResult:
         assert staged is not None
         async with self._engine.begin() as connection:
-            network = await _lock_network(connection, request.key)
-            parent = await _get_version_at(connection, request.key, network, VersionId.LATEST)
-            against = await build_series_change(connection, parent, request, staged)
-            if not against.changed:
-                return SeriesWriteResult(
-                    build_version_info(parent.row), False, against.changed, against.unchanged
-                )
-            _validate_expected_version(request, network)
-            written = await create_version(connection, parent, against.fields, against.change)
-            if not await update_current_version(
-                connection, network, written, network.current_version_number
-            ):
-                _raise_version_conflict(request, network)
-            if self._is_keyframe_due(_Written(written, is_new=True)):
-                await write_keyframe(
-                    connection, written, build_child_lineage(parent.lineage, written)
-                )
+            at_start = await read_inserted_row_counts(connection)
+            written = await self._write_series_version(connection, request, staged)
+            at_end = await read_inserted_row_counts(connection)
+        await update_statistics(self._engine, list_tables_to_analyze(at_start, at_end))
+        return written
+
+    async def _write_series_version(
+        self, connection: AsyncConnection, request: UpdateRequest, staged: Staged
+    ) -> SeriesWriteResult:
+        network = await _lock_network(connection, request.key)
+        parent = await _get_version_at(connection, request.key, network, VersionId.LATEST)
+        against = await build_series_change(connection, parent, request, staged)
+        if not against.changed and request.components_change is None:
             return SeriesWriteResult(
-                build_version_info(written), True, against.changed, against.unchanged
+                build_version_info(parent.row), False, against.changed, against.unchanged
             )
+        _validate_expected_version(request, network)
+        written = await create_version(connection, parent, against.fields, against.change)
+        if not await update_current_version(
+            connection, network, written, network.current_version_number
+        ):
+            _raise_version_conflict(request, network)
+        if self._is_keyframe_due(_Written(written, is_new=True)):
+            await write_keyframe(connection, written, build_child_lineage(parent.lineage, written))
+        return SeriesWriteResult(
+            build_version_info(written), True, against.changed, against.unchanged
+        )
 
     @asynccontextmanager
     async def _build_attempt_lock(self, request: UpdateRequest) -> AsyncIterator[None]:
         """Calls that publish one attempt run one at a time, because they stage, move and
         discard rows under one staging key."""
         content = request.content
-        if not isinstance(content, SolveResult):
+        if not isinstance(content, SolveResult | InputsChange):
             yield
             return
         key = build_attempt_staging_key(request.key, content.authored_by.attempt_id)
@@ -395,7 +445,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         try:
             return await self._write_version_in_one_transaction(request, parent_version_id, staged)
         except IntegrityError as refusal:
-            if not isinstance(request.content, SolveResult) or not _is_an_unknown_run(refusal):
+            if not isinstance(
+                request.content, SolveResult | InputsChange
+            ) or not _is_an_unknown_run(refusal):
                 raise
             run_id = request.content.authored_by.run_id
             raise_logged(logger, RunNotFoundError(run_id), refusal)
@@ -405,13 +457,16 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> Row[Any]:
         prepared = await self._build_change_before_locking(request, parent_version_id)
         async with self._engine.begin() as connection:
+            at_start = await read_inserted_row_counts(connection)
             network = await _lock_network(connection, request.key)
             parent = await _get_version_at(connection, request.key, network, parent_version_id)
             written = await _write_version(connection, network, parent, request, staged, prepared)
             if self._is_keyframe_due(written):
                 lineage = build_child_lineage(parent.lineage, written.row)
                 await write_keyframe(connection, written.row, lineage)
-            return written.row
+            at_end = await read_inserted_row_counts(connection)
+        await update_statistics(self._engine, list_tables_to_analyze(at_start, at_end))
+        return written.row
 
     async def _build_change_before_locking(
         self, request: UpdateRequest, parent_version_id: VersionId
@@ -491,9 +546,12 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         are_outputs: bool,
     ) -> NetworkRecord:
         rows = await self._read_version_without_series(key, version_id)
+        held = rows.list_series(are_outputs=are_outputs)
+        if not are_outputs and selection is not None and selection.includes_results:
+            held = [*held, *rows.list_series(are_outputs=True)]
         selected = [
             row.row_id
-            for row in rows.list_series(are_outputs=are_outputs)
+            for row in held
             if selection is None or selection.is_selected(_build_series_identity(row))
         ]
         try:
@@ -506,11 +564,15 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
 
     async def _validate_still_held(self, key: NetworkKey, found: VersionAt) -> None:
         """A copy runs after its read's transaction ends, so a delete in between takes rows
-        the copy then lacks. A deleted version never comes back, and its number is never
-        given again."""
+        the copy then lacks, or hides the network for a scheduled job to take them. Neither a
+        deleted version nor a hidden network comes back, and a version number is never given
+        again."""
         number = found.row.version_number
-        statement = select(VERSION.c.version_number).where(
-            VERSION.c.network_id == found.row.network_id, VERSION.c.version_number == number
+        statement = (
+            select(VERSION.c.version_number)
+            .join(NETWORK, NETWORK.c.network_id == VERSION.c.network_id)
+            .where(VERSION.c.network_id == found.row.network_id, VERSION.c.version_number == number)
+            .where(NETWORK.c.project_id.is_not(None))
         )
         async with self._engine.connect() as connection:
             held = (await connection.execute(statement)).first()
@@ -642,6 +704,31 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             row = await _get_record_row(connection, key, network, version_id)
         return build_network_record(key, row)
 
+    async def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
     async def list_versions(
         self,
         key: NetworkKey,
@@ -674,9 +761,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def delete(self, key: NetworkKey) -> None:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
-            await connection.execute(
-                delete(NETWORK).where(NETWORK.c.network_id == network.network_id)
-            )
+            hide = build_hide_statement().where(NETWORK.c.network_id == network.network_id)
+            await connection.execute(hide)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
@@ -699,16 +785,16 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def list_aliases(self) -> list[NetworkAlias]:
         return []
 
-    async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        statement = build_network_records_query()
-        if project is not None:
-            statement = statement.where(PROJECT.c.name == get_project_name(project))
+    async def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        page_query = build_summary_page_query(order, limit=limit, offset=offset)
         async with self._engine.connect() as connection:
-            rows = (await connection.execute(statement)).all()
-        return [
-            build_network_record(NetworkKey(row._mapping[PROJECT_NAME], row.name), row)
-            for row in rows
-        ]
+            # The page and the total are two statements, so they agree only in one snapshot.
+            await connection.execution_options(isolation_level="REPEATABLE READ")
+            rows = (await connection.execute(page_query)).all()
+            total = (await connection.execute(build_summary_total_query())).scalar_one()
+        return NetworkSummaryPage(items=tuple(map(build_network_summary, rows)), total=total)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         statement = _select_keys()
@@ -776,8 +862,10 @@ async def _write_version(
     staged: Staged | None,
     prepared: _PreparedChange | None,
 ) -> _Written:
-    if isinstance(request.content, SolveResult):
+    if isinstance(request.content, SolveResult | InputsChange):
         return await _write_run_version(connection, network, parent, request, staged)
+    if isinstance(request.content, StepSave):
+        return await _write_step_version(connection, network, parent, request)
     change, fields = await _build_person_change(connection, parent, request, staged, prepared)
     fields = replace(fields, restored_from=request.restored_from)
     written = await create_version(connection, parent, fields, change)
@@ -819,6 +907,10 @@ async def _build_person_change(
         return await build_sliced_change(connection, parent, request, content)
     if isinstance(content, ConstraintsChange):
         return await build_constraints_change(connection, parent, request, content)
+    if isinstance(content, SnapshotWeightingsChange):
+        return await build_snapshot_weightings_change(connection, parent, request, content)
+    if isinstance(content, DerivedValuesChange):
+        return build_derived_values_change(parent, request, content)
     if isinstance(content, ComponentsChange):
         return await build_components_change(connection, parent, request, content)
     return await build_change_without_outputs(connection, parent, request)
@@ -850,7 +942,7 @@ async def _write_run_version(
 ) -> _Written:
     """A run's save never conflicts: it takes the current version only while its parent
     still holds it, and otherwise stays in the history."""
-    assert isinstance(request.content, SolveResult)
+    assert isinstance(request.content, SolveResult | InputsChange)
     attempt = request.content.authored_by
     replayed = await _find_attempt_version(connection, network.network_id, attempt.attempt_id)
     if replayed is not None:
@@ -867,11 +959,42 @@ async def _write_run_version(
     return _Written(written, is_new=True)
 
 
+async def _write_step_version(
+    connection: AsyncConnection, network: HeldNetwork, parent: VersionAt, request: UpdateRequest
+) -> _Written:
+    """Follows the rule of a run's save, with the step in place of the attempt."""
+    assert isinstance(request.content, StepSave)
+    step = request.content.authored_by
+    replayed = await _find_step_version(connection, network.network_id, step)
+    if replayed is not None:
+        return _Written(replayed, is_new=False)
+    change, fields = await build_model_change(connection, parent, request, request.content.network)
+    authored = replace(fields, authoring_step=step, restored_from=request.restored_from)
+    written = await create_version(connection, parent, authored, change)
+    await update_current_version(connection, network, written, parent.row.version_number)
+    return _Written(written, is_new=True)
+
+
+async def _find_step_version(
+    connection: AsyncConnection, network_id: int, step: AuthoringStep
+) -> Row[Any] | None:
+    # The first version names the step that created the network, but no step save wrote it.
+    statement = select(VERSION).where(
+        VERSION.c.network_id == network_id,
+        VERSION.c.authoring_workflow_run_id == step.workflow_run_id,
+        VERSION.c.authoring_step_key == step.step_key,
+        VERSION.c.version_number != FIRST_VERSION,
+    )
+    return (await connection.execute(statement)).first()
+
+
 async def _build_run_change(
     connection: AsyncConnection, parent: VersionAt, request: UpdateRequest, staged: Staged | None
 ) -> tuple[Change, VersionFields]:
     if staged is None:
         return await build_change_without_outputs(connection, parent, request)
+    if isinstance(request.content, InputsChange):
+        return await build_inputs_change(connection, parent, request, staged)
     return await build_solved_change(connection, parent, request, staged)
 
 
@@ -989,6 +1112,7 @@ async def _create_network(
         insert_or_ignore(NETWORK)
         .values(project_id=project_id, name=network.name, created_at=created_at)
         .values(current_version_number=FIRST_VERSION, last_version_number=FIRST_VERSION)
+        .values(current_created_at=created_at)
         .on_conflict_do_nothing(index_elements=[NETWORK.c.project_id, NETWORK.c.name])
         .returning(NETWORK.c.network_id)
     )

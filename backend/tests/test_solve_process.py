@@ -72,6 +72,7 @@ def _record(name: str) -> HandoverKeys:
 
 def _request() -> SolveRequestRecord:
     return SolveRequestRecord(
+        method="optimize",
         framework="pypsa",
         solve_id="run-1",
         params={"time_limit": 60},
@@ -236,6 +237,7 @@ def _solve_in_a_solve_process(
         _build_handover(store, "input"),
         _build_handover(store, "output"),
         log_context=log_context or {},
+        method="optimize",
     )
     with set_log_context(request="the-parents-request"):
         LocalProcessSolver(_UnsolvedSolver(), settings).solve(request)

@@ -13,6 +13,7 @@ from typing import Any
 import pypsa
 from tz_ps_models import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     SOLVE_TIME,
     ComponentModel,
     ComponentType,
@@ -37,6 +38,10 @@ def build_pypsa_network(model: NetworkModel) -> pypsa.Network:
         # Before the components: pypsa aligns a series input against the snapshots the
         # network holds when the component is added, and invents one when it has none.
         network.set_snapshots(list(model.timesteps))
+    model.validate_snapshot_weightings()
+    # The model holds only the weightings that are not 1, and PyPSA starts each at 1.
+    for name, values in model.snapshot_weightings.items():
+        network.snapshot_weightings[name] = list(values)
     for component in model.components:
         # metadata is a dynamic attribute bag; pypsa.add types each field individually.
         network.add(component.component_type, component.name, **_build_pypsa_arguments(component))
@@ -75,16 +80,18 @@ def _build_pypsa_value(parameter: Parameter) -> Any:
 class SolveMeasurements:
     objective: float
     seconds: float
-    constraints: Mapping[str, float | bool] = field(default_factory=dict)
-    """Each custom constraint's dual and whether it binds, under the network metadata keys
+    constraints: Mapping[str, float | bool | str] = field(default_factory=dict)
+    """Each single-row constraint's value, slack, dual and whether it binds, and why each
+    GlobalConstraint PyPSA built no row for is not applied, under the network metadata keys
     ``tz_ps_models`` names."""
+    objective_constant: float = 0.0
 
 
 def build_solved_network(
     model: NetworkModel, solved: pypsa.Network, outcome: SolveMeasurements
 ) -> SolvedNetwork:
     """Read back only what the solve produced, driven by the framework's output fields."""
-    declared_types = _build_component_types_by_name(model)
+    declared_types = build_component_types_by_name(model)
     return SolvedNetwork(
         document=_build_output_document(model, solved, declared_types, outcome),
         frames=tuple(_build_solved_frames(declared_types, solved)),
@@ -102,6 +109,7 @@ def _build_output_document(
         metadata={
             **outcome.constraints,
             OBJECTIVE: outcome.objective,
+            OBJECTIVE_CONSTANT: outcome.objective_constant,
             SOLVE_TIME: outcome.seconds,
         },
         timesteps=[str(snapshot) for snapshot in solved.snapshots],
@@ -113,7 +121,7 @@ def _build_output_document(
     )
 
 
-def _build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
+def build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
     framework = Framework.get(model.framework_name)
     return {
         name: framework.get_component_type(name)

@@ -28,6 +28,8 @@ from tz_ps_reader_calliope._representable import (
 
 logger = logging.getLogger(__name__)
 
+_TIMESTEP_WEIGHTS = "timestep_weights"
+
 
 def listify(value: Any) -> list[Any]:
     """NetCDF stores a one-element list as its element and an empty one as an array."""
@@ -125,11 +127,24 @@ def _read_inputs(inputs: xr.Dataset, custom: Mapping[str, Any]) -> dict[str, pd.
         values = _read_variable(variable)
         if name in lookups:
             values = values.astype(bool)
-        if name == "timestep_weights" and bool((values == 1).all()):
+        if name == _TIMESTEP_WEIGHTS:
+            if not bool((values == 1).all()):
+                _log_timestep_weights_left_out()
             continue
         if not values.empty:
             read[str(name)] = values
     return read
+
+
+def _log_timestep_weights_left_out() -> None:
+    logger.warning(
+        "the timestep weights are not all 1, and are left out: Calliope %s weighs every "
+        "timestep of a model that is not clustered 1, and Composer refuses clustering",
+        read_registry_version(),
+        extra=NetworkFileWarning.build_log_extra(
+            "Global", GLOBAL_NAME, _TIMESTEP_WEIGHTS, value_left_out=True
+        ),
+    )
 
 
 def _read_variable(variable: xr.DataArray) -> pd.Series:

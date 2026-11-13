@@ -1,5 +1,5 @@
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
 import { describe, expect, test } from "vitest";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import { component } from "#/test/fixtures";
 import type { Draft, DraftEntry, EntryKey, IncomingField } from "./draft";
 import {
@@ -24,6 +24,7 @@ function at(
 ): AtVersion {
 	return {
 		target: "v-9",
+		axis: { count: 3, first: "2030-01-01T00:00", last: "2030-01-01T02:00" },
 		components: new Map(Object.entries(components)),
 		closures: new Map(Object.entries(closures)),
 	};

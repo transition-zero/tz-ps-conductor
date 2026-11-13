@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import DurableRunStore, StorageConfig
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import FailureReason, RunInput, RunTarget, SeriesIdentity
@@ -155,7 +155,7 @@ def _stub_runner(
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(store),
+        handover=HandoverSpace(store, build_solved_network_writer(get_config(StorageConfig))),
     )
     executor.bind(runner.worker)
     return runner
@@ -245,7 +245,7 @@ def _(unregister_framework: Callable[[str], None], name: str) -> None:
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
 ) -> None:
     client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
@@ -314,7 +314,7 @@ def _(
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
     name: str,
 ) -> None:
@@ -883,6 +883,12 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     )
 
 
+@then(parsers.parse('the outputs report a "{attribute}" for generator "{name}"'))
+def _(lifecycle_context: LifecycleContext, attribute: str, name: str) -> None:
+    generators = _body(lifecycle_context)["outputs"].get("generators", {})
+    assert name in generators.get(attribute, {}), generators
+
+
 @then(parsers.parse('the outputs report no "{attribute}" for any generator'))
 def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
     generators = _body(lifecycle_context)["outputs"].get("generators", {})
@@ -892,6 +898,11 @@ def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
 @then(parsers.parse("the objective is {objective:f}"))
 def _(lifecycle_context: LifecycleContext, objective: float) -> None:
     assert _body(lifecycle_context)["objective"] == objective
+
+
+@then("the results report no objective")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["objective"] is None
 
 
 @then(parsers.parse("the snapshots are {labels}"))

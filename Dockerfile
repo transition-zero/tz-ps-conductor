@@ -2,7 +2,7 @@
 # DATABASE chooses the warehouse's database: --build-arg DATABASE=postgresql.
 # VERSION is stamped into the wheel; CI passes --build-arg VERSION=0.0.0+pr<number>.<sha>.
 
-FROM node:22-trixie-slim@sha256:b26b04c123d9ff8ab646ceb18b9d75a1173acf64b9a401094b906d27b29338d4 AS frontend
+FROM node:24-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS frontend
 RUN apt-get update \
     && apt-get install -y --no-install-recommends make \
     && rm -rf /var/lib/apt/lists/*
@@ -12,6 +12,7 @@ ENV CI=true
 WORKDIR /src
 COPY Makefile ./
 COPY contracts contracts
+COPY frontend-sdk frontend-sdk
 COPY frontend frontend
 RUN make -C frontend install
 RUN make bundle
@@ -34,7 +35,8 @@ RUN make -C backend release VERSION="$VERSION"
 
 FROM python:3.13-slim-trixie@sha256:8296499feed1c18bd8064c279d45e2a1b4b6be586f8b9e16dcf2aaf843480d88
 # The warehouse's database, and the only one the image installs: git (the default) or
-# postgresql. A postgresql image runs only with a config that names its warehouse_url.
+# postgresql. A postgresql image runs only with a config that names its
+# storage.warehouse_settings.url.
 ARG DATABASE=git
 RUN case "$DATABASE" in \
         git | postgresql) ;; \

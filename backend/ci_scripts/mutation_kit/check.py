@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .coverage_run import PLUGIN
-from .matrix import MUTANT_VARIABLE
+from .matrix import MUTANT_VARIABLE, SESSION_RAN
 from .mutmut_runner import generate_mutants
 from .processes import build_environment
 from .pytest_plugin import RECORD_PATH_VARIABLE
@@ -15,8 +15,8 @@ from .records import RunRecord, read_run_records
 from .settings import Package, Settings
 
 _FAILED = {"failed", "error"}
-# pytest's exit codes when the session ran: every test passed, or some failed.
-_SESSION_RAN = {0, 1}
+# mutmut's first run, in which each wrapper also records the function it wraps.
+_STATS_RUN = "stats"
 
 
 class CheckError(Exception):
@@ -24,8 +24,8 @@ class CheckError(Exception):
 
 
 def list_failures_under_mutmut(package: Package, settings: Settings) -> list[RunRecord]:
-    """The tests that fail when the suite runs as mutmut runs it, from its copy of the
-    package with no mutant active, so a fault in the set-up shows before a long run."""
+    """The tests that fail when the suite runs as mutmut's stats run runs it, from its copy
+    of the package, so a fault in the set-up shows before a long run."""
     generate_mutants(package, settings)
     with TemporaryDirectory() as folder:
         records = Path(folder) / "runs.jsonl"
@@ -35,10 +35,10 @@ def list_failures_under_mutmut(package: Package, settings: Settings) -> list[Run
             stdout=subprocess.DEVNULL,
             env=build_environment(
                 [package.mutated_source.resolve(), *settings.import_paths],
-                {MUTANT_VARIABLE: "", RECORD_PATH_VARIABLE: str(records)},
+                {MUTANT_VARIABLE: _STATS_RUN, RECORD_PATH_VARIABLE: str(records)},
             ),
         )
-        if completed.returncode not in _SESSION_RAN:
+        if completed.returncode not in SESSION_RAN:
             raise CheckError(
                 f"pytest ended with exit code {completed.returncode} in {package.mutants}, "
                 "so it ran no test whose failure could be listed"

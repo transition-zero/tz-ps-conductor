@@ -4,18 +4,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { useRef } from "react";
-import { toast } from "sonner";
-import { DraftBar } from "#/features/components/draft-bar";
-import { useDraft } from "#/features/components/use-draft";
-import {
-	problemSlug,
-	readProblem,
-	toastProblem,
-} from "#/features/forms/problem";
-import { notFoundFrom } from "#/features/shell/shell-not-found";
-import { invalidateAll } from "#/lib/invalidate-all";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSeriesIndexQueryOptions,
@@ -25,12 +14,24 @@ import {
 	getListNetworkVersionsQueryOptions,
 	updateNetwork,
 	useUpdateNetwork,
-} from "#/sdk/generated/networks/networks";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
 	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
-} from "#/sdk/generated/registry/registry";
+} from "@tz-ps-composer/sdk/generated/registry/registry";
+import { useRef } from "react";
+import { toast } from "sonner";
+import { loadDraft } from "#/features/components/draft/store";
+import { DraftBar } from "#/features/components/draft-bar";
+import { useDraft } from "#/features/components/use-draft";
+import {
+	problemSlug,
+	readProblem,
+	toastProblem,
+} from "#/features/forms/problem";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { invalidateAll } from "#/lib/invalidate-all";
 import { EditableText } from "#/ui/components/editable-text";
 import {
 	PageBody,
@@ -39,6 +40,7 @@ import {
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
+	PageSection,
 } from "#/ui/components/page-header";
 import { ImportedSummary } from "./imported-summary";
 import { changedSinceRun, latestRunQueryOptions } from "./latest-run";
@@ -72,6 +74,7 @@ export async function loadNetworkPage(
 			getGetNetworkSeriesIndexQueryOptions(project, name),
 		);
 		void queryClient.prefetchQuery(latestRunQueryOptions(project, name));
+		await loadDraft(project, name);
 	} catch (error) {
 		throw notFoundFrom(error, { project, network: name });
 	}
@@ -188,16 +191,21 @@ export function NetworkPage({
 								latest={latest}
 								isPending={latestRuns.isPending}
 								isError={latestRuns.isError}
-								changed={changedSinceRun(
-									latest,
-									network.version_id,
-									draft !== undefined,
-								)}
+								changed={changedSinceRun(latest, network, draft !== undefined)}
 							/>
 							<NetworkTimeAxis network={network} />
 						</div>
 						<NetworkComponents network={network} />
 						<NetworkConstraints network={network} />
+						<PageSection title="Statistics">
+							<Link
+								to="/projects/$project/networks/$name/statistics"
+								params={{ project, name }}
+								className="text-link"
+							>
+								Open statistics
+							</Link>
+						</PageSection>
 					</div>
 					<NetworkHistory
 						network={network}

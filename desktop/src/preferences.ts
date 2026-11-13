@@ -4,6 +4,8 @@ import type { UpdateChannel } from "./updates.ts";
 
 interface Stored {
 	updateChannel?: UpdateChannel;
+	productTips?: boolean;
+	productTipsNoticeShown?: boolean;
 }
 
 /** What the user chose in the app, in a JSON file under Electron's `userData`. A file
@@ -23,21 +25,49 @@ export class Preferences {
 		return this.#stored.updateChannel ?? this.#defaultChannel;
 	}
 
-	set updateChannel(channel: UpdateChannel) {
-		this.#stored = { ...this.#stored, updateChannel: channel };
+	set updateChannel(updateChannel: UpdateChannel) {
+		this.#write({ updateChannel });
+	}
+
+	get productTips(): boolean {
+		return this.#stored.productTips ?? true;
+	}
+
+	set productTips(productTips: boolean) {
+		this.#write({ productTips });
+	}
+
+	get productTipsNoticeShown(): boolean {
+		return this.#stored.productTipsNoticeShown ?? false;
+	}
+
+	set productTipsNoticeShown(productTipsNoticeShown: boolean) {
+		this.#write({ productTipsNoticeShown });
+	}
+
+	#write(change: Stored): void {
+		this.#stored = { ...this.#stored, ...change };
 		mkdirSync(path.dirname(this.#file), { recursive: true });
 		writeFileSync(this.#file, `${JSON.stringify(this.#stored, null, 2)}\n`);
 	}
 }
 
 function read(file: string): Stored {
+	let value: Partial<Record<keyof Stored, unknown>>;
 	try {
-		const value: unknown = JSON.parse(readFileSync(file, "utf8"));
-		const channel = (value as Stored | null)?.updateChannel;
-		return channel === "stable" || channel === "nightly"
-			? { updateChannel: channel }
-			: {};
+		value = JSON.parse(readFileSync(file, "utf8")) ?? {};
 	} catch {
 		return {};
 	}
+	const stored: Stored = {};
+	if (value.updateChannel === "stable" || value.updateChannel === "nightly") {
+		stored.updateChannel = value.updateChannel;
+	}
+	if (typeof value.productTips === "boolean") {
+		stored.productTips = value.productTips;
+	}
+	if (typeof value.productTipsNoticeShown === "boolean") {
+		stored.productTipsNoticeShown = value.productTipsNoticeShown;
+	}
+	return stored;
 }

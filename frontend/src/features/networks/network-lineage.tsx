@@ -1,17 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { CopiedFrom } from "@tz-ps-composer/sdk/generated/model/copiedFrom";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import {
+	getGetNetworkVersionQueryOptions,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { shortId } from "#/lib/short-id";
-import type { CopiedFrom } from "#/sdk/generated/model/copiedFrom";
-import type { Network } from "#/sdk/generated/model/network";
-import {
-	getGetNetworkVersionQueryOptions,
-	getListNetworkVersionsQueryOptions,
-} from "#/sdk/generated/networks/networks";
 
 // A copy's first version names its source; the listing is oldest first.
 export function NetworkLineage({ network }: { network: Network }) {

@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
 import pytest
+
+# Imported here, at collection, for its effect: PostgresServer fixes its socket directory
+# from HOME when first imported, and isolated_home's HOME makes that path too long for a
+# socket, so a server first imported inside a scenario cannot start.
+import tz_ps_testing.postgresql  # noqa: F401
 from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse import WarehouseKind
 
 from tests.steps.api_client import build_client, build_client_on
 from tests.steps.api_lifecycle import LifecycleContext, _body, _start
@@ -22,6 +29,19 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
     _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
+@given(
+    parsers.parse(
+        "a running API whose config names no warehouse kind and holds the warehouse settings "
+        "{settings}, on a machine without git"
+    )
+)
+def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, settings: str) -> None:
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name: None if name == "git" else which(name))
+    storage = {"warehouse_settings": json.loads(settings)}
+    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, storage))
 
 
 @given("a running API whose config names no warehouse kind, on a machine with git")
@@ -46,6 +66,19 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, tmp_
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
 
+@given("a running API against an empty warehouse that keeps no run values")
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    storage = {
+        "warehouse_kind": WarehouseKind.POSTGRESQL.value,
+        "warehouse_settings": {"url": request.getfixturevalue("postgresql_url")},
+    }
+    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, storage))
+
+
 @when("the capabilities are read")
 def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkReadContext) -> None:
     framework_read_context.first = _send(lifecycle_context, CAPABILITIES_URL)
@@ -60,7 +93,7 @@ def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkRead
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
 ) -> None:
     client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
@@ -82,3 +115,20 @@ def _(lifecycle_context: LifecycleContext, reason: str) -> None:
 @then(parsers.parse('the network history detail is "{detail}"'))
 def _(lifecycle_context: LifecycleContext, detail: str) -> None:
     assert _body(lifecycle_context)["network_history"]["detail"] == detail
+
+
+@then(parsers.parse('run measures are available, because "{reason}"'))
+def _(lifecycle_context: LifecycleContext, reason: str) -> None:
+    measures = _body(lifecycle_context)["run_measures"]
+    assert (measures["is_available"], measures["reason"]) == (True, reason), measures
+
+
+@then(parsers.parse('run measures are not available, because "{reason}"'))
+def _(lifecycle_context: LifecycleContext, reason: str) -> None:
+    measures = _body(lifecycle_context)["run_measures"]
+    assert (measures["is_available"], measures["reason"]) == (False, reason), measures
+
+
+@then(parsers.parse('the run measures detail is "{detail}"'))
+def _(lifecycle_context: LifecycleContext, detail: str) -> None:
+    assert _body(lifecycle_context)["run_measures"]["detail"] == detail

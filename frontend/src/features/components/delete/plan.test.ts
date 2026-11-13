@@ -1,5 +1,5 @@
+import type { ComponentReferrers } from "@tz-ps-composer/sdk/generated/model/componentReferrers";
 import { describe, expect, test } from "vitest";
-import type { ComponentReferrers } from "#/sdk/generated/model/componentReferrers";
 import {
 	component,
 	componentTypeDescription,

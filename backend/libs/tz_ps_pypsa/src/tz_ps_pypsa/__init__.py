@@ -3,26 +3,36 @@ from collections.abc import Sequence
 from functools import cache
 from typing import Any
 
+from tz_ps_expressions import ValueLookup
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ConstraintProblem,
     ConstraintVocabulary,
     CustomConstraint,
+    DerivedValue,
     NetworkModel,
     QuantityMatchCount,
+    RunMethod,
     SolveOptions,
     StandardType,
 )
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
 
-from tz_ps_pypsa._constants import FRAMEWORK_NAME
-from tz_ps_pypsa.constraints import (
-    build_constraint_vocabulary,
-    count_quantity_matches,
-    list_constraint_problems,
+from tz_ps_pypsa._constants import (
+    ENERGY_WEIGHTING_NAME,
+    FRAMEWORK_NAME,
+    SNAPSHOT_WEIGHTING_NAMES,
 )
+from tz_ps_pypsa.constraint_check import (
+    list_constraint_problems,
+    list_derived_problems,
+    list_quantity_match_counts,
+)
+from tz_ps_pypsa.constraint_forms import NetworkLookup
+from tz_ps_pypsa.constraints import build_constraint_vocabulary
+from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.parameters import list_parameter_types
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
@@ -49,6 +59,18 @@ class PyPSAFramework(Framework):
         return PYPSA_SOLVE_OPTIONS
 
     @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return PYPSA_METHODS
+
+    @property
+    def snapshot_weighting_names(self) -> tuple[str, ...]:
+        return SNAPSHOT_WEIGHTING_NAMES
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return ENERGY_WEIGHTING_NAME
+
+    @property
     def supports_constraints(self) -> bool:
         return True
 
@@ -61,10 +83,18 @@ class PyPSAFramework(Framework):
     ) -> list[ConstraintProblem]:
         return list_constraint_problems(network, constraints)
 
+    def list_derived_value_problems(
+        self, network: NetworkModel, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        return list_derived_problems(network, derived_values)
+
+    def find_value_lookup(self, network: NetworkModel) -> ValueLookup:
+        return NetworkLookup(network)
+
     def count_constraint_matches(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]
     ) -> list[QuantityMatchCount]:
-        return count_quantity_matches(network, constraints)
+        return list_quantity_match_counts(network, constraints)
 
     def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
         return _list_standard_types(self.get_component_type(component_type).name)

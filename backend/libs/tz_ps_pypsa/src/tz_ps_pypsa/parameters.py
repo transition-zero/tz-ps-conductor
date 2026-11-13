@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any, get_args
 
+from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import ComponentModel, ComponentType
 from tz_ps_models.parameter import ParameterType, ValueType
 
@@ -65,7 +66,8 @@ def list_parameter_types(component_type: ComponentType) -> list[ParameterType]:
     can vary over time (`series_support`) and which are solver outputs
     (`is_output_field`). Only when it carries none — a framework without codegen —
     fall back to reflecting one ParameterType off each non-identity model field;
-    that path has no capability information, so both flags default to False.
+    that path has no capability information, so both flags default to False and
+    every field is an input.
 
     Impact: the answer is only as complete as the ComponentType you pass in. A
     registry-sourced one is complete. A hand-built or lossily-deserialized PyPSA
@@ -88,6 +90,7 @@ def list_parameter_types(component_type: ComponentType) -> list[ParameterType]:
             display_name=_build_display_name(field_name),
             description=field.description or "",
             is_output_field=False,
+            kind=AttributeKind.INPUT,
         )
         for field_name, field in model_class.model_fields.items()
         if field_name not in _IDENTITY_FIELDS

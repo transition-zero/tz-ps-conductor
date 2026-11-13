@@ -1,5 +1,5 @@
 {
-	"$schema": "https://biomejs.dev/schemas/2.6.3/schema.json",
+	"$schema": "https://biomejs.dev/schemas/2.6.4/schema.json",
 	"vcs": {
 		"enabled": false,
 		"clientKind": "git",
@@ -12,12 +12,10 @@
 			"**/.vscode/**/*",
 			"**/index.html",
 			"**/vite.config.ts",
-			"**/orval.config.ts",
 			"**/scripts/**/*",
 			"**/e2e/**/*",
 			"**/playwright.config.ts",
 			"!**/src/routeTree.gen.ts",
-			"!**/src/sdk/generated",
 			"!**/src/lib/expressions/generated",
 			"!**/src/ui/styles.css",
 			"!**/playwright-report",
@@ -28,7 +26,13 @@
 		"enabled": true,
 		"indentStyle": "tab"
 	},
-	"assist": { "actions": { "source": { "organizeImports": "on" } } },
+	"assist": {
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
+		}
+	},
 	"linter": {
 		"enabled": true,
 		"rules": {
@@ -58,6 +62,23 @@
 							{
 								"group": ["@tanstack/react-start", "@tanstack/react-start/**"],
 								"message": "Router-only, not TanStack Start."
+							},
+							{
+								"group": [
+									"ag-grid-*",
+									"ag-grid-*/**",
+									"ag-charts-*",
+									"ag-charts-*/**"
+								],
+								"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+							},
+							{
+								"group": ["uplot", "uplot/**"],
+								"message": "uplot is imported only in src/lib/chart."
+							},
+							{
+								"group": ["@xyflow/*", "@xyflow/*/**"],
+								"message": "@xyflow/* is imported only in src/lib/flow."
 							}
 						]
 					}
@@ -94,6 +115,1043 @@
 						"noArrayIndexKey": "off",
 						"noDocumentCookie": "off",
 						"noDoubleEquals": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/ui/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"@tanstack/react-query",
+											"@tanstack/react-query/**"
+										],
+										"message": "src/ui fetches no data."
+									},
+									{
+										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
+										"message": "src/ui may not import @tz-ps-composer/sdk."
+									},
+									{
+										"group": ["#/lib", "#/lib/**", "@/lib", "@/lib/**"],
+										"message": "src/ui may not import src/lib."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/ui may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/ui may not import src/routes."
+									}
+								]
+							}
+						},
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "src/ui fetches no data.",
+									"XMLHttpRequest": "src/ui fetches no data."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/lib/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/lib may not import src/routes."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/lib/data-grid/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/lib may not import src/routes."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/lib/chart/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/lib may not import src/routes."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/lib/flow/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/lib may not import src/routes."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/features/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/features may not import src/routes."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/**/*",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/ui/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"@tanstack/react-query",
+											"@tanstack/react-query/**"
+										],
+										"message": "src/ui fetches no data."
+									},
+									{
+										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
+										"message": "src/ui may not import @tz-ps-composer/sdk."
+									},
+									{
+										"group": ["#/lib", "#/lib/**", "@/lib", "@/lib/**"],
+										"message": "src/ui may not import src/lib."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/ui may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/ui may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						},
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "src/ui fetches no data.",
+									"XMLHttpRequest": "src/ui fetches no data."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/lib/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/lib may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/lib/data-grid/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/lib may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/lib/chart/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/lib may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/lib/flow/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/lib may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/features/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/features may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
 					}
 				}
 			}

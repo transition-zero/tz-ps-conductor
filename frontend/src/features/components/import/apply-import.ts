@@ -1,9 +1,4 @@
-import {
-	type CellEdit,
-	type SeriesDraft,
-	withEdits,
-} from "#/features/series/series-draft";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
 import {
 	type Attributes,
 	type Draft,
@@ -48,40 +43,6 @@ function merged(
 	return Object.keys(patch).length === 0
 		? undefined
 		: { op: "update", ...key, patch, before };
-}
-
-export const writesSeries = (rows: readonly PlannedRow[]) =>
-	rows.some(
-		({ state, series }) =>
-			(state === "new" || state === "changed") &&
-			Object.keys(series).length > 0,
-	);
-
-/** Each series array of the plan's new and changed rows, over every timestep. */
-export function applySeries(
-	draft: SeriesDraft | undefined,
-	baseVersion: string,
-	type: string,
-	rows: readonly PlannedRow[],
-): SeriesDraft | undefined {
-	const byAttribute = new Map<string, CellEdit[]>();
-	for (const { state, name, series } of rows) {
-		if (state !== "new" && state !== "changed") {
-			continue;
-		}
-		for (const [attribute, values] of Object.entries(series)) {
-			const edits = byAttribute.get(attribute) ?? [];
-			for (const [index, value] of values.entries()) {
-				edits.push({ component: name, index, text: String(value) });
-			}
-			byAttribute.set(attribute, edits);
-		}
-	}
-	let next = draft;
-	for (const [attribute, edits] of byAttribute) {
-		next = withEdits(next, baseVersion, type, attribute, edits);
-	}
-	return next;
 }
 
 /**

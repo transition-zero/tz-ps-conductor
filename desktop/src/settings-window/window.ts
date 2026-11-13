@@ -9,6 +9,7 @@ import {
 	shell,
 } from "electron";
 import type { OwnedSettings } from "../config-document.ts";
+import type { ProductTips } from "../product-tips.ts";
 import type { Pending, SaveResult } from "./bridge.ts";
 import type { SettingsController } from "./controller.ts";
 
@@ -33,6 +34,7 @@ export class SettingsWindow {
 
 	constructor(
 		controller: SettingsController,
+		productTips: Pick<ProductTips, "isOn" | "choose">,
 		logDirectory: () => string,
 		icon?: string,
 	) {
@@ -47,7 +49,15 @@ export class SettingsWindow {
 			};
 		ipcMain.handle(
 			"settings:view",
-			fromPage(() => controller.view()),
+			fromPage(() => ({ ...controller.view(), productTips: productTips.isOn })),
+		);
+		ipcMain.handle(
+			"settings:set-product-tips",
+			fromPage((on) => {
+				if (typeof on === "boolean") {
+					productTips.choose(on);
+				}
+			}),
 		);
 		ipcMain.handle(
 			"settings:check",
