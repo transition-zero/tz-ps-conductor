@@ -59,6 +59,10 @@ class PyPSAFramework(Framework):
         return PYPSA_METHODS
 
     @property
+    def snapshot_weighting_names(self) -> tuple[str, ...]:
+        return ("objective", "generators", "stores")
+
+    @property
     def supports_constraints(self) -> bool:
         return True
 

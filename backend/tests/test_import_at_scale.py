@@ -88,7 +88,7 @@ class TestClassifiedOmissions:
         model = imported.model
         assert not hasattr(model, "crs")
         assert not hasattr(model, "meta")
-        assert not hasattr(model, "snapshot_weightings")
+        assert model.snapshot_weightings == {}
 
 
 class TestValues:
