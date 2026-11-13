@@ -7,10 +7,13 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
+from dbos import DBOS, WorkflowStatusString
 from tz_ps_datawarehouse import (
     StorageConfig,
     WarehouseKind,
@@ -52,12 +55,27 @@ _CHILD = Path(__file__).parent / "support" / "durable_import_child.py"
 pytestmark = pytest.mark.slow
 
 
+@dataclass
+class StartGate:
+    started: threading.Event = field(default_factory=threading.Event)
+    let_go: threading.Event = field(default_factory=threading.Event)
+
+
 class RecordingImportSteps:
-    def __init__(self, imports: NetworkImports, state_dir: Path) -> None:
+    """A gate holds each import at its start; a recovered import replays its start, so
+    the gate does not hold it."""
+
+    def __init__(
+        self, imports: NetworkImports, state_dir: Path, gate: StartGate | None = None
+    ) -> None:
         self._imports = imports
         self._state_dir = state_dir
+        self._gate = gate
 
     def mark_running(self, import_id: str) -> ImportStatus:
+        if self._gate is not None:
+            self._gate.started.set()
+            assert self._gate.let_go.wait(TIMEOUT_SECONDS), "the import was never let start"
         return self._imports.mark_running(import_id)
 
     def read_staged_file(self, import_id: str) -> ImportOutcome | None:
@@ -76,8 +94,10 @@ class RecordingImportSteps:
 
 
 @pytest.fixture
-def relaunch(tmp_path: Path) -> Iterator[Callable[[], NetworkImports]]:
-    def _relaunch() -> NetworkImports:
+def relaunch(tmp_path: Path) -> Iterator[Callable[..., NetworkImports]]:
+    def _relaunch(
+        gate: StartGate | None = None, import_concurrency: int = 2, takeover_seconds: float = 1.0
+    ) -> NetworkImports:
         storage = StorageConfig(root_path=str(tmp_path))
         imports = build_network_imports(storage)
         start_durable_runtime(
@@ -86,8 +106,12 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], NetworkImports]]:
                 heartbeats=build_heartbeat_store(storage),
                 workflow_run_store=build_workflow_run_store(storage),
                 work=build_runner(storage).worker,
-                config=DurableConfig(heartbeat_seconds=0.1, takeover_seconds=1.0),
-                imports=RecordingImportSteps(imports, tmp_path),
+                config=DurableConfig(
+                    heartbeat_seconds=0.1,
+                    takeover_seconds=takeover_seconds,
+                    import_concurrency=import_concurrency,
+                ),
+                imports=RecordingImportSteps(imports, tmp_path, gate),
             )
         )
         return imports
@@ -138,6 +162,80 @@ def test_an_import_killed_mid_flight_completes_from_its_staged_file(
     wait_until(lambda: not staged.exists(), "the staged file to be discarded")
     # Two entries means the save step itself ran again, not that a record was re-read.
     assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
+
+
+class _NoQueue:
+    """The killed process's executor would have found the workflow running, and left it."""
+
+    def submit_import(self, import_id: str) -> None:
+        raise AssertionError("nothing submits here")
+
+    def cancel_import(self, import_id: str) -> None:
+        pass
+
+
+def _wait_for_the_workflow(imports: NetworkImports, import_id: str, *statuses: str) -> None:
+    workflow_id = imports.get(import_id).workflow_id
+    assert workflow_id is not None
+
+    def has_status() -> bool:
+        workflow = DBOS.get_workflow_status(workflow_id)
+        return workflow is not None and workflow.status in statuses
+
+    wait_until(has_status, f"the import's workflow to be one of {statuses}")
+
+
+def test_an_import_cancelled_after_its_save_then_killed_deletes_its_network(
+    tmp_path: Path, relaunch: Callable[[], NetworkImports]
+) -> None:
+    # Arrange
+    import_id = _kill_child_mid_import(tmp_path, AFTER_SAVE)
+    storage = StorageConfig(root_path=str(tmp_path))
+    replace(build_network_imports(storage), executor=_NoQueue()).cancel(import_id)
+
+    # Act
+    imports = relaunch()
+
+    # Assert
+    _wait_for_the_workflow(imports, import_id, WorkflowStatusString.SUCCESS.value)
+    assert imports.get(import_id).status is ImportStatus.CANCELLED
+    assert not imports.projects.get(PROJECT).has_network(NETWORK)
+
+
+def test_an_import_killed_after_its_save_and_cancelled_while_requeued_deletes_its_network(
+    tmp_path: Path, relaunch: Callable[..., NetworkImports]
+) -> None:
+    # Arrange
+    import_id = _kill_child_mid_import(tmp_path, AFTER_SAVE)
+    gate = StartGate()
+    # One import at a time, and a take-over slow enough that the blocker takes the slot
+    # first: the recovered workflow then waits in the queue.
+    imports = relaunch(gate, import_concurrency=1, takeover_seconds=5.0)
+    blocker = imports.submit(
+        PROJECT,
+        "blocker",
+        [FIXTURE.read_bytes()],
+        framework="pypsa",
+        file_name=FIXTURE.name,
+        max_bytes=1 << 30,
+    )
+    assert gate.started.wait(TIMEOUT_SECONDS), "the blocking import never started"
+    _wait_for_the_workflow(imports, import_id, WorkflowStatusString.ENQUEUED.value)
+
+    # Act
+    imports.cancel(import_id)
+    gate.let_go.set()
+
+    # Assert
+    _wait_for_the_outcome(imports, blocker.import_id)
+    _wait_for_the_workflow(
+        imports,
+        import_id,
+        WorkflowStatusString.SUCCESS.value,
+        WorkflowStatusString.CANCELLED.value,
+    )
+    assert imports.get(import_id).status is ImportStatus.CANCELLED
+    assert not imports.projects.get(PROJECT).has_network(NETWORK)
 
 
 def _use_warehouse(monkeypatch: pytest.MonkeyPatch, root: Path, kind: WarehouseKind) -> None:

@@ -91,6 +91,7 @@ Feature: Following an import's phase, and cancelling an import
     And the import is polled until it ends
     And the import is cancelled
     Then the API answers 409
+    And the response is served as application/problem+json
     And the problem is a "import-finished"
     When the import is read
     Then the import reads "succeeded" for network "iberia" of "acme" from file "example_3.nc"
@@ -103,10 +104,12 @@ Feature: Following an import's phase, and cancelling an import
     And the import is polled until it ends
     And the import is cancelled
     Then the API answers 409
+    And the response is served as application/problem+json
     And the problem is a "import-finished"
 
   Scenario: Cancelling an import nobody submitted is not found
     Given a running API against an empty warehouse
     When import "no-such-import" is cancelled
     Then the API answers 404
+    And the response is served as application/problem+json
     And the problem is a "import-not-found"

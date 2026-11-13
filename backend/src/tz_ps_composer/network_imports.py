@@ -217,7 +217,9 @@ class NetworkImports:
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         request = self.store.get(import_id).request
         recorded = self.store.record_outcome(import_id, outcome)
-        if recorded is RecordResult.CANCELLED and outcome.version_id is not None:
+        # Even a failure may follow a save: a replayed save step finds the staged file the
+        # cancel deleted, and fails.
+        if recorded is RecordResult.CANCELLED:
             self._delete_saved_network(import_id, request)
         self.staging.discard(request.staged_file)
 

@@ -93,9 +93,13 @@ class DbosWorkflowRunExecutor(WorkflowRunExecutor):
 
 def _cancel_waiting_workflow(workflow_id: str) -> None:
     """A workflow that left the queue reads the cancel itself, before its next step. One
-    that runs must not be cancelled: only its outcome step deletes a network it saved."""
+    that has run must not be cancelled: only its outcome step deletes a network it saved.
+    Recovery puts a workflow that ran back in the queue, so a waiting workflow with a
+    recorded step is one that ran."""
     status = DBOS.get_workflow_status(workflow_id)
-    if status is not None and status.status == WorkflowStatusString.ENQUEUED.value:
+    if status is None or status.status != WorkflowStatusString.ENQUEUED.value:
+        return
+    if not DBOS.list_workflow_steps(workflow_id, load_output=False, limit=1):
         DBOS.cancel_workflow(workflow_id)
 
 
