@@ -1903,11 +1903,11 @@ class _JsonBodyRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
 
-        async def check_then_handle(request: Request) -> Response:
+        async def run_validated_handler(request: Request) -> Response:
             _validate_media_type(request)
             return await handler(request)
 
-        return check_then_handle
+        return run_validated_handler
 
 
 def create_component(
