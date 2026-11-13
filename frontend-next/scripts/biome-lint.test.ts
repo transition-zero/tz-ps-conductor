@@ -202,7 +202,7 @@ test("importing lucide-react in src/ui/icons.tsx passes", () => {
 	expect(categories).toEqual([]);
 });
 
-test.each(["msw", "@faker-js/faker"])(
+test.each(["msw", "@faker-js/faker", "@/test/render"])(
 	"importing %s outside a test fails",
 	(path) => {
 		// Act
@@ -384,6 +384,24 @@ test.each([
 		`export const x = new Intl.NumberFormat("en-GB");`,
 		PLUGIN.intl,
 	],
+	[
+		"a dynamic import of cn",
+		"src/features/x.ts",
+		`export const x = () => import("cn");`,
+		PLUGIN.cn,
+	],
+	[
+		"a dynamic import of lucide-react",
+		"src/features/x.ts",
+		`export const x = () => import("lucide-react");`,
+		PLUGIN.lucide,
+	],
+	[
+		"a physical class as a cn object key",
+		"src/features/x.tsx",
+		`import { cn } from "@/lib/utils";\nexport const X = ({ open }: { open: boolean }) => <div className={cn({ "ml-2": open })} />;`,
+		PLUGIN.logical,
+	],
 ])("%s fails", (_, file, content, message) => {
 	// Act
 	const categories = lint(file, content);
@@ -466,7 +484,7 @@ test.each([
 	[
 		"a call's argument in a title",
 		"src/features/x.tsx",
-		`export const X = ({ d }: { d: Date }) => <p title={d.toLocaleDateString("en-GB")} />;`,
+		`import { format } from "@/features/format";\nexport const X = ({ n }: { n: string }) => <p title={format(n, "short")} />;`,
 	],
 	[
 		"a key in an aria-label",
@@ -487,6 +505,11 @@ test.each([
 		"fetch in an end-to-end test",
 		"e2e/seed.ts",
 		`export const seed = () => fetch("/api/networks");`,
+	],
+	[
+		"a namespace import of the test helpers",
+		"src/features/x.test.tsx",
+		`import * as r from "@/test/render";\nexport const x = r.renderWithRouter;`,
 	],
 ])("%s passes", (_, file, content) => {
 	// Act

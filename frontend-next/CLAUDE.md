@@ -63,8 +63,8 @@ person's approval first,** and states its reason.
 - **A route and its component read a query through one query-options call,** the SDK's
   or a feature's wrapper that fixes its parameters, so both use the same query key and
   the component reads what the route loaded.
-- **`beforeLoad` awaits `queryClient.query(...)` for what the page cannot render
-  without,** and holds any redirect that depends on data. The rest loads in `loader`,
+- **`beforeLoad` awaits `queryClient.query({ ...options, staleTime: "static" })` for
+  what the page cannot render without,** and holds any redirect that depends on data. The rest loads in `loader`,
   with a `pendingComponent` drawn while it does.
 - **A write invalidates what it changed where it lands** (`onSuccess`, a poll that sees
   a run settle) with the SDK's `get…QueryKey`. No per-resource invalidation files.
@@ -90,7 +90,7 @@ person's approval first,** and states its reason.
   epic waits for it or merges it in, and never adds its own copy.
 - **`src/styles.css` stays lean:** shadcn's variables, plus a token only for a themed
   value or one used across features. A one-off takes the nearest Tailwind step
-  (`text-xl`, `top-23.5`), and an arbitrary value only when none fits. Corners step
+  (`text-xl`, `top-23.5`); an arbitrary value only inside `src/ui`. Corners step
   off `--radius`.
 - **A button takes the nearest of our four sizes, not the design's pixel height:** 24px
   is `xs`, 26–28px `sm`, 30–32px `default`, 36–40px `lg`. Add no size variant.
@@ -110,7 +110,7 @@ The spec is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 
 - **Every user-facing string goes through Lingui:** `` t`Run solve` `` from `useLingui()`
   in `@lingui/react/macro`; `plural` for a count. `<Trans>` only where the message holds
-  markup, behind a `biome-ignore` for `noJsxLiterals`.
+  markup, behind a `biome-ignore` for `noJsxLiterals`, which needs no further approval.
 - `src/ui` and `src/components` call Lingui themselves rather than take labels as props.
 - **The English text is the message's ID.** Write no keys; editing it orphans the
   translations. Add `context` only where a translator needs it.

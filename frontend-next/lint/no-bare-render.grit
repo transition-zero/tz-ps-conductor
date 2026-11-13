@@ -5,13 +5,16 @@
 // Fails: import { render } from "@testing-library/react";
 //   import { render as bare } from "@/test/render";
 //   import * as rtl from "@testing-library/react";
-// Passes: import { renderWithRouter } from "@/test/render";
+// Passes: import * as r from "@/test/render"; r.renderWithRouter(...)
+//   import { renderWithRouter } from "@/test/render";
 // Scope: src/, except src/test/, set in biome.json
 
 language js
 
 or {
-	`import * as $_ from $source` as $render,
+	`import * as $_ from $source` as $render where {
+		$source <: r"[\"']@testing-library/react[\"']"
+	},
 	`import { $imports } from $source` where {
 		$imports <: contains or {
 			JsShorthandNamedImportSpecifier(local_name=r"render"),

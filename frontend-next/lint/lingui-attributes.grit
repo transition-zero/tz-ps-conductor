@@ -6,7 +6,7 @@
 //   title={name ?? "Untitled"}
 // Passes: <button aria-label={t`Close`} />, <img alt="" />, a call's argument or a key,
 //   whose text is not what the user sees: aria-label={t({ message: "Run" })},
-//   title={d.toLocaleDateString("en-GB")}, aria-label={labels["close"]}
+//   title={format(name)}, aria-label={labels["close"]}
 // Scope: src/, except tests and src/test/, set in biome.json
 
 language js

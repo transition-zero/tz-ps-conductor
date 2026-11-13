@@ -340,9 +340,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -399,9 +401,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -454,9 +458,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -517,9 +523,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -557,9 +565,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -593,9 +603,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -629,9 +641,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -683,9 +697,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
