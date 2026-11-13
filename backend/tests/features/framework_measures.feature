@@ -11,6 +11,8 @@ Feature: Publishing the measures and built-ins a derived value may call
       | name               | unit     | dimensions       |
       | optimal_capacity   | MW       | components       |
       | installed_capacity | MW       | components       |
+      | optimal_energy_capacity | MWh | components       |
+      | installed_energy_capacity | MWh | components     |
       | supply             | MWh      | components, time |
       | withdrawal         | MWh      | components, time |
       | capex              | currency | components       |
@@ -30,15 +32,17 @@ Feature: Publishing the measures and built-ins a derived value may call
     When the measures of framework "pypsa" are read
     Then the API answers 200
     And the framework's measures have rows for
-      | name                | component types |
-      | optimal_capacity    | any             |
-      | installed_capacity  | any             |
-      | supply              | any             |
-      | withdrawal          | any             |
-      | capex               | any             |
-      | opex                | any             |
-      | revenue             | any             |
-      | load_weighted_price | Bus             |
+      | name                      | component types    |
+      | optimal_capacity          | any                |
+      | installed_capacity        | any                |
+      | optimal_energy_capacity   | StorageUnit, Store |
+      | installed_energy_capacity | StorageUnit, Store |
+      | supply                    | any                |
+      | withdrawal                | any                |
+      | capex                     | any                |
+      | opex                      | any                |
+      | revenue                   | any                |
+      | load_weighted_price       | Bus                |
     And the framework's built-ins have rows for
       | name                  | component types |
       | capacity_factor       | any             |
@@ -72,6 +76,8 @@ Feature: Publishing the measures and built-ins a derived value may call
       | name               | arguments   | description                                                    |
       | optimal_capacity   | components? | The capacity the solve chose for each component.               |
       | installed_capacity | components? | The capacity each component had before the solve.              |
+      | optimal_energy_capacity | components? | The energy capacity the solve chose for each store and storage unit. |
+      | installed_energy_capacity | components? | The energy capacity each store and storage unit had before the solve. |
       | supply             | components? | The energy each component put into the system in each timestep. |
       | withdrawal         | components? | The energy each component took out of the system in each timestep. |
       | capex              | components? | The capital cost of each component's capacity.                 |

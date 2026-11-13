@@ -35,6 +35,8 @@ OVER_TIME = ("supply", "withdrawal", "opex", "revenue")
 
 CAPACITIES = ("optimal_capacity", "installed_capacity")
 
+ENERGY_CAPACITIES = ("optimal_energy_capacity", "installed_energy_capacity")
+
 SOLVE_NOISE = 1e-4
 """The stored values and PyPSA's come from two solves. A branch's revenue at each port is
 thousands, and the ports cancel to a total near zero, where the solves differ by 1e-5."""
@@ -235,7 +237,95 @@ def test_a_solve_names_every_measure_it_computed_one_with_no_rows_included(
         COMPUTED_MEASURES_KEY,
     )
 
-    assert set(found[0][0].split(",")) == {*MEASURES, "load_weighted_price"}
+    assert set(found[0][0].split(",")) == {*MEASURES, *ENERGY_CAPACITIES, "load_weighted_price"}
+
+
+_STORAGE_UNIT = {
+    "component_type": "StorageUnit",
+    "name": "vic_hydro",
+    "bus": "VIC",
+    "p_nom": 50.0,
+    "max_hours": 4.0,
+}
+
+
+@pytest.fixture(scope="module")
+def solved_with_storage_unit(
+    request: pytest.FixtureRequest,
+) -> tuple[NetworkHandover, pypsa.Network]:
+    build: Callable[..., NetworkModel] = request.getfixturevalue("build_three_node_network")
+    solve: Callable[[NetworkModel], NetworkHandover] = request.getfixturevalue("solve_in_memory")
+    logging.getLogger("linopy").setLevel(logging.WARNING)
+    return solve(build(extra=(_STORAGE_UNIT,))), _statistics_of(build(extra=(_STORAGE_UNIT,)))
+
+
+@requires_pypsa
+@pytest.mark.parametrize("measure", ENERGY_CAPACITIES)
+def test_an_energy_capacity_holds_each_store_and_storage_unit_in_mwh(
+    solved_with_storage_unit: tuple[NetworkHandover, pypsa.Network], measure: str
+) -> None:
+    # Arrange
+    handover, network = solved_with_storage_unit
+    expected = getattr(network.statistics, measure.replace("_energy", ""))(
+        components=["Store", "StorageUnit"],
+        storage=True,
+        groupby=False,
+        nice_names=False,
+        drop_zero=False,
+    )
+
+    # Act
+    stored = _read(
+        handover,
+        "SELECT component_type, component_name, sum(value) "
+        "FROM read_parquet('handover://run_values') "
+        "WHERE kind = 'measure' AND name = ? AND timestep_index IS NULL GROUP BY ALL",
+        measure,
+    )
+
+    # Assert
+    assert {(row[0], row[1]): row[2] for row in stored} == pytest.approx(
+        {key: float(value) for key, value in expected.items()}, abs=SOLVE_NOISE
+    )
+    assert {row[1] for row in stored} == {"vic_battery", "vic_hydro"}
+
+
+@requires_pypsa
+def test_the_battery_s_optimal_energy_capacity_is_88_889_mwh(
+    solved: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    # Arrange
+    handover, _ = solved
+
+    # Act
+    found = _read(
+        handover,
+        "SELECT sum(value) FROM read_parquet('handover://run_values') "
+        "WHERE name = 'optimal_energy_capacity' AND component_name = 'vic_battery'",
+    )
+
+    # Assert
+    assert found[0][0] == pytest.approx(88.889, abs=1e-3)
+
+
+@requires_pypsa
+def test_a_storage_unit_s_energy_capacity_is_its_power_times_its_max_hours(
+    solved_with_storage_unit: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    # Arrange
+    handover, _ = solved_with_storage_unit
+
+    # Act
+    found = _read(
+        handover,
+        "SELECT name, sum(value) FROM read_parquet('handover://run_values') "
+        "WHERE component_name = 'vic_hydro' AND name LIKE '%energy_capacity' GROUP BY name",
+    )
+
+    # Assert
+    assert dict(found) == pytest.approx(
+        {"optimal_energy_capacity": 200.0, "installed_energy_capacity": 200.0}
+    )
 
 
 UNROUNDED = 1e-12

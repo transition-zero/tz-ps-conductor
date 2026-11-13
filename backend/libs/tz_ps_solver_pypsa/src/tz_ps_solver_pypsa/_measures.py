@@ -54,6 +54,13 @@ places by default, and a value rounded before it is weighted does not add up to 
 _LEFT_OUT = {"optimal_capacity": frozenset({"Store"}), "installed_capacity": frozenset({"Store"})}
 """A Store's capacity is its ``e_nom``, in MWh, where these measures are in MW."""
 
+_STORAGE_STATISTICS = {
+    "optimal_energy_capacity": "optimal_capacity",
+    "installed_energy_capacity": "installed_capacity",
+}
+"""The energy capacity of a Store (``e_nom``) and of a StorageUnit (``p_nom`` times
+``max_hours``), which PyPSA gives with ``storage=True``."""
+
 
 def build_measure_values(
     network: pypsa.Network, names: Collection[str] | None = None
@@ -105,11 +112,18 @@ def _build_measure_frames(
 ) -> list[pd.DataFrame]:
     if measure.name == _LOAD_WEIGHTED_PRICE:
         return [_build_total_rows(measure.name, names, _read_load_weighted_prices(network))]
-    statistic = getattr(network.statistics, measure.name)
+    if measure.name in _STORAGE_STATISTICS:
+        statistic = partial(
+            getattr(network.statistics, _STORAGE_STATISTICS[measure.name]), storage=True
+        )
+    else:
+        statistic = getattr(network.statistics, measure.name)
     if measure.name in _LEFT_OUT:
         components = network.branch_components | network.one_port_components
         statistic = partial(statistic, components=sorted(components - _LEFT_OUT[measure.name]))
     totals = statistic(groupby=_GROUPS, nice_names=False, drop_zero=False, round=0).dropna()
+    if totals.empty:
+        return []
     frames = [_build_total_rows(measure.name, names, totals)]
     if measure.is_over_time:
         over_time = _build_contributions(network, measure.name, statistic)

@@ -1316,6 +1316,20 @@
       "installed_capacity": {
         "over_time": false
       },
+      "optimal_energy_capacity": {
+        "over_time": false,
+        "component_types": [
+          "StorageUnit",
+          "Store"
+        ]
+      },
+      "installed_energy_capacity": {
+        "over_time": false,
+        "component_types": [
+          "StorageUnit",
+          "Store"
+        ]
+      },
       "supply": {
         "over_time": true
       },
@@ -1431,6 +1445,14 @@
           "position": 0,
           "end": 30,
           "message": "`load_weighted_price` takes only components of `Bus`."
+        }
+      },
+      {
+        "text": "optimal_energy_capacity(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 34,
+          "message": "`optimal_energy_capacity` takes only components of `StorageUnit` or `Store`."
         }
       },
       {
