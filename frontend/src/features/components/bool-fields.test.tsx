@@ -213,6 +213,135 @@ test("Space with the checkbox itself focused flips it once", async () => {
 	expect(storedDraft().entries[0].patch).toEqual({ committable: false });
 });
 
+test("an unticked checkbox in a changed cell has a visible outline", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Committable of ccgt" }),
+	);
+
+	// Act
+	await waitFor(() => expect(box("Committable of ccgt")).not.toBeChecked());
+
+	// Assert
+	expect(await cell("ccgt", "committable")).toHaveClass("bg-warning-accent/25");
+	expect(box("Committable of ccgt")).toHaveClass("border-foreground/50");
+	expect(box("Committable of solar, default")).not.toHaveClass(
+		"border-foreground/50",
+	);
+});
+
+// solar's and ccgt's Committable and P Nom Extendable, with the focus on solar's.
+async function selectCheckboxes(user: ReturnType<typeof userEvent.setup>) {
+	await user.click(await cell("solar", "committable"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+}
+
+function patches() {
+	return Object.fromEntries(
+		storedDraft().entries.map(
+			(entry: { name: string; patch: Record<string, unknown> }) => [
+				entry.name,
+				entry.patch,
+			],
+		),
+	);
+}
+
+test("Space on a range of checkboxes ticks them all as one change, and again unticks them all", async () => {
+	// Arrange
+	arrange();
+	const user = userEvent.setup();
+	await renderComponentGrid();
+	await selectCheckboxes(user);
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			solar: { committable: true, p_nom_extendable: true },
+			ccgt: { p_nom_extendable: true },
+		}),
+	);
+	expect(
+		screen.queryByRole("textbox", { name: /^P Nom|^Committable/ }),
+	).toBeNull();
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			solar: { committable: false },
+			ccgt: { committable: false, p_nom_extendable: false },
+		}),
+	);
+});
+
+test("Undo takes back a ticked range as one step", async () => {
+	// Arrange
+	arrange();
+	const user = userEvent.setup();
+	await renderComponentGrid();
+	await selectCheckboxes(user);
+	await user.keyboard(" ");
+	await waitFor(() => expect(storedDraft().entries).toHaveLength(2));
+
+	// Act
+	await user.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	await waitFor(() => expect(storedDraft()).toBeNull());
+});
+
+test("Tick and Untick in the right-click menu set the selected checkboxes, and list the cells that are not one", async () => {
+	// Arrange
+	arrange();
+	const user = userEvent.setup();
+	await renderComponentGrid();
+	await user.click(await cell("solar", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Act
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: await cell("ccgt", "committable"),
+	});
+	await user.click(await screen.findByRole("menuitem", { name: "Tick" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			solar: { committable: true },
+		}),
+	);
+	const skipped = await screen.findByRole("list", { name: "Not written" });
+	expect(
+		within(skipped)
+			.getAllByRole("listitem")
+			.map((item) => item.textContent),
+	).toEqual(["solarP Nom is not a checkbox", "ccgtP Nom is not a checkbox"]);
+
+	// Act
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: await cell("ccgt", "committable"),
+	});
+	await user.click(await screen.findByRole("menuitem", { name: "Untick" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			solar: { committable: false },
+			ccgt: { committable: false },
+		}),
+	);
+});
+
 test("a deleted row's bool cell is disabled, and Space there selects the row", async () => {
 	// Arrange
 	arrange();

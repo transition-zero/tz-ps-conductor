@@ -80,6 +80,7 @@ export function TextEditor({
 	label,
 	initial,
 	typed,
+	caretIn,
 	placeholder,
 	numeric = false,
 	cell,
@@ -92,6 +93,7 @@ export function TextEditor({
 	label: string;
 	initial: string;
 	typed?: string;
+	caretIn?: EditorProps["caretIn"];
 	placeholder?: string;
 	numeric?: boolean;
 	cell: EditorProps["cell"];
@@ -111,15 +113,27 @@ export function TextEditor({
 	const latest = useRef({ check, onCommit });
 	latest.current = { check, onCommit };
 
+	const caret = typed === undefined ? caretIn?.(initial) : undefined;
 	useLayoutEffect(() => {
 		const element = input.current;
 		element?.focus();
-		if (typed === undefined) {
-			element?.select();
-		} else {
-			element?.setSelectionRange(typed.length, typed.length);
+		if (element === null) {
+			return;
 		}
-	}, [typed]);
+		if (typed !== undefined) {
+			element.setSelectionRange(typed.length, typed.length);
+		} else if (caret === undefined) {
+			element.select();
+		} else {
+			element.setSelectionRange(caret, caret);
+			// The browser would otherwise leave a long value scrolled to its end.
+			const length = Math.max(element.value.length, 1);
+			element.scrollLeft = Math.max(
+				0,
+				(element.scrollWidth * caret) / length - element.clientWidth / 2,
+			);
+		}
+	}, [typed, caret]);
 
 	useEffect(
 		() => () => {
@@ -236,6 +250,7 @@ export function ValueEditor({
 	cell,
 	range,
 	typed,
+	caretIn,
 }: EditorProps) {
 	const { fields, context, field } = useEditScope(colId);
 	if (field === undefined) {
@@ -248,6 +263,7 @@ export function ValueEditor({
 			label={field.display_name}
 			initial={initial}
 			typed={typed}
+			caretIn={caretIn}
 			placeholder={defaultPlaceholder(field)}
 			numeric={isNumeric(field)}
 			cell={cell}
@@ -307,7 +323,14 @@ export function ReferenceEditor({ row, colId, close }: EditorProps) {
 	);
 }
 
-export function NameEditor({ row, colId, close, cell, typed }: EditorProps) {
+export function NameEditor({
+	row,
+	colId,
+	close,
+	cell,
+	typed,
+	caretIn,
+}: EditorProps) {
 	const { context } = useEditScope(colId);
 	const { data } = useSuspenseQuery(
 		componentRowsWithOutputsQueryOptions(
@@ -329,6 +352,7 @@ export function NameEditor({ row, colId, close, cell, typed }: EditorProps) {
 			label="Name"
 			initial={row.body.name}
 			typed={typed}
+			caretIn={caretIn}
 			cell={cell}
 			check={(text) => {
 				const name = text.trim();

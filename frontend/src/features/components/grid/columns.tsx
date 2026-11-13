@@ -38,6 +38,7 @@ import {
 } from "./editors";
 import {
 	asBool,
+	isBool,
 	isNumeric,
 	isSeriesCapable,
 	isSet,
@@ -79,6 +80,17 @@ export interface GridContext extends ViewContext, EditContext {
 }
 
 const CHANGED = "bg-warning-accent/25";
+
+function isChanged(
+	row: DraftRow,
+	field: FieldDescription,
+	context: Pick<ViewContext, "unsaved">,
+): boolean {
+	return (
+		row.changed.includes(field.name) ||
+		context.unsaved?.[field.name]?.[row.key] !== undefined
+	);
+}
 
 const OUTPUT = "bg-primary/5";
 
@@ -433,6 +445,7 @@ function FieldValue({
 				value={asBool(isSet(data, field.name) ? data[field.name] : null)}
 				fallback={asBool(field.default)}
 				resettable={field.required !== true}
+				changed={isChanged(row, field, context)}
 				disabled={
 					field.is_output ||
 					!isEditing(context) ||
@@ -522,10 +535,6 @@ function nameColumn(
 			editor: NameEditor,
 		}),
 	};
-}
-
-function isBool(field: FieldDescription): boolean {
-	return field.value_type === "bool" && field.references === null;
 }
 
 function editing(field: FieldDescription, context: GridContext) {
@@ -778,9 +787,7 @@ export function componentColumns(
 					: {}),
 				width: columnWidth(field, subtitle, context.series),
 				cellClass: (row) =>
-					row?.changed.includes(field.name) ||
-					(row !== undefined &&
-						context.unsaved?.[field.name]?.[row.key] !== undefined)
+					row !== undefined && isChanged(row, field, context)
 						? CHANGED
 						: field.is_output
 							? OUTPUT

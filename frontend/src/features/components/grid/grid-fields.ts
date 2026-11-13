@@ -28,6 +28,9 @@ export function referenceTargets(
 export const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
+export const isBool = (field: FieldDescription) =>
+	field.value_type === "bool" && field.references === null;
+
 export const isSeriesCapable = (field: FieldDescription) =>
 	field.series_support !== "none" && !field.is_output;
 

@@ -1,9 +1,9 @@
 import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { toast } from "sonner";
-import type { PastedCell } from "#/lib/data-grid";
+import type { CellRange, PastedCell } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
 import type { DraftRow } from "../draft/draft";
-import type { TypeSeries } from "./grid-fields";
+import { isBool, isSet, type TypeSeries } from "./grid-fields";
 import { parseValue } from "./values";
 
 export interface CellWrite {
@@ -25,6 +25,7 @@ export function planCells(
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
+	checkboxesOnly = false,
 ): { writes: CellWrite[]; skipped: SkippedCells[] } {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	const fieldsByName = new Map(fields.map((field) => [field.name, field]));
@@ -54,6 +55,8 @@ export function planCells(
 			} else {
 				listed.cells++;
 			}
+		} else if (checkboxesOnly && !isBool(field)) {
+			skip("is not a checkbox");
 		} else if (series[field.name]?.[row.key] !== undefined) {
 			skip("is a series");
 		} else if (typeof value === "object" && value !== null) {
@@ -75,6 +78,39 @@ export function planCells(
 		}
 	}
 	return { writes, skipped };
+}
+
+const isTicked = (row: DraftRow, field: FieldDescription) =>
+	(isSet(row.body, field.name) ? row.body[field.name] : field.default) === true;
+
+// "toggle" ticks every cell unless each checkbox in the range is already ticked.
+export function tickCells(
+	{ rowIds, colIds }: CellRange,
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	mode: boolean | "toggle",
+): PastedCell[] {
+	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const fieldsByName = new Map(fields.map((field) => [field.name, field]));
+	const ticked =
+		mode === "toggle"
+			? !rowIds.every((rowId) => {
+					const row = rowsByKey.get(rowId);
+					return (
+						row === undefined ||
+						row.status === "deleted" ||
+						colIds.every((colId) => {
+							const field = fieldsByName.get(colId);
+							return (
+								field === undefined || !isBool(field) || isTicked(row, field)
+							);
+						})
+					);
+				})
+			: mode;
+	return rowIds.flatMap((rowId) =>
+		colIds.map((colId) => ({ rowId, colId, text: String(ticked) })),
+	);
 }
 
 const LISTED = 8;

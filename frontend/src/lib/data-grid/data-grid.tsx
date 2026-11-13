@@ -48,6 +48,7 @@ import {
 } from "#/ui/components/dropdown-menu";
 import { Input } from "#/ui/components/input";
 import { columnId, type DataGridColumn, toColDef } from "./columns";
+import { useDoubleClickCaret } from "./double-click-caret";
 import type { EditorContext } from "./editor";
 import { type GridCell, type PastedCell, pastedCells } from "./paste";
 import { gridEdition } from "./register";
@@ -126,6 +127,9 @@ interface DataGridProps<TRow> {
 	// Ctrl/Cmd+Z in a cell that is not being edited; an editor keeps the key for its
 	// own text.
 	onUndo?: () => void;
+	// Space on a range of two or more cells. Answers whether it took the key; if not,
+	// Space goes on to the focused cell as usual.
+	onCellRangeSpace?: (range: CellRange) => boolean;
 	// The selected rectangle, or else the focused cell, after each change to either:
 	// the cells the menu, Delete and Ctrl/Cmd+C act on. Undefined only when no cell
 	// that takes a range is focused.
@@ -275,6 +279,7 @@ export function DataGrid<TRow>({
 	onCellRangeClear,
 	onCellRangeFillDown,
 	onUndo,
+	onCellRangeSpace,
 	onCellRangeChange,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
@@ -298,6 +303,7 @@ export function DataGrid<TRow>({
 		onClear: onCellRangeClear,
 		onFillDown: onCellRangeFillDown,
 		onUndo,
+		onSpace: onCellRangeSpace,
 		onChange: onCellRangeChange,
 	});
 	const [menuRange, setMenuRange] = useState<CellRange>();
@@ -305,9 +311,24 @@ export function DataGrid<TRow>({
 		menuItems === undefined || menuRange === undefined
 			? []
 			: menuItems(menuRange);
+	const doubleClick = useDoubleClickCaret();
 	const editorContext = useMemo(
-		(): EditorContext => ({ shownRange: range.shown }),
-		[range.shown],
+		(): EditorContext => ({
+			shownRange: range.shown,
+			caretIn: doubleClick.caretIn,
+		}),
+		[range.shown, doubleClick.caretIn],
+	);
+	const attach = useCallback(
+		(element: HTMLElement | null) => {
+			const detachRange = range.attach(element);
+			const detachClick = doubleClick.attach(element);
+			return () => {
+				detachRange?.();
+				detachClick?.();
+			};
+		},
+		[range.attach, doubleClick.attach],
 	);
 	const defaultColDef = useMemo(
 		() =>
@@ -436,7 +457,7 @@ export function DataGrid<TRow>({
 		// biome-ignore lint/a11y/noStaticElementInteractions: it watches the keys of the grid's own cells and editors, and takes none itself.
 		<div
 			className={fitRows ? undefined : "min-h-0 flex-1"}
-			ref={range.attach}
+			ref={attach}
 			onKeyDownCapture={(event) => {
 				escapeEndsEdit.current =
 					event.key === "Escape" &&
