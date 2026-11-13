@@ -55,7 +55,8 @@ const allProjectsQueryOptions = () =>
 					{ signal },
 				);
 				items.push(...page.items);
-				if (page.items.length === 0 || items.length >= page.total) return items;
+				if (page.items.length === 0 || items.length >= page.total)
+					return { items };
 			}
 		},
 	});
@@ -116,7 +117,7 @@ function MakeCopyLoader(props: FormProps) {
 	return (
 		<MakeCopyForm
 			{...props}
-			projects={projects.data}
+			projects={projects.data.items}
 			versions={versions.data.items}
 			current={network.data.version_id ?? ""}
 		/>

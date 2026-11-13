@@ -13,6 +13,7 @@ import {
 	getCreateProjectMockHandler,
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
+	getUpdateProjectMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
@@ -332,6 +333,31 @@ test("a copy of an Unassigned network proposes the project updated last", async 
 
 	// Assert
 	expect(dialog.getByLabelText("Project")).toHaveTextContent("vn");
+});
+
+test("a project can still be renamed after the copy dialog has been opened", async () => {
+	// Arrange
+	server.use(
+		getUpdateProjectMockHandler(getGetProjectResponseMock({ name: "gb 2" })),
+	);
+	const { dialog } = await openFromRow();
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Actions for gb" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	);
+	const name = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	).getByLabelText("Name");
+	await userEvent.clear(name);
+
+	// Act
+	await userEvent.type(name, "gb 2{Enter}");
+
+	// Assert
+	expect(await screen.findByText("Renamed to gb 2")).toBeVisible();
 });
 
 test("a taken name shows the server's refusal on the name field and keeps the dialog", async () => {
