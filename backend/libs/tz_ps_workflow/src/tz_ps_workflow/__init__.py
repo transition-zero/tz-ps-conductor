@@ -13,6 +13,7 @@ from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._references import LoopInput, Output, PassNumber, Previous, Var
 from tz_ps_workflow._registry import StepDescription, list_steps
 from tz_ps_workflow._run import WorkflowRun
+from tz_ps_workflow._series import HourlySeries
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow._workflow import Workflow
@@ -42,6 +43,7 @@ from tz_ps_workflow.errors import (
     StepPackageBrokenError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
+    TimestepsMismatchError,
     TypeMismatchError,
     UndeclaredFrameworkError,
     UnimportableStepError,
@@ -75,6 +77,7 @@ __all__ = [
     "DuplicateVariableError",
     "Equal",
     "Finished",
+    "HourlySeries",
     "FrameworkMismatchError",
     "InvalidExpressionError",
     "InvalidPassLimitError",
@@ -109,6 +112,7 @@ __all__ = [
     "StepPackageBrokenError",
     "StoredModuleChangedError",
     "StoredModuleNotFoundError",
+    "TimestepsMismatchError",
     "TypeMismatchError",
     "UndeclaredFrameworkError",
     "UnimportableStepError",

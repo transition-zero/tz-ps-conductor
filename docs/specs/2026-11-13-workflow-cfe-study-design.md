@@ -1,0 +1,248 @@
+# Run a 24/7 carbon-free energy (CFE) study
+
+Milestone 6 of the super epic #817. The epic is #1440.
+
+> **Who answered the decisions.** Every decision below was answered by Claude, not by the
+> owner, on the owner's instruction of 2026-11-13 to build the super epic unattended and
+> to decide on the owner's behalf. The ledger
+> `.context/super-epic-817/epic-1440-ledger.md`, outside the repository, holds
+> each option rejected and how to reverse each decision.
+
+## Words
+
+- **The buyer** is the electricity consumer that buys clean energy for every hour. In
+  `PyPSA/247-cfe` it is the "C&I consumer", for example a data centre. It has its own bus,
+  its own load, and its own contracted generators and storage.
+- **The PPA** (power purchase agreement) is the set of clean generators and storage that
+  the buyer builds and pays for.
+- **The CFE target** is the share of the buyer's load that clean supply must meet, hour by
+  hour, for example 0.9.
+- **The grid CFE share** is the clean share of the electricity that the buyer imports from
+  the grid, one number for each hour. A solve gives it, and the next pass uses it.
+
+## What a modeller does
+
+The modeller loads a fixed network version, and solves it once as the base. Then each
+branch adds the buyer for one CFE target, and loops a fixed number of passes. Each pass
+solves, and calculates the grid CFE share for the next pass. A report collects one row for
+each branch. The engine never changes the base network.
+
+## The parts
+
+| Part | Where | Sub-issue |
+| --- | --- | --- |
+| `HourlySeries`, a step output of one value for each hour | `tz_ps_workflow` | 1 (#2029) |
+| A loop of fixed passes inside each branch, and field reads on `BranchInput()` | `tz_ps_workflow` | 2 (#2030) |
+| `add_buyer`, `set_grid_cfe_share`, `Technology` | `tz_ps_workflow_cfe` | 3 (#2032) |
+| `calculate_grid_cfe_share`, `calculate_buyer_results` | `tz_ps_workflow_cfe` | 4 (#2033) |
+| The refusal of a save inside a workflow step | `tz_ps_composer` | 5 (#2034) |
+| The node kinds in the JSON form, the graph view and the editor | `tz_ps_workflow`, `frontend` | 6 (#2035) |
+| The input network, the reference and the notebook | `docs/examples/workflow/` | 7 (#2036) |
+
+Sub-issues 2 and 6 wait for other milestones. "What waits" below says what.
+
+## 1. An hourly series between two steps
+
+The `calculate` step of milestone 1c answers one number, so it cannot give the grid CFE
+share, which has one value for each hour.
+
+`HourlySeries` is a frozen pydantic model in `tz_ps_workflow`, with `timesteps:
+tuple[str, ...]` and `values: tuple[float, ...]`. A step may return one, and a step may
+take one, because `is_step_output_type` already admits a frozen model whose fields are
+output types (`backend/libs/tz_ps_workflow/src/tz_ps_workflow/_outputs.py:20-23`,
+`:60-65`). The recorder writes it as JSON and reads it back with `model_construct`
+(`_step_outputs.py:153-158`, `:248-262`), so the engine needs no change.
+
+`HourlySeries.validate_timesteps(timesteps)` raises `TimestepsMismatchError` when the
+count of labels, or any label, differs from the ones it is read against. A step that
+reads a series calls it before it writes anything.
+
+The labels must match in order. Nothing in the composer sorts timesteps or a series, and
+both are positional (`backend/CLAUDE.md`, "Keep the component sort in
+`NetworkModel.components`"), so a series in another order is a fault and not something to
+repair.
+
+`HourlySeries` lives in a module that defines no step. `validate_plain_value` admits a
+model only when its module holds a step (`_values.py:118-139`,
+`_step_definition.py:59-67`), so a workflow cannot hold a written `HourlySeries`
+argument. A year of hours would otherwise put 8,760 numbers in one call of the generated
+module. A workflow passes a series only as `Output("share")`.
+
+## 2. The certificate bus
+
+`247-cfe` adds the CFE target as a linopy constraint in `extra_functionality`
+(`PyPSA/247-cfe@7d4c55f:scripts/solve_network.py:1276-1336`). Composer's solver has no
+Python callback, and the HTTP API accepts no Python. So `add_buyer` builds the same
+mathematics from plain components.
+
+The constraint, with every snapshot weight 1 and no virtual link and no demand shifting:
+
+```
+sum over t of [ clean PPA generation
+              + battery discharge * its efficiency
+              - battery charge
+              - export
+              + import * its efficiency * the grid CFE share of hour t ]
+  >= target * sum over t of the buyer's load
+```
+
+A PyPSA bus balances each hour, and this constraint is one sum over the horizon. The
+certificate bus carries three components that make the two the same:
+
+| Component on `<buyer> certificates` | Why |
+| --- | --- |
+| `Load <buyer> certificate target`, `p_set` = target times the buyer's load | the right side |
+| `Store <buyer> certificate balance`, `e_cyclic=True`, `e_min_pu=-1`, fixed `e_nom` | moves energy freely between hours, so only the sum over the horizon binds |
+| `Generator <buyer> certificate sink`, `p_max_pu=0`, `p_min_pu=-1`, fixed `p_nom`, no cost | absorbs any surplus, so the balance reads `>=` and not `=` |
+
+Both sizes come from the buyer's total load. An extendable size at zero cost would give
+the solve a continuum of equal optima, and the PyPSA solver maps an unbounded solve to
+`INFEASIBLE` (`backend/libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/solve.py:148-152`).
+
+Each inflow reaches the bus as the third port of a link, which `Link` accepts today
+(`backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/models/link.py:440-476`):
+
+| Link | `bus2` | `efficiency2` |
+| --- | --- | --- |
+| `<buyer> ppa` | the certificate bus | `1` |
+| `<buyer> battery discharger` | the certificate bus | its discharge efficiency |
+| `<buyer> battery charger` | the certificate bus | `-1` |
+| `<buyer> export` | the certificate bus | `-1` |
+| `<buyer> import` | the certificate bus | the hourly grid CFE share |
+
+`set_grid_cfe_share` writes the share into `efficiency2` of the import link. A series
+`efficiency2` reads back as `1.0` from its static slot (#478, finding 7), so every CFE
+step reads the series through `ComponentHandle.find_value`
+(`backend/src/tz_ps_composer/component_handle.py:171-173`) and never the static slot.
+
+The excess cap and the PPA cap are custom constraints in the grammar
+(`contracts/grammar/Expression.g4`), which `add_buyer` writes into the network.
+
+## 3. The step library
+
+The four steps live in a new workspace member,
+`backend/libs/tz_ps_workflow_cfe`, which announces its module under the
+`tz_ps_workflow.steps` entry point. It takes a row above `tz_ps_workflow` in the layers
+contract, a `root_packages` entry, and a release manifest entry. The engine package then
+holds no study code, and the service image carries the steps.
+
+```python
+class Technology(StrEnum):
+    ONWIND = "onwind"
+    SOLAR = "solar"
+    BATTERY = "battery"
+
+
+@step(name="cfe.add_buyer", version=1, label="Add the buyer", group="CFE")
+def add_buyer(
+    net: Network,
+    node: str,
+    buyer: str,
+    load_mw: float,
+    target: float,
+    technologies: list[Technology],
+    ppa_cap_mw: float | None = None,
+) -> Network: ...
+
+
+@step(name="cfe.set_grid_cfe_share", version=1, label="Set the grid CFE share", group="CFE")
+def set_grid_cfe_share(net: Network, buyer: str, share: HourlySeries) -> Network: ...
+
+
+@step(name="cfe.calculate_grid_cfe_share", version=1, label="Grid CFE share", group="Calculate")
+def calculate_grid_cfe_share(solved: Network, node: str) -> HourlySeries: ...
+
+
+@step(name="cfe.calculate_buyer_results", version=1, label="Buyer results", group="Calculate")
+def calculate_buyer_results(
+    solved: Network, base_objective: float | None, buyer: str
+) -> dict[str, float]: ...
+```
+
+`technologies` is a `list`, not a `tuple`. A `tuple` is no longer a plain value, and a
+`list` of members of a step Enum still is
+(`backend/libs/tz_ps_workflow/src/tz_ps_workflow/_values.py:26-35`, `:151-152`,
+`:172-181`).
+
+"Fix the existing plant", which #817 names under "Later", is not built. `247-cfe` has it
+commented out on its main path (`solve_network.py:1600-1602`), and the input network holds
+its existing plant as not extendable.
+
+## 4. What the report holds
+
+`calculate_buyer_results` answers one `dict[str, float]`, because the report step of
+milestone 3 makes one column for each key of a branch's output. The keys are the built
+capacity of each technology and `premium_eur_per_mwh`.
+
+The cost premium is the objective of the branch, less the objective of the base solve,
+over the buyer's demand over the horizon. The base and each branch carry the same total
+load, because `add_buyer` takes the buyer's load out of the node's load, as `247-cfe` does
+(`solve_network.py:674-675`). A plain PyPSA reference gets the same number from
+`n.objective`, so the step cannot disagree with the reference by arithmetic.
+
+`247-cfe` reports no premium; it reports the buyer's average cost
+(`scripts/summarise_network.py`). The buyer's average cost needs the bus marginal prices
+and many cost terms, which a reference would have to repeat exactly, so it is left out.
+
+## 5. The base network stays the same
+
+A library step receives a Composer `Network`, and `Network.save` writes a new version
+(`backend/src/tz_ps_composer/network.py:315-332`). The hackathon of #478 saw a second run
+start from the output of the first run (#478, finding 8).
+
+`tz_ps_composer` owns one context variable that holds the reason a save is refused, set
+through one context manager. `Network.save` and `Project.save_network` read it and raise a
+typed error while it is set. The workflow engine enters it around each step call, and the
+built-in `save` step clears it around its own write.
+
+A flag on the `Network` object will not do: `load` builds its own `Network` inside the
+step (`backend/libs/tz_ps_workflow/src/tz_ps_workflow/steps.py:106-112`), so the engine
+cannot mark every network a step holds. The composer cannot ask `tz_ps_workflow` instead,
+because the workflow sits above it in the layers contract.
+
+A run in the notebook may name any `version_id`; the service takes the current version
+only, which milestone 5 builds. A run pins the current version when it starts, and the
+refusal above keeps that version current, so a second run starts from the same network as
+the first.
+
+## 6. The input network and the reference
+
+The input network has two zones: the buyer's node `DE1 0` and one neighbour, a gas plant,
+wind, solar, and a line between them, on 744 hourly snapshots of weight 1. The notebook
+builds and saves it with the network fluent API, so it needs no data file. Costs are
+distinct, so the optimum is unique.
+
+744 hours, not 8,760: four branches of two passes is nine solves, and the notebooks run in
+CI under a 900-second cap (`backend/tests/test_examples_notebooks.py:25`). The equality
+with the reference holds on whatever axis both use, and a cyclic battery still cycles over
+31 days. The horizon is one constant in the notebook and one in the reference.
+
+The reference is a plain PyPSA script taken from `PyPSA/247-cfe@7d4c55f` with palette p1.
+It copies `cfe_constraints`, `excess_constraints` and `calculate_grid_cfe`, cut down to
+one buyer with no virtual link and no demand shifting, and carries the upstream notice
+`SPDX-FileCopyrightText: 2023 Iegor Riepin, Tom Brown` and
+`SPDX-License-Identifier: MIT`.
+
+The test asserts that the certificate bus and the upstream constraint give the same
+objective, the same built capacity and the same hourly grid CFE share **on this
+milestone's input network**. It does not assert equality with a number that the `247-cfe`
+study published, because this milestone does not use the study's own input network. Read
+"the report is equal to `247-cfe` on the same input" as "on the input both run".
+
+## 7. What a branch body reads
+
+A branch body reads `BranchInput().network` and `BranchInput().objective`, the fields of
+the output that the branches start from, as `Output("solve").network` reads a field today.
+It reads no other output from before the branches, so the rule is the same as the rule of
+a loop body (`backend/libs/tz_ps_workflow/src/tz_ps_workflow/_scopes.py`). A study that
+needs two earlier outputs joins them in one step before the branches.
+
+## What waits
+
+| Part | Waits for |
+| --- | --- |
+| A loop inside each branch, and field reads on `BranchInput()` | milestone 3 (#1437), which owns `add_branches`, `BranchBody`, `BranchInput`, `BranchValue` and `run_branches` |
+| The node kinds in the JSON form, the graph view and the editor | milestones 1b (#1458), 4 (#1438) and 8 (#1442) |
+| The whole proving workflow, its notebook, its save through the HTTP API and its run in the service | milestones 3 (#1437), 4 (#1438) and 5 (#1439) |
+
+No database revision and no new `APPLICATION_VERSION`.
