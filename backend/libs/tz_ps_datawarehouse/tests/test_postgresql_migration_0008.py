@@ -14,6 +14,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     build_engine,
     build_migration_config,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 
 _REVISION_BEFORE_THE_WARNINGS = "0007"
 
@@ -54,7 +55,10 @@ def test_a_run_from_before_reads_as_having_no_warnings(postgresql_url: str) -> N
 
     # Act
     store = build_run_store(
-        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_settings=PostgresqlSettings(url=postgresql_url),
+        )
     )
 
     # Assert

@@ -585,7 +585,7 @@ test("Fill down above the grid writes the selected range into the series draft, 
 	);
 	expect(await cell(2, "ES1-solar")).toHaveTextContent("0");
 	expect(
-		await screen.findByRole("region", { name: "Series draft" }),
+		await screen.findByRole("region", { name: "Draft" }),
 	).toHaveTextContent("2 series changed");
 	await user.click(
 		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(

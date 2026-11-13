@@ -22,8 +22,10 @@ from tz_ps_models import (
     NetworkImport,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     Outcome,
     ProjectAlias,
@@ -47,6 +49,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -158,6 +161,7 @@ class ThreadedNetworkWarehouse:
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
@@ -166,6 +170,7 @@ class ThreadedNetworkWarehouse:
             key,
             change,
             title,
+            components_change=components_change,
             description=description,
             expected_version_id=expected_version_id,
         )
@@ -307,8 +312,10 @@ class ThreadedNetworkWarehouse:
     async def list_aliases(self) -> list[NetworkAlias]:
         return await to_thread(self._networks.list_aliases)
 
-    async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        return await to_thread(self._networks.list_records, project)
+    async def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        return await to_thread(self._networks.list_summaries, order, limit=limit, offset=offset)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         return await to_thread(self._networks.list, project)
@@ -325,6 +332,9 @@ class ThreadedDurableRunStore:
 
     async def get(self, run_id: str) -> Run:
         return await to_thread(self._store.get, run_id)
+
+    async def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        return await to_thread(self._store.find_run_by_idempotency_key, idempotency_key)
 
     async def get_view(self, run_id: str) -> RunView:
         return await to_thread(self._store.get_view, run_id)

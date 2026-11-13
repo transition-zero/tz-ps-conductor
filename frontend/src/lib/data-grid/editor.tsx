@@ -15,6 +15,9 @@ export interface DataGridEditorProps<TRow> {
 	cell: { width: number; height: number };
 	// The selected range, when it holds this cell.
 	range: CellRange | undefined;
+	// The character typed over the selected cell to start the edit, which replaces its
+	// value; absent when Enter, F2 or a double-click opened it.
+	typed?: string;
 }
 
 export interface EditorContext {
@@ -33,6 +36,7 @@ export function PopupEditor<TRow>({
 	eGridCell,
 	node,
 	context,
+	eventKey,
 }: CustomCellEditorProps<TRow, unknown, EditorContext | undefined>) {
 	const Editor = (
 		colDef.cellEditorParams as {
@@ -51,6 +55,7 @@ export function PopupEditor<TRow>({
 			row={data}
 			colId={colId}
 			range={holds ? shown : undefined}
+			typed={eventKey?.length === 1 ? eventKey : undefined}
 			close={() => stopEditing()}
 			cell={{ width: column.getActualWidth(), height: eGridCell.offsetHeight }}
 		/>

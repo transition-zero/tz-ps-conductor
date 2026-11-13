@@ -7,7 +7,7 @@ import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { EditTimeAxisButton } from "./edit-time-axis-dialog";
 import { seriesCount } from "./network-components";
-import { axisStep, stepWords } from "./timesteps";
+import { axisStep, stepWords, timestepLabel } from "./timesteps";
 
 function stepOf(timesteps: readonly string[]): string {
 	if (timesteps.length < 2) {
@@ -50,9 +50,11 @@ export function NetworkTimeAxis({ network }: { network: Network }) {
 						<dt className="text-muted-foreground">Step</dt>
 						<dd>{step}</dd>
 						<dt className="text-muted-foreground">First</dt>
-						<dd className="font-mono">{timesteps[0]}</dd>
+						<dd className="font-mono">{timestepLabel(timesteps[0] ?? "")}</dd>
 						<dt className="text-muted-foreground">Last</dt>
-						<dd className="font-mono">{timesteps[timesteps.length - 1]}</dd>
+						<dd className="font-mono">
+							{timestepLabel(timesteps[timesteps.length - 1] ?? "")}
+						</dd>
 					</>
 				)}
 				<dt className="text-muted-foreground">Input series</dt>
