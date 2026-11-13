@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from pydantic import JsonValue
+
     from tests.acceptance.dsl.templates import NetworkTemplate
 
 Weighting = float | Sequence[float]
@@ -153,4 +155,35 @@ class ImportDriver(Protocol):
 
 
 class RunDriver(Protocol):
-    pass
+    """Every check raises AssertionError naming what it expected and what it found.
+
+    A driver holds one scenario's run: ``solve`` names the network, and every later call
+    reads that run."""
+
+    def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
+        """Waits until the run ends, whatever its outcome. A refusal is kept for
+        ``confirm_solve_refused``, not raised."""
+        ...
+
+    def confirm_succeeded(self) -> None: ...
+
+    def confirm_objective_matches_reference(self, objective: float) -> None: ...
+
+    def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
+        """``prices`` holds each bus's marginal price at each snapshot."""
+        ...
+
+    def confirm_idle_snapshots(self, generator: str, count: int) -> None:
+        """The generator's output is 0 in exactly ``count`` snapshots."""
+        ...
+
+    def confirm_link_delay(self, link: str, snapshots: int) -> None:
+        """What the link takes in at each snapshot leaves it ``snapshots`` snapshots later,
+        wrapping from the last snapshot to the first."""
+        ...
+
+    def confirm_solve_refused(self, location: str, label: str) -> None:
+        """The solve was refused as an invalid snapshot weighting, with a problem at
+        ``location``, such as ``objective[1]``, whose message names the snapshot's
+        ``label``."""
+        ...

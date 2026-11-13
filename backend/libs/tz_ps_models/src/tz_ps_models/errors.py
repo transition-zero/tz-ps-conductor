@@ -217,19 +217,25 @@ class InvalidDerivedValuesError(ModelsError):
 
 
 class InvalidSnapshotWeightingsError(ModelsError):
-    def __init__(self, problems: Iterable[WeightingProblem]) -> None:
+    """``unlisted`` counts the problems left out of ``problems``, which the message names
+    so that a caller does not fix the listed ones only to be refused again."""
+
+    def __init__(self, problems: Iterable[WeightingProblem], unlisted: int = 0) -> None:
         self.problems = tuple(problems)
+        self.unlisted = unlisted
         if not self.problems:
             raise ValueError("an InvalidSnapshotWeightingsError needs at least one problem")
         listed = "; ".join(f"{problem.location}: {problem.message}" for problem in self.problems)
+        if unlisted > 0:
+            listed += f"; and {unlisted} more"
         super().__init__(f"snapshot weightings refused: {listed}")
 
     # Exception rebuilds itself from ``args``, which holds the message, not the list the
     # constructor takes.
     def __reduce__(
         self,
-    ) -> tuple[type[InvalidSnapshotWeightingsError], tuple[tuple[WeightingProblem, ...]]]:
-        return (type(self), (self.problems,))
+    ) -> tuple[type[InvalidSnapshotWeightingsError], tuple[tuple[WeightingProblem, ...], int]]:
+        return (type(self), (self.problems, self.unlisted))
 
 
 def _describe_constraint_problem(problem: ConstraintProblem) -> str:

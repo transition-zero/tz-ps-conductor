@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+
+TOLERANCE = 1e-6
+
+
+def confirm_values(described: str, found: Sequence[float], expected: Sequence[float]) -> None:
+    """``described`` names what the values are, as "bus 'electricity' priced"."""
+    if not _match(found, expected):
+        raise AssertionError(f"expected {described} {list(expected)}, found {list(found)}")
+
+
+def confirm_idle_snapshots(generator: str, output: Sequence[float], count: int) -> None:
+    idle = sum(1 for value in output if math.isclose(value, 0.0, abs_tol=TOLERANCE))
+    if idle != count:
+        raise AssertionError(
+            f"expected generator {generator!r} idle in {count} snapshots, found {idle}: "
+            f"{list(output)}"
+        )
+
+
+def confirm_delay(
+    link: str, taken: Sequence[float], delivered: Sequence[float], snapshots: int
+) -> None:
+    """``delivered`` is the link's output at its far end, which PyPSA reports as negative."""
+    count = len(taken)
+    if len(delivered) != count:
+        raise AssertionError(
+            f"expected link {link!r} to deliver {count} values, as it took, "
+            f"found {len(delivered)}: {list(delivered)}"
+        )
+    arriving = [-delivered[(index + snapshots) % count] for index in range(count)]
+    if not _match(arriving, taken):
+        raise AssertionError(
+            f"expected link {link!r} to deliver {list(taken)} {snapshots} snapshots later, "
+            f"found it delivered {[-value for value in delivered]}"
+        )
+
+
+def _match(found: Sequence[float], expected: Sequence[float]) -> bool:
+    return len(found) == len(expected) and all(
+        math.isclose(left, right, rel_tol=TOLERANCE, abs_tol=TOLERANCE)
+        for left, right in zip(found, expected, strict=True)
+    )

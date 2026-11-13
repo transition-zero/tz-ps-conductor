@@ -1,6 +1,137 @@
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any
 
-class HttpRunDriver:
+import httpx
+from pydantic import JsonValue
+
+from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.pypsa_import import FRAMEWORK
+from tests.acceptance.drivers.solved_values import (
+    TOLERANCE,
+    confirm_delay,
+    confirm_idle_snapshots,
+    confirm_values,
+)
+from tests.support.waits import wait_until
+
+_RUN_ENDED = {"succeeded", "failed", "cancelled"}
+_PROBLEM_JSON = "application/problem+json"
+_REFUSED_WEIGHTING = "/problems/invalid-snapshot-weightings"
+
+
+class HttpRunDriver(HttpDriver):
     def __init__(self, base_url: str) -> None:
-        self.base_url = base_url
+        super().__init__(base_url)
+        self._run: dict[str, Any] | None = None
+        self._refusal: httpx.Response | None = None
+        self._results: dict[str, Any] | None = None
+        self._url_tokens: dict[str, str] = {}
+
+    def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
+        response = self._send(
+            "POST",
+            f"/projects/{project}/networks/{network}/runs",
+            json={"solve_params": dict(params)},
+        )
+        if _is_refused_weighting(response):
+            self._refusal = response
+            return
+        expect(response, httpx.codes.ACCEPTED)
+        path = f"/runs/{response.json()['id']}"
+        ended: dict[str, Any] = {}
+
+        def has_ended() -> bool:
+            read = self._send("GET", path)
+            expect(read, httpx.codes.OK)
+            ended.update(read.json())
+            return ended["status"] in _RUN_ENDED
+
+        wait_until(has_ended, f"the run of {network!r}")
+        self._run = ended
+
+    def confirm_succeeded(self) -> None:
+        run = self._get_run()
+        if run["status"] != "succeeded":
+            raise AssertionError(f"expected the run to succeed, found {run}")
+
+    def confirm_objective_matches_reference(self, objective: float) -> None:
+        found = self._get_results()["objective"]
+        if not math.isclose(found, objective, rel_tol=TOLERANCE):
+            raise AssertionError(f"expected the objective {objective!r}, found {found!r}")
+
+    def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
+        for bus, expected in prices.items():
+            confirm_values(
+                f"bus {bus!r} priced", self._read_series("Bus", bus, "marginal_price"), expected
+            )
+
+    def confirm_idle_snapshots(self, generator: str, count: int) -> None:
+        confirm_idle_snapshots(generator, self._read_series("Generator", generator, "p"), count)
+
+    def confirm_link_delay(self, link: str, snapshots: int) -> None:
+        confirm_delay(
+            link,
+            self._read_series("Link", link, "p0"),
+            self._read_series("Link", link, "p1"),
+            snapshots,
+        )
+
+    def confirm_solve_refused(self, location: str, label: str) -> None:
+        if self._refusal is None:
+            raise AssertionError(
+                f"expected the solve to be refused at {location}, found run {self._get_run()}"
+            )
+        media_type = self._refusal.headers.get("content-type")
+        problem = self._refusal.json()
+        if media_type != _PROBLEM_JSON or problem.get("type") != _REFUSED_WEIGHTING:
+            raise AssertionError(
+                f"expected a {_PROBLEM_JSON} {_REFUSED_WEIGHTING}, found {media_type}: {problem}"
+            )
+        errors = problem.get("errors", [])
+        if not any(error["location"] == location and label in error["message"] for error in errors):
+            raise AssertionError(
+                f"expected an error at {location} naming {label!r}, found {errors}"
+            )
+
+    def _get_run(self) -> dict[str, Any]:
+        if self._run is None:
+            raise AssertionError("expected a run of the network, found none")
+        return self._run
+
+    def _get_results(self) -> dict[str, Any]:
+        if self._results is None:
+            response = self._send("GET", f"/runs/{self._get_run()['id']}/results")
+            expect(response, httpx.codes.OK)
+            self._results = response.json()
+        return self._results
+
+    def _read_series(self, component_type: str, name: str, attribute: str) -> list[float]:
+        outputs = self._get_results()["outputs"]
+        values = outputs.get(self._get_url_token(component_type), {}).get(attribute, {}).get(name)
+        if not isinstance(values, list):
+            raise AssertionError(
+                f"expected {component_type} {name!r} to report a series of {attribute!r}, "
+                f"found {values!r}"
+            )
+        return [float(value) for value in values]
+
+    def _get_url_token(self, component_type: str) -> str:
+        if not self._url_tokens:
+            response = self._send("GET", f"/frameworks/{FRAMEWORK}/component-types")
+            expect(response, httpx.codes.OK)
+            self._url_tokens = {
+                summary["component_type"]: summary["url_token"]
+                for summary in response.json()["items"]
+            }
+        return self._url_tokens[component_type]
+
+
+def _is_refused_weighting(response: httpx.Response) -> bool:
+    return (
+        response.status_code == httpx.codes.UNPROCESSABLE_ENTITY
+        and response.headers.get("content-type") == _PROBLEM_JSON
+        and response.json().get("type") == _REFUSED_WEIGHTING
+    )

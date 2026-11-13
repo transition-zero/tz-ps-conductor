@@ -1,5 +1,108 @@
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
+
+import numpy as np
+from pydantic import JsonValue
+from tz_ps_models import OBJECTIVE, JobStatus
+from tz_ps_models.errors import InvalidSnapshotWeightingsError
+
+from tests.acceptance.drivers.solved_values import (
+    TOLERANCE,
+    confirm_delay,
+    confirm_idle_snapshots,
+    confirm_values,
+)
+from tests.support.waits import wait_until
+from tz_ps_composer import Project
+
+if TYPE_CHECKING:
+    from tz_ps_runner import SolveRun
+
+    from tz_ps_composer import Network
+
 
 class PythonRunDriver:
-    pass
+    def __init__(self) -> None:
+        self._project: Project | None = None
+        self._network = ""
+        self._run: SolveRun | None = None
+        self._refusal: InvalidSnapshotWeightingsError | None = None
+
+    def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
+        self._project = Project.get(project)
+        self._network = network
+        try:
+            run = self._project.get_network(network).solve(params=dict(params))
+        except InvalidSnapshotWeightingsError as refusal:
+            self._refusal = refusal
+            return
+        self._run = run
+        wait_until(lambda: run.find_outcome() is not None, f"the run of {network!r}")
+
+    def confirm_succeeded(self) -> None:
+        run = self._get_run()
+        status = run.get_status()
+        if status is not JobStatus.SUCCEEDED:
+            raise AssertionError(
+                f"expected the run to succeed, found {status}: {run.find_outcome()}"
+            )
+
+    def confirm_objective_matches_reference(self, objective: float) -> None:
+        found = self._get_run().get_result().attribute(OBJECTIVE)
+        if not math.isclose(found, objective, rel_tol=TOLERANCE):
+            raise AssertionError(f"expected the objective {objective!r}, found {found!r}")
+
+    def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
+        solved = self._get_solved()
+        for bus, expected in prices.items():
+            found = _read_series(solved, "Bus", bus, "marginal_price")
+            confirm_values(f"bus {bus!r} priced", found, expected)
+
+    def confirm_idle_snapshots(self, generator: str, count: int) -> None:
+        output = _read_series(self._get_solved(), "Generator", generator, "p")
+        confirm_idle_snapshots(generator, output, count)
+
+    def confirm_link_delay(self, link: str, snapshots: int) -> None:
+        solved = self._get_solved()
+        confirm_delay(
+            link,
+            _read_series(solved, "Link", link, "p0"),
+            _read_series(solved, "Link", link, "p1"),
+            snapshots,
+        )
+
+    def confirm_solve_refused(self, location: str, label: str) -> None:
+        if self._refusal is None:
+            run = self._get_run()
+            raise AssertionError(
+                f"expected the solve to be refused at {location}, found run {run.run_id} "
+                f"{run.get_status()}: {run.find_outcome()}"
+            )
+        problems = self._refusal.problems
+        if not any(
+            problem.location == location and label in problem.message for problem in problems
+        ):
+            raise AssertionError(
+                f"expected a problem at {location} naming {label!r}, found {problems}"
+            )
+
+    def _get_run(self) -> SolveRun:
+        if self._run is None:
+            raise AssertionError("expected a run of the network, found none")
+        return self._run
+
+    def _get_solved(self) -> Network:
+        if self._project is None:
+            raise AssertionError("expected a solved network, found none")
+        return self._project.get_results(self._network)
+
+
+def _read_series(network: Network, component_type: str, name: str, attribute: str) -> list[float]:
+    component = network.find_component(component_type, name)
+    values = None if component is None else getattr(component, attribute)
+    if values is None:
+        raise AssertionError(f"expected {component_type} {name!r} to report {attribute!r}")
+    return [float(value) for value in np.atleast_1d(np.asarray(values, dtype=float))]
