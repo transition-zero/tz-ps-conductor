@@ -213,6 +213,16 @@ class RunDriver(Protocol):
         """The derived value of ``expression`` is one value, the measure's total."""
         ...
 
+    def confirm_derived_value_total_is_measure_total(
+        self, expression: str, measure: str, component_type: str, component: str
+    ) -> None:
+        """The derived value of ``expression`` has one row, whose total is the measure's."""
+        ...
+
+    def confirm_derived_value_refused(self, expression: str, reason: str) -> None:
+        """The derived value of ``expression`` has a problem whose message holds ``reason``."""
+        ...
+
     def confirm_share(
         self,
         supply: Sequence[SeriesKey],

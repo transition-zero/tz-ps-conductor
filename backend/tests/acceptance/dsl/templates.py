@@ -33,8 +33,15 @@ class Reference:
     constrained_objectives: Mapping[tuple[str, ...], float] = field(default_factory=dict)
     """The objective with custom constraints added, keyed by the constraints' names."""
     derived_values: Mapping[tuple[str, str, str], tuple[float, ...]] = field(default_factory=dict)
-    """Each built-in derived value of a component, keyed as ``measures`` is: its value at
-    each snapshot, or its one value where it does not vary over time."""
+    """Each derived value written relative to a component, as ``capacity_factor`` or
+    ``mean(marginal_price)``, keyed by that expression, the component type and the
+    component's name: its value at each snapshot, or its one value where it does not vary
+    over time."""
+    measure_means: Mapping[tuple[tuple[str, ...], str, str, str], float] = field(
+        default_factory=dict
+    )
+    """Each measure's mean over time, keyed by the names of the custom constraints added, the
+    measure, the component type and the component's name."""
 
 
 @dataclass(frozen=True)
@@ -138,7 +145,9 @@ def _update(component: TemplateComponent, **attributes: object) -> TemplateCompo
 # adds the constraint through `extra_functionality` as linopy rows written by hand, each
 # sum over snapshots weighted by the generators weighting. A derived value is its
 # `n.statistics` call with `round=0`: `capacity_factor()` as it stands, and
-# `curtailment(groupby_time=False)` times the generators weighting.
+# `curtailment(groupby_time=False)` times the generators weighting; a bus's mean price is
+# `prices(weighting="time", round=0)`. A measure's mean is its `n.statistics` call with
+# `groupby_time="mean"`, `round=0` and `drop_zero=False`.
 
 _THREE_HOURLY_EXPANSION = BuiltTemplate(
     framework="PyPSA",
@@ -281,6 +290,12 @@ _UNEQUAL_WEIGHTINGS = BuiltTemplate(
             ("opex", "Generator", "gas"): (200.0, 5523.0, 105.0, 0.0, 6706.5, 6387.75, 127.5, 0.0),
             ("revenue", "Generator", "gas"): (0.0, 5628.0, 0.0, 0.0, 6483.375, 6738.375, 0.0, 0.0),
         },
+        # The battery's charging counts as withdrawal at the bus, as PyPSA's load weighting does.
+        derived_values={("load_weighted_price", "Bus", "electricity"): (36.09932432432432,)},
+        measure_means={
+            ((), "revenue", "Generator", "gas"): 1178.109375,
+            ((), "opex", "Generator", "gas"): 1253.96875,
+        },
     ),
 )
 
@@ -298,7 +313,62 @@ _VARYING_WEIGHTINGS = BuiltTemplate(
         _update(_GAS, carrier="gas", marginal_cost=10.0),
         _update(_WIND, carrier="wind", p_max_pu=[0.8, 0.3, 0.6, 0.2, 0.9, 0.5]),
     ),
-    reference=Reference(constrained_objectives={("wind share",): 19961.939486671803}),
+    reference=Reference(
+        constrained_objectives={("wind share",): 19961.939486671803},
+        derived_values={
+            ("mean(marginal_price)", "Bus", "electricity"): (17.83657691512928,),
+            ("load_weighted_price", "Bus", "electricity"): (20.419085216705977,),
+        },
+        measure_means={
+            ((), "withdrawal", "Load", "demand"): 61.53846153846154,
+            (("wind share",), "supply", "Generator", "wind"): 18.461538461538463,
+        },
+    ),
+)
+
+_COMMITTABLE_LINK = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=6,
+    spacing_hours=1,
+    weightings={"objective": (3, 1, 2, 4, 1, 2), "generators": (1, 2, 3, 1, 4, 2)},
+    solve_params={"linearized_unit_commitment": True},
+    components=(
+        TemplateComponent("Bus", "electricity", {}),
+        TemplateComponent("Bus", "fuel", {}),
+        TemplateComponent(
+            "Load", "demand", {"bus": "electricity", "p_set": [50, 70, 40, 90, 60, 80]}
+        ),
+        TemplateComponent(
+            "Generator",
+            "wind",
+            {"bus": "electricity", "p_nom": 40.0, "p_max_pu": [0.8, 0.3, 0.6, 0.2, 0.9, 0.5]},
+        ),
+        TemplateComponent(
+            "Generator", "fuel supply", {"bus": "fuel", "p_nom": 300.0, "marginal_cost": 20.0}
+        ),
+        TemplateComponent(
+            "Link",
+            "turbine",
+            {
+                "bus0": "fuel",
+                "bus1": "electricity",
+                "p_nom": 200.0,
+                "efficiency": 0.5,
+                "marginal_cost": 5.0,
+                "committable": True,
+                "p_min_pu": 0.3,
+                "start_up_cost": 500.0,
+                "shut_down_cost": 200.0,
+            },
+        ),
+        TemplateComponent(
+            "Generator", "backup", {"bus": "electricity", "p_nom": 100.0, "marginal_cost": 200.0}
+        ),
+    ),
+    reference=Reference(
+        objective=31040.666666666664,
+        measure_means={((), "opex", "Link", "turbine"): 513.957264957265},
+    ),
 )
 
 TEMPLATES: Mapping[str, NetworkTemplate] = {
@@ -311,6 +381,7 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
     "three-hourly CO2 limit": _THREE_HOURLY_CO2_LIMIT,
     "three-hourly maintenance": _THREE_HOURLY_MAINTENANCE,
     "three-hourly pipeline": _THREE_HOURLY_PIPELINE,
+    "committable link": _COMMITTABLE_LINK,
     "unequal weightings": _UNEQUAL_WEIGHTINGS,
     "varying weightings": _VARYING_WEIGHTINGS,
     "national scale": FileTemplate(

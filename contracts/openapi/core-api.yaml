@@ -2242,7 +2242,7 @@ components:
 
     MeasureDescription:
       type: object
-      required: [name, arguments, description, unit, dimensions]
+      required: [name, arguments, description, unit, dimensions, component_types]
       properties:
         name: {type: string}
         arguments:
@@ -2263,6 +2263,12 @@ components:
             type: string
             enum: [components, time]
           description: Empty for one number for the whole run.
+        component_types:
+          type: [array, 'null']
+          items: {type: string}
+          description: >-
+            The component types the measure has rows for, by the singular name a
+            component body carries, e.g. `Bus`; null when it has rows for every type.
 
     FrameworkPage:
       type: object

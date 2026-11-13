@@ -29,6 +29,8 @@ from tests.support.waits import wait_until
 from tz_ps_composer import Project
 
 if TYPE_CHECKING:
+    from tz_ps_expressions import Cells
+    from tz_ps_models import DerivedValueResult
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import SeriesKey
@@ -100,6 +102,23 @@ class PythonRunDriver:
     ) -> None:
         _, total = self._read_measure(measure, component_type, component)
         confirm_values(repr(expression), self._calculate_derived_value(expression), [total])
+
+    def confirm_derived_value_total_is_measure_total(
+        self, expression: str, measure: str, component_type: str, component: str
+    ) -> None:
+        _, total = self._read_measure(measure, component_type, component)
+        (found,) = self._get_one_row(expression).calculate_totals()
+        if found is None:
+            raise AssertionError(f"expected {expression!r} to have a total, found none")
+        confirm_values(f"the total of {expression!r}", [found], [total])
+
+    def confirm_derived_value_refused(self, expression: str, reason: str) -> None:
+        result = self._calculate_derived_result(expression)
+        if result.problem is None or reason not in result.problem.message:
+            raise AssertionError(
+                f"expected {expression!r} refused because it {reason}, found the cells "
+                f"{result.cells} and the problem {result.problem}"
+            )
 
     def confirm_share(
         self,
@@ -180,6 +199,22 @@ class PythonRunDriver:
         return found, groups[0].total
 
     def _calculate_derived_value(self, expression: str) -> list[float]:
+        cells = self._get_one_row(expression)
+        if not cells.is_held.all():
+            raise AssertionError(f"expected {expression!r} to hold every value, found {cells}")
+        return [float(value) for value in cells.values[0]]
+
+    def _get_one_row(self, expression: str) -> Cells:
+        result = self._calculate_derived_result(expression)
+        cells = result.cells
+        if cells is None or len(cells.values) != 1:
+            raise AssertionError(
+                f"expected {expression!r} to hold one row of values, found {cells} "
+                f"with the problem {result.problem}"
+            )
+        return cells
+
+    def _calculate_derived_result(self, expression: str) -> DerivedValueResult:
         if self._project is None:
             raise AssertionError("expected a solved network, found none")
         results = self._project.calculate_derived_values(
@@ -188,13 +223,7 @@ class PythonRunDriver:
             derived_values=[DerivedValue(name="checked", expression=expression)],
         )
         (result,) = results.results
-        cells = result.cells
-        if cells is None or len(cells.values) != 1 or not cells.is_held.all():
-            raise AssertionError(
-                f"expected {expression!r} to hold one row of values, found {cells} "
-                f"with the problem {result.problem}"
-            )
-        return [float(value) for value in cells.values[0]]
+        return result
 
     def _read_outputs(self, keys: Sequence[SeriesKey]) -> list[list[float]]:
         solved = self._get_solved()

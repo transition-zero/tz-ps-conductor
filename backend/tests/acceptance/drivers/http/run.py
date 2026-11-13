@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
 _REFUSED_WEIGHTING = "/problems/invalid-snapshot-weightings"
+_REFUSED_DERIVED_VALUES = "/problems/invalid-derived-values"
 
 
 class HttpRunDriver(HttpDriver):
@@ -105,6 +106,33 @@ class HttpRunDriver(HttpDriver):
     ) -> None:
         total = self._query_measure(measure, component_type, component)["total"]
         confirm_values(repr(expression), self._calculate_derived_value(expression), [total])
+
+    def confirm_derived_value_total_is_measure_total(
+        self, expression: str, measure: str, component_type: str, component: str
+    ) -> None:
+        total = self._query_measure(measure, component_type, component)["total"]
+        (row,) = self._get_rows(expression)
+        confirm_values(f"the total of {expression!r}", [row["total"]], [total])
+
+    def confirm_derived_value_refused(self, expression: str, reason: str) -> None:
+        """The network refuses to hold the derived value, as it checks it on the write."""
+        response = self._write_derived_value(expression)
+        media_type = response.headers.get("content-type")
+        problem = response.json()
+        if (
+            response.status_code != httpx.codes.UNPROCESSABLE_ENTITY
+            or media_type != _PROBLEM_JSON
+            or problem.get("type") != _REFUSED_DERIVED_VALUES
+        ):
+            raise AssertionError(
+                f"expected {expression!r} refused as a {_PROBLEM_JSON} {_REFUSED_DERIVED_VALUES}, "
+                f"found {response.status_code} {media_type}: {problem}"
+            )
+        messages = [error["message"] for error in problem.get("errors", [])]
+        if not any(reason in message for message in messages):
+            raise AssertionError(
+                f"expected {expression!r} refused because it {reason}, found {messages}"
+            )
 
     def confirm_share(
         self,
@@ -189,27 +217,37 @@ class HttpRunDriver(HttpDriver):
         return rows[0]
 
     def _calculate_derived_value(self, expression: str) -> list[float]:
-        """The one row's values over time, or its total where it does not vary over time.
-        The network holds the derived value, and the run works it out from its results."""
-        written = self._send(
-            "PUT",
-            f"{self._network_path}/derived-values",
-            json={"derived_values": [{"name": "checked", "expression": expression}]},
-        )
-        expect(written, httpx.codes.OK)
-        response = self._send("GET", f"/runs/{self._get_run()['id']}/derived-values")
-        expect(response, httpx.codes.OK)
-        (result,) = response.json()["derived_values"]
-        rows = [] if result["value"] is None else result["value"]["rows"]
+        """The one row's values over time, or its total where it does not vary over time."""
+        (row,) = self._get_rows(expression)
+        held = row["values"] if row["values"] is not None else [row["total"]]
+        if None in held:
+            raise AssertionError(f"expected {expression!r} to hold every value, found {held}")
+        return [float(value) for value in held]
+
+    def _get_rows(self, expression: str) -> list[dict[str, Any]]:
+        result = self._get_derived_result(expression)
+        rows: list[dict[str, Any]] = [] if result["value"] is None else result["value"]["rows"]
         if len(rows) != 1:
             raise AssertionError(
                 f"expected {expression!r} to hold one row, found {rows} "
                 f"with the problem {result['problem']}"
             )
-        held = rows[0]["values"] if rows[0]["values"] is not None else [rows[0]["total"]]
-        if None in held:
-            raise AssertionError(f"expected {expression!r} to hold every value, found {held}")
-        return [float(value) for value in held]
+        return rows
+
+    def _get_derived_result(self, expression: str) -> dict[str, Any]:
+        """The network holds the derived value, and the run works it out from its results."""
+        expect(self._write_derived_value(expression), httpx.codes.OK)
+        response = self._send("GET", f"/runs/{self._get_run()['id']}/derived-values")
+        expect(response, httpx.codes.OK)
+        (result,) = response.json()["derived_values"]
+        return dict(result)
+
+    def _write_derived_value(self, expression: str) -> httpx.Response:
+        return self._send(
+            "PUT",
+            f"{self._network_path}/derived-values",
+            json={"derived_values": [{"name": "checked", "expression": expression}]},
+        )
 
     def _read_outputs(self, keys: Sequence[SeriesKey]) -> list[list[float]]:
         return [self._read_series(*key) for key in keys]

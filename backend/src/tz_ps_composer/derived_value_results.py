@@ -95,12 +95,6 @@ class VersionValues:
         return self._lookup.list_matches(quantity)
 
     @property
-    def timestep_weights(self) -> npt.NDArray[np.float64]:
-        """1 at every timestep, whatever the snapshot weightings: the solver stores each
-        measure already weighted."""
-        return np.ones(self._timestep_count)
-
-    @property
     def objective(self) -> float | None:
         """The stored objective plus the constant a run that sets
         ``include_objective_constant`` holds apart, so the whole objective either way."""
@@ -331,10 +325,13 @@ def _build_first_cells(
             ),
         )
     cells = calculate_derived_value(quantity, values, framework_name)
-    return Cells(
-        cells.values[:, :limit],
-        cells.is_held[:, :limit],
-        cells.components,
-        cells.component_types,
-        cells.has_time,
+    weighting = cells.weighting
+    return replace(
+        cells,
+        values=cells.values[:, :limit],
+        is_held=cells.is_held[:, :limit],
+        once=None if cells.once is None else cells.once[:, :limit],
+        weighting=None
+        if weighting is None
+        else replace(weighting, values=weighting.values[:limit]),
     )

@@ -21,6 +21,10 @@ _NAME = "name"
 
 _BUS = "bus"
 
+_BUS_TYPE = "Bus"
+
+_LOAD_WEIGHTED_PRICE = "load_weighted_price"
+
 _IDENTITY_COLUMNS = ("component_type", "component_name", "bus")
 
 _GROUPS = [_NAME, _BUS]
@@ -99,6 +103,8 @@ def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
 def _build_measure_frames(
     network: pypsa.Network, measure: Measure, names: pd.CategoricalDtype
 ) -> list[pd.DataFrame]:
+    if measure.name == _LOAD_WEIGHTED_PRICE:
+        return [_build_total_rows(measure.name, names, _read_load_weighted_prices(network))]
     statistic = getattr(network.statistics, measure.name)
     if measure.name in _LEFT_OUT:
         components = network.branch_components | network.one_port_components
@@ -110,6 +116,16 @@ def _build_measure_frames(
         kept = over_time.loc[over_time.index.isin(totals.index)].fillna(0.0)
         frames.append(_build_timestep_rows(measure.name, names, kept))
     return frames
+
+
+def _read_load_weighted_prices(network: pypsa.Network) -> pd.Series:
+    """``prices`` groups by bus only, so each bus gets the index of the other totals."""
+    prices = network.statistics.prices(weighting="load", round=0).dropna()
+    buses = prices.index.astype(str)
+    index = pd.MultiIndex.from_arrays(
+        [[_BUS_TYPE] * len(buses), buses, buses], names=[_COMPONENT, _NAME, _BUS]
+    )
+    return pd.Series(prices.to_numpy(dtype=np.float64), index=index)
 
 
 def _build_contributions(

@@ -25,6 +25,7 @@ class NetworkDsl:
     def __init__(self, root: Dsl) -> None:
         self._root = root
         self._snapshots = 0
+        self._constraint_names: list[str] = []
 
     @property
     def _driver(self) -> NetworkDriver:
@@ -45,6 +46,10 @@ class NetworkDsl:
 
     def has_constraint(self, name: str, expression: str) -> None:
         self._driver.has_constraint(name, expression)
+        self._constraint_names.append(name)
+
+    def list_constraint_names(self) -> list[str]:
+        return list(self._constraint_names)
 
     def set_alternating_timestep_weights(self, first: float, second: float) -> None:
         self._driver.set_series(

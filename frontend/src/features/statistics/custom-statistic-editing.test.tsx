@@ -15,7 +15,7 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { act } from "react";
 import { expect, test } from "vitest";
 import { readDraft, writeDraft } from "#/features/components/draft/store";
@@ -454,6 +454,31 @@ test("a shape error elsewhere in the expression, such as supply(Generator.p), sh
 	);
 });
 
+test("a measure called on a type it has no rows for is refused as it is typed", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async () => {
+			await delay("infinite");
+			return { derived_values: [] };
+		}),
+	);
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Price",
+		expression: "load_weighted_price(Generator)",
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			/`load_weighted_price` takes only components of `Bus`\.$/,
+		),
+	);
+});
+
 test("a warning from the check shows below the expression", async () => {
 	// Arrange
 	serveDerivedValues([]);
@@ -590,6 +615,7 @@ test("the custom statistic editor offers every component type, and a type's resu
 		expect(optionLabels()).toEqual([
 			"Generator",
 			"GlobalConstraint",
+			"load_weighted_pricecurrency/MWh",
 			"total_timestep_weightunitless",
 		]),
 	);
