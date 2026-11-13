@@ -1,5 +1,10 @@
+import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import {
+	getGetNetworkMockHandler,
+	getListAllNetworksMockHandler,
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
@@ -10,7 +15,14 @@ import {
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { act, renderWithRouter, screen, waitFor, within } from "@/test/render";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
 import { server } from "@/test/server";
 
 const minutesAgo = (minutes: number) =>
@@ -35,6 +47,43 @@ function project(name: string, overrides: Partial<Project> = {}): Project {
 	});
 }
 
+function network(
+	name: string,
+	overrides: Partial<NetworkSummary> = {},
+): NetworkSummary {
+	return {
+		project: "gb",
+		name,
+		framework: "PyPSA",
+		created_at: minutesAgo(60),
+		updated_at: minutesAgo(5),
+		version_id: "v1",
+		status: "not_run",
+		unfinished_run_status: null,
+		component_counts: { buses: 3, lines: 2, generators: 1 },
+		snapshot_count: 24,
+		...overrides,
+	};
+}
+
+const byAria = (attribute: string) => (a: Element, b: Element) =>
+	Number(a.getAttribute(attribute)) - Number(b.getAttribute(attribute));
+
+async function networkRows() {
+	const networks = await section("Networks");
+	await networks.findAllByRole("gridcell");
+	return networks
+		.getAllByRole("row")
+		.filter((row) => within(row).queryAllByRole("gridcell").length > 0)
+		.sort(byAria("aria-rowindex"))
+		.map((row) =>
+			within(row)
+				.getAllByRole("gridcell")
+				.sort(byAria("aria-colindex"))
+				.map((cell) => cell.textContent),
+		);
+}
+
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: items.length, offset: 0 };
 }
@@ -53,6 +102,7 @@ beforeEach(() => {
 			listProjectsUrls.push(new URL(request.url));
 			return page([project("gb")]);
 		}),
+		getListAllNetworksMockHandler(page([])),
 	);
 });
 
@@ -337,5 +387,272 @@ test("a failed project read shows its detail in Projects alone", async () => {
 	).toBeVisible();
 	expect(
 		await (await section("Recent runs")).findByRole("link", { name: /^r1/ }),
+	).toBeVisible();
+});
+
+test("networks list as the server orders them, each with its project, counts and last solve", async () => {
+	// Arrange
+	let listed: URL | undefined;
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			listed = new URL(request.url);
+			return page([
+				network("zonal", {
+					updated_at: minutesAgo(1),
+					status: "infeasible",
+					component_counts: { buses: 1200, generators: 4 },
+					snapshot_count: 8760,
+				}),
+				network("draft", { project: "_unassigned" }),
+				network("base", { project: "vn", status: "succeeded" }),
+			]);
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(await networkRows()).toEqual([
+		[
+			"zonal",
+			"gb",
+			"1,200",
+			"0",
+			"4",
+			"8,760",
+			"Infeasible",
+			"1 minute ago",
+			"",
+		],
+		[
+			"draft",
+			"Unassigned",
+			"3",
+			"2",
+			"1",
+			"24",
+			"Not run",
+			"5 minutes ago",
+			"",
+		],
+		["base", "vn", "3", "2", "1", "24", "Succeeded", "5 minutes ago", ""],
+	]);
+	expect(listed?.searchParams.get("sort")).toBe("-updated_at");
+	expect(listed?.searchParams.get("limit")).toBe("6");
+	expect(
+		(await section("Networks")).queryByRole("link", { name: "View all" }),
+	).toBeNull();
+});
+
+test("a network's bus count opens its buses, and the rest of its row opens the network", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(page([network("base")])),
+		getGetNetworkMockHandler(),
+	);
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const networks = await section("Networks");
+	expect(await networks.findByRole("link", { name: "3" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/base/components/buses",
+	);
+	expect(networks.getByRole("link", { name: "2" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/base/components/lines",
+	);
+	expect(networks.getByRole("link", { name: "1" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/base/components/generators",
+	);
+
+	// Act
+	await userEvent.click(networks.getByText("5 minutes ago"));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/gb/networks/base"),
+	);
+});
+
+test("clicking a Networks header does not reorder the rows", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(
+			page([network("b"), network("a"), network("c")]),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	const networks = await section("Networks");
+
+	const name = await networks.findByRole("columnheader", { name: "Name" });
+
+	// Act
+	await userEvent.click(within(name).getByText("Name"));
+	name.focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect((await networkRows()).map(([first]) => first)).toEqual([
+		"b",
+		"a",
+		"c",
+	]);
+});
+
+test("a solving network reads Running from its own run, and its outcome once that run ends", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const settledNetwork = network("settled", { status: "succeeded" });
+	let networks = [
+		network("solving", { unfinished_run_status: "running" }),
+		settledNetwork,
+	];
+	let latest = run("solving", "running", 1);
+	let networkReads = 0;
+	const runReads: (string | null)[] = [];
+	server.use(
+		getListAllNetworksMockHandler(() => {
+			networkReads += 1;
+			return page(networks);
+		}),
+		getListRunsMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			if (!asked.has("network")) return page([]);
+			runReads.push(`${asked.get("project")}/${asked.get("network")}`);
+			return page([latest]);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	expect((await networkRows()).map((cells) => cells[6])).toEqual([
+		"Running",
+		"Succeeded",
+	]);
+	await waitFor(() => expect(runReads).toHaveLength(1));
+	networks = [network("solving", { status: "failed" }), settledNetwork];
+	latest = run("solving", "failed", 1);
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await waitFor(async () =>
+		expect((await networkRows()).map((cells) => cells[6])).toEqual([
+			"Failed",
+			"Succeeded",
+		]),
+	);
+	expect(networkReads).toBe(2);
+	const settled = runReads.length;
+	await act(() => vi.advanceTimersByTimeAsync(20_000));
+	expect(runReads).toHaveLength(settled);
+	expect(new Set(runReads)).toEqual(new Set(["gb/solving"]));
+	expect(networkReads).toBe(2);
+});
+
+test("a network solved again reads Running, not its earlier run's end, and the list is not read again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let networks = [network("solving", { unfinished_run_status: "running" })];
+	let latest = run("first", "running", 1);
+	let networkReads = 0;
+	server.use(
+		getListAllNetworksMockHandler(() => {
+			networkReads += 1;
+			return page(networks);
+		}),
+		getListRunsMockHandler(({ request }) =>
+			page(new URL(request.url).searchParams.has("network") ? [latest] : []),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await networkRows();
+	networks = [network("solving", { status: "succeeded" })];
+	latest = run("first", "succeeded", 1);
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(async () =>
+		expect((await networkRows()).map((cells) => cells[6])).toEqual([
+			"Succeeded",
+		]),
+	);
+	networks = [network("solving", { unfinished_run_status: "running" })];
+	latest = run("second", "running", 0);
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(60_000));
+	await act(() => window.dispatchEvent(new Event("visibilitychange")));
+
+	// Assert
+	await waitFor(async () =>
+		expect((await networkRows()).map((cells) => cells[6])).toEqual(["Running"]),
+	);
+	await act(() => vi.advanceTimersByTimeAsync(4_000));
+	expect(networkReads).toBe(3);
+});
+
+test("a queued network reads Queued before its run is read", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(
+			page([network("waiting", { unfinished_run_status: "queued" })]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect((await networkRows()).map((cells) => cells[6])).toEqual(["Queued"]);
+});
+
+test("a slow load shows six placeholder networks", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.get("*/networks", async () => {
+			await answered;
+			return HttpResponse.json(page([]));
+		}),
+	);
+
+	// Act
+	const rendered = renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(
+		(await screen.findByRole("region", { name: "Networks" })).querySelectorAll(
+			"[data-slot=skeleton]",
+		),
+	).toHaveLength(6);
+	answer();
+	await rendered;
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Networks" })).toBeNull(),
+	);
+});
+
+test("a failed network read shows its detail in Networks alone", async () => {
+	// Arrange
+	server.use(
+		http.get("*/networks", () =>
+			HttpResponse.json(
+				{ title: "Server error", status: 500, detail: "No networks today." },
+				{ status: 500 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(
+		await (await section("Networks")).findByText("No networks today."),
+	).toBeVisible();
+	expect(
+		await (await section("Projects")).findByRole("link", { name: /^gb/ }),
 	).toBeVisible();
 });

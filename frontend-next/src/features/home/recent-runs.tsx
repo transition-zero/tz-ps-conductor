@@ -6,7 +6,8 @@ import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
 import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
-import { isClientError } from "@/lib/errors";
+import { RUN_STATUS_DOT } from "@/features/runs/constants";
+import { isUnfinished, pollWhileUnfinished } from "@/features/runs/utils";
 import { invalidatePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -19,32 +20,16 @@ import {
 	HomeSectionTitle,
 } from "./home-section";
 
-const RUN_POLL_MS = 5_000;
-
-const inFlight = (run: Run) =>
-	run.status === "queued" || run.status === "running";
-
 export const recentRunsQueryOptions = () =>
 	getListRunsQueryOptions(
 		{ limit: 4 },
 		{
 			query: {
 				retryOnMount: false,
-				refetchInterval: ({ state }) =>
-					state.data?.items.some(inFlight) && !isClientError(state.error)
-						? RUN_POLL_MS
-						: false,
+				refetchInterval: pollWhileUnfinished,
 			},
 		},
 	);
-
-const DOT: Record<RunStatus, string> = {
-	queued: "bg-foreground-faint motion-safe:animate-pulse",
-	running: "bg-info motion-safe:animate-pulse",
-	succeeded: "bg-success",
-	failed: "bg-destructive",
-	cancelled: "bg-foreground-faint",
-};
 
 const PLACEHOLDERS = Array.from({ length: 4 }, (_, i) => `run-${i}`);
 
@@ -78,7 +63,7 @@ function useInvalidateOnSettle(runs: Run[] | undefined) {
 	const inFlightIds = useRef(new Set<string>());
 	useEffect(() => {
 		if (!runs) return;
-		const now = new Set(runs.filter(inFlight).map((run) => run.id));
+		const now = new Set(runs.filter(isUnfinished).map((run) => run.id));
 		const landed = [...inFlightIds.current].some((id) => !now.has(id));
 		inFlightIds.current = now;
 		if (landed) void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
@@ -104,7 +89,10 @@ function RunCard({ run }: { run: Run }) {
 				<span className="flex min-w-0 items-center gap-1.5 text-foreground-secondary">
 					<span
 						aria-hidden
-						className={cn("size-2 shrink-0 rounded-full", DOT[run.status])}
+						className={cn(
+							"size-2 shrink-0 rounded-full",
+							RUN_STATUS_DOT[run.status],
+						)}
 					/>
 					<span className="truncate">{words[run.status]}</span>
 				</span>

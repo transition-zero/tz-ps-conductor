@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { FolderPlusIcon } from "@/ui/icons";
 import { NewNetworkButton } from "./new-network-button";
+import { RecentNetworks } from "./recent-networks";
 import { RecentProjects } from "./recent-projects";
 import { RecentRuns } from "./recent-runs";
 
@@ -42,6 +43,7 @@ export function HomePage() {
 			<div className="mx-auto flex max-w-7xl flex-col gap-10 px-8 pb-8">
 				<RecentRuns />
 				<RecentProjects />
+				<RecentNetworks />
 			</div>
 		</div>
 	);

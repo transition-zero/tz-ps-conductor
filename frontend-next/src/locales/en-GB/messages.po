@@ -75,6 +75,10 @@ msgstr "Blank network"
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
 
+#: src/features/networks/networks-table.tsx
+msgid "Buses"
+msgstr "Buses"
+
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
 msgid "Cancel"
@@ -174,6 +178,7 @@ msgid "Equals"
 msgstr "Equals"
 
 #: src/features/home/recent-runs.tsx
+#: src/features/networks/last-solve.tsx
 msgid "Failed"
 msgstr "Failed"
 
@@ -200,6 +205,10 @@ msgstr "Filtering operator"
 #: src/components/data-grid/locale-text.ts
 msgid "From"
 msgstr "From"
+
+#: src/features/networks/networks-table.tsx
+msgid "Generators"
+msgstr "Generators"
 
 #: src/features/shell/shell-not-found.tsx
 msgid "Go to Home"
@@ -235,9 +244,21 @@ msgstr "Idea opened on GitHub"
 msgid "Import a network…"
 msgstr "Import a network…"
 
+#: src/features/networks/last-solve.tsx
+msgid "Infeasible"
+msgstr "Infeasible"
+
+#: src/features/networks/last-solve.tsx
+msgid "Invalid"
+msgstr "Invalid"
+
 #: src/lib/relative-time.ts
 msgid "just now"
 msgstr "just now"
+
+#: src/features/networks/networks-table.tsx
+msgid "Last solve"
+msgstr "Last solve"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Less than"
@@ -254,6 +275,10 @@ msgstr "Light"
 #: src/features/shell/feedback-form.tsx
 msgid "Like"
 msgstr "Like"
+
+#: src/features/networks/networks-table.tsx
+msgid "Lines"
+msgstr "Lines"
 
 #: src/features/shell/crumbs.tsx
 msgid "Make a copy…"
@@ -272,6 +297,10 @@ msgstr "Mention the page you're on"
 msgid "More ways to make a network"
 msgstr "More ways to make a network"
 
+#: src/features/networks/networks-table.tsx
+msgid "Name"
+msgstr "Name"
+
 #: src/features/shell/network-tabs.tsx
 msgid "Network"
 msgstr "Network"
@@ -279,6 +308,11 @@ msgstr "Network"
 #: src/features/shell/crumbs.tsx
 msgid "Network {name}, switch network"
 msgstr "Network {name}, switch network"
+
+#: src/features/home/recent-networks.tsx
+#: src/features/networks/networks-table.tsx
+msgid "Networks"
+msgstr "Networks"
 
 #: src/features/shell/crumbs.tsx
 msgid "Networks in this project"
@@ -315,13 +349,29 @@ msgstr "No versions match “{0}”"
 msgid "Not blank"
 msgstr "Not blank"
 
+#: src/features/networks/last-solve.tsx
+msgid "Not run"
+msgstr "Not run"
+
 #: src/features/shell/crumbs.tsx
 msgid "Open {project}"
 msgstr "Open {project}"
 
+#: src/features/networks/networks-table.tsx
+msgid "Open buses"
+msgstr "Open buses"
+
+#: src/features/networks/networks-table.tsx
+msgid "Open generators"
+msgstr "Open generators"
+
 #: src/features/shell/crumbs.tsx
 msgid "Open History"
 msgstr "Open History"
+
+#: src/features/networks/networks-table.tsx
+msgid "Open lines"
+msgstr "Open lines"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Open on GitHub"
@@ -348,6 +398,10 @@ msgstr "Press Ctrl+Enter to open filter"
 msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
 
+#: src/features/networks/networks-table.tsx
+msgid "Project"
+msgstr "Project"
+
 #: src/features/shell/crumbs.tsx
 msgid "Project {project}, switch project"
 msgstr "Project {project}, switch project"
@@ -360,6 +414,7 @@ msgid "Projects"
 msgstr "Projects"
 
 #: src/features/home/recent-runs.tsx
+#: src/features/networks/last-solve.tsx
 msgid "Queued"
 msgstr "Queued"
 
@@ -393,6 +448,7 @@ msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
 #: src/features/home/recent-runs.tsx
+#: src/features/networks/last-solve.tsx
 msgid "Running"
 msgstr "Running"
 
@@ -414,6 +470,10 @@ msgstr "Search projects"
 msgid "Send feedback"
 msgstr "Send feedback"
 
+#: src/features/networks/networks-table.tsx
+msgid "Snapshots"
+msgstr "Snapshots"
+
 #: src/features/shell/placeholder.tsx
 msgid "Solve"
 msgstr "Solve"
@@ -423,6 +483,7 @@ msgid "Someone saved a newer version since you opened this. The versions are ref
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
 #: src/features/home/recent-runs.tsx
+#: src/features/networks/last-solve.tsx
 msgid "Succeeded"
 msgstr "Succeeded"
 
@@ -446,6 +507,10 @@ msgstr "To"
 #: src/features/projects/project-name.tsx
 msgid "Unassigned"
 msgstr "Unassigned"
+
+#: src/features/networks/networks-table.tsx
+msgid "Updated"
+msgstr "Updated"
 
 #. placeholder {0}: i18n.number(version.version_number)
 #: src/features/shell/crumbs.tsx
