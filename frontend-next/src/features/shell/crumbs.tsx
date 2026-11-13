@@ -466,7 +466,10 @@ export function VersionBadge({
 					label: t`Make a copy…`,
 					Icon: CopyIcon,
 					link: null,
-					onSelect: () => useMakeCopy.getState().open({ project, name }),
+					onSelect: () =>
+						useMakeCopy
+							.getState()
+							.open({ project, name, versionId: readOnly?.version_id }),
 				},
 			]}
 		>

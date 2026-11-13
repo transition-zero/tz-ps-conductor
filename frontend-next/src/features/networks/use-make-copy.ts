@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-type Source = { project: string; name: string };
+type Source = { project: string; name: string; versionId?: string };
 
 export const useMakeCopy = create<{
 	source: Source | null;

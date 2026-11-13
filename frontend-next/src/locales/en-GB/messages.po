@@ -439,6 +439,10 @@ msgstr "New network"
 msgid "New project"
 msgstr "New project"
 
+#: src/features/networks/make-copy-dialog.tsx
+msgid "New Project 1"
+msgstr "New Project 1"
+
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
 msgid "No networks match “{0}”"

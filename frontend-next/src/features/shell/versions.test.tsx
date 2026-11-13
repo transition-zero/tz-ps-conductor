@@ -280,6 +280,28 @@ test("Make a copy… opens the copy dialog for this network", async () => {
 	expect(await dialog.findByLabelText("Name")).toHaveValue("zonal · copy");
 });
 
+test("Make a copy… on an earlier version proposes the version being viewed", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler({ items: [], total: 0, limit: 200, offset: 0 }),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id1/map` });
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: "Make a copy…" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	);
+	expect(await dialog.findByLabelText("From version")).toHaveTextContent(
+		"v1 · Initial version",
+	);
+});
+
 test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", async () => {
 	// Arrange
 	const sent = restoreSucceeds();

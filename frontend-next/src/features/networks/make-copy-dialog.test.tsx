@@ -218,6 +218,21 @@ test("a new project made before a copy that fails is read by Home, and the retry
 			projectReads += 1;
 			return page([project("_unassigned", 0)]);
 		}),
+		http.post("*/projects", async ({ request }) => {
+			const data = (await request.json()) as ProjectCreate;
+			created.push(data);
+			return created.length === 1
+				? HttpResponse.json(getGetProjectResponseMock({ name: data.name }), {
+						status: 201,
+					})
+				: HttpResponse.json(
+						{ status: 409, detail: "New Project 1 already exists." },
+						{
+							status: 409,
+							headers: { "content-type": "application/problem+json" },
+						},
+					);
+		}),
 		http.post(
 			"*/projects/_unassigned/networks/base\\:copy",
 			async ({ request }) => {
@@ -256,6 +271,32 @@ test("a new project made before a copy that fails is read by Home, and the retry
 		{ name: "New Project 1" },
 		{ name: "New Project 1" },
 	]);
+});
+
+test("a project past the first page of 200 can still be chosen", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(({ request }) => {
+			const offset = Number(new URL(request.url).searchParams.get("offset"));
+			const items =
+				offset === 0
+					? ["gb", ...Array.from({ length: 199 }, (_, i) => `p${i}`)]
+					: ["zeta"];
+			return {
+				items: items.map((name, index) => project(name, index)),
+				total: 201,
+				limit: 200,
+				offset,
+			};
+		}),
+	);
+	const { dialog } = await openFromRow();
+
+	// Act
+	await userEvent.click(dialog.getByLabelText("Project"));
+
+	// Assert
+	expect(await screen.findByRole("option", { name: "zeta" })).toBeVisible();
 });
 
 test("a copy of an Unassigned network with no other project proposes New Project 1 and creates it on submit", async () => {

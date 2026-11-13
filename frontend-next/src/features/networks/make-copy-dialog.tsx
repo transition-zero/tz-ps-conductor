@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
 import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
@@ -13,7 +13,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getListProjectsQueryKey,
-	getListProjectsQueryOptions,
+	listProjects,
 	useCreateProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useState } from "react";
@@ -42,9 +42,23 @@ import {
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 
-type Source = { project: string; name: string };
+type Source = { project: string; name: string; versionId?: string };
 
-const NEW_PROJECT = "New Project 1";
+const allProjectsQueryOptions = () =>
+	queryOptions({
+		queryKey: [getListProjectsQueryKey()[0], "all"],
+		queryFn: async ({ signal }) => {
+			const items: Project[] = [];
+			for (;;) {
+				const page = await listProjects(
+					{ sort: "-last_updated_at", limit: 200, offset: items.length },
+					{ signal },
+				);
+				items.push(...page.items);
+				if (page.items.length === 0 || items.length >= page.total) return items;
+			}
+		},
+	});
 
 export function MakeCopyDialog() {
 	const { t } = useLingui();
@@ -87,9 +101,7 @@ type FormProps = {
 function MakeCopyLoader(props: FormProps) {
 	const { t } = useLingui();
 	const { project, name } = props.source;
-	const projects = useQuery(
-		getListProjectsQueryOptions({ sort: "-last_updated_at", limit: 200 }),
-	);
+	const projects = useQuery(allProjectsQueryOptions());
 	const versions = useQuery(getListNetworkVersionsQueryOptions(project, name));
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const error = projects.error ?? versions.error ?? network.error;
@@ -104,7 +116,7 @@ function MakeCopyLoader(props: FormProps) {
 	return (
 		<MakeCopyForm
 			{...props}
-			projects={projects.data.items}
+			projects={projects.data}
 			versions={versions.data.items}
 			current={network.data.version_id ?? ""}
 		/>
@@ -131,12 +143,13 @@ function MakeCopyForm({
 	const [taken, setTaken] = useState<string>();
 	const [problem, setProblem] = useState<string>();
 
+	const newProject = t`New Project 1`;
 	const owned = projects
 		.map((project) => project.name)
 		.filter((name) => name !== UNASSIGNED);
 	const choices =
 		owned.length === 0
-			? [NEW_PROJECT]
+			? [newProject]
 			: source.project === UNASSIGNED || owned.includes(source.project)
 				? owned
 				: [source.project, ...owned];
@@ -148,10 +161,10 @@ function MakeCopyForm({
 		defaultValues: {
 			project:
 				source.project === UNASSIGNED
-					? (choices[0] ?? NEW_PROJECT)
+					? (choices[0] ?? newProject)
 					: source.project,
 			name: t`${source.name} · copy`,
-			version: current,
+			version: source.versionId ?? current,
 		},
 		onSubmit: async ({ value }) => {
 			setProblem(undefined);
