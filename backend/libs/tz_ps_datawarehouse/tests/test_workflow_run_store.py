@@ -690,3 +690,18 @@ def test_one_save_written_twice_is_one_row(store: WorkflowRunStore) -> None:
 def test_a_save_of_a_run_that_nobody_created_is_refused(store: WorkflowRunStore) -> None:
     with pytest.raises(WorkflowRunNotFoundError):
         store.record_saved_step_output(_build_save("solve", "data-centre-160"))
+
+
+def test_the_saves_of_one_workflow_leave_out_another_workflow(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    mine = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(mine)
+    store.record_saved_step_output(
+        mine.model_copy(update={"workflow_name": "another", "step_key": "solve"})
+    )
+
+    listed = store.list_saved_step_outputs(
+        SavedStepOutputFilter(project="Demo", workflow_name="grid-price-sweep")
+    )
+
+    assert listed == [mine]
