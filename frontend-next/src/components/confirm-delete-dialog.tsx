@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
@@ -17,9 +18,9 @@ import { Label } from "@/ui/label";
 interface ConfirmDeleteDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	title: string;
-	body: string;
-	typed?: string;
+	kind: "network" | "project";
+	name: string;
+	networks?: number;
 	onDelete: () => Promise<string | undefined>;
 }
 
@@ -50,13 +51,13 @@ export function ConfirmDeleteDialog({
 }
 
 function ConfirmDeleteForm({
-	title,
-	body,
-	typed,
+	kind,
+	name,
+	networks = 0,
 	onDelete,
 	onSubmittingChange,
 	onDone,
-}: Pick<ConfirmDeleteDialogProps, "title" | "body" | "typed" | "onDelete"> & {
+}: Pick<ConfirmDeleteDialogProps, "kind" | "name" | "networks" | "onDelete"> & {
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
@@ -76,6 +77,13 @@ function ConfirmDeleteForm({
 			}
 		},
 	});
+	const typed = kind === "project" && networks > 0 ? name : undefined;
+	const body =
+		kind === "network"
+			? t`This cannot be undone. The network and all its versions are removed.`
+			: networks > 0
+				? t`This deletes ${name} and its ${plural(networks, { one: "# network", other: "# networks" })}, with all their versions. It cannot be undone.`
+				: t`This cannot be undone. The project and its description are removed.`;
 	const isConfirmed = (value: string) => typed === undefined || value === typed;
 
 	return (
@@ -89,7 +97,7 @@ function ConfirmDeleteForm({
 			className="grid gap-4"
 		>
 			<DialogHeader>
-				<DialogTitle>{title}</DialogTitle>
+				<DialogTitle>{t`Delete ${name}?`}</DialogTitle>
 				<DialogDescription>{body}</DialogDescription>
 			</DialogHeader>
 			{refusal !== undefined && (

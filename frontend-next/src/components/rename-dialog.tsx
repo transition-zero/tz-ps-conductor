@@ -14,7 +14,7 @@ import { Label } from "@/ui/label";
 interface RenameDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	title: string;
+	kind: "network" | "project";
 	name: string;
 	onRename: (name: string) => void;
 }
@@ -34,11 +34,11 @@ export function RenameDialog({
 }
 
 function RenameForm({
-	title,
+	kind,
 	name,
 	onRename,
 	onDone,
-}: Pick<RenameDialogProps, "title" | "name" | "onRename"> & {
+}: Pick<RenameDialogProps, "kind" | "name" | "onRename"> & {
 	onDone: () => void;
 }) {
 	const { t } = useLingui();
@@ -62,7 +62,9 @@ function RenameForm({
 			className="grid gap-4"
 		>
 			<DialogHeader>
-				<DialogTitle>{title}</DialogTitle>
+				<DialogTitle>
+					{kind === "network" ? t`Rename network` : t`Rename project`}
+				</DialogTitle>
 			</DialogHeader>
 			<form.Field name="name">
 				{(field) => (

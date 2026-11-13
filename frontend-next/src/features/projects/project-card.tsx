@@ -1,12 +1,13 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import { getListAllNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getListProjectsQueryKey,
+	getUpdateProjectMutationKey,
 	useDeleteProject,
 	useUpdateProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
@@ -60,6 +61,8 @@ function ProjectMenu({ project }: { project: Project }) {
 	const [sheet, setSheet] = useState<"rename" | "delete">();
 	const deleteProject = useDeleteProject();
 	const { name, network_count: count } = project;
+	const renaming =
+		useIsMutating({ mutationKey: getUpdateProjectMutationKey() }) > 0;
 
 	const refresh = () =>
 		Promise.all(
@@ -128,6 +131,7 @@ function ProjectMenu({ project }: { project: Project }) {
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger
+					disabled={renaming}
 					render={
 						<Button
 							variant="ghost"
@@ -157,20 +161,16 @@ function ProjectMenu({ project }: { project: Project }) {
 			<RenameDialog
 				open={sheet === "rename"}
 				onOpenChange={() => setSheet(undefined)}
-				title={t`Rename project`}
+				kind="project"
 				name={name}
 				onRename={rename}
 			/>
 			<ConfirmDeleteDialog
 				open={sheet === "delete"}
 				onOpenChange={() => setSheet(undefined)}
-				title={t`Delete ${name}?`}
-				body={
-					count > 0
-						? t`This deletes ${name} and its ${plural(count, { one: "# network", other: "# networks" })}, with all their versions. It cannot be undone.`
-						: t`This cannot be undone. The project and its description are removed.`
-				}
-				typed={count > 0 ? name : undefined}
+				kind="project"
+				name={name}
+				networks={count}
 				onDelete={remove}
 			/>
 		</>

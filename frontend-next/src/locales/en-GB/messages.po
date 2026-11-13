@@ -224,8 +224,7 @@ msgstr "Date filter input"
 msgid "Delete"
 msgstr "Delete"
 
-#: src/features/networks/network-menu.tsx
-#: src/features/projects/project-card.tsx
+#: src/components/confirm-delete-dialog.tsx
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
 
@@ -546,11 +545,11 @@ msgstr "Recent runs"
 msgid "Rename"
 msgstr "Rename"
 
-#: src/features/networks/network-menu.tsx
+#: src/components/rename-dialog.tsx
 msgid "Rename network"
 msgstr "Rename network"
 
-#: src/features/projects/project-card.tsx
+#: src/components/rename-dialog.tsx
 msgid "Rename project"
 msgstr "Rename project"
 
@@ -634,17 +633,17 @@ msgstr "System"
 msgid "Theme"
 msgstr "Theme"
 
-#: src/features/networks/network-menu.tsx
+#: src/components/confirm-delete-dialog.tsx
 msgid "This cannot be undone. The network and all its versions are removed."
 msgstr "This cannot be undone. The network and all its versions are removed."
 
-#: src/features/projects/project-card.tsx
+#: src/components/confirm-delete-dialog.tsx
 msgid "This cannot be undone. The project and its description are removed."
 msgstr "This cannot be undone. The project and its description are removed."
 
-#: src/features/projects/project-card.tsx
-msgid "This deletes {name} and its {count, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
-msgstr "This deletes {name} and its {count, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
+#: src/components/confirm-delete-dialog.tsx
+msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
+msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
 #: src/components/data-grid/locale-text.ts
 msgid "To"
