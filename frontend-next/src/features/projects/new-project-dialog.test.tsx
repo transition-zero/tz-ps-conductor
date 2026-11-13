@@ -60,6 +60,27 @@ test("the name starts as the next free Project number", async () => {
 	expect(dialog.getByRole("button", { name: "Create project" })).toBeEnabled();
 });
 
+test("Cancel discards what was typed, so the dialog opens fresh", async () => {
+	// Arrange
+	const { dialog } = await openDialog({ keepName: true });
+	await userEvent.type(dialog.getByLabelText("Name"), "x");
+	await userEvent.type(dialog.getByLabelText("Description"), "Coal exit");
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New project" })).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "New project" }));
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New project" }),
+	);
+	expect(reopened.getByLabelText("Name")).toHaveValue("Project 1");
+	expect(reopened.getByLabelText("Description")).toHaveValue("");
+});
+
 test("typing a name and pressing Create project creates it, says so and opens it", async () => {
 	// Arrange
 	let sent: ProjectCreate | undefined;

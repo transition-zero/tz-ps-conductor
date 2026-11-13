@@ -40,12 +40,10 @@ export function NewProjectDialog({
 			}}
 		>
 			<DialogContent className="sm:max-w-130" showCloseButton={!submitting}>
-				{open && (
-					<NewProjectForm
-						onSubmittingChange={setSubmitting}
-						onDone={() => onOpenChange(false)}
-					/>
-				)}
+				<NewProjectForm
+					onSubmittingChange={setSubmitting}
+					onDone={() => onOpenChange(false)}
+				/>
 			</DialogContent>
 		</Dialog>
 	);
