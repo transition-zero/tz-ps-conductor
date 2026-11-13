@@ -13,6 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 import tz_ps_datawarehouse
+from dbos import DBOS
 from tz_ps_datawarehouse import (
     LogCap,
     Persistence,
@@ -37,7 +38,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
-from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
+from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP, ScheduledJob
 from tz_ps_runner import Runner
 from tz_ps_testing.paths import BACKEND
 
@@ -58,6 +59,7 @@ from tz_ps_composer.dependencies import (
     get_persistence,
     get_runner,
     get_warehouse,
+    start_root_lock,
     stop_persistence,
     stop_runner,
 )
@@ -579,6 +581,41 @@ def test_get_runner_builds_one_runner_under_concurrent_first_calls(
         runners = list(pool.map(lambda _: get_runner(), range(_THREAD_COUNT)))
 
     assert len({id(runner) for runner in runners}) == 1
+
+
+class _StubScheduledJobs:
+    def list_scheduled_jobs(self) -> list[ScheduledJob]:
+        return [ScheduledJob("stub-job", "0 */5 * * * *")]
+
+    def run_scheduled_job(self, name: str) -> bool:
+        return False
+
+
+@pytest.fixture()
+def persistence_with_a_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    def build(storage: StorageConfig, log_cap: LogCap) -> Persistence:
+        built = build_real_persistence(storage, log_cap)
+        return replace(built, scheduled_jobs=_StubScheduledJobs())
+
+    monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", build)
+
+
+@pytest.mark.usefixtures("persistence_with_a_job")
+class TestScheduledJobs:
+    def test_the_process_that_holds_the_root_lock_saves_the_schedule(self) -> None:
+        # Act
+        start_root_lock()
+        get_runner()
+
+        # Assert
+        assert [schedule["schedule_name"] for schedule in DBOS.list_schedules()] == ["stub-job"]
+
+    def test_a_process_that_does_not_hold_the_root_lock_saves_none(self) -> None:
+        # Act
+        get_runner()
+
+        # Assert
+        assert DBOS.list_schedules() == []
 
 
 class TestGetWarehouse:

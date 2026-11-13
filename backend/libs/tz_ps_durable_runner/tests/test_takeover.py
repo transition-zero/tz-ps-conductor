@@ -5,13 +5,16 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from dbos import DBOS
 from tz_ps_datawarehouse import (
     ExecutorHeartbeatStore,
     StorageConfig,
+    WarehouseKind,
     WorkflowRunStore,
     build_heartbeat_store,
     build_workflow_run_store,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_durable_runner import takeover
 from tz_ps_durable_runner.takeover import TakeOver
 from tz_ps_models import RecordResult, WorkflowRunRecord, WorkflowRunRequest
@@ -84,6 +87,17 @@ def test_a_stranded_run_is_handed_off_again_only_while_this_process_owns_it(
     assert take_over.stranded_run_ids == set()
 
 
+_LATE = "late-process"
+
+
+class _BeatsThatArriveLate(_Heartbeats):
+    def __init__(self) -> None:
+        self.live: set[str] = set()
+
+    def list_live_executor_ids(self, since: float) -> list[str]:
+        return sorted(self.live)
+
+
 class _NotebookStartsBetweenTheReads:
     """Writes a notebook's first beat and its run as soon as the cycle has read the live
     executors, which is the moment a notebook that starts then reaches."""
@@ -110,12 +124,22 @@ class _EveryStepPackage:
         return None
 
 
+@pytest.fixture(params=["sqlite", "postgresql"])
+def storage(request: pytest.FixtureRequest, tmp_path: Path) -> StorageConfig:
+    if request.param == "sqlite":
+        return StorageConfig(root_path=str(tmp_path))
+    return StorageConfig(
+        root_path=str(tmp_path),
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=request.getfixturevalue("postgresql_url")),
+    )
+
+
 def test_a_run_whose_executor_beat_after_the_live_read_is_not_taken_over(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, storage: StorageConfig
 ) -> None:
     # Arrange
     monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
-    storage = StorageConfig(root_path=str(tmp_path))
     store = build_workflow_run_store(storage)
     hand_offs: list[str] = []
 
@@ -143,3 +167,39 @@ def test_a_run_whose_executor_beat_after_the_live_read_is_not_taken_over(
     # Assert
     assert store.get(_NOTEBOOK_RUN).executor_id == _NOTEBOOK
     assert hand_offs == []
+
+
+def _build_late_take_over(heartbeats: _BeatsThatArriveLate, store: _RunStore) -> TakeOver:
+    return TakeOver(
+        executor_id=_THIS_PROCESS,
+        heartbeats=cast(ExecutorHeartbeatStore, heartbeats),
+        workflow_run_store=cast(WorkflowRunStore, store),
+        workflow_runs=cast(WorkflowRuns, _EveryStepPackage()),
+        takeover_seconds=1.0,
+        submit_taken_over_run=lambda run_id: True,
+        holds_run_workflow=lambda run_id: False,
+        stranded_run_ids=set(),
+    )
+
+
+def test_a_workflow_whose_executor_beat_after_the_first_beat_read_is_not_recovered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    heartbeats = _BeatsThatArriveLate()
+
+    def list_pending_after_a_beat() -> set[str]:
+        heartbeats.live.add(_LATE)
+        return {_LATE}
+
+    monkeypatch.setattr(
+        takeover, "_list_executors_with_pending_workflows", list_pending_after_a_beat
+    )
+    recovered: list[list[str]] = []
+    monkeypatch.setattr(DBOS, "_recover_pending_workflows", recovered.append)
+
+    # Act
+    _build_late_take_over(heartbeats, _RunStore(_LATE)).run_cycle()
+
+    # Assert
+    assert recovered == []

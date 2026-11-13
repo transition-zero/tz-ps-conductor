@@ -44,16 +44,21 @@ class TakeOver:
         now = time.time()
         self.heartbeats.record_beat(self.executor_id, now)
         since = now - self.takeover_seconds
-        live = {*self.heartbeats.list_live_executor_ids(since), self.executor_id}
-        self._submit_workflows_of_stopped_executors(live)
+        self._submit_workflows_of_stopped_executors(since)
         self._submit_unowned_runs(since)
         self._submit_stranded_runs()
         self.heartbeats.discard_beats_before(since)
 
-    def _submit_workflows_of_stopped_executors(self, live: set[str]) -> None:
+    def _list_live_executor_ids(self, since: float) -> set[str]:
+        """Read after the work it is checked against: an executor beats before it starts any
+        work, so a later read holds the beat of every executor whose work an earlier read saw."""
+        return {*self.heartbeats.list_live_executor_ids(since), self.executor_id}
+
+    def _submit_workflows_of_stopped_executors(self, since: float) -> None:
         """A recovered workflow run goes back to the run queue of the process that stopped,
         which no process takes work from, so ``_submit_unowned_runs`` decides who runs it."""
-        stopped = sorted(_list_executors_with_pending_workflows() - live)
+        pending = _list_executors_with_pending_workflows()
+        stopped = sorted(pending - self._list_live_executor_ids(since))
         if stopped:
             logger.warning("taking over the workflows of the stopped executors %s", stopped)
             # Private in DBOS 3.2.0; tests/test_durable_recovery.py holds a DBOS upgrade to it.

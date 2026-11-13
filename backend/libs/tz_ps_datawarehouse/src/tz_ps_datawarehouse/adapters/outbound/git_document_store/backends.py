@@ -14,6 +14,8 @@ from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
 if TYPE_CHECKING:
+    from tz_ps_ports import ScheduledJobs
+
     from tz_ps_datawarehouse.config import StorageConfig
     from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
     from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
@@ -59,7 +61,11 @@ class _FileWarehouseBackend(ABC):
             workflow_run_store=self.build_workflow_run_store(storage),
             heartbeat_store=self.build_heartbeat_store(storage),
             stop=warehouse.stop,
+            scheduled_jobs=self.build_scheduled_jobs(warehouse),
         )
+
+    def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
+        return None
 
     def build_run_store(self, storage: StorageConfig, log_cap: LogCap) -> DurableRunStore:
         from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
@@ -108,6 +114,7 @@ class GitBackend(_FileWarehouseBackend):
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
             _git,
+            _network_index,
             git_json_network_warehouse,
             git_json_project_warehouse,
         )
@@ -115,10 +122,23 @@ class GitBackend(_FileWarehouseBackend):
         _git.configure_git(storage.get_warehouse_settings(GitSettings).git_path)
         root = storage.resolved_root_path
         networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
-            root, storage.max_inline_series_length, storage.duckdb_limits
+            root,
+            storage.max_inline_series_length,
+            storage.duckdb_limits,
+            index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
         )
         projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
         return Warehouse(networks=networks, projects=projects)
+
+    def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+            git_json_network_warehouse,
+            scheduled_jobs,
+        )
+
+        networks = warehouse.networks
+        assert isinstance(networks, git_json_network_warehouse.GitJsonNetworkWarehouse)
+        return scheduled_jobs.GitScheduledJobs(networks)
 
 
 class NonVersionedBackend(_FileWarehouseBackend):

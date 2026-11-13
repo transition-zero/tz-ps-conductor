@@ -27,9 +27,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import AuthoringStep, NetworkKey, ProjectRecord, SeriesIdentity
+from tz_ps_models import AuthoringStep, NetworkKey, SeriesIdentity
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -179,8 +180,8 @@ class ProjectMirror:
         with record_lock(build_project_record_path(self._root, name)):
             yield
 
-    def save_project(self, record: ProjectRecord) -> int:
-        """Call under ``hold(record.project.name)``. Returns the mirror's resulting
+    def save_project(self, stored: StoredProject) -> int:
+        """Call under ``hold(stored.project.name)``. Returns the mirror's resulting
         mtime, for the caller to record as this write's publish marker -
         JsonProjectWarehouse has no version concept of its own to read one off, unlike
         NetworkMirror.save_network.
@@ -191,9 +192,9 @@ class ProjectMirror:
         guard may sit on this path.
         """
         self._warehouse._write_record(
-            record.project, created_at=record.created_at, updated_at=record.updated_at
+            stored.project, created_at=stored.created_at, updated_at=stored.updated_at
         )
-        return build_project_record_path(self._root, record.project.name).stat().st_mtime_ns
+        return build_project_record_path(self._root, stored.project.name).stat().st_mtime_ns
 
     def discard_project(self, name: str) -> None:
         """Call under ``hold(name)``. See ``NetworkMirror.discard_network``."""
