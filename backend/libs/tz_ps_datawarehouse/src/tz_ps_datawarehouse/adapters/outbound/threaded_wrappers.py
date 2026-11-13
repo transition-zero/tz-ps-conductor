@@ -326,9 +326,18 @@ class ThreadedDurableRunStore:
         self._store = store
 
     async def submit(
-        self, request: RunRequest, *, idempotency_key: str | None = None
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
     ) -> RunSubmission:
-        return await to_thread(self._store.submit, request, idempotency_key=idempotency_key)
+        return await to_thread(
+            self._store.submit,
+            request,
+            idempotency_key=idempotency_key,
+            workflow_run_id=workflow_run_id,
+        )
 
     async def get(self, run_id: str) -> Run:
         return await to_thread(self._store.get, run_id)

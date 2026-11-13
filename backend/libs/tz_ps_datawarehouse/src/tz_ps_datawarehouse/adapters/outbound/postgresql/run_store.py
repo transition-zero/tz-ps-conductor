@@ -119,19 +119,24 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         self._log_cap = log_cap
 
     async def submit(
-        self, request: RunRequest, *, idempotency_key: str | None = None
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
     ) -> RunSubmission:
         validate_a_pinned_version(request.input)
         if idempotency_key == "":
             raise_logged(logger, EmptyIdempotencyKeyError())
         if idempotency_key is not None:
             validate_storable_text(idempotency_key)
+        new = NewRun(uuid.uuid4().hex, request, idempotency_key, workflow_run_id)
         if idempotency_key is None:
-            return await self._create_run(NewRun(uuid.uuid4().hex, request, None))
+            return await self._create_run(new)
         replayed = await self._find_replayed_submission(idempotency_key, request)
         if replayed is not None:
             return replayed
-        return await self._submit_keyed_run(NewRun(uuid.uuid4().hex, request, idempotency_key))
+        return await self._submit_keyed_run(new)
 
     async def _submit_keyed_run(self, run: NewRun) -> RunSubmission:
         """Take the key, or yield to whoever took it between our read and our insert."""

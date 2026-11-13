@@ -42,9 +42,6 @@ class RunRequest(BaseModel):
     target: RunTarget
     solve_params: Mapping[str, JsonValue] = {}
     method: StorableText
-    workflow_run_id: StorableText | None = None
-    """The workflow run whose step this solve is, which no client can set: only the
-    workflow engine submits a solve that names one."""
 
 
 class RunNameSpan(BaseModel):
@@ -85,8 +82,19 @@ class RunSubmission(NamedTuple):
 
 
 class RunStore(Protocol):
-    def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
+    def submit(
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
+    ) -> RunSubmission:
         """Record a solve, claim its idempotency key and create its first job, atomically.
+
+        ``workflow_run_id`` names the workflow run whose step this solve is, and only the
+        workflow engine sends one. It is not part of ``request``, so a replayed key whose
+        run was claimed before the engine recorded it still matches, and a replay never
+        changes the workflow run of the run it answers.
 
         Raises UnpinnedNetworkError if ``request.input`` is a ``StoredVersionInput`` whose
         network names no ``version_id``: a run's results answer for one stored version,
@@ -315,7 +323,11 @@ class AsyncRunStore(Protocol):
     """Each method keeps the contract that ``RunStore`` documents for its namesake."""
 
     async def submit(
-        self, request: RunRequest, *, idempotency_key: str | None = None
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
     ) -> RunSubmission: ...
 
     async def get(self, run_id: str) -> Run: ...

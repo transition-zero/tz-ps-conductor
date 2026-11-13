@@ -1244,9 +1244,11 @@ class Network:
             target=HandoverTarget(keys=target),
             solve_params=params or {},
             method=method,
-            workflow_run_id=workflow_run_id,
         )
-        return SolveRun(runner.solve(request, idempotency_key=idempotency_key), runner)
+        submitted = runner.solve(
+            request, idempotency_key=idempotency_key, workflow_run_id=workflow_run_id
+        )
+        return SolveRun(submitted, runner)
 
     def write_handover(self, keys: HandoverKeys) -> None:
         """At ``keys`` in the shared object store, in the format a solve reads."""

@@ -130,7 +130,6 @@ def build_run_request(row: Row[Any]) -> RunRequest:
         target=build_run_target(row),
         solve_params=json.loads(row.solve_params_json),
         method=row.method,
-        workflow_run_id=row.workflow_run_id,
     )
 
 

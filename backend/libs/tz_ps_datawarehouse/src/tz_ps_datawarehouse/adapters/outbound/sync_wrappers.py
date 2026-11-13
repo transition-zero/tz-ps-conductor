@@ -361,9 +361,17 @@ class SyncDurableRunStore:
         self._store = store
         self._loop_thread = loop_thread
 
-    def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
+    def submit(
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
+    ) -> RunSubmission:
         return self._loop_thread.run_until_complete(
-            self._store.submit(request, idempotency_key=idempotency_key)
+            self._store.submit(
+                request, idempotency_key=idempotency_key, workflow_run_id=workflow_run_id
+            )
         )
 
     def get(self, run_id: str) -> Run:

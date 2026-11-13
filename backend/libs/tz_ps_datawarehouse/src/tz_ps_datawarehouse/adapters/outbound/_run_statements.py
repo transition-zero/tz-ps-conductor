@@ -36,6 +36,7 @@ class NewRun(NamedTuple):
     run_id: str
     request: RunRequest
     idempotency_key: str | None
+    workflow_run_id: str | None = None
 
 
 class RunClosing(NamedTuple):
@@ -71,7 +72,7 @@ class RunStatements:
             created_at=self._build_now(),
             finished_at=None,
             idempotency_key=run.idempotency_key,
-            workflow_run_id=run.request.workflow_run_id,
+            workflow_run_id=run.workflow_run_id,
         )
 
     def build_job_insert(self, run_id: str, job_id: str) -> Insert:

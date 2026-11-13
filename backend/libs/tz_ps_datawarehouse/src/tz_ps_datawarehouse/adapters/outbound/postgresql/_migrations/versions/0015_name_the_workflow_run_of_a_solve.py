@@ -3,7 +3,11 @@
 Revision ID: 0015
 Revises: 0014
 
-A run stored before this revision names no workflow run, and reads as naming none.
+A solve written before this revision is found again by its idempotency key, which the
+engine builds as ``workflow:<run_id>:<step key>``. A client can send any key on
+``POST /runs``, so only a run that reads a handover and writes one is read that way: that
+route always builds a stored-version input and a new-version target, so no client can
+make such a run.
 """
 
 from __future__ import annotations
@@ -18,9 +22,17 @@ depends_on = None
 
 _INDEX = "ix_runs_workflow_run_id"
 
+_BACKFILL = sa.text(
+    "UPDATE runs SET workflow_run_id = split_part(idempotency_key, ':', 2) "
+    "WHERE idempotency_key LIKE 'workflow:%' "
+    "AND split_part(idempotency_key, ':', 2) <> '' "
+    "AND input_kind = 'handover' AND target_kind = 'handover'"
+)
+
 
 def upgrade() -> None:
     op.add_column("runs", sa.Column("workflow_run_id", sa.Text(), nullable=True))
+    op.get_bind().execute(_BACKFILL)
     op.create_index(_INDEX, "runs", ["workflow_run_id"])
 
 

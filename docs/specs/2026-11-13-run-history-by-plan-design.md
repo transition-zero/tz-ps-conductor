@@ -102,15 +102,44 @@ cannot change, so a version always names the run that wrote it, even once that r
 
 ## How a solve names its workflow run
 
-The `runs` table gets a `workflow_run_id` column, nullable, with an index.
-`RunRequest`, `Run` and `RunFilter` each get the field. The workflow engine's solve step
-sends the id; a network run sends none.
+The `runs` table gets a `workflow_run_id` column, nullable, with an index. `Run` and
+`RunFilter` get the field, and `RunStore.submit` takes it as an argument beside
+`idempotency_key`. The workflow engine's solve step sends the id; a network run sends none.
 
-The idempotency key of a workflow solve is `workflow:<run_id>:<step key>`, and it is not a
-safe link: a client can send any idempotency key on `POST /runs`, so a sweep that read the
-key would delete a network run. The `run_id` inside a recorded `SolveResult` is not safe
-either: a crashed solve records no output, and milestone 7 deletes a step output after
-7 days.
+**It is not a field of `RunRequest`.** A `RunRequest` is what a solve was asked to do, and
+a replayed idempotency key is compared against it whole. The workflow run is a label, not
+part of the ask. Two things follow, and both are tested:
+
+- A solve claimed before this change stores no workflow run. When the engine replays that
+  step after an upgrade, it submits the same key and now sends the id. The comparison still
+  matches, so the step does not fail and the run resumes.
+- A replay never changes the workflow run of the run it answers.
+
+The idempotency key of a workflow solve is `workflow:<run_id>:<step key>`, and at run time
+it is not a safe link: a client can send any idempotency key on `POST /runs`, so a sweep
+that read the key would delete a network run. The `run_id` inside a recorded `SolveResult`
+is not safe either: a crashed solve records no output, and milestone 7 deletes a step
+output after 7 days.
+
+### The solves written before the column
+
+The two revisions fill the column in, so the sweep can find the solves of a workflow run
+that ran before the upgrade. Without that, a deleted run would leave its solve runs, its
+log lines and its DBOS workflows behind for ever.
+
+A row is filled in when all three hold:
+
+- its idempotency key starts `workflow:`, and names a run between the first and the second
+  colon;
+- its input is a handover;
+- its target is a handover.
+
+The three together cannot be met by a client. `POST /runs` always builds a stored-version
+input and a new-version target through `Network.solve`, so no client can create a run that
+reads a handover and writes one. Only `Network.solve_into_handover` does, and only the
+workflow engine calls it. A notebook that calls `solve_into_handover` with a forged
+`workflow:` key could mislabel its own run; that is the one gap, and it needs the caller to
+work against themselves.
 
 ## Where the sweep runs
 

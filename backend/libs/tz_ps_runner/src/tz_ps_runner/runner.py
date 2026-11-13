@@ -106,7 +106,13 @@ class Runner:
         )
         self.executor = executor
 
-    def solve(self, request: RunRequest, *, idempotency_key: str | None = None) -> str:
+    def solve(
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
+    ) -> str:
         """Record the solve, hand a job for it to the executor, and return the run's id.
 
         A run is what a caller addresses: status/outcome/result on this runner all take
@@ -117,10 +123,15 @@ class Runner:
         another request. A key whose run already failed answers with that failed run
         and starts no further attempt: submit again with no key for a fresh run.
 
+        ``workflow_run_id`` names the workflow run whose step this solve is; only the
+        workflow engine sends one.
+
         Raises RunTargetMismatchError, HandoverKeyReservedError and HandoverKeySharedError
         before it records a run."""
         _validate_run_request(request)
-        submission = self.runs.submit(request, idempotency_key=idempotency_key)
+        submission = self.runs.submit(
+            request, idempotency_key=idempotency_key, workflow_run_id=workflow_run_id
+        )
         if submission.is_new or self._is_awaiting_dispatch(submission.job_id):
             self._dispatch(submission.job_id, request)
         return submission.run_id
