@@ -33,10 +33,15 @@ const V1 = version(1, "Imported", {
 	created_at: "2026-10-12T09:00:00Z",
 });
 
-function solved(id: string, versionId: string, submittedAt: string) {
+function solved(
+	id: string,
+	versionId: string,
+	submittedAt: string,
+	objective = 1234.5,
+) {
 	return run(id, {
 		status: "succeeded",
-		objective: 1234.5,
+		objective,
 		solve_seconds: 161,
 		submitted_at: submittedAt,
 		finished_at: submittedAt,
@@ -99,6 +104,18 @@ test("the latest run card shows the objective and solve time, and links to the r
 		),
 	);
 	expect(card.queryByText(/changed since/)).not.toBeInTheDocument();
+});
+
+test("the latest run card shows a seven-figure objective in grouped digits", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-2", "2026-10-23T09:00:00Z", 2_227_450.3)]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Latest run" });
+	expect(await region("Latest run").findByText("2,227,450")).toBeVisible();
 });
 
 test("the latest run card says when the network has changed since the run", async () => {

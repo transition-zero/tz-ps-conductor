@@ -223,6 +223,12 @@ jobs:
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict "release/mac-arm64/TZ Power System Composer.app"
 
+      # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
+      # PATH.
+      - name: Install py-spy
+        if: runner.os == 'Windows'
+        run: uv tool install py-spy==0.4.2
+
       # Electron opens no window while the runner's user is switched out, as on the Mac
       # whenever someone else is at it, so the macOS app is built and signed, not opened.
       - name: Smoke-test the built app

@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import {
 	getGetNetworkMockHandler,
@@ -20,6 +21,12 @@ import {
 	writeDraft,
 	writeSeriesDraft,
 } from "#/features/components/draft/store";
+import {
+	invalidateLanded,
+	latestRunQueryOptions,
+	runHistoryQueryOptions,
+} from "#/features/networks/latest-run";
+import { networkRunsQueryOptions } from "#/features/runs/repeated-run";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
@@ -204,7 +211,7 @@ test("Run… names the network and its version, posts a run of that version with
 	await tick();
 	expect(await pill()).toHaveTextContent(/^Running · 2m 1\ds/);
 	await tick();
-	expect(await pill()).toHaveTextContent("Succeeded · objective 1.234 × 10⁹");
+	expect(await pill()).toHaveTextContent("Succeeded · objective 1,234,000,000");
 	expect(await pill()).toHaveAttribute("title", "Objective 1,234,000,000");
 
 	const settled = reads.length;
@@ -764,10 +771,33 @@ test("a run that finishes refreshes the network's version and toasts with a link
 	// Assert
 	expect(await screen.findByText("Results of run r-1")).toBeInTheDocument();
 	expect(
-		await screen.findByText("Run finished · objective 1.234 × 10⁹."),
+		await screen.findByText("Run finished · objective 1,234,000,000."),
 	).toBeInTheDocument();
 	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
 	expect(screen.getByRole("button", { name: "Open run" })).toBeInTheDocument();
+});
+
+test("a run that finishes does not refetch the all-pages read of the network's runs", async () => {
+	// Arrange
+	const reads: string[] = [];
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			reads.push(new URL(request.url).searchParams.get("limit") ?? "");
+			return HttpResponse.json(runPage([SUCCEEDED]));
+		}),
+	);
+	const queryClient = new QueryClient();
+	const project = "Iberia 2035";
+	await queryClient.fetchQuery(networkRunsQueryOptions(project, "iberia-base"));
+	await queryClient.fetchQuery(latestRunQueryOptions(project, "iberia-base"));
+	await queryClient.fetchQuery(runHistoryQueryOptions(project, "iberia-base"));
+	reads.length = 0;
+
+	// Act
+	await invalidateLanded(queryClient, project, "iberia-base");
+
+	// Assert
+	expect([...reads].sort()).toEqual(["1", "8"]);
 });
 
 describe("a landing toast for a method with no objective", () => {
@@ -862,7 +892,7 @@ test("a run that lands on the component type page refreshes its components and t
 
 	// Assert
 	expect(
-		await screen.findByText("Run finished · objective 1.234 × 10⁹."),
+		await screen.findByText("Run finished · objective 1,234,000,000."),
 	).toBeInTheDocument();
 	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
 	await waitFor(() => expect(componentReads).toBeGreaterThan(readsBefore));
@@ -871,6 +901,106 @@ test("a run that lands on the component type page refreshes its components and t
 function pNom() {
 	return screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
 }
+
+test("a second run that lands moves a Generator grid opened before it to the new run's sizes", async () => {
+	// Arrange
+	pollEveryTick();
+	let landed = false;
+	const first = network("Iberia 2035", "iberia-base", {
+		version_id: "v-10",
+		status: "succeeded",
+		results_run_id: "r-1",
+	});
+	const second = network("Iberia 2035", "iberia-base", {
+		version_id: "v-11",
+		status: "succeeded",
+		results_run_id: "r-2",
+	});
+	const running = run("r-2", {
+		status: "running",
+		started_at: "2026-10-07T09:00:00Z",
+	});
+	const done: Run = {
+		...running,
+		status: "succeeded",
+		finished_at: "2026-10-07T09:03:00Z",
+		output_version_id: "v-11",
+	};
+	arrangeNetwork();
+	localStorage.setItem(
+		"composer.columns.PyPSA/generators",
+		JSON.stringify(["p_nom", "p_nom_opt"]),
+	);
+	server.use(
+		getGetNetworkMockHandler(() => (landed ? second : first)),
+		http.get("*/frameworks/:framework/component-types/:type", () =>
+			HttpResponse.json(
+				componentTypeDescription("Generator", "generators", {
+					fields: [
+						field("p_nom", { display_name: "P Nom", default: 0 }),
+						field("p_nom_opt", {
+							display_name: "P Nom Opt",
+							is_output: true,
+							paired_input: "p_nom",
+						}),
+					],
+				}),
+			),
+		),
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			async () => {
+				if (landed) {
+					await delay(500);
+				}
+				return HttpResponse.json(
+					componentPage([component("Generator", "ES1-ccgt", { p_nom: 3300 })], {
+						versionId: landed ? "v-11" : "v-10",
+						outputs: {
+							status: "succeeded",
+							values: {
+								"ES1-ccgt": { p_nom_opt: landed ? 32_583 : 25_023 },
+							},
+							series: {},
+						},
+					}),
+				);
+			},
+		),
+		http.get("*/runs", () =>
+			HttpResponse.json(runPage([landed ? done : running])),
+		),
+		getGetRunMockHandler(() => (landed ? done : running)),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/components/generators`,
+	});
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom_opt")),
+	).toHaveTextContent("25,023");
+
+	// Act
+	const params = { project: "Iberia 2035", name: "iberia-base" };
+	await act(() =>
+		router.navigate({ to: "/projects/$project/networks/$name", params }),
+	);
+	await screen.findByRole("region", { name: "History" });
+	landed = true;
+	await tick();
+	await screen.findByText(/^Run finished/);
+	await tick(1_000);
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components/$type",
+			params: { ...params, type: "generators" },
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom_opt")),
+	).toHaveTextContent("32,583");
+});
 
 test("a fix run that lands while its run page is open moves the network page, the Run dialog and the grid to the version it wrote", async () => {
 	// Arrange
@@ -1036,6 +1166,58 @@ test("a started run joins the history, and its landing updates it", async () => 
 
 	// Assert
 	expect(await history.findByText("Run succeeded")).toBeInTheDocument();
+});
+
+test("a run that lands on its own page shows as finished on the network page it returns to, with no poll between", async () => {
+	// Arrange
+	pollEveryTick();
+	const posted = arrangeCreate();
+	let landed = false;
+	arrangeNetwork({ landed: () => landed });
+	server.use(
+		http.get("*/runs", () =>
+			HttpResponse.json(
+				runPage(landed ? [SUCCEEDED] : posted.length > 0 ? [QUEUED] : []),
+			),
+		),
+		getGetRunMockHandler(() => ({
+			...(landed ? SUCCEEDED : QUEUED),
+			network: {
+				project: "Iberia 2035",
+				name: "iberia-base",
+				version_id: "v-8",
+			},
+		})),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+	const history = within(
+		await screen.findByRole("region", { name: "History" }),
+	);
+	expect(await history.findByText("Run queued")).toBeInTheDocument();
+	await userEvent.click(await pill());
+	expect(
+		await screen.findByRole("heading", { name: /run of v\d+$/ }),
+	).toBeInTheDocument();
+
+	// Act
+	landed = true;
+	await tick();
+	await userEvent.click(
+		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
+	);
+
+	// Assert
+	expect(await pill()).toHaveTextContent(/^Succeeded/);
+	expect(screen.queryByRole("button", { name: /^Cancel run/ })).toBeNull();
+	const back = within(await screen.findByRole("region", { name: "History" }));
+	expect(await back.findByText("Run succeeded")).toBeInTheDocument();
+	expect(back.queryByText("Run queued")).not.toBeInTheDocument();
 });
 
 test("a run that fails toasts the reason in words", async () => {

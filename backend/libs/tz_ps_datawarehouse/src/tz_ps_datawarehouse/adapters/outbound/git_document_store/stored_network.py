@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -15,7 +15,10 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    NetworkStatus,
+    NetworkSummary,
     SeriesIdentity,
+    VersionId,
     VersionInfo,
 )
 from tz_ps_ports import StoredObject
@@ -220,14 +223,52 @@ def build_record(
     )
 
 
+class CurrentVersion(NamedTuple):
+    """What the summary of a stored document takes from the version that holds it."""
+
+    version_id: str
+    updated_at: datetime
+    status: str
+
+
+def build_summary(
+    document: Mapping[str, Any], *, created_at: datetime, current: CurrentVersion
+) -> NetworkSummary:
+    """Raises KeyError/TypeError/ValueError as ``build_record`` does."""
+    return NetworkSummary(
+        key=NetworkKey(project=document["project_name"], name=document["name"]),
+        framework_name=document["framework_name"],
+        created_at=created_at,
+        updated_at=current.updated_at,
+        version_id=VersionId(current.version_id),
+        status=NetworkStatus(current.status),
+        component_counts=_count_components_by_type(document),
+        snapshot_count=len(document.get("timesteps") or ()),
+    )
+
+
+def read_network_document(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Raises KeyError/TypeError as ``build_record`` does."""
+    return _validate_mapping(payload["network"], "network")
+
+
 def _count_components_by_type(document: Mapping[str, Any]) -> dict[str, int]:
+    components = (
+        _validate_mapping(entry, "component") for entry in document.get("components") or ()
+    )
     return dict(
         Counter(
             str(component["component_type"])
-            for component in document.get("components") or ()
+            for component in components
             if component.get("component_type")
         )
     )
+
+
+def _validate_mapping(value: Any, subject: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise TypeError(f"a stored {subject} must be a JSON object, not {type(value).__name__}")
+    return value
 
 
 def find_run_values_name(payload: dict[str, Any]) -> str | None:

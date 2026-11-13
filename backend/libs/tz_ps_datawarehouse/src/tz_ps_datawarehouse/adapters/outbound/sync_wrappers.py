@@ -21,8 +21,10 @@ from tz_ps_models import (
     NetworkImport,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     Outcome,
     ProjectAlias,
@@ -343,8 +345,12 @@ class SyncNetworkWarehouse:
     def list_aliases(self) -> list[NetworkAlias]:
         return self._loop_thread.run_until_complete(self._networks.list_aliases())
 
-    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        return self._loop_thread.run_until_complete(self._networks.list_records(project))
+    def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_summaries(order, limit=limit, offset=offset)
+        )
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         return self._loop_thread.run_until_complete(self._networks.list(project))
@@ -362,6 +368,11 @@ class SyncDurableRunStore:
 
     def get(self, run_id: str) -> Run:
         return self._loop_thread.run_until_complete(self._store.get(run_id))
+
+    def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        return self._loop_thread.run_until_complete(
+            self._store.find_run_by_idempotency_key(idempotency_key)
+        )
 
     def get_view(self, run_id: str) -> RunView:
         return self._loop_thread.run_until_complete(self._store.get_view(run_id))

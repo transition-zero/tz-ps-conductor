@@ -22,8 +22,10 @@ from tz_ps_models import (
     NetworkImport,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     Outcome,
     ProjectAlias,
@@ -310,8 +312,10 @@ class ThreadedNetworkWarehouse:
     async def list_aliases(self) -> list[NetworkAlias]:
         return await to_thread(self._networks.list_aliases)
 
-    async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        return await to_thread(self._networks.list_records, project)
+    async def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        return await to_thread(self._networks.list_summaries, order, limit=limit, offset=offset)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         return await to_thread(self._networks.list, project)
@@ -328,6 +332,9 @@ class ThreadedDurableRunStore:
 
     async def get(self, run_id: str) -> Run:
         return await to_thread(self._store.get, run_id)
+
+    async def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        return await to_thread(self._store.find_run_by_idempotency_key, idempotency_key)
 
     async def get_view(self, run_id: str) -> RunView:
         return await to_thread(self._store.get_view, run_id)

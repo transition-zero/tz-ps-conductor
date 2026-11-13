@@ -113,6 +113,13 @@ class RunStore(Protocol):
         """Load a run by id. Raises RunNotFoundError if absent."""
         ...
 
+    def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        """The run that ``submit`` recorded under ``idempotency_key``, however it ended,
+        or None when no submission claimed the key. Compares no request, so it never
+        raises IdempotencyConflictError. Raises NulCharacterError for a key holding NUL,
+        as ``submit`` does."""
+        ...
+
     def get_view(self, run_id: str) -> RunView:
         """The run with its latest attempt, read in one snapshot.
 
@@ -307,6 +314,8 @@ class AsyncRunStore(Protocol):
     ) -> RunSubmission: ...
 
     async def get(self, run_id: str) -> Run: ...
+
+    async def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None: ...
 
     async def get_view(self, run_id: str) -> RunView: ...
 
