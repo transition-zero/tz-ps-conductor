@@ -7,8 +7,10 @@ const toggleVariants = cva(
 	{
 		variants: {
 			size: {
-				default: "h-6 px-2.5 text-[0.8rem]",
-				lg: "h-8 px-3",
+				xs: "h-6 px-2.5 text-[0.8rem]",
+				sm: "h-7 px-2.5 text-[0.8rem]",
+				default: "h-8 px-3",
+				lg: "h-10 px-3",
 			},
 		},
 		defaultVariants: {

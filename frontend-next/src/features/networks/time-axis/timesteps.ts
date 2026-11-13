@@ -1,4 +1,4 @@
-import { t } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 import { i18n } from "@/i18n";
 
 const MINUTE = 60_000;
@@ -153,8 +153,23 @@ export function isSameAxis(
 }
 
 export function everyProblem(every: string, unit: Unit): string | undefined {
-	if (!/^\d+$/.test(every) || Number(every) < 1) {
-		return t`Enter a whole number of ${unit} of at least 1.`;
+	if (
+		!/^\d+$/.test(every) ||
+		!Number.isSafeInteger(Number(every)) ||
+		Number(every) < 1
+	) {
+		switch (unit) {
+			case "minutes":
+				return t`Enter a whole number of minutes of at least 1.`;
+			case "hours":
+				return t`Enter a whole number of hours of at least 1.`;
+			case "days":
+				return t`Enter a whole number of days of at least 1.`;
+			case "months":
+				return t`Enter a whole number of months of at least 1.`;
+			case "years":
+				return t`Enter a whole number of years of at least 1.`;
+		}
 	}
 	return unit === "minutes" &&
 		!(MINUTE_STEPS as readonly string[]).includes(every)
@@ -184,7 +199,18 @@ export function stepWords(every: string, unit: Unit): string {
 	if (unit === "months" && n === 3) {
 		return t`quarterly`;
 	}
-	return t`every ${n} ${unit}`;
+	switch (unit) {
+		case "minutes":
+			return plural(n, { one: "every # minute", other: "every # minutes" });
+		case "hours":
+			return plural(n, { one: "every # hour", other: "every # hours" });
+		case "days":
+			return plural(n, { one: "every # day", other: "every # days" });
+		case "months":
+			return plural(n, { one: "every # month", other: "every # months" });
+		case "years":
+			return plural(n, { one: "every # year", other: "every # years" });
+	}
 }
 
 function addMonths(start: number, months: number): number {
@@ -471,8 +497,12 @@ function lengthsFor(first: number, last: number, unit: LengthUnit): number[] {
 /** The span that generates exactly these labels, if one does. */
 export function spanOf(labels: readonly string[]): AxisSpan | undefined {
 	const found = findStep(labels);
-	// A span is written in minutes, so a start with seconds has no span.
-	if (found === undefined || found.first % MINUTE !== 0) {
+	// A span is written in minutes, so a label with seconds has no span.
+	if (
+		found === undefined ||
+		found.first % MINUTE !== 0 ||
+		labels.some((value) => fractionOf(value) !== "")
+	) {
 		return undefined;
 	}
 	const last = found.at(labels.length - 1);

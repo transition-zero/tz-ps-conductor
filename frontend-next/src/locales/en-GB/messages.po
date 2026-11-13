@@ -55,6 +55,26 @@ msgstr "{m}m {s}s"
 msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
 
+#: src/features/networks/time-axis/timesteps.ts
+msgid "{n, plural, one {every # day} other {every # days}}"
+msgstr "{n, plural, one {every # day} other {every # days}}"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "{n, plural, one {every # hour} other {every # hours}}"
+msgstr "{n, plural, one {every # hour} other {every # hours}}"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "{n, plural, one {every # minute} other {every # minutes}}"
+msgstr "{n, plural, one {every # minute} other {every # minutes}}"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "{n, plural, one {every # month} other {every # months}}"
+msgstr "{n, plural, one {every # month} other {every # months}}"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "{n, plural, one {every # year} other {every # years}}"
+msgstr "{n, plural, one {every # year} other {every # years}}"
+
 #: src/features/runs/solve-form.tsx
 msgid "{name} changed since you opened this, and could not be read again."
 msgstr "{name} changed since you opened this, and could not be read again."
@@ -398,12 +418,28 @@ msgid "Enter a number."
 msgstr "Enter a number."
 
 #: src/features/networks/time-axis/timesteps.ts
-msgid "Enter a whole number of {unit} of at least 1."
-msgstr "Enter a whole number of {unit} of at least 1."
-
-#: src/features/networks/time-axis/timesteps.ts
 msgid "Enter a whole number of at least 1."
 msgstr "Enter a whole number of at least 1."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of days of at least 1."
+msgstr "Enter a whole number of days of at least 1."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of hours of at least 1."
+msgstr "Enter a whole number of hours of at least 1."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of minutes of at least 1."
+msgstr "Enter a whole number of minutes of at least 1."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of months of at least 1."
+msgstr "Enter a whole number of months of at least 1."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of years of at least 1."
+msgstr "Enter a whole number of years of at least 1."
 
 #: src/features/runs/utils.ts
 msgid "Enter a whole number."
@@ -428,10 +464,6 @@ msgstr "every"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Every"
 msgstr "Every"
-
-#: src/features/networks/time-axis/timesteps.ts
-msgid "every {n} {unit}"
-msgstr "every {n} {unit}"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "every minute"

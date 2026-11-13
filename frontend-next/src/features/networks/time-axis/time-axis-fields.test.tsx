@@ -164,6 +164,9 @@ test("an empty start is refused and reported invalid", async () => {
 	// Assert
 	expect(screen.getByRole("status")).toHaveTextContent("Enter the start.");
 	expect(screen.getByLabelText("Starts")).toBeInvalid();
+	expect(screen.getByLabelText("Starts")).toHaveAccessibleDescription(
+		"Enter the start.",
+	);
 	expect(validity.at(-1)).toBe(false);
 	await user.click(screen.getByRole("button", { name: "None" }));
 	expect(validity.at(-1)).toBe(true);
@@ -181,6 +184,9 @@ test("a custom step of 0 is refused and reported invalid", async () => {
 
 	// Assert
 	expect(screen.getByRole("textbox", { name: "Every" })).toBeInvalid();
+	expect(
+		screen.getByRole("textbox", { name: "Every" }),
+	).toHaveAccessibleDescription("Enter a whole number of hours of at least 1.");
 	expect(screen.getByRole("status")).toHaveTextContent(
 		"Enter a whole number of hours of at least 1.",
 	);
@@ -229,6 +235,9 @@ test("an end date before the start is refused in the summary line", async () => 
 		"The end date is before the start.",
 	);
 	expect(screen.getByLabelText("Until")).toBeInvalid();
+	expect(screen.getByLabelText("Until")).toHaveAccessibleDescription(
+		"The end date is before the start.",
+	);
 	expect(validity.at(-1)).toBe(false);
 });
 
@@ -251,6 +260,9 @@ test("over 100,000 steps the summary turns red and the field reports invalid", a
 			.closest("span.text-destructive"),
 	).not.toBeNull();
 	expect(screen.getByRole("textbox", { name: "Length" })).toBeInvalid();
+	expect(
+		screen.getByRole("textbox", { name: "Length" }),
+	).toHaveAccessibleDescription(/over the 100,000 limit/);
 	expect(validity.at(-1)).toBe(false);
 	expect(timeAxisTimesteps(latest)).toEqual([]);
 });
@@ -269,6 +281,9 @@ test("a length of 0 is refused and reported invalid", async () => {
 		"Enter a whole number of at least 1.",
 	);
 	expect(screen.getByRole("textbox", { name: "Length" })).toBeInvalid();
+	expect(
+		screen.getByRole("textbox", { name: "Length" }),
+	).toHaveAccessibleDescription("Enter a whole number of at least 1.");
 	expect(validity.at(-1)).toBe(false);
 });
 

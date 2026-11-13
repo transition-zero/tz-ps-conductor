@@ -133,6 +133,11 @@ export function TimeAxisFields({
 	const set = (patch: Partial<TimeAxisValue>) =>
 		onChange({ ...value, ...patch });
 	const underADay = isUnderADay(value.unit);
+	const errorId = `${id}-error`;
+	const problem = timeAxisProblem(value);
+	const isOverLimit = planAxis(value)?.isOverLimit === true;
+	const describedBy = (own: string | undefined) =>
+		own !== undefined && (own === problem || isOverLimit) ? errorId : undefined;
 	const untilInput = (
 		<Input
 			id={`${id}-until`}
@@ -142,6 +147,7 @@ export function TimeAxisFields({
 			aria-invalid={
 				untilProblem(value) !== undefined || limitProblem(value) !== undefined
 			}
+			aria-describedby={describedBy(untilProblem(value) ?? limitProblem(value))}
 			onChange={(event) => set({ until: event.target.value })}
 		/>
 	);
@@ -203,6 +209,7 @@ export function TimeAxisFields({
 					{t`Time axis`}
 				</span>
 				<ToggleGroup
+					size="xs"
 					value={[value.mode]}
 					onValueChange={(next) => {
 						const mode = next[0];
@@ -232,6 +239,7 @@ export function TimeAxisFields({
 							className={`${CONTROL} ${underADay ? "w-46" : "w-40"}`}
 							value={underADay ? value.start : value.start.slice(0, 10)}
 							aria-invalid={startProblem(value) !== undefined}
+							aria-describedby={describedBy(startProblem(value))}
 							onChange={(event) =>
 								set({
 									start:
@@ -253,6 +261,9 @@ export function TimeAxisFields({
 										lengthProblem(value) !== undefined ||
 										limitProblem(value) !== undefined
 									}
+									aria-describedby={describedBy(
+										lengthProblem(value) ?? limitProblem(value),
+									)}
 									onChange={(event) =>
 										set({ length: event.target.value.trim() })
 									}
@@ -334,6 +345,9 @@ export function TimeAxisFields({
 										aria-invalid={
 											everyProblem(value.every, value.unit) !== undefined
 										}
+										aria-describedby={describedBy(
+											everyProblem(value.every, value.unit),
+										)}
 										onChange={(event) =>
 											set({ every: event.target.value.trim() })
 										}
@@ -361,14 +375,20 @@ export function TimeAxisFields({
 							</>
 						)}
 					</div>
-					<AxisSummary value={value} />
+					<AxisSummary value={value} errorId={errorId} />
 				</>
 			)}
 		</fieldset>
 	);
 }
 
-function AxisSummary({ value }: { value: TimeAxisValue }) {
+function AxisSummary({
+	value,
+	errorId,
+}: {
+	value: TimeAxisValue;
+	errorId: string;
+}) {
 	const { t, i18n } = useLingui();
 	const plan = planAxis(value);
 	const problem = timeAxisProblem(value);
@@ -378,12 +398,14 @@ function AxisSummary({ value }: { value: TimeAxisValue }) {
 	return (
 		<div role="status" className="flex flex-col gap-0.5 text-sm tabular-nums">
 			{plan?.isOverLimit ? (
-				<span className="text-destructive">
+				<span id={errorId} className="text-destructive">
 					<span className="font-medium">{steps}</span> ·{" "}
 					{t`over the ${limit} limit`}
 				</span>
 			) : problem !== undefined ? (
-				<span className="text-destructive">{problem}</span>
+				<span id={errorId} className="text-destructive">
+					{problem}
+				</span>
 			) : (
 				plan && (
 					<>
