@@ -49,14 +49,16 @@ Feature: A run says when it happened, why it failed, and what it found
     And the run reports no objective and no solve time
     And the run is listed as it reads
 
-  Scenario: A run that reads a handover fails as invalid, and names no network
+  Scenario: A run from a handover into a handover reports what it found, and stores no result
     Given a running API whose solver reports an objective of "1500.0" in 2.5 seconds
-    When a run that reads a handover and writes a handover is submitted
+    When a network is solved from a handover into a handover
     And the run is polled until it reaches a terminal state
-    Then the run failed
-    And the run was submitted and finished, and never started
-    And the run reports failure reason "invalid" and error "this server cannot yet solve a run that reads or writes a handover"
-    And the run names no network
+    Then the run succeeded
+    And the run reports an objective of 1500.0 and a solve time of 2.5 seconds
+    And the run names no network and no output version
+    When the run's results are read
+    Then the API answers 409
+    And the problem is a "result-not-stored"
 
   # The worker resolves the solver before it marks the run running, so a run whose solver
   # is not installed never starts.

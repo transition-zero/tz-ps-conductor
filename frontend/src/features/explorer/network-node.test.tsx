@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test, vi } from "vitest";
 import { storeDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
@@ -25,6 +25,7 @@ import {
 	run,
 	runPage,
 } from "#/test/fixtures";
+import { holdIndexedDbReads } from "#/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -355,6 +356,33 @@ test("a network that has not run has a play button, which asks before running", 
 	expect(posted).toEqual(["iberia-base"]);
 });
 
+test("the unsaved-changes dot sits inside the name's text, so it takes no width from the name", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 1 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	const link = await tree().findByRole("link", { name: /^iberia-base/ });
+	expect(link.children).toHaveLength(1);
+	expect(link.firstElementChild).toHaveTextContent(
+		"iberia-base, unsaved changes",
+	);
+});
+
 test("a network with unsaved changes asks to save them before running", async () => {
 	// Arrange
 	arrange();
@@ -383,6 +411,38 @@ test("a network with unsaved changes asks to save them before running", async ()
 	// Assert
 	expect(
 		await screen.findByRole("dialog", { name: "Save and run" }),
+	).toBeVisible();
+});
+
+test("a network that has not run offers no run while its draft is still loading", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 1 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+	const release = holdIndexedDbReads();
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	await tree().findByRole("link", { name: "iberia-base" });
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(
+		tree().queryByRole("button", { name: "Run iberia-base" }),
+	).not.toBeInTheDocument();
+	release();
+	expect(
+		await tree().findByRole("button", { name: "Save and run iberia-base" }),
 	).toBeVisible();
 });
 
@@ -494,4 +554,109 @@ test("a run in flight in the row offers a stop button, which asks before cancell
 		}),
 	).toBeInTheDocument();
 	expect(posted).toEqual(["r-1"]);
+});
+
+test("a long network name wraps in the rail instead of being cut short", async () => {
+	// Arrange
+	const long = network(
+		"Iberia 2035",
+		"minimum-capacity-factor-with-ramp-limits",
+		{
+			component_counts: { buses: 3 },
+		},
+	);
+	arrange({ shown: long });
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	const link = await tree().findByRole("link", {
+		name: "minimum-capacity-factor-with-ramp-limits",
+	});
+	expect(link.className).not.toMatch(/(^| )h-7( |$)/);
+	expect(link.className).toContain("[&>span:last-child]:whitespace-normal!");
+	expect(
+		within(link).getByText("minimum-capacity-factor-with-ramp-limits")
+			.className,
+	).not.toContain("truncate");
+});
+
+test("the counts take the draft's creates and deletes in", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{ op: "create", type: "generators", name: "new-1", body: {} },
+			{ op: "create", type: "generators", name: "new-2", body: {} },
+			{
+				op: "delete",
+				type: "buses",
+				name: "ES1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+
+	// Assert
+	const row = within(
+		(await tree().findByRole("link", { name: /^iberia-base/ })).closest(
+			"li",
+		) as HTMLElement,
+	);
+	expect(row.getByText("482")).toBeVisible();
+	await tree().findByRole("link", { name: /^Generator/ });
+	expect(typeLinks()).toEqual([
+		"Bus, unsaved changes411 components",
+		"Carrier9 components",
+		"Generator, unsaved changes62 components",
+	]);
+});
+
+test("the rail scrolls the current row into view when it becomes current, not when it re-renders", async () => {
+	// Arrange
+	arrange();
+	const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+	try {
+		const { router } = await renderWithRouter({
+			initialLocation:
+				"/projects/Iberia%202035/networks/iberia-base/components/generators",
+		});
+		await tree().findByRole("link", { name: /^Generator/ });
+		const scrolledTo = () =>
+			scroll.mock.contexts.map((row) => (row as Element).textContent);
+		expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+		expect(scrolledTo()).toEqual(["Generator60 components"]);
+
+		// Act
+		await act(async () => {
+			await router.invalidate();
+		});
+
+		// Assert
+		expect(scrolledTo()).toEqual(["Generator60 components"]);
+
+		// Act
+		await userEvent.click(tree().getByRole("link", { name: /^Bus/ }));
+
+		// Assert
+		await waitFor(() =>
+			expect(scrolledTo()).toEqual([
+				"Generator60 components",
+				"Bus412 components",
+			]),
+		);
+	} finally {
+		scroll.mockRestore();
+	}
 });

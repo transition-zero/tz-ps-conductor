@@ -5,6 +5,15 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkSuspenseQueryOptions,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsSuspenseQueryOptions,
+	getNetwork,
+	listNetworkVersions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { cn } from "cn";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
@@ -19,15 +28,6 @@ import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { fetchFresh } from "#/lib/fetch-fresh";
 import { plural } from "#/lib/format-number";
 import { shortId } from "#/lib/short-id";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import {
-	getGetNetworkQueryKey,
-	getGetNetworkSuspenseQueryOptions,
-	getListNetworkVersionsQueryKey,
-	getListNetworkVersionsSuspenseQueryOptions,
-	getNetwork,
-	listNetworkVersions,
-} from "#/sdk/generated/networks/networks";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";

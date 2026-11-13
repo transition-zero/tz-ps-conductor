@@ -1,14 +1,14 @@
 import { File as NodeFile } from "node:buffer";
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
 import {
 	getGetNetworkMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import {
 	network,
 	networkImport,
@@ -25,6 +25,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 interface Posted {
 	projects: unknown[];
@@ -425,4 +426,28 @@ test("Choose folder with a taken project name shows the refusal on the field and
 	);
 	expect(posted.projects).toEqual([]);
 	expect(dialog).toBeInTheDocument();
+});
+
+test("a project created with its network sends project_created and network_created once each", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrange();
+	const dialog = await openFromProjects("New network");
+	await typeInto(
+		await within(dialog).findByLabelText("Project name"),
+		"Iberia 2035",
+	);
+	await typeInto(within(dialog).getByLabelText("Name"), "scratch");
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	await screen.findByRole("heading", { name: "scratch" });
+	expect(track.mock.calls).toEqual([
+		["project_created"],
+		["network_created", { framework: "pypsa" }],
+	]);
 });

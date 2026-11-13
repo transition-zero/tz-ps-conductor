@@ -31,7 +31,7 @@ def _notebooks() -> list[Path]:
 def _list_notebook_params() -> list[Any]:
     """Each notebook as a test case. A Calliope notebook solves through Calliope, so it is
     a Calliope test. A PyPSA notebook is not marked for pypsa, so a host without pypsa
-    still fails it. A PyPSA coverage port is marked, and tests/conftest.py skips it unless
+    still fails it. A PyPSA coverage notebook is marked, and tests/conftest.py skips it unless
     --pypsa-coverage is given."""
     return [
         pytest.param(
@@ -45,6 +45,8 @@ def _list_notebook_params() -> list[Any]:
 
 def _build_marks(notebook: Path) -> tuple[Any, ...]:
     if _is_pypsa_coverage_port(notebook):
+        if notebook.parent.name in _WEIGHTED_PORTS:
+            return (pytest.mark.pypsa_coverage, pytest.mark.pypsa_weightings)
         return (pytest.mark.pypsa_coverage,)
     if _is_calliope_example(notebook):
         return (pytest.mark.calliope,)
@@ -59,6 +61,20 @@ def _is_pypsa_coverage_port(notebook: Path) -> bool:
     # example-3 predates the coverage report and stays in CI.
     parts = notebook.relative_to(_EXAMPLES).parts
     return parts[0] == "pypsa" and parts[1] != "example-3"
+
+
+# The coverage ports whose only gap was snapshot weightings. Each solves with a weighting
+# other than 1, so each fails if a PyPSA solve stops using the weightings. CI's
+# `pypsa-weightings` job runs them; the other ports run on demand only.
+_WEIGHTED_PORTS = (
+    "capacity-expansion-planning-single-node",
+    "islanded-methanol-production",
+    "demand-elasticity",
+    "generation-investment-screening-curve",
+    "modular-expansion",
+    "maintenance-scheduling",
+    "transport-delay",
+)
 
 
 def test_there_is_at_least_one_example_to_run() -> None:
@@ -95,6 +111,16 @@ def test_only_the_pypsa_coverage_ports_wait_for_the_flag() -> None:
     assert len(marked) == 39
 
 
+def test_only_the_weighted_pypsa_ports_are_marked_pypsa_weightings() -> None:
+    marked = {
+        Path(str(param.values[0])).relative_to(_EXAMPLES).parent.as_posix()
+        for param in _list_notebook_params()
+        if any(mark.name == "pypsa_weightings" for mark in param.marks)
+    }
+
+    assert marked == {f"pypsa/{port}" for port in _WEIGHTED_PORTS}
+
+
 @pytest.mark.parametrize("notebook", _list_notebook_params())
 def test_an_example_notebook_runs_end_to_end(notebook: Path, tmp_path: Path) -> None:
     document = nbformat.read(notebook, as_version=4)
@@ -123,10 +149,10 @@ _PRE_COMMIT_CONFIG = _ROOT / ".pre-commit-config.yaml"
 _FRAMEWORK_IMPORTS = ("import pypsa", "from pypsa")
 
 
-def _code_cells() -> list[str]:
+def _read_code_cells(notebook: Path) -> list[str]:
     return [
         "".join(cell.source)
-        for cell in nbformat.read(_DATA_CENTRE, as_version=4).cells
+        for cell in nbformat.read(notebook, as_version=4).cells
         if cell.cell_type == "code"
     ]
 
@@ -167,12 +193,12 @@ def _assert_without_message(source: str) -> list[int]:
 
 
 def test_the_data_centre_example_builds_with_the_composer_alone() -> None:
-    assert _composer_alone_problems(_code_cells()) == []
+    assert _composer_alone_problems(_read_code_cells(_DATA_CENTRE)) == []
     assert _DATA_CENTRE.name in _PRE_COMMIT_CONFIG.read_text()
 
 
 def test_the_composer_alone_check_flags_a_notebook_that_drifts() -> None:
-    cells = _code_cells()
+    cells = _read_code_cells(_DATA_CENTRE)
     comparison = next(
         i
         for i, source in enumerate(cells)
@@ -187,7 +213,7 @@ def test_the_composer_alone_check_flags_a_notebook_that_drifts() -> None:
 
 
 def test_every_assertion_after_the_solve_says_what_differs() -> None:
-    cells = _code_cells()
+    cells = _read_code_cells(_DATA_CENTRE)
     start = _reads_objective(cells)
     assert start is not None, "no cell reads results.objective"
 
@@ -311,11 +337,7 @@ _UNSUPPORTED_FRAMEWORK = (
 
 
 def test_the_unsupported_framework_example_imports_no_framework_package() -> None:
-    cells = [
-        "".join(cell.source)
-        for cell in nbformat.read(_UNSUPPORTED_FRAMEWORK, as_version=4).cells
-        if cell.cell_type == "code"
-    ]
+    cells = _read_code_cells(_UNSUPPORTED_FRAMEWORK)
 
     problems = [
         f"cell {index} contains {name!r}"
@@ -431,11 +453,7 @@ def test_the_calliope_example_matches_a_direct_calliope_solve() -> None:
 
 
 def test_the_calliope_example_imports_no_calliope_and_suppresses_no_type() -> None:
-    cells = [
-        "".join(cell.source)
-        for cell in nbformat.read(_CALLIOPE_EXAMPLE, as_version=4).cells
-        if cell.cell_type == "code"
-    ]
+    cells = _read_code_cells(_CALLIOPE_EXAMPLE)
 
     problems = [
         f"cell {index} contains {name!r}"
@@ -446,3 +464,219 @@ def test_the_calliope_example_imports_no_calliope_and_suppresses_no_type() -> No
     assert cells, "the notebook has no code cells"
     assert problems == []
     assert _CALLIOPE_EXAMPLE.name in _PRE_COMMIT_CONFIG.read_text()
+
+
+_RAISE_GAS = _EXAMPLES / "workflow" / "raise_the_gas_until_the_solve_is_feasible.ipynb"
+
+# The rule of #817, as decision 30 of docs/specs/2026-10-22-workflow-fluent-api-design.md
+# sets it for the proving workflow.
+_PYPSA_TOLERANCES = {
+    "OBJECTIVE_TOLERANCE_EUR": 0.01,
+    "CAPACITY_TOLERANCE_MW": 1e-6,
+    "DISPATCH_TOLERANCE_MW": 1e-6,
+}
+_PYPSA_COMPARISONS = (
+    frozenset({"objective_gap", "OBJECTIVE_TOLERANCE_EUR"}),
+    frozenset({"capacity_gaps", "CAPACITY_TOLERANCE_MW"}),
+    frozenset({"dispatch_gap", "DISPATCH_TOLERANCE_MW"}),
+)
+_WRONG_TOLERANCES = f"the notebook does not set the tolerances {_PYPSA_TOLERANCES}"
+_NO_COMPARISON = (
+    "no cell from the plain PyPSA loop on asserts the objective, the gas p_nom and the "
+    "hourly gas dispatch within their tolerances"
+)
+_NO_AWAIT = "no cell awaits the workflow run"
+
+
+def _find_cell(cells: list[str], start: int, *texts: str) -> int | None:
+    return next(
+        (i for i, source in enumerate(cells) if i >= start and all(t in source for t in texts)),
+        None,
+    )
+
+
+def _find_awaiting_cell(cells: list[str]) -> int | None:
+    return _find_cell(cells, 0, "await run")
+
+
+def _parse_asserted_names(source: str) -> set[str]:
+    return {
+        child.id
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assert)
+        for child in ast.walk(node.test)
+        if isinstance(child, ast.Name)
+    }
+
+
+def _parse_asserted_comparisons(source: str) -> list[set[str]]:
+    return [
+        {child.id for child in ast.walk(comparison) if isinstance(child, ast.Name)}
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assert)
+        for comparison in ast.walk(node.test)
+        if isinstance(comparison, ast.Compare)
+    ]
+
+
+def _is_each_gap_compared_to_its_tolerance(cells: list[str]) -> bool:
+    comparisons = [names for source in cells for names in _parse_asserted_comparisons(source)]
+    return all(any(pair <= names for names in comparisons) for pair in _PYPSA_COMPARISONS)
+
+
+def _parse_assigned_tolerances(cells: list[str]) -> dict[str, object]:
+    return {
+        target.id: node.value.value
+        for source in cells
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        for target in node.targets
+        if isinstance(target, ast.Name) and target.id in _PYPSA_TOLERANCES
+    }
+
+
+def _list_plain_pypsa_problems(cells: list[str]) -> list[str]:
+    awaits = _find_awaiting_cell(cells)
+    if awaits is None:
+        return [_NO_AWAIT]
+    plain_loop = _find_cell(cells, awaits + 1, "import pypsa", ".optimize(")
+    if plain_loop is None:
+        return ["no cell after the workflow run solves the same loop in plain PyPSA"]
+    problems = [
+        f"cell {index} contains {name!r} before the plain PyPSA loop"
+        for index, source in enumerate(cells[:plain_loop])
+        for name in (*_FRAMEWORK_IMPORTS, "tz_ps_pypsa", "# type: ignore")
+        if name in source
+    ]
+    if _parse_assigned_tolerances(cells) != _PYPSA_TOLERANCES:
+        problems.append(_WRONG_TOLERANCES)
+    if not _is_each_gap_compared_to_its_tolerance(cells[plain_loop:]):
+        problems.append(_NO_COMPARISON)
+    return problems
+
+
+def test_the_workflow_example_checks_the_saved_version_against_plain_pypsa() -> None:
+    assert _list_plain_pypsa_problems(_read_code_cells(_RAISE_GAS)) == []
+    assert _RAISE_GAS.name in _PRE_COMMIT_CONFIG.read_text(encoding="utf-8")
+
+
+def _find_comparison_cell(cells: list[str]) -> int:
+    return next(
+        i
+        for i, source in enumerate(cells)
+        if set(_PYPSA_TOLERANCES) <= _parse_asserted_names(source)
+    )
+
+
+def _keep_tolerance_lines(source: str) -> str:
+    return "\n".join(
+        line for line in source.splitlines() if line.split(" =")[0] in _PYPSA_TOLERANCES
+    )
+
+
+def test_the_plain_pypsa_check_flags_a_workflow_example_that_drifts() -> None:
+    cells = _read_code_cells(_RAISE_GAS)
+    comparison = _find_comparison_cell(cells)
+    without_comparison = [source for i, source in enumerate(cells) if i != comparison]
+    with_import = ["import pypsa", *cells]
+    looser = [source.replace("= 1e-6", "= 1e-3") for source in cells]
+
+    assert _list_plain_pypsa_problems(without_comparison) == [_WRONG_TOLERANCES, _NO_COMPARISON]
+    assert _list_plain_pypsa_problems(with_import) == [
+        "cell 0 contains 'import pypsa' before the plain PyPSA loop"
+    ]
+    assert _list_plain_pypsa_problems(looser) == [_WRONG_TOLERANCES]
+    assert _list_plain_pypsa_problems(["print(1)"]) == [_NO_AWAIT]
+
+
+def test_the_plain_pypsa_check_flags_a_comparison_cell_that_asserts_nothing() -> None:
+    cells = _read_code_cells(_RAISE_GAS)
+    comparison = _find_comparison_cell(cells)
+    without_asserts = [
+        _keep_tolerance_lines(source) if i == comparison else source
+        for i, source in enumerate(cells)
+    ]
+
+    assert _list_plain_pypsa_problems(without_asserts) == [_NO_COMPARISON]
+
+
+def test_the_plain_pypsa_check_flags_tolerances_compared_to_no_saved_result_gap() -> None:
+    cells = _read_code_cells(_RAISE_GAS)
+    comparison = _find_comparison_cell(cells)
+    unrelated = (
+        "assert OBJECTIVE_TOLERANCE_EUR <= 1 and CAPACITY_TOLERANCE_MW <= 1 "
+        "and DISPATCH_TOLERANCE_MW <= 1, 'the tolerances are small'"
+    )
+    with_unrelated_asserts = [
+        f"{_keep_tolerance_lines(source)}\n{unrelated}" if i == comparison else source
+        for i, source in enumerate(cells)
+    ]
+
+    assert _list_plain_pypsa_problems(with_unrelated_asserts) == [_NO_COMPARISON]
+
+
+def test_every_assertion_after_the_workflow_run_says_what_differs() -> None:
+    cells = _read_code_cells(_RAISE_GAS)
+    start = _find_awaiting_cell(cells)
+    assert start is not None, _NO_AWAIT
+
+    unexplained = {
+        i: lines
+        for i, source in enumerate(cells[start:], start)
+        if (lines := _assert_without_message(source))
+    }
+    assert unexplained == {}, f"assertions with no message, by cell index and line: {unexplained}"
+
+
+_STATUS_READS = ("list_node_statuses", "list_pass_statuses")
+
+
+def _parse_names_bound_to(source: str, method: str) -> set[str]:
+    return {
+        target.id
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Attribute)
+        and node.value.func.attr == method
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+
+def _list_status_read_problems(cells: list[str]) -> list[str]:
+    awaits = _find_awaiting_cell(cells)
+    if awaits is None:
+        return [_NO_AWAIT]
+    after = cells[awaits + 1 :]
+    asserted = {name for source in after for name in _parse_asserted_names(source)}
+    return [
+        f"no cell after the workflow run asserts what run.{method}() answers"
+        for method in _STATUS_READS
+        if not any(_parse_names_bound_to(source, method) & asserted for source in after)
+    ]
+
+
+def _remove_top_level_asserts(source: str) -> str:
+    module = ast.parse(source)
+    module.body = [node for node in module.body if not isinstance(node, ast.Assert)]
+    return ast.unparse(module)
+
+
+def test_the_workflow_example_asserts_the_node_and_pass_statuses_that_the_browser_shows() -> None:
+    assert _list_status_read_problems(_read_code_cells(_RAISE_GAS)) == []
+
+
+def test_the_status_read_check_flags_a_workflow_example_that_drifts() -> None:
+    cells = _read_code_cells(_RAISE_GAS)
+    without_asserts = [_remove_top_level_asserts(source) for source in cells]
+    without_pass_read = [source.replace("run.list_pass_statuses()", "[]") for source in cells]
+
+    assert _list_status_read_problems(without_asserts) == [
+        "no cell after the workflow run asserts what run.list_node_statuses() answers",
+        "no cell after the workflow run asserts what run.list_pass_statuses() answers",
+    ]
+    assert _list_status_read_problems(without_pass_read) == [
+        "no cell after the workflow run asserts what run.list_pass_statuses() answers"
+    ]
+    assert _list_status_read_problems(["print(1)"]) == [_NO_AWAIT]

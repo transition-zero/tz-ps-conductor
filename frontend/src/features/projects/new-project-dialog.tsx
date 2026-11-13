@@ -1,6 +1,14 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import {
+	getGetProjectQueryKey,
+	getListProjectsQueryKey,
+	getListProjectsQueryOptions,
+	useCreateProject,
+	useUpdateProject,
+} from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
@@ -11,14 +19,7 @@ import {
 	projectNameProblem,
 } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
-import type { Project } from "#/sdk/generated/model/project";
-import {
-	getGetProjectQueryKey,
-	getListProjectsQueryKey,
-	getListProjectsQueryOptions,
-	useCreateProject,
-	useUpdateProject,
-} from "#/sdk/generated/projects/projects";
+import { track } from "#/features/product-tips/track";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -133,6 +134,7 @@ function NewProjectForm({
 			refuse(error, FIELDS);
 			return;
 		}
+		track("project_renamed");
 		// The old name's queries go only after leaving: the still-mounted page would
 		// refetch them and throw to the not-found state.
 		queryClient.setQueryData(getGetProjectQueryKey(renamed.name), renamed);
@@ -173,6 +175,7 @@ function NewProjectForm({
 					refuse(error, FIELDS);
 					return;
 				}
+				track("project_created");
 				await queryClient.invalidateQueries({
 					queryKey: getListProjectsQueryKey(),
 				});

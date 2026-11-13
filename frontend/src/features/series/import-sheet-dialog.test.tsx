@@ -11,6 +11,7 @@ import {
 	within,
 } from "#/test/render";
 import { capturePatches, serveTypeSeries } from "#/test/series";
+import { startUserpilot } from "#/test/usage-events";
 import { ImportSheetDialog } from "./import-sheet-dialog";
 
 let restoreBox = () => {};
@@ -211,6 +212,49 @@ test("a column can be pointed at another generator or not imported, and a genera
 	).toBeInTheDocument();
 });
 
+test("a column pointed at a generator by hand counts as matched, and one refused as a duplicate does not", async () => {
+	// Arrange
+	arrange();
+	const dialog = await choose(SHEET);
+	const columns = within(await dialog.findByRole("list", { name: "Columns" }));
+	expect(await dialog.findByText("2 of 3 columns matched")).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(columns.getByLabelText("Hydro goes to"));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "ES1-ccgt" }),
+	);
+
+	// Assert
+	expect(dialog.getByText("2 of 3 columns matched")).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(columns.getByLabelText("Hydro goes to"));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "ES1-wind" }),
+	);
+
+	// Assert
+	expect(dialog.getByText("3 of 3 columns matched")).toBeInTheDocument();
+});
+
+test("a column refused for its data does not count as matched", async () => {
+	// Arrange
+	arrange();
+	const bad = csv(
+		"timestep,es1-SOLAR [per unit],ES1-ccgt,Hydro",
+		"2030-01-01T00:00,0.1,x,9",
+		"2030-01-01T01:00,0.2,x,9",
+		"2030-01-01T02:00,0.3,x,9",
+	);
+
+	// Act
+	const dialog = await choose(bad);
+
+	// Assert
+	expect(await dialog.findByText("1 of 3 columns matched")).toBeInTheDocument();
+});
+
 test("the import is one PATCH, one titled version, planned without reading any held series", async () => {
 	// Arrange
 	const { reads, patches } = arrange();
@@ -284,4 +328,144 @@ test("a server refusal is shown and keeps the dialog open", async () => {
 	expect(await dialog.findByText("p_max_pu is bad.")).toBeInTheDocument();
 	expect(patches).toHaveLength(1);
 	expect(dialog.getByRole("button", { name: "Import 2 series" })).toBeEnabled();
+});
+
+test("an imported sheet sends series_uploaded once, with the component type and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrange();
+	const dialog = await choose(SHEET, "winter.csv");
+	await dialog.findByRole("list", { name: "Columns" });
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 series" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("series_uploaded", {
+		component_type: "generators",
+	});
+});
+
+test("a file with two header rows, region then technology, is matched by the two joined with a space", async () => {
+	// Arrange
+	const { patches } = arrange(HOURS, ["VIC wind", "VIC solar", "SA wind"], {});
+	const dialog = await choose(
+		csv(
+			"snapshot,VIC,VIC,SA",
+			",wind,solar,wind",
+			"2030-01-01T00:00,0.1,0.5,0.9",
+			"2030-01-01T01:00,0.2,0.6,0.8",
+			"2030-01-01T02:00,0.3,0.7,0.7",
+		),
+	);
+
+	// Act
+	expect(await dialog.findByText("3 of 3 columns matched")).toBeInTheDocument();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 series" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]?.body).toEqual({
+		generators: {
+			p_max_pu: {
+				"VIC wind": [0.1, 0.2, 0.3],
+				"VIC solar": [0.5, 0.6, 0.7],
+				"SA wind": [0.9, 0.8, 0.7],
+			},
+		},
+	});
+});
+
+test.each([
+	["an unnamed index", [",VIC,VIC", ",wind,solar", "snapshot,,"]],
+	["named column levels", ["bus,VIC,VIC", "tech,wind,solar", "snapshot,,"]],
+])(
+	"a pandas frame with two column levels and %s, whose index name is its own row, is read as two header rows",
+	async (_, header) => {
+		// Arrange
+		const { patches } = arrange(HOURS, ["VIC wind", "VIC solar"], {});
+		const dialog = await choose(
+			csv(
+				...header,
+				"2030-01-01 00:00,0.1,0.5",
+				"2030-01-01 01:00,0.2,0.6",
+				"2030-01-01 02:00,0.3,0.7",
+			),
+		);
+
+		// Act
+		expect(
+			await dialog.findByText("2 of 2 columns matched"),
+		).toBeInTheDocument();
+		await userEvent.click(
+			dialog.getByRole("button", { name: "Import 2 series" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(patches).toHaveLength(1));
+		expect(patches[0]?.body).toEqual({
+			generators: {
+				p_max_pu: {
+					"VIC wind": [0.1, 0.2, 0.3],
+					"VIC solar": [0.5, 0.6, 0.7],
+				},
+			},
+		});
+	},
+);
+
+test("a two-header file whose first data row has a single label cell keeps that row", async () => {
+	// Arrange
+	arrange(HOURS, ["VIC wind", "VIC solar"], {});
+
+	// Act
+	const dialog = await choose(
+		csv(
+			",VIC,VIC",
+			",wind,solar",
+			"first,,",
+			"second,0.1,0.5",
+			"third,0.2,0.6",
+		),
+	);
+
+	// Assert
+	expect(await dialog.findByText("3 rows · 3 columns")).toBeInTheDocument();
+});
+
+test("a region merged over several columns in the first header row heads each of them", async () => {
+	// Arrange
+	const { patches } = arrange(HOURS, ["VIC wind", "VIC solar", "SA wind"], {});
+	const dialog = await choose(
+		csv(
+			",VIC,,SA",
+			",wind,solar,wind",
+			"2030-01-01T00:00,0.1,0.5,0.9",
+			"2030-01-01T01:00,0.2,0.6,0.8",
+			"2030-01-01T02:00,0.3,0.7,0.7",
+		),
+	);
+
+	// Act
+	expect(await dialog.findByText("3 of 3 columns matched")).toBeInTheDocument();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 series" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]?.body).toEqual({
+		generators: {
+			p_max_pu: {
+				"VIC wind": [0.1, 0.2, 0.3],
+				"VIC solar": [0.5, 0.6, 0.7],
+				"SA wind": [0.9, 0.8, 0.7],
+			},
+		},
+	});
 });

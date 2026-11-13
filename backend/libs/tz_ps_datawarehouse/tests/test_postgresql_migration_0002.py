@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import RunRequest, StorageConfig, WarehouseKind, build_run_store
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import (
     HandoverInput,
     HandoverKeys,
@@ -103,7 +104,9 @@ def _build_network(network: NetworkRef | None) -> dict[str, str | None]:
 
 
 def _build_storage(url: str) -> StorageConfig:
-    return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+    return StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_settings=PostgresqlSettings(url=url)
+    )
 
 
 def test_a_run_from_before_reads_back_as_a_stored_version_into_a_new_version(
@@ -142,9 +145,15 @@ def test_a_run_with_no_network_is_deleted_with_its_jobs_and_its_log_lines(
     "request_with_a_handover",
     [
         RunRequest(
-            input=HandoverInput(framework="pypsa", keys=_KEYS), target=HandoverTarget(keys=_KEYS)
+            method="optimize",
+            input=HandoverInput(framework="pypsa", keys=_KEYS),
+            target=HandoverTarget(keys=_KEYS),
         ),
-        RunRequest(input=StoredVersionInput(network=_BASELINE), target=HandoverTarget(keys=_KEYS)),
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=_BASELINE),
+            target=HandoverTarget(keys=_KEYS),
+        ),
     ],
     ids=["handover-into-handover", "stored-version-into-handover"],
 )

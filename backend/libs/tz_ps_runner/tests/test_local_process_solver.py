@@ -108,6 +108,7 @@ def _handover(name: str) -> NetworkHandover:
 
 def _request(log: _KeptLog | None = None) -> SolveRequest:
     return SolveRequest(
+        method="optimize",
         solve_id="run-1",
         params={"time_limit": 60},
         input_handover=_handover("input"),
@@ -329,13 +330,100 @@ def test_a_pipe_that_ends_while_polled_is_a_solver_error_naming_its_exit_code(
     )
 
 
+class _ReportsExitCode:
+    """A POSIX process exits with eight bits, so it cannot exit with a Windows status."""
+
+    def __init__(self, process: object, exit_code: int) -> None:
+        self._process = process
+        self.exitcode = exit_code
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._process, name)
+
+
+def _report_exit_code(monkeypatch: pytest.MonkeyPatch, exit_code: int) -> None:
+    real_process = local_process_solver._CONTEXT.Process
+    monkeypatch.setattr(
+        local_process_solver._CONTEXT,
+        "Process",
+        lambda *args, **kwargs: _ReportsExitCode(real_process(*args, **kwargs), exit_code),
+    )
+
+
+_WINDOWS_NO_MEMORY_STATUSES = [0xC00000FD, 0xC0000017, 0xC000012D]
+
+
+@pytest.mark.parametrize("status", _WINDOWS_NO_MEMORY_STATUSES)
+def test_a_process_that_exits_without_memory_under_a_limit_is_out_of_memory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int
+) -> None:
+    # Arrange
+    _report_exit_code(monkeypatch, status)
+    build_prepared_solve = functools.partial(stand_ins.exit_without_a_response, 7)
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(_request())
+
+    # Assert
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.OUT_OF_MEMORY,
+        "the solve went over its memory limit of 256.0 MiB",
+    )
+
+
+@pytest.mark.parametrize("status", _WINDOWS_NO_MEMORY_STATUSES)
+def test_a_process_that_exits_without_memory_and_no_limit_is_a_solver_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int
+) -> None:
+    # Arrange
+    _report_exit_code(monkeypatch, status)
+    settings = SolveProcessSettings(
+        functools.partial(stand_ins.exit_without_a_response, 7),
+        tmp_path / "work",
+        None,
+        _POLL_SECONDS,
+        _GRACE_SECONDS,
+    )
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        LocalProcessSolver(_Inner(), settings).solve(_request())
+
+    # Assert
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.SOLVER_ERROR,
+        f"the solve process exited with code {status} and sent no response",
+    )
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGKILL")
-def test_a_process_killed_with_sigkill_is_a_solver_error_that_names_running_out_of_memory(
+def test_a_process_killed_with_sigkill_under_a_limit_is_out_of_memory(tmp_path: Path) -> None:
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solver_under_a_small_limit(tmp_path, stand_ins.kill_this_process).solve(_request())
+
+    # Assert
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.OUT_OF_MEMORY,
+        "the solve went over its memory limit of 256.0 MiB",
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGKILL")
+def test_a_process_killed_with_sigkill_and_no_limit_is_a_solver_error_that_names_memory(
     tmp_path: Path,
 ) -> None:
-    with pytest.raises(SolveError) as raised:
-        _solver(tmp_path, stand_ins.kill_this_process).solve(_request())
+    # Arrange
+    settings = SolveProcessSettings(
+        stand_ins.kill_this_process, tmp_path / "work", None, _POLL_SECONDS, _GRACE_SECONDS
+    )
 
+    # Act
+    with pytest.raises(SolveError) as raised:
+        LocalProcessSolver(_Inner(), settings).solve(_request())
+
+    # Assert
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.SOLVER_ERROR,
         "the solve process was killed with SIGKILL and sent no response; the operating "

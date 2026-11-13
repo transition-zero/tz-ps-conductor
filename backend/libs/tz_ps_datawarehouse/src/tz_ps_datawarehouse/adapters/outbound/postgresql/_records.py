@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Row, ScalarSelect, Select, func, select
+from sqlalchemy import ColumnElement, Row, ScalarSelect, Select, case, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import (
+    UNASSIGNED_PROJECT_TOKEN,
+    AuthoringStep,
     CopiedFrom,
     NetworkKey,
     NetworkRecord,
@@ -20,6 +22,7 @@ from tz_ps_models import (
     VersionInfo,
 )
 
+from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally, StoredProject
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
     COMPONENT_COUNT,
     COMPONENT_COUNTS,
@@ -38,6 +41,13 @@ BYTE_ORDER = "C"
 """The collation that sorts names as Python sorts them, whatever the database's locale."""
 
 
+def build_project_sort_name() -> ColumnElement[str]:
+    """The project's name in byte order, with the reserved project under its token."""
+    return case((PROJECT.c.name == "", UNASSIGNED_PROJECT_TOKEN), else_=PROJECT.c.name).collate(
+        BYTE_ORDER
+    )
+
+
 def is_violation(error: IntegrityError, code: str) -> bool:
     return getattr(error.orig, "sqlstate", None) == code
 
@@ -50,16 +60,34 @@ PROJECT_COLUMNS = (
 )
 
 
-def build_project_record(row: Row[Any]) -> ProjectRecord:
-    return ProjectRecord(
+def build_stored_project(row: Row[Any]) -> StoredProject:
+    return StoredProject(
         project=ProjectModel(name=row.name, description=row.description),
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
 
 
+def build_project_record(row: Row[Any]) -> ProjectRecord:
+    """``row`` is a row of ``select_projects``."""
+    tally = None
+    if row.network_count:
+        tally = ProjectTally(row.network_count, row.newest_network_updated_at)
+    return build_stored_project(row).build_record(tally)
+
+
 def select_projects() -> Select[Any]:
-    return select(*PROJECT_COLUMNS)
+    """Each project with its network count and the newest ``current_created_at`` of its
+    networks, in the one statement."""
+    return (
+        select(
+            *PROJECT_COLUMNS,
+            func.count(NETWORK.c.network_id).label("network_count"),
+            func.max(NETWORK.c.current_created_at).label("newest_network_updated_at"),
+        )
+        .select_from(PROJECT.outerjoin(NETWORK, NETWORK.c.project_id == PROJECT.c.project_id))
+        .group_by(PROJECT.c.project_id)
+    )
 
 
 async def find_project_id(connection: AsyncConnection, name: str) -> int | None:
@@ -111,7 +139,7 @@ def _select_network_records() -> Select[Any]:
             PROJECT.c.name.label(PROJECT_NAME),
             NETWORK.c.name,
             NETWORK.c.created_at.label(NETWORK_CREATED_AT),
-            _build_component_counts_query().label(COMPONENT_COUNTS),
+            build_component_counts_query().label(COMPONENT_COUNTS),
             *VERSION.c,
         )
         .join(VERSION, VERSION.c.network_id == NETWORK.c.network_id)
@@ -120,7 +148,7 @@ def _select_network_records() -> Select[Any]:
     )
 
 
-def _build_component_counts_query() -> ScalarSelect[Any]:
+def build_component_counts_query() -> ScalarSelect[Any]:
     """The counts of the enclosing statement's ``version`` row, as one JSON object."""
     counted = build_component_count_query(VERSION_ROW_LINEAGE).subquery("counted")
     aggregated = func.jsonb_object_agg(
@@ -139,6 +167,7 @@ def build_network_record(key: NetworkKey, row: Row[Any]) -> NetworkRecord:
         version=build_version_info(row),
         timesteps=tuple(row.timesteps),
         constraints=tuple(row.constraints),
+        derived_values=tuple(row.derived_values),
         description=row.network_description,
         component_counts=row._mapping[COMPONENT_COUNTS] or {},
     )
@@ -157,7 +186,16 @@ def build_version_info(row: Row[Any]) -> VersionInfo:
         restored_from=None if row.restored_from is None else VersionId(row.restored_from),
         copied_from=_build_copied_from(row),
         authoring_import_id=row.authoring_import_id,
+        authoring_step=_build_authoring_step(row),
         status=NetworkStatus(row.status),
+    )
+
+
+def _build_authoring_step(row: Row[Any]) -> AuthoringStep | None:
+    if row.authoring_step_key is None:
+        return None
+    return AuthoringStep(
+        workflow_run_id=row.authoring_workflow_run_id, step_key=row.authoring_step_key
     )
 
 

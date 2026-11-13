@@ -20,6 +20,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_aliases_path,
     build_project_record_path,
     build_rename_intent_path,
+    build_run_values_path,
     build_series_directory,
     list_network_record_paths,
     list_rename_intent_paths,
@@ -31,6 +32,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     ATTACHMENTS_KEY,
     SERIES_KEY,
     StoredNetwork,
+    find_run_values_name,
 )
 from tz_ps_datawarehouse.errors import CorruptRecordError
 
@@ -140,6 +142,12 @@ def move_network(root: Path, old_path: Path, payload: dict[str, Any], new_projec
     _move_directory(build_series_directory(old_path, series), new_path)
     if (attachments := payload.get(ATTACHMENTS_KEY)) is not None:
         _move_directory(build_attachments_directory(old_path, attachments), new_path)
+    run_values = find_run_values_name(payload)
+    if run_values is not None and build_run_values_path(old_path, run_values).is_file():
+        os.replace(
+            build_run_values_path(old_path, run_values),
+            build_run_values_path(new_path, run_values),
+        )
     held = old_path.stat()
     moved = {**payload, "network": {**document, "project_name": new_project}}
     write_atomically(old_path, json.dumps(moved, indent=2) + "\n")

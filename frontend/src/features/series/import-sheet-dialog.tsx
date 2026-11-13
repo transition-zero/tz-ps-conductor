@@ -1,4 +1,9 @@
 import { useStore } from "@tanstack/react-form";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesWrite } from "@tz-ps-composer/sdk/generated/model/networkSeriesWrite";
 import {
 	memo,
 	type RefObject,
@@ -15,11 +20,6 @@ import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl } from "#/features/forms/field-message";
 import { LineChart } from "#/lib/chart/line-chart";
 import { formatCount, plural } from "#/lib/format-number";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesWrite } from "#/sdk/generated/model/networkSeriesWrite";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -37,7 +37,7 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
-import { type CsvRead, parseCsv, readSeriesHeader } from "./csv";
+import { type CsvRead, readSeriesHeader } from "./csv";
 import {
 	type Between,
 	type Fit,
@@ -46,6 +46,7 @@ import {
 	fitSummary,
 	fitTable,
 	readAxis,
+	readSeriesTable,
 	tableHeaders,
 	timeColumnOf,
 	type YearMatch,
@@ -54,8 +55,11 @@ import { FitSection } from "./fit-section";
 import { IMPORT_CAP, listed, matchByName, NOT_IMPORTED } from "./import-sheet";
 import { fileProblem } from "./load-series-dialog";
 import { SaveProblems, SeriesWriteDialog, useSeriesPatch } from "./series-save";
+import { trackSeriesWritten } from "./track-series";
 
 const PREVIEW_DAYS = 7;
+
+const NO_NAMES: readonly string[] = [];
 
 interface ImportSheetDialogProps {
 	network: Network;
@@ -63,6 +67,9 @@ interface ImportSheetDialogProps {
 	componentType: string;
 	field: FieldDescription;
 	components: readonly ComponentBody[];
+	// Components the draft creates: a column naming one is not imported, since it
+	// holds nothing saved to write to.
+	unsaved?: readonly string[];
 	// Each component holding a series, with its length, from the series index.
 	held: Readonly<Record<string, number>>;
 	// The version the index was read at, which the write must still find current.
@@ -108,7 +115,7 @@ interface SheetValues {
 }
 
 type Row =
-	| { kind: "skipped"; unmatched: boolean }
+	| { kind: "skipped"; unmatched: boolean; unsaved?: string }
 	| { kind: "refused"; problem: string }
 	| {
 			kind: "ready";
@@ -123,6 +130,7 @@ function ImportSheet({
 	componentType,
 	field: { name: attribute, unit },
 	components,
+	unsaved = NO_NAMES,
 	held,
 	version,
 	over,
@@ -178,6 +186,9 @@ function ImportSheet({
 						description: ready.description,
 					},
 				);
+				if (outcome === "saved") {
+					trackSeriesWritten("series_uploaded", [type]);
+				}
 				if (answer !== undefined) {
 					toastImported(attribute, answer, held);
 				}
@@ -227,7 +238,7 @@ function ImportSheet({
 				if (form.getFieldValue("file") !== file) {
 					return;
 				}
-				const table = parseCsv(text);
+				const table = readSeriesTable(text);
 				const time = "rows" in table ? timeColumnOf(table) : 0;
 				form.setFieldValue("time", time);
 				form.setFieldValue("targets", matchColumns(table, time));
@@ -271,7 +282,6 @@ function ImportSheet({
 		() => (parsed === undefined ? {} : matchColumns(parsed, time)),
 		[parsed, time, matchColumns],
 	);
-	const matched = columns.filter((index) => auto[index] !== NOT_IMPORTED);
 
 	const mappedKey = columns
 		.filter((index) => targets[index] !== NOT_IMPORTED)
@@ -297,9 +307,14 @@ function ImportSheet({
 		for (const index of columns) {
 			const target = targets[index];
 			if (target === undefined || target === NOT_IMPORTED) {
+				const header = headers?.[index];
 				result.set(index, {
 					kind: "skipped",
 					unmatched: auto[index] === NOT_IMPORTED,
+					unsaved:
+						auto[index] === NOT_IMPORTED && header
+							? matchByName([readSeriesHeader(header).name], unsaved)[0]
+							: undefined,
 				});
 				continue;
 			}
@@ -343,6 +358,7 @@ function ImportSheet({
 		fitted,
 		mapped,
 		headers,
+		unsaved,
 		held,
 		unit,
 		attribute,
@@ -355,6 +371,11 @@ function ImportSheet({
 	const replaced = ready.filter(({ replaces }) => replaces).length;
 	const added = ready.length - replaced;
 	const skipped = columns.length - mapped.length;
+	const matched = new Set(
+		mapped
+			.filter((index) => rows.get(index)?.kind !== "refused")
+			.map((index) => targets[index]),
+	).size;
 	const reached = new Set(
 		Object.values(targets).filter((target) => target !== NOT_IMPORTED),
 	);
@@ -492,8 +513,8 @@ function ImportSheet({
 							</FieldControl>
 						</Field>
 						<p className="text-muted-foreground text-sm">
-							{formatCount(matched.length)} of{" "}
-							{plural(columns.length, "column")} matched
+							{formatCount(matched)} of {plural(columns.length, "column")}{" "}
+							matched
 						</p>
 					</div>
 					{overCap && (
@@ -673,7 +694,11 @@ function ColumnResult({ row, noun }: { row: Row | undefined; noun: string }) {
 	if (row.kind === "skipped") {
 		return (
 			<span className="text-muted-foreground text-sm">
-				{row.unmatched ? `No ${noun} by this name` : "Not imported"}
+				{row.unsaved !== undefined
+					? `${row.unsaved} is not saved yet`
+					: row.unmatched
+						? `No ${noun} by this name`
+						: "Not imported"}
 			</span>
 		);
 	}

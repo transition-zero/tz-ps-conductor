@@ -9,6 +9,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict
 
+from tz_ps_models.run_warning import RunWarning
+
 
 class FailureReason(Enum):
     """Why a job failed — a closed vocabulary; ``UNKNOWN`` requires a custom detail."""
@@ -69,10 +71,11 @@ class Outcome(BaseModel):
     ]
     failure_reason: FailureReason | None = None
     detail: str | None = None
+    warnings: tuple[RunWarning, ...] = ()
 
     @classmethod
-    def build_success(cls) -> Outcome:
-        return cls(status=JobStatus.SUCCEEDED)
+    def build_success(cls, *, warnings: tuple[RunWarning, ...] = ()) -> Outcome:
+        return cls(status=JobStatus.SUCCEEDED, warnings=warnings)
 
     @classmethod
     def build_failure(cls, reason: FailureReason, detail: str | None = None) -> Outcome:
