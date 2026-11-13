@@ -62,7 +62,13 @@ def main(state_directory: Path, *, with_a_child: bool = False) -> None:
     )
     store = InMemoryObjectStore()
     LocalProcessSolver(_Unused(), settings).solve(
-        SolveRequest("run-1", {}, _build_handover(store, "input"), _build_handover(store, "output"))
+        SolveRequest(
+            "run-1",
+            {},
+            _build_handover(store, "input"),
+            _build_handover(store, "output"),
+            method="optimize",
+        )
     )
 
 

@@ -89,7 +89,7 @@ def test_the_runtime_solves_c_sys5_under_the_solve_memory_limit_it_inherits(
         DurableConfig().cancel_poll_seconds,
         grace_seconds=compute.solve_grace_seconds,
     )
-    request = SolveRequest("run-1", {}, _handover("input"), _handover("output"))
+    request = SolveRequest("run-1", {}, _handover("input"), _handover("output"), method="solve")
 
     # Act
     handover = LocalProcessSolver(_Inner(), settings).solve(request)

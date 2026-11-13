@@ -6,7 +6,8 @@ name: Accessibility audit
 # A failing audit fails the run and opens or updates its tracking issue, which is
 # labelled a11y-audit and carries a hidden marker; frontend/scripts/a11y-findings.ts
 # plans the change. A clean run closes it. Only a run from main touches issues, so a
-# dispatch from another branch is a dry run.
+# dispatch from another branch is a dry run. `alert` posts a failed run, and the first
+# good run after one, to Slack through .github/actions/ci-alert.
 on:
   schedule:
     - cron: "30 4 * * *"
@@ -36,20 +37,20 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
@@ -153,3 +154,26 @@ jobs:
           for pid in "$RUNNER_TEMP"/servers/*.pid; do
             kill -- -"$(cat "$pid")" 2>/dev/null || true
           done
+
+  alert:
+    needs: audit
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/ci-alert
+        with:
+          workflow: Accessibility audit
+          file: a11y-audit.yml
+          needs: ${{ toJSON(needs) }}
+          label: a11y-audit
+          webhook: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          token: ${{ github.token }}

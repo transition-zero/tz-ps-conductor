@@ -1,0 +1,25 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from tz_ps_models import HandoverKeys
+
+from tz_ps_workflow._engine import CurrentStep
+from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
+
+
+@dataclass(frozen=True)
+class SolveHandovers:
+    input: HandoverKeys
+    target: HandoverKeys
+    idempotency_key: str
+
+
+def build_solve_handovers(current: CurrentStep) -> SolveHandovers:
+    """A replay writes the same objects and gets the same run."""
+    prefix = build_step_prefix(current.workflow_run_id, current.step_key)
+    return SolveHandovers(
+        input=build_handover_keys(f"{prefix}/input"),
+        target=build_handover_keys(f"{prefix}/output"),
+        idempotency_key=f"workflow:{current.workflow_run_id}:{current.step_key}",
+    )

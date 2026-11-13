@@ -23,6 +23,8 @@ from typing import override
 
 from tz_ps_models import FailureReason, LogLine, LogSource
 from tz_ps_ports import (
+    MeasuresRequest,
+    MeasuresRequestRecord,
     NetworkHandover,
     SolveError,
     SolveRequest,
@@ -30,7 +32,7 @@ from tz_ps_ports import (
     SolverLog,
     TransientSolveError,
 )
-from tz_ps_runner import PreparedSolve, PreparedSolveFactory, SolveProcessLog
+from tz_ps_runner import PreparedMeasures, PreparedSolve, PreparedSolveFactory, SolveProcessLog
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 ROOMY_MEMORY_LIMIT_BYTES = 16 * 1024**3
@@ -416,3 +418,43 @@ def _build_path_under_the_storage_root(
     path = directory.parent.parent / folder / request.solve_id
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
+
+
+class _KeepingMeasuresWriter:
+    """Writes where it ran and what it was asked, in place of any measure."""
+
+    def __init__(self, kept: Path) -> None:
+        self._kept = kept
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        self._kept.write_bytes(pickle.dumps((os.getpid(), request.solve_id, request.measures)))
+
+
+class _RefusingMeasuresWriter:
+    def __init__(self, failure: Exception) -> None:
+        self._failure = failure
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        raise self._failure
+
+
+def build_measures_that_keep_their_request(
+    kept: Path, request: MeasuresRequestRecord, directory: Path, log: SolverLog
+) -> PreparedMeasures:
+    return PreparedMeasures(
+        _KeepingMeasuresWriter(kept),
+        MeasuresRequest.build_from_record(request, InMemoryObjectStore(), log),
+    )
+
+
+def build_a_measures_refusal(
+    reason: FailureReason,
+    detail: str,
+    request: MeasuresRequestRecord,
+    directory: Path,
+    log: SolverLog,
+) -> PreparedMeasures:
+    return PreparedMeasures(
+        _RefusingMeasuresWriter(SolveError(reason, detail)),
+        MeasuresRequest.build_from_record(request, InMemoryObjectStore(), log),
+    )

@@ -9,9 +9,19 @@ from pathlib import Path
 
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_durable_runner import DurableConfig
-from tz_ps_models import NamedModel
-from tz_ps_ports import SolverDependencies, SolveRequest, SolveRequestRecord, SolverLog
-from tz_ps_runner import PreparedSolve, SolveProcessLog, SolverRegistry
+from tz_ps_models import FailureReason, NamedModel
+from tz_ps_ports import (
+    MeasuresRequest,
+    MeasuresRequestRecord,
+    MeasuresWriter,
+    SolveError,
+    Solver,
+    SolverDependencies,
+    SolveRequest,
+    SolveRequestRecord,
+    SolverLog,
+)
+from tz_ps_runner import PreparedMeasures, PreparedSolve, SolveProcessLog, SolverRegistry
 
 from tz_ps_composer.dependencies import (
     build_logging_config,
@@ -38,16 +48,39 @@ def build_prepared_solve(
     return _build_from_the_registry(storage, request, directory, log)
 
 
+def build_prepared_measures(
+    storage: StorageConfig, request: MeasuresRequestRecord, directory: Path, log: SolveProcessLog
+) -> PreparedMeasures:
+    """``build_prepared_solve``'s counterpart for the measures of a network solved before."""
+    configure_forwarded_logging(build_logging_config(), log.write_log_record)
+    discover_frameworks()
+    dependencies = _build_solver_dependencies(storage, directory)
+    solver = _get_solver(dependencies, request.framework)
+    if not isinstance(solver, MeasuresWriter):
+        raise SolveError(
+            FailureReason.SOLVER_ERROR,
+            f"the {request.framework} solver cannot work out the measures of a solved network",
+        )
+    return PreparedMeasures(
+        solver, MeasuresRequest.build_from_record(request, dependencies.object_store, log)
+    )
+
+
 def _build_from_the_registry(
     storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
     dependencies = _build_solver_dependencies(storage, directory)
-    registry = SolverRegistry(dependencies)
-    registry.discover_framework(request.framework)
-    solver = registry.get_solver(request.framework)
-    _load_solve_runtime(request.framework)
+    solver = _get_solver(dependencies, request.framework)
     solve_request = SolveRequest.build_from_record(request, dependencies.object_store, log)
     return PreparedSolve(solver, solve_request)
+
+
+def _get_solver(dependencies: SolverDependencies, framework: str) -> Solver:
+    registry = SolverRegistry(dependencies)
+    registry.discover_framework(framework)
+    solver = registry.get_solver(framework)
+    _load_solve_runtime(framework)
+    return solver
 
 
 def _load_solve_runtime(framework: str) -> None:

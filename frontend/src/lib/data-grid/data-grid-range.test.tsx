@@ -57,6 +57,7 @@ function renderRangeGrid(
 ) {
 	renderWithQuery(
 		<DataGrid
+			aria-label="Plants"
 			columns={COLUMNS}
 			rows={PLANTS}
 			rowId={plantId}
@@ -235,7 +236,12 @@ describe("selecting", () => {
 		// Arrange
 		const user = userEvent.setup();
 		renderWithQuery(
-			<DataGrid columns={COLUMNS} rows={PLANTS} rowId={plantId} />,
+			<DataGrid
+				aria-label="Plants"
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
 		);
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 
@@ -710,13 +716,17 @@ describe("rows that move", () => {
 			cellRange: true,
 			onCellRangeClear,
 		};
-		const { rerender } = renderWithQuery(<DataGrid {...props} rows={PLANTS} />);
+		const { rerender } = renderWithQuery(
+			<DataGrid aria-label="Plants" {...props} rows={PLANTS} />,
+		);
 		await screen.findByTestId(gridTestId.cell("p2", "name"));
 		await user.click(cell("p2", "name"));
 		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
 
 		// Act
-		rerender(<DataGrid {...props} rows={PLANTS.slice(1)} />);
+		rerender(
+			<DataGrid aria-label="Plants" {...props} rows={PLANTS.slice(1)} />,
+		);
 		await user.keyboard("{Delete}");
 
 		// Assert
@@ -736,7 +746,9 @@ describe("rows that move", () => {
 			cellRange: true,
 			onCellRangeChange: (range: CellRange | undefined) => changes.push(range),
 		};
-		const { rerender } = renderWithQuery(<DataGrid {...props} rows={PLANTS} />);
+		const { rerender } = renderWithQuery(
+			<DataGrid aria-label="Plants" {...props} rows={PLANTS} />,
+		);
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 		await user.click(cell("p1", "name"));
 		await user.keyboard("{ArrowDown}{ArrowUp}");
@@ -745,7 +757,9 @@ describe("rows that move", () => {
 		);
 
 		// Act
-		rerender(<DataGrid {...props} rows={[...PLANTS].reverse()} />);
+		rerender(
+			<DataGrid aria-label="Plants" {...props} rows={[...PLANTS].reverse()} />,
+		);
 
 		// Assert
 		await waitFor(() =>
@@ -761,7 +775,9 @@ describe("rows that move", () => {
 			rowId: plantId,
 			cellRange: true,
 		};
-		const { rerender } = renderWithQuery(<DataGrid {...props} rows={PLANTS} />);
+		const { rerender } = renderWithQuery(
+			<DataGrid aria-label="Plants" {...props} rows={PLANTS} />,
+		);
 		await screen.findByTestId(gridTestId.cell("p2", "name"));
 		await user.click(cell("p2", "name"));
 		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
@@ -769,6 +785,7 @@ describe("rows that move", () => {
 		// Act
 		rerender(
 			<DataGrid
+				aria-label="Plants"
 				{...props}
 				rows={PLANTS.filter((plant) => plant.id !== "p3")}
 			/>,

@@ -41,6 +41,9 @@ defaults:
 # Only a real nightly from main touches the issue: a dry run, from any branch, runs the
 # tests and leaves it alone (owner, 2026-10-26). A night main has not moved runs nothing
 # and leaves the issue alone.
+#
+# `alert` posts a failed run, and the first good run after one, to the same Slack channel,
+# through .github/actions/ci-alert. A dry run and a night main has not moved post nothing.
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -92,7 +95,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
       - name: Resolve the Python versions
         id: resolve
@@ -127,6 +130,7 @@ jobs:
           else
             echo "::error::The self-hosted Mac is offline, so its tests cannot run and nothing is released tonight."
             echo "online=false" >> "$GITHUB_OUTPUT"
+            exit 1
           fi
 
   tests-linux:
@@ -135,6 +139,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/backend-tests.yml
     with:
+      memory: true
       os: ubuntu-latest
       pythons: ${{ needs.versions.outputs.all }}
       calliope_python: ${{ needs.versions.outputs.version }}
@@ -145,6 +150,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/backend-tests.yml
     with:
+      memory: true
       os: windows-latest
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
@@ -155,6 +161,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/backend-tests.yml
     with:
+      memory: true
       os: macos-self-hosted
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
@@ -177,6 +184,7 @@ jobs:
       macos: ${{ needs.mac.outputs.online == 'true' }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+      USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}
 
   publish:
     needs: [plan, build, desktop]
@@ -186,16 +194,18 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tz-ps-composer-${{ needs.plan.outputs.version }}
-          path: dist
+          path: ${{ runner.temp }}/release/dist
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: desktop-app-*
           merge-multiple: true
-          path: desktop
+          path: ${{ runner.temp }}/release/desktop
 
       # With assets, gh creates a draft, uploads, then publishes, so the tag appears only
       # once every asset is attached. It deletes the draft on a failed upload; --draft
@@ -207,8 +217,12 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
           PREVIOUS: ${{ needs.plan.outputs.previous }}
         run: |
-          gh release create "$TAG" dist/* desktop/* --prerelease --target "$GITHUB_SHA" --title "$TAG" \
-            --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
+          gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+            ${PREVIOUS:+-f previous_tag_name="$PREVIOUS"} --jq .body > "$RUNNER_TEMP/generated.md"
+          python3 backend/ci_scripts/release_notes.py --repo "$GH_REPO" --tag "$TAG" \
+            --notes "$RUNNER_TEMP/generated.md" "$RUNNER_TEMP/release"/desktop/* > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* --prerelease --target "$GITHUB_SHA" --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md"
 
   announce:
     needs: [plan, publish]
@@ -227,6 +241,8 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
         run: |
+          SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL#"${SLACK_WEBHOOK_URL%%[![:space:]]*}"}
+          SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL%"${SLACK_WEBHOOK_URL##*[![:space:]]}"}
           if [ -z "$SLACK_WEBHOOK_URL" ]; then
             echo "::notice::SLACK_NIGHTLY_WEBHOOK_URL is not set, so $TAG was not posted to Slack."
             exit 0
@@ -280,7 +296,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           LABEL: nightly-tests
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          MAC: ${{ needs.mac.result != 'success' && 'unchecked' || needs.mac.outputs.online == 'true' && 'online' || 'offline' }}
+          MAC: ${{ needs.mac.outputs.online == 'false' && 'offline' || needs.mac.result != 'success' && 'unchecked' || 'online' }}
           LINUX: ${{ needs.tests-linux.result }}
           WINDOWS: ${{ needs.tests-windows.result }}
           MACOS: ${{ needs.tests-macos.result }}
@@ -306,3 +322,28 @@ jobs:
               gh issue close "$number"
               ;;
           esac
+
+  alert:
+    needs: [plan, versions, mac, tests-linux, tests-windows, tests-macos, build, desktop, publish, tracking-issue]
+    if: ${{ always() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/ci-alert
+        with:
+          workflow: Nightly release
+          file: nightly-release.yml
+          needs: ${{ toJSON(needs) }}
+          skipped: ${{ needs.plan.outputs.skip == 'true' }}
+          label: nightly-tests
+          real-job: tracking-issue
+          webhook: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          token: ${{ github.token }}

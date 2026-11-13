@@ -29,6 +29,9 @@ SOLVE_LIMIT_FLOOR_BYTES = 4_294_967_296
 memory. The 80% is fixed, whatever ``solve_memory_fraction`` is."""
 
 DEFAULT_SOLVE_GRACE_SECONDS = 30.0
+MEASURES_BACKFILL_PROCESSES = 1
+"""The solve-sized process the measures backfill runs beside the solves, on a queue of its
+own, which each derived solve limit leaves room for."""
 
 SPILL_DIRECTORY = "solve-spill"
 SOLVE_PROCESS_DIRECTORY = "solve-processes"
@@ -76,9 +79,10 @@ class ComputeConfig(Config):
     started."""
 
     solve_memory_fraction: float = Field(default=0.8, ge=0.1, le=0.95)
-    """The share of the visible memory that every running solve together may use, when
-    ``solve_memory_limit_bytes`` is unset. A solve gets at least 4 GiB, within 80% of the
-    visible memory, so all the solves together may use more than this."""
+    """The share of the visible memory that every running solve and the measures backfill
+    together may use, when ``solve_memory_limit_bytes`` is unset. A solve gets at least
+    4 GiB, within 80% of the visible memory, so all the solves together may use more than
+    this."""
 
     solve_memory_unlimited: StrictBool = False
     """No limit on what a solve process may use: a solve larger than the machine uses swap.
@@ -121,14 +125,15 @@ class ComputeConfig(Config):
         if solve_limit is None:
             budget = int(self.solve_memory_fraction * visible_memory_bytes)
             floor = min(SOLVE_LIMIT_FLOOR_BYTES, int(0.8 * visible_memory_bytes))
-            solve_limit = max(budget // worker_concurrency, floor)
+            solve_limit = max(budget // (worker_concurrency + MEASURES_BACKFILL_PROCESSES), floor)
             if solve_limit < SMALLEST_DERIVED_SOLVE_LIMIT_BYTES:
                 raise InvalidConfigError(
                     f"a solve would get {solve_limit} bytes, below the "
                     f"{SMALLEST_DERIVED_SOLVE_LIMIT_BYTES} it needs: "
                     f"compute.solve_memory_fraction ({self.solve_memory_fraction}) of the "
                     f"{visible_memory_bytes} bytes this process can see, shared by "
-                    f"durable.worker_concurrency ({worker_concurrency}) solves; lower the "
+                    f"durable.worker_concurrency ({worker_concurrency}) solves and the measures "
+                    "backfill; lower the "
                     "concurrency or set compute.solve_memory_limit_bytes"
                 )
         query_limit = self.memory_limit_bytes

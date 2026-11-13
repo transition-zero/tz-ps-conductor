@@ -1,0 +1,163 @@
+from __future__ import annotations
+
+import copy
+import inspect
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any, Final
+
+from tz_ps_workflow._graph import StepCall
+from tz_ps_workflow._names import validate_keyword_name, validate_step_id
+from tz_ps_workflow._references import Reference
+from tz_ps_workflow._step import (
+    get_step_definition,
+    validate_importable_step,
+    validate_step_return_type,
+)
+from tz_ps_workflow._types import get_annotations
+from tz_ps_workflow._values import validate_argument_value, validate_value_type
+from tz_ps_workflow.errors import MissingArgumentError, UnknownArgumentError
+
+_POSITIONAL: Final = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+_KEYWORDLESS_KINDS: Final = {
+    inspect.Parameter.POSITIONAL_ONLY: "a positional-only parameter",
+    inspect.Parameter.VAR_POSITIONAL: "a * parameter",
+}
+
+
+@dataclass(frozen=True)
+class StepArguments:
+    positional: tuple[object, ...]
+    keywords: dict[str, object]
+
+
+@dataclass(frozen=True)
+class BoundArgument:
+    name: str
+    value: object
+    annotation: Any
+
+
+def build_step_call(
+    previous: Reference | None,
+    step_id: str,
+    function: Callable[..., object],
+    arguments: StepArguments,
+) -> StepCall:
+    """``previous`` is what the step reads when it names no input. A reference's type is
+    checked when the step joins its workflow."""
+    _validate_step(step_id, function)
+    call = StepCall(
+        step_id,
+        function,
+        _build_arguments_with_input(previous, function, arguments),
+        tuple(arguments.keywords.items()),
+    )
+    _validate_plain_arguments(call)
+    # A copy, because the caller can still change a list or dict it passed after the check.
+    return copy.deepcopy(call)
+
+
+def bind_arguments(step_call: StepCall) -> dict[str, object]:
+    """Each argument under the name of its parameter, in the order of the signature, whatever
+    form the call gave it in. An entry of a ``**`` parameter comes under its own name, in the
+    order of the call, and the members of a ``*`` parameter come as one tuple under the
+    parameter's name. Raises ``UnknownArgumentError`` for a ``**`` entry with the name of a
+    positional-only or a ``*`` parameter, given or not."""
+    signature = inspect.signature(step_call.function)
+    bound = _build_bound_arguments(signature, step_call)
+    return dict(_iterate_named_values(signature, bound))
+
+
+def iterate_bound_arguments(call: StepCall) -> Iterator[BoundArgument]:
+    signature = inspect.signature(call.function)
+    annotations = get_annotations(call.function)
+    for name, value in _iterate_bound_values(signature, _build_bound_arguments(signature, call)):
+        yield BoundArgument(name, value, annotations[name])
+
+
+def _validate_step(step_id: str, function: Callable[..., object]) -> None:
+    validate_step_id(step_id)
+    get_step_definition(function)
+    validate_importable_step(function)
+    validate_step_return_type(function)
+
+
+def _build_arguments_with_input(
+    previous: Reference | None, function: Callable[..., object], arguments: StepArguments
+) -> tuple[object, ...]:
+    """A step whose arguments leave its first parameter unbound reads the step before it."""
+    if previous is not None and _is_first_parameter_unbound(function, arguments):
+        return (previous, *arguments.positional)
+    return arguments.positional
+
+
+def _is_first_parameter_unbound(function: Callable[..., object], arguments: StepArguments) -> bool:
+    input_name = find_input_name(function)
+    if input_name is None:
+        return False
+    return not arguments.positional and input_name not in arguments.keywords
+
+
+def find_input_name(function: Callable[..., object]) -> str | None:
+    """The parameter through which a step that names no input reads the step before it."""
+    first = next(iter(inspect.signature(function).parameters.values()), None)
+    return first.name if first is not None and first.kind in _POSITIONAL else None
+
+
+def _validate_plain_arguments(call: StepCall) -> None:
+    for argument in iterate_bound_arguments(call):
+        if not isinstance(argument.value, Reference):
+            place = call.build_argument_place(argument.name)
+            validate_argument_value(argument.value, place)
+            validate_value_type(argument.value, argument.annotation, place)
+
+
+def _build_bound_arguments(signature: inspect.Signature, call: StepCall) -> inspect.BoundArguments:
+    keywords = dict(call.keywords)
+    for name in keywords:
+        validate_keyword_name(call.step_id, name)
+    try:
+        signature.bind_partial(*call.arguments, **keywords)
+    except TypeError as error:
+        raise UnknownArgumentError(f"step {call.step_id!r}: {error}") from error
+    _validate_entry_names(call, signature)
+    try:
+        return signature.bind(*call.arguments, **keywords)
+    except TypeError as error:
+        raise MissingArgumentError(f"step {call.step_id!r}: {error}") from error
+
+
+def _iterate_bound_values(
+    signature: inspect.Signature, bound: inspect.BoundArguments
+) -> Iterator[tuple[str, object]]:
+    for name, value in bound.arguments.items():
+        kind = signature.parameters[name].kind
+        if kind is inspect.Parameter.VAR_POSITIONAL:
+            yield from ((name, member) for member in value)
+        elif kind is inspect.Parameter.VAR_KEYWORD:
+            yield from ((name, entry) for entry in value.values())
+        else:
+            yield name, value
+
+
+def _iterate_named_values(
+    signature: inspect.Signature, bound: inspect.BoundArguments
+) -> Iterator[tuple[str, object]]:
+    for name, value in bound.arguments.items():
+        if signature.parameters[name].kind is inspect.Parameter.VAR_KEYWORD:
+            yield from value.items()
+        else:
+            yield name, value
+
+
+def _validate_entry_names(call: StepCall, signature: inspect.Signature) -> None:
+    """After a bind, a keyword with the name of a parameter that takes no keyword is a ``**``
+    entry."""
+    for name, _ in call.keywords:
+        parameter = signature.parameters.get(name)
+        if parameter is not None and parameter.kind in _KEYWORDLESS_KINDS:
+            raise UnknownArgumentError(
+                f"step {call.step_id!r}: the keyword {name!r} is also the name of "
+                f"{_KEYWORDLESS_KINDS[parameter.kind]}, so no one name holds each argument"
+            )

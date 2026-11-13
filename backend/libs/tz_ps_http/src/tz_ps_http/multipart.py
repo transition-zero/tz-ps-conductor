@@ -1,6 +1,6 @@
-"""The file parts of a ``multipart/form-data`` body, read as the body streams.
+"""The parts of a ``multipart/form-data`` body, read as the body streams.
 
-Starlette's form parser would spool the file to the system temp directory and only hand
+Starlette's form parser would spool a file to the system temp directory and only hand
 it over once the whole body had arrived, so an import could not be refused for its size
 until it had been written in full, somewhere small.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final, NamedTuple, NoReturn
+from typing import TYPE_CHECKING, Final, NamedTuple, NoReturn, override
 
 from fastapi.exceptions import RequestValidationError
 from python_multipart import MultipartParser
@@ -23,12 +23,20 @@ if TYPE_CHECKING:
 
 FORM_MEDIA_TYPE = "multipart/form-data"
 SERIES_FILE_PART = "series_file"
+MAX_LEADING_PART_BYTES = 16 * 1024**2
 
 
 @dataclass(frozen=True)
 class FilePart:
     file_name: str
     chunks: Iterator[bytes]
+
+
+@dataclass(frozen=True)
+class LeadingAndStreamedParts:
+    leading: bytes
+    streamed: Iterator[bytes] | None
+    """None when the form holds no such part."""
 
 
 @dataclass
@@ -78,6 +86,54 @@ class _FilePartReader:
             self.is_finished = True
 
 
+@dataclass
+class _LeadingAndStreamedReader(_FilePartReader):
+    """``field_name`` names the streamed part, which may also be a plain field."""
+
+    leading_name: str = ""
+    leading: bytearray | None = None
+    is_leading_finished: bool = False
+    is_streamed_started: bool = False
+    is_reading_leading: bool = False
+
+    @override
+    def on_headers_finished(self) -> None:
+        _, options = parse_options_header(self.part.disposition)
+        name = options.get(b"name")
+        if name == self.leading_name.encode() and self.leading is None:
+            self.leading = bytearray()
+            self.is_reading_leading = True
+        elif name == self.field_name.encode() and not self.is_streamed_started:
+            if not self.is_leading_finished:
+                _raise_invalid_body(
+                    ("body", self.field_name),
+                    f"the {self.field_name!r} part must come after the {self.leading_name!r} part",
+                )
+            self.is_streamed_started = True
+            self.part.is_wanted = True
+
+    @override
+    def on_part_data(self, data: bytes, start: int, end: int) -> None:
+        if self.is_reading_leading:
+            assert self.leading is not None
+            if len(self.leading) + (end - start) > MAX_LEADING_PART_BYTES:
+                _raise_invalid_body(
+                    ("body", self.leading_name),
+                    f"the {self.leading_name!r} part is larger than {MAX_LEADING_PART_BYTES} bytes",
+                )
+            self.leading += data[start:end]
+        else:
+            super().on_part_data(data, start, end)
+
+    @override
+    def on_part_end(self) -> None:
+        if self.is_reading_leading:
+            self.is_reading_leading = False
+            self.is_leading_finished = True
+        else:
+            super().on_part_end()
+
+
 def open_file_part(body: Iterator[bytes], content_type: str, field_name: str) -> FilePart:
     """Reads the body up to the start of the file part named ``field_name``, and answers
     its name and the rest of its bytes. Every other part is skipped."""
@@ -91,7 +147,33 @@ def open_file_part(body: Iterator[bytes], content_type: str, field_name: str) ->
             )
         _write(parser, chunk)
     _validate_storable_file_name(reader.file_name, field_name)
-    return FilePart(reader.file_name, _iterate_file_bytes(reader, parser, body))
+    return FilePart(reader.file_name, _iterate_part_bytes(reader, parser, body, "file"))
+
+
+def open_leading_and_streamed_parts(
+    body: Iterator[bytes], content_type: str, leading_name: str, streamed_name: str
+) -> LeadingAndStreamedParts:
+    """Reads the part named ``leading_name`` whole, then the body up to the start of the
+    part named ``streamed_name``, whose bytes are answered as the rest of the body streams.
+    Either part may be a file or a plain field. The leading part is required, and the
+    streamed part must come after it. Every other part is skipped."""
+    reader = _LeadingAndStreamedReader(streamed_name, leading_name=leading_name)
+    parser = MultipartParser(_read_boundary(content_type), _build_callbacks(reader))
+    while not reader.is_streamed_started:
+        chunk = next(body, None)
+        if chunk is None:
+            break
+        _write(parser, chunk)
+    if reader.leading is None:
+        _raise_invalid_body(("body", leading_name), f"a part named {leading_name!r} is required")
+    if not reader.is_leading_finished:
+        _raise_invalid_body(("body",), f"the form ends inside its {leading_name!r} part")
+    streamed = (
+        _iterate_part_bytes(reader, parser, body, repr(streamed_name))
+        if reader.is_streamed_started
+        else None
+    )
+    return LeadingAndStreamedParts(bytes(reader.leading), streamed)
 
 
 @dataclass(frozen=True)
@@ -239,8 +321,8 @@ def _validate_storable_file_name(file_name: str, field_name: str) -> None:
         _raise_invalid_body(("body", field_name), str(refusal))
 
 
-def _iterate_file_bytes(
-    reader: _FilePartReader, parser: MultipartParser, body: Iterator[bytes]
+def _iterate_part_bytes(
+    reader: _FilePartReader, parser: MultipartParser, body: Iterator[bytes], part: str
 ) -> Iterator[bytes]:
     while True:
         yield from reader.pending
@@ -249,7 +331,7 @@ def _iterate_file_bytes(
             return
         chunk = next(body, None)
         if chunk is None:
-            _raise_invalid_body(("body",), "the form ends inside its file part")
+            _raise_invalid_body(("body",), f"the form ends inside its {part} part")
         _write(parser, chunk)
 
 

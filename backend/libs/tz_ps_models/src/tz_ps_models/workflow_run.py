@@ -1,15 +1,19 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+import math
+from collections.abc import Iterator, Mapping
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Final
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, JsonValue
 
+from tz_ps_models.errors import InvalidSolveParamsError, SolveParamFailure
 from tz_ps_models.types import StorableText, validate_storable_text
 
 CANCEL_REQUESTED_NOTE: Final = "cancel requested"
+
+_NON_FINITE_MESSAGE: Final = "is not a finite number"
 
 
 class WorkflowRunStatus(StrEnum):
@@ -48,6 +52,12 @@ class StepRecord(BaseModel):
     error_message: StorableText | None = None
     detail: StorableText | None = None
 
+    @property
+    def reason(self) -> str | None:
+        if self.status is StepStatus.FAILED:
+            return self.error_message
+        return self.detail
+
 
 def _validate_storable_values(values: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     _validate_storable_json(dict(values))
@@ -66,6 +76,35 @@ def _validate_storable_json(value: JsonValue) -> None:
             _validate_storable_json(element)
 
 
+def _validate_storable_solve_params(
+    solve_params: Mapping[str, Mapping[str, JsonValue]],
+) -> Mapping[str, Mapping[str, JsonValue]]:
+    plain: JsonValue = {framework: dict(params) for framework, params in solve_params.items()}
+    _validate_storable_json(plain)
+    _validate_finite_numbers(plain)
+    return solve_params
+
+
+def _validate_finite_numbers(solve_params: JsonValue) -> None:
+    failures = [
+        SolveParamFailure(path, _NON_FINITE_MESSAGE)
+        for path in _iterate_non_finite_paths(solve_params, "")
+    ]
+    if failures:
+        raise InvalidSolveParamsError(failures)
+
+
+def _iterate_non_finite_paths(value: JsonValue, path: str) -> Iterator[str]:
+    if isinstance(value, float) and not math.isfinite(value):
+        yield path
+    elif isinstance(value, list):
+        for position, element in enumerate(value):
+            yield from _iterate_non_finite_paths(element, f"{path}.{position}")
+    elif isinstance(value, dict):
+        for key, element in value.items():
+            yield from _iterate_non_finite_paths(element, f"{path}.{key}" if path else key)
+
+
 class RequiredStep(BaseModel):
     """A step that a run calls, as the process that started the run had it: ``package`` is
     the distribution whose entry point announced ``module``."""
@@ -81,13 +120,20 @@ class RequiredStep(BaseModel):
 class WorkflowRunRequest(BaseModel):
     """``code_hash`` is the SHA-256 of the generated module's text, in hex, and ``values``
     holds the value of each variable as JSON. ``steps`` holds the version of each step, which
-    the stored module does not."""
+    the stored module does not. ``solve_params`` holds the run's solve params under the name
+    that each framework registers. ``project`` and ``workflow_name`` are ``None`` on a run
+    that the store held before it recorded them."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    project: StorableText | None = None
+    workflow_name: StorableText | None = None
     code_hash: StorableText
     values: Annotated[Mapping[str, JsonValue], AfterValidator(_validate_storable_values)]
     steps: tuple[RequiredStep, ...] = ()
+    solve_params: Annotated[
+        Mapping[str, Mapping[str, JsonValue]], AfterValidator(_validate_storable_solve_params)
+    ] = {}
 
 
 class WorkflowRunState(BaseModel):

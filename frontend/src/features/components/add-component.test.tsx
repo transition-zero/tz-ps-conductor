@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { describe, expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
@@ -28,7 +28,13 @@ import {
 	version,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
-import { screen, userEvent, waitFor, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
@@ -53,6 +59,11 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				default: 0,
 			}),
 			field("efficiency", { display_name: "Efficiency", default: 1 }),
+			field("overnight_cost", {
+				display_name: "Overnight Cost",
+				unit: "currency/MW",
+				default: "NaN",
+			}),
 			field("p_max_pu", {
 				display_name: "P Max Pu",
 				default: 1,
@@ -187,7 +198,7 @@ async function typeInto(
 	await userEvent.type(input, text);
 }
 
-test("Add puts a create in the draft, shown first in the grid, which counts it while the tree counts what is saved", async () => {
+test("Add puts a create in the draft, shown first in the grid, which the tree counts too", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -216,14 +227,14 @@ test("Add puts a create in the draft, shown first in the grid, which counts it w
 	]);
 	const types = tree().getByRole("list", { name: "iberia-base types" });
 	const generators = within(types).getByRole("link", { name: /^Generator/ });
-	expect(generators).toHaveAccessibleName(/2\s*components/);
+	expect(generators).toHaveAccessibleName(/3\s*components/);
 	expect(generators).toHaveTextContent("unsaved changes");
 	expect(
 		within(screen.getByRole("main")).getByText(/^3 components/),
 	).toBeInTheDocument();
 });
 
-test("a field's unit shows its full text on hover, since a long one is cut short", async () => {
+test("a field's unit is written out in full beside its input, never cut short", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -233,7 +244,8 @@ test("a field's unit shows its full text on hover, since a long one is cut short
 
 	// Assert
 	const unit = sheet.getByText("MW", { exact: true });
-	expect(unit).toHaveAttribute("title", "MW");
+	expect(unit.className).not.toMatch(/truncate|max-w-/);
+	expect(unit).not.toHaveAttribute("title");
 });
 
 test("a type with no saved components stays in the tree while the draft creates one", async () => {
@@ -258,7 +270,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 	// Assert
 	const types = tree().getByRole("list", { name: "iberia-base types" });
 	const loads = await within(types).findByRole("link", { name: /^Load/ });
-	expect(loads).toHaveAccessibleName(/0\s*components/);
+	expect(loads).toHaveAccessibleName(/1\s*component/);
 	expect(loads).toHaveTextContent("unsaved changes");
 	expect(within(types).queryByRole("link", { name: /^Store/ })).toBeNull();
 	expect(within(types).getByText("+ 1 empty type")).toBeVisible();
@@ -273,7 +285,7 @@ test("the sheet offers the required and common fields first, then all, never ser
 	// Act
 	const before = sheet.queryByRole("textbox", { name: "Efficiency" });
 	await userEvent.click(
-		sheet.getByRole("button", { name: "Show all 5 fields" }),
+		sheet.getByRole("button", { name: "Show all 6 fields" }),
 	);
 
 	// Assert
@@ -289,6 +301,23 @@ test("the sheet offers the required and common fields first, then all, never ser
 	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P Max Pu" })).toBeNull();
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
+});
+
+test("a field whose default is NaN shows no default", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Show all 6 fields" }),
+	);
+
+	// Assert
+	expect(
+		sheet.getByRole("textbox", { name: "Overnight Cost" }),
+	).not.toHaveAttribute("placeholder");
 });
 
 test("a column the person shows is among the sheet's common fields", async () => {
@@ -517,6 +546,82 @@ test("a required reference offers only the names listed", async () => {
 	// Assert
 	expect(await screen.findByText("No name matches.")).toBeVisible();
 	expect(screen.queryByRole("option", { name: /ES9/ })).toBeNull();
+});
+
+test("a required reference with one name to take is filled with it, and closing asks nothing", async () => {
+	// Arrange
+	arrange({ ...SAVED, buses: [component("Bus", "ES1")] });
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	await waitFor(() =>
+		expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent(
+			"ES1",
+		),
+	);
+	expect(
+		sheet.getByRole("combobox", { name: "Carrier" }),
+	).not.toHaveTextContent("solar");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+	);
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+});
+
+test("a required reference with two names to take is left empty", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+	await userEvent.click(sheet.getByRole("combobox", { name: "Bus" }));
+	await screen.findByRole("option", { name: "ES2" });
+
+	// Assert
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent(
+		"Choose a bus",
+	);
+});
+
+test("the sheet tells assistive technology which fields are required", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toBeRequired();
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).not.toBeRequired();
+});
+
+test("each name's own value of a required field is required", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Add another name" }),
+	);
+	await typeInto(sheet, "Name 1", "a");
+	await typeInto(sheet, "Name 2", "b");
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Separate values for Bus" }),
+	);
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name 1" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus for a" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus for b" })).toBeRequired();
 });
 
 test("saving sends the create with only the fields set", async () => {
@@ -1317,6 +1422,125 @@ describe("several names", () => {
 		expect(storedDraft().entries).toEqual([existing]);
 	});
 
+	test("closing an add begun from the network page stays on an empty type's grid", async () => {
+		// Arrange
+		arrange({ buses: SAVED.buses ?? [], carriers: SAVED.carriers ?? [] });
+		server.use(
+			getGetNetworkMockHandler(
+				network("Iberia 2035", "iberia-base", {
+					version_id: "v-8",
+					component_counts: { buses: 2, carriers: 1 },
+				}),
+			),
+		);
+		const { router } = await renderWithRouter({
+			initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+		});
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Add component" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Generator" }),
+		);
+		await screen.findByRole("dialog", { name: "Add generator" });
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Add generator" }),
+			).not.toBeInTheDocument(),
+		);
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-base/components/generators",
+		);
+		expect(router.state.location.search).not.toHaveProperty("add");
+		expect(
+			await screen.findByRole("button", { name: /import/i }),
+		).toBeVisible();
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+		expect(
+			await screen.findByRole("dialog", { name: "Add generator" }),
+		).toBeVisible();
+	});
+
+	test("a search change that sets add opens the sheet again on a mounted grid whose sheet was closed", async () => {
+		// Arrange
+		arrange();
+		const { router } = await renderWithRouter({
+			initialLocation:
+				"/projects/Iberia%202035/networks/iberia-base/components/generators?add=true",
+		});
+		const addAgain = () =>
+			router.navigate({
+				to: "/projects/$project/networks/$name/components/$type",
+				params: {
+					project: "Iberia 2035",
+					name: "iberia-base",
+					type: "generators",
+				},
+				search: { add: true },
+			});
+		await screen.findByRole("dialog", { name: "Add generator" });
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Add generator" }),
+			).not.toBeInTheDocument(),
+		);
+
+		// Act
+		await addAgain();
+
+		// Assert
+		expect(
+			await screen.findByRole("dialog", { name: "Add generator" }),
+		).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Add generator" }),
+			).not.toBeInTheDocument(),
+		);
+		await addAgain();
+		expect(
+			await screen.findByRole("dialog", { name: "Add generator" }),
+		).toBeVisible();
+	});
+
+	test("an add begun from the network page stays on the type's grid after Add to draft", async () => {
+		// Arrange
+		arrange();
+		const { router } = await renderWithRouter({
+			initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+		});
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Add component" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Generator" }),
+		);
+		const sheet = within(
+			await screen.findByRole("dialog", { name: "Add generator" }),
+		);
+		await pick(sheet, "Bus", "ES1");
+
+		// Act
+		await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+		// Assert
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(1));
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base/components/generators",
+			),
+		);
+	});
+
 	test("a single add gets no toast", async () => {
 		// Arrange
 		arrange();
@@ -1588,6 +1812,32 @@ describe("separate values", () => {
 		]);
 	});
 
+	test("a separate field gives each name its own value, a shared field gives every name the same one, and an empty value is left out", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2", "G3"]);
+		await pick(sheet, "Bus", "ES2");
+		await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+		await typeInto(sheet, "Marginal Cost", "7");
+		await separate(sheet, "P Nom");
+		await typeInto(sheet, "P Nom for G1", "100");
+		await typeInto(sheet, "P Nom for G3", "300");
+
+		// Act
+		await submit(sheet, 3);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(
+			storedDraft().entries.map((entry: { body: unknown }) => entry.body),
+		).toEqual([
+			{ bus: "ES2", marginal_cost: 7, p_nom: 100 },
+			{ bus: "ES2", marginal_cost: 7 },
+			{ bus: "ES2", marginal_cost: 7, p_nom: 300 },
+		]);
+	});
+
 	test("a column pasted into a separate input spreads down the names, split on lines and tabs, never commas", async () => {
 		// Arrange
 		arrange();
@@ -1609,6 +1859,107 @@ describe("separate values", () => {
 			"1,250",
 			"400",
 		]);
+	});
+
+	test("a table pasted into a name, a header row and a row per component, fills the names and each field, sharing a column whose rows agree", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tbus\tp_nom\nG1\tES2\t100\nG2\tES2\t250\n");
+		await submit(sheet, 2);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(storedDraft().entries).toEqual([
+			{
+				op: "create",
+				type: "generators",
+				name: "G1",
+				body: { bus: "ES2", p_nom: 100 },
+			},
+			{
+				op: "create",
+				type: "generators",
+				name: "G2",
+				body: { bus: "ES2", p_nom: 250 },
+			},
+		]);
+	});
+
+	test.each([
+		[
+			"a value under no header",
+			"name\tp_nom\nG1\t100\t5\n",
+			"Column 3 has values but no header.",
+		],
+		[
+			"a row with values and no name",
+			"name\tp_nom\nG1\t100\n\t250\n",
+			"Row 3 has no name.",
+		],
+		[
+			"a column that matches no field",
+			"name\tp_nmo\nG1\t100\n",
+			"p_nmo matches no field.",
+		],
+	])(
+		"a table pasted with %s is refused and leaves the sheet as it was",
+		async (_, text, message) => {
+			// Arrange
+			arrange();
+			await renderComponentGrid();
+			const sheet = await openSheet();
+			await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+			// Act
+			await userEvent.paste(text);
+
+			// Assert
+			expect(sheet.getByText(message)).toBeVisible();
+			expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue("");
+			expect(
+				sheet.getByRole("button", { name: /^Show all/ }),
+			).toBeInTheDocument();
+		},
+	);
+
+	test("a table pasted into a name shows an otherwise hidden field it fills", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tmarginal_cost\nG1\t7\n");
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue(
+			"7",
+		);
+		expect(sheet.queryByRole("button", { name: /^Show all/ })).toBeNull();
+	});
+
+	test("a pasted column with no values leaves what was typed in its field", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+		await typeInto(sheet, "Marginal Cost", "55");
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tmarginal_cost\nG1\t\nG2\t\n");
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue(
+			"55",
+		);
 	});
 
 	test("separate bool and reference fields use their own controls, named for each name", async () => {
@@ -1806,4 +2157,108 @@ describe("separate values", () => {
 			sheet.queryByRole("button", { name: /^(Separate|Single) value/ }),
 		).toBeNull();
 	});
+});
+
+function useCommitmentGenerator() {
+	server.use(
+		http.get("*/frameworks/:framework/component-types/generators", () =>
+			HttpResponse.json(
+				componentTypeDescription("Generator", "generators", {
+					fields: [
+						field("bus", {
+							display_name: "Bus",
+							value_type: "string",
+							required: true,
+							references: fieldReference("Bus"),
+						}),
+						field("p_nom", { display_name: "P Nom", default_rank: 1 }),
+						field("committable", {
+							display_name: "Committable",
+							value_type: "bool",
+							default: false,
+							group: "unit_commitment",
+						}),
+						field("start_up_cost", {
+							display_name: "Start Up Cost",
+							default: 0,
+							group: "unit_commitment",
+						}),
+						field("ramp_limit_up", {
+							display_name: "Ramp Limit Up",
+							group: "operation",
+						}),
+						field("ramp_limit_down", {
+							display_name: "Ramp Limit Down",
+							group: "operation",
+						}),
+					],
+				}),
+			),
+		),
+	);
+}
+
+test("a separate Committable ticked for one name reveals the unit commitment section", async () => {
+	// Arrange
+	arrange();
+	useCommitmentGenerator();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await typeInto(sheet, "Name", "G1");
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Add another name" }),
+	);
+	await typeInto(sheet, "Name 2", "G2");
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Separate values for Committable" }),
+	);
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("checkbox", { name: "Committable for G2, default" }),
+	);
+
+	// Assert
+	const section = within(
+		await sheet.findByRole("region", { name: "Unit commitment" }),
+	);
+	expect(section.getByRole("textbox", { name: "Start Up Cost" })).toBeVisible();
+});
+
+test("Committable is a common field, and ticking it reveals the unit commitment section, while the ramp limits stay under Show all fields", async () => {
+	// Arrange
+	arrange();
+	useCommitmentGenerator();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	const common = within(sheet.getByRole("region", { name: "Common fields" }));
+	const committable = common.getByRole("checkbox", { name: /^Committable/ });
+	expect(sheet.queryByRole("region", { name: "Unit commitment" })).toBeNull();
+
+	// Act
+	await userEvent.click(committable);
+
+	// Assert
+	const section = within(
+		await sheet.findByRole("region", { name: "Unit commitment" }),
+	);
+	expect(section.getByRole("textbox", { name: "Start Up Cost" })).toBeVisible();
+	expect(section.queryAllByRole("textbox", { name: /^Ramp Limit/ })).toEqual(
+		[],
+	);
+
+	// Act
+	await userEvent.click(committable);
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+
+	// Assert
+	expect(sheet.queryByRole("region", { name: "Unit commitment" })).toBeNull();
+	const other = within(sheet.getByRole("region", { name: "Other fields" }));
+	for (const name of ["Ramp Limit Up", "Ramp Limit Down"]) {
+		expect(other.getByRole("textbox", { name })).toBeVisible();
+	}
 });

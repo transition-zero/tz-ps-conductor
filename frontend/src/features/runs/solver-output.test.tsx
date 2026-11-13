@@ -1,6 +1,6 @@
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { Run } from "#/sdk/generated/model/run";
 import { captureDownloads } from "#/test/download";
 import { run } from "#/test/fixtures";
 import {
@@ -14,6 +14,7 @@ import {
 } from "#/test/render";
 import { FakeLog } from "#/test/run-log";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
 const PAGE = `/runs/${ID}`;
@@ -399,5 +400,29 @@ describe("Copy and Download", () => {
 		expect(
 			log.reads.slice(shownReads).map((read) => read.get("after")),
 		).toEqual(["0"]);
+	});
+});
+
+describe("usage events", () => {
+	const downloads = captureDownloads();
+
+	test("Download of the log sends run_log_downloaded once, with no properties", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeRun(FAILED);
+		const log = new FakeLog().serve();
+		log.write(["Running HiGHS 1.11.0"]);
+		log.ended = true;
+		await renderRun();
+		await waitFor(() => expect(shownLines()).toHaveLength(1));
+
+		// Act
+		await userEvent.click(section().getByRole("button", { name: "Download" }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(
+			track.mock.calls.filter(([event]) => event === "run_log_downloaded"),
+		).toEqual([["run_log_downloaded"]]);
 	});
 });

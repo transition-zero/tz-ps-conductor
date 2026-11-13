@@ -7,7 +7,7 @@ import logging
 from datetime import datetime
 from typing import Any, TypeVar, cast
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy import Row
 from tz_ps_models import (
     ExtendedFloat,
@@ -23,6 +23,7 @@ from tz_ps_models import (
     RunInput,
     RunLogLine,
     RunView,
+    RunWarning,
     VersionId,
 )
 from tz_ps_models.values import normalise_extended_float
@@ -37,6 +38,8 @@ ModelType = TypeVar("ModelType", bound=BaseModel)
 # The stored value stays in the log, not on the wire, matching how an unmapped error is
 # reported.
 _UNREADABLE_DETAIL = "the stored outcome could not be read"
+
+_RUN_WARNINGS = TypeAdapter(tuple[RunWarning, ...])
 
 _MAX_LOGGED_PROBLEMS = 5
 _MAX_LOGGED_PROBLEM_CHARACTERS = 300
@@ -65,6 +68,24 @@ def parse_model_or_none(
         return None
 
 
+def serialize_run_warnings(warnings: tuple[RunWarning, ...]) -> str | None:
+    return _RUN_WARNINGS.dump_json(warnings).decode() if warnings else None
+
+
+def _parse_run_warnings(row: Row[Any]) -> tuple[RunWarning, ...]:
+    """As ``parse_model_or_none``: a warning of a newer vocabulary must not fail the run's
+    read."""
+    if row.warnings is None:
+        return ()
+    try:
+        return _RUN_WARNINGS.validate_json(row.warnings)
+    except ValidationError as invalid:
+        logger.error(
+            "run %r has unreadable warnings: %s", row.run_id, _build_problem_summary(invalid)
+        )
+        return ()
+
+
 def _build_problem_summary(invalid: ValidationError) -> str:
     # The stored text is not logged, and pydantic's own message quotes it.
     found = invalid.errors(include_input=False, include_url=False, include_context=False)
@@ -85,6 +106,7 @@ def build_run(row: Row[Any]) -> Run:
         input=build_run_input(row),
         target=build_run_target(row),
         solve_params=json.loads(row.solve_params_json),
+        method=row.method,
         created_at=row.created_at,
         finished_at=row.finished_at,
         output_version_id=(
@@ -92,6 +114,7 @@ def build_run(row: Row[Any]) -> Run:
         ),
         objective=_parse_objective(row.objective),
         solve_seconds=row.solve_seconds,
+        warnings=_parse_run_warnings(row),
     )
 
 
@@ -105,6 +128,7 @@ def build_run_request(row: Row[Any]) -> RunRequest:
         input=build_run_input(row),
         target=build_run_target(row),
         solve_params=json.loads(row.solve_params_json),
+        method=row.method,
     )
 
 

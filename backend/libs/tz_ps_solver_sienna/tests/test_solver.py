@@ -61,7 +61,7 @@ def test_a_solve_is_refused_until_the_launcher_is_built(user_home: Path) -> None
             series=ObjectKey(f"{name}/series.parquet"),
         )
 
-    request = SolveRequest("run-1", {}, handover("input"), handover("output"))
+    request = SolveRequest("run-1", {}, handover("input"), handover("output"), method="solve")
 
     # Act
     with pytest.raises(SolveError) as raised:

@@ -1,14 +1,14 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import {
 	component,
 	componentPage,
@@ -61,7 +61,7 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 
 const IBERIA = network("Iberia 2035", "iberia-base", {
 	version_id: "v-8",
-	component_counts: { generators: 1, buses: 1 },
+	component_counts: { generators: 1, buses: 2 },
 });
 
 function arrange() {
@@ -89,7 +89,7 @@ function arrange() {
 				HttpResponse.json(
 					componentPage(
 						params.type === "buses"
-							? [component("Bus", "ES1")]
+							? [component("Bus", "ES1"), component("Bus", "ES2")]
 							: [component("Generator", "ES1-solar", { bus: "ES1" })],
 					),
 				),

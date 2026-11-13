@@ -160,3 +160,7 @@ path = "libs/tz_ps_solver_support"
 [[packages]]
 name = "tz_ps_writer_sienna"
 path = "libs/tz_ps_writer_sienna"
+
+[[packages]]
+name = "tz_ps_workflow"
+path = "libs/tz_ps_workflow"

@@ -1,0 +1,569 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from tz_ps_datawarehouse import (
+    WorkflowRunAlreadyExistsError,
+    WorkflowRunFilter,
+    WorkflowRunNotFoundError,
+    WorkflowRunStore,
+)
+from tz_ps_models import (
+    NulCharacterError,
+    RecordResult,
+    StepRecord,
+    StepStatus,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
+
+_RUN = "run-1"
+
+_REQUEST = WorkflowRunRequest(
+    code_hash="9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    values={
+        "base": {"project": "Demo", "name": "short-of-supply", "version_id": "v1"},
+        "step_mw": 20.0,
+        "max_passes": 3,
+    },
+)
+
+_STARTED = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
+
+_ENDED = _STARTED + timedelta(seconds=5)
+
+# The ids sort in no order of creation, so a list that orders by run_id fails.
+_RUNS_IN_ORDER_OF_CREATION = ("b", "c", "a")
+
+_DEMO = WorkflowRunFilter(project="Demo")
+
+_KEEPING_EVERY_RUN = [
+    pytest.param((), id="no filter"),
+    pytest.param((WorkflowRunFilter(),), id="a filter with no project"),
+]
+
+
+@pytest.fixture
+def store(workflow_run_store: WorkflowRunStore) -> WorkflowRunStore:
+    return workflow_run_store
+
+
+def _build_running(step_key: str, started_at: datetime = _STARTED) -> StepRecord:
+    return StepRecord(step_key=step_key, status=StepStatus.RUNNING, started_at=started_at)
+
+
+def _build_ended(step_key: str, status: StepStatus, **fields: object) -> StepRecord:
+    return _build_running(step_key).model_copy(
+        update={"status": status, "finished_at": _ENDED, **fields}
+    )
+
+
+def test_a_created_run_reads_back_queued_with_its_values_and_its_code_hash(
+    store: WorkflowRunStore,
+) -> None:
+    # Act
+    created = store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Assert
+    read = store.get(_RUN)
+    assert read == created
+    assert (read.request, read.status) == (_REQUEST, WorkflowRunStatus.QUEUED)
+    assert (read.started_at, read.finished_at) == (None, None)
+
+
+def test_a_created_run_reads_back_its_solve_params(store: WorkflowRunStore) -> None:
+    # Arrange
+    solve_params = {"PyPSA": {"threads": 8, "solver_options": {"parallel": "on"}}}
+    request = _REQUEST.model_copy(update={"solve_params": solve_params})
+
+    # Act
+    store.create(_RUN, request, executor_id="executor-1")
+
+    # Assert
+    assert store.get(_RUN).request.solve_params == solve_params
+
+
+def test_a_created_run_reads_back_its_project_and_its_workflow_name(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    request = _REQUEST.model_copy(update={"project": "Demo", "workflow_name": "raise-gas"})
+
+    # Act
+    store.create(_RUN, request, executor_id="executor-1")
+
+    # Assert
+    read = store.get(_RUN).request
+    assert (read.project, read.workflow_name) == ("Demo", "raise-gas")
+
+
+def test_a_second_run_with_one_id_is_refused(store: WorkflowRunStore) -> None:
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    with pytest.raises(WorkflowRunAlreadyExistsError):
+        store.create(
+            _RUN, _REQUEST.model_copy(update={"code_hash": "other"}), executor_id="executor-1"
+        )
+
+    assert store.get(_RUN).request == _REQUEST
+
+
+def test_a_run_id_that_holds_the_nul_character_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Act
+    with pytest.raises(NulCharacterError):
+        store.create("run\x00", _REQUEST, executor_id="executor-1")
+
+    # Assert
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get("run")
+
+
+def test_an_executor_id_that_holds_the_nul_character_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Act
+    with pytest.raises(NulCharacterError):
+        store.create(_RUN, _REQUEST, executor_id="executor\x00")
+
+    # Assert
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get(_RUN)
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda store: store.get(_RUN),
+        lambda store: store.list_steps(_RUN),
+        lambda store: store.mark_running(_RUN),
+        lambda store: store.record_steps(_RUN, [_build_running("load")]),
+        lambda store: store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED),
+    ],
+    ids=["get", "list_steps", "mark_running", "record_steps", "record_outcome"],
+)
+def test_a_run_that_nobody_created_is_not_found(
+    store: WorkflowRunStore, read: Callable[[WorkflowRunStore], object]
+) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        read(store)
+
+
+def test_a_started_run_reads_running_from_when_it_first_started(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+    first = store.get(_RUN).started_at
+
+    # Act
+    status = store.mark_running(_RUN)
+
+    # Assert
+    run = store.get(_RUN)
+    assert (status, run.status) == (WorkflowRunStatus.RUNNING, WorkflowRunStatus.RUNNING)
+    assert first is not None and run.started_at == first
+
+
+def test_a_late_start_does_not_reopen_an_ended_run(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.NOT_CONVERGED)
+
+    # Act
+    status = store.mark_running(_RUN)
+
+    # Assert
+    assert status is WorkflowRunStatus.NOT_CONVERGED
+    assert store.get(_RUN).status is WorkflowRunStatus.NOT_CONVERGED
+
+
+def test_an_ended_run_reads_its_status_and_when_it_ended(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+
+    # Act
+    result = store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.NOT_CONVERGED)
+
+    # Assert
+    run = store.get(_RUN)
+    assert result is RecordResult.APPLIED
+    assert run.status is WorkflowRunStatus.NOT_CONVERGED
+    assert run.finished_at is not None
+
+
+@pytest.mark.parametrize("status", [WorkflowRunStatus.QUEUED, WorkflowRunStatus.RUNNING])
+def test_a_status_that_is_not_an_end_is_refused_and_writes_nothing(
+    store: WorkflowRunStore, status: WorkflowRunStatus
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+
+    # Act
+    with pytest.raises(ValueError, match="not an end"):
+        store.record_outcome(_RUN, "executor-1", status)
+
+    # Assert
+    run = store.get(_RUN)
+    assert (run.status, run.finished_at) == (WorkflowRunStatus.RUNNING, None)
+
+
+@pytest.mark.parametrize(
+    ("second", "expected"),
+    [
+        (WorkflowRunStatus.SUCCEEDED, RecordResult.DUPLICATE),
+        (WorkflowRunStatus.FAILED, RecordResult.CONFLICT),
+    ],
+    ids=["same-status", "other-status"],
+)
+def test_a_recorded_end_is_never_replaced(
+    store: WorkflowRunStore, second: WorkflowRunStatus, expected: RecordResult
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
+    first = store.get(_RUN)
+
+    # Act
+    result = store.record_outcome(_RUN, "executor-1", second)
+
+    # Assert
+    assert result is expected
+    assert store.get(_RUN) == first
+
+
+def test_an_end_whose_note_holds_the_nul_character_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    with pytest.raises(NulCharacterError):
+        store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.FAILED, note="cannot\x00run")
+
+    # Assert
+    assert store.get(_RUN).status is WorkflowRunStatus.QUEUED
+
+
+def test_the_steps_read_back_in_the_order_that_the_store_first_held_them(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("raise-loop"), _build_running("raise-loop/1/solve")])
+    solved = _build_ended("raise-loop/1/solve", StepStatus.INFEASIBLE, detail="infeasible")
+    raised = _build_ended("raise-loop/1/raise", StepStatus.SUCCEEDED)
+    loop = _build_ended("raise-loop", StepStatus.NOT_CONVERGED)
+
+    # Act
+    store.record_steps(_RUN, [raised, solved, loop])
+
+    # Assert
+    assert store.list_steps(_RUN) == [loop, solved, raised]
+
+
+def test_a_step_record_reads_back_with_every_field(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    failed = _build_ended(
+        "raise-loop/3/solve",
+        StepStatus.FAILED,
+        error_type="SolveFailedError",
+        error_message="the solve run 'r' failed as timed_out: limit",
+    )
+    infeasible = _build_ended("raise-loop/2/solve", StepStatus.INFEASIBLE, detail="infeasible")
+
+    # Act
+    store.record_steps(_RUN, [failed, infeasible])
+
+    # Assert
+    assert store.list_steps(_RUN) == [failed, infeasible]
+
+
+def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("solve")])
+    replayed = _build_ended("solve", StepStatus.SUCCEEDED).model_copy(
+        update={"started_at": _STARTED + timedelta(minutes=1)}
+    )
+
+    # Act
+    store.record_steps(_RUN, [replayed])
+
+    # Assert
+    assert store.list_steps(_RUN) == [replayed.model_copy(update={"started_at": _STARTED})]
+
+
+def test_a_step_that_ended_is_never_replaced(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    ended = _build_ended("raise-loop/1/solve", StepStatus.INFEASIBLE, detail="infeasible")
+    store.record_steps(_RUN, [ended])
+
+    # Act
+    store.record_steps(_RUN, [_build_running("raise-loop/1/solve", _ENDED)])
+
+    # Assert
+    assert store.list_steps(_RUN) == [ended]
+
+
+def test_the_steps_of_one_run_are_not_the_steps_of_another(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.create("run-2", _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("load")])
+
+    # Act
+    store.record_steps("run-2", [_build_ended("load", StepStatus.SUCCEEDED)])
+
+    # Assert
+    assert store.list_steps(_RUN) == [_build_running("load")]
+    assert store.list_steps("run-2") == [_build_ended("load", StepStatus.SUCCEEDED)]
+
+
+def test_a_step_that_a_newer_vocabulary_wrote_is_left_out_of_the_listing(
+    store: WorkflowRunStore, write_workflow_step_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("load")])
+    write_workflow_step_row(
+        {"run_id": _RUN, "step_key": "check", "status": "paused", "started_at": _STARTED}
+    )
+
+    # Act
+    steps = store.list_steps(_RUN)
+
+    # Assert
+    assert steps == [_build_running("load")]
+
+
+def test_a_batch_larger_than_one_statement_takes_is_recorded_in_order(
+    store: WorkflowRunStore,
+) -> None:
+    """SQLite takes 32766 bound values in one statement, asyncpg 32767, and a step row binds
+    8."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    steps = [_build_running(f"raise-loop/{number}/raise") for number in range(1, 5001)]
+
+    # Act
+    store.record_steps(_RUN, steps)
+
+    # Assert
+    assert store.list_steps(_RUN) == steps
+
+
+def _create_in_project(store: WorkflowRunStore, run_id: str, project: str | None) -> None:
+    request = _REQUEST.model_copy(update={"project": project, "workflow_name": "raise-gas"})
+    store.create(run_id, request, executor_id="executor-1")
+
+
+def _build_run_row(run_id: str, created_at: datetime) -> dict[str, Any]:
+    return {
+        "run_id": run_id,
+        "project": "Demo",
+        "code_hash": "hash",
+        "values_json": "{}",
+        "steps_json": "[]",
+        "solve_params_json": "{}",
+        "status": WorkflowRunStatus.QUEUED.value,
+        "created_at": created_at,
+    }
+
+
+def _write_runs_in_order_of_creation(write_row: Callable[[dict[str, Any]], None]) -> None:
+    for seconds, run_id in enumerate(_RUNS_IN_ORDER_OF_CREATION):
+        write_row(_build_run_row(run_id, _STARTED + timedelta(seconds=seconds)))
+
+
+def _write_runs_of_two_projects_and_a_run_of_none(
+    write_row: Callable[[dict[str, Any]], None],
+) -> None:
+    write_row(_build_run_row("b", _STARTED))
+    write_row({**_build_run_row("c", _STARTED + timedelta(seconds=1)), "project": None})
+    write_row({**_build_run_row("a", _ENDED), "project": "Other"})
+
+
+@pytest.mark.parametrize("arguments", _KEEPING_EVERY_RUN)
+def test_a_list_with_no_project_holds_every_run_newest_first_and_a_run_that_names_none(
+    store: WorkflowRunStore,
+    write_workflow_run_row: Callable[[dict[str, Any]], None],
+    arguments: tuple[WorkflowRunFilter, ...],
+) -> None:
+    # Arrange
+    _write_runs_of_two_projects_and_a_run_of_none(write_workflow_run_row)
+
+    # Act
+    listed = store.list(*arguments)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["a", "c", "b"]
+
+
+@pytest.mark.parametrize("arguments", _KEEPING_EVERY_RUN)
+def test_a_count_with_no_project_holds_every_run_and_a_run_that_names_none(
+    store: WorkflowRunStore,
+    write_workflow_run_row: Callable[[dict[str, Any]], None],
+    arguments: tuple[WorkflowRunFilter, ...],
+) -> None:
+    # Arrange
+    _write_runs_of_two_projects_and_a_run_of_none(write_workflow_run_row)
+
+    # Act
+    count = store.read_count(*arguments)
+
+    # Assert
+    assert count == 3
+
+
+def test_the_runs_of_a_project_are_listed_newest_first_and_no_run_of_another_project(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_in_order_of_creation(write_workflow_run_row)
+    write_workflow_run_row({**_build_run_row("elsewhere", _ENDED), "project": "Other"})
+
+    # Act
+    listed = store.list(_DEMO)
+
+    # Assert
+    assert listed == [store.get(run_id) for run_id in ("a", "c", "b")]
+
+
+def test_a_window_of_the_runs_of_a_project_skips_offset_and_holds_at_most_limit(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_in_order_of_creation(write_workflow_run_row)
+
+    # Act
+    listed = store.list(_DEMO, offset=1, limit=1)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["c"]
+
+
+def test_a_run_that_a_newer_vocabulary_wrote_is_left_out_of_the_list_but_counted(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_run_row("readable", _STARTED))
+    write_workflow_run_row({**_build_run_row("newer", _ENDED), "status": "paused"})
+
+    # Act
+    listed = store.list(_DEMO)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["readable"]
+    assert store.read_count(_DEMO) == 2
+
+
+def test_the_count_of_the_runs_of_a_project_holds_every_window(store: WorkflowRunStore) -> None:
+    # Arrange
+    for run_id in ("first", "second", "third"):
+        _create_in_project(store, run_id, "Demo")
+    _create_in_project(store, "elsewhere", "Other")
+
+    # Act
+    count = store.read_count(_DEMO)
+
+    # Assert
+    assert count == 3
+
+
+def test_a_run_that_names_no_project_is_left_out_by_a_filter_with_a_project(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_in_project(store, "old", None)
+    _create_in_project(store, "named", "Demo")
+    project_filters = [_DEMO, WorkflowRunFilter(project="")]
+
+    # Act
+    listed = [
+        run.run_id for project_filter in project_filters for run in store.list(project_filter)
+    ]
+
+    # Assert
+    assert listed == ["named"]
+    assert [store.read_count(project_filter) for project_filter in project_filters] == [1, 0]
+
+
+def test_two_runs_created_at_one_time_take_one_order_on_every_page(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    for run_id in ("a", "b"):
+        write_workflow_run_row(_build_run_row(run_id, _STARTED))
+
+    # Act
+    pages = [store.list(_DEMO, offset=offset, limit=1) for offset in (0, 1)]
+
+    # Assert
+    assert [run.run_id for page in pages for run in page] == ["b", "a"]
+
+
+_LATEST_IN_DEMO = WorkflowRunFilter(project="Demo", is_latest_of_each_workflow=True)
+
+
+def _build_workflow_row(run_id: str, workflow_name: str | None, seconds: int) -> dict[str, Any]:
+    created_at = _STARTED + timedelta(seconds=seconds)
+    return {**_build_run_row(run_id, created_at), "workflow_name": workflow_name}
+
+
+def test_the_latest_run_of_each_workflow_is_listed_newest_first_and_no_run_of_no_workflow(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("raise-1", "raise-gas", 0))
+    write_workflow_run_row(_build_workflow_row("price-1", "price-check", 1))
+    write_workflow_run_row(_build_workflow_row("raise-2", "raise-gas", 2))
+    write_workflow_run_row(_build_workflow_row("unnamed", None, 3))
+
+    # Act
+    listed = store.list(_LATEST_IN_DEMO)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["raise-2", "price-1"]
+    assert store.read_count(_LATEST_IN_DEMO) == 2
+
+
+def test_one_workflow_name_in_two_projects_is_two_workflows(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("demo", "raise-gas", 0))
+    write_workflow_run_row({**_build_workflow_row("other", "raise-gas", 1), "project": "Other"})
+    write_workflow_run_row({**_build_workflow_row("none", "raise-gas", 2), "project": None})
+
+    # Act
+    listed = store.list(WorkflowRunFilter(is_latest_of_each_workflow=True))
+
+    # Assert
+    assert [run.run_id for run in listed] == ["none", "other", "demo"]
+
+
+def test_of_two_runs_of_a_workflow_created_at_one_time_the_one_listed_first_is_its_latest(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    for run_id in ("a", "b"):
+        write_workflow_run_row(_build_workflow_row(run_id, "raise-gas", 0))
+
+    # Act
+    listed = store.list(_LATEST_IN_DEMO)
+
+    # Assert
+    assert [run.run_id for run in listed] == [store.list(_DEMO)[0].run_id] == ["b"]

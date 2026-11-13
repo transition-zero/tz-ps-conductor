@@ -11,6 +11,8 @@ on:
       - "!backend/**/*.md"
       - "frontend/**"
       - "!frontend/**/*.md"
+      - "frontend-sdk/**"
+      - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - "Makefile"
       - ".github/workflows/e2e.yml"
@@ -21,6 +23,8 @@ on:
       - "!backend/**/*.md"
       - "frontend/**"
       - "!frontend/**/*.md"
+      - "frontend-sdk/**"
+      - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - "Makefile"
       - ".github/workflows/e2e.yml"
@@ -39,7 +43,7 @@ jobs:
     # The image the visual baselines are taken in. Bump it with @playwright/test and
     # PLAYWRIGHT_IMAGE in frontend/Makefile.
     container:
-      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:6e3fb709361521eb27161606e6da6d2674e5e89fa16516cb37d6fdd91372273d
       options: --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,7 +53,7 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends make
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -69,14 +73,14 @@ jobs:
         run: uv sync --locked --package tz-ps-app
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 

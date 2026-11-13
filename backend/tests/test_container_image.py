@@ -11,11 +11,11 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_http.config import HttpServerConfig
+from tz_ps_testing.paths import REPOSITORY
 
 from tz_ps_composer.logging_config import LoggingConfig
 
-_REPOSITORY = Path(__file__).resolve().parents[2]
-_DEPLOY = _REPOSITORY / "deploy"
+_DEPLOY = REPOSITORY / "deploy"
 
 _DATABASES = ["git", "postgresql"]
 
@@ -60,7 +60,7 @@ def test_the_image_keeps_every_version_under_data() -> None:
 
     # Assert
     assert storage.root_path == "/data"
-    assert storage.warehouse_kind is WarehouseKind.GIT
+    assert storage.warehouse_kind == WarehouseKind.GIT
 
 
 def test_the_postgresql_image_needs_the_deployment_to_name_its_database() -> None:
@@ -70,7 +70,7 @@ def test_the_postgresql_image_needs_the_deployment_to_name_its_database() -> Non
     # Assert
     assert isinstance(storage, dict)
     assert storage["warehouse_kind"] == WarehouseKind.POSTGRESQL.value
-    with pytest.raises(ValidationError, match="needs a warehouse_url"):
+    with pytest.raises(ValidationError, match=r"warehouse_settings\.url\s+Field required"):
         StorageConfig.model_validate(storage)
 
 
@@ -480,7 +480,7 @@ def _list_stages() -> dict[str, tuple[str, list[str]]]:
     """Each stage by name, the last unnamed, with the image it is built from and its
     instructions."""
     stages: dict[str, tuple[str, list[str]]] = {}
-    lines = (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    lines = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
     name = ""
     for line in lines:
         if line.startswith("FROM "):
@@ -494,7 +494,7 @@ def _list_stages() -> dict[str, tuple[str, list[str]]]:
 
 def test_a_build_with_no_target_builds_the_main_image() -> None:
     # Act
-    lines = (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    lines = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
     last = [line for line in lines if line.startswith("FROM ")][-1]
 
     # Assert
@@ -506,7 +506,7 @@ def test_the_sienna_target_copies_julia_and_the_depot_from_the_pinned_runtime_im
     # Arrange
     from tz_ps_solver_sienna.pins import read_pins
 
-    text = (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8")
+    text = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8")
     stages = _list_stages()
 
     # Act

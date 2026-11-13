@@ -20,6 +20,7 @@ from tz_ps_calliope.registry import (
     parse_registry,
     read_registry_version,
 )
+from tz_ps_expressions import find_built_in, find_measure
 
 requires_calliope = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
@@ -129,6 +130,31 @@ def test_every_output_records_its_foreach() -> None:
     assert registry.math_files["milp"].dimensions == ()
 
 
+@pytest.mark.parametrize(
+    ("measure", "source"),
+    [
+        ("optimal_capacity", "flow_cap"),
+        ("supply", "flow_out"),
+        ("withdrawal", "flow_in"),
+        ("capex", "cost"),
+        ("opex", "cost"),
+        ("capacity_factor", "capacity_factor"),
+    ],
+)
+def test_a_measure_on_calliope_is_in_the_unit_the_registry_gives_its_source(
+    measure: str, source: str
+) -> None:
+    # Arrange
+    declared = find_measure(measure) or find_built_in(measure)
+    assert declared is not None
+
+    # Act
+    unit = declared.get_unit("calliope")
+
+    # Assert
+    assert unit == load_registry().entries[source].unit
+
+
 def test_the_four_global_settings_are_declared_as_settings() -> None:
     # Act
     registry = load_registry()
@@ -163,6 +189,43 @@ def test_series_capability_follows_resample_method() -> None:
     assert not any(
         entry.series for entry in registry.entries.values() if entry.kind is EntryKind.LOOKUP
     )
+
+
+def test_the_series_capable_parameters_are_the_expected_set() -> None:
+    # The narrowing check refuses taking series capability away, so this set must only
+    # change on purpose.
+    # Arrange
+    expected = {
+        "cost_export",
+        "cost_flow_in",
+        "cost_flow_out",
+        "cost_source_use",
+        "distance",
+        "flow_in_eff",
+        "flow_in_eff_per_distance",
+        "flow_out_eff",
+        "flow_out_eff_per_distance",
+        "flow_out_min_relative",
+        "flow_out_parasitic_eff",
+        "sink_use_equals",
+        "sink_use_max",
+        "sink_use_min",
+        "source_eff",
+        "source_use_equals",
+        "source_use_max",
+        "source_use_min",
+        "storage_discharge_depth",
+        "storage_loss",
+        "timestep_resolution",
+        "timestep_weights",
+    }
+
+    # Act
+    registry = load_registry()
+
+    # Assert
+    series = {name for name, entry in registry.entries.items() if entry.series}
+    assert series == expected
 
 
 @requires_calliope

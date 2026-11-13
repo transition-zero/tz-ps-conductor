@@ -27,6 +27,7 @@ from tz_ps_datawarehouse import (
     build_persistence,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import ProjectModel
 
 _SHORT_SECONDS = 0.5
@@ -57,8 +58,7 @@ def _restart(server: PostgresServer) -> None:
 def _start_warehouse(url: str, **limits: Any) -> Iterator[Warehouse]:
     storage = StorageConfig(
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=url,
-        postgresql_limits=PostgresqlLimits(**limits),
+        warehouse_settings=PostgresqlSettings(url=url, limits=PostgresqlLimits(**limits)),
     )
     with ExitStack() as running:
         warehouse = build_warehouse(storage)
@@ -82,7 +82,7 @@ def test_a_call_after_the_server_restarts_succeeds(
 
 
 @contextmanager
-def _hold_a_lock_on(url: str, table: str) -> Iterator[None]:
+def _hold_a_lock_on(url: str, table: str) -> Iterator[threading.Event]:
     is_held, release = threading.Event(), threading.Event()
     holder = threading.Thread(
         target=lambda: asyncio.run(_lock_the_table(url, table, is_held, release)), daemon=True
@@ -90,7 +90,7 @@ def _hold_a_lock_on(url: str, table: str) -> Iterator[None]:
     holder.start()
     assert is_held.wait(timeout=10)
     try:
-        yield
+        yield release
     finally:
         release.set()
         holder.join(timeout=10)
@@ -146,8 +146,8 @@ def test_a_call_longer_than_the_configured_call_timeout_fails(postgresql_url: st
     assert waited < _LOCK_HELD_SECONDS
 
 
-_CALL_SECONDS = 3.0
-"""How long the call holding the only connection waits before it is cancelled."""
+_WAIT_SECONDS = 1.0
+"""How long the lock is held after a store starts its read."""
 
 
 @pytest.mark.parametrize(
@@ -159,12 +159,16 @@ def test_a_call_waits_for_a_pooled_connection_only_once_the_configured_pool_is_f
     # Arrange
     limits = {"pool_size": pool_size, "max_overflow": max_overflow}
     with (
-        _start_warehouse(postgresql_url, **limits, call_timeout_seconds=_CALL_SECONDS) as warehouse,
-        _hold_a_lock_on(postgresql_url, "network"),
+        _start_warehouse(
+            postgresql_url, **limits, call_timeout_seconds=_LOCK_HELD_SECONDS
+        ) as warehouse,
+        _hold_a_lock_on(postgresql_url, "network") as release_the_lock,
     ):
         holder = threading.Thread(target=_list_networks_until_cancelled, args=(warehouse,))
         holder.start()
-        time.sleep(_SHORT_SECONDS)
+        _wait_until_a_statement_waits_on_a_lock(postgresql_url)
+        releaser = threading.Timer(_WAIT_SECONDS, release_the_lock.set)
+        releaser.start()
         started = time.monotonic()
 
         # Act
@@ -172,9 +176,33 @@ def test_a_call_waits_for_a_pooled_connection_only_once_the_configured_pool_is_f
         waited = time.monotonic() - started
 
         holder.join(timeout=10)
+        releaser.join()
 
     # Assert
-    assert (waited > _CALL_SECONDS / 2) is is_full
+    assert (waited > _WAIT_SECONDS / 2) is is_full
+
+
+def _wait_until_a_statement_waits_on_a_lock(url: str) -> None:
+    """The waiting statement holds a pooled connection."""
+    asyncio.run(_poll_for_a_lock_wait(url))
+
+
+async def _poll_for_a_lock_wait(url: str) -> None:
+    # Autocommit: pg_stat_activity is read once per transaction.
+    engine = create_async_engine(url, poolclass=NullPool, isolation_level="AUTOCOMMIT")
+    try:
+        async with engine.connect() as connection:
+            async with asyncio.timeout(10):
+                while not (await connection.execute(text(_LOCK_WAITERS))).scalar_one():
+                    await asyncio.sleep(0.02)
+    finally:
+        await engine.dispose()
+
+
+_LOCK_WAITERS = (
+    "SELECT count(*) > 0 FROM pg_stat_activity "
+    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+)
 
 
 def _list_networks_until_cancelled(warehouse: Warehouse) -> None:
@@ -188,8 +216,7 @@ def _list_networks_until_cancelled(warehouse: Warehouse) -> None:
 def _start_persistence(url: str, **limits: Any) -> Iterator[Persistence]:
     storage = StorageConfig(
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=url,
-        postgresql_limits=PostgresqlLimits(**limits),
+        warehouse_settings=PostgresqlSettings(url=url, limits=PostgresqlLimits(**limits)),
     )
     with ExitStack() as running:
         persistence = build_persistence(storage)
@@ -200,6 +227,8 @@ def _start_persistence(url: str, **limits: Any) -> Iterator[Persistence]:
 _STORE_READS: dict[str, Callable[[Persistence], object]] = {
     "run-store": lambda persistence: persistence.run_store.exists("run-1"),
     "import-store": lambda persistence: persistence.import_store.list_pending_dispatches(),
+    "workflow-run-store": lambda persistence: persistence.workflow_run_store.list_unowned_runs(0.0),
+    "heartbeat-store": lambda persistence: persistence.heartbeat_store.list_live_executor_ids(0.0),
 }
 
 
@@ -208,16 +237,18 @@ def test_each_store_waits_for_the_one_connection_the_warehouse_holds(
     postgresql_url: str, read: Callable[[Persistence], object]
 ) -> None:
     # Arrange
-    limits = {"pool_size": 1, "max_overflow": 0, "call_timeout_seconds": _CALL_SECONDS}
+    limits = {"pool_size": 1, "max_overflow": 0, "call_timeout_seconds": _LOCK_HELD_SECONDS}
     with (
         _start_persistence(postgresql_url, **limits) as persistence,
-        _hold_a_lock_on(postgresql_url, "network"),
+        _hold_a_lock_on(postgresql_url, "network") as release_the_lock,
     ):
         holder = threading.Thread(
             target=_list_networks_until_cancelled, args=(persistence.warehouse,)
         )
         holder.start()
-        time.sleep(_SHORT_SECONDS)
+        _wait_until_a_statement_waits_on_a_lock(postgresql_url)
+        releaser = threading.Timer(_WAIT_SECONDS, release_the_lock.set)
+        releaser.start()
         started = time.monotonic()
 
         # Act
@@ -225,9 +256,10 @@ def test_each_store_waits_for_the_one_connection_the_warehouse_holds(
         waited = time.monotonic() - started
 
         holder.join(timeout=10)
+        releaser.join()
 
     # Assert
-    assert waited > _CALL_SECONDS / 2
+    assert waited > _WAIT_SECONDS / 2
 
 
 @pytest.mark.parametrize("read", _STORE_READS.values(), ids=_STORE_READS.keys())
@@ -258,7 +290,10 @@ def test_a_persistence_that_fails_to_build_leaves_no_loop_thread(
 ) -> None:
     # Arrange
     monkeypatch.setattr(failing_step, _fail_to_build)
-    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
+    )
     before = _count_loop_threads()
 
     # Act
@@ -293,8 +328,9 @@ def test_a_start_against_a_server_that_never_answers_fails_after_the_connect_tim
     with _start_a_server_that_never_answers() as url:
         storage = StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=url,
-            postgresql_limits=PostgresqlLimits(connect_timeout_seconds=_SHORT_SECONDS),
+            warehouse_settings=PostgresqlSettings(
+                url=url, limits=PostgresqlLimits(connect_timeout_seconds=_SHORT_SECONDS)
+            ),
         )
         started = time.monotonic()
 

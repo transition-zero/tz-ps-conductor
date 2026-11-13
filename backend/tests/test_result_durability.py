@@ -11,8 +11,15 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import RunFilter, RunRequest, RunStore, StorageConfig
+from tz_ps_datawarehouse import (
+    RunFilter,
+    RunRequest,
+    RunStore,
+    StorageConfig,
+    build_solved_network_writer,
+)
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
@@ -88,6 +95,7 @@ class _FauxFramework(Framework):
                         series_support=SeriesSupport.OPTIONAL,
                         display_name="p",
                         is_output_field=True,
+                        kind=AttributeKind.RESULT,
                     ),
                 ),
             ),
@@ -157,7 +165,9 @@ def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(store),
+        handover=HandoverSpace(
+            store, build_solved_network_writer(StorageConfig(root_path=str(root)))
+        ),
     )
     executor.bind(runner.worker)
     return runner
@@ -216,7 +226,9 @@ def _store_the_baseline() -> NetworkRef:
 def solved(tmp_path: Path) -> _Solved:
     baseline = _store_the_baseline()
     run_id = _runner(tmp_path).solve(
-        RunRequest(input=StoredVersionInput(network=baseline), target=NewVersionTarget())
+        RunRequest(
+            method="optimize", input=StoredVersionInput(network=baseline), target=NewVersionTarget()
+        )
     )
     assert _runner(tmp_path).get_status(run_id) is JobStatus.SUCCEEDED
     return _Solved(tmp_path, baseline)
@@ -261,7 +273,9 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
     runner = _runner_storing_in(store, tmp_path)
     run_id = runner.solve(
         RunRequest(
-            input=StoredVersionInput(network=_store_the_baseline()), target=NewVersionTarget()
+            method="optimize",
+            input=StoredVersionInput(network=_store_the_baseline()),
+            target=NewVersionTarget(),
         )
     )
     assert runner.get_status(run_id) is JobStatus.RUNNING
@@ -286,7 +300,9 @@ def test_a_repaired_run_still_serves_its_results(tmp_path: Path) -> None:
     runner = _runner_storing_in(store, tmp_path)
     run_id = runner.solve(
         RunRequest(
-            input=StoredVersionInput(network=_store_the_baseline()), target=NewVersionTarget()
+            method="optimize",
+            input=StoredVersionInput(network=_store_the_baseline()),
+            target=NewVersionTarget(),
         )
     )
     runner.record_outcome(runner.get_latest_job(run_id).job_id, Outcome.build_success())

@@ -6,11 +6,18 @@ except the names below; the whole-network checks then refuse a family held at tw
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Iterable, Mapping
 from typing import Final
 
-from tz_ps_models import ComponentType, PortFamily
+from tz_ps_expressions import AttributeKind
+from tz_ps_models import (
+    ComponentType,
+    ParameterGroup,
+    PortFamily,
+    build_group_order,
+)
 from tz_ps_models.parameter import (
     FieldReference,
     ParameterType,
@@ -23,6 +30,13 @@ from tz_ps_models.parameter import (
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.attribute_names import sort_dimensions
 from tz_ps_calliope.registry import Dtype, Entry, EntryKind, Registry
+from tz_ps_calliope.registry.attribute_groups import (
+    GROUP_BY_NAME,
+    PAIRED_INPUTS,
+    POSITION_BY_NAME,
+)
+
+logger = logging.getLogger(__name__)
 
 GLOBAL: Final = "Global"
 NODE: Final = "Node"
@@ -62,6 +76,15 @@ _TYPES: Final = (
 
 _INPUT_KINDS: Final = frozenset({EntryKind.PARAMETER, EntryKind.LOOKUP})
 
+_KINDS: Final[Mapping[EntryKind, AttributeKind]] = {
+    EntryKind.PARAMETER: AttributeKind.INPUT,
+    EntryKind.LOOKUP: AttributeKind.INPUT,
+    EntryKind.SETTING: AttributeKind.INPUT,
+    EntryKind.VARIABLE: AttributeKind.VARIABLE,
+    EntryKind.GLOBAL_EXPRESSION: AttributeKind.RESULT,
+    EntryKind.POSTPROCESSED: AttributeKind.RESULT,
+}
+
 _VALUE_TYPES: Final[Mapping[Dtype | None, ValueType]] = {
     None: ValueType.FLOAT,
     Dtype.FLOAT: ValueType.FLOAT,
@@ -87,14 +110,27 @@ def _build_component_type(
     registry: Registry, name: str, url_token: str, description: str
 ) -> ComponentType:
     declared = _list_declared_entries(registry, name)
+    declared_inputs = {
+        entry.name for entry in declared if entry.kind in _INPUT_KINDS | {EntryKind.SETTING}
+    }
+    parameter_types = (
+        *_build_identity_fields(name),
+        *(_build_parameter_type(name, entry, declared_inputs) for entry in declared),
+    )
     return ComponentType(
         name=name,
         framework_name=FRAMEWORK_NAME,
         url_token=url_token,
         description=description,
-        parameter_types=(
-            *_build_identity_fields(name),
-            *(_build_parameter_type(entry) for entry in declared),
+        parameter_types=tuple(
+            build_group_order(
+                parameter_types,
+                name=lambda p: p.name,
+                is_input=lambda p: not p.is_output_field,
+                group=lambda p: p.group,
+                paired_input=lambda p: p.paired_input,
+                rank=lambda p: POSITION_BY_NAME.get(p.name, -1),
+            )
         ),
         port_families=tuple(_build_families(declared, name)),
     )
@@ -149,8 +185,10 @@ def _build_reference_field(name: str, target: str) -> ParameterType:
         display_name=name.capitalize(),
         description=f"The {target} this is at.",
         is_output_field=False,
+        kind=AttributeKind.INPUT,
         required=True,
         references=_build_required_reference(target),
+        group=ParameterGroup.BASICS,
     )
 
 
@@ -162,8 +200,24 @@ def _build_required_reference(target: str) -> FieldReference:
     )
 
 
-def _build_parameter_type(entry: Entry) -> ParameterType:
+def _build_parameter_type(type_name: str, entry: Entry, declared_inputs: set[str]) -> ParameterType:
     is_output = entry.kind not in _INPUT_KINDS and entry.kind is not EntryKind.SETTING
+    paired_input = None
+    if is_output:
+        paired_input = next(
+            (name for name in PAIRED_INPUTS.get(entry.name, ()) if name in declared_inputs), None
+        )
+    grouped_by = paired_input or entry.name
+    group = GROUP_BY_NAME.get(grouped_by)
+    if group is None:
+        logger.warning(
+            "%s.%s: no attribute group, so it is listed under Operation; add %r to "
+            "tz_ps_calliope/registry/attribute_groups.py.",
+            type_name,
+            entry.name,
+            grouped_by,
+        )
+        group = ParameterGroup.OPERATION
     return ParameterType(
         name=entry.name,
         framework_name=FRAMEWORK_NAME,
@@ -172,12 +226,15 @@ def _build_parameter_type(entry: Entry) -> ParameterType:
         display_name=entry.title or entry.name,
         description=entry.description or "",
         is_output_field=is_output,
+        kind=_KINDS[entry.kind],
         unit=entry.unit,
         default=entry.default,
         required=entry.name == "base_tech",
         references=_build_required_reference(NODE)
         if entry.name in ("link_from", "link_to")
         else None,
+        group=group,
+        paired_input=paired_input,
     )
 
 

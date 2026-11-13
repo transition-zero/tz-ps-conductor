@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
-from tz_ps_expressions import ConstraintSyntaxError, parse_constraint
+from tz_ps_expressions import AttributeKind, ConstraintSyntaxError, parse_constraint
 
 from tz_ps_models.types import NamedModel, StorableText
 
@@ -37,6 +37,10 @@ class ConstraintProblem:
     position: int | None = None
     """The 0-based offset in the expression, in code points, of the character at fault."""
 
+    end: int | None = None
+    """Just past what starts at ``position``, in code points; None exactly when
+    ``position`` is."""
+
     severity: ProblemSeverity = ProblemSeverity.ERROR
 
 
@@ -58,10 +62,7 @@ class ConstraintQuantity(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str
-    kind: str
-    """The framework's own word for how the quantity enters a solve. PyPSA's are
-    ``capacity`` (a variable when extendable, else a constant), ``dispatch`` and
-    ``input``; Calliope's are ``investment`` and ``dispatch``."""
+    kind: AttributeKind
 
     filter_keys: tuple[str, ...]
 
@@ -106,6 +107,8 @@ def list_syntax_problems(constraints: Sequence[CustomConstraint]) -> list[Constr
             parse_constraint(constraint.expression)
         except ConstraintSyntaxError as refusal:
             problems.append(
-                ConstraintProblem(index, constraint.name, refusal.message, refusal.position)
+                ConstraintProblem(
+                    index, constraint.name, refusal.message, refusal.position, refusal.end
+                )
             )
     return problems
