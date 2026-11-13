@@ -6,10 +6,10 @@ import type {
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
-import { type DataGridColumn, toColDef } from "./columns";
-import { useGridLocaleText } from "./locale-text";
-import { gridEdition } from "./register";
-import { gridTheme } from "./theme";
+import { type DataGridColumn, toColDef } from "@/components/data-grid/columns";
+import { useGridLocaleText } from "@/components/data-grid/locale-text";
+import { gridEdition } from "@/components/data-grid/register";
+import { gridTheme } from "@/components/data-grid/theme";
 
 interface DataGridProps<TRow> {
 	"aria-label": string;

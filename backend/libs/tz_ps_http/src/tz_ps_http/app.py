@@ -40,6 +40,7 @@ from tz_ps_models import (
     InvalidConstraintsError,
     InvalidDerivedValuesError,
     InvalidNetworkValuesError,
+    InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
     MethodNotApplicableError,
     UnknownComponentTypeError,
@@ -353,6 +354,14 @@ def _build_constraint_error(
     )
 
 
+def _build_snapshot_weighting_problems(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(location=problem.location, message=problem.message)
+        for problem in cast(InvalidSnapshotWeightingsError, exc).problems
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 def _build_refused_solve_params_detail(exc: Exception) -> str:
     count = len(cast(InvalidSolveParamsError, exc).failures)
     return f"the solve params hold {count} problem{'' if count == 1 else 's'}"
@@ -578,6 +587,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         _build_invalid_derived_values_detail,
         _build_derived_value_problems,
         log_detail=str,
+    ),
+    InvalidSnapshotWeightingsError: Problem(
+        422,
+        "invalid-snapshot-weightings",
+        "Invalid snapshot weightings",
+        members=_build_snapshot_weighting_problems,
     ),
     InvalidSolveParamsError: Problem(
         422,

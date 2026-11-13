@@ -59,6 +59,7 @@ import type { DescriptionComparison } from './descriptionComparison.ts';
 import type { NetworkVersion } from './networkVersion.ts';
 import type { NetworkVersionComparisonComponents } from './networkVersionComparisonComponents.ts';
 import type { SeriesComparison } from './seriesComparison.ts';
+import type { SnapshotWeightingsComparison } from './snapshotWeightingsComparison.ts';
 import type { TimestepsComparison } from './timestepsComparison.ts';
 
 /**
@@ -82,5 +83,6 @@ export interface NetworkVersionComparison {
   series: SeriesComparison;
   constraints: ConstraintComparison;
   derived_values: DerivedValueComparison;
+  snapshot_weightings: SnapshotWeightingsComparison;
   summary: ComparisonSummary;
 }

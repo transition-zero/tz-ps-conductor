@@ -6,8 +6,10 @@ cannot express or answers differently (the gaps), and what works without change.
 below is asserted in a notebook in this directory.
 
 The gaps are measured with PyPSA 1.4.0 and HiGHS 1.15.1. The notebooks check each gap, so
-this report changes only when a gap closes or changes, not after each run. CI does not run
-the notebooks, because they added about 40 minutes to each backend test job.
+this report changes only when a gap closes or changes, not after each run. CI runs
+example-3 with the other backend tests, and the notebooks marked `pypsa_weightings` in
+`backend/tests/test_examples_notebooks.py` in a job of their own. It does not run the
+others, because together they added about 40 minutes to each backend test job.
 [Run the assessment](#run-the-assessment) says how to run them and when to update this
 report.
 
@@ -80,7 +82,6 @@ Ordered by impact. A wrong answer with no warning comes first, because a user ca
 
 | # | Gap | Kind | Examples affected | Workaround |
 |---|---|---|---|---|
-| 1 | [Snapshot weightings](#1-snapshot-weightings) | Silent loss, wrong answer | 13 | Scale each cost type by hand |
 | 2 | [Custom constraints sum over the whole horizon only](#2-custom-constraints-sum-over-the-whole-horizon-only) | Wrong answer, refused | 4 | None |
 | 3 | [No access to the optimisation model](#3-no-access-to-the-optimisation-model) | No API | 11 | Some, case by case |
 | 4 | [Investment periods, and `build_year` and `lifetime` ignored](#4-investment-periods) | No API, silent loss | 1 | None |
@@ -96,48 +97,6 @@ Ordered by impact. A wrong answer with no warning comes first, because a user ca
 
 ## The gaps
 
-### 1. Snapshot weightings
-
-The composer has no snapshot weightings. `Network` has no attribute or method for them, and
-only components and timesteps reach PyPSA (`backend/libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/statics.py`).
-Every snapshot therefore weighs 1 hour.
-
-- **Import drops them with no warning.** `Network.load_network_file` and `Network.import_network`
-  read `model_energy.nc` (weight 3) and the solve answers as if the weight were 1.
-- **The answer is wrong, not refused.** In every case below the composer's objective equals
-  PyPSA's at unit weights, so the translation is right and only the weighting is lost.
-
-| Example | Composer | PyPSA |
-|---|---|---|
-| capacity-expansion-planning-single-node | 4.152e9 EUR | 10.218e9 EUR |
-| islanded-methanol-production | 157.7 M EUR | 223.6 M EUR |
-| 3-node-cem | 2.284e9 AUD | 6.851e9 AUD |
-| sector-coupling-single-node | 112.18e9 EUR | 142.82e9 EUR |
-| stochastic-optimization (medium gas price) | 0.375 M EUR | 0.996 M EUR |
-| demand-elasticity | 51,535,977 | 69,652,466 |
-| modular-expansion | 6,296,009,122 | 6,552,466,805 |
-| periodic-operational-limits | 5,556,028,673 | 6,825,120,818 |
-| piecewise-constraints | 6,811,008,673 | 8,286,519,604 |
-| replace-generator-storage-units-with-store | 14,831,268.91 | 15,881,838.61 |
-| generation-investment-screening-curve | 1,016,000, coal only | 14,706, coal, gas and load shedding |
-| maintenance-scheduling (weighted case) | 35,600, 6 snapshots out | 20,400, 2 snapshots out |
-| transport-delay (weighted cases) | same objective, different pipeline flows | |
-
-Two consequences are easy to miss:
-
-- **`overnight_cost` is charged for the hours modelled.** PyPSA multiplies the annuity of
-  `overnight_cost` by `n.nyears`, the summed weightings divided by 8760 (`pypsa/costs.py`,
-  `periodized_cost`). With 3-hourly snapshots at weight 1, the composer charges a third of
-  the annuity. A full hourly year, as in example-3, is not affected.
-- **Durations count snapshots, not hours.** A `maintenance_duration` of 6 hours over 3-hour
-  snapshots takes 6 snapshots out, not 2. A Link `delay` is counted the same way.
-
-**Workaround.** Weight each cost by hand: multiply `marginal_cost` and `overnight_cost` by the
-weight, divide `max_hours` by it, divide Store `e_nom` and `e_initial` by it and multiply the
-Store's cost per unit of energy by it, then divide bus prices by it afterwards. Leave
-`fom_cost` and a hand-made `capital_cost` alone. This matches PyPSA to a relative tolerance
-of 1e-4 in every notebook that uses it, but it differs by cost type and is easy to get wrong.
-
 ### 2. Custom constraints sum over the whole horizon only
 
 A custom constraint on a dispatch quantity (`Generator.p`, `Link.p0`, `Link.p1`,
@@ -149,7 +108,7 @@ cannot hold for each snapshot, and it cannot pick a time window.
 |---|---|---|
 | power-to-gas-boiler-chp | Back-pressure and fuel-line limits for each snapshot | Without them the model solves, with no warning, to 75,351 against PyPSA's 162,254, and breaks the back-pressure limit by 7.5 MW in a snapshot. |
 | reserve-power | A new `p_reserve` variable and reserve limits for each snapshot | `p_reserve` is refused as an attribute and as a constraint quantity. 1,954 against 2,303. |
-| periodic-operational-limits | Monthly minimum and maximum CCGT energy | One annual bound is the closest the grammar allows. It does not bind: 5,556,028,673 against 5,652,675,890. |
+| periodic-operational-limits | Monthly minimum and maximum CCGT energy | One annual bound is the closest the grammar allows. It does not bind: 6,825,120,818 against 6,939,903,613. |
 | line-loading-limits | A rolling two-snapshot overload budget on a line | No line flow quantity, no new variable, no window. 5,867 against 4,667. |
 
 What works: a linear relation between capacities, with coefficients. This covers the
@@ -210,8 +169,8 @@ as numbers.
 ### 9. Statistics
 
 There is no equivalent of `n.statistics` (supply, revenue, market value, capex, opex,
-energy balance). Notebooks rebuild what they need from prices and dispatch. That is only
-correct when every snapshot weighs 1 (gap 1).
+energy balance). Notebooks rebuild what they need from prices and dispatch, and must weight
+each snapshot by its weighting to do so.
 
 ### 10. Solve options
 
@@ -253,9 +212,9 @@ These matched PyPSA exactly and need no change:
   costs, time-varying start-up costs, ramp limits, `linearized_unit_commitment`.
 - Modular capacity (`p_nom_mod`) on generators and links, with and without commitment.
 - Maintenance scheduling (`maintainable`, `maintenance_duration`, `maintenance_pu`,
-  `maintenance_events`), when snapshots weigh 1.
+  `maintenance_events`), with `maintenance_duration` in weighted hours.
 - Multi-port links (`bus2`, `bus3`, negative efficiencies), time-varying efficiency, Store
-  standing loss, `e_min_pu` series, link `delay` and `delay2` at weight 1.
+  standing loss, `e_min_pu` series, link `delay` and `delay2` in weighted hours.
 - `GlobalConstraint` (`primary_energy`) with its dual, Carrier `co2_emissions`.
 - Piecewise capital cost, marginal cost and efficiency curves through `set_curve`, including
   a non-convex curve as a MIP.
@@ -264,7 +223,10 @@ These matched PyPSA exactly and need no change:
   optimisation.
 - Duals: bus prices, custom constraint duals, and, with `assign_all_duals` (on by default), the link and line
   `mu_lower` and `mu_upper`.
-- `overnight_cost`, `discount_rate`, `lifetime` and `fom_cost` at weight 1.
+- `overnight_cost`, `discount_rate`, `lifetime` and `fom_cost`, with the annuity charged for
+  the summed objective weightings over 8760 hours.
+- Snapshot weightings (`objective`, `generators` and `stores`), set on the network or kept
+  from an imported file, including weightings that differ from each other and from 1.
 - `slice_timesteps` in place of `optimize(snapshots=...)`.
 
 Not composer gaps, though an upstream notebook trips on them:
@@ -296,43 +258,43 @@ the EEV and VSS evaluation in stochastic-optimization.
 
 | Example | Notebook | Matches PyPSA | Gaps |
 |---|---|---|---|
-| 3-node-cem | [expand_capacity_across_three_regions](3-node-cem/expand_capacity_across_three_regions.ipynb) | With workaround | 1, 3 |
+| 3-node-cem | [expand_capacity_across_three_regions](3-node-cem/expand_capacity_across_three_regions.ipynb) | Yes | 3 |
 | ac-dc-lopf | [optimise_a_meshed_ac_dc_network_from_a_file](ac-dc-lopf/optimise_a_meshed_ac_dc_network_from_a_file.ipynb) | Yes | - |
 | battery-electric-vehicle-charging | [charge_a_vehicle_from_workplace_solar](battery-electric-vehicle-charging/charge_a_vehicle_from_workplace_solar.ipynb) | Yes | - |
 | biomass-synthetic-fuels-carbon-management | [manage_carbon_with_biomass_and_synthetic_fuels](biomass-synthetic-fuels-carbon-management/manage_carbon_with_biomass_and_synthetic_fuels.ipynb) | Yes | - |
-| capacity-expansion-planning-single-node | [plan_capacity_for_one_electricity_node](capacity-expansion-planning-single-node/plan_capacity_for_one_electricity_node.ipynb) | With workaround | 1 |
+| capacity-expansion-planning-single-node | [plan_capacity_for_one_electricity_node](capacity-expansion-planning-single-node/plan_capacity_for_one_electricity_node.ipynb) | Yes | - |
 | cfd-ppa-settlement | [settle_cfds_and_ppas_on_a_solved_market](cfd-ppa-settlement/settle_cfds_and_ppas_on_a_solved_market.ipynb) | Yes | 9, 10 |
 | chained-hydro-reservoirs | [size_turbines_on_chained_reservoirs](chained-hydro-reservoirs/size_turbines_on_chained_reservoirs.ipynb) | Yes | - |
 | chp-fixed-heat-power-ratio | [size_a_combined_heat_and_power_plant](chp-fixed-heat-power-ratio/size_a_combined_heat_and_power_plant.ipynb) | Yes | - |
 | committable-extendable | [commit_and_size_a_generator_together](committable-extendable/commit_and_size_a_generator_together.ipynb) | Yes | 10 |
-| demand-elasticity | [make_demand_elastic](demand-elasticity/make_demand_elastic.ipynb) | With workaround | 1 |
+| demand-elasticity | [make_demand_elastic](demand-elasticity/make_demand_elastic.ipynb) | Yes | - |
 | demand-supply-bids | [clear_supply_and_demand_bids](demand-supply-bids/clear_supply_and_demand_bids.ipynb) | Yes | 3 |
 | example-1 | [build_the_two_zone_market](example-1/build_the_two_zone_market.ipynb) | Yes | - |
 | example-2 | [build_the_three_zone_market_with_power_flow](example-2/build_the_three_zone_market_with_power_flow.ipynb) | Optimisation only | 3, 6 |
 | example-3 | [build_the_data_centre_network](example-3/build_the_data_centre_network.ipynb) | Yes | - |
 | fbmc-building-domain | [build_a_flow_based_domain_and_clear_the_market](fbmc-building-domain/build_a_flow_based_domain_and_clear_the_market.ipynb) | Yes | 8 |
 | fbmc-simple-example | [clear_a_market_inside_a_flow_based_domain](fbmc-simple-example/clear_a_market_inside_a_flow_based_domain.ipynb) | Yes | 3 |
-| generation-investment-screening-curve | [size_generators_from_a_load_duration_curve](generation-investment-screening-curve/size_generators_from_a_load_duration_curve.ipynb) | With workaround | 1 |
+| generation-investment-screening-curve | [size_generators_from_a_load_duration_curve](generation-investment-screening-curve/size_generators_from_a_load_duration_curve.ipynb) | Yes | - |
 | imperfect-competition | [compare_competition_and_cournot_in_one_market](imperfect-competition/compare_competition_and_cournot_in_one_market.ipynb) | With workaround | 3 |
-| islanded-methanol-production | [make_methanol_on_an_island](islanded-methanol-production/make_methanol_on_an_island.ipynb) | With workaround | 1 |
+| islanded-methanol-production | [make_methanol_on_an_island](islanded-methanol-production/make_methanol_on_an_island.ipynb) | Yes | - |
 | line-loading-limits | [limit_line_loading_on_a_three_bus_triangle](line-loading-limits/limit_line_loading_on_a_three_bus_triangle.ipynb) | All but the overload budget | 2, 3 |
-| maintenance-scheduling | [schedule_generator_maintenance](maintenance-scheduling/schedule_generator_maintenance.ipynb) | All but the weighted case | 1 |
+| maintenance-scheduling | [schedule_generator_maintenance](maintenance-scheduling/schedule_generator_maintenance.ipynb) | Yes | - |
 | modular-committable | [commit_modules_of_a_generator_and_a_link](modular-committable/commit_modules_of_a_generator_and_a_link.ipynb) | Yes | 3 |
-| modular-expansion | [size_a_nuclear_plant_in_modules](modular-expansion/size_a_nuclear_plant_in_modules.ipynb) | With workaround | 1 |
+| modular-expansion | [size_a_nuclear_plant_in_modules](modular-expansion/size_a_nuclear_plant_in_modules.ipynb) | Yes | - |
 | multi-investment-optimisation | [plan_investments_across_four_periods](multi-investment-optimisation/plan_investments_across_four_periods.ipynb) | No | 4 |
 | negative-prices-kvl-baker | [show_negative_prices_from_a_congested_line](negative-prices-kvl-baker/show_negative_prices_from_a_congested_line.ipynb) | Yes | - |
-| periodic-operational-limits | [limit_a_generator_by_month](periodic-operational-limits/limit_a_generator_by_month.ipynb) | Baseline only | 1, 2, 3, 12 |
-| piecewise-constraints | [price_an_electrolyser_with_piecewise_curves](piecewise-constraints/price_an_electrolyser_with_piecewise_curves.ipynb) | With workaround | 1, 10 |
+| periodic-operational-limits | [limit_a_generator_by_month](periodic-operational-limits/limit_a_generator_by_month.ipynb) | Baseline only | 2, 3, 12 |
+| piecewise-constraints | [price_an_electrolyser_with_piecewise_curves](piecewise-constraints/price_an_electrolyser_with_piecewise_curves.ipynb) | Yes | 10 |
 | power-to-gas-boiler-chp | [model_a_boiler_and_chp_with_a_feasible_operating_region](power-to-gas-boiler-chp/model_a_boiler_and_chp_with_a_feasible_operating_region.ipynb) | No | 2, 3 |
 | power-to-heat-water-tank | [store_heat_in_a_water_tank](power-to-heat-water-tank/store_heat_in_a_water_tank.ipynb) | Yes | - |
-| replace-generator-storage-units-with-store | [replace_a_storage_unit_with_a_store](replace-generator-storage-units-with-store/replace_a_storage_unit_with_a_store.ipynb) | With workaround | 1, 3 |
+| replace-generator-storage-units-with-store | [replace_a_storage_unit_with_a_store](replace-generator-storage-units-with-store/replace_a_storage_unit_with_a_store.ipynb) | Yes | 3 |
 | reserve-power | [dispatch_four_generators_with_a_reserve_requirement](reserve-power/dispatch_four_generators_with_a_reserve_requirement.ipynb) | Without reserve only | 2, 3 |
 | scigrid-sclopf | [dispatch_the_german_grid_with_the_n_minus_0_lopf](scigrid-sclopf/dispatch_the_german_grid_with_the_n_minus_0_lopf.ipynb) | N-0 only | 7 |
-| sector-coupling-single-node | [couple_heat_hydrogen_gas_and_vehicles_to_one_node](sector-coupling-single-node/couple_heat_hydrogen_gas_and_vehicles_to_one_node.ipynb) | With workaround | 1, 13 |
+| sector-coupling-single-node | [couple_heat_hydrogen_gas_and_vehicles_to_one_node](sector-coupling-single-node/couple_heat_hydrogen_gas_and_vehicles_to_one_node.ipynb) | With workaround | 13 |
 | simple-electricity-market-examples | [build_electricity_markets_from_one_zone_to_three](simple-electricity-market-examples/build_electricity_markets_from_one_zone_to_three.ipynb) | Yes | - |
-| stochastic-optimization | [plan_generation_under_gas_price_uncertainty](stochastic-optimization/plan_generation_under_gas_price_uncertainty.ipynb) | With workaround | 1, 5 |
+| stochastic-optimization | [plan_generation_under_gas_price_uncertainty](stochastic-optimization/plan_generation_under_gas_price_uncertainty.ipynb) | With workaround | 5 |
 | tracing-infeasibilities | [trace_an_infeasible_solve](tracing-infeasibilities/trace_an_infeasible_solve.ipynb) | Same status | 11 |
 | transformer-example | [optimise_transformers_with_taps_and_phase_shifts](transformer-example/optimise_transformers_with_taps_and_phase_shifts.ipynb) | Optimisation only | 6 |
-| transport-delay | [send_flow_through_a_delayed_pipeline](transport-delay/send_flow_through_a_delayed_pipeline.ipynb) | All but the weighted cases | 1 |
+| transport-delay | [send_flow_through_a_delayed_pipeline](transport-delay/send_flow_through_a_delayed_pipeline.ipynb) | Yes | - |
 | uc-prices | [price_a_unit_commitment_market](uc-prices/price_a_unit_commitment_market.ipynb) | Yes | - |
 | unit-commitment | [commit_generators_with_operating_limits](unit-commitment/commit_generators_with_operating_limits.ipynb) | Yes | - |
