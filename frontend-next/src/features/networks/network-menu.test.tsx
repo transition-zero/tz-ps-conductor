@@ -131,6 +131,9 @@ test("a rename shows the new name before the server answers", async () => {
 	expect(
 		section.getByRole("button", { name: "Actions for base 2030" }),
 	).toBeDisabled();
+	expect(
+		section.getByRole("link", { name: "base 2030" }).closest("[inert]"),
+	).not.toBeNull();
 	answer();
 	expect(await screen.findByText("Renamed to base 2030")).toBeVisible();
 	await waitFor(() =>
@@ -138,6 +141,9 @@ test("a rename shows the new name before the server answers", async () => {
 			section.getByRole("button", { name: "Actions for base 2030" }),
 		).toBeEnabled(),
 	);
+	expect(
+		section.getByRole("link", { name: "base 2030" }).closest("[inert]"),
+	).toBeNull();
 });
 
 test("a refused rename puts the old name back and shows the server's refusal", async () => {

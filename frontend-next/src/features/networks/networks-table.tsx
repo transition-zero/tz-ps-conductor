@@ -9,6 +9,7 @@ import {
 } from "@/components/data-grid";
 import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
+import { useRenaming } from "@/features/networks/use-renaming";
 import { UNASSIGNED } from "@/features/projects/constants";
 import { ProjectName } from "@/features/projects/project-name";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -88,6 +89,7 @@ function UpdatedCell({ value }: Cell<string>) {
 export function NetworksTable({ networks }: { networks: NetworkSummary[] }) {
 	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
+	const renaming = useRenaming();
 	const columns = useMemo<DataGridColumn<NetworkSummary>[]>(() => {
 		const count = (type: string, headerName: string) => ({
 			...PLAIN,
@@ -153,18 +155,20 @@ export function NetworksTable({ networks }: { networks: NetworkSummary[] }) {
 	}, [t, i18n]);
 
 	return (
-		<DataGrid
-			aria-label={t`Networks`}
-			columns={columns}
-			rows={networks}
-			rowId={networkId}
-			fitRows
-			onRowOpen={(network) =>
-				void navigate({
-					to: "/projects/$project/networks/$name",
-					params: { project: network.project, name: network.name },
-				})
-			}
-		/>
+		<div inert={renaming}>
+			<DataGrid
+				aria-label={t`Networks`}
+				columns={columns}
+				rows={networks}
+				rowId={networkId}
+				fitRows
+				onRowOpen={(network) =>
+					void navigate({
+						to: "/projects/$project/networks/$name",
+						params: { project: network.project, name: network.name },
+					})
+				}
+			/>
+		</div>
 	);
 }
