@@ -109,6 +109,7 @@ norecursedirs = ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules"
 markers = [
     "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
     "pypsa_coverage: runs a PyPSA coverage port; skipped unless --pypsa-coverage is given",
+    "pypsa_weightings: a PyPSA coverage port that CI's pypsa-weightings job runs (see tests/test_examples_notebooks.py)",
     "calliope: a Calliope test, run by CI's Calliope shard alone (see conftest.py)",
     "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
     "memory: bounds what an operation holds in memory; CI runs it nightly, not on a pull request",
