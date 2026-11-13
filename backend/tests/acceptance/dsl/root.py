@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from tests.acceptance.drivers.factory import Drivers
+from tests.acceptance.dsl.import_ import ImportDsl
 from tests.acceptance.dsl.network import NetworkDsl
 from tests.acceptance.dsl.project import ProjectDsl
 from tests.acceptance.support.alias import Aliases
@@ -29,6 +30,7 @@ class Dsl:
         self._restore_warehouse = restore_warehouse
         self.project = ProjectDsl(self)
         self.network = NetworkDsl(self)
+        self.import_ = ImportDsl(self)
 
     @property
     def drivers(self) -> Drivers:

@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from tz_ps_testing.paths import BACKEND
@@ -32,7 +33,7 @@ def test_an_unknown_protocol_is_refused_naming_http_and_python() -> None:
     assert "python" in str(refused.value)
 
 
-def test_the_http_protocol_builds_drivers_on_the_server_it_starts() -> None:
+def test_the_http_protocol_builds_drivers_on_the_server_it_starts(tmp_path: Path) -> None:
     # Arrange
     started: list[str] = []
 
@@ -41,7 +42,7 @@ def test_the_http_protocol_builds_drivers_on_the_server_it_starts() -> None:
         return started[-1]
 
     # Act
-    drivers = build_drivers(AcceptanceProtocol.HTTP, start_server)
+    drivers = build_drivers(AcceptanceProtocol.HTTP, start_server, tmp_path)
 
     # Assert
     assert started == ["http://127.0.0.1:1234/"]
@@ -49,13 +50,13 @@ def test_the_http_protocol_builds_drivers_on_the_server_it_starts() -> None:
     assert drivers.network.base_url == "http://127.0.0.1:1234/"
 
 
-def test_the_python_protocol_builds_drivers_and_starts_no_server() -> None:
+def test_the_python_protocol_builds_drivers_and_starts_no_server(tmp_path: Path) -> None:
     # Arrange
     def start_server() -> str:
         raise AssertionError("the python protocol started a server")
 
     # Act
-    drivers = build_drivers(AcceptanceProtocol.PYTHON, start_server)
+    drivers = build_drivers(AcceptanceProtocol.PYTHON, start_server, tmp_path)
 
     # Assert
     assert isinstance(drivers.network, PythonNetworkDriver)

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 
 import pytest
 
@@ -40,9 +41,13 @@ def read_protocol(environment: Mapping[str, str]) -> AcceptanceProtocol:
         ) from None
 
 
-def build_drivers(protocol: AcceptanceProtocol, start_server: Callable[[], str]) -> Drivers:
-    """`start_server` answers the URL of a running server, and is called only for http."""
+def build_drivers(
+    protocol: AcceptanceProtocol, start_server: Callable[[], str], files: Path
+) -> Drivers:
+    """`start_server` answers the URL of a running server, and is called only for http.
+    `files` is the folder a driver writes a scenario's files to, outside the system under
+    test."""
     if protocol is AcceptanceProtocol.PYTHON:
-        return Drivers(PythonNetworkDriver(), PythonImportDriver(), PythonRunDriver())
+        return Drivers(PythonNetworkDriver(), PythonImportDriver(files), PythonRunDriver())
     url = start_server()
-    return Drivers(HttpNetworkDriver(url), HttpImportDriver(url), HttpRunDriver(url))
+    return Drivers(HttpNetworkDriver(url), HttpImportDriver(url, files), HttpRunDriver(url))

@@ -4,6 +4,8 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.acceptance.dsl.templates import NetworkTemplate
 
 Weighting = float | Sequence[float]
@@ -37,6 +39,10 @@ class NetworkDriver(Protocol):
     ) -> None:
         """The network is already in the warehouse, saved before snapshot weightings, holding
         ``series``."""
+        ...
+
+    def has_imported_network(self, project: str, network: str) -> None:
+        """The network is already in the project, imported by the import driver."""
         ...
 
     def has_series(
@@ -114,7 +120,36 @@ class NetworkDriver(Protocol):
 
 
 class ImportDriver(Protocol):
-    pass
+    """Every check raises AssertionError naming what it expected and what it found.
+
+    A driver holds one scenario's PyPSA file or network until it imports it, then the
+    network it imported into and what the import warned of."""
+
+    def has_project(self, project: str) -> None: ...
+
+    def has_pypsa_file(self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]) -> None:
+        """Writes the file with PyPSA, outside the system under test. A weighting left out
+        is 1 at every snapshot."""
+        ...
+
+    def has_pypsa_network(
+        self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]
+    ) -> None:
+        """A `pypsa.Network` in memory, as a notebook builds one."""
+        ...
+
+    def import_file(self, project: str, network: str, framework: str, path: Path | None) -> None:
+        """None imports the file ``has_pypsa_file`` wrote."""
+        ...
+
+    def import_network(self, project: str, network: str) -> None: ...
+
+    def confirm_no_warning_about(self, topic: str) -> None: ...
+
+    def confirm_weightings_unchanged_against_unweighted(self) -> None:
+        """Compares the imported version with a later version of the same network that
+        holds no snapshot weightings."""
+        ...
 
 
 class RunDriver(Protocol):

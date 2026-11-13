@@ -88,7 +88,15 @@ class TestClassifiedOmissions:
         model = imported.model
         assert not hasattr(model, "crs")
         assert not hasattr(model, "meta")
-        assert model.snapshot_weightings == {}
+
+    def test_the_snapshot_weightings_are_pypsas(
+        self, source: pypsa.Network, imported: Network
+    ) -> None:
+        expected = {
+            str(name): tuple(source.snapshot_weightings[name])
+            for name in source.snapshot_weightings.columns
+        }
+        assert imported.snapshot_weightings == expected
 
 
 class TestValues:

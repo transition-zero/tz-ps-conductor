@@ -90,8 +90,17 @@ _THREE_HOURLY_EXPANSION = BuiltTemplate(
 )
 
 TEMPLATES: Mapping[str, NetworkTemplate] = {
+    "model energy": FileTemplate(
+        "PyPSA", BACKEND / "tests" / "fixtures" / "pypsa_examples" / "model_energy.nc"
+    ),
     "three-hourly expansion": _THREE_HOURLY_EXPANSION,
     "national scale": FileTemplate(
         "Calliope", BACKEND / "tests" / "fixtures" / "calliope" / "national_scale.nc"
     ),
 }
+
+LEGACY_PYPSA_FILES: Mapping[float, Path] = {
+    3.0: BACKEND / "tests" / "fixtures" / "pypsa_legacy_snapshot_weightings.nc",
+}
+"""Each PyPSA file whose one `snapshots_weightings` variable holds the value it is keyed by,
+the form PyPSA wrote before it split it into three."""

@@ -70,7 +70,7 @@ def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
             server: ComposerServer = request.getfixturevalue("composer_server")
             return server.url
 
-        return Dsl(aliases, build_drivers(protocol, start_worker_server))
+        return Dsl(aliases, build_drivers(protocol, start_worker_server, tmp_path))
 
     servers: OwnServers = request.getfixturevalue("own_servers")
 
@@ -81,7 +81,7 @@ def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
             # points it at the test's.
             monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
             clear_dependencies()
-        return build_drivers(protocol, lambda: servers.start(storage).url)
+        return build_drivers(protocol, lambda: servers.start(storage).url, tmp_path)
 
     def restore_warehouse(kind: WarehouseFromBefore) -> Mapping[str, str]:
         url = (

@@ -20,7 +20,7 @@ from tz_ps_models import (
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
 
-from tz_ps_pypsa._constants import FRAMEWORK_NAME
+from tz_ps_pypsa._constants import FRAMEWORK_NAME, SNAPSHOT_WEIGHTING_NAMES
 from tz_ps_pypsa.constraint_check import (
     list_constraint_problems,
     list_derived_problems,
@@ -60,7 +60,7 @@ class PyPSAFramework(Framework):
 
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:
-        return ("objective", "generators", "stores")
+        return SNAPSHOT_WEIGHTING_NAMES
 
     @property
     def supports_constraints(self) -> bool:
