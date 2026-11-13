@@ -26,7 +26,7 @@ dependencies = [
 sqlite = ["sqlalchemy>=2", "alembic>=1.19.1"]
 # The PostgreSQL warehouse. asyncpg is async only, so SQLAlchemy needs its asyncio extra.
 # croniter checks the deleted networks schedule as DBOS does, so keep it on a range dbos accepts.
-postgresql = ["sqlalchemy[asyncio]>=2", "alembic>=1.19.1", "asyncpg>=0.30", "croniter>=6.2.4,<7"]
+postgresql = ["sqlalchemy[asyncio]>=2", "alembic>=1.19.1", "asyncpg>=0.30", "croniter>=6.2.4,<8"]
 
 # Each kind of warehouse this package ships. Another package announces a kind of its own
 # in the same group, and its class declares the kind that storage.warehouse_kind names.
