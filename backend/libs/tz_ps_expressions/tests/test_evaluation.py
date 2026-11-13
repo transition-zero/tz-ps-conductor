@@ -71,6 +71,13 @@ class _Source:
     def objective(self) -> float | None:
         return 1234.5
 
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return "generators"
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        return np.ones(2)
+
     def read_values(
         self,
         component_type: str,
@@ -110,6 +117,38 @@ class _WeightedSource(_Source):
     @property
     def timestep_weights(self) -> npt.NDArray[np.float64]:
         return np.full(2, 3.0)
+
+
+class _GeneratorsWeightedSource(_Source):
+    """The generators weighting is 3 and 1; every other weighting is 1, and the measures
+    are already weighted, so a sum over time weights by 1."""
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        return np.array([3.0, 1.0]) if name == "generators" else np.ones(2)
+
+
+class _ZeroGeneratorsWeightedSource(_Source):
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        return np.zeros(2) if name == "generators" else np.ones(2)
+
+
+class _OtherEnergyWeightingSource(_GeneratorsWeightedSource):
+    """A framework that counts energy by a weighting it names ``energy``, 2 and 5."""
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return "energy"
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name == "energy":
+            return np.array([2.0, 5.0])
+        return super().build_snapshot_weighting(name)
+
+
+class _NoEnergyWeightingSource(_GeneratorsWeightedSource):
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return None
 
 
 def _calculate(
@@ -375,3 +414,92 @@ def test_where_s_two_values_align_by_name_with_each_other() -> None:
 
     # Assert
     assert found == (("wind",), [[0.0, 20.0]])
+
+
+def test_a_capacity_factor_divides_by_the_hours_of_the_generators_weighting() -> None:
+    # Act
+    found = _calculate("capacity_factor(Generator)", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[None], [0.175]])
+
+
+def test_a_capacity_factor_over_a_generators_weighting_of_zero_is_a_gap() -> None:
+    # Act
+    found = _calculate("capacity_factor(Generator)", _ZeroGeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[None], [None]])
+
+
+def test_the_total_timestep_weight_sums_the_generators_weighting() -> None:
+    # Act
+    found = _calculate("total_timestep_weight()", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (None, [[4.0]])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("total_timestep_weight()", (None, [[7.0]])),
+        ("capacity_factor(Generator)", (("gas", "wind"), [[None], [0.1]])),
+        (
+            "curtailment()",
+            (("gas", "wind", "line"), [[60.0, 50.0], [20.0, 0.0], [6.0, 30.0]]),
+        ),
+    ],
+)
+def test_energy_counts_the_weighting_the_framework_names_for_it(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _OtherEnergyWeightingSource())
+
+    # Assert
+    assert found == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("total_timestep_weight()", (None, [[2.0]])),
+        ("capacity_factor(Generator)", (("gas", "wind"), [[None], [0.35]])),
+        ("curtailment()", (("gas", "wind", "line"), [[30.0, 10.0], [10.0, 0.0], [3.0, 6.0]])),
+    ],
+)
+def test_energy_counts_each_timestep_1_where_the_framework_names_no_weighting_for_it(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _NoEnergyWeightingSource())
+
+    # Assert
+    assert found == expected
+
+
+def test_curtailment_counts_each_snapshot_by_the_generators_weighting() -> None:
+    # Act
+    found = _calculate("curtailment()", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind", "line"), [[90.0, 10.0], [30.0, 0.0], [9.0, 6.0]])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("sum(supply(Generator), over=time)", (("gas", "wind"), [[3.0], [7.0]])),
+        ("mean(supply(Generator), over=time)", (("gas", "wind"), [[1.5], [3.5]])),
+        ("count(supply(Generator), over=time)", (("gas", "wind"), [[2.0], [2.0]])),
+    ],
+)
+def test_a_function_over_time_of_a_measure_does_not_weight_it_again(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == expected

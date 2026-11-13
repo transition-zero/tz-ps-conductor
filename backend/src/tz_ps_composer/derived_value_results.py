@@ -70,12 +70,18 @@ class VersionValues:
         *,
         is_solved: bool = True,
         metadata: Mapping[str, object] | None = None,
+        snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
+        energy_weighting_name: str | None = None,
     ) -> None:
         self.is_solved = is_solved
         """Whether the version holds a successful solve's results."""
         self._metadata = metadata or {}
         self._lookup = lookup
         self._timestep_count = timestep_count
+        self._snapshot_weightings = snapshot_weightings or {}
+        """Every weighting the framework declares, as ``build_snapshot_weightings`` gives
+        them."""
+        self.energy_weighting_name = energy_weighting_name
         self._read_series = read_series
         self._read_run_values = read_run_values
 
@@ -90,7 +96,8 @@ class VersionValues:
 
     @property
     def timestep_weights(self) -> npt.NDArray[np.float64]:
-        """Every timestep stands for one hour until a network stores its weightings."""
+        """1 at every timestep, whatever the snapshot weightings: the solver stores each
+        measure already weighted."""
         return np.ones(self._timestep_count)
 
     @property
@@ -101,6 +108,11 @@ class VersionValues:
         if objective is None:
             return None
         return objective + (_as_number(self._metadata.get(OBJECTIVE_CONSTANT)) or 0.0)
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name is None or name not in self._snapshot_weightings:
+            return np.ones(self._timestep_count)
+        return np.asarray(self._snapshot_weightings[name], dtype=np.float64)
 
     def read_values(
         self,

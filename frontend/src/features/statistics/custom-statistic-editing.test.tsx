@@ -557,7 +557,7 @@ test("the custom statistic editor offers a Calliope measure and the run-level bu
 					"total_timestep_weight",
 					"unitless",
 					[],
-					"The sum of the timestep weightings.",
+					"The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.",
 				),
 			],
 		}),

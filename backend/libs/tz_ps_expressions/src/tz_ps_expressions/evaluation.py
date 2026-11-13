@@ -96,13 +96,26 @@ class ValueSource(ConstraintLookup, Protocol):
 
     @property
     def timestep_weights(self) -> FloatGrid:
-        """The weighting of each timestep, which a sum over time multiplies by."""
+        """The hours each timestep stands for, which a sum over time multiplies by. Each
+        measure is already weighted, so a source holding weighted measures must answer 1
+        here, or a sum over time of a measure is weighted twice."""
         ...
 
     @property
     def objective(self) -> float | None:
         """The solve's whole objective, any constant the framework holds apart included;
         None where the version holds none."""
+        ...
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        """The snapshot weighting the framework counts energy by, or None where it names
+        none."""
+        ...
+
+    def build_snapshot_weighting(self, name: str | None) -> FloatGrid:
+        """The named snapshot weighting at each timestep, 1 at every timestep for None or
+        a name the framework does not declare."""
         ...
 
     def read_values(
@@ -217,7 +230,8 @@ class _Calculation:
     def _build_call(self, node: Call) -> Cells:
         match node.function:
             case "total_timestep_weight":
-                return _build_scalar(float(self._source.timestep_weights.sum()), is_held=True)
+                total = float(self._build_energy_weighting().sum())
+                return _build_scalar(total, is_held=True)
             case "objective":
                 objective = self._source.objective
                 return _build_scalar(objective or 0.0, is_held=objective is not None)
@@ -337,7 +351,7 @@ class _Calculation:
     def _build_built_in(self, function: str, selection: Selection | None, call: Call) -> Cells:
         match function:
             case "capacity_factor":
-                weight = float(self._source.timestep_weights.sum())
+                weight = float(self._build_energy_weighting().sum())
                 capacity = self._read_measure(_OPTIMAL_CAPACITY, selection)
                 return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, weight)
             case "market_value":
@@ -361,6 +375,9 @@ class _Calculation:
             tuple(kind for part in parts for kind in part.component_types),
             has_time=True,
         )
+
+    def _build_energy_weighting(self) -> FloatGrid:
+        return self._source.build_snapshot_weighting(self._source.energy_weighting_name)
 
     def _holds_curtailment_attributes(self, component_type: str) -> bool:
         return all(
@@ -409,7 +426,7 @@ class _Calculation:
         dispatch = build_quantity(_DISPATCH)
         values = (
             available.values * capacity.values - dispatch.values
-        ) * self._source.timestep_weights[np.newaxis, :]
+        ) * self._build_energy_weighting()[np.newaxis, :]
         is_held = available.is_held & capacity.is_held & dispatch.is_held
         return _build_with_values(dispatch, values, is_held)
 
@@ -513,10 +530,11 @@ def _build_extreme(
 def _build_ratio(dividend: Cells, divisor: Cells, scale: float) -> Cells:
     """Both read with one selection, so aligned by name; a zero divisor is a gap."""
     dividend, divisor = _build_aligned(dividend, divisor)
-    is_zero = divisor.values == 0
+    scaled = divisor.values * scale
+    is_zero = scaled == 0
     values = np.divide(
         dividend.values,
-        divisor.values * scale,
+        scaled,
         out=np.zeros(dividend.values.shape),
         where=~is_zero,
     )

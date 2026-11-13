@@ -33,11 +33,13 @@ class HttpRunDriver(HttpDriver):
         self._run: dict[str, Any] | None = None
         self._refusal: httpx.Response | None = None
         self._results: dict[str, Any] | None = None
+        self._network_path = ""
 
     def solve(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
         self._framework = framework
+        self._network_path = f"/projects/{project}/networks/{network}"
         response = self._send(
             "POST",
             f"/projects/{project}/networks/{network}/runs",
@@ -94,6 +96,15 @@ class HttpRunDriver(HttpDriver):
         confirm_sums_to_total(
             f"{measure} of {component_type} {component!r}", row["values"], row["total"]
         )
+
+    def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
+        confirm_values(repr(expression), self._calculate_derived_value(expression), values)
+
+    def confirm_derived_value_is_measure_total(
+        self, expression: str, measure: str, component_type: str, component: str
+    ) -> None:
+        total = self._query_measure(measure, component_type, component)["total"]
+        confirm_values(repr(expression), self._calculate_derived_value(expression), [total])
 
     def confirm_share(
         self,
@@ -176,6 +187,29 @@ class HttpRunDriver(HttpDriver):
                 f"found {rows[0]}"
             )
         return rows[0]
+
+    def _calculate_derived_value(self, expression: str) -> list[float]:
+        """The one row's values over time, or its total where it does not vary over time.
+        The network holds the derived value, and the run works it out from its results."""
+        written = self._send(
+            "PUT",
+            f"{self._network_path}/derived-values",
+            json={"derived_values": [{"name": "checked", "expression": expression}]},
+        )
+        expect(written, httpx.codes.OK)
+        response = self._send("GET", f"/runs/{self._get_run()['id']}/derived-values")
+        expect(response, httpx.codes.OK)
+        (result,) = response.json()["derived_values"]
+        rows = [] if result["value"] is None else result["value"]["rows"]
+        if len(rows) != 1:
+            raise AssertionError(
+                f"expected {expression!r} to hold one row, found {rows} "
+                f"with the problem {result['problem']}"
+            )
+        held = rows[0]["values"] if rows[0]["values"] is not None else [rows[0]["total"]]
+        if None in held:
+            raise AssertionError(f"expected {expression!r} to hold every value, found {held}")
+        return [float(value) for value in held]
 
     def _read_outputs(self, keys: Sequence[SeriesKey]) -> list[list[float]]:
         return [self._read_series(*key) for key in keys]
