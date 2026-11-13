@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 import duckdb
 import numpy as np
@@ -62,6 +62,25 @@ _MEASURED = NetworkKey(project="acme", name="measured")
 _WARM_UP_SERIES = 2
 """Enough to open a DuckDB connection and write and read a partition before the
 measurement, so a cost the process pays once is not counted."""
+
+_DUCKDB_THREAD_COUNT = 2
+"""DuckDB starts one thread for each core, and what those threads hold at the peak depends
+on the core count and on how busy the machine is. On a 14-core Mac under load a write
+measured up to 22.8 bytes for each value. A fixed count makes the measurement the same on
+a laptop as on a 2-core CI runner."""
+
+_connect_duckdb = duckdb.connect
+
+
+def _connect_with_fixed_threads(*arguments: Any, **options: Any) -> duckdb.DuckDBPyConnection:
+    connection = _connect_duckdb(*arguments, **options)
+    connection.execute(f"SET threads = {_DUCKDB_THREAD_COUNT}")
+    return connection
+
+
+# The warehouse looks up ``duckdb.connect`` each time it opens a connection and has no
+# thread setting, so replacing it here covers every connection the child opens.
+duckdb.connect = _connect_with_fixed_threads
 
 
 _RUN = "fix-run"

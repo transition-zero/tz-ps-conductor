@@ -59,7 +59,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         PYPSA_COVERAGE_OPTION,
         action="store_true",
-        help="run the PyPSA coverage ports under docs/examples/pypsa/, skipped by default",
+        help="run the PyPSA coverage notebooks under docs/examples/pypsa/, skipped by default",
     )
 
 
@@ -74,9 +74,9 @@ def pytest_collection_modifyitems(
 
 
 def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
-    """The ports added about 40 minutes to each CI test job. ``make pypsa-coverage`` and
+    """The notebooks added about 40 minutes to each CI test job. ``make pypsa-coverage`` and
     CI's ``pypsa-weightings`` job pass the option."""
-    skip = pytest.mark.skip(reason=f"a PyPSA coverage port: pass {PYPSA_COVERAGE_OPTION}")
+    skip = pytest.mark.skip(reason=f"a PyPSA coverage notebook: pass {PYPSA_COVERAGE_OPTION}")
     for item in items:
         if item.get_closest_marker("pypsa_coverage"):
             item.add_marker(skip)
