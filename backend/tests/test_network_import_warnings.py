@@ -12,7 +12,6 @@ import pandas as pd
 import pypsa
 import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
-import xarray as xr
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
@@ -263,59 +262,6 @@ def test_warnings_are_collected_when_logging_was_never_configured(tmp_path: Path
     assert [warning.location for warning in outcome.warnings] == ["Carrier"]
 
 
-def _write_weighted_file(path: Path, weightings: dict[str, list[float]]) -> Path:
-    network = pypsa.Network()
-    network.set_snapshots(list(pd.date_range("2030-01-01", periods=3, freq="3h")))
-    network.add("Bus", "b1", v_nom=380.0)
-    for column, values in weightings.items():
-        network.snapshot_weightings[column] = values
-    network.export_to_netcdf(path)
-    return path
-
-
-def _write_file_with_one_legacy_weighting(path: Path, values: list[float]) -> Path:
-    written = _write_weighted_file(path.with_suffix(".modern.nc"), {})
-    dataset = xr.load_dataset(written).drop_vars(
-        ["snapshots_objective", "snapshots_stores", "snapshots_generators"]
-    )
-    dataset["snapshots_weightings"] = ("snapshots", np.array(values))
-    dataset.to_netcdf(path)
-    return path
-
-
-def test_an_import_warns_of_each_snapshot_weighting_other_than_one(tmp_path: Path) -> None:
-    # Arrange
-    path = _write_weighted_file(
-        tmp_path / "three-hourly.nc",
-        {"objective": [3.0, 3.0, 2.0], "generators": [3.0, 3.0, 3.0]},
-    )
-    imports = _build_imports(lambda: Network.load_network_file("pypsa", path))
-
-    # Act
-    outcome = imports.import_staged_file("import-1")
-
-    # Assert
-    assert outcome.failure_reason is None
-    by_location = {warning.location: warning.message for warning in outcome.warnings}
-    assert sorted(by_location) == ["snapshots_generators", "snapshots_objective"]
-    assert "`objective`" in by_location["snapshots_objective"]
-    assert "3.0 on 2 snapshots, 2.0 on 1 snapshot" in by_location["snapshots_objective"]
-    assert "3.0 on 3 snapshots" in by_location["snapshots_generators"]
-
-
-def test_an_import_warns_of_a_legacy_snapshot_weighting_other_than_one(tmp_path: Path) -> None:
-    # Arrange
-    path = _write_file_with_one_legacy_weighting(tmp_path / "older.nc", [3.0, 3.0, 3.0])
-    imports = _build_imports(lambda: Network.load_network_file("pypsa", path))
-
-    # Act
-    outcome = imports.import_staged_file("import-1")
-
-    # Assert
-    assert outcome.failure_reason is None
-    assert [warning.location for warning in outcome.warnings] == ["snapshots_weightings"]
-
-
 @pytest.mark.parametrize("level", ["WARNING", "ERROR"])
 def test_warnings_are_collected_when_every_handler_is_at(
     level: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -415,3 +361,31 @@ def test_a_read_whose_save_then_fails_still_logs_the_line(
     # Assert
     assert outcome.failure_reason is ImportFailureReason.NETWORK_EXISTS
     assert len(_read_network_lines(log_file)) == 2
+
+
+def _write_periods_over_one_level_of_snapshots(path: Path) -> Path:
+    # PyPSA never writes this file: it reads investment periods only over snapshots of
+    # two levels, which the import refuses. A file edited by hand can hold them over one.
+    network = pypsa.Network()
+    network.set_snapshots(list(pd.date_range("2030-01-01", periods=3, freq="3h")))
+    network.add("Bus", "b1")
+    dataset = network.export_to_netcdf().assign_coords(investment_periods=[2030, 2040])
+    dataset["investment_periods_objective"] = ("investment_periods", np.array([1.0, 0.5]))
+    dataset.to_netcdf(path)
+    return path
+
+
+def test_an_imported_file_whose_investment_periods_are_weighted_warns_they_are_left_out(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = _write_periods_over_one_level_of_snapshots(tmp_path / "periods.nc")
+    imports = _build_imports(lambda: Network.load_network_file("pypsa", path))
+
+    # Act
+    outcome = imports.import_staged_file("import-1")
+
+    # Assert
+    assert outcome.failure_reason is None
+    [warning] = [w for w in outcome.warnings if w.location == "investment_periods_objective"]
+    assert "1.0 on 1 period, 0.5 on 1 period" in warning.message

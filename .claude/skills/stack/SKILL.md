@@ -17,6 +17,9 @@ people, `/epic build`, and the PR steward.
 `/stack cascade <n>`: `<n>` is the lowest PR that changed. The rungs above it are moved
 onto their parents, lowest first.
 
+- **One writer per stack.** Before moving a rung, read its timeline for a push or merge
+  by someone else since you last read it. If there is one, stop: a second cascade leaves
+  the rung above on a duplicate of the rewritten line.
 - **Scratch files** (`pulls.json` and the diffs) go in one temporary directory, never in a
   worktree. Each Bash call is a fresh shell, so a variable does not survive between calls.
   Run `mktemp -d` once, note the path it prints, and write that literal path wherever this

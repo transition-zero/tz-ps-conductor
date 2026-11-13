@@ -533,6 +533,36 @@ test("a run that failed before it started times its duration from submission", a
 	).toBeInTheDocument();
 });
 
+test("opening the network from a succeeded run shows the network page while its read is still in flight", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	server.use(
+		http.get("*/projects/:project/networks/:name", async () => {
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			return HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: "v-10",
+					timesteps: ["t1", "t2", "t3"],
+					component_counts: { generators: 2, buses: 1 },
+				}),
+			);
+		}),
+	);
+	await renderRun();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "iberia-base" }),
+	).toBeVisible();
+	expect(screen.queryByText("Something went wrong")).toBeNull();
+});
+
 test("a succeeded run has only its Log tab, and its Output version card links to its statistics", async () => {
 	// Arrange
 	arrangeNetwork();

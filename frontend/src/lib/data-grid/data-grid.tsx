@@ -285,6 +285,11 @@ export function DataGrid<TRow>({
 		grid.current?.api?.setGridAriaProperty("label", label);
 	}, [label]);
 
+	// AG Grid ends the edit on its own listener before React's bubble phase, so whether
+	// Escape met an open editor is read in the capture phase. The Escape that ends an
+	// edit then stops here instead of closing a sheet or dialog around the grid.
+	const escapeEndsEdit = useRef(false);
+
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
 		api: gridApi,
@@ -428,9 +433,21 @@ export function DataGrid<TRow>({
 		exportName !== undefined;
 
 	const area = (
+		// biome-ignore lint/a11y/noStaticElementInteractions: it watches the keys of the grid's own cells and editors, and takes none itself.
 		<div
 			className={fitRows ? undefined : "min-h-0 flex-1"}
 			ref={range.attach}
+			onKeyDownCapture={(event) => {
+				escapeEndsEdit.current =
+					event.key === "Escape" &&
+					(grid.current?.api?.getEditingCells().length ?? 0) > 0;
+			}}
+			onKeyDown={(event) => {
+				if (escapeEndsEdit.current) {
+					escapeEndsEdit.current = false;
+					event.stopPropagation();
+				}
+			}}
 			onPaste={
 				onPaste &&
 				((event) => {
@@ -499,6 +516,10 @@ export function DataGrid<TRow>({
 						!(target instanceof Element) ||
 						target.closest(OWN_CLICK)
 					) {
+						return;
+					}
+					// A control that marks itself leaves Enter to the grid's own use of it.
+					if (target.querySelector("[data-enter-skips]") !== null) {
 						return;
 					}
 					const control = target.querySelector(OWN_CLICK);

@@ -120,6 +120,7 @@ VERSION = Table(
     Column("timesteps", ARRAY(Text), nullable=False),
     Column("constraints", JSONB, nullable=False),
     Column("derived_values", JSONB, nullable=False),
+    Column("snapshot_weightings", JSONB, nullable=True),
     Column("keyframe_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(

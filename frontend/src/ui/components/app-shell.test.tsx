@@ -120,3 +120,48 @@ test("a collapsed rail survives a reload when localStorage refuses writes", asyn
 		screen.getByRole("button", { name: "Show sidebar" }),
 	).toBeInTheDocument();
 });
+
+test("toggling the rail with Ctrl+B writes no cookie", async () => {
+	// Arrange
+	renderShell();
+	const cookies = vi.spyOn(document, "cookie", "set");
+
+	// Act
+	await userEvent.keyboard("{Control>}b{/Control}");
+	settle();
+
+	// Assert
+	expect(cookies).not.toHaveBeenCalled();
+});
+
+test("Ctrl+B and Cmd+B toggle the rail", async () => {
+	// Arrange
+	renderShell();
+	const toggle = () => screen.getByRole("button", { name: /sidebar$/ });
+	const before = toggle().getAttribute("aria-expanded");
+
+	// Act
+	await userEvent.keyboard("{Control>}b{/Control}");
+	settle();
+
+	// Assert
+	expect(toggle().getAttribute("aria-expanded")).not.toBe(before);
+
+	// Act
+	await userEvent.keyboard("{Meta>}b{/Meta}");
+	settle();
+
+	// Assert
+	expect(toggle().getAttribute("aria-expanded")).toBe(before);
+});
+
+test("the toggle button names its shortcut", () => {
+	// Arrange
+	renderShell();
+
+	// Act
+	const toggle = screen.getByRole("button", { name: /sidebar$/ });
+
+	// Assert
+	expect(toggle).toHaveAttribute("aria-keyshortcuts", "Control+B Meta+B");
+});

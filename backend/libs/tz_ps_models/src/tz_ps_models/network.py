@@ -62,6 +62,7 @@ from tz_ps_models.errors import (
     InvalidConstraintsError,
     InvalidDerivedValuesError,
     InvalidNetworkValuesError,
+    InvalidSnapshotWeightingsError,
     MalformedParameterError,
     SeriesLengthMismatchError,
     UndeclaredComponentWarning,
@@ -72,6 +73,19 @@ from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
 from tz_ps_models.references import UnresolvedReference, list_unresolved_references
 from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.series_table import HeldSeries, SeriesIdentity
+from tz_ps_models.snapshot_weightings import (
+    HOURS_IN_A_YEAR,
+    INVESTMENT_COST,
+    OBJECTIVE_WEIGHTING,
+    PartYearInvestment,
+    SnapshotWeightings,
+    WeightingProblem,
+    build_full_snapshot_weightings,
+    list_declared_weighting_names,
+    list_snapshot_weighting_problems,
+    list_zero_objective_problems,
+    normalise_snapshot_weightings,
+)
 from tz_ps_models.types import (
     NamedModel,
     NetworkStatus,
@@ -261,6 +275,20 @@ class NetworkModel(NamedModel):
     def _serialize_timesteps(self, data: tuple[str, ...]) -> list[str]:
         return list(data)
 
+    snapshot_weightings: SnapshotWeightings = Field(
+        default_factory=dict,
+        exclude_if=lambda held: not held,
+        description=(
+            "The hours each snapshot stands for in a solve, by weighting name. A weighting "
+            "not held is 1 at every snapshot."
+        ),
+    )
+
+    @field_validator("snapshot_weightings", mode="before")
+    @classmethod
+    def _normalise_snapshot_weightings(cls, value: Any) -> SnapshotWeightings:
+        return normalise_snapshot_weightings(value)
+
     constraints: tuple[CustomConstraint, ...] = Field(
         default=(),
         description="Custom constraints a solve applies, in the modeller's order.",
@@ -303,6 +331,8 @@ class NetworkModel(NamedModel):
                 return False
             if self.timesteps != other.timesteps:
                 return False
+            if self.snapshot_weightings != other.snapshot_weightings:
+                return False
             if self.constraints != other.constraints:
                 return False
             if self.derived_values != other.derived_values:
@@ -332,6 +362,11 @@ class NetworkModel(NamedModel):
         # update, so canonicalise the timesteps update to the declared tuple.
         if update is not None and "timesteps" in update:
             update = {**update, "timesteps": normalise_timesteps(update["timesteps"])}
+        if update is not None and "snapshot_weightings" in update:
+            update = {
+                **update,
+                "snapshot_weightings": normalise_snapshot_weightings(update["snapshot_weightings"]),
+            }
         if update is not None and "constraints" in update:
             update = {**update, "constraints": normalise_constraints(update["constraints"])}
         if update is not None and "derived_values" in update:
@@ -725,6 +760,81 @@ class NetworkModel(NamedModel):
             raise InvalidNetworkValuesError(
                 sorted(problems, key=lambda each: (each.component_type, each.name, each.attribute))
             )
+
+    def build_snapshot_weightings(self) -> SnapshotWeightings:
+        """Every weighting the framework declares, each with one value per snapshot. A
+        network whose framework is not registered answers the weightings it holds."""
+        return build_full_snapshot_weightings(
+            self.snapshot_weightings, self._list_declared_weighting_names(), len(self.timesteps)
+        )
+
+    def set_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
+        """Replace every weighting: a name left out is 1 at every snapshot. A change drops
+        the results. Raises InvalidSnapshotWeightingsError, changing nothing, for a name the
+        framework does not declare, a count that is not the snapshot count, or a value
+        that is not a number, is negative or is not finite."""
+        self._validate_snapshot_weightings(weightings)
+        previous = self.snapshot_weightings
+        self.snapshot_weightings = normalise_snapshot_weightings(weightings)
+        if self.snapshot_weightings != previous:
+            self.clear_results()
+
+    def find_part_year_investment(self) -> PartYearInvestment | None:
+        """The hours the objective weighting stands for, when they are less than a year and
+        a component holds an investment cost, which the solve then charges for those hours
+        only. None for a framework that declares no objective weighting."""
+        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+            return None
+        hours = sum(self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING])
+        if hours >= HOURS_IN_A_YEAR or math.isclose(hours, HOURS_IN_A_YEAR):
+            return None
+        if all(component.find_value(INVESTMENT_COST) is None for component in self.components):
+            return None
+        return PartYearInvestment(hours)
+
+    def validate_snapshot_weightings(self) -> None:
+        """Raises InvalidSnapshotWeightingsError for a held weighting that no longer fits the
+        network, such as one whose count is not the snapshot count."""
+        self._validate_snapshot_weightings(self.snapshot_weightings)
+
+    def validate_objective_weighting(self) -> None:
+        """Raises InvalidSnapshotWeightingsError for an objective weighting of 0 at any
+        snapshot. A network may hold one, so only a solve makes this check."""
+        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+            return
+        objective = self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING]
+        if problems := list_zero_objective_problems(objective, self.timesteps):
+            raise InvalidSnapshotWeightingsError(problems, objective.count(0) - len(problems))
+
+    def holds_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> bool:
+        """Whether ``set_snapshot_weightings`` would change nothing. A set it refuses is
+        never held."""
+        if self._list_snapshot_weighting_problems(weightings):
+            return False
+        return normalise_snapshot_weightings(weightings) == self.snapshot_weightings
+
+    def _validate_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
+        if problems := self._list_snapshot_weighting_problems(weightings):
+            raise InvalidSnapshotWeightingsError(problems)
+
+    def _list_snapshot_weighting_problems(
+        self, weightings: Mapping[str, Sequence[float]]
+    ) -> list[WeightingProblem]:
+        framework = self._find_framework()
+        return list_snapshot_weighting_problems(
+            weightings,
+            framework_name=self.framework_name if framework is None else framework.name,
+            declared=self._list_declared_weighting_names(),
+            snapshot_count=len(self.timesteps),
+        )
+
+    def _list_declared_weighting_names(self) -> list[str]:
+        return list_declared_weighting_names(self.framework_name, self.snapshot_weightings)
+
+    def _find_framework(self) -> Framework | None:
+        if not Framework.is_registered(self.framework_name):
+            return None
+        return Framework.get(self.framework_name)
 
     def validate_constraints(self) -> None:
         """Raise InvalidConstraintsError listing every error the framework's

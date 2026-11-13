@@ -85,6 +85,21 @@ def _(lifecycle_context: LifecycleContext, group: str, datatable: list[list[str]
     ] == expected, body
 
 
+@then(parsers.parse("the framework's {group} have rows for"))
+def _(lifecycle_context: LifecycleContext, group: str, datatable: list[list[str]]) -> None:
+    """``any`` stands for null: rows of every component type."""
+    header, *rows = datatable
+    assert header == ["name", "component types"], header
+    expected = [
+        {"name": name, "component_types": None if types == "any" else _split(types)}
+        for name, types in rows
+    ]
+    body = _body(lifecycle_context)
+    assert [
+        {key: held[key] for key in ("name", "component_types")} for held in body[_member(group)]
+    ] == expected, body
+
+
 @then(parsers.parse('the framework\'s {group} are named "{names}"'))
 def _(lifecycle_context: LifecycleContext, group: str, names: str) -> None:
     body = _body(lifecycle_context)

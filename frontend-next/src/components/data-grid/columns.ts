@@ -1,7 +1,7 @@
 import type { CellClassParams, ColDef } from "ag-grid-community";
 import type { CustomCellRendererProps } from "ag-grid-react";
+import type { GridEditionName } from "@/components/data-grid/edition";
 import { cn } from "@/lib/utils";
-import type { GridEditionName } from "./edition";
 
 // An allow-list, not an Omit: most ColDef keys need an enterprise module, and a new
 // ag-grid release adds more. Add a key here only if a community module serves it.

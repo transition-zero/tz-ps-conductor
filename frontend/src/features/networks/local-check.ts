@@ -244,7 +244,10 @@ function factsOf({
 			unsure = true;
 			return undefined;
 		}
-		return { overTime: measure.dimensions.includes("time") };
+		return {
+			overTime: measure.dimensions.includes("time"),
+			componentTypes: measure.component_types ?? undefined,
+		};
 	};
 	return {
 		find,
