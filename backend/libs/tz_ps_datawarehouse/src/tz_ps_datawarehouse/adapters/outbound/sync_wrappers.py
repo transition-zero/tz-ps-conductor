@@ -43,9 +43,14 @@ from tz_ps_models import (
     StepRecord,
     VersionId,
     VersionInfo,
+    WorkflowCopiedFrom,
+    WorkflowKey,
+    WorkflowRecord,
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
+    WorkflowSave,
+    WorkflowVersionInfo,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
@@ -67,6 +72,7 @@ from tz_ps_datawarehouse.warehouse import (
     VersionContent,
 )
 from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore, WorkflowRunFilter
+from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse
 
 
 class SyncProjectWarehouse:
@@ -555,3 +561,47 @@ class SyncExecutorHeartbeatStore:
 
     def discard_beats_before(self, before: float) -> None:
         self._loop_thread.run_until_complete(self._store.discard_beats_before(before))
+
+
+class SyncWorkflowWarehouse:
+    def __init__(self, workflows: AsyncWorkflowWarehouse, loop_thread: EventLoopThread) -> None:
+        self._workflows = workflows
+        self._loop_thread = loop_thread
+
+    def add(
+        self, workflow: WorkflowSave, *, copied_from: WorkflowCopiedFrom | None = None
+    ) -> WorkflowRecord:
+        return self._loop_thread.run_until_complete(
+            self._workflows.add(workflow, copied_from=copied_from)
+        )
+
+    def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
+        return self._loop_thread.run_until_complete(
+            self._workflows.save(workflow, expected_version_id=expected_version_id)
+        )
+
+    def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
+        return self._loop_thread.run_until_complete(self._workflows.get(key, version_id=version_id))
+
+    def exists(self, key: WorkflowKey) -> bool:
+        return self._loop_thread.run_until_complete(self._workflows.exists(key))
+
+    def list(self, project: str | None = None) -> Sequence[WorkflowRecord]:
+        return self._loop_thread.run_until_complete(self._workflows.list(project))
+
+    def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
+        return self._loop_thread.run_until_complete(self._workflows.list_versions(key))
+
+    def restore_version(
+        self,
+        key: WorkflowKey,
+        version_id: VersionId,
+        *,
+        expected_version_id: VersionId,
+        title: str | None = None,
+    ) -> WorkflowRecord:
+        return self._loop_thread.run_until_complete(
+            self._workflows.restore_version(
+                key, version_id, expected_version_id=expected_version_id, title=title
+            )
+        )

@@ -26,6 +26,7 @@ from tz_ps_datawarehouse import (
     StorageConfig,
     WarehouseKind,
     WorkflowRunStore,
+    WorkflowWarehouse,
     build_heartbeat_store,
     build_import_store,
     build_warehouse,
@@ -44,11 +45,17 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_w
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (
+    GitJsonWorkflowWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+    JsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
@@ -80,12 +87,14 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
     SyncWorkflowRunStore,
+    SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
+    ThreadedWorkflowWarehouse,
 )
 from tz_ps_models import RUN_VALUES_COLUMNS, NetworkKey, NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
@@ -360,6 +369,7 @@ class _Warehouses(NamedTuple):
 
     networks: NetworkWarehouse
     projects: ProjectWarehouse
+    workflows: WorkflowWarehouse
 
     keeps_every_version: bool
     """False for a backend storing one version and no genealogy, which the contract
@@ -368,6 +378,10 @@ class _Warehouses(NamedTuple):
     records_a_rename_version: bool
     """True for a backend that writes a version into each network's history when its
     project is renamed."""
+
+    builds_workflows: bool = True
+    """False while a backend has no WorkflowWarehouse of its own, which skips the workflow
+    contract suite. Issue #1998 builds PostgreSQL's and removes this."""
 
     writes_json_records: bool = True
     """True for a backend that writes each network's current version under its root as
@@ -406,9 +420,11 @@ class _Warehouses(NamedTuple):
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
+    projects = JsonProjectWarehouse(root, networks)
     return _Warehouses(
         networks,
-        JsonProjectWarehouse(root, networks),
+        projects,
+        JsonWorkflowWarehouse(root, projects.exists),
         keeps_every_version=False,
         records_a_rename_version=False,
         corrupt_a_network=partial(_corrupt_a_json_network, root),
@@ -445,9 +461,11 @@ def _commit_a_git_network_blob(root: Path, key: NetworkKey, blob: bytes) -> None
 
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJsonNetworkWarehouse(root)
+    projects = GitJsonProjectWarehouse(root, networks)
     return _Warehouses(
         networks,
-        GitJsonProjectWarehouse(root, networks),
+        projects,
+        GitJsonWorkflowWarehouse(root, projects.exists),
         keeps_every_version=True,
         records_a_rename_version=True,
         corrupt_a_network=partial(_corrupt_a_git_network, root),
@@ -467,8 +485,10 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
     return _Warehouses(
         warehouse.networks,
         warehouse.projects,
+        warehouse.workflows,
         keeps_every_version=True,
         records_a_rename_version=False,
+        builds_workflows=False,
         writes_json_records=False,
         renames_networks=False,
         record_run=request.getfixturevalue("record_postgresql_run"),
@@ -485,7 +505,8 @@ def _through_the_async_form(
         loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
         networks = SyncNetworkWarehouse(ThreadedNetworkWarehouse(built.networks), loop_thread)
         projects = SyncProjectWarehouse(ThreadedProjectWarehouse(built.projects), loop_thread)
-        return built._replace(networks=networks, projects=projects)
+        workflows = SyncWorkflowWarehouse(ThreadedWorkflowWarehouse(built.workflows), loop_thread)
+        return built._replace(networks=networks, projects=projects, workflows=workflows)
 
     return build
 
@@ -522,6 +543,17 @@ def networks(_both_warehouses: _Warehouses) -> NetworkWarehouse:
 def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
     """The project warehouse matching `networks`."""
     return _both_warehouses.projects
+
+
+@pytest.fixture()
+def workflows(_both_warehouses: _Warehouses) -> WorkflowWarehouse:
+    """The workflow warehouse matching `networks` and `projects`."""
+    return _both_warehouses.workflows
+
+
+@pytest.fixture()
+def builds_workflows(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.builds_workflows
 
 
 @pytest.fixture()

@@ -44,12 +44,14 @@ class _FileWarehouseBackend(ABC):
         from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
             ThreadedNetworkWarehouse,
             ThreadedProjectWarehouse,
+            ThreadedWorkflowWarehouse,
         )
 
         warehouse = self.build_warehouse(storage)
         return AsyncWarehouse(
             networks=ThreadedNetworkWarehouse(warehouse.networks),
             projects=ThreadedProjectWarehouse(warehouse.projects),
+            workflows=ThreadedWorkflowWarehouse(warehouse.workflows),
         )
 
     def build_persistence(self, storage: StorageConfig, log_cap: LogCap) -> Persistence:
@@ -117,6 +119,7 @@ class GitBackend(_FileWarehouseBackend):
             _network_index,
             git_json_network_warehouse,
             git_json_project_warehouse,
+            git_json_workflow_warehouse,
         )
 
         _git.configure_git(storage.get_warehouse_settings(GitSettings).git_path)
@@ -128,7 +131,8 @@ class GitBackend(_FileWarehouseBackend):
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
         )
         projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
-        return Warehouse(networks=networks, projects=projects)
+        workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(root, projects.exists)
+        return Warehouse(networks=networks, projects=projects, workflows=workflows)
 
     def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
@@ -153,9 +157,17 @@ class NonVersionedBackend(_FileWarehouseBackend):
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (  # noqa: E501
             JsonProjectWarehouse,
         )
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (  # noqa: E501
+            JsonWorkflowWarehouse,
+        )
 
         root = storage.resolved_root_path
         networks = JsonNetworkWarehouse(
             root, storage.max_inline_series_length, storage.duckdb_limits
         )
-        return Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+        projects = JsonProjectWarehouse(root, networks)
+        return Warehouse(
+            networks=networks,
+            projects=projects,
+            workflows=JsonWorkflowWarehouse(root, projects.exists),
+        )

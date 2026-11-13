@@ -39,6 +39,9 @@ from tz_ps_datawarehouse.errors import (
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
+    WorkflowAlreadyExistsError,
+    WorkflowChangedError,
+    WorkflowNotFoundError,
     WorkflowRunAlreadyExistsError,
     WorkflowRunNotFoundError,
 )
@@ -97,6 +100,7 @@ from tz_ps_datawarehouse.workflow_run_store import (
     WorkflowRunFilter,
     WorkflowRunStore,
 )
+from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, WorkflowWarehouse
 
 # No adapter is exported here: build one with build_warehouse/build_run_store, or
 # reach it at its full path (`tz_ps_datawarehouse.adapters.outbound.sqlite.run_store`)
@@ -176,6 +180,11 @@ __all__ = [
     "VersionNotFoundError",
     "VersionConflictError",
     "VersionHasDerivedVersionsError",
+    "AsyncWorkflowWarehouse",
+    "WorkflowAlreadyExistsError",
+    "WorkflowChangedError",
+    "WorkflowNotFoundError",
+    "WorkflowWarehouse",
     "WorkflowRunAlreadyExistsError",
     "WorkflowRunNotFoundError",
     # factories
