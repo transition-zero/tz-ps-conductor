@@ -8,6 +8,7 @@ import {
 } from "#/ui/components/hover-card";
 import {
 	groupSteps,
+	isLabelShared,
 	type StepGroup,
 	stepLabel,
 	stepListQueryOptions,
@@ -22,10 +23,19 @@ export function StepPalette({
 	onAdd: (step: WorkflowStepDescription) => void;
 }) {
 	const { data } = useQuery(stepListQueryOptions());
+	const steps = data?.items ?? [];
 	return (
-		<section aria-label="Steps" className="flex flex-col gap-4">
-			{groupSteps(data?.items ?? []).map((group) => (
-				<StepGroupList key={group.name} group={group} onAdd={onAdd} />
+		<section
+			aria-label="Steps"
+			className="flex max-h-80 flex-col gap-4 overflow-y-auto pr-1"
+		>
+			{groupSteps(steps).map((group) => (
+				<StepGroupList
+					key={group.name}
+					group={group}
+					steps={steps}
+					onAdd={onAdd}
+				/>
 			))}
 		</section>
 	);
@@ -33,16 +43,18 @@ export function StepPalette({
 
 function StepGroupList({
 	group,
+	steps,
 	onAdd,
 }: {
 	group: StepGroup;
+	steps: readonly WorkflowStepDescription[];
 	onAdd: (step: WorkflowStepDescription) => void;
 }) {
 	return (
 		<fieldset aria-label={group.name} className="flex flex-col gap-1">
 			<p className="font-medium text-muted-foreground text-xs">{group.name}</p>
 			{group.steps.map((step) => (
-				<StepButton key={step.name} step={step} onAdd={onAdd} />
+				<StepButton key={step.name} step={step} steps={steps} onAdd={onAdd} />
 			))}
 		</fieldset>
 	);
@@ -50,9 +62,11 @@ function StepGroupList({
 
 function StepButton({
 	step,
+	steps,
 	onAdd,
 }: {
 	step: WorkflowStepDescription;
+	steps: readonly WorkflowStepDescription[];
 	onAdd: (step: WorkflowStepDescription) => void;
 }) {
 	const button = (
@@ -64,6 +78,9 @@ function StepButton({
 			onClick={() => onAdd(step)}
 		>
 			{stepLabel(step)}
+			{isLabelShared(step, steps) && (
+				<span className="text-muted-foreground text-xs">{step.name}</span>
+			)}
 		</Button>
 	);
 	// A disabled button takes no pointer and no focus, so its hover card never opens and
