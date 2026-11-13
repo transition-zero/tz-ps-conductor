@@ -12,6 +12,14 @@ def confirm_values(described: str, found: Sequence[float], expected: Sequence[fl
         raise AssertionError(f"expected {described} {list(expected)}, found {list(found)}")
 
 
+def confirm_sums_to_total(described: str, values: Sequence[float], total: float) -> None:
+    if not math.isclose(math.fsum(values), total, rel_tol=TOLERANCE, abs_tol=TOLERANCE):
+        raise AssertionError(
+            f"expected the {described} in each snapshot to add up to its total {total!r}, "
+            f"found {list(values)}, which add up to {math.fsum(values)!r}"
+        )
+
+
 def confirm_idle_snapshots(generator: str, output: Sequence[float], count: int) -> None:
     idle = sum(1 for value in output if math.isclose(value, 0.0, abs_tol=TOLERANCE))
     if idle != count:

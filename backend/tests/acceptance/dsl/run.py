@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from tests.acceptance.drivers.interfaces import RunDriver
@@ -14,6 +15,10 @@ if TYPE_CHECKING:
     from tests.acceptance.dsl.templates import NetworkTemplate
 
 _SOLVER = {"solver": "highs"}
+
+_COMPONENT = re.compile(r'(?P<component_type>\w+) "(?P<name>[^"]+)"')
+
+_COMPONENT_TYPES = {"generator": "Generator", "load": "Load"}
 
 
 class RunDsl:
@@ -55,6 +60,18 @@ class RunDsl:
             raise ValueError(f"template {template!r} records no reference prices")
         self._driver.confirm_prices_match_reference(prices)
 
+    def confirm_measure_matches_reference(
+        self, measure: str, component: str, template: str
+    ) -> None:
+        component_type, name = _parse_component(component)
+        values = _get_reference(template).measures.get((measure, component_type, name))
+        if values is None:
+            raise ValueError(f"template {template!r} records no {measure} of {component}")
+        self._driver.confirm_measure_matches_reference(measure, component_type, name, values)
+
+    def confirm_measure_sums_to_total(self, measure: str, component: str) -> None:
+        self._driver.confirm_measure_sums_to_total(measure, *_parse_component(component))
+
     def confirm_idle_snapshots(self, generator: str, count: int) -> None:
         self._driver.confirm_idle_snapshots(generator, count)
 
@@ -73,3 +90,11 @@ class RunDsl:
 
 def _get_reference(template: str) -> Reference:
     return TEMPLATES[template].reference
+
+
+def _parse_component(component: str) -> tuple[str, str]:
+    """``component`` is the modeller's words, as ``generator "gas"``."""
+    parsed = _COMPONENT.fullmatch(component)
+    if parsed is None or parsed["component_type"] not in _COMPONENT_TYPES:
+        raise ValueError(f"{component!r} names no component")
+    return _COMPONENT_TYPES[parsed["component_type"]], parsed["name"]

@@ -7,16 +7,15 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+import pandas as pd
 import pypsa
 import pytest
-from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel, ObjectKey
-from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel
+from tz_ps_ports import NetworkHandover
+from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_solver_pypsa._measures import build_measure_values
-from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
-from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-from tz_ps_testing.input_handover import write_input_handover
 
 requires_pypsa = pytest.mark.skipif(
     importlib.util.find_spec("pypsa") is None, reason="pypsa runtime required"
@@ -41,23 +40,6 @@ SOLVE_NOISE = 1e-4
 thousands, and the ports cancel to a total near zero, where the solves differ by 1e-5."""
 
 
-def _solve(model: NetworkModel) -> NetworkHandover:
-    store = InMemoryObjectStore()
-    source = NetworkHandover(
-        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
-    )
-    write_input_handover(source, model)
-    output = NetworkHandover(
-        store,
-        topology=ObjectKey("out/topology.json"),
-        series=ObjectKey("out/series.parquet"),
-        run_values=ObjectKey("out/run_values.parquet"),
-    )
-    return PyPSASolver(SolverDependencies(object_store=store)).solve(
-        SolveRequest("run-1", {}, source, output, method="optimize")
-    )
-
-
 def _statistics_of(model: NetworkModel) -> pypsa.Network:
     network = build_pypsa_network(model)
     network.optimize(include_objective_constant=False)
@@ -74,8 +56,9 @@ def solved(
     request: pytest.FixtureRequest,
 ) -> tuple[NetworkHandover, pypsa.Network]:
     build: Callable[..., NetworkModel] = request.getfixturevalue("build_three_node_network")
+    solve: Callable[[NetworkModel], NetworkHandover] = request.getfixturevalue("solve_in_memory")
     logging.getLogger("linopy").setLevel(logging.WARNING)
-    return _solve(build()), _statistics_of(build())
+    return solve(build()), _statistics_of(build())
 
 
 @requires_pypsa
@@ -253,3 +236,85 @@ def test_a_solve_names_every_measure_it_computed_one_with_no_rows_included(
     )
 
     assert set(found[0][0].split(",")) == set(MEASURES)
+
+
+UNROUNDED = 1e-12
+
+SUMMED = 1e-9
+
+
+@pytest.fixture(scope="module")
+def fractional() -> pypsa.Network:
+    """Every solved number here has more than five decimal places, and the weightings differ
+    at each snapshot, so a value rounded before or after weighting misses its exact one."""
+    logging.getLogger("linopy").setLevel(logging.WARNING)
+    weightings = (1.5, 2.5, 0.75)
+    return _statistics_of(
+        NetworkModel.model_validate(
+            {
+                "name": "fractional",
+                "framework_name": FRAMEWORK_NAME,
+                "timesteps": ["t0", "t1", "t2"],
+                "snapshot_weightings": {"objective": weightings, "generators": weightings},
+                "components": [
+                    {"component_type": "Bus", "name": "b"},
+                    {
+                        "component_type": "Load",
+                        "name": "demand",
+                        "bus": "b",
+                        "p_set": [1 / 3, 2 / 7, 5 / 9],
+                    },
+                    {
+                        "component_type": "Generator",
+                        "name": "unit",
+                        "bus": "b",
+                        "p_nom": 10.0,
+                        "marginal_cost": 1 / 7,
+                    },
+                ],
+            }
+        )
+    )
+
+
+def _read_frame(frame: pd.DataFrame, measure: str, *, is_total: bool) -> pd.Series:
+    rows = frame.loc[(frame["name"] == measure) & frame["timestep_index"].isna().eq(is_total)]
+    return rows.groupby(["component_type", "component_name"], observed=True)["value"].sum()
+
+
+@requires_pypsa
+@pytest.mark.parametrize("measure", MEASURES)
+def test_each_measure_s_total_is_pypsa_s_unrounded_value(
+    fractional: pypsa.Network, measure: str
+) -> None:
+    # Arrange
+    expected = getattr(fractional.statistics, measure)(
+        groupby=False, nice_names=False, drop_zero=False, round=0
+    ).dropna()
+    if measure in CAPACITIES:
+        expected = expected.drop("Store", level="component", errors="ignore")
+
+    # Act
+    totals = _read_frame(build_measure_values(fractional), measure, is_total=True)
+
+    # Assert
+    assert totals.to_dict() == pytest.approx(
+        {key: float(value) for key, value in expected.items()}, rel=0, abs=UNROUNDED
+    )
+
+
+@requires_pypsa
+@pytest.mark.parametrize("measure", OVER_TIME)
+def test_an_over_time_measure_s_timesteps_add_up_to_its_total(
+    fractional: pypsa.Network, measure: str
+) -> None:
+    # Arrange
+    frame = build_measure_values(fractional)
+
+    # Act
+    summed = _read_frame(frame, measure, is_total=False)
+
+    # Assert
+    assert summed.to_dict() == pytest.approx(
+        _read_frame(frame, measure, is_total=True).to_dict(), rel=0, abs=SUMMED
+    )

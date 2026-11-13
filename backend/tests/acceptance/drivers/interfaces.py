@@ -173,6 +173,16 @@ class RunDriver(Protocol):
         """``prices`` holds each bus's marginal price at each snapshot."""
         ...
 
+    def confirm_measure_matches_reference(
+        self, measure: str, component_type: str, component: str, values: Sequence[float]
+    ) -> None:
+        """``values`` holds the measure's value at each snapshot."""
+        ...
+
+    def confirm_measure_sums_to_total(
+        self, measure: str, component_type: str, component: str
+    ) -> None: ...
+
     def confirm_idle_snapshots(self, generator: str, count: int) -> None:
         """The generator's output is 0 in exactly ``count`` snapshots."""
         ...
