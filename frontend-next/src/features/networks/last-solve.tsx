@@ -8,7 +8,6 @@ import { useEffect } from "react";
 import { RUN_POLL_MS, RUN_STATUS_DOT } from "@/features/runs/constants";
 import { isUnfinished } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
-import { invalidatePath } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 
 const DOT: Record<NetworkSummaryStatus | "queued" | "running", string> = {
@@ -43,7 +42,10 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 		run !== undefined && !isFetching && !isUnfinished(run) ? dataUpdatedAt : 0;
 	useEffect(() => {
 		if (endedAt)
-			void invalidatePath(queryClient, getListAllNetworksQueryKey()[0]);
+			void queryClient.invalidateQueries(
+				{ queryKey: [getListAllNetworksQueryKey()[0]] },
+				{ cancelRefetch: false },
+			);
 	}, [endedAt, queryClient]);
 
 	const shown =
