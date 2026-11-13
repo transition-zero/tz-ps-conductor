@@ -6,6 +6,7 @@ import { ApiError } from "@tz-ps-composer/sdk/client";
 import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import {
+	getGetNetworkQueryOptions,
 	getListAllNetworksQueryKey,
 	getListNetworkVersionsQueryOptions,
 	useCopyNetwork,
@@ -90,20 +91,22 @@ function MakeCopyLoader(props: FormProps) {
 		getListProjectsQueryOptions({ sort: "-last_updated_at", limit: 200 }),
 	);
 	const versions = useQuery(getListNetworkVersionsQueryOptions(project, name));
-	const error = projects.error ?? versions.error;
+	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const error = projects.error ?? versions.error ?? network.error;
 	if (error)
 		return (
 			<p role="alert" className="text-destructive">
 				{problemOf(error)?.detail ?? t`Could not load this network. Try again.`}
 			</p>
 		);
-	if (!projects.data || !versions.data)
+	if (!projects.data || !versions.data || !network.data)
 		return <Skeleton className="h-44 rounded-sm" />;
 	return (
 		<MakeCopyForm
 			{...props}
 			projects={projects.data.items}
 			versions={versions.data.items}
+			current={network.data.version_id ?? ""}
 		/>
 	);
 }
@@ -112,9 +115,14 @@ function MakeCopyForm({
 	source,
 	projects,
 	versions,
+	current,
 	onSubmittingChange,
 	onDone,
-}: FormProps & { projects: Project[]; versions: NetworkVersion[] }) {
+}: FormProps & {
+	projects: Project[];
+	versions: NetworkVersion[];
+	current: string;
+}) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -143,7 +151,7 @@ function MakeCopyForm({
 					? (choices[0] ?? NEW_PROJECT)
 					: source.project,
 			name: t`${source.name} · copy`,
-			version: newest[0]?.version_id ?? "",
+			version: current,
 		},
 		onSubmit: async ({ value }) => {
 			setProblem(undefined);
@@ -194,7 +202,7 @@ function MakeCopyForm({
 	});
 
 	const versionLabel = (version: NetworkVersion) =>
-		version === newest[0]
+		version.version_id === current
 			? t`v${i18n.number(version.version_number)} · Current · ${version.title}`
 			: t`v${i18n.number(version.version_number)} · ${version.title}`;
 

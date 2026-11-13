@@ -99,6 +99,7 @@ beforeEach(() => {
 				project: String(params.project),
 				name: String(params.name),
 				framework: "PyPSA",
+				version_id: "id2",
 			}),
 		),
 		getCreateProjectMockHandler(async ({ request }) => {
@@ -315,4 +316,34 @@ test("a taken name shows the server's refusal on the name field and keeps the di
 		"gb already has a network named base · copy.",
 	);
 	expect(dialog.getByLabelText("Name")).toBeInvalid();
+});
+
+test("a version a run saved after the current one is listed above it, and the copy still proposes the current one", async () => {
+	// Arrange
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [
+				getGetNetworkVersionResponseMock({
+					version_id: "id3",
+					version_number: 3,
+					title: "Solve results",
+				}),
+				getGetNetworkVersionResponseMock({
+					version_id: "id2",
+					version_number: 2,
+					title: "Cheaper gas",
+				}),
+			],
+		}),
+	);
+	const { dialog } = await openFromRow();
+	expect(dialog.getByLabelText("From version")).toHaveTextContent(
+		"v2 · Current · Cheaper gas",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
+
+	// Assert
+	await waitFor(() => expect(sent?.data.version_id).toBe("id2"));
 });
