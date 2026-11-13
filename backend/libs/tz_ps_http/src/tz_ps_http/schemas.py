@@ -125,6 +125,11 @@ class RunStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class UnfinishedRunStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+
+
 def _validate_a_trimmed_name(name: str) -> str:
     if name.strip() != name:
         raise ValueError(f"name {name!r} has leading/trailing whitespace")
@@ -377,6 +382,8 @@ class NetworkSummary(BaseModel):
     created_at: datetime
     updated_at: datetime
     version_id: str
+    status: NetworkStatus
+    unfinished_run_status: UnfinishedRunStatus | None
     component_counts: dict[str, int]
     snapshot_count: int
 
@@ -1118,10 +1125,23 @@ class SeriesValues(BaseModel):
     values: list[ExtendedFloat] = Field(min_length=1)
 
 
-def build_series_patch_schemas() -> dict[str, Any]:
+# `edit_components` reads its form as it streams, so no model describes it. A part other
+# than these two is skipped, so the schema admits extra members.
+_COMPONENT_BATCH_WITH_SERIES = {
+    "type": "object",
+    "required": ["batch"],
+    "properties": {
+        "batch": {"$ref": _COMPONENT_REF.format(model="ComponentBatch")},
+        "series": {"$ref": _COMPONENT_REF.format(model="SeriesPatch")},
+    },
+}
+
+
+def build_streamed_body_schemas() -> dict[str, Any]:
     return {
         "SeriesPatch": SeriesPatch.model_json_schema(ref_template=_COMPONENT_REF),
         "SeriesValues": SeriesValues.model_json_schema(ref_template=_COMPONENT_REF),
+        "ComponentBatchWithSeries": _COMPONENT_BATCH_WITH_SERIES,
     }
 
 

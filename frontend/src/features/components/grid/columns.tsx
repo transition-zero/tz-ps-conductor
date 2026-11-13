@@ -65,6 +65,8 @@ export interface ViewContext {
 	// Output constants by component name, then attribute, for a grid whose rows hold
 	// inputs only. Where it is given, an output field reads from it and no row holds one.
 	outputs?: Readonly<Record<string, Readonly<Record<string, number>>>>;
+	// Field name -> a note for its column header's tooltip.
+	headerNotes?: Readonly<Record<string, string>>;
 }
 
 export interface GridContext extends ViewContext, EditContext {
@@ -333,7 +335,6 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 		row.status !== "deleted" &&
 		timestepsOf(field, row.key, context.series) === undefined
 	) {
-		const isUnsaved = row.status === "created";
 		return (
 			<span className="flex w-full items-center gap-2">
 				<span className="min-w-0 flex-1">{value}</span>
@@ -341,8 +342,7 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 					variant="outline"
 					size="icon-xs"
 					aria-label={`Add series for ${field.name} of ${row.key}`}
-					title={isUnsaved ? "Save the component first" : "Add series"}
-					disabled={isUnsaved}
+					title="Add series"
 					onClick={(event) => {
 						event.stopPropagation();
 						openSeries(field, row);
@@ -732,6 +732,7 @@ export function componentColumns(
 				colId: field.name,
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
+				headerHint: context.headerNotes?.[field.name],
 				...(held === 0
 					? {}
 					: {

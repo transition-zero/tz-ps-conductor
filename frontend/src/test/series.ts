@@ -310,3 +310,58 @@ export function serveSeriesCsv(
 	);
 	return requests;
 }
+
+export interface Batch {
+	ifMatch: string | null;
+	form: boolean;
+	batch: unknown;
+	series: unknown;
+}
+
+// A `components:batch` as JSON or as a form of `batch` and `series`. Unless `answer`
+// answers, the server saves it as v-9.
+export function captureBatches(
+	answer?: (batch: Batch) => Response | undefined,
+) {
+	const batches: Batch[] = [];
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/components\\:batch",
+			async ({ request }) => {
+				const ifMatch = request.headers.get("If-Match");
+				const form =
+					request.headers.get("Content-Type")?.startsWith("multipart/") ??
+					false;
+				let sent: Batch;
+				if (form) {
+					const parts = await request.formData();
+					const series = parts.get("series");
+					sent = {
+						ifMatch,
+						form,
+						batch: JSON.parse(String(parts.get("batch"))),
+						series: series === null ? undefined : JSON.parse(String(series)),
+					};
+				} else {
+					sent = {
+						ifMatch,
+						form,
+						batch: await request.json(),
+						series: undefined,
+					};
+				}
+				batches.push(sent);
+				return (
+					answer?.(sent) ??
+					HttpResponse.json({
+						version_id: "v-9",
+						components: [],
+						warnings: [],
+						removed: [],
+					})
+				);
+			},
+		),
+	);
+	return batches;
+}

@@ -792,8 +792,8 @@ test("the network page shows its time axis and how many input series it holds", 
 	// Assert
 	const axis = timeAxisOf();
 	expect(axis.getByText("3")).toBeInTheDocument();
-	expect(axis.getByText("2030-01-01T00:00")).toBeInTheDocument();
-	expect(axis.getByText("2030-01-01T02:00")).toBeInTheDocument();
+	expect(axis.getByText("2030-01-01 00:00")).toBeInTheDocument();
+	expect(axis.getByText("2030-01-01 02:00")).toBeInTheDocument();
 	expect(await axis.findByText("3 held")).toBeInTheDocument();
 });
 

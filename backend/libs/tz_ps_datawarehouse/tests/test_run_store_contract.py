@@ -296,6 +296,42 @@ def test_spans_keep_the_runs_inside_any_one_of_them_and_the_count_agrees(
     assert counted == 2
 
 
+def test_in_flight_keeps_the_queued_and_running_runs_and_the_count_agrees(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    queued = run_store.submit(_request_for(BASELINE)).run_id
+    running = run_store.submit(_request_for(EXPANSION))
+    run_store.mark_running(running.job_id)
+    ended = run_store.submit(_request_for(BASELINE)).job_id
+    run_store.record_outcome(ended, Outcome.build_failure(FailureReason.SOLVER_ERROR))
+
+    # Act
+    listed = run_store.list(RunFilter(is_in_flight=True))
+    counted = run_store.read_count(RunFilter(is_in_flight=True))
+
+    # Assert
+    assert [view.run.run_id for view in listed] == [running.run_id, queued]
+    assert counted == 2
+
+
+def test_in_flight_leaves_out_a_run_whose_older_job_is_live_and_latest_has_ended(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    submitted = run_store.submit(_request_for(BASELINE))
+    retry = run_store.create_job(submitted.run_id)
+    run_store.record_outcome(retry, Outcome.build_failure(FailureReason.SOLVER_ERROR))
+
+    # Act
+    listed = run_store.list(RunFilter(is_in_flight=True))
+    counted = run_store.read_count(RunFilter(is_in_flight=True))
+
+    # Assert
+    assert listed == []
+    assert counted == 0
+
+
 def test_no_spans_keep_no_runs(run_store: RunStore) -> None:
     # Arrange
     run_store.submit(_request_for(BASELINE))
@@ -336,6 +372,30 @@ def test_a_replayed_idempotency_key_does_not_create_a_second_run(run_store: RunS
     run_store.submit(request, idempotency_key="retry-me")
 
     assert len(run_store.list()) == 1
+
+
+def test_an_idempotency_key_finds_the_run_that_claimed_it(run_store: RunStore) -> None:
+    # Arrange
+    submitted = run_store.submit(REQUEST, idempotency_key="retry-me")
+    run_store.submit(REQUEST, idempotency_key="another")
+
+    # Act
+    found = run_store.find_run_by_idempotency_key("retry-me")
+
+    # Assert
+    assert found is not None
+    assert found.run_id == submitted.run_id
+
+
+def test_an_unclaimed_idempotency_key_finds_no_run(run_store: RunStore) -> None:
+    run_store.submit(REQUEST)
+
+    assert run_store.find_run_by_idempotency_key("never-claimed") is None
+
+
+def test_a_nul_character_in_a_found_idempotency_key_is_refused(run_store: RunStore) -> None:
+    with pytest.raises(NulCharacterError):
+        run_store.find_run_by_idempotency_key("retry\x00me")
 
 
 def test_a_first_claim_on_an_idempotency_key_is_new(run_store: RunStore) -> None:

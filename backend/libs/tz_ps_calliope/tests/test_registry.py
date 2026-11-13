@@ -191,6 +191,43 @@ def test_series_capability_follows_resample_method() -> None:
     )
 
 
+def test_the_series_capable_parameters_are_the_expected_set() -> None:
+    # The narrowing check refuses taking series capability away, so this set must only
+    # change on purpose.
+    # Arrange
+    expected = {
+        "cost_export",
+        "cost_flow_in",
+        "cost_flow_out",
+        "cost_source_use",
+        "distance",
+        "flow_in_eff",
+        "flow_in_eff_per_distance",
+        "flow_out_eff",
+        "flow_out_eff_per_distance",
+        "flow_out_min_relative",
+        "flow_out_parasitic_eff",
+        "sink_use_equals",
+        "sink_use_max",
+        "sink_use_min",
+        "source_eff",
+        "source_use_equals",
+        "source_use_max",
+        "source_use_min",
+        "storage_discharge_depth",
+        "storage_loss",
+        "timestep_resolution",
+        "timestep_weights",
+    }
+
+    # Act
+    registry = load_registry()
+
+    # Assert
+    series = {name for name, entry in registry.entries.items() if entry.series}
+    assert series == expected
+
+
 @requires_calliope
 def test_the_recorded_builtin_hashes_match_the_installed_calliope() -> None:
     # Arrange

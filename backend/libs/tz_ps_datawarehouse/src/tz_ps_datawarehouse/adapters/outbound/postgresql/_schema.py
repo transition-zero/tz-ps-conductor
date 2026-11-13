@@ -19,10 +19,13 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    case,
+    collate,
     false,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from tz_ps_models import UNASSIGNED_PROJECT_TOKEN
 
 METADATA = MetaData(
     naming_convention={
@@ -60,13 +63,24 @@ NETWORK = Table(
     "network",
     METADATA,
     Column("network_id", BigInteger, Identity(always=True), primary_key=True),
-    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
+    # Null once the network is deleted: no read finds it, and a scheduled job removes its rows.
+    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=True),
     Column("name", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("current_version_number", Integer, nullable=False),
     # The number the last save took; a save takes the next, so a deleted number stays unused.
     Column("last_version_number", Integer, nullable=False),
+    # The created_at of the version that current_version_number names.
+    Column("current_created_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("project_id", "name"),
+)
+
+Index("ix_network_current_created_at", NETWORK.c.current_created_at.desc(), NETWORK.c.network_id)
+Index("ix_network_project_current_created_at", NETWORK.c.project_id, NETWORK.c.current_created_at)
+Index("ix_network_project_name_c", NETWORK.c.project_id, collate(NETWORK.c.name, "C"))
+Index(
+    "ix_project_sort_name_c",
+    collate(case((PROJECT.c.name == "", UNASSIGNED_PROJECT_TOKEN), else_=PROJECT.c.name), "C"),
 )
 
 VERSION = Table(
@@ -123,6 +137,9 @@ VERSION = Table(
     ),
     UniqueConstraint("network_id", "authoring_attempt_id"),
     Index(None, "ancestors", postgresql_using="gin"),
+    # Each delete of a version or a keyframe looks up the rows that name it through these.
+    Index(None, "network_id", "parent_version_number"),
+    Index(None, "keyframe_id", "network_id"),
 )
 
 

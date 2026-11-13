@@ -14,10 +14,10 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     LoopBoundEngine,
     start_migrated_engine,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import DEFAULT_KEYFRAME_INTERVAL
 from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
     build_postgresql_warehouse,
 )
-from tz_ps_datawarehouse.config import DEFAULT_KEYFRAME_INTERVAL
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import ComponentModel, NetworkModel, ProjectModel
 

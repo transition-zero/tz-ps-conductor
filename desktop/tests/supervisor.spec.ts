@@ -502,7 +502,7 @@ test("gives the detail of a startup-failed event as a refused start-up's reason,
 		BackendStartError,
 	);
 	expect(result.outcome === "refused" && result.error.message).toBe(
-		'storage.git_path is "/nope", which is not an executable',
+		'storage.warehouse_settings.git_path is "/nope", which is not an executable',
 	);
 });
 
@@ -518,7 +518,7 @@ test("gives the detail of a startup-failed event as a held root's reason", async
 		RootInUseError,
 	);
 	expect(result.outcome === "refused" && result.error.message).toBe(
-		'storage.git_path is "/nope", which is not an executable',
+		'storage.warehouse_settings.git_path is "/nope", which is not an executable',
 	);
 });
 
