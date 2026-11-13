@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     RecordResult,
+    RunRetention,
     StepRecord,
     WorkflowRunRecord,
     WorkflowRunRequest,
@@ -166,6 +167,11 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         logger.info("workflow run %r ended %s", run_id, status.value)
         return RecordResult.APPLIED
 
+    async def list_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
+        statement = STATEMENTS.build_expired_runs_query(retention, now)
+        async with self._engine.connect() as connection:
+            return list((await connection.execute(statement)).scalars())
+
     async def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:
@@ -179,6 +185,13 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         statement = STATEMENTS.build_run_count_query(filter)
         async with self._engine.connect() as connection:
             return int((await connection.execute(statement)).scalar_one())
+
+    async def delete(self, run_id: str) -> None:
+        async with self._engine.begin() as connection:
+            await _get_run(connection, run_id)
+            await connection.execute(STATEMENTS.build_steps_delete(run_id))
+            await connection.execute(STATEMENTS.build_run_delete(run_id))
+        logger.info("deleted workflow run %r", run_id)
 
 
 async def _get_run(connection: AsyncConnection, run_id: str) -> WorkflowRunRecord:

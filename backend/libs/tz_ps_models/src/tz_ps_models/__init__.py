@@ -216,6 +216,7 @@ from tz_ps_models.types import (
 from tz_ps_models.version import AuthoringStep, CopiedFrom, VersionId, VersionInfo
 from tz_ps_models.workflow_run import (
     RequiredStep,
+    RunRetention,
     StepRecord,
     StepStatus,
     WorkflowRunRecord,
@@ -343,6 +344,7 @@ __all__ = [
     "WorkflowRunRecord",
     "WorkflowRunRequest",
     "WorkflowRunState",
+    "RunRetention",
     "StepStatus",
     "StepRecord",
     "RequiredStep",

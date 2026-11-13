@@ -11,6 +11,7 @@ from sqlalchemy.dialects.sqlite import insert as build_sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     RecordResult,
+    RunRetention,
     StepRecord,
     WorkflowRunRecord,
     WorkflowRunRequest,
@@ -147,6 +148,11 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         logger.info("workflow run %r ended %s", run_id, status.value)
         return RecordResult.APPLIED
 
+    def list_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
+        statement = STATEMENTS.build_expired_runs_query(retention, now)
+        with self._engine.connect() as connection:
+            return list(connection.execute(statement).scalars())
+
     def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:
@@ -159,6 +165,13 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         statement = STATEMENTS.build_run_count_query(filter)
         with self._engine.connect() as connection:
             return int(connection.execute(statement).scalar_one())
+
+    def delete(self, run_id: str) -> None:
+        with self._engine.begin() as connection:
+            _get_run(connection, run_id)
+            connection.execute(STATEMENTS.build_steps_delete(run_id))
+            connection.execute(STATEMENTS.build_run_delete(run_id))
+        logger.info("deleted workflow run %r", run_id)
 
 
 def _get_run(connection: Connection, run_id: str) -> WorkflowRunRecord:

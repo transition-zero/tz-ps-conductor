@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Final
 
@@ -147,6 +147,16 @@ class WorkflowRunState(BaseModel):
 
     def __str__(self) -> str:
         return self.status.value if self.note is None else f"{self.status.value}, {self.note}"
+
+
+class RunRetention(BaseModel):
+    """How long the service keeps a workflow run, and whether it keeps more than the
+    latest run of each workflow."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kept_for: timedelta
+    keeps_earlier_runs: bool
 
 
 class WorkflowRunRecord(BaseModel):

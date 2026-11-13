@@ -337,6 +337,16 @@ class SqliteRunStore(DurableRunStore):
         with self._engine.connect() as connection:
             return int(connection.execute(statement).scalar_one())
 
+    def delete(self, run_id: str) -> None:
+        with self._engine.begin() as connection:
+            self._get_run(connection, run_id)
+            job_ids = list(connection.execute(_STATEMENTS.build_job_ids_query(run_id)).scalars())
+            connection.execute(_LOG_STATEMENTS.build_restarts_delete(job_ids))
+            connection.execute(_LOG_STATEMENTS.build_run_lines_delete(run_id))
+            connection.execute(_STATEMENTS.build_jobs_delete(run_id))
+            connection.execute(_STATEMENTS.build_run_delete(run_id))
+        logger.info("deleted run %r", run_id)
+
     def _get_run(self, connection: Connection, run_id: str) -> Run:
         row = connection.execute(_STATEMENTS.build_run_query(run_id)).one_or_none()
         if row is None:

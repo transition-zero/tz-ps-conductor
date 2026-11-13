@@ -34,6 +34,7 @@ from tz_ps_models import (
     Run,
     RunLog,
     RunMeasurements,
+    RunRetention,
     RunValueName,
     RunValuesQuery,
     RunValueTable,
@@ -462,6 +463,9 @@ class SyncDurableRunStore:
     def read_count(self, filter: RunFilter | None = None) -> int:
         return self._loop_thread.run_until_complete(self._store.read_count(filter))
 
+    def delete(self, run_id: str) -> None:
+        self._loop_thread.run_until_complete(self._store.delete(run_id))
+
 
 class SyncImportStore:
     def __init__(self, store: AsyncImportStore, loop_thread: EventLoopThread) -> None:
@@ -539,6 +543,9 @@ class SyncWorkflowRunStore:
             self._store.record_outcome(run_id, held_by, status, note)
         )
 
+    def list_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
+        return self._loop_thread.run_until_complete(self._store.list_expired_runs(retention, now))
+
     def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:
@@ -548,6 +555,9 @@ class SyncWorkflowRunStore:
 
     def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
         return self._loop_thread.run_until_complete(self._store.read_count(filter))
+
+    def delete(self, run_id: str) -> None:
+        self._loop_thread.run_until_complete(self._store.delete(run_id))
 
 
 class SyncExecutorHeartbeatStore:

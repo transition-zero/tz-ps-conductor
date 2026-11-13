@@ -423,6 +423,9 @@ class ThreadedDurableRunStore:
     async def read_count(self, filter: RunFilter | None = None) -> int:
         return await to_thread(self._store.read_count, filter)
 
+    async def delete(self, run_id: str) -> None:
+        await to_thread(self._store.delete, run_id)
+
 
 class ThreadedImportStore:
     def __init__(self, store: ImportStore) -> None:

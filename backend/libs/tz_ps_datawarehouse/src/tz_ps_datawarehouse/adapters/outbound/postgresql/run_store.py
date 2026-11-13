@@ -378,6 +378,19 @@ class PostgresqlRunStore(AsyncDurableRunStore):
             counted = await connection.execute(_STATEMENTS.build_run_count_query(filter))
             return int(counted.scalar_one())
 
+    async def delete(self, run_id: str) -> None:
+        async with self._engine.begin() as connection:
+            if (await connection.execute(_STATEMENTS.build_run_id_query(run_id))).one_or_none():
+                found = await connection.execute(_STATEMENTS.build_job_ids_query(run_id))
+                job_ids = list(found.scalars())
+                await connection.execute(_LOG_STATEMENTS.build_restarts_delete(job_ids))
+                await connection.execute(_LOG_STATEMENTS.build_run_lines_delete(run_id))
+                await connection.execute(_STATEMENTS.build_jobs_delete(run_id))
+                await connection.execute(_STATEMENTS.build_run_delete(run_id))
+            else:
+                raise_logged(logger, RunNotFoundError(run_id))
+        logger.info("deleted run %r", run_id)
+
 
 async def _get_job(connection: AsyncConnection, job_id: str) -> Job:
     row = (await connection.execute(_STATEMENTS.build_job_query(job_id))).one_or_none()

@@ -47,6 +47,13 @@ class RunLogStatements:
     def build_attempt_delete(self, logged: LoggedAttempt) -> Delete:
         return self._lines.delete().where(*self._build_columns_naming(logged))
 
+    def build_run_lines_delete(self, run_id: str) -> Delete:
+        return self._lines.delete().where(self._lines.c.run_id == run_id)
+
+    def build_restarts_delete(self, job_ids: Sequence[str]) -> Delete:
+        """The restart marks are keyed by job, so a run's are reached through its jobs."""
+        return self._restarts.delete().where(self._restarts.c.job_id.in_(job_ids))
+
     def build_restart_marker_insert(self, logged: LoggedAttempt) -> Insert:
         restart = LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=RESTART_TEXT)
         return self._lines.insert().values(self._serialize_line(logged, restart))

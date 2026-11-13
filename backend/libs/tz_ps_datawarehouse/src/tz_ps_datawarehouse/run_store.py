@@ -293,6 +293,11 @@ class RunStore(Protocol):
         """How many runs ``list`` holds for ``filter`` across every window."""
         ...
 
+    def delete(self, run_id: str) -> None:
+        """Deletes the run with its jobs, its log lines, its log restarts and its claim on
+        its idempotency key. Raises RunNotFoundError if absent."""
+        ...
+
 
 class DurableRunStore(RunStore, Protocol):
     def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
@@ -382,6 +387,8 @@ class AsyncRunStore(Protocol):
     ) -> list[RunView]: ...
 
     async def read_count(self, filter: RunFilter | None = None) -> int: ...
+
+    async def delete(self, run_id: str) -> None: ...
 
 
 class AsyncDurableRunStore(AsyncRunStore, Protocol):
