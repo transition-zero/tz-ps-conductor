@@ -1,4 +1,4 @@
-import { Blob as NodeBlob } from "node:buffer";
+import { File as NodeFile } from "node:buffer";
 import { createRequire } from "node:module";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
@@ -69,7 +69,7 @@ FormData.prototype.append = function append(
 		return nodeAppend.call(
 			this,
 			name,
-			new NodeBlob([bytes], { type: value.type }) as unknown as Blob,
+			new NodeFile([bytes], "blob", { type: value.type }) as unknown as Blob,
 			...rest,
 		);
 	}
