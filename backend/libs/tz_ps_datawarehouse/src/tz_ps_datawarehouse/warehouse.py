@@ -42,8 +42,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectAlias,
     ProjectModel,
@@ -633,6 +635,7 @@ class NetworkWarehouse(Protocol):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
@@ -651,6 +654,15 @@ class NetworkWarehouse(Protocol):
         series names a component the network has not got, names an attribute the
         framework does not let carry a series, is not as long as the network's timesteps,
         or does not index those timesteps 0 to n-1.
+
+        ``components_change`` is applied to the current version first, as ``update``
+        applies one, and the two make one version. The series are then checked against,
+        and compared with, the document that change makes: a series names a component by
+        its name after the change, may name one the change puts, and is refused for one it
+        removes. A series the change carries under a renamed component's key is compared
+        and replaced under that key. A components change that removes, puts or describes
+        anything always writes a version; one that does none of these is no change. One
+        that does not fit raises ComponentsChangeRefusedError, before anything is written.
 
         ``expected_version_id`` guards the tip as ``update``'s does when a version is
         written. A change that changes nothing against the current version writes
@@ -958,18 +970,25 @@ class NetworkWarehouse(Protocol):
         """Whether a network record currently exists for this key."""
         ...
 
+    def list_summaries(
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> NetworkSummaryPage:
+        """A page of every project's networks at their current versions.
+
+        Ties in ``order`` break by project, then name, where the reserved project sorts
+        as ``_unassigned`` and names compare by code point. ``total`` counts every
+        network, not only the page.
+        """
+        ...
+
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
     def list_aliases(self) -> list[NetworkAlias]:
         """Every rename of a network, in the order they were recorded."""
-        ...
-
-    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        """The same networks as ``list``, with each one's record-level facts.
-
-        One pass over the stored records: a caller must not have to follow up with
-        ``get_record`` or ``list_versions`` per network.
-        """
         ...
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
@@ -1050,6 +1069,7 @@ class AsyncNetworkWarehouse(Protocol):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult: ...
@@ -1146,8 +1166,12 @@ class AsyncNetworkWarehouse(Protocol):
 
     async def list_aliases(self) -> list[NetworkAlias]: ...
 
-    async def list_records(
-        self, project: str | ProjectModel | None = None
-    ) -> list[NetworkRecord]: ...
+    async def list_summaries(
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> NetworkSummaryPage: ...
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]: ...

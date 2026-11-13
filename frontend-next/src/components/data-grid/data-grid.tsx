@@ -86,8 +86,8 @@ export function DataGrid<TRow>({
 			data-grid=""
 			className={
 				fitRows
-					? "overflow-hidden rounded-panel border border-border bg-card"
-					: "min-h-0 flex-1 overflow-hidden rounded-panel border border-border bg-card"
+					? "overflow-hidden rounded-xl border border-border bg-card"
+					: "min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card"
 			}
 		>
 			<AgGridReact<TRow>

@@ -9,9 +9,11 @@ import {
 
 const RUNS_PER_PAGE = 200;
 
+export const ALL_RUNS = "all";
+
 export function networkRunsQueryOptions(project: string, network: string) {
 	return {
-		queryKey: [...getListRunsQueryKey({ project, network }), "all"],
+		queryKey: [...getListRunsQueryKey({ project, network }), ALL_RUNS],
 		queryFn: async () => {
 			const runs: Run[] = [];
 			let total = Number.POSITIVE_INFINITY;

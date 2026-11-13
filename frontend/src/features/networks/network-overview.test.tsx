@@ -33,10 +33,15 @@ const V1 = version(1, "Imported", {
 	created_at: "2026-10-12T09:00:00Z",
 });
 
-function solved(id: string, versionId: string, submittedAt: string) {
+function solved(
+	id: string,
+	versionId: string,
+	submittedAt: string,
+	objective = 1234.5,
+) {
 	return run(id, {
 		status: "succeeded",
-		objective: 1234.5,
+		objective,
 		solve_seconds: 161,
 		submitted_at: submittedAt,
 		finished_at: submittedAt,
@@ -99,6 +104,18 @@ test("the latest run card shows the objective and solve time, and links to the r
 		),
 	);
 	expect(card.queryByText(/changed since/)).not.toBeInTheDocument();
+});
+
+test("the latest run card shows a seven-figure objective in grouped digits", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-2", "2026-10-23T09:00:00Z", 2_227_450.3)]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Latest run" });
+	expect(await region("Latest run").findByText("2,227,450")).toBeVisible();
 });
 
 test("the latest run card says when the network has changed since the run", async () => {
@@ -291,7 +308,7 @@ test("a version shows its date without Saved", async () => {
 	expect(region("History").queryByText(/Saved/)).not.toBeInTheDocument();
 });
 
-test("Compare and Version history are buttons beside the heading", async () => {
+test("Compare, History and Runs are buttons beside the heading", async () => {
 	// Arrange
 	arrange([]);
 	server.use(
@@ -307,7 +324,8 @@ test("Compare and Version history are buttons beside the heading", async () => {
 	await timeline();
 	const history = region("History");
 	const compare = history.getByRole("button", { name: "Compare" });
-	const versions = history.getByRole("button", { name: "Version history" });
+	const versions = history.getByRole("button", { name: "History" });
+	const runs = history.getByRole("button", { name: "Runs" });
 	expect(compare).toHaveAttribute(
 		"href",
 		`${PAGE}/versions/compare?from=v-1&to=v-2`,
@@ -316,12 +334,14 @@ test("Compare and Version history are buttons beside the heading", async () => {
 	const heading = history.getByRole("heading", { name: "History" });
 	expect(heading.parentElement).toContainElement(compare);
 	expect(heading.parentElement).toContainElement(versions);
+	expect(heading.parentElement).toContainElement(runs);
 });
 
 const RUN_ID = "1e0f38df89f0422780d95e37df3bb000";
 
 function resultsOf(versionNumber: number, parent: string) {
-	return version(versionNumber, `results of run ${RUN_ID}`, {
+	return version(versionNumber, "Solve run of v2", {
+		description: `Run ${RUN_ID}`,
 		version_id: `v-${versionNumber}`,
 		parent_version_id: parent,
 		authoring_run_id: RUN_ID,
@@ -361,7 +381,7 @@ test("a run's results version is folded into the run's entry", async () => {
 	expect(entries[1]).toMatch(/^Run succeeded/);
 	expect(entries[2]).toMatch(/^v2 Edit 3 generators/);
 	expect(entries[3]).toMatch(/^v1 Imported/);
-	expect(within(list).queryByText(/results of run/i)).not.toBeInTheDocument();
+	expect(within(list).queryByText(/run of v2/i)).not.toBeInTheDocument();
 	expect(within(list).queryByText(/from /)).not.toBeInTheDocument();
 	expect(list.dataset.lanes).toBe("1");
 	expect(entriesOf(list)[0]?.dataset.lane).toBe("0");
@@ -390,7 +410,7 @@ test("a current results version leads the history under a short title, with its 
 	const list = await timeline();
 	const entries = entriesOf(list).map((item) => item.textContent);
 	expect(entries).toHaveLength(3);
-	expect(entries[0]).toMatch(/^v3 Results of run 1e0f38df\s*current/);
+	expect(entries[0]).toMatch(/^v3 Solve run of v2\s*current/);
 	expect(entries[1]).toMatch(/^v2 Edit 3 generators/);
 	expect(entries[2]).toMatch(/^v1 Imported/);
 	expect(
@@ -400,6 +420,40 @@ test("a current results version leads the history under a short title, with its 
 	expect(
 		within(entryAt(list, 0)).getByRole("link", { name: "View results" }),
 	).toHaveAttribute("href", `/runs/${RUN_ID}`);
+});
+
+function arrangeCurrentDescribed(description: string) {
+	arrange([]);
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [V1, { ...V2, parent_version_id: "v-1", description }],
+		}),
+	);
+}
+
+test("the current version shows the description a person gave it", async () => {
+	// Arrange
+	arrangeCurrentDescribed("Fixed the capacities");
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await timeline();
+	expect(screen.getByText("Fixed the capacities")).toBeInTheDocument();
+});
+
+test("the current version shows no description when it holds only the request note", async () => {
+	// Arrange
+	const note = "request urn:uuid:3f2a91c4-0d6b-4f7e-8a1c-93e5b2d7f014";
+	arrangeCurrentDescribed(note);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await timeline();
+	expect(screen.queryByText(note)).not.toBeInTheDocument();
 });
 
 test("a linear history draws one lane", async () => {
@@ -652,6 +706,36 @@ test("the time axis card names an hourly step for labels that include seconds", 
 	await screen.findByRole("region", { name: "Time axis" });
 	const step = region("Time axis").getByText("Step");
 	expect(step.nextElementSibling).toHaveTextContent("Hourly");
+});
+
+test("the time axis card shows the first and last timesteps without zero seconds", async () => {
+	// Arrange
+	arrange([]);
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-2",
+				timesteps: [
+					"2011-01-01 00:00:00",
+					"2011-01-01 01:00:00",
+					"2011-01-01 02:00:00",
+				],
+			}),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Time axis" });
+	const card = region("Time axis");
+	expect(card.getByText("First").nextElementSibling).toHaveTextContent(
+		/^2011-01-01 00:00$/,
+	);
+	expect(card.getByText("Last").nextElementSibling).toHaveTextContent(
+		/^2011-01-01 02:00$/,
+	);
 });
 
 test.each([

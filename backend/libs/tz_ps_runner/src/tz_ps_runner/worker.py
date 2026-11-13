@@ -128,10 +128,9 @@ def is_writing_inputs(method: RunMethod | None) -> bool:
     return method is not None and method.writes is MethodWrites.INPUTS
 
 
-def _build_title(run: Run, method: RunMethod | None) -> str:
-    if method is not None and is_writing_inputs(method):
-        return f"{method.label} by run {run.run_id}"
-    return f"results of run {run.run_id}"
+def _build_title(method: RunMethod | None, parent_number: int) -> str:
+    label = f"{method.label} run" if method is not None else "Run"
+    return f"{label} of v{parent_number}"
 
 
 def _build_storage_failure(error: Exception) -> Outcome:
@@ -195,18 +194,25 @@ class _AuthoredVersion:
     parent_version_id: VersionId
     author: RunAttempt
     title: str
+    description: str
     is_writing_inputs: bool
 
     @classmethod
     def build_for_attempt(
-        cls, job_id: str, run: Run, network: NetworkRef, key: NetworkKey, framework_name: str
+        cls,
+        job_id: str,
+        run: Run,
+        network: NetworkRef,
+        key: NetworkKey,
+        record: NetworkRecord,
     ) -> _AuthoredVersion:
-        method = find_run_method(run, framework_name)
+        method = find_run_method(run, record.framework_name)
         return cls(
             key=key,
             parent_version_id=network.version_id or VersionId.LATEST,
             author=RunAttempt(run_id=run.run_id, attempt_id=job_id),
-            title=_build_title(run, method),
+            title=_build_title(method, record.version.version_number),
+            description=f"Run {run.run_id}",
             is_writing_inputs=is_writing_inputs(method),
         )
 
@@ -603,7 +609,7 @@ class LocalSolveWorker:
         stored version where only one is kept, since an edit may have replaced it."""
         version_id = network.version_id if self._networks.keeps_history else None
         record = self._networks.get_record(key, version_id=version_id)
-        return _AuthoredVersion.build_for_attempt(job_id, run, network, key, record.framework_name)
+        return _AuthoredVersion.build_for_attempt(job_id, run, network, key, record)
 
     def _update_the_network(self, asked: _AuthoredVersion, attempt: SolveAttempt) -> VersionInfo:
         if attempt.handover is None:
@@ -615,6 +621,7 @@ class LocalSolveWorker:
                 SolveResult(asked.author),
                 asked.title,
                 status=as_network_status(attempt.outcome),
+                description=asked.description,
                 parent_version_id=asked.parent_version_id,
             )
         handover = self._handover.build_handover_from_record(attempt.handover)
@@ -623,6 +630,7 @@ class LocalSolveWorker:
                 asked.key,
                 InputsChange(asked.author, handover),
                 asked.title,
+                description=asked.description,
                 parent_version_id=asked.parent_version_id,
             )
         self._handover.write_results_run_id(attempt.handover, asked.author.run_id)
@@ -633,6 +641,7 @@ class LocalSolveWorker:
             asked.key,
             SolveResult(asked.author, handover),
             asked.title,
+            description=asked.description,
             parent_version_id=asked.parent_version_id,
         )
 

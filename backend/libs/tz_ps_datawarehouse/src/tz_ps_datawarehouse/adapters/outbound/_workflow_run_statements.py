@@ -3,7 +3,7 @@ database."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, Final, NamedTuple
 
@@ -16,6 +16,7 @@ from sqlalchemy import (
     Update,
     and_,
     delete,
+    exists,
     func,
     or_,
     select,
@@ -98,15 +99,16 @@ class WorkflowRunStatements:
         runs = self._runs
         return select(func.count()).select_from(runs).where(*self._build_columns_naming(filter))
 
-    def build_unowned_query(self, live_executor_ids: Collection[str]) -> Select[Any]:
+    def build_unowned_query(self, since: float) -> Select[Any]:
         runs = self._runs
-        owner = runs.c.executor_id
+        beats = self._heartbeats
+        # A run that names no executor matches no beat, so it is unowned too.
+        has_a_live_owner = exists().where(
+            beats.c.executor_id == runs.c.executor_id, beats.c.beat_at >= since
+        )
         return (
             select(runs)
-            .where(
-                runs.c.status.in_(_LIVE_STATUSES),
-                or_(owner.is_(None), owner.not_in(list(live_executor_ids))),
-            )
+            .where(runs.c.status.in_(_LIVE_STATUSES), ~has_a_live_owner)
             .order_by(runs.c.created_at, runs.c.run_id)
         )
 

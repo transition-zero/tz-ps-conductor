@@ -384,7 +384,7 @@ test.describe("Edit time axis", () => {
 		).toBeVisible();
 		await expect(definition(timeAxis(page), "Timesteps")).toHaveText("8");
 		await expect(definition(timeAxis(page), "First")).toHaveText(
-			"2030-01-01T06:00",
+			"2030-01-01 06:00",
 		);
 		await expect(definition(timeAxis(page), "Input series")).toHaveText(
 			"1 held",
@@ -688,7 +688,9 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 	await pill.click();
 	const main = page.getByRole("main");
 	const header = page.getByRole("banner");
-	await expect(main.getByRole("heading", { name: /^Run / })).toBeVisible();
+	await expect(
+		main.getByRole("heading", { name: "Optimize run of v3" }),
+	).toBeVisible();
 	await expect(
 		header.getByRole("link", { name: `${project} / ${network}` }),
 	).toBeVisible();
@@ -720,7 +722,7 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 
 	// Assert
 	await expect(
-		page.getByRole("link", { name: /^v4 Results of run / }),
+		page.getByRole("link", { name: "v4 Optimize run of v3" }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("link", { name: "Succeeded · objective 0" }),

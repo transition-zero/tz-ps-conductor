@@ -60,7 +60,7 @@ class RunFilter(BaseModel):
     """Each field given narrows the runs to those whose network matches it; a field left
     None narrows nothing, so a filter naming a network but no project matches that name in
     every project. ``spans`` keeps the runs inside any one of them, so an empty tuple
-    keeps none."""
+    keeps none. ``is_in_flight`` keeps the runs whose latest job has not ended."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -68,6 +68,7 @@ class RunFilter(BaseModel):
     network: str | None = None
     version_id: VersionId | None = None
     spans: tuple[RunNameSpan, ...] | None = None
+    is_in_flight: bool = False
 
 
 class RunSubmission(NamedTuple):
@@ -110,6 +111,13 @@ class RunStore(Protocol):
 
     def get(self, run_id: str) -> Run:
         """Load a run by id. Raises RunNotFoundError if absent."""
+        ...
+
+    def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        """The run that ``submit`` recorded under ``idempotency_key``, however it ended,
+        or None when no submission claimed the key. Compares no request, so it never
+        raises IdempotencyConflictError. Raises NulCharacterError for a key holding NUL,
+        as ``submit`` does."""
         ...
 
     def get_view(self, run_id: str) -> RunView:
@@ -306,6 +314,8 @@ class AsyncRunStore(Protocol):
     ) -> RunSubmission: ...
 
     async def get(self, run_id: str) -> Run: ...
+
+    async def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None: ...
 
     async def get_view(self, run_id: str) -> RunView: ...
 

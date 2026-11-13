@@ -9,6 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 export const CONFIG_VARIABLE = "TZ_PS_COMPOSER_CONFIG";
 export const DEFAULT_ROOT = "~/tz-ps-composer";
@@ -51,7 +52,7 @@ export type ConfigSource =
 export interface OwnedSettings {
 	readonly "storage.root_path": string;
 	readonly "storage.warehouse_kind": "GIT" | "NON_VERSIONED";
-	readonly "storage.git_path": string | undefined;
+	readonly "storage.warehouse_settings.git_path": string | undefined;
 	readonly "compute.solve_memory_fraction": number;
 	readonly "compute.solve_memory_limit_bytes": number | undefined;
 	readonly "compute.solve_memory_unlimited": boolean;
@@ -72,7 +73,7 @@ export type OwnedKey = keyof OwnedSettings;
 export const DEFAULT_SETTINGS: OwnedSettings = {
 	"storage.root_path": DEFAULT_ROOT,
 	"storage.warehouse_kind": "GIT",
-	"storage.git_path": undefined,
+	"storage.warehouse_settings.git_path": undefined,
 	"compute.solve_memory_fraction": 0.8,
 	"compute.solve_memory_limit_bytes": undefined,
 	"compute.solve_memory_unlimited": false,
@@ -120,7 +121,10 @@ export function readConfigSource(
 		}
 		const error = findShapeError(inline);
 		return error === undefined
-			? { kind: "inline", document: inline as ConfigDocument }
+			? {
+					kind: "inline",
+					document: moveRetiredKeys(inline as ConfigDocument),
+				}
 			: { kind: "inline", error };
 	}
 	const file = path.join(expandHome(DEFAULT_ROOT, home), DEFAULT_CONFIG_FILE);
@@ -129,18 +133,69 @@ export function readConfigSource(
 		: { kind: "file", path: file, document: {} };
 }
 
+/** Writes the file back once `moveRetiredKeys` changes it, so the backend run from a shell
+ * reads the new shape. Remove with `moveRetiredKeys` on or after 2027-02-11 (issue #1850). */
+export function saveMovedConfigFile(
+	env: NodeJS.ProcessEnv,
+	home: string,
+): void {
+	const source = readConfigSource(env, home);
+	if (source.kind !== "file" || !existsSync(source.path)) {
+		return;
+	}
+	if (!isDeepStrictEqual(readStoredDocument(source.path), source.document)) {
+		writeConfigDocument(source.path, source.document);
+	}
+}
+
 function readFile(file: string): ConfigSource {
 	let document: unknown;
 	try {
-		const text = readFileSync(file, "utf8");
-		document = text.trim() === "" ? {} : JSON.parse(text);
+		document = readStoredDocument(file);
 	} catch (error) {
 		return { kind: "unreadable", path: file, error: (error as Error).message };
 	}
 	const error = findShapeError(document);
 	return error === undefined
-		? { kind: "file", path: file, document: document as ConfigDocument }
+		? {
+				kind: "file",
+				path: file,
+				document: moveRetiredKeys(document as ConfigDocument),
+			}
 		: { kind: "unreadable", path: file, error };
+}
+
+/** The new place wins when the document holds both. A `warehouse_settings` that is not an
+ * object, or a git path beside a kind other than GIT, is left for the backend to report. */
+export function moveRetiredKeys(document: ConfigDocument): ConfigDocument {
+	const moved = structuredClone(document);
+	const storage = moved.storage;
+	if (!isMapping(storage) || !Object.hasOwn(storage, "git_path")) {
+		return moved;
+	}
+	const settings = storage.warehouse_settings;
+	if (settings !== undefined && !isMapping(settings)) {
+		return moved;
+	}
+	const gitPath = storage.git_path;
+	if (gitPath === null) {
+		delete storage.git_path;
+		return moved;
+	}
+	if (
+		storage.warehouse_kind !== undefined &&
+		storage.warehouse_kind !== "GIT"
+	) {
+		return moved;
+	}
+	delete storage.git_path;
+	storage.warehouse_settings = { git_path: gitPath, ...settings };
+	return moved;
+}
+
+function readStoredDocument(file: string): unknown {
+	const text = readFileSync(file, "utf8");
+	return text.trim() === "" ? {} : JSON.parse(text);
 }
 
 function findShapeError(document: unknown): string | undefined {
@@ -196,7 +251,7 @@ export function applyChanges(
 		}
 	}
 	if (changes["storage.warehouse_kind"] === "NON_VERSIONED") {
-		removeAt(changed, ["storage", "git_path"]);
+		removeAt(changed, ["storage", "warehouse_settings"]);
 	}
 	return changed;
 }
@@ -327,10 +382,11 @@ export function validateSettings(
 		errors["telemetry.enabled"] = "Set an endpoint under Advanced first";
 	}
 	if (
-		settings["storage.git_path"] !== undefined &&
+		settings["storage.warehouse_settings.git_path"] !== undefined &&
 		settings["storage.warehouse_kind"] !== "GIT"
 	) {
-		errors["storage.git_path"] = "Used only with version history on";
+		errors["storage.warehouse_settings.git_path"] =
+			"Used only with version history on";
 	}
 	return errors;
 }

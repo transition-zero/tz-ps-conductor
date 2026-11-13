@@ -13,6 +13,7 @@ import {
 import { formatObjective } from "#/features/runs/run-format";
 import { RunDot } from "#/features/runs/run-status";
 import { compareLink } from "#/features/versions/compare-sections";
+import { versionDescription } from "#/features/versions/version-label";
 import { VersionLink } from "#/features/versions/version-link";
 import { VersionName } from "#/features/versions/version-name";
 import { formatDate } from "#/lib/format-date";
@@ -25,7 +26,6 @@ import {
 	type HistoryRow,
 	type Lane,
 	layoutHistory,
-	shortRunId,
 } from "./history-lanes";
 import { RunLink, runFacts, runHistoryQueryOptions } from "./latest-run";
 import { NetworkLineage } from "./network-lineage";
@@ -94,7 +94,7 @@ export function NetworkHistory({
 							/>
 						}
 					>
-						Version history
+						History
 					</Button>
 					<Button
 						variant="outline"
@@ -102,7 +102,7 @@ export function NetworkHistory({
 						nativeButton={false}
 						render={<Link to="/runs" />}
 					>
-						All runs
+						Runs
 					</Button>
 				</div>
 			}
@@ -280,7 +280,7 @@ function CurrentEntry({
 						params={{ project: network.project, name: network.name }}
 						className="text-link"
 					>
-						v{version.version_number} Results of run {shortRunId(authoringRun)}
+						v{version.version_number} {version.title}
 					</Link>
 				) : (
 					<VersionName network={network} link="versions" />
@@ -295,9 +295,13 @@ function CurrentEntry({
 				</span>
 			)}
 			{run !== undefined && <RunLink run={run} />}
-			{version?.description && (
-				<span className="text-muted-foreground">{version.description}</span>
-			)}
+			{version !== undefined &&
+				authoringRun == null &&
+				versionDescription(version) !== undefined && (
+					<span className="text-muted-foreground">
+						{versionDescription(version)}
+					</span>
+				)}
 			<NetworkLineage network={network} />
 		</>
 	);

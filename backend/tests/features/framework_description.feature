@@ -150,7 +150,7 @@ Feature: Describing the installed frameworks over HTTP
     Examples:
       | url_token          | inputs                                                                                                      | outputs                     |
       | generators         | bus, carrier, p_nom, p_nom_extendable, p_nom_max, capital_cost, marginal_cost, marginal_cost_quadratic, efficiency, p_max_pu, p_min_pu | p, p_nom_opt |
-      | lines              | bus0, bus1, type, length, x, r, s_nom, s_nom_extendable, s_nom_max, capital_cost, s_max_pu                  | p0, s_nom_opt               |
+      | lines              | bus0, bus1, type, length, x, r, s_nom, s_nom_extendable, s_nom_max, capital_cost, s_max_pu                  | p0, p1, s_nom_opt           |
       | global_constraints | type, carrier_attribute, sense, constant, bus                                                               | mu                          |
       | carriers           | co2_emissions, nice_name, color                                                                             | none                        |
 
