@@ -23,5 +23,8 @@ export function useOptionLabel() {
 		distribute_slack: t`Distribute slack`,
 		slack_weights: t`Slack weights`,
 	};
-	return (name: string) => labels[name] ?? name;
+	return (name: string) => {
+		const words = name.replaceAll("_", " ");
+		return labels[name] ?? words.charAt(0).toUpperCase() + words.slice(1);
+	};
 }

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { type Ref, useRef, useState } from "react";
-import { type Post, SolveForm } from "@/features/runs/solve-dialog/solve-form";
+import { type Post, SolveForm } from "@/features/runs/solve-form";
 import { Button } from "@/ui/button";
 import { Dialog, DialogContent } from "@/ui/dialog";
 import { PlayIcon } from "@/ui/icons";

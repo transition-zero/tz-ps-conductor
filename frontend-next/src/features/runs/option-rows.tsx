@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import { ItemsSelect } from "@/features/runs/solve-dialog/items-select";
-import type { RawRow } from "@/features/runs/solve-dialog/utils";
+import { ItemsSelect } from "@/features/runs/items-select";
+import type { RawRow } from "@/features/runs/utils";
 import { Button } from "@/ui/button";
 import { XIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
@@ -16,7 +16,7 @@ export function OptionRows({
 	onValueChange: (rows: RawRow[]) => void;
 	disabled: boolean;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const edit = (id: string, change: Partial<RawRow>) =>
 		onValueChange(
 			value.map((row) => (row.id === id ? { ...row, ...change } : row)),
@@ -25,7 +25,7 @@ export function OptionRows({
 	return (
 		<div className="flex flex-col gap-1">
 			{value.map((row, index) => {
-				const number = index + 1;
+				const number = i18n.number(index + 1);
 				return (
 					<div key={row.id} className="flex items-center gap-1">
 						{keys.length > 0 ? (

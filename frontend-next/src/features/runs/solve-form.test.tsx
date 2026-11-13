@@ -14,6 +14,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListFrameworkMethodsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import {
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
@@ -99,6 +100,7 @@ let sent: {
 }[];
 let networkReads: number;
 let runReads: number;
+let listed: Run[];
 let opened: QueryClient;
 
 beforeEach(() => {
@@ -106,6 +108,7 @@ beforeEach(() => {
 	sent = [];
 	networkReads = 0;
 	runReads = 0;
+	listed = [];
 	server.use(
 		getGetNetworkMockHandler(({ params }) => {
 			networkReads += 1;
@@ -126,7 +129,7 @@ beforeEach(() => {
 		getGetCapabilitiesMockHandler(),
 		getListRunsMockHandler(() => {
 			runReads += 1;
-			return { items: [], total: 0, limit: 1, offset: 0 };
+			return { items: listed, total: listed.length, limit: 1, offset: 0 };
 		}),
 		getListFrameworkMethodsMockHandler({ items: METHODS }),
 		getListNetworkMethodsMockHandler(() => ({
@@ -163,14 +166,13 @@ function runsAnswer(...answers: (() => Response)[]) {
 }
 
 function queued() {
-	return HttpResponse.json(
-		getGetRunResponseMock({
-			id: "r1",
-			status: "queued",
-			network: { project: "gb", name: "zonal", version_id: versionId },
-		}) as Run,
-		{ status: 202 },
-	);
+	const run = getGetRunResponseMock({
+		id: "r1",
+		status: "queued",
+		network: { project: "gb", name: "zonal", version_id: versionId },
+	}) as Run;
+	listed = [run];
+	return HttpResponse.json(run, { status: 202 });
 }
 
 function refused(type: string, status: number, extra: object = {}) {
@@ -307,6 +309,11 @@ test("a method that cannot run on this version says why and cannot be solved", a
 			"This version holds no results. Run a method that writes results first.",
 		),
 	).toBeVisible();
+	expect(
+		dialog.getByRole("combobox", { name: "Method" }),
+	).toHaveAccessibleDescription(
+		"This version holds no results. Run a method that writes results first.",
+	);
 	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
 });
 
@@ -605,6 +612,7 @@ test("why an option is disabled shows in its help", async () => {
 test.each([
 	["1.5", "Enter a whole number."],
 	["0", "At least 1."],
+	["0x10", "Enter a number."],
 ])(
 	"Threads of %s is refused as it is typed, and Solve sends nothing",
 	async (typed, words) => {
@@ -730,4 +738,126 @@ test.each<
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
 	expect(sent[1]?.key === sent[0]?.key).toBe(sameKey);
 	expect(sent[1]?.ifMatch).toBe(`"${versionId}"`);
+});
+
+test("an option the server refused can be solved again, and its refusal clears when it is edited", async () => {
+	// Arrange
+	runsAnswer(
+		refused("/problems/invalid-solve-params", 422, {
+			errors: [
+				{ location: "body.solve_params.mip_gap", message: "Must be below 1." },
+			],
+		}),
+	);
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await dialog.findByText("Must be below 1.");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	await dialog.findByText("Must be below 1.");
+	await userEvent.type(dialog.getByRole("textbox", { name: "MIP gap" }), "0.5");
+	expect(dialog.queryByText("Must be below 1.")).not.toBeInTheDocument();
+});
+
+test("a run answered already failed is solved again under a new key", async () => {
+	// Arrange
+	runsAnswer(() => {
+		const run = getGetRunResponseMock({
+			id: `r${sent.length}`,
+			status: "failed",
+			network: { project: "gb", name: "zonal", version_id: versionId },
+		}) as Run;
+		listed = [run];
+		return HttpResponse.json(run, { status: 202 });
+	});
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await screen.findByRole("link", { name: "Failed" });
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Solve" }));
+	const again = within(
+		await screen.findByRole("dialog", { name: "Solve zonal?" }),
+	);
+	await again.findByRole("combobox", { name: "Solver" });
+	await userEvent.click(again.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[1]?.key).not.toBe(sent[0]?.key);
+});
+
+test("a started solve marks every list of runs stale", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const dialog = await openSolve();
+	const home = getListRunsQueryKey({ limit: 4 });
+	opened.setQueryData(home, { items: [], total: 0, limit: 4, offset: 0 });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(opened.getQueryState(home)?.isInvalidated).toBe(true),
+	);
+});
+
+test.each([
+	[
+		"the same name twice",
+		["presolve", "presolve"],
+		["on", "off"],
+		"Name each option once.",
+	],
+	["a name with no value", ["presolve"], [""], "Give each option a value."],
+])(
+	"solver options with %s are refused, and Solve sends nothing",
+	async (_case, names, values, words) => {
+		// Arrange
+		runsAnswer(queued);
+		const dialog = await openSolve();
+		await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+
+		// Act
+		for (const [at, name] of names.entries()) {
+			await userEvent.click(dialog.getByRole("button", { name: "Add option" }));
+			await pick(dialog, `Option name ${at + 1}`, name);
+			const value = values[at];
+			if (value) {
+				await userEvent.type(
+					dialog.getByRole("textbox", { name: `Option value ${at + 1}` }),
+					value,
+				);
+			}
+		}
+
+		// Assert
+		expect(await dialog.findByText(words)).toBeVisible();
+		await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+		expect(sent).toHaveLength(0);
+	},
+);
+
+test("an option that waits on a switch says the switch must be on", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	await pick(dialog, "Method", "Power flow");
+
+	// Act
+	await userEvent.hover(
+		await dialog.findByRole("button", { name: "About Slack weights" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Applies only when Distribute slack is on."),
+	).toBeVisible();
 });

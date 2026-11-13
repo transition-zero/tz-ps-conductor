@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { UNCHOSEN } from "@/features/runs/solve-dialog/utils";
+import { UNSET_OPTION_VALUE } from "@/features/runs/constants";
 import { cn } from "@/lib/utils";
 import {
 	Select,
@@ -24,13 +24,13 @@ export function ItemsSelect({
 	disabled?: boolean;
 	onChange: (value: string) => void;
 } & Omit<ComponentProps<typeof SelectTrigger>, "onChange">) {
-	const empty = placeholder !== undefined && value === UNCHOSEN;
+	const empty = placeholder !== undefined && value === UNSET_OPTION_VALUE;
 	return (
 		<Select
 			value={empty ? null : value}
 			items={items}
 			disabled={disabled}
-			onValueChange={(next) => onChange(String(next ?? UNCHOSEN))}
+			onValueChange={(next) => onChange(String(next ?? UNSET_OPTION_VALUE))}
 		>
 			<SelectTrigger
 				className={cn(className, empty && "text-foreground-faint")}

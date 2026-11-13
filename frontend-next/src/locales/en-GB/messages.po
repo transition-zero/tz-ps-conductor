@@ -7,14 +7,9 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
-#: src/features/runs/solve-dialog/solve-form.tsx
-msgid " or "
-msgstr " or "
-
-#. placeholder {0}: i18n.number(chosen)
-#: src/features/runs/solve-dialog/solve-form.tsx
-msgid "{0} set"
-msgstr "{0} set"
+#: src/features/runs/solve-advanced.tsx
+msgid "{chosen, plural, one {# set} other {# set}}"
+msgstr "{chosen, plural, one {# set} other {# set}}"
 
 #: src/features/projects/project-card.tsx
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
@@ -24,7 +19,7 @@ msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}
 msgid "{days, plural, one {# day ago} other {# days ago}}"
 msgstr "{days, plural, one {# day ago} other {# days ago}}"
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/run-status-label.tsx
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
@@ -32,7 +27,7 @@ msgstr "{h}h {m}m"
 msgid "{hours, plural, one {# hour ago} other {# hours ago}}"
 msgstr "{hours, plural, one {# hour ago} other {# hours ago}}"
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/run-status-label.tsx
 msgid "{m}m {s}s"
 msgstr "{m}m {s}s"
 
@@ -40,11 +35,11 @@ msgstr "{m}m {s}s"
 msgid "{minutes, plural, one {# minute ago} other {# minutes ago}}"
 msgstr "{minutes, plural, one {# minute ago} other {# minutes ago}}"
 
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-form.tsx
 msgid "{name} changed since you opened this, and could not be read again."
 msgstr "{name} changed since you opened this, and could not be read again."
 
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-form.tsx
 msgid "{name} changed since you opened this, so nothing was solved."
 msgstr "{name} changed since you opened this, so nothing was solved."
 
@@ -52,11 +47,11 @@ msgstr "{name} changed since you opened this, so nothing was solved."
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/run-status-label.tsx
 msgid "{s}s"
 msgstr "{s}s"
 
-#: src/features/runs/solve-dialog/help-tooltip.tsx
+#: src/features/runs/help-tooltip.tsx
 msgid "About {label}"
 msgstr "About {label}"
 
@@ -64,11 +59,11 @@ msgstr "About {label}"
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-option-field.tsx
 msgid "Add option"
 msgstr "Add option"
 
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-advanced.tsx
 msgid "Advanced"
 msgstr "Advanced"
 
@@ -76,7 +71,7 @@ msgstr "Advanced"
 msgid "After"
 msgstr "After"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Algorithm"
 msgstr "Algorithm"
 
@@ -92,15 +87,23 @@ msgstr "All projects"
 msgid "AND"
 msgstr "AND"
 
-#: src/features/runs/solve-dialog/solve-form.tsx
-msgid "Applies only when {name} is {allowed}."
-msgstr "Applies only when {name} is {allowed}."
+#: src/features/runs/solve-form.tsx
+msgid "Applies only when {name} is {first} or {second}."
+msgstr "Applies only when {name} is {first} or {second}."
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/solve-form.tsx
+msgid "Applies only when {name} is {first}."
+msgstr "Applies only when {name} is {first}."
+
+#: src/features/runs/solve-form.tsx
+msgid "Applies only when {name} is one of {allowed}."
+msgstr "Applies only when {name} is one of {allowed}."
+
+#: src/features/runs/use-option-label.ts
 msgid "Assign all duals"
 msgstr "Assign all duals"
 
-#: src/features/runs/solve-dialog/utils.ts
+#: src/features/runs/utils.ts
 msgid "At least {minimum}."
 msgstr "At least {minimum}."
 
@@ -132,13 +135,13 @@ msgstr "Blank network"
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
 
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-form.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/cancel-solve.tsx
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
@@ -179,7 +182,7 @@ msgstr "Components"
 msgid "Composer"
 msgstr "Composer"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Compute infeasibilities"
 msgstr "Compute infeasibilities"
 
@@ -191,7 +194,7 @@ msgstr "Contains"
 msgid "Copy a network…"
 msgstr "Copy a network…"
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/cancel-solve.tsx
 msgid "Could not cancel the solve. Try again."
 msgstr "Could not cancel the solve. Try again."
 
@@ -199,7 +202,7 @@ msgstr "Could not cancel the solve. Try again."
 msgid "Could not load this section."
 msgstr "Could not load this section."
 
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-form.tsx
 msgid "Could not read the solve options. Solve with the defaults."
 msgstr "Could not read the solve options. Solve with the defaults."
 
@@ -207,11 +210,11 @@ msgstr "Could not read the solve options. Solve with the defaults."
 msgid "Could not restore the version. Try again."
 msgstr "Could not restore the version. Try again."
 
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-form.tsx
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Crossover"
 msgstr "Crossover"
 
@@ -227,7 +230,7 @@ msgstr "Dark"
 msgid "Date filter input"
 msgstr "Date filter input"
 
-#: src/features/runs/solve-dialog/option-control.tsx
+#: src/features/runs/option-control.tsx
 msgid "Default"
 msgstr "Default"
 
@@ -239,7 +242,7 @@ msgstr "Delete project…"
 msgid "Dislike"
 msgstr "Dislike"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Distribute slack"
 msgstr "Distribute slack"
 
@@ -259,11 +262,11 @@ msgstr "Does not equal"
 msgid "Ends with"
 msgstr "Ends with"
 
-#: src/features/runs/solve-dialog/utils.ts
+#: src/features/runs/utils.ts
 msgid "Enter a number."
 msgstr "Enter a number."
 
-#: src/features/runs/solve-dialog/utils.ts
+#: src/features/runs/utils.ts
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
 
@@ -299,13 +302,17 @@ msgstr "Filter…"
 msgid "Filtering operator"
 msgstr "Filtering operator"
 
-#: src/features/runs/solve-dialog/use-option-value-label.ts
+#: src/features/runs/use-option-value-label.ts
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
 
 #: src/components/data-grid/locale-text.ts
 msgid "From"
 msgstr "From"
+
+#: src/features/runs/utils.ts
+msgid "Give each option a value."
+msgstr "Give each option a value."
 
 #: src/features/shell/shell-not-found.tsx
 msgid "Go to Home"
@@ -323,7 +330,7 @@ msgstr "Greater than or equal to"
 msgid "Help and feedback"
 msgstr "Help and feedback"
 
-#: src/features/runs/solve-dialog/use-option-value-label.ts
+#: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
 msgstr "HiPO interior point (hipo)"
 
@@ -345,11 +352,11 @@ msgstr "Idea opened on GitHub"
 msgid "Import a network…"
 msgstr "Import a network…"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Include objective constant"
 msgstr "Include objective constant"
 
-#: src/features/runs/solve-dialog/use-option-value-label.ts
+#: src/features/runs/use-option-value-label.ts
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
@@ -357,7 +364,7 @@ msgstr "Interior point (ipm)"
 msgid "just now"
 msgstr "just now"
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/cancel-solve.tsx
 msgid "Keep solving"
 msgstr "Keep solving"
 
@@ -377,11 +384,11 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Limits as bounds"
 msgstr "Limits as bounds"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Linearised unit commitment"
 msgstr "Linearised unit commitment"
 
@@ -399,15 +406,15 @@ msgstr "Map"
 msgid "Mention the page you're on"
 msgstr "Mention the page you're on"
 
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-form.tsx
 msgid "Method"
 msgstr "Method"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "MIP gap"
 msgstr "MIP gap"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Mismatch tolerance"
 msgstr "Mismatch tolerance"
 
@@ -419,11 +426,15 @@ msgstr "More ways to make a network"
 msgid "Move to project…"
 msgstr "Move to project…"
 
-#: src/features/runs/solve-dialog/option-rows.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Name"
 msgstr "Name"
 
-#: src/features/runs/solve-dialog/utils.ts
+#: src/features/runs/utils.ts
+msgid "Name each option once."
+msgstr "Name each option once."
+
+#: src/features/runs/utils.ts
 msgid "Name each option."
 msgstr "Name each option."
 
@@ -474,11 +485,19 @@ msgstr "No versions match “{0}”"
 msgid "Not blank"
 msgstr "Not blank"
 
-#: src/features/runs/solve-dialog/option-control.tsx
+#: src/features/runs/solve-form.tsx
+msgid "off"
+msgstr "off"
+
+#: src/features/runs/option-control.tsx
 msgid "Off"
 msgstr "Off"
 
-#: src/features/runs/solve-dialog/option-control.tsx
+#: src/features/runs/solve-form.tsx
+msgid "on"
+msgstr "on"
+
+#: src/features/runs/option-control.tsx
 msgid "On"
 msgstr "On"
 
@@ -494,11 +513,11 @@ msgstr "Open History"
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
 
-#: src/features/runs/solve-dialog/option-rows.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
 msgstr "Option name {number}"
 
-#: src/features/runs/solve-dialog/option-rows.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Option value {number}"
 msgstr "Option value {number}"
 
@@ -515,7 +534,7 @@ msgstr "Overview"
 msgid "Page not found"
 msgstr "Page not found"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Pass names to solver"
 msgstr "Pass names to solver"
 
@@ -550,7 +569,7 @@ msgstr "Recent"
 msgid "Recent runs"
 msgstr "Recent runs"
 
-#: src/features/runs/solve-dialog/option-rows.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Remove option {number}"
 msgstr "Remove option {number}"
 
@@ -575,7 +594,7 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/run-status-label.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Running"
 msgstr "Running"
@@ -598,33 +617,33 @@ msgstr "Search projects"
 msgid "Send feedback"
 msgstr "Send feedback"
 
-#: src/features/runs/solve-dialog/use-option-value-label.ts
+#: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Slack weights"
 msgstr "Slack weights"
 
-#: src/features/runs/solve-dialog/solve-button.tsx
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-button.tsx
+#: src/features/runs/solve-form.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Solve"
 msgstr "Solve"
 
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-form.tsx
 msgid "Solve {name}?"
 msgstr "Solve {name}?"
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/cancel-solve.tsx
 msgid "Solve cancelled."
 msgstr "Solve cancelled."
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Solver"
 msgstr "Solver"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Solver options"
 msgstr "Solver options"
 
@@ -632,7 +651,7 @@ msgstr "Solver options"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Sparse Kirchhoff"
 msgstr "Sparse Kirchhoff"
 
@@ -649,11 +668,11 @@ msgstr "Suggest an idea"
 msgid "System"
 msgstr "System"
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/cancel-solve.tsx
 msgid "The solve had finished, so it was not cancelled."
 msgstr "The solve had finished, so it was not cancelled."
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/cancel-solve.tsx
 msgid "The solve is writing its results, so it was not cancelled."
 msgstr "The solve is writing its results, so it was not cancelled."
 
@@ -662,15 +681,15 @@ msgid "Theme"
 msgstr "Theme"
 
 #. placeholder {0}: i18n.number(n)
-#: src/features/runs/solve-dialog/solve-form.tsx
+#: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Threads"
 msgstr "Threads"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Time limit"
 msgstr "Time limit"
 
@@ -678,7 +697,7 @@ msgstr "Time limit"
 msgid "To"
 msgstr "To"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Transmission losses"
 msgstr "Transmission losses"
 
@@ -686,13 +705,13 @@ msgstr "Transmission losses"
 msgid "Unassigned"
 msgstr "Unassigned"
 
-#: src/features/runs/solve-dialog/use-option-label.ts
+#: src/features/runs/use-option-label.ts
 msgid "Use seed"
 msgstr "Use seed"
 
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(version.version_number)
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/cancel-solve.tsx
 #: src/features/shell/crumbs.tsx
 msgid "v{0}"
 msgstr "v{0}"
@@ -713,7 +732,7 @@ msgstr "V{0} · Read-only"
 msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 
-#: src/features/runs/solve-dialog/option-rows.tsx
+#: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"
 

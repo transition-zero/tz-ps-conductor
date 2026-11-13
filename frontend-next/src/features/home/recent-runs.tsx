@@ -5,6 +5,7 @@ import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
+import { RUN_POLL_MS } from "@/features/runs/constants";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { isInFlight } from "@/features/runs/utils";
@@ -19,8 +20,6 @@ import {
 	HomeSectionHeader,
 	HomeSectionTitle,
 } from "./home-section";
-
-const RUN_POLL_MS = 5_000;
 
 export const recentRunsQueryOptions = () =>
 	getListRunsQueryOptions(

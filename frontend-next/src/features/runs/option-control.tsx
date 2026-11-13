@@ -1,12 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SolveOption } from "@tz-ps-composer/sdk/generated/model";
-import { ItemsSelect } from "@/features/runs/solve-dialog/items-select";
-import { useOptionValueLabel } from "@/features/runs/solve-dialog/use-option-value-label";
-import {
-	type ChoiceValue,
-	controlOf,
-	UNCHOSEN,
-} from "@/features/runs/solve-dialog/utils";
+import { UNSET_OPTION_VALUE } from "@/features/runs/constants";
+import { ItemsSelect } from "@/features/runs/items-select";
+import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
+import { type ChoiceValue, controlOf } from "@/features/runs/utils";
 import { Input } from "@/ui/input";
 import { Switch } from "@/ui/switch";
 
@@ -56,7 +53,7 @@ export function OptionControl({
 				value={String(value)}
 				items={
 					option.default == null
-						? [{ value: UNCHOSEN, label: t`Default` }, ...allowed]
+						? [{ value: UNSET_OPTION_VALUE, label: t`Default` }, ...allowed]
 						: allowed
 				}
 				className={className}

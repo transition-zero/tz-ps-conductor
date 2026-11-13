@@ -18,27 +18,27 @@ import {
 	createRun,
 	getListNetworkMethodsQueryKey,
 	getListNetworkMethodsQueryOptions,
+	getListRunsQueryKey,
 } from "@tz-ps-composer/sdk/generated/runs/runs";
-import { type ReactNode, useState } from "react";
-import { HelpTooltip } from "@/features/runs/solve-dialog/help-tooltip";
-import { ItemsSelect } from "@/features/runs/solve-dialog/items-select";
-import { OptionControl } from "@/features/runs/solve-dialog/option-control";
-import { OptionRows } from "@/features/runs/solve-dialog/option-rows";
-import { useOptionLabel } from "@/features/runs/solve-dialog/use-option-label";
-import { useOptionValueLabel } from "@/features/runs/solve-dialog/use-option-value-label";
+import { useState } from "react";
+import { FloatingField } from "@/features/runs/floating-field";
+import { ItemsSelect } from "@/features/runs/items-select";
+import { SolveAdvanced } from "@/features/runs/solve-advanced";
+import { SolveOptionField } from "@/features/runs/solve-option-field";
+import { useOptionLabel } from "@/features/runs/use-option-label";
+import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import {
 	blockingCondition,
 	choiceFor,
-	controlOf,
+	isInFlight,
+	latestRunQueryOptions,
 	layOutOptions,
 	problemOfChoice,
 	solveParams,
 	solveRefusal,
-} from "@/features/runs/solve-dialog/utils";
-import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
+} from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
-import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	DialogDescription,
@@ -46,15 +46,8 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/ui/dialog";
-import {
-	Field,
-	FieldContent,
-	FieldError,
-	FieldGroup,
-	FieldLabel,
-	FieldSet,
-} from "@/ui/field";
-import { ChevronDownIcon, PlayIcon, PlusIcon } from "@/ui/icons";
+import { FieldError, FieldGroup } from "@/ui/field";
+import { PlayIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 export interface Post {
@@ -157,6 +150,7 @@ function OptionsForm({
 	});
 	const [alert, setAlert] = useState<string>();
 	const [refused, setRefused] = useState<{ method: string; detail: string }>();
+	const [refusals, setRefusals] = useState<Record<string, string>>({});
 	const [advanced, setAdvanced] = useState(false);
 
 	const optionsOf = (method: string) =>
@@ -185,18 +179,19 @@ function OptionsForm({
 					options.flatMap((option) => {
 						const problem =
 							blockingCondition(option, options, value.params) === undefined
-								? problemOfChoice(option, value.params[option.name] ?? "")
+								? problemOfChoice(option, value.params[option.name] ?? "", i18n)
 								: undefined;
 						return problem
-							? [[`params.${option.name}`, { message: i18n._(problem) }]]
+							? [[`params.${option.name}`, { message: problem }]]
 							: [];
 					}),
 				);
 				return Object.keys(fields).length > 0 ? { fields } : undefined;
 			},
 		},
-		onSubmit: async ({ value, formApi }) => {
+		onSubmit: async ({ value }) => {
 			setAlert(undefined);
+			setRefusals({});
 			const options = optionsOf(value.method);
 			const solve_params = solveParams(options, value.params);
 			const method =
@@ -218,15 +213,17 @@ function OptionsForm({
 						"If-Match": `"${versionId}"`,
 					},
 				});
-				queryClient.setQueryData(
-					latestRunQueryOptions(project, name).queryKey,
-					{
-						items: [run],
-						total: 1,
-						limit: 1,
-						offset: 0,
-					},
-				);
+				post.key = crypto.randomUUID();
+				post.body = undefined;
+				const latestKey = latestRunQueryOptions(project, name).queryKey;
+				await queryClient.cancelQueries({ queryKey: latestKey });
+				queryClient.setQueryData(latestKey, {
+					items: [run],
+					total: 1,
+					limit: 1,
+					offset: 0,
+				});
+				void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
 				if (!isInFlight(run))
 					void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
 				onDone();
@@ -269,12 +266,7 @@ function OptionsForm({
 				}
 				const refusal = solveRefusal(error, options);
 				if (refusal !== undefined) {
-					for (const [option, message] of Object.entries(refusal.fields)) {
-						formApi.setFieldMeta(`params.${option}`, (meta) => ({
-							...meta,
-							errorMap: { ...meta.errorMap, onSubmit: { message } },
-						}));
-					}
+					setRefusals(refusal.fields);
 					setAlert(refusal.form);
 					return;
 				}
@@ -288,9 +280,15 @@ function OptionsForm({
 	const values = useStore(form.store, (state) => state.values);
 	const options = optionsOf(values.method);
 	const layout = layOutOptions(options);
+	const isBlocked = (option: SolveOption) =>
+		blockingCondition(option, options, values.params) !== undefined;
+	const refusalOf = (option: SolveOption) =>
+		isBlocked(option) ? undefined : refusals[option.name];
 	const advancedInvalid = useStore(form.store, (state) =>
 		layout.rest.some(
-			(option) => state.fieldMeta[`params.${option.name}`]?.isValid === false,
+			(option) =>
+				refusalOf(option) !== undefined ||
+				state.fieldMeta[`params.${option.name}`]?.isValid === false,
 		),
 	);
 	const judged =
@@ -311,118 +309,42 @@ function OptionsForm({
 		const blocked = blockingCondition(option, options, values.params);
 		if (blocked === undefined) return option.description;
 		const name = optionLabel(blocked.option);
-		const allowed = blocked.values
-			.map((each) => valueLabel(String(each)))
-			.join(t` or `);
-		return t`Applies only when ${name} is ${allowed}.`;
+		const [first, second, ...others] = blocked.values.map((each) =>
+			typeof each === "boolean"
+				? each
+					? t`on`
+					: t`off`
+				: valueLabel(String(each)),
+		);
+		if (second === undefined) return t`Applies only when ${name} is ${first}.`;
+		if (others.length === 0)
+			return t`Applies only when ${name} is ${first} or ${second}.`;
+		const allowed = [first, second, ...others].join(", ");
+		return t`Applies only when ${name} is one of ${allowed}.`;
 	};
 	const optionField = (option: SolveOption, top = false) => (
 		<form.Field key={option.name} name={`params.${option.name}`}>
 			{(field) => {
-				const label = optionLabel(option.name);
-				const disabled =
-					blockingCondition(option, options, values.params) !== undefined;
-				const isInvalid = !field.state.meta.isValid;
-				const error = isInvalid && (
-					<FieldError
-						id={`${field.name}-error`}
-						errors={field.state.meta.errors}
-					/>
-				);
-				const control = (
-					<OptionControl
+				const refusal = refusalOf(option);
+				return (
+					<SolveOptionField
 						id={field.name}
 						option={option}
 						value={field.state.value}
-						onValueChange={field.handleChange}
-						onBlur={field.handleBlur}
-						disabled={disabled}
-						aria-invalid={isInvalid}
-						aria-describedby={isInvalid ? `${field.name}-error` : undefined}
-						className={
-							top ? "w-full rounded-lg px-3 data-[size=default]:h-11.5" : "w-30"
+						errors={
+							refusal === undefined
+								? field.state.meta.errors
+								: [{ message: refusal }]
 						}
+						help={help(option)}
+						disabled={isBlocked(option)}
+						top={top}
+						onValueChange={(next) => {
+							setRefusals(({ [option.name]: _, ...others }) => others);
+							field.handleChange(next);
+						}}
+						onBlur={field.handleBlur}
 					/>
-				);
-				if (top) {
-					return (
-						<FloatingField
-							id={field.name}
-							label={label}
-							help={help(option)}
-							invalid={isInvalid}
-							disabled={disabled}
-							error={error}
-						>
-							{control}
-						</FloatingField>
-					);
-				}
-				const rows = Array.isArray(field.state.value) ? field.state.value : [];
-				return controlOf(option) === "rows" ? (
-					<FieldSet
-						aria-labelledby={`${field.name}-label`}
-						aria-describedby={isInvalid ? `${field.name}-error` : undefined}
-						className="gap-1.5"
-					>
-						<div className="flex items-center justify-between gap-3">
-							<div
-								className={cn(
-									"flex items-center gap-1.5 text-sm font-medium",
-									disabled && "opacity-50",
-								)}
-							>
-								<span id={`${field.name}-label`}>{label}</span>
-								{rows.length > 0 && (
-									<span className="inline-flex h-5.5 items-center rounded-full border border-border bg-card px-2 text-xs tabular-nums">
-										{i18n.number(rows.length)}
-									</span>
-								)}
-								<HelpTooltip label={label} help={help(option)} />
-							</div>
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								disabled={disabled}
-								className="-me-2 text-brand hover:text-brand"
-								onClick={() =>
-									field.handleChange([
-										...rows,
-										{ id: crypto.randomUUID(), key: "", value: "" },
-									])
-								}
-							>
-								<PlusIcon />
-								{t`Add option`}
-							</Button>
-						</div>
-						{rows.length > 0 && (
-							<OptionRows
-								keys={option.allowed_keys ?? []}
-								value={rows}
-								onValueChange={field.handleChange}
-								disabled={disabled}
-							/>
-						)}
-						{error}
-					</FieldSet>
-				) : (
-					<Field
-						orientation="horizontal"
-						data-invalid={isInvalid}
-						data-disabled={disabled}
-						className="has-[>[data-slot=field-content]]:items-center"
-					>
-						<FieldContent>
-							<div className="flex items-center gap-1.5">
-								<FieldLabel htmlFor={field.name}>{label}</FieldLabel>
-								<HelpTooltip label={label} help={help(option)} />
-							</div>
-							{error}
-						</FieldContent>
-						{control}
-					</Field>
 				);
 			}}
 		</form.Field>
@@ -465,7 +387,7 @@ function OptionsForm({
 							invalid={unavailable !== undefined}
 							error={
 								unavailable !== undefined && (
-									<FieldError>{unavailable}</FieldError>
+									<FieldError id="method-error">{unavailable}</FieldError>
 								)
 							}
 						>
@@ -478,25 +400,30 @@ function OptionsForm({
 									label: each.label,
 								}))}
 								aria-invalid={unavailable !== undefined}
-								onChange={(next) =>
+								aria-describedby={
+									unavailable === undefined ? undefined : "method-error"
+								}
+								onChange={(next) => {
+									setRefused(undefined);
+									setRefusals({});
 									form.reset(
 										{ method: next, params: choiceOf(next) },
 										{ keepDefaultValues: true },
-									)
-								}
+									);
+								}}
 							/>
 						</FloatingField>
 						{layout.top.map((option) => optionField(option, true))}
 					</FieldGroup>
 				)}
 				{layout.rest.length === 0 ? null : layout.advanced ? (
-					<Advanced
+					<SolveAdvanced
 						open={advanced || advancedInvalid}
 						chosen={chosen}
 						onOpenChange={setAdvanced}
 					>
 						{rest}
-					</Advanced>
+					</SolveAdvanced>
 				) : (
 					<div className="rounded-xl bg-background px-3 py-4">{rest}</div>
 				)}
@@ -529,76 +456,5 @@ function OptionsForm({
 				</form.Subscribe>
 			</DialogFooter>
 		</form>
-	);
-}
-
-function FloatingField({
-	id,
-	label,
-	help,
-	invalid,
-	disabled = false,
-	error,
-	children,
-}: {
-	id: string;
-	label: string;
-	help: string | undefined;
-	invalid: boolean;
-	disabled?: boolean;
-	error: ReactNode;
-	children: ReactNode;
-}) {
-	return (
-		<Field data-invalid={invalid} data-disabled={disabled}>
-			<div className="group/float relative">
-				{children}
-				<FieldLabel
-					htmlFor={id}
-					className="absolute start-2 top-0 -translate-y-1/2 bg-card px-1.5 text-xs font-normal text-muted-foreground group-focus-within/float:text-brand"
-				>
-					{label}
-				</FieldLabel>
-				<span className="absolute end-2.5 top-0 flex -translate-y-1/2 bg-card px-1">
-					<HelpTooltip label={label} help={help} />
-				</span>
-			</div>
-			{error}
-		</Field>
-	);
-}
-
-function Advanced({
-	open,
-	chosen,
-	onOpenChange,
-	children,
-}: {
-	open: boolean;
-	chosen: number;
-	onOpenChange: (open: boolean) => void;
-	children: ReactNode;
-}) {
-	const { t, i18n } = useLingui();
-	return (
-		<div className="flex flex-col gap-3 rounded-xl bg-background p-3">
-			<button
-				type="button"
-				aria-expanded={open}
-				onClick={() => onOpenChange(!open)}
-				className="flex items-center gap-2 rounded-md text-start font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-			>
-				<ChevronDownIcon
-					className={cn("size-4 transition-transform", open && "rotate-180")}
-				/>
-				{t`Advanced`}{" "}
-				{chosen > 0 && (
-					<span className="rounded-sm bg-brand-soft px-2 text-xs text-brand tabular-nums">
-						{open ? i18n.number(chosen) : t`${i18n.number(chosen)} set`}
-					</span>
-				)}
-			</button>
-			<div hidden={!open}>{children}</div>
-		</div>
 	);
 }
