@@ -257,10 +257,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
   lifespan take it; `seed` and a notebook do not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
-  `{"event": "listening", "url": …}` line, the
-  `{"event": "startup-failed", "reason": <error type>, "detail": <message>}` line printed
-  before a failed start-up exits, `--stop-on-stdin-close`, and exit code 4 for a root
-  another process holds. `desktop/src/supervisor.ts` reads them; change both together.
+  `{"event": "listening", "url": …}` line, `--stop-on-stdin-close`, and exit code 4 for a
+  root another process holds. `desktop/src/supervisor.ts` reads them; change both
+  together.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A
