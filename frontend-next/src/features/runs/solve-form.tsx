@@ -107,7 +107,6 @@ export function SolveForm({
 				</div>
 			) : (
 				<OptionsForm
-					key={declared === undefined ? "defaults" : "declared"}
 					project={project}
 					name={name}
 					versionId={versionId}
@@ -126,7 +125,7 @@ function OptionsForm({
 	project,
 	name,
 	versionId,
-	methods,
+	methods: declared,
 	last,
 	post,
 	onMoved,
@@ -153,6 +152,7 @@ function OptionsForm({
 	const [refused, setRefused] = useState<{ method: string; detail: string }>();
 	const [refusals, setRefusals] = useState<Record<string, string>>({});
 	const [advanced, setAdvanced] = useState(false);
+	const [methods] = useState(declared);
 
 	const optionsOf = (method: string) =>
 		methods.find((each) => each.name === method)?.options ?? [];

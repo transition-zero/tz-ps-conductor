@@ -687,8 +687,9 @@ test("when the solve options cannot be read, Solve still solves with the default
 	expect(sent[0]?.body).toBeNull();
 });
 
-test("solve options read after a failed read open on the first method", async () => {
+test("solve options read after a failed read still solve with the defaults", async () => {
 	// Arrange
+	runsAnswer(queued);
 	server.use(
 		http.get("*/frameworks/:framework/methods", () =>
 			HttpResponse.json(
@@ -698,6 +699,7 @@ test("solve options read after a failed read open on the first method", async ()
 		),
 	);
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	opened = queryClient;
 	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Solve zonal?" }),
@@ -706,14 +708,16 @@ test("solve options read after a failed read open on the first method", async ()
 		"Could not read the solve options. Solve with the defaults.",
 	);
 	server.use(getListFrameworkMethodsMockHandler({ items: METHODS }));
-
-	// Act
 	await queryClient.invalidateQueries({
 		queryKey: getListFrameworkMethodsQueryKey("PyPSA", { descriptions: true }),
 	});
 
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
 	// Assert
-	expect(await dialog.findByRole("combobox", { name: "Solver" })).toBeVisible();
+	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
+	expect(sent[0]?.body).toBeNull();
 });
 
 async function reopen(
