@@ -439,6 +439,7 @@ msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/new-project-dialog.tsx
 msgid "Project"
 msgstr "Project"
 

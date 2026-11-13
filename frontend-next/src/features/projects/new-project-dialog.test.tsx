@@ -27,14 +27,38 @@ beforeEach(() => {
 	);
 });
 
-async function openDialog() {
+async function openDialog({ keepName = false } = {}) {
 	const rendered = await renderWithRouter({ initialLocation: "/" });
 	await userEvent.click(screen.getByRole("button", { name: "New project" }));
-	return {
-		...rendered,
-		dialog: within(await screen.findByRole("dialog", { name: "New project" })),
-	};
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+	await waitFor(() => expect(name).not.toHaveValue(""));
+	if (!keepName) await userEvent.clear(name);
+	return { ...rendered, dialog };
 }
+
+test("the name starts as the next free Project number", async () => {
+	// Arrange
+	const named = (names: string[]) => ({
+		...empty,
+		items: names.map((name) => getGetProjectResponseMock({ name })),
+		total: names.length,
+	});
+	server.use(
+		getListProjectsMockHandler(
+			named(["Project 2", "project 7", "Project 9a", "Vietnam"]),
+		),
+	);
+
+	// Act
+	const { dialog } = await openDialog({ keepName: true });
+
+	// Assert
+	expect(dialog.getByLabelText("Name")).toHaveValue("Project 8");
+	expect(dialog.getByRole("button", { name: "Create project" })).toBeEnabled();
+});
 
 test("typing a name and pressing Create project creates it, says so and opens it", async () => {
 	// Arrange
