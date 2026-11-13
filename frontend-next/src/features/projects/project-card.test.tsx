@@ -189,8 +189,49 @@ test("renaming a project updates its card and says so", async () => {
 	expect(
 		await screen.findByRole("link", { name: /^GB zonal2 networks/ }),
 	).toBeVisible();
-	expect(sent).toEqual({ project: NAME, data: { name: "GB zonal" } });
-	expect(screen.getByText("Renamed to GB zonal")).toBeVisible();
+	await waitFor(() =>
+		expect(sent).toEqual({ project: NAME, data: { name: "GB zonal" } }),
+	);
+	expect(await screen.findByText("Renamed to GB zonal")).toBeVisible();
+});
+
+test("a project's menu is off while its rename is in flight", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(async () => {
+			await answered;
+			const renamed = getGetProjectResponseMock({
+				name: "GB zonal",
+				network_count: 2,
+			});
+			projects = [renamed];
+			return renamed;
+		}),
+	);
+	await openItem("Rename…");
+	const name = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	).getByLabelText("Name");
+	await userEvent.clear(name);
+
+	// Act
+	await userEvent.type(name, "GB zonal{Enter}");
+
+	// Assert
+	const menu = await screen.findByRole("button", {
+		name: "Actions for GB zonal",
+	});
+	expect(menu).toBeDisabled();
+	answer();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Actions for GB zonal" }),
+		).toBeEnabled(),
+	);
 });
 
 test("a refused rename puts the old name back and shows the server's refusal", async () => {

@@ -1,12 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
 import {
 	getListAllNetworksQueryKey,
+	getUpdateNetworkMutationKey,
 	useDeleteNetwork,
 	useUpdateNetwork,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
+import {
+	getListProjectsQueryKey,
+	getUpdateProjectMutationKey,
+} from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
@@ -30,6 +34,12 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 	const [sheet, setSheet] = useState<"rename" | "delete">();
 	const deleteNetwork = useDeleteNetwork();
 	const { project, name } = network;
+	const renaming =
+		useIsMutating({
+			predicate: ({ options: { mutationKey: [key] = [] } }) =>
+				key === getUpdateNetworkMutationKey()[0] ||
+				key === getUpdateProjectMutationKey()[0],
+		}) > 0;
 
 	const refresh = () =>
 		Promise.all(
@@ -85,6 +95,7 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger
+					disabled={renaming}
 					render={
 						<Button
 							variant="ghost"
@@ -117,15 +128,15 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 			<RenameDialog
 				open={sheet === "rename"}
 				onOpenChange={() => setSheet(undefined)}
-				title={t`Rename network`}
+				kind="network"
 				name={name}
 				onRename={rename}
 			/>
 			<ConfirmDeleteDialog
 				open={sheet === "delete"}
 				onOpenChange={() => setSheet(undefined)}
-				title={t`Delete ${name}?`}
-				body={t`This cannot be undone. The network and all its versions are removed.`}
+				kind="network"
+				name={name}
 				onDelete={remove}
 			/>
 		</>
