@@ -32,6 +32,7 @@ from tz_ps_workflow.errors import (
     FrameworkMismatchError,
     TypeMismatchError,
     UndeclaredFrameworkError,
+    locate_refusal,
 )
 
 ReceivedFrameworks: TypeAlias = tuple[tuple[str, str], ...]
@@ -80,13 +81,18 @@ class _GraphCheck:
         return self._validate_condition_step(scope, step)
 
     def _validate_step_call(self, scope: Scope, call: StepCall) -> TypedValue:
-        _validate_reference_arguments(scope, call)
-        received = _list_received_frameworks(scope, call)
-        validate_call_expressions(call, dict(received))
+        with locate_refusal(call.step_id):
+            _validate_reference_arguments(scope, call)
+            received = _list_received_frameworks(scope, call)
+            validate_call_expressions(call, dict(received))
         self.received_frameworks[call.step_id] = received
         return _build_call_output(call, received)
 
     def _validate_condition_step(self, scope: Scope, step: ConditionStep) -> TypedValue:
+        with locate_refusal(step.step_id):
+            return self._check_condition_step(scope, step)
+
+    def _check_condition_step(self, scope: Scope, step: ConditionStep) -> TypedValue:
         place = f"the condition of {step.step_id!r}"
         validate_condition_types(ConditionScope(scope, place), step.condition)
         given = _find_branch_input(scope, step)
@@ -102,6 +108,10 @@ class _GraphCheck:
         return then
 
     def _validate_loop_step(self, scope: Scope, step: LoopStep) -> TypedValue:
+        with locate_refusal(step.step_id):
+            return self._check_loop_step(scope, step)
+
+    def _check_loop_step(self, scope: Scope, step: LoopStep) -> TypedValue:
         place = f"the loop {step.step_id!r}"
         start = scope.get_reference_value(step.start, place)
         validate_writable_type(start.value_type, place)
@@ -182,12 +192,13 @@ def _build_loop_output(loop: LoopStep, start: TypedValue) -> TypedValue:
 
 def _validate_reference_arguments(scope: Scope, call: StepCall) -> None:
     for argument in iterate_bound_arguments(call):
-        place = call.build_argument_place(argument.name)
-        if isinstance(argument.value, Reference):
-            source = scope.get_reference_type(argument.value, place)
-            _validate_reference_type(source, argument.annotation, f"{place} reads")
-        elif isinstance(argument.value, AttributeChange):
-            _validate_change_reference(scope, argument.value, place)
+        with locate_refusal(call.step_id, argument.name):
+            place = call.build_argument_place(argument.name)
+            if isinstance(argument.value, Reference):
+                source = scope.get_reference_type(argument.value, place)
+                _validate_reference_type(source, argument.annotation, f"{place} reads")
+            elif isinstance(argument.value, AttributeChange):
+                _validate_change_reference(scope, argument.value, place)
 
 
 def _list_received_frameworks(scope: Scope, call: StepCall) -> ReceivedFrameworks:

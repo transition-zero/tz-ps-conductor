@@ -11,7 +11,7 @@ from tz_ps_workflow._graph import FinishCheck, Step, iterate_steps
 from tz_ps_workflow._loop_steps import LoopLimit, build_finish_check, build_loop_step
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._references import LoopInput, Output, Reference
-from tz_ps_workflow.errors import DuplicateStepError
+from tz_ps_workflow.errors import DuplicateStepError, locate_refusal
 
 
 class StepBlock(ABC):
@@ -91,7 +91,8 @@ def validate_new_ids(owner: str, held: Sequence[Step], step: Step) -> None:
     held_ids = {held_step.step_id for held_step in iterate_steps(held)}
     for new in iterate_steps((step,)):
         if new.step_id in held_ids:
-            raise DuplicateStepError(f"{owner} already has a step {new.step_id!r}")
+            with locate_refusal(new.step_id):
+                raise DuplicateStepError(f"{owner} already has a step {new.step_id!r}")
         held_ids.add(new.step_id)
 
 

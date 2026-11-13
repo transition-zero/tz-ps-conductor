@@ -1,9 +1,30 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from tz_ps_models import UnknownFrameworkError as ModelsUnknownFrameworkError
 
 
-class WorkflowError(ValueError): ...
+class WorkflowError(ValueError):
+    """``step_id`` names the step whose part the refusal is about, and ``parameter`` that
+    step's parameter where the refusal names one, so a caller can put the refusal on that
+    step's node and field. ``locate_refusal`` sets them; a raise sets neither."""
+
+    step_id: str | None = None
+    parameter: str | None = None
+
+
+@contextmanager
+def locate_refusal(step_id: str, parameter: str | None = None) -> Iterator[None]:
+    """Leaves a refusal that already names a step as it is, so the innermost place wins."""
+    try:
+        yield
+    except WorkflowError as refusal:
+        if refusal.step_id is None:
+            refusal.step_id = step_id
+            refusal.parameter = parameter
+        raise
 
 
 class MalformedNameError(WorkflowError): ...
