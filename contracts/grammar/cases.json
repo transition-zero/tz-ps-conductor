@@ -1316,6 +1316,12 @@
       "installed_capacity": {
         "over_time": false
       },
+      "optimal_energy_capacity": {
+        "over_time": false
+      },
+      "installed_energy_capacity": {
+        "over_time": false
+      },
       "supply": {
         "over_time": true
       },

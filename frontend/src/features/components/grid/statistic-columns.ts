@@ -13,6 +13,31 @@ const STATISTIC = "statistic:";
 export const isStatisticName = (name: string) =>
 	name.startsWith(MEASURE) || name.startsWith(STATISTIC);
 
+const ENERGY_CAPACITIES = [
+	"optimal_energy_capacity",
+	"installed_energy_capacity",
+];
+
+// A Store has no capacity in MW, and the energy capacities hold a row for these two
+// types alone.
+const STORAGE_TYPES = ["Store", "StorageUnit"];
+
+function isOffered(measure: string, componentType: string) {
+	if (ENERGY_CAPACITIES.includes(measure)) {
+		return STORAGE_TYPES.includes(componentType);
+	}
+	return !(
+		componentType === "Store" &&
+		(measure === "optimal_capacity" || measure === "installed_capacity")
+	);
+}
+
+export function defaultStatistics(componentType: string): string[] {
+	return STORAGE_TYPES.includes(componentType)
+		? ENERGY_CAPACITIES.map((measure) => MEASURE + measure)
+		: [];
+}
+
 type ByComponent = Record<string, Record<string, number>>;
 
 function statisticField(
@@ -54,6 +79,7 @@ function put(
 export function useStatisticFields(
 	framework: string,
 	custom: readonly DerivedValue[] | undefined,
+	componentType: string,
 ): FieldDescription[] {
 	const published = useQuery(
 		getGetFrameworkMeasuresQueryOptions(framework),
@@ -61,7 +87,11 @@ export function useStatisticFields(
 	return useMemo(
 		() => [
 			...(published?.measures ?? [])
-				.filter((measure) => measure.dimensions.includes("components"))
+				.filter(
+					(measure) =>
+						measure.dimensions.includes("components") &&
+						isOffered(measure.name, componentType),
+				)
 				.map((measure) =>
 					statisticField(MEASURE + measure.name, measure.name, measure.unit),
 				),
@@ -73,7 +103,7 @@ export function useStatisticFields(
 				),
 			),
 		],
-		[published, custom],
+		[published, custom, componentType],
 	);
 }
 

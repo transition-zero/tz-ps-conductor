@@ -590,6 +590,8 @@ test("the custom statistic editor offers every component type, and a type's resu
 		expect(optionLabels()).toEqual([
 			"Generator",
 			"GlobalConstraint",
+			"optimal_energy_capacityMWh",
+			"installed_energy_capacityMWh",
 			"total_timestep_weightunitless",
 		]),
 	);

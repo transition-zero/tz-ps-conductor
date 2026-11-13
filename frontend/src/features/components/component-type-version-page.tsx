@@ -50,6 +50,7 @@ import { type GridScope, GridScopeContext } from "./grid/grid-scope";
 import { outputKeysOf, outputsBeside } from "./grid/output-values";
 import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
 import {
+	defaultStatistics,
 	useStatisticFields,
 	useStatisticValues,
 	withStatistics,
@@ -136,7 +137,11 @@ export function ComponentTypeVersionPage({
 	const bodies = saved.items;
 	const solved = saved.outputs?.status === "succeeded";
 	const runId = solved ? (shown.results_run_id ?? undefined) : undefined;
-	const statisticFields = useStatisticFields(framework, shown.derived_values);
+	const statisticFields = useStatisticFields(
+		framework,
+		shown.derived_values,
+		description.component_type,
+	);
 	const gridded = useMemo(
 		() =>
 			gridFields(description, bodies, {
@@ -170,8 +175,9 @@ export function ComponentTypeVersionPage({
 					false,
 				),
 				...defaultOutputs(fields, bodies),
+				...defaultStatistics(description.component_type),
 			]),
-		[fields, bodies, series, gridWidth, tokens],
+		[fields, bodies, series, gridWidth, tokens, description],
 	);
 	const [chosen, choose] = useColumnChoice(
 		framework,

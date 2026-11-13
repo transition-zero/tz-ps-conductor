@@ -86,6 +86,7 @@ import { outputKeysOf, outputsBeside } from "./grid/output-values";
 import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
 import { SetCellsDialog } from "./grid/set-cells-dialog";
 import {
+	defaultStatistics,
 	useStatisticFields,
 	useStatisticValues,
 	withStatistics,
@@ -232,6 +233,7 @@ export function ComponentTypeGridPage({
 	const statisticFields = useStatisticFields(
 		framework,
 		networkRead.derived_values,
+		description.component_type,
 	);
 	const gridded = useMemo(
 		() =>
@@ -273,8 +275,9 @@ export function ComponentTypeGridPage({
 					true,
 				),
 				...defaultOutputs(allFields, bodies),
+				...defaultStatistics(description.component_type),
 			]),
-		[fields, allFields, bodies, gridWidth, series, tokens],
+		[fields, allFields, bodies, gridWidth, series, tokens, description],
 	);
 	const [chosen, choose] = useColumnChoice(
 		framework,

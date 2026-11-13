@@ -28,6 +28,13 @@ per port, which sum to its value with ``groupby=False``."""
 _LEFT_OUT = {"optimal_capacity": frozenset({"Store"}), "installed_capacity": frozenset({"Store"})}
 """A Store's capacity is its ``e_nom``, in MWh, where these measures are in MW."""
 
+_STORAGE_STATISTICS = {
+    "optimal_energy_capacity": "optimal_capacity",
+    "installed_energy_capacity": "installed_capacity",
+}
+"""The energy capacity of a Store (``e_nom``) and of a StorageUnit (``p_nom`` times
+``max_hours``), which PyPSA gives with ``storage=True``."""
+
 
 def build_measure_values(
     network: pypsa.Network, names: Collection[str] | None = None
@@ -77,11 +84,18 @@ def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
 def _build_measure_frames(
     network: pypsa.Network, measure: Measure, names: pd.CategoricalDtype
 ) -> list[pd.DataFrame]:
-    statistic = getattr(network.statistics, measure.name)
+    if measure.name in _STORAGE_STATISTICS:
+        statistic = partial(
+            getattr(network.statistics, _STORAGE_STATISTICS[measure.name]), storage=True
+        )
+    else:
+        statistic = getattr(network.statistics, measure.name)
     if measure.name in _LEFT_OUT:
         components = network.branch_components | network.one_port_components
         statistic = partial(statistic, components=sorted(components - _LEFT_OUT[measure.name]))
     totals = statistic(groupby=_GROUPS, nice_names=False, drop_zero=False).dropna()
+    if totals.empty:
+        return []
     frames = [_build_total_rows(measure.name, names, totals)]
     if measure.is_over_time:
         over_time = statistic(groupby=_GROUPS, aggregate_time=False, nice_names=False)
