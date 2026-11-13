@@ -11,11 +11,6 @@ msgstr ""
 msgid ".nc file"
 msgstr ".nc file"
 
-#. placeholder {0}: created.name
-#: src/features/projects/new-project-dialog.tsx
-msgid "{0} created"
-msgstr "{0} created"
-
 #: src/features/projects/project-card.tsx
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
@@ -31,6 +26,10 @@ msgstr "{hours, plural, one {# hour ago} other {# hours ago}}"
 #: src/lib/relative-time.ts
 msgid "{minutes, plural, one {# minute ago} other {# minutes ago}}"
 msgstr "{minutes, plural, one {# minute ago} other {# minutes ago}}"
+
+#: src/features/projects/new-project-dialog.tsx
+msgid "{name} created"
+msgstr "{name} created"
 
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."

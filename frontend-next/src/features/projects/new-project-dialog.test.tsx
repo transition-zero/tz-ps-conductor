@@ -111,6 +111,27 @@ test("Enter in the description submits, and Shift+Enter starts a new line", asyn
 	expect(sent?.description).toBe("Coal\nexit");
 });
 
+test("Enter in the description sends nothing while the name is blank", async () => {
+	// Arrange
+	let posts = 0;
+	server.use(
+		getCreateProjectMockHandler(() => {
+			posts += 1;
+			return getGetProjectResponseMock({ name: "x" });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.type(dialog.getByLabelText("Name"), "  ");
+
+	// Act
+	await userEvent.type(dialog.getByLabelText("Description"), "Coal{Enter}");
+
+	// Assert
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(posts).toBe(0);
+	expect(dialog.getByLabelText("Description")).toHaveValue("Coal");
+});
+
 test("the dialog stays open while the project is being created, and one request is sent", async () => {
 	// Arrange
 	let posts = 0;

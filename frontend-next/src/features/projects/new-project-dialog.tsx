@@ -77,7 +77,7 @@ function NewProjectForm({
 						description: value.description.trim(),
 					},
 				});
-				toast.add({ title: t`${created.name} created`, type: "success" });
+				toast.add({ title: t`${name} created`, type: "success" });
 				onDone();
 				void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
 				void navigate({
@@ -99,7 +99,8 @@ function NewProjectForm({
 	});
 
 	const submit = () => {
-		if (!form.state.isSubmitting) void form.handleSubmit();
+		if (!form.state.isSubmitting && form.state.values.name.trim() !== "")
+			void form.handleSubmit();
 	};
 
 	return (
