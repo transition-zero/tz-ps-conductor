@@ -1768,8 +1768,8 @@ components:
     NetworkSummary:
       type: object
       required:
-        [project, name, framework, created_at, updated_at, version_id,
-         component_counts, snapshot_count]
+        [project, name, framework, created_at, updated_at, version_id, status,
+         unfinished_run_status, component_counts, snapshot_count]
       description: >-
         A network as `Network` reports its current version, without its time axis,
         metadata, constraints or derived values.
@@ -1780,6 +1780,20 @@ components:
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         version_id: {type: string}
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+          description: >-
+            What the last solve made of the current version, as `Network.status`.
+            A network saved after a solve reads `not_run`.
+        unfinished_run_status:
+          type: [string, 'null']
+          enum: [queued, running, null]
+          description: >-
+            The status of the network's latest run while it is unfinished, the run
+            `list_runs` with `project`, `network` and `limit=1` answers; null once it
+            ends, or when the network has no run. A client polls that query only for
+            a network where this is not null.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}
@@ -2062,6 +2076,16 @@ components:
           description: >-
             The saved version's description. Left out or blank, the description is
             the request's note, `request urn:uuid:<id>`.
+
+    ComponentBatchWithSeries:
+      type: object
+      description: |
+        The form `POST …/components:batch` takes: the batch, and the series it
+        saves with them, named as the batch leaves each component.
+      required: [batch]
+      properties:
+        batch: {$ref: '#/components/schemas/ComponentBatch'}
+        series: {$ref: '#/components/schemas/SeriesPatch'}
 
     ComponentBatchWrite:
       type: object
@@ -6005,6 +6029,19 @@ paths:
         operations undo each other, writes nothing, and the body reports the
         current version, whatever `If-Match` names. On a file-backed
         warehouse, which keeps one version, a batch is one write.
+
+        Sent as `multipart/form-data`, the body is a `batch` part, the batch
+        as JSON, then an optional `series` part, a `SeriesPatch`, and the
+        operations and the series are saved as one version. The series part
+        is read as it arrives, never held whole. It names each component as
+        the batch leaves it: by its new name after a rename, and a series of
+        a component the batch creates is written with it; a series of a
+        component the batch deletes, or under a name the batch renames away
+        from, is refused. A refused operation is located as above, and a
+        refused series as `PATCH /projects/{project}/networks/{name}/series`
+        locates it. A form whose operations and series change nothing writes
+        nothing, and the body reports the current version. Each part may be
+        sent as a field or as a file; any other part is skipped.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -6012,6 +6049,11 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/ComponentBatch'}
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/ComponentBatchWithSeries'}
+            encoding:
+              batch: {contentType: application/json}
+              series: {contentType: application/json}
       responses:
         '200':
           description: What each operation left, and the version the batch saved.
@@ -6035,7 +6077,8 @@ paths:
             one `errors` entry per referrer, located as
             `<component_type>.<name>.<attribute>`), or another request changed
             the network while this one was being written
-            (`/problems/version-conflict`).
+            (`/problems/version-conflict`), which for a form also covers a
+            network that no longer holds what the batch was applied to.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6063,6 +6106,15 @@ paths:
             an operation wrote is located at `operations[n].<attribute>`, for
             the last operation that wrote it; every other problem keeps its
             own `<component_type>.<name>.<attribute>` location.
+
+            A form with no `batch` part, a `series` part before it, or a
+            `batch` part that is not a batch is `validation-failed`, located
+            at `body.batch` or `body.series`, or at the field under
+            `body.batch.`. A `series` part that is not a series change is
+            `malformed-series-change`, and a series the network cannot take is
+            `invalid-uploaded-series`, with one `errors` entry per series
+            located by its identifier. With a stale `If-Match`, a refused
+            series is answered 412, as a refused operation is.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

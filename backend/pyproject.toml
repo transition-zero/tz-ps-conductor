@@ -192,6 +192,12 @@ module = ["nbclient.*", "nbformat.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
+# croniter ships no py.typed marker; only the PostgreSQL settings import it.
+[[tool.mypy.overrides]]
+module = ["croniter.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
 # jsonschema ships no py.typed marker; only the scenarios import it.
 [[tool.mypy.overrides]]
 module = ["jsonschema.*"]
@@ -244,7 +250,8 @@ root_packages = [
 # The adapters are the library's own business: a consumer naming one binds a
 # deployment to a backend, and the branch that picks one lives in
 # tz_ps_datawarehouse.factories. import-linter reads imports statically, so this also
-# catches the function-body import that would otherwise slip past review.
+# catches the function-body import that would otherwise slip past review. tz_ps_testing is
+# absent: its fixtures build an adapter's inputs from the adapter's own constants.
 [[tool.importlinter.contracts]]
 name = "only the warehouse library names a storage adapter"
 type = "forbidden"
@@ -255,7 +262,6 @@ source_modules = [
     "tz_ps_workflow",
     "tz_ps_runner",
     "tz_ps_durable_runner",
-    "tz_ps_testing",
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
     "tz_ps_reader_calliope",

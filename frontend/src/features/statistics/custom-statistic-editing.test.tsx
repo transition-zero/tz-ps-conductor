@@ -16,7 +16,9 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
+import { act } from "react";
 import { expect, test } from "vitest";
+import { readDraft, writeDraft } from "#/features/components/draft/store";
 import { CHECK_DELAY_MS } from "#/features/networks/constraint-check";
 import { colouredText, expressionOf } from "#/test/expression";
 import {
@@ -59,7 +61,10 @@ interface Sent {
 	body: unknown;
 }
 
-function serveDerivedValues(derivedValues: DerivedValue[] | undefined) {
+function serveDerivedValues(
+	derivedValues: DerivedValue[] | undefined,
+	parent: string | null = "v-7",
+) {
 	const state = {
 		network: network("Iberia 2035", "iberia-base", {
 			version_id: "v-7",
@@ -79,7 +84,9 @@ function serveDerivedValues(derivedValues: DerivedValue[] | undefined) {
 				version_id: "v-8",
 				derived_values: body.derived_values,
 			};
-			return HttpResponse.json(version(8, "Saved custom statistics"));
+			return HttpResponse.json(
+				version(8, "Saved custom statistics", { parent_version_id: parent }),
+			);
 		}),
 	);
 	return state;
@@ -1293,4 +1300,127 @@ test("typing fast sends one check and reads each named type's fields once", asyn
 	server.events.removeAllListeners("request:start");
 	expect(checked).toEqual(["sum(Generator.p) + sum(Bus.v_nom)"]);
 	expect([...read].sort()).toEqual(["buses", "generators"]);
+});
+
+const EDIT = {
+	op: "update",
+	type: "generators",
+	name: "ES1-ccgt",
+	patch: { p_nom: 3600 },
+	before: { p_nom: 3300 },
+} as const;
+
+function draftOn(baseVersion: string) {
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", { baseVersion, entries: [EDIT] }),
+	);
+}
+
+test("a custom statistic save moves a pending draft onto the new version", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR]);
+	draftOn("v-7");
+	const { dialog } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Mean price",
+		unit: "currency/MWh",
+		expression: PRICE.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved custom statistic Mean price.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("a custom statistic delete moves a pending draft onto the new version", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR, PRICE]);
+	draftOn("v-7");
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Wind capacity factor" }),
+	);
+	const confirm = await screen.findByRole("alertdialog", {
+		name: "Delete Wind capacity factor?",
+	});
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Delete custom statistic" }),
+	);
+	await screen.findByText("Deleted custom statistic Wind capacity factor.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("on storage that keeps no history, a custom statistic save moves a pending draft on the version it replaced", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR], null);
+	draftOn("v-7");
+	const { dialog } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Mean price",
+		unit: "currency/MWh",
+		expression: PRICE.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved custom statistic Mean price.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("on storage that keeps no history, a custom statistic delete moves a pending draft on the version it replaced", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR, PRICE], null);
+	draftOn("v-7");
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Wind capacity factor" }),
+	);
+	const confirm = await screen.findByRole("alertdialog", {
+		name: "Delete Wind capacity factor?",
+	});
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Delete custom statistic" }),
+	);
+	await screen.findByText("Deleted custom statistic Wind capacity factor.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("a custom statistic save whose version has another parent than the draft's base leaves the draft on the version it was made on", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR], "v-6");
+	draftOn("v-7");
+	const { dialog } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Mean price",
+		unit: "currency/MWh",
+		expression: PRICE.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved custom statistic Mean price.");
+
+	// Assert
+	expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-7");
 });

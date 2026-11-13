@@ -13,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
@@ -91,7 +92,7 @@ def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
     storage = StorageConfig(
         root_path=str(tmp_path),
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=postgresql_url,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
     )
     work = recording_work()
     start_durable_runtime(runtime_for(work, url=build_workflows_url(storage)))

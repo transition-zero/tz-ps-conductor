@@ -12,7 +12,11 @@ import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/g
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { storeDraft, storedDraft } from "#/test/draft";
+import {
+	storeDraft,
+	storeDraftFromAnotherTab,
+	storedDraft,
+} from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -26,9 +30,8 @@ import {
 	version,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
-import { act, screen, userEvent, waitFor, within } from "#/test/render";
+import { screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
-import { draftKey } from "./draft/store";
 
 const busField = (name: string) =>
 	field(name, {
@@ -409,14 +412,8 @@ test("a referrer another tab moves off while the dialog is open leaves the delet
 	};
 
 	// Act
-	act(() => {
-		storeDraft([moved]);
-		window.dispatchEvent(
-			new StorageEvent("storage", {
-				key: draftKey("Iberia 2035", "iberia-base"),
-			}),
-		);
-	});
+	storeDraftFromAnotherTab([moved]);
+	await waitFor(() => expect(storedDraft()?.entries).toEqual([moved]));
 	await userEvent.click(
 		await dialog.findByRole("button", { name: "Delete 3 components" }),
 	);

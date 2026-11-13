@@ -286,7 +286,7 @@ def _(
     lifecycle_context: LifecycleContext,
     held_imports: HeldImports,
     monkeypatch: pytest.MonkeyPatch,
-    default_storage: dict[str, str],
+    default_storage: dict[str, object],
     limit: int,
 ) -> None:
     config = build_config(default_storage, {"http_server": {"max_import_bytes": limit}})

@@ -25,7 +25,15 @@ dependencies = [
 # that only needs a Protocol installs the bare distribution.
 sqlite = ["sqlalchemy>=2", "alembic>=1.19.1"]
 # The PostgreSQL warehouse. asyncpg is async only, so SQLAlchemy needs its asyncio extra.
-postgresql = ["sqlalchemy[asyncio]>=2", "alembic>=1.19.1", "asyncpg>=0.30"]
+# croniter checks the deleted networks schedule as DBOS does, so keep it on a range dbos accepts.
+postgresql = ["sqlalchemy[asyncio]>=2", "alembic>=1.19.1", "asyncpg>=0.30", "croniter>=6.2.4,<7"]
+
+# Each kind of warehouse this package ships. Another package announces a kind of its own
+# in the same group, and its class declares the kind that storage.warehouse_kind names.
+[project.entry-points."tz_ps_datawarehouse.warehouses"]
+GIT = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBackend"
+NON_VERSIONED = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:NonVersionedBackend"
+POSTGRESQL = "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
 
 [dependency-groups]
 # Its own tests exercise the driver-backed stores, so they need both drivers back.

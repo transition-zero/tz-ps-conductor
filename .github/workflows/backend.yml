@@ -38,8 +38,10 @@ defaults:
 
 # `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
 # of CI: installing it makes the solver look provisioned, silently skipping the tests that
-# assert the un-provisioned path. `--no-group calliope-registry` does the same for the
-# Calliope pin read by generate_calliope_registry.py.
+# assert the un-provisioned path. `--no-group calliope-registry` leaves out the Calliope pin
+# read by generate_calliope_registry.py, but the `dev` group installs Calliope anyway, for the
+# version-skew check and the tests that compare the registry with the installed maths. No
+# test relies on Calliope being absent.
 
 jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
