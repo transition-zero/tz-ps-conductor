@@ -282,9 +282,9 @@ test("projects come newest first with their counts, and Unassigned only while it
 		name: /networks? ·/,
 	});
 	expect(cards.map((card) => card.textContent)).toEqual([
-		"gb2 networks · Updated 1 minute ago",
-		"Unassigned1 network · Updated 5 minutes ago",
-		"vn1 network · Updated 5 minutes ago",
+		"gb2 networks · Updated 1m ago",
+		"Unassigned1 network · Updated 5m ago",
+		"vn1 network · Updated 5m ago",
 	]);
 	expect(cards[1]).toHaveAttribute("href", "/projects/_unassigned");
 	expect(
@@ -414,29 +414,9 @@ test("networks list as the server orders them, each with its project, counts and
 
 	// Assert
 	expect(await networkRows()).toEqual([
-		[
-			"zonal",
-			"gb",
-			"1,200",
-			"0",
-			"4",
-			"8,760",
-			"Infeasible",
-			"1 minute ago",
-			"",
-		],
-		[
-			"draft",
-			"Unassigned",
-			"3",
-			"2",
-			"1",
-			"24",
-			"Not run",
-			"5 minutes ago",
-			"",
-		],
-		["base", "vn", "3", "2", "1", "24", "Succeeded", "5 minutes ago", ""],
+		["zonal", "gb", "1,200", "0", "4", "8,760", "Infeasible", "1m ago", ""],
+		["draft", "Unassigned", "3", "2", "1", "24", "Not run", "5m ago", ""],
+		["base", "vn", "3", "2", "1", "24", "Succeeded", "5m ago", ""],
 	]);
 	expect(listed?.searchParams.get("sort")).toBe("-updated_at");
 	expect(listed?.searchParams.get("limit")).toBe("6");
@@ -467,7 +447,7 @@ test("a network's bus count opens its buses, and the rest of its row opens the n
 	);
 
 	// Act
-	await userEvent.click(networks.getByText("5 minutes ago"));
+	await userEvent.click(networks.getByText("5m ago"));
 
 	// Assert
 	await waitFor(() =>

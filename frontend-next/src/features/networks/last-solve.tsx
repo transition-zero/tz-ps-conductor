@@ -62,7 +62,7 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 		not_run: t`Not run`,
 	};
 	return (
-		<span className="inline-flex items-center gap-2 text-xs text-foreground-secondary">
+		<span className="inline-flex items-center gap-2 text-foreground-secondary">
 			<span
 				aria-hidden
 				className={cn("size-2 shrink-0 rounded-full", DOT[shown])}
