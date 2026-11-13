@@ -135,13 +135,18 @@ def build_a_solve_that_logs(
     request: SolveRequestRecord,
     directory: Path,
     log: SolveProcessLog,
+    *,
+    first: Callable[[], object] | None = None,
 ) -> PreparedSolve:
     """Prepares the solve with ``build_prepared_solve``, then solves with a stand-in that
-    logs each ``(logger name, level, text)``. Each logger in ``lowered_to_info`` is set to
-    INFO first, as the PyPSA solver's run log capture sets ``pypsa``'s."""
+    calls ``first``, if given, and logs each ``(logger name, level, text)``. Each logger in
+    ``lowered_to_info`` is set to INFO first, as the PyPSA solver's run log capture sets
+    ``pypsa``'s."""
     prepared = build_prepared_solve(request, directory, log)
 
     def _solve(given: SolveRequest) -> NetworkHandover:
+        if first is not None:
+            first()
         for name in lowered_to_info:
             logging.getLogger(name).setLevel(logging.INFO)
         for name, level, text in records:

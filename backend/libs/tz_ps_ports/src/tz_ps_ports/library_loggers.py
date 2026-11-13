@@ -4,5 +4,6 @@ LIBRARY_LOGGER_ENTRY_POINT_GROUP = "tz_ps_composer.library_loggers"
 Each entry's value is the logger's name, and so is its name, so two packages that bring
 the same library declare the same entry. The composer holds every declared logger, and its
 children, to WARNING in the process log: the library's detail belongs in the run log. A
-library left undeclared logs to Python's bare last-resort handler.
+library left undeclared reaches the process log through the root logger, at whatever level
+its own logger is set to.
 """

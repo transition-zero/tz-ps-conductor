@@ -19,6 +19,11 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    ignore:
+      # Bumped by hand: the runtime image's Python is the backend's floor, which
+      # backend/tests/test_python_versions.py holds every shipped build to.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # Backend Python dependencies (uv reads pyproject.toml + uv.lock).
   - package-ecosystem: "uv"

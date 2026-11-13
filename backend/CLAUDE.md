@@ -60,7 +60,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
-| `make pypsa-coverage` | Run the PyPSA coverage ports. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
+| `make pypsa-coverage` | Run the PyPSA coverage notebooks. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make mutation-check` | Every test that fails only under mutmut, by package (`PACKAGE=<name>` for one). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
@@ -114,7 +114,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   a feature file the `@calliope` tag. One that misses its mark fails on every other
   shard. Do not guard one with a `skipif` on `find_spec("calliope")` in `tests/`: the
   mark skips it where Calliope is absent.
-- **The PyPSA coverage ports run on demand, not in CI, except those marked
+- **The PyPSA coverage notebooks run on demand, not in CI, except those marked
   `pypsa_weightings`** (owner, 2026-10-21 and 2026-11-06). The notebooks under
   `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
   `tests/test_examples_notebooks.py` marks them `pypsa_coverage`, and `tests/conftest.py`
@@ -199,7 +199,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tz_ps_datawarehouse.warehouses`.
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_composer.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
-  library's records never reach the file, even at `WARNING`.
+  library reaches the file through the root, so when a solver lowers its logger for the
+  run log, its detail fills the process log too.
 - **A network is strict when it is built or imported, and lenient when it is loaded.**
   `Network(name, framework)`, its `framework_name` and `framework` setters, and
   `import_network` and `load_network_file` given a name refuse a framework nothing
@@ -217,9 +218,6 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   handlers stop receiving their records. In the test process the autouse
   `registry_without_discovery` turns discovery off, so a test of discovery on a registry
   read runs in a child process, as `tests/test_framework_discovery.py` does.
-- **The first `pypsa.Network()` in a process calls `logging.basicConfig(level=INFO)`.** A
-  logger the composer does not route then prints its INFO records bare on stderr; that is
-  not a routing fault in ours, which stop propagating.
 
 ### Package boundaries
 

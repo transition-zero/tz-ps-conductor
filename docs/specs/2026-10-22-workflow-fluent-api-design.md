@@ -884,18 +884,6 @@ The comment of 2026-10-23 on this issue gives the cost of each option.
 - `docs/examples`: the proving workflow's notebook.
 - `backend/tests/features`: the workflow scenarios.
 
-## What each part leaves to a later part
-
-Each note names a fault that a part found in a package that no open sub-issue reaches.
-
-- **#964: a PyPSA solve stopped by its time limit counts as a success.** HiGHS answers
-  `('ok', 'time_limit')` when it reaches `time_limit`. `tz_ps_solver_pypsa/solve.py`
-  checks the status alone (`status != _OPTIMAL_STATUS`), so it never reaches
-  `_as_failure_reason`, and the run records a success. So a `solve` step with
-  `OnInfeasible.CONTINUE` answers such a solve as feasible, against #964 decision 2. The fix
-  must also check the termination condition. The test of a `TIMED_OUT` solve uses a stand-in
-  solver for this reason.
-
 ## Test plan
 
 | Acceptance criterion | Test (public boundary) |
