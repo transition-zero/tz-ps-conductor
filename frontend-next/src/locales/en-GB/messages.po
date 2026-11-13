@@ -39,6 +39,7 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 msgid "A project of that name already exists."
 msgstr "A project of that name already exists."
 
+#: src/features/networks/network-menu.tsx
 #: src/features/projects/project-card.tsx
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
@@ -96,6 +97,8 @@ msgstr "Build your first network"
 msgid "Buses"
 msgstr "Buses"
 
+#: src/components/confirm-delete-dialog.tsx
+#: src/components/rename-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
@@ -151,9 +154,25 @@ msgstr "Copy a network…"
 msgid "Could not create the project. Try again."
 msgstr "Could not create the project. Try again."
 
+#: src/features/networks/network-menu.tsx
+msgid "Could not delete the network. Try again."
+msgstr "Could not delete the network. Try again."
+
+#: src/features/projects/project-card.tsx
+msgid "Could not delete the project. Try again."
+msgstr "Could not delete the project. Try again."
+
 #: src/features/home/home-section.tsx
 msgid "Could not load this section."
 msgstr "Could not load this section."
+
+#: src/features/networks/network-menu.tsx
+msgid "Could not rename the network. Try again."
+msgstr "Could not rename the network. Try again."
+
+#: src/features/projects/project-card.tsx
+msgid "Could not rename the project. Try again."
+msgstr "Could not rename the project. Try again."
 
 #: src/features/shell/restore-version.tsx
 msgid "Could not restore the version. Try again."
@@ -175,9 +194,27 @@ msgstr "Dark"
 msgid "Date filter input"
 msgstr "Date filter input"
 
+#: src/components/confirm-delete-dialog.tsx
+msgid "Delete"
+msgstr "Delete"
+
+#: src/features/networks/network-menu.tsx
+#: src/features/projects/project-card.tsx
+msgid "Delete {name}?"
+msgstr "Delete {name}?"
+
 #: src/features/projects/project-card.tsx
 msgid "Delete project…"
 msgstr "Delete project…"
+
+#: src/features/networks/network-menu.tsx
+msgid "Delete…"
+msgstr "Delete…"
+
+#: src/features/networks/network-menu.tsx
+#: src/features/projects/project-card.tsx
+msgid "Deleted {name}"
+msgstr "Deleted {name}"
 
 #: src/features/projects/new-project-dialog.tsx
 msgid "Description"
@@ -318,6 +355,7 @@ msgstr "Like"
 msgid "Lines"
 msgstr "Lines"
 
+#: src/features/networks/network-menu.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Make a copy…"
 msgstr "Make a copy…"
@@ -335,6 +373,7 @@ msgstr "Mention the page you're on"
 msgid "More ways to make a network"
 msgstr "More ways to make a network"
 
+#: src/components/rename-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/projects/new-project-dialog.tsx
 msgid "Name"
@@ -466,9 +505,27 @@ msgstr "Recent"
 msgid "Recent runs"
 msgstr "Recent runs"
 
+#: src/components/rename-dialog.tsx
+msgid "Rename"
+msgstr "Rename"
+
+#: src/features/networks/network-menu.tsx
+msgid "Rename network"
+msgstr "Rename network"
+
+#: src/features/projects/project-card.tsx
+msgid "Rename project"
+msgstr "Rename project"
+
+#: src/features/networks/network-menu.tsx
 #: src/features/projects/project-card.tsx
 msgid "Rename…"
 msgstr "Rename…"
+
+#: src/features/networks/network-menu.tsx
+#: src/features/projects/project-card.tsx
+msgid "Renamed to {to}"
+msgstr "Renamed to {to}"
 
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
@@ -540,9 +597,25 @@ msgstr "System"
 msgid "Theme"
 msgstr "Theme"
 
+#: src/features/networks/network-menu.tsx
+msgid "This cannot be undone. The network and all its versions are removed."
+msgstr "This cannot be undone. The network and all its versions are removed."
+
+#: src/features/projects/project-card.tsx
+msgid "This cannot be undone. The project and its description are removed."
+msgstr "This cannot be undone. The project and its description are removed."
+
+#: src/features/projects/project-card.tsx
+msgid "This deletes {name} and its {count, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
+msgstr "This deletes {name} and its {count, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
+
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
+
+#: src/components/confirm-delete-dialog.tsx
+msgid "Type {typed} to confirm"
+msgstr "Type {typed} to confirm"
 
 #: src/features/projects/project-name.tsx
 msgid "Unassigned"

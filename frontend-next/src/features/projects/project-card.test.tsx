@@ -1,0 +1,155 @@
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { ProjectUpdate } from "@tz-ps-composer/sdk/generated/model/projectUpdate";
+import { getListAllNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import {
+	getDeleteProjectMockHandler,
+	getGetProjectResponseMock,
+	getListProjectsMockHandler,
+	getUpdateProjectMockHandler,
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { beforeEach, expect, test } from "vitest";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const NAME = "GB zonal · 20-zone models";
+
+function page<T>(items: T[]) {
+	return { items, total: items.length, limit: items.length, offset: 0 };
+}
+
+let projects: Project[];
+
+function holding(count: number) {
+	projects = [
+		getGetProjectResponseMock({ name: NAME, network_count: count }),
+		getGetProjectResponseMock({ name: "other", network_count: 0 }),
+	];
+}
+
+beforeEach(() => {
+	holding(2);
+	server.use(
+		getListRunsMockHandler(page([])),
+		getListProjectsMockHandler(() => page(projects)),
+		getListAllNetworksMockHandler(page([])),
+	);
+});
+
+async function openItem(item: string) {
+	const rendered = await renderWithRouter({ initialLocation: "/" });
+	await userEvent.click(
+		await screen.findByRole("button", { name: `Actions for ${NAME}` }),
+	);
+	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+	return rendered;
+}
+
+test("deleting a project that holds networks needs its exact name typed, and takes them with it", async () => {
+	// Arrange
+	let cascade: string | null | undefined;
+	server.use(
+		getDeleteProjectMockHandler(({ request }) => {
+			cascade = new URL(request.url).searchParams.get("cascade");
+			projects = projects.slice(1);
+		}),
+	);
+	const { router } = await openItem("Delete project…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: `Delete ${NAME}?` }),
+	);
+	expect(
+		dialog.getByText(
+			`This deletes ${NAME} and its 2 networks, with all their versions. It cannot be undone.`,
+		),
+	).toBeVisible();
+	const typed = dialog.getByLabelText(`Type ${NAME} to confirm`);
+	const confirm = dialog.getByRole("button", { name: "Delete" });
+	expect(confirm).toBeDisabled();
+	await userEvent.type(typed, "GB zonal{Enter}");
+	expect(confirm).toBeDisabled();
+	expect(cascade).toBeUndefined();
+
+	// Act
+	await userEvent.clear(typed);
+	await userEvent.type(typed, NAME);
+	await userEvent.click(confirm);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("link", { name: new RegExp(`^${NAME}`) }),
+		).toBeNull(),
+	);
+	expect(cascade).toBe("true");
+	expect(screen.getByText(`Deleted ${NAME}`)).toBeVisible();
+	expect(router.history.location.pathname).toBe("/");
+});
+
+test("deleting an empty project asks once, with no name to type and no cascade", async () => {
+	// Arrange
+	holding(0);
+	let cascade: string | null | undefined;
+	server.use(
+		getDeleteProjectMockHandler(({ request }) => {
+			cascade = new URL(request.url).searchParams.get("cascade");
+			projects = projects.slice(1);
+		}),
+	);
+	await openItem("Delete project…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: `Delete ${NAME}?` }),
+	);
+	expect(
+		dialog.getByText(
+			"This cannot be undone. The project and its description are removed.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByRole("textbox")).toBeNull();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(cascade).toBeNull());
+	expect(await screen.findByText(`Deleted ${NAME}`)).toBeVisible();
+});
+
+test("renaming a project updates its card and says so", async () => {
+	// Arrange
+	let sent: { project: string; data: ProjectUpdate } | undefined;
+	server.use(
+		getUpdateProjectMockHandler(async ({ request, params }) => {
+			sent = { project: params.project, data: await request.json() };
+			const renamed = getGetProjectResponseMock({
+				name: "GB zonal",
+				network_count: 2,
+			});
+			projects = [renamed];
+			return renamed;
+		}),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "GB zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: /^GB zonal2 networks/ }),
+	).toBeVisible();
+	expect(sent).toEqual({ project: NAME, data: { name: "GB zonal" } });
+	expect(screen.getByText("Renamed to GB zonal")).toBeVisible();
+});
