@@ -1,10 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
+import {
+	NetworkCrumb,
+	ProjectCrumb,
+	VersionBadge,
+} from "@/features/shell/crumbs";
+import { HelpMenu } from "@/features/shell/help-menu";
+import tzIcon from "@/features/shell/tz-icon.svg";
 import { HouseIcon } from "@/ui/icons";
-import { NetworkCrumb, ProjectCrumb, VersionBadge } from "./crumbs";
-import { HelpMenu } from "./help-menu";
-import tzIcon from "./tz-icon.svg";
 
 export function TopBar() {
 	const { t } = useLingui();
