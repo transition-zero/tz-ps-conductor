@@ -41,9 +41,15 @@ from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter, WorkflowRu
 
 logger = logging.getLogger(__name__)
 
+
+def _serialize_time(at: datetime) -> str:
+    """To UTC first: the column is text, so a comparison reads the offset as characters."""
+    return at.astimezone(UTC).isoformat()
+
+
 STATEMENTS: Final = WorkflowRunStatements(
     WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS),
-    datetime.isoformat,
+    _serialize_time,
     build_sqlite_insert,
 )
 

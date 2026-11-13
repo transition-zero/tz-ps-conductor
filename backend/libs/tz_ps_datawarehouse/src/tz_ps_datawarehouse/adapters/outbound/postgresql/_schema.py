@@ -99,10 +99,12 @@ VERSION = Table(
     Column("description", Text, nullable=False, server_default=""),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("last_accessed_at", DateTime(timezone=True), nullable=False),
+    # SET NULL: a saved version outlives the run that wrote it, so retention can delete
+    # the run without the warehouse losing the version.
     Column(
         "authoring_run_id",
         Text,
-        ForeignKey("runs.run_id", name=AUTHORING_RUN_FOREIGN_KEY),
+        ForeignKey("runs.run_id", name=AUTHORING_RUN_FOREIGN_KEY, ondelete="SET NULL"),
         nullable=True,
     ),
     Column("authoring_attempt_id", Text, nullable=True),

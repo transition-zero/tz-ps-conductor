@@ -381,7 +381,11 @@ class PostgresqlRunStore(AsyncDurableRunStore):
     async def delete(self, run_id: str) -> None:
         async with self._engine.begin() as connection:
             if (await connection.execute(_STATEMENTS.build_run_id_query(run_id))).one_or_none():
-                found = await connection.execute(_STATEMENTS.build_job_ids_query(run_id))
+                # Locked, so an append_log that is writing a line finishes before the
+                # lines go, and the next one finds no job.
+                found = await connection.execute(
+                    _STATEMENTS.build_job_ids_query(run_id).with_for_update()
+                )
                 job_ids = list(found.scalars())
                 await connection.execute(_LOG_STATEMENTS.build_restarts_delete(job_ids))
                 await connection.execute(_LOG_STATEMENTS.build_run_lines_delete(run_id))

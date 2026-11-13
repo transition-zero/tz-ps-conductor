@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -720,3 +720,14 @@ def test_deleting_a_run_leaves_another_run_and_its_steps(store: WorkflowRunStore
 def test_deleting_a_run_nobody_created_raises(store: WorkflowRunStore) -> None:
     with pytest.raises(WorkflowRunNotFoundError):
         store.delete("nope")
+
+
+def test_a_cutoff_in_another_zone_is_read_as_the_time_it_names(store: WorkflowRunStore) -> None:
+    """The SQLite column is text, so a cutoff kept in its own zone would be compared
+    character by character: ahead of UTC its digits read later than the instant it names,
+    and a run one hour inside its age would go."""
+    ended = _create_ended(store, _RUN)
+    ahead_of_utc = timezone(timedelta(hours=14))
+    one_hour_inside_its_age = (ended + _PAID.kept_for - timedelta(hours=1)).astimezone(ahead_of_utc)
+
+    assert store.list_expired_runs(_PAID, one_hour_inside_its_age) == []

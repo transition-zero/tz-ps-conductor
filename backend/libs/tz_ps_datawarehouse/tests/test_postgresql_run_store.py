@@ -164,3 +164,22 @@ def test_a_restart_between_reading_the_lines_and_the_count_is_not_mixed_into_one
     # Assert
     assert log.attempt is not None
     assert (log.attempt.restart, [line.text for line in log.lines]) == (0, ["first try"])
+
+
+def test_deleting_a_run_that_authored_a_version_keeps_the_version(
+    warehouse: Warehouse, runs: DurableRunStore
+) -> None:
+    """A saved version belongs to the warehouse, so it outlives the run that wrote it."""
+    # Arrange
+    submission = runs.submit(REQUEST)
+    version_id = _save_a_run(
+        warehouse, RunAttempt(run_id=submission.run_id, attempt_id=submission.job_id)
+    )
+
+    # Act
+    runs.delete(submission.run_id)
+
+    # Assert
+    authored = warehouse.networks.get_record(KEY, version_id=version_id).version
+    assert authored.authoring_run_id is None
+    assert not runs.exists(submission.run_id)
