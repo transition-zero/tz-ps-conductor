@@ -186,6 +186,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportNetworkMutationVariables = {project: string;data: ImportNetworkBody;params: ImportNetworkParams}
 
     /**
+ * The file is the form's one part, named `file`; the network's name,
+ * framework, title and description travel in the query. The import is
+ * queued and runs as a job: poll the Location until its status is terminal.
+ *
+ * A missing project, a name the project already holds, and a framework this
+ * deployment cannot read are refused before the file is kept, and so is a
+ * file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
+ * by default). Each refusal keeps nothing.
  * @summary Upload a network file to import as a new network.
  */
 export const useImportNetwork = <TError = ErrorType<Error>,
@@ -256,6 +264,12 @@ export type GetImportQueryResult = NonNullable<Awaited<ReturnType<typeof getImpo
 export type GetImportQueryError = ErrorType<Error>
 
 
+/**
+ * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * carries the network it wrote; a failed one says why. The uploaded file is
+ * deleted either way.
+ * @summary Get an import's status.
+ */
 export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -266,6 +280,12 @@ export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TErr
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * carries the network it wrote; a failed one says why. The uploaded file is
+ * deleted either way.
+ * @summary Get an import's status.
+ */
 export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -276,14 +296,22 @@ export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TErr
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * carries the network it wrote; a failed one says why. The uploaded file is
+ * deleted either way.
+ * @summary Get an import's status.
+ */
 export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * carries the network it wrote; a failed one says why. The uploaded file is
+ * deleted either way.
  * @summary Get an import's status.
  */
-
 export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -323,22 +351,42 @@ export type GetImportSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof
 export type GetImportSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * carries the network it wrote; a failed one says why. The uploaded file is
+ * deleted either way.
+ * @summary Get an import's status.
+ */
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * carries the network it wrote; a failed one says why. The uploaded file is
+ * deleted either way.
+ * @summary Get an import's status.
+ */
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * carries the network it wrote; a failed one says why. The uploaded file is
+ * deleted either way.
  * @summary Get an import's status.
  */
-
+export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * carries the network it wrote; a failed one says why. The uploaded file is
+ * deleted either way.
+ * @summary Get an import's status.
+ */
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient

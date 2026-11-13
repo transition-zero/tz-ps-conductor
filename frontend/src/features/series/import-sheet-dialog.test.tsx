@@ -212,6 +212,49 @@ test("a column can be pointed at another generator or not imported, and a genera
 	).toBeInTheDocument();
 });
 
+test("a column pointed at a generator by hand counts as matched, and one refused as a duplicate does not", async () => {
+	// Arrange
+	arrange();
+	const dialog = await choose(SHEET);
+	const columns = within(await dialog.findByRole("list", { name: "Columns" }));
+	expect(await dialog.findByText("2 of 3 columns matched")).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(columns.getByLabelText("Hydro goes to"));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "ES1-ccgt" }),
+	);
+
+	// Assert
+	expect(dialog.getByText("2 of 3 columns matched")).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(columns.getByLabelText("Hydro goes to"));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "ES1-wind" }),
+	);
+
+	// Assert
+	expect(dialog.getByText("3 of 3 columns matched")).toBeInTheDocument();
+});
+
+test("a column refused for its data does not count as matched", async () => {
+	// Arrange
+	arrange();
+	const bad = csv(
+		"timestep,es1-SOLAR [per unit],ES1-ccgt,Hydro",
+		"2030-01-01T00:00,0.1,x,9",
+		"2030-01-01T01:00,0.2,x,9",
+		"2030-01-01T02:00,0.3,x,9",
+	);
+
+	// Act
+	const dialog = await choose(bad);
+
+	// Assert
+	expect(await dialog.findByText("1 of 3 columns matched")).toBeInTheDocument();
+});
+
 test("the import is one PATCH, one titled version, planned without reading any held series", async () => {
 	// Arrange
 	const { reads, patches } = arrange();

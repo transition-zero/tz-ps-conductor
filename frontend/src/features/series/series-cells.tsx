@@ -79,9 +79,7 @@ export function timestepRows(
 
 function shownText({ text, state }: Cell): string {
 	const value = Number(text);
-	return (state === "held" || state === "fallback") &&
-		text !== "" &&
-		Number.isFinite(value)
+	return state !== "invalid" && text !== "" && Number.isFinite(value)
 		? formatNumber(value)
 		: text;
 }
@@ -109,6 +107,7 @@ export function SeriesCellEditor({
 	close,
 	cell,
 	range,
+	typed,
 }: DataGridEditorProps<TimestepRow>) {
 	const scope = useContext(SeriesEditContext);
 	if (scope === undefined) {
@@ -121,6 +120,7 @@ export function SeriesCellEditor({
 		<TextEditor
 			label={`${colId} at ${row.label}`}
 			initial={row.cells[colId]?.text ?? ""}
+			typed={typed}
 			numeric
 			cell={cell}
 			check={(text) => ({ value: text })}

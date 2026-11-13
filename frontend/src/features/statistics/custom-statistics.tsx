@@ -19,6 +19,7 @@ import {
 	getGetRunDerivedValuesQueryOptions,
 } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useState } from "react";
+import { followVersion } from "#/features/components/draft/store";
 import { readProblem } from "#/features/forms/problem";
 import { DeleteListedDialog } from "#/features/networks/delete-listed-dialog";
 import { calledMeasures } from "#/features/networks/measures";
@@ -70,12 +71,19 @@ export function CustomStatistics({
 	const write = useWriteNetworkDerivedValues({
 		request: { headers: ifMatch(network.version_id) },
 	});
-	const deleteStatistic = (name: string) =>
-		write.mutateAsync({
+	const deleteStatistic = async (name: string) => {
+		const written = await write.mutateAsync({
 			project: network.project,
 			name: network.name,
 			data: { derived_values: saved.filter((one) => one.name !== name) },
 		});
+		await followVersion(
+			network.project,
+			network.name,
+			network.version_id,
+			written,
+		);
+	};
 	const results = useQuery(
 		derivedValuesQueryOptions(
 			runId,

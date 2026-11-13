@@ -42,6 +42,7 @@ from tz_ps_ports import (
     ImportSteps,
     MeasuresWritten,
     ObjectStore,
+    ScheduledJobs,
     SolverDependencies,
     WorkflowRunExecutor,
     WorkflowRuns,
@@ -468,7 +469,15 @@ def _build_durable_runner_dependencies(
         workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
+        scheduled_jobs=_find_scheduled_jobs(),
     )
+
+
+def _find_scheduled_jobs() -> ScheduledJobs | None:
+    # Only the process that owns the storage root runs them: a notebook's run stops with it.
+    if _root_lock is None:
+        return None
+    return get_persistence().scheduled_jobs
 
 
 def _build_import_steps() -> ImportSteps:
@@ -488,9 +497,8 @@ def _build_import_steps() -> ImportSteps:
 def build_persistence() -> Persistence:
     configure_logging(build_logging_config())
     storage = _build_warehouse_storage_config()
-    logger.info(
-        "opening a %s warehouse at %s", storage.warehouse_kind.value, storage.warehouse_location
-    )
+    location = datawarehouse.build_log_location(storage)
+    logger.info("opening a %s warehouse at %s", storage.warehouse_kind, location)
     return datawarehouse.build_persistence(storage, get_config(DurableConfig).log_cap)
 
 
@@ -505,13 +513,17 @@ def _build_warehouse_storage_config() -> StorageConfig:
         "network; install git, or set storage.warehouse_kind, to choose",
         WarehouseKind.NON_VERSIONED.value,
     )
-    return storage.model_copy(update={"warehouse_kind": WarehouseKind.NON_VERSIONED})
+    return StorageConfig.model_validate(
+        storage.model_dump(exclude={"warehouse_settings"})
+        | {"warehouse_kind": WarehouseKind.NON_VERSIONED}
+    )
 
 
 def _is_git_fallback(storage: StorageConfig) -> bool:
+    """Settings that set nothing but their defaults, such as ``{}``, ask for no kind."""
     return (
         "warehouse_kind" not in storage.model_fields_set
-        and storage.git_path is None
+        and not storage.warehouse_settings.model_dump(exclude_defaults=True)
         and not datawarehouse.is_git_installed()
     )
 

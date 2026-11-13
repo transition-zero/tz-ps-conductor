@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,20 @@ def _(lifecycle_context: LifecycleContext, query: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), f"/api/networks?{query}")
 
 
+@when(parsers.parse('the networks of project "{project}" are listed'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"/api/projects/{project}/networks"
+    )
+
+
+@then(parsers.parse("the listed network names are {names}"))
+def _(lifecycle_context: LifecycleContext, names: str) -> None:
+    expected = [name.strip().replace('"', "") for name in names.split(",")]
+    items = _body(lifecycle_context)["items"]
+    assert [item["name"] for item in items] == expected, items
+
+
 @then(parsers.parse("the network listing reads {pairs}"))
 def _(lifecycle_context: LifecycleContext, pairs: str) -> None:
     expected = [pair.strip().replace('"', "") for pair in pairs.split(",")]
@@ -84,6 +99,26 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     assert listed["updated_at"] == recorded_at, (listed, run)
 
 
+@then(parsers.parse('listed network "{project}"/"{network}" was last solved as "{status}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str, status: str) -> None:
+    listed = _listed(lifecycle_context, network, project)
+    assert listed["status"] == status, listed
+
+
+@then(
+    parsers.parse('listed network "{project}"/"{network}" has an unfinished run that is "{status}"')
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str, status: str) -> None:
+    listed = _listed(lifecycle_context, network, project)
+    assert listed["unfinished_run_status"] == status, listed
+
+
+@then(parsers.parse('listed network "{project}"/"{network}" has no unfinished run'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    listed = _listed(lifecycle_context, network, project)
+    assert listed["unfinished_run_status"] is None, listed
+
+
 @then(parsers.parse('the network was updated when version "{label}" was recorded'))
 def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
     body = _body(lifecycle_context)
@@ -103,6 +138,12 @@ def _(lifecycle_context: LifecycleContext, project: str, count: str) -> None:
     listed = _listed(lifecycle_context, project)
     assert listed["network_count"] == int(count), listed
     assert listed["last_updated_at"] == _network_updated_at(lifecycle_context, project), listed
+
+
+@then(parsers.re(r'listed project "(?P<project>[^"]+)" counts (?P<count>\d+) networks?$'))
+def _(lifecycle_context: LifecycleContext, project: str, count: str) -> None:
+    listed = _listed(lifecycle_context, project)
+    assert listed["network_count"] == int(count), listed
 
 
 @then(
@@ -128,6 +169,24 @@ def _(lifecycle_context: LifecycleContext, count: str, network: str) -> None:
     assert body["network_count"] == int(count), body
     updated_at = _network_updated_at(lifecycle_context, body["name"], network)
     assert body["last_updated_at"] == updated_at, body
+
+
+@then(
+    parsers.re(
+        r"the project counts (?P<count>\d+) networks? "
+        r'and was updated at the later of itself and its network "(?P<network>[^"]+)"$'
+    )
+)
+def _(lifecycle_context: LifecycleContext, count: str, network: str) -> None:
+    body = _body(lifecycle_context)
+    assert body["network_count"] == int(count), body
+    network_updated_at = _network_updated_at(lifecycle_context, body["name"], network)
+    later = max(_parse_timestamp(body["updated_at"]), _parse_timestamp(network_updated_at))
+    assert _parse_timestamp(body["last_updated_at"]) == later, body
+
+
+def _parse_timestamp(text: str) -> datetime:
+    return datetime.fromisoformat(text)
 
 
 @when(parsers.parse('the stored file of network "{network}" is unreadable'))

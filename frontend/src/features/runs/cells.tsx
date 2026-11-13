@@ -2,6 +2,7 @@ import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extended
 import { cn } from "cn";
 import Papa from "papaparse";
 import { type ReactNode, useMemo, useState } from "react";
+import { timestepLabel } from "#/features/networks/timesteps";
 import { DataGrid, type DataGridColumn } from "#/lib/data-grid";
 import { formatNumber } from "#/lib/format-number";
 import { guardFormula } from "#/lib/formula-guard";
@@ -109,16 +110,20 @@ export function valueColumn<TRow>({
 	colId,
 	headerName,
 	headerSubtitle,
+	headerHint,
 	headerEnd,
 	exportHeader,
 	divisor = 1,
+	compact = false,
 	format,
 	cell,
 }: {
 	colId: string;
 	headerName: string;
 	headerSubtitle?: string;
+	headerHint?: string;
 	headerEnd?: ReactNode;
+	compact?: boolean;
 	exportHeader: string;
 	divisor?: number;
 	// In place of formatCell scaled by `divisor`.
@@ -129,11 +134,12 @@ export function valueColumn<TRow>({
 		colId,
 		headerName,
 		headerSubtitle,
+		headerHint,
 		headerEnd,
 		exportHeader,
 		numeric: true,
 		flex: 1,
-		minWidth: 170,
+		minWidth: compact ? 120 : 170,
 		valueGetter: ({ data }) => (data === undefined ? null : cell(data)),
 		valueFormatter: ({ value, data }) =>
 			format === undefined || data === undefined
@@ -146,16 +152,18 @@ export function keyColumn<TRow>({
 	colId,
 	headerName,
 	key,
+	compact = false,
 }: {
 	colId: string;
 	headerName: string;
 	key: (row: TRow) => string | null;
+	compact?: boolean;
 }): DataGridColumn<TRow> {
 	return {
 		colId,
 		headerName,
 		pinned: "left",
-		width: 180,
+		width: compact ? 150 : 180,
 		valueGetter: ({ data }) => (data === undefined ? null : key(data)),
 		valueFormatter: ({ value }) => value ?? "—",
 	};
@@ -327,7 +335,8 @@ export function ShapedGrid({
 			keyColumn<ShapedGridRow>({
 				colId: overTime ? "timestep" : "component",
 				headerName: overTime ? "Timestep" : "Component",
-				key: (row) => (row.key === "" ? null : row.key),
+				key: (row) =>
+					row.key === "" ? null : overTime ? timestepLabel(row.key) : row.key,
 			}),
 			...columns.map((column, index) =>
 				valueColumn<ShapedGridRow>({

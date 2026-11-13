@@ -106,20 +106,16 @@ function inRankOrder(fields: readonly FieldDescription[]): FieldDescription[] {
 	);
 }
 
-// Each output follows the input it is paired with, after the rank order has parted them,
-// unless the output is ranked and its input is not: it then keeps its rank.
+// An unranked output follows its paired input when that input is unranked too, so the
+// ranked outputs stay ahead of every unranked one.
 function afterItsInput(
 	fields: readonly FieldDescription[],
 ): FieldDescription[] {
 	const byName = new Map(fields.map((field) => [field.name, field]));
-	const paired = (field: FieldDescription) => {
-		const input =
-			field.paired_input === null ? undefined : byName.get(field.paired_input);
-		return (
-			input !== undefined &&
-			(field.default_rank === null || input.default_rank !== null)
-		);
-	};
+	const paired = (field: FieldDescription) =>
+		field.default_rank === null &&
+		field.paired_input !== null &&
+		byName.get(field.paired_input)?.default_rank === null;
 	return fields
 		.filter((field) => !paired(field))
 		.flatMap((field) => [
@@ -198,6 +194,52 @@ export function defaultColumns(
 			)
 			.map((field) => field.name),
 	);
+}
+
+const EVENT_COSTS = [
+	{ output: "start_up", cost: "start_up_cost", words: "start-up" },
+	{ output: "shut_down", cost: "shut_down_cost", words: "shut-down" },
+];
+
+// A start-up or shut-down output reads 1 where nothing is charged for it, as the
+// solver is then free to set it. A column header covers every row, so the note shows
+// only when every row's cost is 0. A cost held as a series is not in a body, so a type
+// with one for the cost gets no note.
+export function zeroCostNotes(
+	fields: readonly FieldDescription[],
+	rows: readonly ComponentBody[],
+	series: TypeSeries = NO_SERIES,
+): Record<string, string> {
+	const notes: Record<string, string> = {};
+	for (const { output, cost, words } of EVENT_COSTS) {
+		const costField = fields.find((field) => field.name === cost);
+		if (
+			costField !== undefined &&
+			Object.keys(series[cost] ?? {}).length === 0 &&
+			rows.length > 0 &&
+			rows.every(
+				(row) => (isSet(row, cost) ? row[cost] : costField.default) === 0,
+			)
+		) {
+			notes[output] = `Not events: the ${words} cost is 0.`;
+		}
+	}
+	return notes;
+}
+
+export function defaultOutputs(
+	fields: readonly FieldDescription[],
+	rows: readonly ComponentBody[],
+): string[] {
+	const committable = rows.some((row) => row.committable === true);
+	return fields
+		.filter(
+			(field) =>
+				field.is_output &&
+				(field.default_rank !== null ||
+					(committable && field.group === ParameterGroup.unit_commitment)),
+		)
+		.map((field) => field.name);
 }
 
 // `fields` in the order the server lists the type's attributes, which is by group with

@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql import run_store as postgresql_run_store
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import (
     JobAttempt,
     LogLine,
@@ -53,7 +54,10 @@ REQUEST = RunRequest(
 
 @pytest.fixture()
 def storage(postgresql_url: str) -> StorageConfig:
-    return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+    return StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
+    )
 
 
 @pytest.fixture()
