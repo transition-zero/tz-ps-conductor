@@ -1505,8 +1505,100 @@ def test_a_solve_by_another_solver_reports_its_own_outcome(
     assert raised.value.reason is FailureReason.INFEASIBLE
 
 
-def test_a_solve_that_reaches_its_time_limit_has_timed_out() -> None:
-    assert _as_failure_reason("time_limit") is FailureReason.TIMED_OUT
+@requires_pypsa
+@pytest.mark.parametrize(
+    ("condition", "reason"),
+    [
+        ("time_limit", FailureReason.TIMED_OUT),
+        ("iteration_limit", FailureReason.SOLVER_ERROR),
+        ("terminated_by_limit", FailureReason.SOLVER_ERROR),
+        ("suboptimal", FailureReason.SOLVER_ERROR),
+        ("imprecise", FailureReason.SOLVER_ERROR),
+    ],
+)
+def test_a_solve_that_stops_short_of_optimal_with_a_solution_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, condition: str, reason: FailureReason
+) -> None:
+    # Arrange
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    optimize = OptimizationAccessor.__call__
+
+    def stop_short(self: OptimizationAccessor, **kwargs: Any) -> tuple[str, str]:
+        # linopy answers "ok" for each of these conditions, with the solution assigned.
+        optimize(self, **kwargs)
+        return "ok", condition
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", stop_short)
+    request = _request_for(_single_bus_network(generator_capacity=2000))
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert raised.value.reason is reason
+
+
+def _unit_commitment_network() -> NetworkModel:
+    """Twelve committable generators over a day, which HiGHS stops at a gap of a few
+    percent under a tolerance of 50%. The numbers are arbitrary but spread out: a smaller or
+    more regular network solves to a gap of 0% at the root, and then tests nothing."""
+    hours = range(24)
+    generators = [
+        {
+            "component_type": "Generator",
+            "name": f"gen_{index}",
+            "bus": "zone_1",
+            "p_nom": 60 + 37 * ((index * 5) % 11),
+            "p_min_pu": 0.25 + 0.05 * ((index * 3) % 7),
+            "marginal_cost": 10 + 1.7 * ((index * 7) % 13),
+            "start_up_cost": 300 + 410 * ((index * 11) % 9),
+            "min_up_time": 1 + index % 4,
+            "min_down_time": 1 + (index * 3) % 4,
+            "committable": True,
+        }
+        for index in range(12)
+    ]
+    return NetworkModel.model_validate(
+        {
+            "name": "unit-commitment",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": tuple(f"h{hour}" for hour in hours),
+            "components": [
+                {"component_type": "Bus", "name": "zone_1"},
+                {
+                    "component_type": "Load",
+                    "name": "load_1",
+                    "bus": "zone_1",
+                    "p_set": [
+                        900 + 600 * math.sin(hour / 24 * 2 * math.pi) + 97 * ((hour * 7) % 5)
+                        for hour in hours
+                    ],
+                },
+                *generators,
+            ],
+        }
+    )
+
+
+@requires_pypsa
+def test_a_mip_that_stops_at_its_gap_succeeds(tmp_path: Path) -> None:
+    # Arrange
+    log = _KeptLog()
+    request = replace(_request_for(_unit_commitment_network()), params={"mip_gap": 0.5}, log=log)
+
+    # Act
+    written = _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    gaps = [
+        line.text.split()[1]
+        for line in log.lines
+        if line.source is LogSource.SOLVER and line.text.strip().startswith("Gap ")
+    ]
+    assert _topology_of(written)["status"] == "succeeded"
+    assert gaps != [] and gaps[-1] != "0%"
 
 
 def test_another_solver_is_named_and_given_no_highs_option() -> None:
