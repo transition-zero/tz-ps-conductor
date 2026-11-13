@@ -196,14 +196,21 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportNetworkMutationVariables = {project: string;data: ImportNetworkBody;params: ImportNetworkParams}
 
     /**
- * The file is the form's one part, named `file`; the network's name,
- * framework, title and description travel in the query. The import is
- * queued and runs as a job: poll the Location until its status is terminal.
+ * The file is the form's part named `file`; the network's name, framework,
+ * title and description travel in the query. The import is queued and runs
+ * as a job: poll the Location until its status is terminal.
+ *
+ * A framework whose document names a second file for its series, such as
+ * Sienna, takes that file as the part `series_file`, after `file`. Such an
+ * import refuses with 422 a `series_file` part before `file` and any part
+ * with another name. Every other import skips a part other than `file`. An
+ * upload whose series file is missing, or is not the one the document
+ * names, fails in the job.
  *
  * A missing project, a name the project already holds, and a framework this
  * deployment cannot read are refused before the file is kept, and so is a
- * file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
- * by default). Each refusal keeps nothing.
+ * part over the server's size limit (`http_server.max_import_bytes`, 1 GiB
+ * by default, for each part). Each refusal keeps nothing.
  * @summary Upload a network file to import as a new network.
  */
 export const useImportNetwork = <TError = ErrorType<Error>,
