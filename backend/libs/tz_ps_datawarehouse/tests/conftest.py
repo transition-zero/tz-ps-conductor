@@ -497,10 +497,6 @@ class _Warehouses(NamedTuple):
     open_projects_again: Callable[[], ProjectWarehouse]
     """Opens the same warehouse again through its factory, as a new process would."""
 
-    builds_workflows: bool = True
-    """False while a backend has no WorkflowWarehouse of its own, which skips the workflow
-    contract suite. Issue #1998 builds PostgreSQL's and removes this."""
-
     writes_json_records: bool = True
     """True for a backend that writes each network's current version under its root as
     the JSON record and parquet partitions that ``NON_VERSIONED`` reads."""
@@ -619,7 +615,6 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         keeps_every_version=True,
         records_a_rename_version=False,
         open_projects_again=partial(_open_postgresql_projects, storage, request),
-        builds_workflows=False,
         writes_json_records=False,
         renames_networks=False,
         record_run=request.getfixturevalue("record_postgresql_run"),
@@ -701,11 +696,6 @@ def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
 def workflows(_both_warehouses: _Warehouses) -> WorkflowWarehouse:
     """The workflow warehouse matching `networks` and `projects`."""
     return _both_warehouses.workflows
-
-
-@pytest.fixture()
-def builds_workflows(_both_warehouses: _Warehouses) -> bool:
-    return _both_warehouses.builds_workflows
 
 
 @pytest.fixture()
