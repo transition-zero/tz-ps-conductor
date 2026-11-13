@@ -103,7 +103,36 @@ test("renaming a network updates its row and says so", async () => {
 	expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull();
 });
 
-test("renaming to a taken name shows the server's refusal on the field and keeps what was typed", async () => {
+test("a rename shows the new name before the server answers", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getUpdateNetworkMockHandler(async () => {
+			await answered;
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	const section = await openItem("Rename…");
+	const name = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	).getByLabelText("Name");
+	await userEvent.clear(name);
+
+	// Act
+	await userEvent.type(name, "base 2030{Enter}");
+
+	// Assert
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull();
+	answer();
+	expect(await screen.findByText("Renamed to base 2030")).toBeVisible();
+});
+
+test("a refused rename puts the old name back and shows the server's refusal", async () => {
 	// Arrange
 	server.use(
 		http.patch("*/projects/gb/networks/base", () =>
@@ -116,26 +145,21 @@ test("renaming to a taken name shows the server's refusal on the field and keeps
 			),
 		),
 	);
-	await openItem("Rename…");
-	const dialog = within(
+	const section = await openItem("Rename…");
+	const name = within(
 		await screen.findByRole("dialog", { name: "Rename network" }),
-	);
-	const name = dialog.getByLabelText("Name");
+	).getByLabelText("Name");
 	await userEvent.clear(name);
-	await userEvent.type(name, "solved");
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+	await userEvent.type(name, "solved{Enter}");
 
 	// Assert
-	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"gb already has a network named solved.",
-	);
-	expect(name).toBeInvalid();
-	expect(name).toHaveAccessibleDescription(
-		"gb already has a network named solved.",
-	);
-	expect(name).toHaveValue("solved");
+	expect(
+		await screen.findByText("gb already has a network named solved."),
+	).toBeVisible();
+	expect(section.getByRole("link", { name: "base" })).toBeVisible();
+	expect(section.queryByRole("link", { name: "solved" })).toBeNull();
 });
 
 test("deleting a network asks once, removes its row and says so", async () => {
@@ -218,44 +242,6 @@ test("a delete in flight holds its dialog open and is sent once", async () => {
 	await waitFor(() => expect(deletes).toBe(1));
 	expect(screen.getByRole("dialog", { name: "Delete base?" })).toBeVisible();
 	expect(dialog.queryByRole("button", { name: "Close" })).toBeNull();
-});
-
-test("a rename refused after the name changed does not mark the new name", async () => {
-	// Arrange
-	let answer = () => {};
-	const answered = new Promise<void>((resolve) => {
-		answer = resolve;
-	});
-	server.use(
-		http.patch("*/projects/gb/networks/base", async () => {
-			await answered;
-			return HttpResponse.json(
-				{ status: 409, detail: "taken" },
-				{
-					status: 409,
-					headers: { "content-type": "application/problem+json" },
-				},
-			);
-		}),
-	);
-	await openItem("Rename…");
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Rename network" }),
-	);
-	const name = dialog.getByLabelText("Name");
-	await userEvent.clear(name);
-	await userEvent.type(name, "solved{Enter}");
-	await userEvent.clear(name);
-	await userEvent.type(name, "free");
-
-	// Act
-	answer();
-
-	// Assert
-	await waitFor(() =>
-		expect(dialog.getByRole("button", { name: "Rename" })).toBeEnabled(),
-	);
-	expect(name).toBeValid();
 });
 
 test("Enter on a row's menu button opens the menu, not the network", async () => {

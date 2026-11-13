@@ -2,6 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import { getListAllNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
@@ -16,7 +17,7 @@ import { RenameDialog } from "@/components/rename-dialog";
 import { UNASSIGNED } from "@/features/projects/constants";
 import { ProjectName } from "@/features/projects/project-name";
 import { problemOf } from "@/lib/errors";
-import { invalidatePath } from "@/lib/query-client";
+import { invalidatePath, setListItems } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Button } from "@/ui/button";
 import {
@@ -57,7 +58,6 @@ function ProjectMenu({ project }: { project: Project }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const [sheet, setSheet] = useState<"rename" | "delete">();
-	const updateProject = useUpdateProject();
 	const deleteProject = useDeleteProject();
 	const { name, network_count: count } = project;
 
@@ -70,17 +70,43 @@ function ProjectMenu({ project }: { project: Project }) {
 			].map((path) => invalidatePath(queryClient, path)),
 		);
 
-	const rename = async (to: string) => {
-		try {
-			await updateProject.mutateAsync({ project: name, data: { name: to } });
-		} catch (error) {
-			return (
-				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`
-			);
-		}
-		toast.add({ title: t`Renamed to ${to}`, type: "success" });
-		void refresh();
-	};
+	const updateProject = useUpdateProject({
+		mutation: {
+			onMutate: async ({ project, data: { name: to = project } }) => {
+				const restore = await Promise.all([
+					setListItems<Project>(
+						queryClient,
+						getListProjectsQueryKey(),
+						(item) => (item.name === project ? { ...item, name: to } : item),
+					),
+					setListItems<NetworkSummary>(
+						queryClient,
+						getListAllNetworksQueryKey(),
+						(item) =>
+							item.project === project ? { ...item, project: to } : item,
+					),
+				]);
+				return () => {
+					for (const undo of restore) undo();
+				};
+			},
+			onError: (error, _variables, restore) => {
+				restore?.();
+				toast.add({
+					title:
+						problemOf(error)?.detail ??
+						t`Could not rename the project. Try again.`,
+					type: "error",
+				});
+			},
+			onSuccess: (_project, { data: { name: to } }) =>
+				toast.add({ title: t`Renamed to ${to}`, type: "success" }),
+			onSettled: refresh,
+		},
+	});
+
+	const rename = (to: string) =>
+		updateProject.mutate({ project: name, data: { name: to } });
 
 	const remove = async () => {
 		try {

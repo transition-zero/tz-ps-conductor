@@ -20,3 +20,19 @@ export function invalidatePath(queryClient: QueryClient, path: string) {
 			typeof key === "string" && (key === path || key.startsWith(`${path}/`)),
 	});
 }
+
+export async function setListItems<T>(
+	queryClient: QueryClient,
+	queryKey: readonly unknown[],
+	update: (item: T) => T,
+) {
+	await queryClient.cancelQueries({ queryKey });
+	const previous = queryClient.getQueriesData<{ items: T[] }>({ queryKey });
+	queryClient.setQueriesData<{ items: T[] }>(
+		{ queryKey },
+		(page) => page && { ...page, items: page.items.map(update) },
+	);
+	return () => {
+		for (const [key, page] of previous) queryClient.setQueryData(key, page);
+	};
+}

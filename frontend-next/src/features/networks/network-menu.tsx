@@ -12,7 +12,7 @@ import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import { problemOf } from "@/lib/errors";
-import { invalidatePath } from "@/lib/query-client";
+import { invalidatePath, setListItems } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -28,7 +28,6 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const [sheet, setSheet] = useState<"rename" | "delete">();
-	const updateNetwork = useUpdateNetwork();
 	const deleteNetwork = useDeleteNetwork();
 	const { project, name } = network;
 
@@ -41,17 +40,34 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 			].map((path) => invalidatePath(queryClient, path)),
 		);
 
-	const rename = async (to: string) => {
-		try {
-			await updateNetwork.mutateAsync({ project, name, data: { name: to } });
-		} catch (error) {
-			return (
-				problemOf(error)?.detail ?? t`Could not rename the network. Try again.`
-			);
-		}
-		toast.add({ title: t`Renamed to ${to}`, type: "success" });
-		void refresh();
-	};
+	const updateNetwork = useUpdateNetwork({
+		mutation: {
+			onMutate: ({ project, name, data: { name: to = name } }) =>
+				setListItems<NetworkSummary>(
+					queryClient,
+					getListAllNetworksQueryKey(),
+					(item) =>
+						item.project === project && item.name === name
+							? { ...item, name: to }
+							: item,
+				),
+			onError: (error, _variables, restore) => {
+				restore?.();
+				toast.add({
+					title:
+						problemOf(error)?.detail ??
+						t`Could not rename the network. Try again.`,
+					type: "error",
+				});
+			},
+			onSuccess: (_network, { data: { name: to } }) =>
+				toast.add({ title: t`Renamed to ${to}`, type: "success" }),
+			onSettled: refresh,
+		},
+	});
+
+	const rename = (to: string) =>
+		updateNetwork.mutate({ project, name, data: { name: to } });
 
 	const remove = async () => {
 		try {

@@ -192,3 +192,34 @@ test("renaming a project updates its card and says so", async () => {
 	expect(sent).toEqual({ project: NAME, data: { name: "GB zonal" } });
 	expect(screen.getByText("Renamed to GB zonal")).toBeVisible();
 });
+
+test("a refused rename puts the old name back and shows the server's refusal", async () => {
+	// Arrange
+	server.use(
+		http.patch("*/projects/:project", () =>
+			HttpResponse.json(
+				{ status: 409, detail: "A project named other already exists." },
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await openItem("Rename…");
+	const name = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	).getByLabelText("Name");
+	await userEvent.clear(name);
+
+	// Act
+	await userEvent.type(name, "other{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByText("A project named other already exists."),
+	).toBeVisible();
+	expect(
+		screen.getByRole("link", { name: new RegExp(`^${NAME}`) }),
+	).toBeVisible();
+});
