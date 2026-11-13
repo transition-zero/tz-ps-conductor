@@ -438,6 +438,26 @@ def test_a_handle_by_run_id_reads_the_status_the_values_and_the_outputs_of_a_run
     assert run.get_step_output("halve") == 2.0
 
 
+def test_awaiting_a_run_that_ends_partially_succeeded_returns(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    """A run with a failed branch ends partially succeeded, and an await of it must return."""
+    # Arrange
+    text = build_module_text(_build_counted(counted)._graph, "counted.py")
+    run_id = _create_run(text, {"start": 1.0, "path": str(tmp_path / "calls.txt")})
+    store = get_workflow_run_store()
+    store.mark_running(run_id)
+
+    # Act
+    store.record_outcome(
+        run_id, "this-test", WorkflowRunStatus.PARTIALLY_SUCCEEDED, "1 of 4 branches failed"
+    )
+    run = get_finished_run(get_workflow_run(run_id))
+
+    # Assert
+    assert str(run.get_status()) == "partially_succeeded, 1 of 4 branches failed"
+
+
 def test_a_handle_by_run_id_reads_the_status_of_a_run_whose_stored_code_cannot_run(
     counted: types.ModuleType, tmp_path: Path
 ) -> None:
