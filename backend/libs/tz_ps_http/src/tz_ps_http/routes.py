@@ -1947,7 +1947,10 @@ def create_component(
     return schemas.ComponentWrite(
         version_id=info.version_id,
         component=_build_component_body(component, spellings),
-        warnings=[*_list_reference_warnings(network), *_list_capacity_warnings([component])],
+        warnings=[
+            *_list_reference_warnings(network, written=[component], removed=[]),
+            *_list_capacity_warnings([component]),
+        ],
         removed=[],
     )
 
@@ -2011,7 +2014,7 @@ def delete_component(
     return schemas.ComponentWrite(
         version_id=info.version_id,
         component=None,
-        warnings=_list_reference_warnings(network),
+        warnings=_list_reference_warnings(network, written=[], removed=removed),
         removed=[
             _build_removed_component(component.component_type, component.name, spellings)
             for component in removed
@@ -2034,7 +2037,13 @@ def _build_delete_title(url_token: str, component_name: str, referrers: int) -> 
     return f"{title} and {referrers} referrer{'' if referrers == 1 else 's'}"
 
 
-def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
+def _list_reference_warnings(
+    network: Network, *, written: list[ComponentModel], removed: list[ComponentModel]
+) -> list[schemas.WriteWarning]:
+    """Only the dangling references a write caused: those its written components hold, and
+    those that name a component it removed."""
+    held = {(component.component_type, component.name) for component in written}
+    gone = {(component.component_type.strip().lower(), component.name) for component in removed}
     return [
         schemas.WriteWarning(
             type="unresolved-advisory-reference",
@@ -2043,6 +2052,13 @@ def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
         )
         for unresolved in network.list_unresolved_references()
         if unresolved.strength is ReferenceStrength.ADVISORY
+        and (
+            (unresolved.component_type, unresolved.name) in held
+            or any(
+                (target.strip().lower(), unresolved.value) in gone
+                for target in unresolved.target_types
+            )
+        )
     ]
 
 
@@ -2302,7 +2318,9 @@ def _build_batch_write(
         version_id=version_id,
         components=edits.components,
         warnings=[
-            *_list_reference_warnings(network),
+            *_list_reference_warnings(
+                network, written=edits.list_written_components(), removed=edits.list_removed()
+            ),
             *_list_capacity_warnings(edits.list_written_components()),
         ],
         removed=edits.removed,
@@ -2330,6 +2348,7 @@ class _ComponentEdits:
         self._network = network
         self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
         self._deleted: list[tuple[int, str, str]] = []
+        self._removed: list[ComponentModel] = []
         self.components: list[schemas.ComponentBody | None] = []
         self.removed: list[schemas.RemovedComponent] = []
         self.written_by: dict[tuple[str, str], int] = {}
@@ -2366,6 +2385,9 @@ class _ComponentEdits:
             if component is not None
             and component != self._loaded.get((component.component_type, component.name))
         ]
+
+    def list_removed(self) -> list[ComponentModel]:
+        return list(self._removed)
 
     def validate_no_required_referrers(self) -> None:
         """Against the batch's end state, so a bus deleted with what requires it passes."""
@@ -2406,6 +2428,7 @@ class _ComponentEdits:
             removed = self._network.remove_component_and_dependents(held.component_type, held.name)
         else:
             removed = [self._network.remove_component(held.component_type, held.name)]
+        self._removed.extend(removed)
         for component in removed:
             self.written_by.pop((component.component_type, component.name), None)
             self._deleted.append((index, component.component_type, component.name))

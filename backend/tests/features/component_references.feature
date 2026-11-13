@@ -115,14 +115,14 @@ Feature: References on write
     And the problem is a "invalid-network-values"
     And the refusal locates "Transformer.t.type"
 
-  Scenario: A batch update that changes nothing writes nothing, and answers the network's warnings
+  Scenario: A batch update that changes nothing writes nothing, and answers no warnings
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When "generators/gas" of "acme"/"baseline" is updated in a batch with {"carrier": "nope"}
     And the current version of network "baseline" of "acme" is remembered as "before"
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"carrier": "nope"}
     Then the API answers 200
-    And the write warns "unresolved-advisory-reference" at "Generator.gas.carrier"
+    And the write answers no warnings
     When network "baseline" of "acme" is fetched
     Then the network body is at version "before"
 
@@ -153,3 +153,35 @@ Feature: References on write
     When "generators/gas" of "acme"/"baseline" is updated in a batch with {"carrier": "nope"}
     Then the API answers 200
     And the write warns "unresolved-advisory-reference" at "Generator.gas.carrier"
+
+  Scenario: A create is not warned of a dangling reference an earlier version already held
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    And network "baseline" of "acme" is given {"component_type": "Generator", "name": "orphan", "bus": "zone_1", "carrier": "nope"} below HTTP
+    When {"component_type": "Carrier", "name": "wind"} is sent to "carriers" of "acme"/"baseline"
+    Then the API answers 201
+    And the write answers no warnings
+
+  Scenario: A batch update is not warned of a dangling reference an earlier version already held
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    And network "baseline" of "acme" is given {"component_type": "Generator", "name": "orphan", "bus": "zone_1", "carrier": "nope"} below HTTP
+    When "generators/gas" of "acme"/"baseline" is updated in a batch with {"p_nom": 120.0}
+    Then the API answers 200
+    And the write answers no warnings
+
+  Scenario: A batch update that dangles a reference is warned of that one alone
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    And network "baseline" of "acme" is given {"component_type": "Generator", "name": "orphan", "bus": "zone_1", "carrier": "nope"} below HTTP
+    When "generators/gas" of "acme"/"baseline" is updated in a batch with {"carrier": "missing"}
+    Then the API answers 200
+    And the write warns "unresolved-advisory-reference" at "Generator.gas.carrier"
+
+  Scenario: A delete is not warned of a dangling reference an earlier version already held
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    And network "baseline" of "acme" is given {"component_type": "Generator", "name": "orphan", "bus": "zone_1", "carrier": "nope"} below HTTP
+    When "loads/demand" of "acme"/"baseline" is deleted
+    Then the API answers 200
+    And the delete answers no component and no warnings
