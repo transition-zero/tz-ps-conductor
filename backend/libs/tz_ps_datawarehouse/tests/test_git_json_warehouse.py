@@ -24,6 +24,7 @@ from tz_ps_datawarehouse import (
     SolveResult,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.adapters.outbound._run_values import write_merged_run_values
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
@@ -46,6 +47,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 from tz_ps_models import (
     ComponentModel,
+    MeasureFailure,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -147,7 +149,7 @@ class TestAListingSurvivesAnUnreadableRecord:
         warehouse._create_the_first_version(_network(), title="first")
         self._plant_a_legacy_record(warehouse, tmp_path)
 
-        records = warehouse.list_records("acme")
+        records = warehouse.read_records_in_project("acme")
 
         assert [record.key.name for record in records] == ["baseline"]
         assert records[0].framework_name == "pypsa"
@@ -176,16 +178,15 @@ class TestAListingSurvivesAnUnreadableRecord:
         with pytest.raises(CorruptRecordError):
             warehouse.get_version(NetworkKey(project="acme", name="baseline"))
 
-    def test_a_listing_of_a_record_with_no_readable_identity_reports_corruption(
+    def test_a_record_listing_leaves_out_a_record_with_no_readable_identity(
         self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
     ) -> None:
         warehouse._create_the_first_version(_network(), title="first")
         self._plant_a_legacy_record(warehouse, tmp_path, drop="framework_name")
 
-        with pytest.raises(CorruptRecordError):
-            warehouse.list_records("acme")
+        assert warehouse.read_records_in_project("acme") == []
 
-    def test_a_null_framework_name_is_corrupt_to_every_read_of_the_record(
+    def test_a_null_framework_name_is_corrupt_to_a_read_and_left_out_of_a_record_listing(
         self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
     ) -> None:
         warehouse._create_the_first_version(_network(), title="first")
@@ -194,8 +195,7 @@ class TestAListingSurvivesAnUnreadableRecord:
 
         with pytest.raises(CorruptRecordError):
             warehouse.list("acme")
-        with pytest.raises(CorruptRecordError):
-            warehouse.list_records("acme")
+        assert warehouse.read_records_in_project("acme") == []
         with pytest.raises(CorruptRecordError):
             warehouse.get_record(key)
 
@@ -676,13 +676,17 @@ class TestRecords:
         # Assert
         assert len(reads) == 1
 
-    def test_list_records_covers_the_same_networks_as_list(
+    def test_list_summaries_covers_the_same_networks_as_list(
         self, warehouse: GitJsonNetworkWarehouse
     ) -> None:
         warehouse._create_the_first_version(_network(project="acme", name="a"), title="v1")
         warehouse._create_the_first_version(_network(project="other", name="c"), title="v1")
-        assert [record.key for record in warehouse.list_records()] == warehouse.list()
-        assert [record.key for record in warehouse.list_records("acme")] == warehouse.list("acme")
+        assert [
+            summary.key for summary in warehouse.list_summaries(limit=10).items
+        ] == warehouse.list()
+        assert [
+            record.key for record in warehouse.read_records_in_project("acme")
+        ] == warehouse.list("acme")
 
 
 def _project(name: str = "acme", description: str = "") -> ProjectModel:
@@ -1151,3 +1155,203 @@ def _plant_a_second_entry_of_each_series_held_apart(root: Path) -> None:
     tree = _git.write_network_tree_over_partitions(root, name_segment, stored, parent)
     commit = _git.commit_tree(root, tree, parent, "planted", "", 2)
     _git.update_refs(root, [_git.RefUpdate(ref, commit, parent)])
+
+
+class TestRunValuesAddedToAVersionGoWithIt:
+    """Run values added after a version's commit sit under a ref of their own, which
+    nothing reaches once the version is gone."""
+
+    @staticmethod
+    def _add_run_values(
+        warehouse: GitJsonNetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        version_id: VersionId,
+    ) -> None:
+        added = build_solved_handover(
+            run_values=[("measure", "revenue", "Generator", "gas", None, None, 70.0)],
+            computed_measures=("revenue",),
+            prefix="measures/run-1",
+        ).handover.run_values
+        warehouse.update_run_values(KEY, added, version_id=version_id)
+
+    @staticmethod
+    def _list_run_values_refs(root: Path) -> list[str]:
+        return [ref for ref, _ in _git.list_refs(root, _git.RUN_VALUES_REFS_PREFIX)]
+
+    def test_deleting_the_network_deletes_them(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(_network(), "v1")
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+
+        # Act
+        warehouse.delete(KEY)
+
+        # Assert
+        assert self._list_run_values_refs(tmp_path) == []
+
+    def test_deleting_a_version_deletes_its_own_and_keeps_another_s(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(_network(), "v1")
+        second = warehouse.update(KEY, _network(), "v2", parent_version_id=first.version_id)
+        third = warehouse.update(KEY, _network(), "v3", parent_version_id=first.version_id)
+        self._add_run_values(warehouse, build_solved_handover, second.version_id)
+        self._add_run_values(warehouse, build_solved_handover, third.version_id)
+        kept = self._list_run_values_refs(tmp_path)
+        kept.remove(_git.build_run_values_ref(str(second.version_id)))
+
+        # Act
+        warehouse.delete_version(KEY, second.version_id)
+
+        # Assert
+        assert self._list_run_values_refs(tmp_path) == kept
+
+    def test_deleting_the_project_with_its_networks_deletes_them(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(_network(), "v1")
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+
+        # Act
+        project_warehouse.delete("acme", cascade=True)
+
+        # Assert
+        assert self._list_run_values_refs(tmp_path) == []
+
+
+class TestAWriteBetweenRunValuesMergeAndItsRef:
+    """Run values are merged outside the record lock; each test makes another write
+    land between the merge and the ref write."""
+
+    _MERGE = (
+        "tz_ps_datawarehouse.adapters.outbound.git_document_store."
+        "git_json_network_warehouse.write_merged_run_values"
+    )
+
+    @staticmethod
+    def _measure(build_solved_handover: Callable[..., Any]) -> Any:
+        return build_solved_handover(
+            run_values=[("measure", "revenue", "Generator", "gas", None, None, 70.0)],
+            computed_measures=("revenue",),
+            prefix="measures/run-1",
+        ).handover.run_values
+
+    def _merge_then(self, monkeypatch: pytest.MonkeyPatch, between: Callable[[], object]) -> None:
+        def merge_then_interleave(*args: Any) -> None:
+            write_merged_run_values(*args)
+            monkeypatch.setattr(self._MERGE, write_merged_run_values)
+            between()
+
+        monkeypatch.setattr(self._MERGE, merge_then_interleave)
+
+    def test_a_failure_recorded_meanwhile_is_kept(
+        self,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(_network(), "v1")
+        failure = MeasureFailure(measure="cost", reason="boom", application_version="1")
+        self._merge_then(
+            monkeypatch,
+            lambda: warehouse.record_measure_failures(KEY, [failure], version_id=first.version_id),
+        )
+
+        # Act
+        with pytest.raises(GitCommandError):
+            warehouse.update_run_values(
+                KEY, self._measure(build_solved_handover), version_id=first.version_id
+            )
+
+        # Assert
+        assert warehouse.list_measure_failures(KEY, version_id=first.version_id) == [failure]
+
+    def test_a_version_deleted_meanwhile_gains_no_run_values_ref(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(_network(), "v1")
+        doomed = warehouse.update(KEY, _network(), "v2", parent_version_id=first.version_id)
+        warehouse.update(KEY, _network(), "v3", parent_version_id=first.version_id)
+        self._merge_then(monkeypatch, lambda: warehouse.delete_version(KEY, doomed.version_id))
+
+        # Act
+        with pytest.raises(VersionNotFoundError):
+            warehouse.update_run_values(
+                KEY, self._measure(build_solved_handover), version_id=doomed.version_id
+            )
+
+        # Assert
+        assert _git.list_refs(tmp_path, _git.RUN_VALUES_REFS_PREFIX) == []
+
+    def test_a_save_that_overtook_the_version_keeps_the_json_mirror(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(_network(), "v1")
+        self._merge_then(
+            monkeypatch,
+            lambda: warehouse.update(KEY, _network(), "v2", parent_version_id=first.version_id),
+        )
+
+        # Act
+        warehouse.update_run_values(
+            KEY, self._measure(build_solved_handover), version_id=first.version_id
+        )
+
+        # Assert
+        assert JsonNetworkWarehouse(tmp_path).list_run_value_names(KEY) == []
+
+
+def test_run_values_added_to_the_current_version_reach_the_json_mirror(
+    tmp_path: Path,
+    warehouse: GitJsonNetworkWarehouse,
+    project_warehouse: GitJsonProjectWarehouse,
+    build_solved_handover: Callable[..., Any],
+) -> None:
+    # Arrange
+    project_warehouse.create(_project())
+    first = warehouse.add(_network(), "v1")
+    added = TestAWriteBetweenRunValuesMergeAndItsRef._measure(build_solved_handover)
+
+    # Act
+    warehouse.update_run_values(KEY, added, version_id=first.version_id)
+
+    # Assert
+    assert [held.name for held in JsonNetworkWarehouse(tmp_path).list_run_value_names(KEY)] == [
+        "revenue"
+    ]

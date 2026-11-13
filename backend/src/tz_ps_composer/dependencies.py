@@ -17,8 +17,21 @@ from typing import TypeVar, cast
 
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
-from tz_ps_datawarehouse import ImportStore, Persistence, StorageConfig, Warehouse, WarehouseKind
-from tz_ps_durable_runner import DbosImportExecutor, DurableConfig
+from tz_ps_datawarehouse import (
+    ImportStore,
+    Persistence,
+    StorageConfig,
+    Warehouse,
+    WarehouseKind,
+    WorkflowRunStore,
+)
+from tz_ps_durable_runner import (
+    DbosImportExecutor,
+    DbosWorkflowRunExecutor,
+    DurableConfig,
+    get_measures_backfill_result,
+    submit_measures_backfill,
+)
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
@@ -27,8 +40,12 @@ from tz_ps_ports import (
     FileLoader,
     ImportExecutor,
     ImportSteps,
+    MeasuresWritten,
     ObjectStore,
+    ScheduledJobs,
     SolverDependencies,
+    WorkflowRunExecutor,
+    WorkflowRuns,
 )
 from tz_ps_runner import (
     LocalProcessSolver,
@@ -38,7 +55,12 @@ from tz_ps_runner import (
     discard_left_solve_directories,
 )
 
-from tz_ps_composer.capabilities import Capabilities, CapabilityReason, build_network_history
+from tz_ps_composer.capabilities import (
+    Capabilities,
+    CapabilityReason,
+    build_network_history,
+    build_run_measures,
+)
 from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
 from tz_ps_composer.durability import (
     DurableRunnerDependencies,
@@ -76,6 +98,7 @@ _root_lock: RootLock | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
+WORKFLOW_RUNS_ENTRY_POINT_GROUP = "tz_ps_composer.workflow_runs"
 _frameworks_discovered = False
 _frameworks_discovering = False
 
@@ -170,6 +193,41 @@ def _register_installed_frameworks() -> None:
         )
 
 
+def discover_workflow_runs(
+    workflow_run_store: WorkflowRunStore, object_store: ObjectStore
+) -> WorkflowRuns | None:
+    """The workflow engine, which ``tz_ps_workflow`` announces because this package may not
+    import it. The entry point names a callable that takes the two stores and answers the
+    engine. ``None`` when no package announces one, or when it fails to load; a run that
+    reaches a runtime with none then fails."""
+    found = sorted(
+        importlib.metadata.entry_points(group=WORKFLOW_RUNS_ENTRY_POINT_GROUP),
+        key=lambda entry_point: entry_point.name,
+    )
+    if len(found) > 1:
+        logger.warning(
+            "%d packages announce a workflow engine under %r; using %r",
+            len(found),
+            WORKFLOW_RUNS_ENTRY_POINT_GROUP,
+            found[0].value,
+        )
+    if not found:
+        return None
+    return _load_workflow_runs(found[0], workflow_run_store, object_store)
+
+
+def _load_workflow_runs(
+    entry_point: importlib.metadata.EntryPoint,
+    workflow_run_store: WorkflowRunStore,
+    object_store: ObjectStore,
+) -> WorkflowRuns | None:
+    try:
+        return cast(WorkflowRuns, entry_point.load()(workflow_run_store, object_store))
+    except Exception:
+        logger.exception("skipping the workflow engine %r", entry_point.value)
+        return None
+
+
 def get_config(config_type: type[ConfigType]) -> ConfigType:
     entry = _read_raw_sections().get(config_type.key, {})
     try:
@@ -196,6 +254,10 @@ Framework.set_discovery(_discover_on_first_lookup)
 
 
 def get_runner() -> Runner:
+    return _start_runner(submits_measures_backfill=True)
+
+
+def _start_runner(*, submits_measures_backfill: bool) -> Runner:
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -205,8 +267,17 @@ def get_runner() -> Runner:
     # cold-start requests each build a Runner and one of them loses its jobs.
     with _lock:
         if _runner is None:
-            _runner = build_runner()
+            _runner = build_runner(submits_measures_backfill=submits_measures_backfill)
         return _runner
+
+
+def run_measures_backfill() -> list[MeasuresWritten]:
+    """Gives each run the measures its framework declares and its version lacks, and
+    answers what each run gained. A runner this starts queues no backfill of its own, so
+    the one this waits for is the one that does the work. On a runner already started,
+    it waits for the one that lists the runs after the call."""
+    _start_runner(submits_measures_backfill=False)
+    return get_measures_backfill_result(submit_measures_backfill())
 
 
 def stop_runner() -> None:
@@ -273,9 +344,19 @@ def get_import_store() -> ImportStore:
     return get_persistence().import_store
 
 
+def get_workflow_run_store() -> WorkflowRunStore:
+    return get_persistence().workflow_run_store
+
+
 def get_import_staging_space() -> ImportStagingSpace:
     root = get_config(StorageConfig).resolved_root_path
     return ImportStagingSpace(root / IMPORT_STAGING_DIRECTORY)
+
+
+def get_workflow_run_executor() -> WorkflowRunExecutor:
+    # The executor enqueues into the durable runtime, which only get_runner() starts.
+    get_runner()
+    return DbosWorkflowRunExecutor()
 
 
 def get_import_executor() -> ImportExecutor:
@@ -313,9 +394,12 @@ def build_logging_config() -> LoggingConfig:
     return config.model_copy(update={"file": named.model_copy(update={"path": str(path)})})
 
 
-def build_runner() -> Runner:
+def build_runner(*, submits_measures_backfill: bool = True) -> Runner:
     storage = get_config(StorageConfig)
-    return start_durable_runner(_build_durable_runner_dependencies(storage, get_object_store()))
+    return start_durable_runner(
+        _build_durable_runner_dependencies(storage, get_object_store()),
+        submits_measures_backfill=submits_measures_backfill,
+    )
 
 
 def build_object_store(storage: StorageConfig) -> ObjectStore:
@@ -341,10 +425,11 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
 
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
     # Imported here because solve_process imports this module.
-    from tz_ps_composer.solve_process import build_prepared_solve
+    from tz_ps_composer.solve_process import build_prepared_measures, build_prepared_solve
 
     return SolveProcessSettings(
         build_prepared_solve=functools.partial(build_prepared_solve, storage),
+        build_prepared_measures=functools.partial(build_prepared_measures, storage),
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
         memory_limit_bytes=build_memory_limits().solve_memory_limit_bytes,
         poll_seconds=get_config(DurableConfig).cancel_poll_seconds,
@@ -381,7 +466,18 @@ def _build_durable_runner_dependencies(
         config=config,
         imports=_build_import_steps(),
         import_store=get_import_store(),
+        workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
+        workflow_run_store=get_workflow_run_store(),
+        heartbeats=get_persistence().heartbeat_store,
+        scheduled_jobs=_find_scheduled_jobs(),
     )
+
+
+def _find_scheduled_jobs() -> ScheduledJobs | None:
+    # Only the process that owns the storage root runs them: a notebook's run stops with it.
+    if _root_lock is None:
+        return None
+    return get_persistence().scheduled_jobs
 
 
 def _build_import_steps() -> ImportSteps:
@@ -401,9 +497,8 @@ def _build_import_steps() -> ImportSteps:
 def build_persistence() -> Persistence:
     configure_logging(build_logging_config())
     storage = _build_warehouse_storage_config()
-    logger.info(
-        "opening a %s warehouse at %s", storage.warehouse_kind.value, storage.warehouse_location
-    )
+    location = datawarehouse.build_log_location(storage)
+    logger.info("opening a %s warehouse at %s", storage.warehouse_kind, location)
     return datawarehouse.build_persistence(storage, get_config(DurableConfig).log_cap)
 
 
@@ -418,13 +513,17 @@ def _build_warehouse_storage_config() -> StorageConfig:
         "network; install git, or set storage.warehouse_kind, to choose",
         WarehouseKind.NON_VERSIONED.value,
     )
-    return storage.model_copy(update={"warehouse_kind": WarehouseKind.NON_VERSIONED})
+    return StorageConfig.model_validate(
+        storage.model_dump(exclude={"warehouse_settings"})
+        | {"warehouse_kind": WarehouseKind.NON_VERSIONED}
+    )
 
 
 def _is_git_fallback(storage: StorageConfig) -> bool:
+    """Settings that set nothing but their defaults, such as ``{}``, ask for no kind."""
     return (
         "warehouse_kind" not in storage.model_fields_set
-        and storage.git_path is None
+        and not storage.warehouse_settings.model_dump(exclude_defaults=True)
         and not datawarehouse.is_git_installed()
     )
 
@@ -435,8 +534,10 @@ def build_capabilities() -> Capabilities:
         if _is_git_fallback(get_config(StorageConfig))
         else CapabilityReason.CONFIGURED
     )
+    networks = get_warehouse().networks
     return Capabilities(
-        network_history=build_network_history(get_warehouse().networks.keeps_history, reason)
+        network_history=build_network_history(networks.keeps_history, reason),
+        run_measures=build_run_measures(networks.keeps_run_values),
     )
 
 

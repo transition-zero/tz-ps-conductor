@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import { generateTimesteps } from "#/features/networks/timesteps";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import { generateTimesteps } from "#/features/networks/timesteps";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	component,
@@ -79,7 +79,10 @@ const SAVED: Record<string, ComponentBody[]> = {
 
 const HOURLY_YEAR = generateTimesteps({
 	start: "2030-01-01T00:00",
-	end: "2030-12-31T23:00",
+	connector: "for",
+	length: "1",
+	lengthUnit: "years",
+	until: "",
 	every: "1",
 	unit: "hours",
 });
@@ -146,7 +149,7 @@ async function typeInto(
 async function enterCost(panel: ReturnType<typeof within>, per = "kW") {
 	await typeInto(panel, "Overnight cost", "2000");
 	await userEvent.click(panel.getByRole("button", { name: per }));
-	await typeInto(panel, "Discount rate", "5");
+	await typeInto(panel, "Discount rate (per unit)", "0.05");
 	await typeInto(panel, "Lifetime", "30");
 }
 
@@ -167,7 +170,7 @@ test("Use writes the calculated capital cost as a draft edit on the cell", async
 				op: "update",
 				type: "generators",
 				name: "ES1-solar",
-				patch: { capital_cost: 130103 },
+				patch: { capital_cost: 130102.87016055314 },
 				before: { capital_cost: 5000 },
 			},
 		]),
@@ -176,7 +179,9 @@ test("Use writes the calculated capital cost as a draft edit on the cell", async
 	expect(
 		screen.queryByRole("textbox", { name: "Capital Cost" }),
 	).not.toBeInTheDocument();
-	expect(await cell("ES1-solar", "capital_cost")).toHaveTextContent("130,103");
+	expect(await cell("ES1-solar", "capital_cost")).toHaveTextContent(
+		"130,102.87016",
+	);
 });
 
 test("the calculated edit reverts like any other", async () => {
@@ -346,7 +351,7 @@ test("per km multiplies by the row's length as the draft leaves it", async () =>
 	await waitFor(() =>
 		expect(storedDraft()?.entries[0]?.patch).toEqual({
 			length: 50,
-			capital_cost: 6505140,
+			capital_cost: 6505143.508027657,
 		}),
 	);
 });

@@ -14,6 +14,7 @@ export interface ComponentsEditor {
 	// Without a field, clears every refusal of the entry.
 	clearRefusal: (type: string, key: string, field?: string) => void;
 	focus: CellTarget | undefined;
+	canUndo: boolean;
 	undoable: (change: () => void) => void;
 	undo: () => void;
 }
@@ -22,6 +23,7 @@ const NOTHING: ComponentsEditor = {
 	refusals: [],
 	clearRefusal: () => {},
 	focus: undefined,
+	canUndo: false,
 	undoable: (change) => change(),
 	undo: () => {},
 };

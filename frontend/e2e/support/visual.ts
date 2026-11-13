@@ -6,11 +6,15 @@ import { expect, type Page, test } from "@playwright/test";
 export const visualEnabled = process.env.E2E_VISUAL === "1";
 
 const SERVER_TIMESTAMPS = [
+	"time",
 	'[col-id="created_at"]',
 	'[col-id="updated_at"]',
 	'[col-id="created"]',
 	'[col-id="updated"]',
 ];
+
+// A save with no message is described by the id of its request, which differs per run.
+const REQUEST_DESCRIPTION = /^request urn:uuid:/;
 
 export type Theme = "light" | "dark";
 
@@ -41,7 +45,12 @@ export async function expectScreen(page: Page, name: string) {
 		await applyTheme(page, theme);
 		await settle(page);
 		await expect(page).toHaveScreenshot(`${name}-${theme}.png`, {
-			mask: SERVER_TIMESTAMPS.map((selector) => page.locator(selector)),
+			mask: [
+				...SERVER_TIMESTAMPS.map((selector) => page.locator(selector)),
+				page.getByText(REQUEST_DESCRIPTION),
+				// A date the app renders from a server timestamp, such as a version's in the History.
+				page.locator("time"),
+			],
 		});
 	}
 }

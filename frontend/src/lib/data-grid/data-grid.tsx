@@ -7,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import type {
 	CellFocusedEvent,
+	CellKeyDownEvent,
 	GetRowIdParams,
 	GridApi,
 	IRowNode,
@@ -30,7 +31,6 @@ import {
 import { toast } from "sonner";
 import { plural } from "#/lib/format-number";
 import { guardFormula } from "#/lib/formula-guard";
-import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
 import {
 	ContextMenu,
@@ -71,6 +71,7 @@ const COMMAND =
 		: "Ctrl+";
 
 interface DataGridProps<TRow> {
+	"aria-label": string;
 	columns: DataGridColumn<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
@@ -82,12 +83,10 @@ interface DataGridProps<TRow> {
 	end?: ReactNode;
 	// The file name, without its extension, of the Export menu's downloads.
 	exportName?: string;
-	// What JSON export writes for each row shown; the row itself by default.
-	exportJson?: (row: TRow) => unknown;
-	// Adds a "JSON (columnar)" item, writing what this makes of the rows shown.
-	exportColumnar?: (rows: TRow[]) => unknown;
 	// False leaves a row the grid shows out of every export.
 	exportRow?: (row: TRow) => boolean;
+	// Called once an Export menu download has been made.
+	onExport?: (format: "csv") => void;
 	fitRows?: boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
@@ -98,7 +97,8 @@ interface DataGridProps<TRow> {
 	selection?: DataGridSelection;
 	// Rows it holds for stay above the rest under any sort, in the sort's order.
 	first?: (row: TRow) => boolean;
-	// A click on a row, other than on a control inside it, opens the row.
+	// A click on a row, or Enter on one of its cells, other than on a control inside
+	// it, opens the row.
 	onRowOpen?: (row: TRow) => void;
 	onCellFocused?: (cell: GridCell | undefined) => void;
 	// The cells of a paste made while a cell has focus and no editor is open, laid out
@@ -107,6 +107,9 @@ interface DataGridProps<TRow> {
 	onPaste?: (cells: PastedCell[]) => void;
 	// The grid's width in pixels, once, when it first renders.
 	onMeasured?: (width: number) => void;
+	// Each change restores every column to the width its definition gives, which drops
+	// what a person dragged. Sort and column order stay.
+	widthsReset?: number;
 	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
 	// Ctrl/Cmd+A, and copy it. Columns that are not navigable, or hold no value, are
 	// never in it. Escape, a sort and a filter clear it.
@@ -191,7 +194,8 @@ function focusOn(
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
 // A click on one of these does its own thing, and does not open the row.
-const OWN_CLICK = "a, button, input, label, [role=menuitem], [role=checkbox]";
+const OWN_CLICK =
+	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem]";
 
 // A processCellCallback replaces the export's own use of a column's valueFormatter.
 function exportCell<TRow>(
@@ -240,33 +244,11 @@ function exportCsv<TRow>(
 	});
 }
 
-function exportJsonOf<TRow>(
-	api: GridApi<TRow>,
-	fileName: string,
-	toJson: (rows: TRow[]) => unknown,
-	exportRow: ((row: TRow) => boolean) | undefined,
-) {
-	const shown: TRow[] = [];
-	api.forEachNodeAfterFilterAndSort((node) => {
-		if (
-			node.data !== undefined &&
-			(exportRow === undefined || exportRow(node.data))
-		) {
-			shown.push(node.data);
-		}
-	});
-	saveFile(
-		fileName,
-		new Blob([JSON.stringify(toJson(shown), null, 2)], {
-			type: "application/json",
-		}),
-	);
-}
-
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
 export function DataGrid<TRow>({
+	"aria-label": label,
 	columns,
 	rows,
 	rowId,
@@ -276,9 +258,8 @@ export function DataGrid<TRow>({
 	actions,
 	end,
 	exportName,
-	exportJson = (row) => row,
-	exportColumnar,
 	exportRow,
+	onExport,
 	fitRows = false,
 	rowClasses,
 	first,
@@ -288,6 +269,7 @@ export function DataGrid<TRow>({
 	onCellFocused,
 	onPaste,
 	onMeasured,
+	widthsReset,
 	cellRange = false,
 	menuItems,
 	onCellRangeClear,
@@ -296,6 +278,18 @@ export function DataGrid<TRow>({
 	onCellRangeChange,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
+
+	// The grid's api does not exist yet at the first effect, so onGridReady names it
+	// at mount and this follows a later label.
+	useEffect(() => {
+		grid.current?.api?.setGridAriaProperty("label", label);
+	}, [label]);
+
+	// AG Grid ends the edit on its own listener before React's bubble phase, so whether
+	// Escape met an open editor is read in the capture phase. The Escape that ends an
+	// edit then stops here instead of closing a sheet or dialog around the grid.
+	const escapeEndsEdit = useRef(false);
+
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
 		api: gridApi,
@@ -337,6 +331,26 @@ export function DataGrid<TRow>({
 		() => columns.map((column) => toColDef(column, edition)),
 		[columns, edition],
 	);
+	const resetSeen = useRef(widthsReset);
+	useEffect(() => {
+		if (resetSeen.current === widthsReset) {
+			return;
+		}
+		resetSeen.current = widthsReset;
+		grid.current?.api.applyColumnState({
+			state: columnDefs.flatMap((def) => {
+				const colId = def.colId ?? def.field;
+				if (colId === undefined) {
+					return [];
+				}
+				return [
+					def.flex === undefined
+						? { colId, width: def.width }
+						: { colId, flex: def.flex },
+				];
+			}),
+		});
+	}, [widthsReset, columnDefs]);
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
 		[rowId],
@@ -419,9 +433,21 @@ export function DataGrid<TRow>({
 		exportName !== undefined;
 
 	const area = (
+		// biome-ignore lint/a11y/noStaticElementInteractions: it watches the keys of the grid's own cells and editors, and takes none itself.
 		<div
 			className={fitRows ? undefined : "min-h-0 flex-1"}
 			ref={range.attach}
+			onKeyDownCapture={(event) => {
+				escapeEndsEdit.current =
+					event.key === "Escape" &&
+					(grid.current?.api?.getEditingCells().length ?? 0) > 0;
+			}}
+			onKeyDown={(event) => {
+				if (escapeEndsEdit.current) {
+					escapeEndsEdit.current = false;
+					event.stopPropagation();
+				}
+			}}
 			onPaste={
 				onPaste &&
 				((event) => {
@@ -479,6 +505,34 @@ export function DataGrid<TRow>({
 						}
 					})
 				}
+				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
+				// The keyboard's row click: Enter on a cell follows its link or button,
+				// or moves focus into its other control, before it opens the row.
+				onCellKeyDown={({ data, event }: CellKeyDownEvent<TRow>) => {
+					const target = event?.target;
+					if (
+						!(event instanceof KeyboardEvent) ||
+						event.key !== "Enter" ||
+						!(target instanceof Element) ||
+						target.closest(OWN_CLICK)
+					) {
+						return;
+					}
+					// A control that marks itself leaves Enter to the grid's own use of it.
+					if (target.querySelector("[data-enter-skips]") !== null) {
+						return;
+					}
+					const control = target.querySelector(OWN_CLICK);
+					if (control instanceof HTMLElement) {
+						if (control.matches("a, button")) {
+							control.click();
+						} else {
+							control.focus();
+						}
+					} else if (data !== undefined) {
+						onRowOpen?.(data);
+					}
+				}}
 				onModelUpdated={({ api }) => {
 					if (focusAfterFilter.current !== undefined) {
 						focusOn(api, focusAfterFilter.current);
@@ -539,38 +593,6 @@ export function DataGrid<TRow>({
 										onClick={() => {
 											const api = grid.current?.api;
 											if (api !== undefined) {
-												exportJsonOf(
-													api,
-													`${exportName}.json`,
-													(rows) => rows.map(exportJson),
-													exportRow,
-												);
-											}
-										}}
-									>
-										JSON
-									</DropdownMenuItem>
-									{exportColumnar !== undefined && (
-										<DropdownMenuItem
-											onClick={() => {
-												const api = grid.current?.api;
-												if (api !== undefined) {
-													exportJsonOf(
-														api,
-														`${exportName}.json`,
-														exportColumnar,
-														exportRow,
-													);
-												}
-											}}
-										>
-											JSON (columnar)
-										</DropdownMenuItem>
-									)}
-									<DropdownMenuItem
-										onClick={() => {
-											const api = grid.current?.api;
-											if (api !== undefined) {
 												exportCsv(
 													api,
 													columns,
@@ -578,6 +600,7 @@ export function DataGrid<TRow>({
 													false,
 													exportRow,
 												);
+												onExport?.("csv");
 											}
 										}}
 									>
@@ -594,6 +617,7 @@ export function DataGrid<TRow>({
 													true,
 													exportRow,
 												);
+												onExport?.("csv");
 											}
 										}}
 									>

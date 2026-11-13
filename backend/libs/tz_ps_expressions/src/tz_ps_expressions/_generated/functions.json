@@ -1,0 +1,127 @@
+{
+  "functions": {
+    "sum": {
+      "arguments": [
+        "value"
+      ],
+      "over": true,
+      "condition": false,
+      "inputs_only": false,
+      "elementwise": false,
+      "run_level": false,
+      "in_constraint": true,
+      "description": "The total of the values, over components and time or over one of them."
+    },
+    "mean": {
+      "arguments": [
+        "value"
+      ],
+      "over": true,
+      "condition": true,
+      "inputs_only": false,
+      "elementwise": false,
+      "run_level": false,
+      "in_constraint": true,
+      "description": "The average of the values, over components and time or over one of them."
+    },
+    "min": {
+      "arguments": [
+        "value"
+      ],
+      "over": true,
+      "condition": false,
+      "inputs_only": true,
+      "elementwise": false,
+      "run_level": false,
+      "in_constraint": true,
+      "description": "The smallest of the values, over components and time or over one of them."
+    },
+    "max": {
+      "arguments": [
+        "value"
+      ],
+      "over": true,
+      "condition": false,
+      "inputs_only": true,
+      "elementwise": false,
+      "run_level": false,
+      "in_constraint": true,
+      "description": "The largest of the values, over components and time or over one of them."
+    },
+    "count": {
+      "arguments": [
+        "value"
+      ],
+      "over": true,
+      "condition": true,
+      "inputs_only": true,
+      "elementwise": false,
+      "run_level": false,
+      "in_constraint": false,
+      "description": "How many values there are, or how many cells a condition holds for."
+    },
+    "abs": {
+      "arguments": [
+        "value"
+      ],
+      "over": false,
+      "condition": false,
+      "inputs_only": true,
+      "elementwise": true,
+      "run_level": false,
+      "in_constraint": true,
+      "description": "Each value without its sign."
+    },
+    "where": {
+      "arguments": [
+        "condition",
+        "value",
+        "otherwise?"
+      ],
+      "over": false,
+      "condition": true,
+      "inputs_only": false,
+      "elementwise": false,
+      "run_level": false,
+      "in_constraint": false,
+      "description": "The value where the condition holds, else otherwise, else nothing."
+    },
+    "total_timestep_weight": {
+      "arguments": [],
+      "over": false,
+      "condition": false,
+      "inputs_only": false,
+      "elementwise": false,
+      "run_level": true,
+      "in_constraint": false,
+      "description": "The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none."
+    },
+    "objective": {
+      "arguments": [],
+      "over": false,
+      "condition": false,
+      "inputs_only": false,
+      "elementwise": false,
+      "run_level": true,
+      "in_constraint": false,
+      "description": "The objective value of the solve."
+    }
+  },
+  "aliases": {
+    "hours": "total_timestep_weight"
+  },
+  "results": [
+    "optimal_capacity",
+    "installed_capacity",
+    "supply",
+    "withdrawal",
+    "capex",
+    "opex",
+    "revenue",
+    "load_weighted_price",
+    "capacity_factor",
+    "curtailment",
+    "market_value",
+    "objective"
+  ]
+}

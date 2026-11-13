@@ -1,9 +1,20 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.backends import NonVersionedBackend
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_durable_runner import DurableConfig, RetryPolicy, build_workflows_url
+from tz_ps_testing.announced_entry_point import build_announced_entry_point
+
+ELSEWHERE = "ELSEWHERE"
+
+
+class ElsewhereBackend(NonVersionedBackend):
+    kind = ELSEWHERE
 
 
 def test_defaults_are_three_attempts() -> None:
@@ -80,6 +91,34 @@ def test_the_workflows_database_is_separate_from_the_jobs_database() -> None:
 def test_a_postgresql_warehouse_keeps_the_workflows_in_its_own_database(
     warehouse_url: str, workflows_url: str
 ) -> None:
-    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=warehouse_url)
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=warehouse_url),
+    )
 
     assert build_workflows_url(storage) == workflows_url
+
+
+def test_a_kind_that_offers_no_workflows_database_keeps_the_workflows_in_sqlite(
+    announce: Callable[..., None],
+) -> None:
+    # Arrange
+    announce(build_announced_entry_point(ELSEWHERE, ElsewhereBackend))
+    storage = StorageConfig(warehouse_kind=ELSEWHERE, root_path="/tmp/example")
+
+    # Act
+    workflows_url = build_workflows_url(storage)
+
+    # Assert
+    assert workflows_url.endswith("dbos.sqlite")
+
+
+def test_a_process_beats_every_10_seconds_and_is_taken_over_after_5_minutes() -> None:
+    config = DurableConfig()
+
+    assert (config.heartbeat_seconds, config.takeover_seconds) == (10.0, 300.0)
+
+
+def test_a_take_over_limit_no_longer_than_the_heartbeat_is_refused() -> None:
+    with pytest.raises(ValidationError, match="takeover_seconds must be longer"):
+        DurableConfig(heartbeat_seconds=10.0, takeover_seconds=10.0)

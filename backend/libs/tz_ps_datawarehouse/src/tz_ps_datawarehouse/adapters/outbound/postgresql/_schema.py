@@ -19,9 +19,13 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    case,
+    collate,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from tz_ps_models import UNASSIGNED_PROJECT_TOKEN
 
 METADATA = MetaData(
     naming_convention={
@@ -59,13 +63,24 @@ NETWORK = Table(
     "network",
     METADATA,
     Column("network_id", BigInteger, Identity(always=True), primary_key=True),
-    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
+    # Null once the network is deleted: no read finds it, and a scheduled job removes its rows.
+    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=True),
     Column("name", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("current_version_number", Integer, nullable=False),
     # The number the last save took; a save takes the next, so a deleted number stays unused.
     Column("last_version_number", Integer, nullable=False),
+    # The created_at of the version that current_version_number names.
+    Column("current_created_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("project_id", "name"),
+)
+
+Index("ix_network_current_created_at", NETWORK.c.current_created_at.desc(), NETWORK.c.network_id)
+Index("ix_network_project_current_created_at", NETWORK.c.project_id, NETWORK.c.current_created_at)
+Index("ix_network_project_name_c", NETWORK.c.project_id, collate(NETWORK.c.name, "C"))
+Index(
+    "ix_project_sort_name_c",
+    collate(case((PROJECT.c.name == "", UNASSIGNED_PROJECT_TOKEN), else_=PROJECT.c.name), "C"),
 )
 
 VERSION = Table(
@@ -96,12 +111,16 @@ VERSION = Table(
     Column("copied_from_network", Text, nullable=True),
     Column("copied_from_version_id", Text, nullable=True),
     Column("authoring_import_id", Text, nullable=True),
+    Column("authoring_workflow_run_id", Text, nullable=True),
+    Column("authoring_step_key", Text, nullable=True),
     Column("status", Text, nullable=False),
     Column("framework_name", Text, nullable=False),
     Column("network_description", Text, nullable=False),
     Column("metadata", JSONB, nullable=False),
     Column("timesteps", ARRAY(Text), nullable=False),
     Column("constraints", JSONB, nullable=False),
+    Column("derived_values", JSONB, nullable=False),
+    Column("snapshot_weightings", JSONB, nullable=True),
     Column("keyframe_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(
@@ -119,6 +138,9 @@ VERSION = Table(
     ),
     UniqueConstraint("network_id", "authoring_attempt_id"),
     Index(None, "ancestors", postgresql_using="gin"),
+    # Each delete of a version or a keyframe looks up the rows that name it through these.
+    Index(None, "network_id", "parent_version_number"),
+    Index(None, "keyframe_id", "network_id"),
 )
 
 
@@ -298,12 +320,17 @@ RUNS = Table(
     Column("target_topology_key", Text, nullable=True),
     Column("target_series_key", Text, nullable=True),
     Column("solve_params_json", Text, nullable=False),
+    # A run stored before methods ran its framework's default method; revision 0007 says
+    # which.
+    Column("method", Text, nullable=False, server_default="optimize"),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("finished_at", DateTime(timezone=True), nullable=True),
     Column("output_version_id", Text, nullable=True),
     # Text, so an objective no float can hold keeps its ExtendedFloat sentinel.
     Column("objective", Text, nullable=True),
     Column("solve_seconds", Double, nullable=True),
+    # A JSON array of a success's warnings; null for none.
+    Column("warnings", Text, nullable=True),
     Column("idempotency_key", Text, nullable=True, unique=True),
     Index(None, "network_project", "network_name"),
 )
@@ -373,4 +400,46 @@ IMPORTS = Table(
     Column("load_failure_reason", Text, nullable=True),
     # JSON text, as on SQLite, so both read it with one codec.
     Column("warnings", Text, nullable=True),
+)
+
+WORKFLOW_RUNS = Table(
+    "workflow_runs",
+    METADATA,
+    Column("run_id", Text, primary_key=True),
+    Column("code_hash", Text, nullable=False),
+    Column("values_json", Text, nullable=False),
+    Column("steps_json", Text, nullable=False),
+    Column("solve_params_json", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("note", Text, nullable=True),
+    # The durable executor that runs the run; a take-over moves it with a guarded write.
+    Column("executor_id", Text, nullable=True),
+    Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
+    Column("project", Text, nullable=True),
+    Column("workflow_name", Text, nullable=True),
+)
+
+WORKFLOW_STEPS = Table(
+    "workflow_steps",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("run_id", Text, nullable=False),
+    Column("step_key", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("error_type", Text, nullable=True),
+    Column("error_message", Text, nullable=True),
+    Column("detail", Text, nullable=True),
+    UniqueConstraint("run_id", "step_key"),
+)
+
+EXECUTOR_HEARTBEATS = Table(
+    "executor_heartbeats",
+    METADATA,
+    Column("executor_id", Text, primary_key=True),
+    Column("beat_at", Double, nullable=False),
 )

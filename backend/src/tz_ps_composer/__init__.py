@@ -33,6 +33,7 @@ from tz_ps_composer.dependencies import (
     get_runner,
     get_series_staging_space,
     get_warehouse,
+    run_measures_backfill,
     start_root_lock,
     stop_persistence,
     stop_root_lock,
@@ -59,7 +60,7 @@ from tz_ps_composer.errors import (
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.network import Network
 from tz_ps_composer.network_imports import NetworkImports
-from tz_ps_composer.project import Project, ProjectFactory
+from tz_ps_composer.project import Project, ProjectFactory, TimestepsSliceSummary
 from tz_ps_composer.release import get_release
 from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
 
@@ -75,6 +76,7 @@ __all__ = [
     "ProjectFactory",
     "SeriesItem",
     "SeriesWriteSummary",
+    "TimestepsSliceSummary",
     "SeriesStagingSpace",
     "ImportStagingSpace",
     "NetworkImports",
@@ -87,6 +89,7 @@ __all__ = [
     "get_series_staging_space",
     "get_warehouse",
     "get_config",
+    "run_measures_backfill",
     "start_root_lock",
     "stop_root_lock",
     "stop_persistence",

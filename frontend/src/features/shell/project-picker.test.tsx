@@ -1,7 +1,7 @@
+import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { networkPage, project, projectPage } from "#/test/fixtures";
 import {
 	renderWithRouter,

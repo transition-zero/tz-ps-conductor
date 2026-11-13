@@ -67,6 +67,16 @@ Feature: Replacing a network's time axis
       | unversioned | with no series        | the network's current version is remembered                |
       | unversioned | with a series held    | a p_set of 30.0 then 20.0 is uploaded for load "demand"    |
 
+  Scenario: Labels that name the held times in another form write nothing while a series is held
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over the timesteps ["2013-01-01T00:00:00", "2013-01-01T01:00:00"]
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the network's current version is remembered
+    And the timesteps of the network are replaced with ["2013-01-01 00:00", "2013-01-01 01:00"]
+    Then the API answers 200
+    And the body names the version that was remembered
+    And the network is still at the version that was remembered
+
   Scenario Outline: Any change to the axis while a series is held is refused, <change>, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" over 2 timesteps

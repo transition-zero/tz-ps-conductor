@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { formatDate } from "#/lib/format-date";
 import { formatNumber } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { Button } from "#/ui/components/button";
 import {
 	type ChartLines,
@@ -261,6 +261,112 @@ function shown(value: ExtendedFloat | undefined): string {
 	return typeof value === "number" ? formatNumber(value) : (value ?? "");
 }
 
+const MINUTE = 60;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const MONTH = 30.5 * DAY;
+const YEAR = 365 * DAY;
+
+const TIME_INCREMENTS = [
+	1,
+	5,
+	10,
+	15,
+	30,
+	MINUTE,
+	5 * MINUTE,
+	10 * MINUTE,
+	15 * MINUTE,
+	30 * MINUTE,
+	HOUR,
+	2 * HOUR,
+	3 * HOUR,
+	4 * HOUR,
+	6 * HOUR,
+	8 * HOUR,
+	12 * HOUR,
+	DAY,
+	2 * DAY,
+	3 * DAY,
+	4 * DAY,
+	5 * DAY,
+	6 * DAY,
+	7 * DAY,
+	8 * DAY,
+	9 * DAY,
+	10 * DAY,
+	15 * DAY,
+	MONTH,
+	2 * MONTH,
+	3 * MONTH,
+	4 * MONTH,
+	6 * MONTH,
+	YEAR,
+	2 * YEAR,
+	5 * YEAR,
+	10 * YEAR,
+	25 * YEAR,
+	50 * YEAR,
+	100 * YEAR,
+];
+
+function smallestStep(xs: ArrayLike<number>): number | undefined {
+	let step = Number.POSITIVE_INFINITY;
+	for (let index = 1; index < xs.length; index += 1) {
+		step = Math.min(step, (xs[index] as number) - (xs[index - 1] as number));
+	}
+	return Number.isFinite(step) ? step : undefined;
+}
+
+// Every finite value a whole number, such as a status of 0 and 1.
+function isWhole(values: ArrayLike<number> | undefined): boolean {
+	let seen = false;
+	for (let index = 0; index < (values?.length ?? 0); index += 1) {
+		const value = values?.[index] as number;
+		if (!Number.isNaN(value)) {
+			if (!Number.isInteger(value)) {
+				return false;
+			}
+			seen = true;
+		}
+	}
+	return seen;
+}
+
+function isoAxisLabels(
+	_u: uPlot,
+	splits: number[],
+	_axisIdx: number,
+	_foundSpace: number,
+	foundIncr: number,
+): string[] {
+	return splits.map((at) => {
+		const iso = new Date(at * 1000).toISOString();
+		return foundIncr >= DAY
+			? iso.slice(0, 10)
+			: `${iso.slice(0, 10)}\n${iso.slice(11, foundIncr < 60 ? 19 : 16)}`;
+	});
+}
+
+// The labels' own width, the tick and the gap, so a long number is not cut.
+function widestLabel(
+	u: uPlot,
+	values: string[] | null,
+	axisIndex: number,
+	cycle: number,
+): number {
+	const axis = u.axes[axisIndex] as uPlot.Axis;
+	if (cycle > 1 || values === null) {
+		return (axis as { _size?: number })._size ?? 56;
+	}
+	u.ctx.font = axis.font?.[0] ?? u.ctx.font;
+	const widest = Math.max(
+		0,
+		...values.map((text) => u.ctx.measureText(text).width / uPlot.pxRatio),
+	);
+	return Math.ceil(widest) + (axis.ticks?.size ?? 10) + (axis.gap ?? 5);
+}
+
 function drawChart(
 	element: HTMLDivElement,
 	{ xs, ys: lines, isDated }: ChartLines,
@@ -279,6 +385,8 @@ function drawChart(
 	const style = getComputedStyle(element);
 	const token = (name: string) => style.getPropertyValue(name).trim();
 	const font = `12px ${style.fontFamily}`;
+	const steps = uPlot.paths.stepped?.({ align: 1 });
+	const timestep = isDated ? smallestStep(xs) : undefined;
 	const axis = {
 		stroke: token("--muted-foreground"),
 		font,
@@ -291,6 +399,10 @@ function drawChart(
 			? [xs[0] as number, xs[initialSteps - 1] as number]
 			: undefined;
 	let kept: number[] = [];
+	// The view carries one extra point a step past the last, so the last step has width.
+	let tailed = false;
+	const lastStep =
+		xs.length > 1 ? (xs[last] as number) - (xs[last - 1] as number) : 1;
 	let dragging = false;
 	let bandBox: HTMLDivElement | undefined;
 
@@ -329,6 +441,9 @@ function drawChart(
 		const to =
 			zoom === undefined ? last : Math.min(last, firstIndexAbove(xs, zoom[1]));
 		kept = reduceLines(lines, from, to, buckets);
+		if (to === last && kept.length > 0 && kept[kept.length - 1] !== last) {
+			kept.push(last);
+		}
 		if (kept.length > 0) {
 			const first =
 				zoom === undefined ? 0 : Math.min(last, firstIndexAtLeast(xs, zoom[0]));
@@ -338,14 +453,23 @@ function drawChart(
 					: Math.max(first, firstIndexAbove(xs, zoom[1]) - 1);
 			on.onView(first, final);
 		}
+		tailed = kept[kept.length - 1] === last;
+		const x = kept.map((index) => xs[index] as number);
+		if (tailed) {
+			x.push((xs[last] as number) + lastStep);
+		}
 		return [
-			Float64Array.from(kept, (index) => xs[index] as number),
-			...lines.map((ys) =>
-				kept.map((index) => {
+			Float64Array.from(x),
+			...lines.map((ys) => {
+				const values = kept.map((index) => {
 					const value = ys[index] as number;
 					return Number.isNaN(value) ? null : value;
-				}),
-			),
+				});
+				if (tailed) {
+					values.push(isWhole(ys) ? (values[values.length - 1] ?? null) : null);
+				}
+				return values;
+			}),
 		];
 	};
 
@@ -388,14 +512,24 @@ function drawChart(
 			...(compact && { padding: [2, 2, 2, 2] }),
 			axes: compact
 				? [{ show: false }, { show: false }]
-				: [axis, { ...axis, size: 56 }],
+				: [
+						{
+							...axis,
+							...(isDated && { space: 80, values: isoAxisLabels }),
+							...(timestep !== undefined && {
+								incrs: TIME_INCREMENTS.filter((span) => span >= timestep),
+							}),
+						},
+						{ ...axis, size: widestLabel },
+					],
 			series: [
 				{},
-				...colours.map((colour) => ({
+				...colours.map((colour, index) => ({
 					stroke: token(colour),
 					width: 1.3,
 					points: { show: false },
 					spanGaps: false,
+					...(steps !== undefined && isWhole(lines[index]) && { paths: steps }),
 				})),
 			],
 			cursor: compact
@@ -432,7 +566,7 @@ function drawChart(
 						on.onHover(
 							dragging || index === null || index === undefined
 								? undefined
-								: kept[index],
+								: (kept[index] ?? (tailed ? last : undefined)),
 							(u.cursor.left ?? 0) + u.bbox.left / uPlot.pxRatio,
 						);
 					},

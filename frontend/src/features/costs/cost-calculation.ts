@@ -7,7 +7,7 @@ export interface CostInputs {
 	// From the amount entered to the field's unit: the scale (thousands, millions)
 	// times the per-unit conversion (1000 from per kW to per MW).
 	unitFactor: number;
-	ratePercent: number;
+	rate: number;
 	lifetime: number;
 	fom: { percent: number } | { amount: number };
 	lengthKm?: number;
@@ -54,10 +54,10 @@ export function unitChoices(unit: string | null): UnitChoice[] {
 }
 
 export function calculateCost(inputs: CostInputs): CostResult {
-	if (!(inputs.ratePercent > -100)) {
-		return { error: "Discount rate must be more than -100 %." };
+	if (!(inputs.rate > -1)) {
+		return { error: "Discount rate must be more than -1." };
 	}
-	const factor = annuity(inputs.ratePercent / 100, inputs.lifetime);
+	const factor = annuity(inputs.rate, inputs.lifetime);
 	if (factor === undefined) {
 		return { error: "Lifetime must be more than 0 years." };
 	}
@@ -70,7 +70,7 @@ export function calculateCost(inputs: CostInputs): CostResult {
 	const perRow = annual * (inputs.lengthKm ?? 1);
 	const horizon =
 		inputs.timesteps === undefined ? 1 : inputs.timesteps / HOURS_A_YEAR;
-	const value = significant(perRow * horizon);
+	const value = perRow * horizon;
 	if (!Number.isFinite(value)) {
 		return { error: "The cost is too large." };
 	}

@@ -9,6 +9,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import (
+    DuckdbLimits,
     DurableRunStore,
     RunFilter,
     RunRequest,
@@ -17,6 +18,7 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     Warehouse,
     WarehouseKind,
+    build_solved_network_writer,
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
@@ -29,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rena
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     list_network_record_paths,
 )
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     OBJECTIVE,
     NetworkKey,
@@ -86,24 +89,29 @@ def _build_runner(
     warehouse: Warehouse,
     run_store: DurableRunStore,
     executor: Executor,
-    store: InMemoryObjectStore | None = None,
+    space: HandoverSpace,
 ) -> Runner:
-    store = store or InMemoryObjectStore()
-    solvers = SolverRegistry(SolverDependencies(object_store=store))
+    solvers = SolverRegistry(SolverDependencies(object_store=space.object_store))
     solvers.add_solver(_CountingSolver())
     return Runner(
         run_store=run_store,
         networks=warehouse.networks,
         projects=warehouse.projects,
         executor=executor,
-        handover=HandoverSpace(store),
+        handover=space,
         solvers=solvers,
     )
 
 
 @pytest.fixture
-def runner(backend: _Backend, run_store: DurableRunStore, runner_executor: Executor) -> Runner:
-    return _build_runner(backend.warehouse, run_store, runner_executor)
+def runner(
+    backend: _Backend,
+    run_store: DurableRunStore,
+    runner_executor: Executor,
+    handover_writer: SolvedNetworkWriter,
+) -> Runner:
+    space = HandoverSpace(InMemoryObjectStore(), handover_writer)
+    return _build_runner(backend.warehouse, run_store, runner_executor, space)
 
 
 class _Solved(NamedTuple):
@@ -126,7 +134,9 @@ def _store_the_baseline(warehouse: Warehouse, project: str = "acme") -> NetworkR
 
 def _solve(runner: Runner, network: NetworkRef) -> _Solved:
     submission = runner.runs.submit(
-        RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+        RunRequest(
+            method="optimize", input=StoredVersionInput(network=network), target=NewVersionTarget()
+        )
     )
     attempt = runner.worker.solve(
         SolveTask(submission.job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1)
@@ -268,7 +278,11 @@ class TestASolveAcrossANetworkRename:
         # Arrange
         network = _store_the_baseline(backend.warehouse)
         submission = runner.runs.submit(
-            RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+            RunRequest(
+                method="optimize",
+                input=StoredVersionInput(network=network),
+                target=NewVersionTarget(),
+            )
         )
         backend.warehouse.networks.rename(OLD_KEY, "central")
 
@@ -590,7 +604,8 @@ class TestARunSubmittedWhileAGitNetworkRenameIsUnderWay:
         # Arrange
         config = StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.GIT)
         warehouse = build_warehouse(config)
-        runner = _build_runner(warehouse, run_store, runner_executor)
+        space = HandoverSpace(InMemoryObjectStore(), build_solved_network_writer(config))
+        runner = _build_runner(warehouse, run_store, runner_executor, space)
         network = _store_the_baseline(warehouse)
         write_intent = _json_network_rename.write_intent
         submitted: list[RunSubmission] = []
@@ -598,7 +613,11 @@ class TestARunSubmittedWhileAGitNetworkRenameIsUnderWay:
         def submit_then_write_intent(root: Path, intent: NetworkRenameIntent) -> None:
             submitted.append(
                 runner.runs.submit(
-                    RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+                    RunRequest(
+                        method="optimize",
+                        input=StoredVersionInput(network=network),
+                        target=NewVersionTarget(),
+                    )
                 )
             )
             write_intent(root, intent)
@@ -634,7 +653,9 @@ class TestAGitRenameStoppedBeforeItsRestamp:
         config = StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.GIT)
         warehouse = build_warehouse(config)
         network = _store_the_baseline(warehouse)
-        handovers = InMemoryObjectStore()
+        handovers = HandoverSpace(
+            InMemoryObjectStore(), SolvedNetworkWriter(DuckdbLimits.build_default(tmp_path))
+        )
         monkeypatch.setattr(_json_rename, "replace_alias", _refuse)
         with (
             ThreadPoolExecutor(max_workers=1) as pool,

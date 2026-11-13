@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import { getListNetworkVersionsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import {
@@ -9,13 +13,10 @@ import {
 import { formatObjective } from "#/features/runs/run-format";
 import { RunDot } from "#/features/runs/run-status";
 import { compareLink } from "#/features/versions/compare-sections";
+import { versionDescription } from "#/features/versions/version-label";
 import { VersionLink } from "#/features/versions/version-link";
 import { VersionName } from "#/features/versions/version-name";
 import { formatDate } from "#/lib/format-date";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import type { Run } from "#/sdk/generated/model/run";
-import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
@@ -25,7 +26,6 @@ import {
 	type HistoryRow,
 	type Lane,
 	layoutHistory,
-	shortRunId,
 } from "./history-lanes";
 import { RunLink, runFacts, runHistoryQueryOptions } from "./latest-run";
 import { NetworkLineage } from "./network-lineage";
@@ -94,7 +94,15 @@ export function NetworkHistory({
 							/>
 						}
 					>
-						Version history
+						History
+					</Button>
+					<Button
+						variant="outline"
+						size="xs"
+						nativeButton={false}
+						render={<Link to="/runs" />}
+					>
+						Runs
 					</Button>
 				</div>
 			}
@@ -234,10 +242,19 @@ function Dot({ row }: { row: HistoryRow }) {
 	);
 }
 
-function dateFrom(createdAt: string, from: string | undefined): string {
-	return from === undefined
-		? formatDate(createdAt)
-		: `${formatDate(createdAt)} · from ${from}`;
+function DateFrom({
+	createdAt,
+	from,
+}: {
+	createdAt: string;
+	from: string | undefined;
+}) {
+	return (
+		<>
+			<time dateTime={createdAt}>{formatDate(createdAt)}</time>
+			{from !== undefined && ` · from ${from}`}
+		</>
+	);
 }
 
 function CurrentEntry({
@@ -263,7 +280,7 @@ function CurrentEntry({
 						params={{ project: network.project, name: network.name }}
 						className="text-link"
 					>
-						v{version.version_number} Results of run {shortRunId(authoringRun)}
+						v{version.version_number} {version.title}
 					</Link>
 				) : (
 					<VersionName network={network} link="versions" />
@@ -274,13 +291,17 @@ function CurrentEntry({
 			</div>
 			{version !== undefined && (
 				<span className="text-muted-foreground">
-					{dateFrom(version.created_at, from)}
+					<DateFrom createdAt={version.created_at} from={from} />
 				</span>
 			)}
 			{run !== undefined && <RunLink run={run} />}
-			{version?.description && (
-				<span className="text-muted-foreground">{version.description}</span>
-			)}
+			{version !== undefined &&
+				authoringRun == null &&
+				versionDescription(version) !== undefined && (
+					<span className="text-muted-foreground">
+						{versionDescription(version)}
+					</span>
+				)}
 			<NetworkLineage network={network} />
 		</>
 	);
@@ -324,7 +345,7 @@ function VersionEntry({
 				{version.title}
 			</VersionLink>
 			<span className="text-muted-foreground">
-				{dateFrom(version.created_at, from)}
+				<DateFrom createdAt={version.created_at} from={from} />
 			</span>
 		</>
 	);

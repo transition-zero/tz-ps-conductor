@@ -27,10 +27,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import NetworkKey, ProjectRecord, SeriesIdentity
+from tz_ps_models import AuthoringStep, NetworkKey, SeriesIdentity
 
 from tz_ps_datawarehouse.adapters.outbound._attachments import copy_fresh_attachments
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -83,6 +84,8 @@ class NetworkMirror:
         kept_timesteps: tuple[int, ...] | None = None,
         authoring_import_id: str | None = None,
         attachments_from: Path | None = None,
+        run_values: Path | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``created_at`` is the record's own creation time (its
         root commit's date on the git side), used only if this write turns out to be a
@@ -93,7 +96,8 @@ class NetworkMirror:
         a series change never builds one. ``reader``, ``carried_from``,
         ``removed_series`` and ``kept_timesteps`` say where that version's numbers are, as
         `build_split_record` reads them. ``attachments_from`` is a directory holding the
-        version's attachments as files, copied in.
+        version's attachments as files, copied in. ``run_values`` is the version's run
+        values file.
 
         Returns the mirror's resulting mtime, for the caller to record as this write's
         publish marker.
@@ -110,7 +114,9 @@ class NetworkMirror:
                 removed_series,
                 kept_timesteps,
                 authoring_import_id,
-                copy_fresh_attachments(path, attachments_from),
+                attachments=copy_fresh_attachments(path, attachments_from),
+                run_values=run_values,
+                authoring_step=authoring_step,
             )
             return int(path.stat().st_mtime_ns)
 
@@ -123,6 +129,8 @@ class NetworkMirror:
         created_at: datetime,
         authoring_import_id: str | None = None,
         attachments_from: Path | None = None,
+        run_values: Path | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``document`` and ``partitions`` are what a commit
         holds: the mirror copies the files, so it holds the commit's bytes rather than a
@@ -137,18 +145,25 @@ class NetworkMirror:
                 held,
                 partitions,
                 authoring_import_id,
-                copy_fresh_attachments(path, attachments_from),
+                attachments=copy_fresh_attachments(path, attachments_from),
+                run_values=run_values,
+                authoring_step=authoring_step,
             )
             return int(path.stat().st_mtime_ns)
 
-    def save_network_onto_held_partitions(self, key: NetworkKey, document: dict[str, Any]) -> int:
+    def save_network_onto_held_partitions(
+        self, key: NetworkKey, document: dict[str, Any], *, keeps_run_values: bool = False
+    ) -> int:
         """Call under ``hold(key)``, and only while the mirror record holds the version
         ``document`` was built from, whose partitions it keeps. Returns as ``save_network``
         does."""
         path = build_network_record_path(self._root, key.project, key.name)
         with record_lock(path):
             self._warehouse._write_document_onto_held_partitions(
-                path, document, StoredNetwork.created_at_in(path)
+                path,
+                document,
+                StoredNetwork.created_at_in(path),
+                keeps_run_values=keeps_run_values,
             )
             return int(path.stat().st_mtime_ns)
 
@@ -173,8 +188,8 @@ class ProjectMirror:
         with record_lock(build_project_record_path(self._root, name)):
             yield
 
-    def save_project(self, record: ProjectRecord) -> int:
-        """Call under ``hold(record.project.name)``. Returns the mirror's resulting
+    def save_project(self, stored: StoredProject) -> int:
+        """Call under ``hold(stored.project.name)``. Returns the mirror's resulting
         mtime, for the caller to record as this write's publish marker -
         JsonProjectWarehouse has no version concept of its own to read one off, unlike
         NetworkMirror.save_network.
@@ -185,9 +200,9 @@ class ProjectMirror:
         guard may sit on this path.
         """
         self._warehouse._write_record(
-            record.project, created_at=record.created_at, updated_at=record.updated_at
+            stored.project, created_at=stored.created_at, updated_at=stored.updated_at
         )
-        return build_project_record_path(self._root, record.project.name).stat().st_mtime_ns
+        return build_project_record_path(self._root, stored.project.name).stat().st_mtime_ns
 
     def discard_project(self, name: str) -> None:
         """Call under ``hold(name)``. See ``NetworkMirror.discard_network``."""

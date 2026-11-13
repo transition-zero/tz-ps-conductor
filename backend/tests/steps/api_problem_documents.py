@@ -21,6 +21,7 @@ from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
     NetworkWarehouse,
+    RunRequest,
     SeriesChange,
     SolveResult,
     VersionConflictError,
@@ -32,21 +33,26 @@ from tz_ps_models import (
     OBJECTIVE,
     UNASSIGNED_PROJECT_TOKEN,
     ComponentModel,
+    HandoverInput,
+    HandoverTarget,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     NetworkVersion,
     VersionId,
     VersionInfo,
+    WorkflowRunRequest,
 )
 
 from tests.steps.api_client import (
+    FRAMEWORK,
     JSON_MEDIA_TYPE,
     NETWORK,
     PROJECT,
     build_client,
     build_client_on,
     build_config,
+    build_handover_keys,
     components_url,
     create_network,
     create_project,
@@ -61,6 +67,7 @@ from tests.steps.api_client import (
     put,
     store_dispatch_network,
 )
+from tests.steps.workflow_run_reads import create_workflow_run
 from tz_ps_composer import get_runner, get_warehouse
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_composer.network import Network
@@ -69,6 +76,8 @@ from tz_ps_composer.project import Project
 _UNMAPPED = "an unmapped failure"
 _TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"
 _SERVER_TIMEOUT_SECONDS = 60.0
+# No object holds code under this hash, the SHA-256 of no text.
+_GONE_CODE_HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 
 @dataclass
@@ -172,6 +181,29 @@ def _unknown_run(client: TestClient) -> Response:
 
 def _unknown_run_log(client: TestClient) -> Response:
     return get(client, "/api/runs/does-not-exist/log")
+
+
+def _unknown_workflow_run(client: TestClient) -> Response:
+    return get(client, "/api/workflow-runs/does-not-exist")
+
+
+def _unknown_workflow_run_steps(client: TestClient) -> Response:
+    return get(client, "/api/workflow-runs/does-not-exist/steps")
+
+
+def _unknown_workflow_run_graph(client: TestClient) -> Response:
+    return get(client, "/api/workflow-runs/does-not-exist/graph")
+
+
+def _unknown_workflow_run_nodes(client: TestClient) -> Response:
+    return get(client, "/api/workflow-runs/does-not-exist/nodes")
+
+
+def _graph_of_a_run_whose_code_is_gone(client: TestClient) -> Response:
+    request = WorkflowRunRequest(
+        project="Demo", workflow_name="gone", code_hash=_GONE_CODE_HASH, values={}
+    )
+    return get(client, f"/api/workflow-runs/{create_workflow_run(request)}/graph")
 
 
 def _unregistered_framework(client: TestClient) -> Response:
@@ -311,6 +343,25 @@ def _results_that_cannot_be_read(client: TestClient) -> Response:
     run_id = post(client, f"{network_url()}/runs").json()["id"]
     poll_until_terminal(client, run_id)
     get_warehouse().networks.delete(NetworkKey(project=PROJECT, name=NETWORK))
+    return get(client, f"/api/runs/{run_id}/results")
+
+
+def _results_of_a_run_that_writes_a_handover(client: TestClient) -> Response:
+    """Recorded without a dispatch: no result of such a run is ever stored, so the read
+    is refused whatever state the run is in."""
+    run_id = (
+        get_runner()
+        .runs.submit(
+            RunRequest(
+                method="optimize",
+                input=HandoverInput(
+                    framework=FRAMEWORK, keys=build_handover_keys("workflow-run/run-7/load")
+                ),
+                target=HandoverTarget(keys=build_handover_keys("workflow-run/run-7/solve")),
+            )
+        )
+        .run_id
+    )
     return get(client, f"/api/runs/{run_id}/results")
 
 
@@ -548,6 +599,11 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "an unknown network": _unknown_network,
     "an unknown run": _unknown_run,
     "the log of an unknown run": _unknown_run_log,
+    "an unknown workflow run": _unknown_workflow_run,
+    "the steps of an unknown workflow run": _unknown_workflow_run_steps,
+    "the graph of an unknown workflow run": _unknown_workflow_run_graph,
+    "the nodes of an unknown workflow run": _unknown_workflow_run_nodes,
+    "the graph of a run whose code is gone": _graph_of_a_run_whose_code_is_gone,
     "a framework this deployment lacks": _unregistered_framework,
     "a component type nothing declares": _undeclared_component_type,
     "a body naming a different type": _mismatched_discriminator,
@@ -569,6 +625,7 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a project change holding only a null": _a_project_change_holding_only_a_null,
     "results asked for before the run ends": _results_before_the_end,
     "results that cannot be read": _results_that_cannot_be_read,
+    "results of a run that writes a handover": _results_of_a_run_that_writes_a_handover,
     "an objective no number can hold": _an_objective_no_number_can_hold,
     "a body that does not parse": _unparseable_body,
     "a project name of only spaces": _blank_project_name,
@@ -612,7 +669,7 @@ def _(problem_context: ProblemContext) -> None:
 def _(
     problem_context: ProblemContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
 ) -> None:
     storage = storage_by_backend[backend]
@@ -673,7 +730,7 @@ def _(problem_context: ProblemContext, case: str) -> None:
 def _(
     problem_context: ProblemContext,
     monkeypatch: pytest.MonkeyPatch,
-    versioned_storage: dict[str, str],
+    versioned_storage: dict[str, object],
     name: str,
     component_type: str,
 ) -> None:
@@ -962,7 +1019,7 @@ def _(
     problem_context: ProblemContext,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    default_storage: dict[str, str],
+    default_storage: dict[str, object],
 ) -> None:
     log_file = tmp_path / "server.log"
     logging_section = {"file": {"path": str(log_file), "level": "DEBUG"}}

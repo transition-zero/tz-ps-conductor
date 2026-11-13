@@ -5,7 +5,19 @@ neither.
 
 from __future__ import annotations
 
-from sqlalchemy import Column, Float, Index, Integer, MetaData, String, Table, Text
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Float,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    false,
+)
 
 METADATA = MetaData()
 
@@ -34,6 +46,9 @@ RUNS = Table(
     Column("target_topology_key", String, nullable=True),
     Column("target_series_key", String, nullable=True),
     Column("solve_params_json", Text, nullable=False),
+    # A run stored before methods ran its framework's default method; revision 0017 says
+    # which.
+    Column("method", String, nullable=False, server_default="optimize"),
     Column("created_at", String, nullable=False),
     # Set once the results are readable, so this being present is what says a run
     # produced results.
@@ -45,6 +60,8 @@ RUNS = Table(
     # and SQLite stores a NaN REAL as NULL.
     Column("objective", String, nullable=True),
     Column("solve_seconds", Float, nullable=True),
+    # A JSON array of a success's warnings; null for none.
+    Column("warnings", Text, nullable=True),
     # Unique, so two concurrent claims on one key are settled by the database rather
     # than by a lock only one process holds.
     Column("idempotency_key", String, nullable=True, unique=True),
@@ -124,4 +141,46 @@ IMPORTS = Table(
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", String, nullable=True),
     Column("warnings", Text, nullable=True),
+)
+
+WORKFLOW_RUNS = Table(
+    "workflow_runs",
+    METADATA,
+    Column("run_id", String, primary_key=True),
+    Column("code_hash", String, nullable=False),
+    Column("values_json", Text, nullable=False),
+    Column("status", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("started_at", String, nullable=True),
+    Column("finished_at", String, nullable=True),
+    Column("note", Text, nullable=True),
+    # The durable executor that runs the run; a take-over moves it with a guarded write.
+    Column("executor_id", String, nullable=True),
+    Column("steps_json", Text, nullable=False, server_default="[]"),
+    Column("solve_params_json", Text, nullable=False, server_default="{}"),
+    Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
+    Column("project", String, nullable=True),
+    Column("workflow_name", String, nullable=True),
+)
+
+EXECUTOR_HEARTBEATS = Table(
+    "executor_heartbeats",
+    METADATA,
+    Column("executor_id", String, primary_key=True),
+    Column("beat_at", Float, nullable=False),
+)
+
+WORKFLOW_STEPS = Table(
+    "workflow_steps",
+    METADATA,
+    Column("sequence", Integer, primary_key=True, autoincrement=True),
+    Column("run_id", String, nullable=False),
+    Column("step_key", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("started_at", String, nullable=False),
+    Column("finished_at", String, nullable=True),
+    Column("error_type", String, nullable=True),
+    Column("error_message", Text, nullable=True),
+    Column("detail", Text, nullable=True),
+    UniqueConstraint("run_id", "step_key"),
 )

@@ -1,26 +1,34 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	getGetNetworkQueryOptions,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
+import { changedSeries, invalidCells } from "#/features/series/series-draft";
+import { seriesGroups } from "#/features/series/series-draft-save";
 import { findVersion } from "#/features/versions/version-label";
-import {
-	getGetNetworkQueryOptions,
-	getListNetworkVersionsQueryKey,
-	getListNetworkVersionsQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
-import { changesLabel } from "./change-list";
+import { draftLabel } from "./change-list";
 import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
+import {
+	componentPart,
+	restsOn,
+	seriesAfterBatch,
+	seriesPart,
+} from "./draft/record";
+import { useDraftRecord } from "./draft/store";
 import { type DraftDialog, DraftDialogs } from "./draft-dialogs";
 import { typeMaps, typeNameOf } from "./type-label";
 import { UndoButton, type UndoHistory } from "./undo-history";
-import { useDraft } from "./use-draft";
 
 export function DraftBar({
 	project,
@@ -35,7 +43,7 @@ export function DraftBar({
 	onGoTo: (refusal: BatchRefusal) => void;
 	history?: UndoHistory;
 }) {
-	const draft = useDraft(project, network);
+	const draft = useDraftRecord(project, network);
 	const [open, setOpen] = useState<DraftDialog>();
 	const queryClient = useQueryClient();
 	const current = useQuery(getGetNetworkQueryOptions(project, network)).data;
@@ -47,7 +55,7 @@ export function DraftBar({
 	});
 	const target = current?.version_id ?? undefined;
 	const stale =
-		draft !== undefined && target !== undefined && draft.baseVersion !== target;
+		draft !== undefined && target !== undefined && !restsOn(draft, target);
 	const versions = useQuery({
 		...getListNetworkVersionsQueryOptions(project, network),
 		enabled: stale,
@@ -76,10 +84,19 @@ export function DraftBar({
 	const baseNumber = numberOf(draft.baseVersion);
 	const ready = framework !== undefined && types.data !== undefined;
 	const maps = typeMaps(types.data?.items ?? []);
-	const byType = [...typeCounts(draft)]
-		.map(([type, count]) => `${typeNameOf(maps.names, type)} ×${count}`)
-		.join(" · ");
-	const count = draft.entries.length;
+	const held = seriesPart(draft);
+	const series = held && seriesAfterBatch(held, componentPart(draft));
+	const byType = [
+		...[...typeCounts(draft)].map(
+			([type, count]) => `${typeNameOf(maps.names, type)} ×${count}`,
+		),
+		...seriesGroups(series).map(
+			(group) =>
+				`${typeNameOf(maps.names, group.type)} ${group.attribute} ×${group.components.length}`,
+		),
+	].join(" · ");
+	const seriesCount = changedSeries(series).length;
+	const count = draft.entries.length + seriesCount;
 
 	const onto = !isHistoryKept
 		? " on the current version"
@@ -123,7 +140,9 @@ export function DraftBar({
 					<Badge className="border-warning-accent/50 bg-warning-accent/10 font-semibold text-[11px] text-warning tracking-wide">
 						DRAFT
 					</Badge>
-					<span className="font-medium">{changesLabel(count)}</span>
+					<span className="font-medium">
+						{draftLabel(draft.entries.length, seriesCount)}
+					</span>
 					<span className="text-muted-foreground">
 						{byType} — runs and results use the last saved version
 					</span>
@@ -136,7 +155,7 @@ export function DraftBar({
 				</Button>
 				<Button
 					size="sm"
-					disabled={!ready}
+					disabled={!ready || (!stale && invalidCells(series) > 0)}
 					onClick={() => setOpen(stale ? "rebase" : "save")}
 				>
 					{stale ? `Re-apply${onto}…` : "Save version…"}

@@ -9,6 +9,7 @@ from collections.abc import Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, NamedTuple, overload
 
@@ -50,12 +51,20 @@ from tz_ps_models.constraints import (
     list_syntax_problems,
     normalise_constraints,
 )
+from tz_ps_models.derived_values import (
+    DerivedValue,
+    list_derived_syntax_problems,
+    normalise_derived_values,
+    serialize_derived_values,
+)
 from tz_ps_models.errors import (
     ConstraintsNotSupportedError,
     Inconsistency,
     InvalidAttachmentNameError,
     InvalidConstraintsError,
+    InvalidDerivedValuesError,
     InvalidNetworkValuesError,
+    InvalidSnapshotWeightingsError,
     MalformedParameterError,
     SeriesLengthMismatchError,
     UndeclaredComponentWarning,
@@ -66,6 +75,19 @@ from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
 from tz_ps_models.references import UnresolvedReference, list_unresolved_references
 from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.series_table import HeldSeries, SeriesIdentity
+from tz_ps_models.snapshot_weightings import (
+    HOURS_IN_A_YEAR,
+    INVESTMENT_COST,
+    OBJECTIVE_WEIGHTING,
+    PartYearInvestment,
+    SnapshotWeightings,
+    WeightingProblem,
+    build_full_snapshot_weightings,
+    list_declared_weighting_names,
+    list_snapshot_weighting_problems,
+    list_zero_objective_problems,
+    normalise_snapshot_weightings,
+)
 from tz_ps_models.types import (
     NamedModel,
     NetworkStatus,
@@ -80,7 +102,7 @@ from tz_ps_models.values import (
     normalise_timestep,
     validate_storable_metadata,
 )
-from tz_ps_models.version import VersionInfo
+from tz_ps_models.version import VersionId, VersionInfo
 
 _PARAMETERS_LEFT_OUT: Mapping[str, str] = {"parameters": "left out"}
 """A dump context, matched by identity, for a dump without the network-level list."""
@@ -251,13 +273,14 @@ class NetworkModel(NamedModel):
     (never sorted); each timestep is canonicalised to a string by type and must
     be unique after canonicalisation. See ``normalise_timesteps``.
 
-    Canonicalisation is by *representation*, not deep value: datetime-like labels
-    must expose ``isoformat()`` (a pandas ``Timestamp`` does; a bare
-    ``numpy.datetime64`` does not and would fall through to ``str()``), so the
-    caller is responsible for handing a consistent representation. The PyPSA
-    adapter satisfies this by passing a pandas ``DatetimeIndex`` of ``Timestamp``.
-    Integer-valued numbers are normalised (``1`` and ``1.0`` both become ``"1"``)
-    so a series built from either representation aligns."""
+    Canonicalisation is by *representation*, not deep value: a ``datetime`` (a
+    pandas ``Timestamp`` is one) is written ``2013-01-01 00:00:00``, while a bare
+    ``numpy.datetime64`` falls through to ``str()``, so the caller is responsible for
+    handing a consistent representation. The PyPSA adapter satisfies this by passing
+    a pandas ``DatetimeIndex`` of ``Timestamp``. Integer-valued numbers are normalised
+    (``1`` and ``1.0`` both become ``"1"``) so a series built from either
+    representation aligns. A series still matches labels written in another date and
+    time form, by ``find_unmatched_timestep``."""
 
     @field_validator("timesteps", mode="before")
     @classmethod
@@ -267,6 +290,20 @@ class NetworkModel(NamedModel):
     @field_serializer("timesteps")
     def _serialize_timesteps(self, data: tuple[str, ...]) -> list[str]:
         return list(data)
+
+    snapshot_weightings: SnapshotWeightings = Field(
+        default_factory=dict,
+        exclude_if=lambda held: not held,
+        description=(
+            "The hours each snapshot stands for in a solve, by weighting name. A weighting "
+            "not held is 1 at every snapshot."
+        ),
+    )
+
+    @field_validator("snapshot_weightings", mode="before")
+    @classmethod
+    def _normalise_snapshot_weightings(cls, value: Any) -> SnapshotWeightings:
+        return normalise_snapshot_weightings(value)
 
     constraints: tuple[CustomConstraint, ...] = Field(
         default=(),
@@ -281,6 +318,20 @@ class NetworkModel(NamedModel):
     @field_serializer("constraints")
     def _serialize_constraints(self, data: tuple[CustomConstraint, ...]) -> list[dict[str, Any]]:
         return _serialize_constraint_list(data)
+
+    derived_values: tuple[DerivedValue, ...] = Field(
+        default=(),
+        description="Formulas over a solved run's results, in the modeller's order.",
+    )
+
+    @field_validator("derived_values", mode="before")
+    @classmethod
+    def _normalise_derived_values(cls, value: Any) -> tuple[DerivedValue, ...]:
+        return normalise_derived_values(value)
+
+    @field_serializer("derived_values")
+    def _serialize_derived_values(self, data: tuple[DerivedValue, ...]) -> list[dict[str, Any]]:
+        return serialize_derived_values(data)
 
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
@@ -310,7 +361,11 @@ class NetworkModel(NamedModel):
                 return False
             if self.timesteps != other.timesteps:
                 return False
+            if self.snapshot_weightings != other.snapshot_weightings:
+                return False
             if self.constraints != other.constraints:
+                return False
+            if self.derived_values != other.derived_values:
                 return False
             if len(self._components) != len(other._components):
                 return False
@@ -337,8 +392,18 @@ class NetworkModel(NamedModel):
         # update, so canonicalise the timesteps update to the declared tuple.
         if update is not None and "timesteps" in update:
             update = {**update, "timesteps": normalise_timesteps(update["timesteps"])}
+        if update is not None and "snapshot_weightings" in update:
+            update = {
+                **update,
+                "snapshot_weightings": normalise_snapshot_weightings(update["snapshot_weightings"]),
+            }
         if update is not None and "constraints" in update:
             update = {**update, "constraints": normalise_constraints(update["constraints"])}
+        if update is not None and "derived_values" in update:
+            update = {
+                **update,
+                "derived_values": normalise_derived_values(update["derived_values"]),
+            }
         return super().model_copy(update=update, deep=deep)
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
@@ -730,6 +795,81 @@ class NetworkModel(NamedModel):
                 sorted(problems, key=lambda each: (each.component_type, each.name, each.attribute))
             )
 
+    def build_snapshot_weightings(self) -> SnapshotWeightings:
+        """Every weighting the framework declares, each with one value per snapshot. A
+        network whose framework is not registered answers the weightings it holds."""
+        return build_full_snapshot_weightings(
+            self.snapshot_weightings, self._list_declared_weighting_names(), len(self.timesteps)
+        )
+
+    def set_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
+        """Replace every weighting: a name left out is 1 at every snapshot. A change drops
+        the results. Raises InvalidSnapshotWeightingsError, changing nothing, for a name the
+        framework does not declare, a count that is not the snapshot count, or a value
+        that is not a number, is negative or is not finite."""
+        self._validate_snapshot_weightings(weightings)
+        previous = self.snapshot_weightings
+        self.snapshot_weightings = normalise_snapshot_weightings(weightings)
+        if self.snapshot_weightings != previous:
+            self.clear_results()
+
+    def find_part_year_investment(self) -> PartYearInvestment | None:
+        """The hours the objective weighting stands for, when they are less than a year and
+        a component holds an investment cost, which the solve then charges for those hours
+        only. None for a framework that declares no objective weighting."""
+        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+            return None
+        hours = sum(self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING])
+        if hours >= HOURS_IN_A_YEAR or math.isclose(hours, HOURS_IN_A_YEAR):
+            return None
+        if all(component.find_value(INVESTMENT_COST) is None for component in self.components):
+            return None
+        return PartYearInvestment(hours)
+
+    def validate_snapshot_weightings(self) -> None:
+        """Raises InvalidSnapshotWeightingsError for a held weighting that no longer fits the
+        network, such as one whose count is not the snapshot count."""
+        self._validate_snapshot_weightings(self.snapshot_weightings)
+
+    def validate_objective_weighting(self) -> None:
+        """Raises InvalidSnapshotWeightingsError for an objective weighting of 0 at any
+        snapshot. A network may hold one, so only a solve makes this check."""
+        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+            return
+        objective = self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING]
+        if problems := list_zero_objective_problems(objective, self.timesteps):
+            raise InvalidSnapshotWeightingsError(problems, objective.count(0) - len(problems))
+
+    def holds_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> bool:
+        """Whether ``set_snapshot_weightings`` would change nothing. A set it refuses is
+        never held."""
+        if self._list_snapshot_weighting_problems(weightings):
+            return False
+        return normalise_snapshot_weightings(weightings) == self.snapshot_weightings
+
+    def _validate_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
+        if problems := self._list_snapshot_weighting_problems(weightings):
+            raise InvalidSnapshotWeightingsError(problems)
+
+    def _list_snapshot_weighting_problems(
+        self, weightings: Mapping[str, Sequence[float]]
+    ) -> list[WeightingProblem]:
+        framework = self._find_framework()
+        return list_snapshot_weighting_problems(
+            weightings,
+            framework_name=self.framework_name if framework is None else framework.name,
+            declared=self._list_declared_weighting_names(),
+            snapshot_count=len(self.timesteps),
+        )
+
+    def _list_declared_weighting_names(self) -> list[str]:
+        return list_declared_weighting_names(self.framework_name, self.snapshot_weightings)
+
+    def _find_framework(self) -> Framework | None:
+        if not Framework.is_registered(self.framework_name):
+            return None
+        return Framework.get(self.framework_name)
+
     def validate_constraints(self) -> None:
         """Raise InvalidConstraintsError listing every error the framework's
         ``check_constraints`` finds, warnings left out, or ConstraintsNotSupportedError when
@@ -744,6 +884,29 @@ class NetworkModel(NamedModel):
         ]
         if errors:
             raise InvalidConstraintsError(errors)
+
+    def validate_derived_values(self) -> None:
+        """Raise InvalidDerivedValuesError listing every error the framework's
+        ``list_derived_value_problems`` finds, warnings left out. A network whose framework is not
+        registered is checked against the shared grammar alone."""
+        errors = [
+            problem
+            for problem in self.list_derived_value_problems(self.derived_values)
+            if problem.severity is ProblemSeverity.ERROR
+        ]
+        if errors:
+            raise InvalidDerivedValuesError(errors)
+
+    def list_derived_value_problems(
+        self, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        """Every problem of ``derived_values`` on this network, warnings included, raising
+        nothing for a problem."""
+        if not derived_values:
+            return []
+        if Framework.is_registered(self.framework_name):
+            return self.framework.list_derived_value_problems(self, derived_values)
+        return list_derived_syntax_problems(derived_values, self.framework_name)
 
     def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
         """Every problem of ``constraints`` on this network, warnings included, and how
@@ -1191,7 +1354,8 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     """A stored network document with the last solve's outputs taken out.
 
     What ``NetworkModel.clear_results`` does, for a caller that holds the stored JSON
-    and never builds the model.
+    and never builds the model. Each kept parameter, and each component that holds no
+    output, is the document's own dict, not a copy.
     """
     framework = _framework_of(document)
     cleared = {
@@ -1324,11 +1488,12 @@ def _component_without_outputs(
     component_type = framework.find_component_type(str(component.get("component_type", "")))
     if component_type is None:
         return component
-    return {
-        attribute: value
-        for attribute, value in component.items()
-        if not component_type.is_output_attribute(attribute)
-    }
+    outputs = [
+        attribute for attribute in component if component_type.is_output_attribute(attribute)
+    ]
+    if not outputs:
+        return component
+    return {attribute: value for attribute, value in component.items() if attribute not in outputs}
 
 
 def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -1371,6 +1536,12 @@ def list_output_parameters(document: Mapping[str, Any]) -> list[Mapping[str, Any
         for parameter in _parameters_of(document)
         if _names_an_output(framework, parameter)
     ]
+
+
+def list_input_parameters(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """What ``document_without_results`` keeps of the parameters. Each entry is the
+    document's own dict."""
+    return _parameters_without_outputs(_framework_of(document), document)
 
 
 def list_component_keys(document: Mapping[str, Any]) -> set[tuple[str, str]]:
@@ -1479,9 +1650,46 @@ class NetworkRecord(BaseModel):
 
     constraints: tuple[CustomConstraint, ...] = ()
 
+    derived_values: tuple[DerivedValue, ...] = ()
+
     component_counts: dict[str, int] = Field(default_factory=dict)
     """Keyed by ``component_type`` as stored, whose casing an importer chooses, so two
     keys can name one declared type."""
+
+
+class NetworkOrder(StrEnum):
+    NAME = "name"
+    LAST_UPDATED_FIRST = "-updated_at"
+
+
+class NetworkSummary(BaseModel):
+    """What a listing shows of a network at its current version: no time axis, metadata
+    or constraints."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    key: NetworkKey
+    framework_name: str
+    created_at: datetime
+    updated_at: datetime
+    """When the current version was recorded."""
+
+    version_id: VersionId
+    status: NetworkStatus
+    """The current version's, as on ``VersionInfo``."""
+
+    component_counts: dict[str, int]
+    """Keyed by ``component_type`` as stored, as on ``NetworkRecord``."""
+
+    snapshot_count: int
+
+
+class NetworkSummaryPage(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    items: tuple[NetworkSummary, ...]
+    total: int
+    """Every network, not only the ones in ``items``."""
 
 
 class NetworkVersion(BaseModel):
