@@ -226,12 +226,18 @@ test("a project's menu is off while its rename is in flight", async () => {
 		name: "Actions for GB zonal",
 	});
 	expect(menu).toBeDisabled();
+	expect(menu.closest("[inert]")).not.toBeNull();
 	answer();
 	await waitFor(() =>
 		expect(
 			screen.getByRole("button", { name: "Actions for GB zonal" }),
 		).toBeEnabled(),
 	);
+	expect(
+		screen
+			.getByRole("button", { name: "Actions for GB zonal" })
+			.closest("[inert]"),
+	).toBeNull();
 });
 
 test("a refused rename puts the old name back and shows the server's refusal", async () => {

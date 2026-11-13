@@ -36,8 +36,10 @@ export function ProjectCard({ project }: { project: Project }) {
 	const relative = useRelativeTime();
 	const count = project.network_count;
 	const updated = relative(project.last_updated_at);
+	const renaming =
+		useIsMutating({ mutationKey: getUpdateProjectMutationKey() }) > 0;
 	return (
-		<div className="group/card relative">
+		<div className="group/card relative" inert={renaming}>
 			<Link
 				to="/projects/$project"
 				params={{ project: project.name }}

@@ -1,21 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
-import { useIsMutating, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
 import {
 	getListAllNetworksQueryKey,
-	getUpdateNetworkMutationKey,
 	useDeleteNetwork,
 	useUpdateNetwork,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
-import {
-	getListProjectsQueryKey,
-	getUpdateProjectMutationKey,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { useRenaming } from "@/features/networks/use-renaming";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath, setListItems } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -35,12 +32,7 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 	const [sheet, setSheet] = useState<"rename" | "delete">();
 	const deleteNetwork = useDeleteNetwork();
 	const { project, name } = network;
-	const renaming =
-		useIsMutating({
-			predicate: ({ options: { mutationKey: [key] = [] } }) =>
-				key === getUpdateNetworkMutationKey()[0] ||
-				key === getUpdateProjectMutationKey()[0],
-		}) > 0;
+	const renaming = useRenaming();
 
 	const refresh = () =>
 		Promise.all(
