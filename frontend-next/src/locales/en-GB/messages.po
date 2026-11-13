@@ -16,16 +16,16 @@ msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 
 #: src/lib/relative-time.ts
-msgid "{days, plural, one {# day ago} other {# days ago}}"
-msgstr "{days, plural, one {# day ago} other {# days ago}}"
+msgid "{days}d ago"
+msgstr "{days}d ago"
 
 #: src/lib/relative-time.ts
-msgid "{hours, plural, one {# hour ago} other {# hours ago}}"
-msgstr "{hours, plural, one {# hour ago} other {# hours ago}}"
+msgid "{hours}h ago"
+msgstr "{hours}h ago"
 
 #: src/lib/relative-time.ts
-msgid "{minutes, plural, one {# minute ago} other {# minutes ago}}"
-msgstr "{minutes, plural, one {# minute ago} other {# minutes ago}}"
+msgid "{minutes}m ago"
+msgstr "{minutes}m ago"
 
 #: src/features/projects/new-project-dialog.tsx
 msgid "{name} created"
@@ -478,6 +478,7 @@ msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/new-project-dialog.tsx
 msgid "Project"
 msgstr "Project"
 

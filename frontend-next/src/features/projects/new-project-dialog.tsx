@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
 import {
 	getListProjectsQueryKey,
+	getListProjectsQueryOptions,
 	useCreateProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useState } from "react";
@@ -39,12 +40,10 @@ export function NewProjectDialog({
 			}}
 		>
 			<DialogContent className="sm:max-w-130" showCloseButton={!submitting}>
-				{open && (
-					<NewProjectForm
-						onSubmittingChange={setSubmitting}
-						onDone={() => onOpenChange(false)}
-					/>
-				)}
+				<NewProjectForm
+					onSubmittingChange={setSubmitting}
+					onDone={() => onOpenChange(false)}
+				/>
 			</DialogContent>
 		</Dialog>
 	);
@@ -63,9 +62,18 @@ function NewProjectForm({
 	const createProject = useCreateProject();
 	const [taken, setTaken] = useState(false);
 	const [problem, setProblem] = useState<string>();
+	const projects = useQuery(getListProjectsQueryOptions({ limit: 200 }));
 
 	const form = useForm({
-		defaultValues: { name: "", description: "" },
+		defaultValues: {
+			name: projects.data
+				? nextProjectName(
+						t`Project`,
+						projects.data.items.map((project) => project.name),
+					)
+				: "",
+			description: "",
+		},
 		onSubmit: async ({ value }) => {
 			setProblem(undefined);
 			onSubmittingChange(true);
@@ -201,4 +209,14 @@ function NewProjectForm({
 			</form.Subscribe>
 		</form>
 	);
+}
+
+function nextProjectName(base: string, names: readonly string[]) {
+	const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const pattern = new RegExp(`^${escaped} (\\d+)$`, "i");
+	const numbers = names.flatMap((name) => {
+		const match = pattern.exec(name.trim());
+		return match ? [Number(match[1])] : [];
+	});
+	return `${base} ${Math.max(0, ...numbers) + 1}`;
 }

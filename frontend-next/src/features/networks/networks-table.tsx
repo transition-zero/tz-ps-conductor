@@ -81,7 +81,7 @@ function LastSolveCell({ data }: Cell) {
 function UpdatedCell({ value }: Cell<string>) {
 	const relative = useRelativeTime();
 	return value ? (
-		<span className="text-xs text-muted-foreground">{relative(value)}</span>
+		<span className="text-muted-foreground">{relative(value)}</span>
 	) : null;
 }
 

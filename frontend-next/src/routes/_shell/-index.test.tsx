@@ -84,6 +84,33 @@ async function networkRows() {
 		);
 }
 
+const lastSolves = async () => (await networkRows()).map((cells) => cells[6]);
+
+function serveSolving(
+	networks = [network("solving", { unfinished_run_status: "running" })],
+	latest = run("first", "running", 1),
+) {
+	const served = {
+		networks,
+		latest,
+		networkReads: 0,
+		runReads: [] as string[],
+	};
+	server.use(
+		getListAllNetworksMockHandler(() => {
+			served.networkReads += 1;
+			return page(served.networks);
+		}),
+		getListRunsMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			if (!asked.has("network")) return page([]);
+			served.runReads.push(`${asked.get("project")}/${asked.get("network")}`);
+			return page([served.latest]);
+		}),
+	);
+	return served;
+}
+
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: items.length, offset: 0 };
 }
@@ -282,9 +309,9 @@ test("projects come newest first with their counts, and Unassigned only while it
 		name: /networks? ·/,
 	});
 	expect(cards.map((card) => card.textContent)).toEqual([
-		"gb2 networks · Updated 1 minute ago",
-		"Unassigned1 network · Updated 5 minutes ago",
-		"vn1 network · Updated 5 minutes ago",
+		"gb2 networks · Updated 1m ago",
+		"Unassigned1 network · Updated 5m ago",
+		"vn1 network · Updated 5m ago",
 	]);
 	expect(cards[1]).toHaveAttribute("href", "/projects/_unassigned");
 	expect(
@@ -330,7 +357,7 @@ test("the Unassigned project's page names it Unassigned", async () => {
 	).toBeVisible();
 });
 
-test("a slow load shows four placeholder runs and three placeholder projects", async () => {
+test("a slow load shows four placeholder runs, three projects and six networks", async () => {
 	// Arrange
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
@@ -342,6 +369,10 @@ test("a slow load shows four placeholder runs and three placeholder projects", a
 			return HttpResponse.json(page([]));
 		}),
 		http.get("*/projects", async () => {
+			await answered;
+			return HttpResponse.json(page([]));
+		}),
+		http.get("*/networks", async () => {
 			await answered;
 			return HttpResponse.json(page([]));
 		}),
@@ -358,6 +389,7 @@ test("a slow load shows four placeholder runs and three placeholder projects", a
 		).length;
 	expect(await placeholders("Recent runs")).toBe(4);
 	expect(await placeholders("Projects")).toBe(3);
+	expect(await placeholders("Networks")).toBe(6);
 	answer();
 	await rendered;
 });
@@ -390,7 +422,7 @@ test("a failed project read shows its detail in Projects alone", async () => {
 	).toBeVisible();
 });
 
-test("networks list as the server orders them, each with its project, counts and last solve", async () => {
+test("networks list as the server orders them, even after a header click, each with its project, counts and last solve", async () => {
 	// Arrange
 	let listed: URL | undefined;
 	server.use(
@@ -411,32 +443,13 @@ test("networks list as the server orders them, each with its project, counts and
 
 	// Act
 	await renderWithRouter({ initialLocation: "/" });
+	await userEvent.click(await (await section("Networks")).findByText("Name"));
 
 	// Assert
 	expect(await networkRows()).toEqual([
-		[
-			"zonal",
-			"gb",
-			"1,200",
-			"0",
-			"4",
-			"8,760",
-			"Infeasible",
-			"1 minute ago",
-			"",
-		],
-		[
-			"draft",
-			"Unassigned",
-			"3",
-			"2",
-			"1",
-			"24",
-			"Not run",
-			"5 minutes ago",
-			"",
-		],
-		["base", "vn", "3", "2", "1", "24", "Succeeded", "5 minutes ago", ""],
+		["zonal", "gb", "1,200", "0", "4", "8,760", "Infeasible", "1m ago", ""],
+		["draft", "Unassigned", "3", "2", "1", "24", "Not run", "5m ago", ""],
+		["base", "vn", "3", "2", "1", "24", "Succeeded", "5m ago", ""],
 	]);
 	expect(listed?.searchParams.get("sort")).toBe("-updated_at");
 	expect(listed?.searchParams.get("limit")).toBe("6");
@@ -467,7 +480,7 @@ test("a network's bus count opens its buses, and the rest of its row opens the n
 	);
 
 	// Act
-	await userEvent.click(networks.getByText("5 minutes ago"));
+	await userEvent.click(networks.getByText("5m ago"));
 
 	// Assert
 	await waitFor(() =>
@@ -475,169 +488,98 @@ test("a network's bus count opens its buses, and the rest of its row opens the n
 	);
 });
 
-test("clicking a Networks header does not reorder the rows", async () => {
-	// Arrange
-	server.use(
-		getListAllNetworksMockHandler(
-			page([network("b"), network("a"), network("c")]),
-		),
-	);
-	await renderWithRouter({ initialLocation: "/" });
-	const networks = await section("Networks");
-
-	const name = await networks.findByRole("columnheader", { name: "Name" });
-
-	// Act
-	await userEvent.click(within(name).getByText("Name"));
-	name.focus();
-	await userEvent.keyboard("{Enter}");
-
-	// Assert
-	expect((await networkRows()).map(([first]) => first)).toEqual([
-		"b",
-		"a",
-		"c",
-	]);
-});
-
-test("a solving network reads Running from its own run, and its outcome once that run ends", async () => {
+test("a network the list reports queued reads Running from its own run, and its outcome once that run ends", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const settledNetwork = network("settled", { status: "succeeded" });
-	let networks = [
-		network("solving", { unfinished_run_status: "running" }),
+	const served = serveSolving([
+		network("solving", { unfinished_run_status: "queued" }),
 		settledNetwork,
-	];
-	let latest = run("solving", "running", 1);
-	let networkReads = 0;
-	const runReads: (string | null)[] = [];
-	server.use(
-		getListAllNetworksMockHandler(() => {
-			networkReads += 1;
-			return page(networks);
-		}),
-		getListRunsMockHandler(({ request }) => {
-			const asked = new URL(request.url).searchParams;
-			if (!asked.has("network")) return page([]);
-			runReads.push(`${asked.get("project")}/${asked.get("network")}`);
-			return page([latest]);
-		}),
-	);
-	await renderWithRouter({ initialLocation: "/" });
-	expect((await networkRows()).map((cells) => cells[6])).toEqual([
-		"Running",
-		"Succeeded",
 	]);
-	await waitFor(() => expect(runReads).toHaveLength(1));
-	networks = [network("solving", { status: "failed" }), settledNetwork];
-	latest = run("solving", "failed", 1);
+	await renderWithRouter({ initialLocation: "/" });
+	await waitFor(async () =>
+		expect(await lastSolves()).toEqual(["Running", "Succeeded"]),
+	);
+	expect(served.networkReads).toBe(1);
+	await waitFor(() => expect(served.runReads).toHaveLength(1));
+	served.networks = [network("solving", { status: "failed" }), settledNetwork];
+	served.latest = run("first", "failed", 1);
+	const projectReads = listProjectsUrls.length;
 
 	// Act
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(async () =>
-		expect((await networkRows()).map((cells) => cells[6])).toEqual([
-			"Failed",
-			"Succeeded",
-		]),
+		expect(await lastSolves()).toEqual(["Failed", "Succeeded"]),
 	);
-	expect(networkReads).toBe(2);
-	const settled = runReads.length;
+	expect(served.networkReads).toBe(2);
+	expect(listProjectsUrls).toHaveLength(projectReads + 1);
+	const settled = served.runReads.length;
 	await act(() => vi.advanceTimersByTimeAsync(20_000));
-	expect(runReads).toHaveLength(settled);
-	expect(new Set(runReads)).toEqual(new Set(["gb/solving"]));
-	expect(networkReads).toBe(2);
+	expect(served.runReads).toHaveLength(settled);
+	expect(new Set(served.runReads)).toEqual(new Set(["gb/solving"]));
+	expect(served.networkReads).toBe(2);
 });
 
-test("a network solved again reads Running, not its earlier run's end, and the list is not read again", async () => {
+test("a network solved again reads Running, and its earlier run's end does not re-read the list", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	let networks = [network("solving", { unfinished_run_status: "running" })];
-	let latest = run("first", "running", 1);
-	let networkReads = 0;
-	server.use(
-		getListAllNetworksMockHandler(() => {
-			networkReads += 1;
-			return page(networks);
-		}),
-		getListRunsMockHandler(({ request }) =>
-			page(new URL(request.url).searchParams.has("network") ? [latest] : []),
-		),
-	);
+	const served = serveSolving();
 	await renderWithRouter({ initialLocation: "/" });
 	await networkRows();
-	networks = [network("solving", { status: "succeeded" })];
-	latest = run("first", "succeeded", 1);
+	served.networks = [network("solving", { status: "succeeded" })];
+	served.latest = run("first", "succeeded", 1);
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
-	await waitFor(async () =>
-		expect((await networkRows()).map((cells) => cells[6])).toEqual([
-			"Succeeded",
-		]),
-	);
-	networks = [network("solving", { unfinished_run_status: "running" })];
-	latest = run("second", "running", 0);
+	await waitFor(async () => expect(await lastSolves()).toEqual(["Succeeded"]));
+	served.networks = [network("solving", { unfinished_run_status: "running" })];
+	served.latest = run("second", "running", 0);
 
 	// Act
 	await act(() => vi.advanceTimersByTimeAsync(60_000));
 	await act(() => window.dispatchEvent(new Event("visibilitychange")));
 
 	// Assert
-	await waitFor(async () =>
-		expect((await networkRows()).map((cells) => cells[6])).toEqual(["Running"]),
-	);
+	await waitFor(async () => expect(await lastSolves()).toEqual(["Running"]));
 	await act(() => vi.advanceTimersByTimeAsync(4_000));
-	expect(networkReads).toBe(3);
+	expect(served.networkReads).toBe(3);
 });
 
 test("a run that starts as the last one ends keeps its row polled until it too ends", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	let networks = [network("solving", { unfinished_run_status: "running" })];
-	let latest = run("first", "running", 1);
-	server.use(
-		getListAllNetworksMockHandler(() => page(networks)),
-		getListRunsMockHandler(({ request }) =>
-			page(new URL(request.url).searchParams.has("network") ? [latest] : []),
-		),
-	);
+	const served = serveSolving();
 	await renderWithRouter({ initialLocation: "/" });
 	await networkRows();
-	latest = run("first", "succeeded", 1);
+	served.latest = run("first", "succeeded", 1);
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
-	latest = run("second", "running", 0);
+	served.latest = run("second", "running", 0);
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
-	networks = [network("solving", { status: "failed" })];
-	latest = run("second", "failed", 0);
+	served.networks = [network("solving", { status: "failed" })];
+	served.latest = run("second", "failed", 0);
 
 	// Act
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
-	await waitFor(async () =>
-		expect((await networkRows()).map((cells) => cells[6])).toEqual(["Failed"]),
-	);
+	await waitFor(async () => expect(await lastSolves()).toEqual(["Failed"]));
 });
 
 test("a list re-read slower than the poll still lands its outcome", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	let networks = [network("solving", { unfinished_run_status: "running" })];
-	let latest = run("first", "running", 1);
+	const served = serveSolving();
 	let slow = false;
 	server.use(
 		getListAllNetworksMockHandler(async () => {
 			if (slow) await new Promise((resolve) => setTimeout(resolve, 6_000));
-			return page(networks);
+			return page(served.networks);
 		}),
-		getListRunsMockHandler(({ request }) =>
-			page(new URL(request.url).searchParams.has("network") ? [latest] : []),
-		),
 	);
 	await renderWithRouter({ initialLocation: "/" });
 	await networkRows();
-	latest = run("first", "failed", 1);
-	networks = [network("solving", { status: "failed" })];
+	served.latest = run("first", "failed", 1);
+	served.networks = [network("solving", { status: "failed" })];
 	slow = true;
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
@@ -645,7 +587,7 @@ test("a list re-read slower than the poll still lands its outcome", async () => 
 	await act(() => vi.advanceTimersByTimeAsync(7_000));
 
 	// Assert
-	expect((await networkRows()).map((cells) => cells[6])).toEqual(["Failed"]);
+	expect(await lastSolves()).toEqual(["Failed"]);
 });
 
 test("a queued network reads Queued before its run is read", async () => {
@@ -660,36 +602,16 @@ test("a queued network reads Queued before its run is read", async () => {
 	await renderWithRouter({ initialLocation: "/" });
 
 	// Assert
-	expect((await networkRows()).map((cells) => cells[6])).toEqual(["Queued"]);
+	expect(await lastSolves()).toEqual(["Queued"]);
 });
 
-test("a slow load shows six placeholder networks", async () => {
-	// Arrange
-	let answer = () => {};
-	const answered = new Promise<void>((resolve) => {
-		answer = resolve;
-	});
-	server.use(
-		http.get("*/networks", async () => {
-			await answered;
-			return HttpResponse.json(page([]));
-		}),
-	);
-
+test("an empty network list hides Networks", async () => {
 	// Act
-	const rendered = renderWithRouter({ initialLocation: "/" });
+	await renderWithRouter({ initialLocation: "/" });
 
 	// Assert
-	expect(
-		(await screen.findByRole("region", { name: "Networks" })).querySelectorAll(
-			"[data-slot=skeleton]",
-		),
-	).toHaveLength(6);
-	answer();
-	await rendered;
-	await waitFor(() =>
-		expect(screen.queryByRole("region", { name: "Networks" })).toBeNull(),
-	);
+	await (await section("Projects")).findByRole("link", { name: /^gb/ });
+	expect(screen.queryByRole("region", { name: "Networks" })).toBeNull();
 });
 
 test("a failed network read shows its detail in Networks alone", async () => {
