@@ -230,3 +230,85 @@ test("drawing the grid reads no series value", async () => {
 	expect(requested.some((path) => path.endsWith("/series:index"))).toBe(true);
 	expect(requested.filter((path) => /\/series(\/|$)/.test(path))).toEqual([]);
 });
+
+test("Enter on a series-capable cell without a series edits its value, never opening the series panel", async () => {
+	// Arrange
+	arrangeSeries();
+	await renderComponentGrid();
+	const user = userEvent.setup();
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu")),
+	);
+
+	// Act
+	await user.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "P Max Pu" }),
+	).toBeVisible();
+	await new Promise((settled) => setTimeout(settled, 300));
+	expect(screen.getAllByRole("dialog")).toHaveLength(1);
+	expect(
+		screen.queryByRole("dialog", { name: "ES1-ccgt · p_max_pu" }),
+	).toBeNull();
+});
+
+test("Enter on a cell that holds a series opens its series panel", async () => {
+	// Arrange
+	arrangeSeries();
+	await renderComponentGrid();
+	const user = userEvent.setup();
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
+	);
+
+	// Act
+	await user.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "ES1-solar · p_max_pu" }),
+	).toBeVisible();
+});
+
+test("the right-click menu of a series-capable cell without a series offers Add series, which opens the panel", async () => {
+	// Arrange
+	arrangeSeries();
+	await renderComponentGrid();
+	const user = userEvent.setup();
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ES1-ccgt", "p_max_pu"),
+	);
+
+	// Act
+	await user.click(cell);
+	await user.pointer({ keys: "[MouseRight]", target: cell });
+	await user.click(await screen.findByRole("menuitem", { name: "Add series" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "ES1-ccgt · p_max_pu" }),
+	).toBeVisible();
+});
+
+test.each([
+	["a cell that holds a series", "ES1-solar", "p_max_pu"],
+	["a cell that takes no series", "ES1-ccgt", "p_nom"],
+])(
+	"the right-click menu of %s offers no Add series",
+	async (_, row, column) => {
+		// Arrange
+		arrangeSeries();
+		await renderComponentGrid();
+		const user = userEvent.setup();
+		const cell = await screen.findByTestId(gridTestId.cell(row, column));
+
+		// Act
+		await user.pointer({ keys: "[MouseRight]", target: cell });
+
+		// Assert
+		await screen.findByRole("menuitem", { name: /^Set selected cells/ });
+		expect(screen.queryByRole("menuitem", { name: "Add series" })).toBeNull();
+	},
+);

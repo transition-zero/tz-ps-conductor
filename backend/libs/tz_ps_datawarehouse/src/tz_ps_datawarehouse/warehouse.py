@@ -22,7 +22,7 @@ stored body, which is where listing reads it from.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
@@ -163,6 +163,14 @@ class ConstraintsChange:
 
 
 @dataclass(frozen=True)
+class SnapshotWeightingsChange:
+    """The content of a version a person authored by replacing the snapshot weightings. A
+    name left out is 1 at every snapshot."""
+
+    snapshot_weightings: Mapping[str, Sequence[float]]
+
+
+@dataclass(frozen=True)
 class DerivedValuesChange:
     """The content of a version a person authored by replacing the derived values. It is
     no change to the inputs, so the version keeps its parent's results."""
@@ -200,6 +208,7 @@ VersionContent: TypeAlias = (
     | StepSave
     | TimestepsChange
     | ConstraintsChange
+    | SnapshotWeightingsChange
     | DerivedValuesChange
     | ComponentsChange
     | None
@@ -491,7 +500,7 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of nine
+        ``content`` says where the new version's content comes from, in one of ten
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
         document. A ``StepSave`` is stored as it stands too, under the rule of a run's
         save below. A ``SolveResult`` is a run's version: its handover names two objects in
@@ -518,7 +527,11 @@ class NetworkWarehouse(Protocol):
         ValueError before anything is written. A ``ConstraintsChange`` is the parent's
         document with its constraints replaced and its outputs dropped; the parent's input
         partitions are carried as they are, neither read nor written again, and a name held
-        twice raises ValueError before anything is written. A ``ComponentsChange`` is the
+        twice raises ValueError before anything is written. A ``SnapshotWeightingsChange``
+        is the parent's document with its snapshot weightings replaced and its outputs
+        dropped, its input partitions carried as a ``ConstraintsChange`` carries them; a
+        value that is not a number raises InvalidSnapshotWeightingsError before anything is
+        written. A ``ComponentsChange`` is the
         parent's document with its outputs dropped, each component it removes taken out with
         its series, each component it puts written in place of any the parent holds under
         that key, and the network description it names; a put component holds the input

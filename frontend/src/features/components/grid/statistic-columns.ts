@@ -78,8 +78,8 @@ function put(
 // each is listed; a built-in one says so in the framework's description.
 export function useStatisticFields(
 	framework: string,
-	custom: readonly DerivedValue[] | undefined,
 	componentType: string,
+	custom: readonly DerivedValue[] | undefined,
 ): FieldDescription[] {
 	const published = useQuery(
 		getGetFrameworkMeasuresQueryOptions(framework),
@@ -90,7 +90,9 @@ export function useStatisticFields(
 				.filter(
 					(measure) =>
 						measure.dimensions.includes("components") &&
-						isOffered(measure.name, componentType),
+						isOffered(measure.name, componentType) &&
+						(measure.component_types === null ||
+							measure.component_types.includes(componentType)),
 				)
 				.map((measure) =>
 					statisticField(MEASURE + measure.name, measure.name, measure.unit),
@@ -103,7 +105,7 @@ export function useStatisticFields(
 				),
 			),
 		],
-		[published, custom, componentType],
+		[published, componentType, custom],
 	);
 }
 

@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate, build_snapshots
+from tests.acceptance.support.alias import optional
+from tests.acceptance.support.warehouses import NETWORK, PROJECT, SERIES, WarehouseFromBefore
+
+if TYPE_CHECKING:
+    from tests.acceptance.dsl.root import Dsl
+
+_SPACING_HOURS = {"hourly": 1, "three-hourly": 3, "six-hourly": 6}
+_PROJECT = "weightings"
+_NETWORK = "baseline"
+_BUS = "electricity"
+_LOAD = "demand"
+
+
+def parse_spacing_hours(spacing: str) -> int:
+    return _SPACING_HOURS[spacing]
+
+
+class ProjectDsl:
+    def __init__(self, root: Dsl) -> None:
+        self._root = root
+
+    @property
+    def name(self) -> str:
+        return self._root.alias(_PROJECT)
+
+    @property
+    def network_name(self) -> str:
+        return _NETWORK
+
+    def has_project(self) -> None:
+        self._root.drivers.import_.has_project(self.name)
+
+    def has_network(self, framework: str, snapshots: int, spacing: str | None = None) -> None:
+        hours = parse_spacing_hours(optional(spacing, default="hourly"))
+        labels = build_snapshots(snapshots, hours)
+        self._root.drivers.network.has_network(
+            self._root.alias(_PROJECT),
+            _NETWORK,
+            framework,
+            labels,
+            [
+                ("Bus", _BUS, {}),
+                ("Load", _LOAD, {"bus": _BUS, "p_set": 10.0}),
+            ],
+        )
+        self._root.network.hold_snapshots(snapshots)
+        self._root.run.hold_framework(framework)
+        self._root.run.hold_snapshots(labels)
+
+    def has_network_from_template(self, template: str) -> None:
+        chosen = TEMPLATES[template]
+        self._root.drivers.network.has_network_from_template(
+            self._root.alias(_PROJECT), _NETWORK, chosen
+        )
+        self._root.run.hold_template(chosen)
+        if isinstance(chosen, BuiltTemplate):
+            self._root.network.hold_snapshots(chosen.snapshots)
+
+    def has_warehouse_from_before(self, kind: str) -> None:
+        self._root.start_own_server(self._root.restore_warehouse(WarehouseFromBefore(kind)))
+        self._root.drivers.network.has_network_from_before(PROJECT, NETWORK, SERIES)

@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { WeightingValuesByName } from './weightingValuesByName.ts';
 
 export interface NetworkTimesteps {
   /**
@@ -61,4 +62,10 @@ export interface NetworkTimesteps {
      * @items.minLength 1
      */
   timesteps: string[];
+  /**
+     * The new axis's snapshot weightings, as `SnapshotWeightings.weightings`
+     * takes them. Left out, each weighting is 1 at every new snapshot. With
+     * the axis the network already holds, they replace its weightings.
+     */
+  snapshot_weightings?: WeightingValuesByName;
 }

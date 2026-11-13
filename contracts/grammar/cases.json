@@ -1337,6 +1337,12 @@
       "revenue": {
         "over_time": true
       },
+      "load_weighted_price": {
+        "over_time": false,
+        "component_types": [
+          "Bus"
+        ]
+      },
       "capacity_factor": {
         "over_time": false
       },
@@ -1419,6 +1425,21 @@
         }
       },
       {
+        "text": "load_weighted_price(Bus[carrier=\"AC\"])",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "load_weighted_price(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 30,
+          "message": "`load_weighted_price` takes only components of `Bus`."
+        }
+      },
+      {
         "text": "curtailment()",
         "shape": {
           "components": true,
@@ -1454,6 +1475,21 @@
         }
       },
       {
+        "text": "count(supply(Generator) > 100)",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "count(supply(Generator) > Generator.p)",
+        "refusal": {
+          "position": 24,
+          "end": 25,
+          "message": "This compares an energy with a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+        }
+      },
+      {
         "text": "where(Generator.p > 0, Generator.p_nom_opt)",
         "shape": {
           "components": true,
@@ -1465,6 +1501,35 @@
         "shape": {
           "components": true,
           "time": false
+        }
+      },
+      {
+        "text": "sum(where(Generator.p > 0, 1))",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "sum(where(Generator.p > 0, Generator.p_nom))",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "where(Bus.marginal_price > 100, supply(Generator), 0)",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "sum(where(Bus.marginal_price > 100, supply(Generator), Generator.p))",
+        "refusal": {
+          "position": 4,
+          "end": 67,
+          "message": "`where` chooses between an energy and a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
         }
       },
       {
@@ -1659,6 +1724,60 @@
           "position": 10,
           "end": 15,
           "message": "`Generator.p_nim` is not an attribute."
+        }
+      },
+      {
+        "text": "supply(Generator) - Generator.p",
+        "refusal": {
+          "position": 18,
+          "end": 19,
+          "message": "This adds an energy to a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+        }
+      },
+      {
+        "text": "sum(supply(Generator) * supply(Generator))",
+        "refusal": {
+          "position": 0,
+          "end": 42,
+          "message": "`sum` over time takes a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+        }
+      },
+      {
+        "text": "supply(Generator) / supply(Generator)",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "supply(Generator) * supply(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 37,
+          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+        }
+      },
+      {
+        "text": "Generator.p / supply(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 31,
+          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+        }
+      },
+      {
+        "text": "sum(supply(Generator) * supply(Generator), over=components)",
+        "refusal": {
+          "position": 0,
+          "end": 59,
+          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+        }
+      },
+      {
+        "text": "sum(supply(Generator) * Generator.bus.marginal_price)",
+        "shape": {
+          "components": false,
+          "time": false
         }
       }
     ]

@@ -45,6 +45,66 @@ def _refusal_of(text: str, framework: str = "pypsa", *, has_network: bool = Fals
     return f"{raised.value.position}-{raised.value.end}: {raised.value.message}"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "supply(Generator) + 2 * sum(Generator.p)",
+        "sum(supply(Generator) * Generator.bus.marginal_price)",
+        "sum(supply(Generator) / Generator.p_max_pu)",
+        "sum(Generator.p * Generator.p_max_pu)",
+        "max(supply(Generator) * supply(Generator))",
+        "curtailment(Generator) - supply(Generator)",
+        "count(Generator.p > 5)",
+        "sum(where(Generator.p > 5, supply(Generator)))",
+    ],
+)
+def test_a_derived_value_counts_the_hours_of_each_snapshot_consistently(text: str) -> None:
+    # Act
+    build_derived_shape(parse_derived_value(text), _Lookup(), "pypsa")
+
+
+@pytest.mark.parametrize(
+    ("text", "position"),
+    [
+        ("supply(Generator) - Generator.p", 18),
+        ("Generator.p + curtailment(Generator)", 12),
+        ("sum(Generator.p) + supply(Generator) - Generator.p", 37),
+    ],
+)
+def test_an_energy_and_a_power_cannot_be_added(text: str, position: int) -> None:
+    # Act
+    found = _refusal_of(text)
+
+    # Assert
+    assert found == (
+        f"{position}-{position + 1}: This adds an energy to a power. A measure over time, "
+        "such as `supply`, counts the hours each snapshot stands for, and an attribute over "
+        "time does not."
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "function"),
+    [
+        ("sum(supply(Generator) * supply(Generator))", "sum"),
+        ("mean(Generator.p / supply(Generator), over=time)", "mean"),
+        ("count(2 / supply(Generator))", "count"),
+        ("sum(where(Generator.p > 5, supply(Generator) * supply(Generator)))", "sum"),
+    ],
+)
+def test_a_reduction_over_time_refuses_what_is_neither_a_power_nor_an_energy(
+    text: str, function: str
+) -> None:
+    # Act
+    found = _refusal_of(text)
+
+    # Assert
+    assert found == (
+        f"0-{len(text)}: `{function}` over time takes a power or an energy. This value counts "
+        "the hours of each snapshot more than once, or divides by them."
+    )
+
+
 def test_a_built_in_its_framework_does_not_provide_is_refused() -> None:
     # Act
     found = _refusal_of("2 * curtailment(Generator)", "calliope")

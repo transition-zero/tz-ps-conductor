@@ -94,7 +94,7 @@
       "elementwise": false,
       "run_level": true,
       "in_constraint": false,
-      "description": "The sum of the timestep weightings."
+      "description": "The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none."
     },
     "objective": {
       "arguments": [],
@@ -120,6 +120,7 @@
     "capex",
     "opex",
     "revenue",
+    "load_weighted_price",
     "capacity_factor",
     "curtailment",
     "market_value",

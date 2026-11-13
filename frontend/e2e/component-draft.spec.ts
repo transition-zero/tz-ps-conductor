@@ -322,6 +322,9 @@ test("Discard waits for the stored draft to empty, so a reload after it shows th
 		dialog.getByRole("button", { name: "Keep editing" }),
 	).toBeDisabled();
 	await release();
+	// The open dialog hides the bar from role queries, so only its closing shows that
+	// the discard is stored.
+	await expect(dialog).toBeHidden();
 	await expect(draftBar(page)).toBeHidden();
 	await page.reload();
 

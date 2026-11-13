@@ -139,8 +139,8 @@ export function ComponentTypeVersionPage({
 	const runId = solved ? (shown.results_run_id ?? undefined) : undefined;
 	const statisticFields = useStatisticFields(
 		framework,
-		shown.derived_values,
 		description.component_type,
+		shown.derived_values,
 	);
 	const gridded = useMemo(
 		() =>

@@ -64,6 +64,7 @@ import {
 	useColumnChoice,
 } from "./grid/column-chooser";
 import {
+	canAddSeries,
 	componentColumns,
 	DRAFT_ROW_CLASSES,
 	exportedRow,
@@ -232,8 +233,8 @@ export function ComponentTypeGridPage({
 	const runId = solved ? (networkRead.results_run_id ?? undefined) : undefined;
 	const statisticFields = useStatisticFields(
 		framework,
-		networkRead.derived_values,
 		description.component_type,
+		networkRead.derived_values,
 	);
 	const gridded = useMemo(
 		() =>
@@ -320,6 +321,13 @@ export function ComponentTypeGridPage({
 		choose(next);
 	};
 	const [adding, setAdding] = useState(add);
+	const [addSeen, setAddSeen] = useState(add);
+	if (add !== addSeen) {
+		setAddSeen(add);
+		if (add) {
+			setAdding(true);
+		}
+	}
 	const [importing, setImporting] = useState<{
 		dropped: FileDrop | undefined;
 	}>();
@@ -398,7 +406,30 @@ export function ComponentTypeGridPage({
 			selectedRows.length > 0
 				? selectedRows
 				: rows.filter((row) => ids.has(row.key) && row.status !== "deleted");
+		const [rowId] = range.rowIds;
+		const [colId] = range.colIds;
+		const row =
+			range.rowIds.length === 1
+				? rows.find((one) => one.key === rowId)
+				: undefined;
+		const field =
+			range.colIds.length === 1
+				? fields.find((one) => one.name === colId)
+				: undefined;
+		const addSeries =
+			row !== undefined &&
+			field !== undefined &&
+			canAddSeries(field, row, shownSeries)
+				? [
+						{
+							label: "Add series",
+							icon: <ChartLineIcon />,
+							onSelect: () => openSeries(field, row),
+						},
+					]
+				: [];
 		return [
+			...addSeries,
 			{
 				label: "Set selected cells…",
 				icon: <CursorTextIcon />,
@@ -684,8 +715,9 @@ export function ComponentTypeGridPage({
 						setSourced(undefined);
 						if (add) {
 							void navigate({
-								to: "/projects/$project/networks/$name",
-								params: { project, name: network },
+								to: "/projects/$project/networks/$name/components/$type",
+								params: { project, name: network, type },
+								search: ({ add: _, ...rest }) => rest,
 								replace: true,
 							});
 						}
