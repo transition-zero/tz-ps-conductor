@@ -1135,6 +1135,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * network already holds writes nothing, and the body reports the current
  * version, whatever `If-Match` says.
  *
+ * A new axis weighs each snapshot 1 in every snapshot weighting, unless
+ * `snapshot_weightings` names other values. With the axis the network already
+ * holds, `snapshot_weightings` replaces its weightings as
+ * `PUT …/snapshot-weightings` does, and writes nothing when they are the same.
+ *
  * While any input series is held, every change is refused: extending,
  * reordering, relabelling and cutting alike, because each series is aligned to
  * the axis by position. Remove the series first.
@@ -1212,6 +1217,12 @@ export type GetNetworkSnapshotWeightingsQueryResult = NonNullable<Awaited<Return
 export type GetNetworkSnapshotWeightingsQueryError = ErrorType<Error>
 
 
+/**
+ * Every snapshot weighting the network's framework declares, with one value
+ * for each snapshot. A snapshot weighting is the number of hours one snapshot
+ * stands for in a solve. A framework that declares none answers none.
+ * @summary Read a network's snapshot weightings.
+ */
 export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>> & Pick<
@@ -1223,6 +1234,12 @@ export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeo
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every snapshot weighting the network's framework declares, with one value
+ * for each snapshot. A snapshot weighting is the number of hours one snapshot
+ * stands for in a solve. A framework that declares none answers none.
+ * @summary Read a network's snapshot weightings.
+ */
 export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>> & Pick<
@@ -1234,15 +1251,23 @@ export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeo
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every snapshot weighting the network's framework declares, with one value
+ * for each snapshot. A snapshot weighting is the number of hours one snapshot
+ * stands for in a solve. A framework that declares none answers none.
+ * @summary Read a network's snapshot weightings.
+ */
 export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Every snapshot weighting the network's framework declares, with one value
+ * for each snapshot. A snapshot weighting is the number of hours one snapshot
+ * stands for in a solve. A framework that declares none answers none.
  * @summary Read a network's snapshot weightings.
  */
-
 export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -1284,25 +1309,45 @@ export type GetNetworkSnapshotWeightingsSuspenseQueryResult = NonNullable<Awaite
 export type GetNetworkSnapshotWeightingsSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * Every snapshot weighting the network's framework declares, with one value
+ * for each snapshot. A snapshot weighting is the number of hours one snapshot
+ * stands for in a solve. A framework that declares none answers none.
+ * @summary Read a network's snapshot weightings.
+ */
 export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
- project: string,
-    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every snapshot weighting the network's framework declares, with one value
+ * for each snapshot. A snapshot weighting is the number of hours one snapshot
+ * stands for in a solve. A framework that declares none answers none.
+ * @summary Read a network's snapshot weightings.
+ */
 export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Every snapshot weighting the network's framework declares, with one value
+ * for each snapshot. A snapshot weighting is the number of hours one snapshot
+ * stands for in a solve. A framework that declares none answers none.
  * @summary Read a network's snapshot weightings.
  */
-
+export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every snapshot weighting the network's framework declares, with one value
+ * for each snapshot. A snapshot weighting is the number of hours one snapshot
+ * stands for in a solve. A framework that declares none answers none.
+ * @summary Read a network's snapshot weightings.
+ */
 export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -1408,6 +1453,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WriteNetworkSnapshotWeightingsMutationVariables = {project: string;name: string;data: SnapshotWeightings}
 
     /**
+ * Saves a new version holding the weightings sent, in place of every one the
+ * network held. A weighting the framework declares and the body leaves out is
+ * 1 at every snapshot. Its results are dropped and the network reports
+ * `not_run`, as for any other edit. The weightings the network already holds
+ * write nothing, and the body reports the current version, whatever
+ * `If-Match` says.
+ *
+ * The weightings change no timestep label, so they can be written while the
+ * network holds input series.
  * @summary Replace a network's snapshot weightings.
  */
 export const useWriteNetworkSnapshotWeightings = <TError = ErrorType<Error>,
@@ -2036,6 +2090,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * solved again; the results of earlier versions stay readable with `version`.
  * Keeping every label writes nothing, and the body reports the current version,
  * whatever `If-Match` says. A network holding no series is sliced the same way.
+ *
+ * Each snapshot weighting keeps the value of each kept snapshot. `warnings`
+ * says what the version answered holds that a solve may not expect, such as
+ * investment costs charged for part of a year (`part-year-investment`).
  * @summary Keep some of a network's timesteps, cutting every series to them.
  */
 export const useSliceNetworkTimesteps = <TError = ErrorType<Error>,
@@ -3905,8 +3963,9 @@ export type CompareNetworkVersionsQueryError = ErrorType<Error>
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
- * the description, the custom constraints by name, and the input series by
- * identity and length. Each version's results are left out, and no series'
+ * the description, the custom constraints by name, the snapshot weightings
+ * by name, and the input series by identity and length. Each version's
+ * results are left out, and no series'
  * values are read, so this is cheap whatever the network's size.
  *
  * Comparing a version with itself answers no difference. A file-backed
@@ -3929,8 +3988,9 @@ export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof comp
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
- * the description, the custom constraints by name, and the input series by
- * identity and length. Each version's results are left out, and no series'
+ * the description, the custom constraints by name, the snapshot weightings
+ * by name, and the input series by identity and length. Each version's
+ * results are left out, and no series'
  * values are read, so this is cheap whatever the network's size.
  *
  * Comparing a version with itself answers no difference. A file-backed
@@ -3953,8 +4013,9 @@ export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof comp
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
- * the description, the custom constraints by name, and the input series by
- * identity and length. Each version's results are left out, and no series'
+ * the description, the custom constraints by name, the snapshot weightings
+ * by name, and the input series by identity and length. Each version's
+ * results are left out, and no series'
  * values are read, so this is cheap whatever the network's size.
  *
  * Comparing a version with itself answers no difference. A file-backed
@@ -3971,8 +4032,9 @@ export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof comp
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
- * the description, the custom constraints by name, and the input series by
- * identity and length. Each version's results are left out, and no series'
+ * the description, the custom constraints by name, the snapshot weightings
+ * by name, and the input series by identity and length. Each version's
+ * results are left out, and no series'
  * values are read, so this is cheap whatever the network's size.
  *
  * Comparing a version with itself answers no difference. A file-backed
@@ -4026,8 +4088,9 @@ export type CompareNetworkVersionsSuspenseQueryError = ErrorType<Error>
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
- * the description, the custom constraints by name, and the input series by
- * identity and length. Each version's results are left out, and no series'
+ * the description, the custom constraints by name, the snapshot weightings
+ * by name, and the input series by identity and length. Each version's
+ * results are left out, and no series'
  * values are read, so this is cheap whatever the network's size.
  *
  * Comparing a version with itself answers no difference. A file-backed
@@ -4044,8 +4107,9 @@ export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typ
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
- * the description, the custom constraints by name, and the input series by
- * identity and length. Each version's results are left out, and no series'
+ * the description, the custom constraints by name, the snapshot weightings
+ * by name, and the input series by identity and length. Each version's
+ * results are left out, and no series'
  * values are read, so this is cheap whatever the network's size.
  *
  * Comparing a version with itself answers no difference. A file-backed
@@ -4062,8 +4126,9 @@ export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typ
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
- * the description, the custom constraints by name, and the input series by
- * identity and length. Each version's results are left out, and no series'
+ * the description, the custom constraints by name, the snapshot weightings
+ * by name, and the input series by identity and length. Each version's
+ * results are left out, and no series'
  * values are read, so this is cheap whatever the network's size.
  *
  * Comparing a version with itself answers no difference. A file-backed
@@ -4080,8 +4145,9 @@ export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typ
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
- * the description, the custom constraints by name, and the input series by
- * identity and length. Each version's results are left out, and no series'
+ * the description, the custom constraints by name, the snapshot weightings
+ * by name, and the input series by identity and length. Each version's
+ * results are left out, and no series'
  * values are read, so this is cheap whatever the network's size.
  *
  * Comparing a version with itself answers no difference. A file-backed
