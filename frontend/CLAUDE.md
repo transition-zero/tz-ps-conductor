@@ -409,6 +409,11 @@ its description, light and dark where the theme matters, at 1440x860. Take them 
 because raw links do not render while the repository is private. Retake them when a
 change alters a screen.
 
+**A commit to `pr-assets` runs the hooks, never `--no-verify`.** TruffleHog skips binary
+PNGs, so the hook guards nothing there; what protects the repository is the screen
+itself. Take screenshots only against a local or stub API with scratch storage, never a
+deployed one, and look at each image before committing it.
+
 ## Style
 
 This repository will be public. No internal links, no private repository names, no
