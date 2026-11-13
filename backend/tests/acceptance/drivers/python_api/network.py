@@ -7,9 +7,14 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from tz_ps_datawarehouse import VersionConflictError
-from tz_ps_models.errors import InvalidSnapshotWeightingsError, PartYearInvestmentWarning
+from tz_ps_models import CustomConstraint
+from tz_ps_models.errors import (
+    InvalidNetworkValuesError,
+    InvalidSnapshotWeightingsError,
+    PartYearInvestmentWarning,
+)
 
-from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots
+from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import discover_frameworks
 
@@ -34,7 +39,9 @@ class PythonNetworkDriver:
         self._series: dict[SeriesKey, tuple[float, ...]] = {}
         self._versions_before: list[VersionInfo] = []
         self._version_read: VersionId | None = None
-        self._refusal: InvalidSnapshotWeightingsError | VersionConflictError | None = None
+        self._refusal: (
+            InvalidSnapshotWeightingsError | InvalidNetworkValuesError | VersionConflictError | None
+        ) = None
         self._comparison: VersionComparison | None = None
         self._unsaved: Network | None = None
         self._slice_warnings: list[str] = []
@@ -65,9 +72,7 @@ class PythonNetworkDriver:
         built.timesteps = build_snapshots(template.snapshots, template.spacing_hours)
         for component in template.components:
             built.add_component(component.component_type, component.name, **component.attributes)
-        built.snapshot_weightings = {
-            name: [value] * template.snapshots for name, value in template.weightings.items()
-        }
+        built.snapshot_weightings = template.expand_weightings()
         self._save_new(project, built)
 
     def has_network_from_before(
@@ -88,8 +93,28 @@ class PythonNetworkDriver:
         network.save(title=_TITLE)
         self._series[(component_type, component, attribute)] = tuple(values)
 
+    def set_series(
+        self, component_type: str, component: str, attribute: str, values: Sequence[float]
+    ) -> None:
+        self._start_action()
+        network = self._get_project().get_network(self._name)
+        try:
+            network.update_component(component_type, component, set={attribute: list(values)})
+            network.save(title=_TITLE)
+        except InvalidNetworkValuesError as refusal:
+            self._refusal = refusal
+
+    def has_constraint(self, name: str, expression: str) -> None:
+        project = self._get_project()
+        held = project.get_network_record(self._name).constraints
+        project.update_constraints(
+            self._name,
+            [*held, CustomConstraint(name=name, expression=expression)],
+            title=_TITLE,
+        )
+
     def has_weighting(self, name: str, values: Weighting) -> None:
-        self._update_weightings({name: self._expand(values)})
+        self._update_weightings({name: expand_weighting(values, self.count_snapshots())})
 
     def has_all_weightings(self, value: float) -> None:
         self._update_weightings(self._expand_all(value))
@@ -104,7 +129,7 @@ class PythonNetworkDriver:
 
     def set_weighting(self, name: str, values: Weighting) -> None:
         self._start_action()
-        self._try_update_weightings({name: self._expand(values)})
+        self._try_update_weightings({name: expand_weighting(values, self.count_snapshots())})
 
     def set_all_weightings(self, value: float, *, unsaved: bool = False) -> None:
         self._start_action()
@@ -162,8 +187,20 @@ class PythonNetworkDriver:
             raise AssertionError("expected a network object with unsaved changes, found none")
         self._unsaved.save(title=_TITLE)
 
+    def count_snapshots(self) -> int:
+        return len(self._get_project().get_network_record(self._name).timesteps)
+
+    def read_weighting(self, name: str) -> list[float]:
+        network = self._get_project().get_network_without_series_values(self._name)
+        held = network.snapshot_weightings.get(name)
+        if held is None:
+            raise AssertionError(f"expected the network to hold the {name} weighting")
+        return [float(value) for value in held]
+
     def confirm_weighting(self, name: str, values: Weighting) -> None:
-        self._confirm_weightings(self._name, {name: self._expand(values)})
+        self._confirm_weightings(
+            self._name, {name: expand_weighting(values, self.count_snapshots())}
+        )
 
     def confirm_all_weightings(self, value: float) -> None:
         self._confirm_weightings(self._name, self._expand_all(value))
@@ -241,7 +278,9 @@ class PythonNetworkDriver:
                 raise AssertionError(f"expected {name!r} listed unchanged, found {entry}")
 
     def confirm_refused(self, reason: str) -> None:
-        if not isinstance(self._refusal, InvalidSnapshotWeightingsError):
+        if not isinstance(
+            self._refusal, (InvalidSnapshotWeightingsError, InvalidNetworkValuesError)
+        ):
             raise AssertionError(f"expected a refusal because {reason}, found {self._refusal!r}")
         messages = [problem.message for problem in self._refusal.problems]
         if reason not in messages:
@@ -287,17 +326,10 @@ class PythonNetworkDriver:
         except (InvalidSnapshotWeightingsError, VersionConflictError) as refusal:
             self._refusal = refusal
 
-    def _count_snapshots(self) -> int:
-        return len(self._get_project().get_network_record(self._name).timesteps)
-
-    def _expand(self, values: Weighting) -> list[float]:
-        if isinstance(values, Sequence):
-            return [float(value) for value in values]
-        return [float(values)] * self._count_snapshots()
-
     def _expand_all(self, value: float) -> dict[str, list[float]]:
         names = self._get_project().get_network(self._name).snapshot_weightings
-        return {name: self._expand(value) for name in names}
+        count = self.count_snapshots()
+        return {name: expand_weighting(value, count) for name in names}
 
     def _confirm_weightings(self, name: str, expected: Mapping[str, Sequence[float]]) -> None:
         self._compare_weightings(self._get_project().get_network(name), expected)

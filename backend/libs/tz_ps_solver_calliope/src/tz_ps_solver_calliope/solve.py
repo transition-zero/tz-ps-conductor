@@ -129,7 +129,6 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
                 **series,
                 **{(frame.component_type, frame.attribute): frame.frame for frame in placed.frames},
             },
-            len(document.timesteps),
         )
         measure_values = build_measure_values(outputs)
         constraint_values = build_constraint_values(
@@ -152,7 +151,6 @@ def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | Non
         document.model,
         read_constants(document.model),
         _read_series(request.handover, document.timesteps, limits),
-        len(document.timesteps),
     )
     write_run_values(
         request.handover,

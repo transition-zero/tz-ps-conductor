@@ -1,30 +1,44 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from tests.acceptance.drivers.interfaces import RunDriver
+from pydantic import JsonValue
+
+from tests.acceptance.drivers.interfaces import RunDriver, SeriesKey
 from tests.acceptance.dsl.templates import TEMPLATES, Reference
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-
-    from pydantic import JsonValue
+    from collections.abc import Sequence
 
     from tests.acceptance.dsl.root import Dsl
     from tests.acceptance.dsl.templates import NetworkTemplate
 
-_SOLVER = {"solver": "highs"}
+_SOLVER_BY_FRAMEWORK: Mapping[str, Mapping[str, JsonValue]] = {
+    "PyPSA": {"solver": "highs"},
+    "Calliope": {},
+}
 
 _COMPONENT = re.compile(r'(?P<component_type>\w+) "(?P<name>[^"]+)"')
 
 _COMPONENT_TYPES = {"generator": "Generator", "load": "Load"}
+
+_OUTPUTS: Mapping[str, tuple[SeriesKey, ...]] = {
+    "wind": (("Generator", "wind", "p"),),
+    "load": (("Load", "demand", "p"),),
+}
+"""The outputs each word of a share names, in the networks of the templates."""
+
+_SNAPSHOT_WEIGHTINGS = {"objective weighting": "objective", "generators weighting": "generators"}
+_UNWEIGHTED = "every snapshot weighted 1"
 
 
 class RunDsl:
     def __init__(self, root: Dsl) -> None:
         self._root = root
         self._template: NetworkTemplate | None = None
+        self._framework = "PyPSA"
         self._snapshots: Sequence[str] = ()
 
     @property
@@ -33,6 +47,10 @@ class RunDsl:
 
     def hold_template(self, template: NetworkTemplate) -> None:
         self._template = template
+        self._framework = template.framework
+
+    def hold_framework(self, framework: str) -> None:
+        self._framework = framework
 
     def hold_snapshots(self, snapshots: Sequence[str]) -> None:
         self._snapshots = snapshots
@@ -42,17 +60,43 @@ class RunDsl:
             {} if self._template is None else self._template.solve_params
         )
         self._driver.solve(
-            self._root.project.name, self._root.project.network_name, {**_SOLVER, **held}
+            self._root.project.name,
+            self._root.project.network_name,
+            self._framework,
+            {**_get_solver_params(self._framework), **held},
         )
 
     def confirm_succeeded(self) -> None:
         self._driver.confirm_succeeded()
 
-    def confirm_objective_matches_reference(self, template: str) -> None:
-        objective = _get_reference(template).objective
+    def confirm_objective_matches_reference(
+        self, template: str, constraints: Sequence[str] = ()
+    ) -> None:
+        reference = _get_reference(template)
+        objective = (
+            reference.constrained_objectives.get(tuple(constraints))
+            if constraints
+            else reference.objective
+        )
         if objective is None:
-            raise ValueError(f"template {template!r} records no reference objective")
+            raise ValueError(
+                f"template {template!r} records no reference objective with constraints "
+                f"{list(constraints)}"
+            )
         self._driver.confirm_objective_matches_reference(objective)
+
+    def confirm_constraint_binding(self, name: str) -> None:
+        self._driver.confirm_constraint_binding(name)
+
+    def confirm_share(self, supply: str, demand: str, share: float, weighting: str) -> None:
+        self._driver.confirm_share(
+            _OUTPUTS[supply], _OUTPUTS[demand], self._read_weights(weighting), share
+        )
+
+    def confirm_not_share(self, supply: str, demand: str, share: float, weighting: str) -> None:
+        self._driver.confirm_not_share(
+            _OUTPUTS[supply], _OUTPUTS[demand], self._read_weights(weighting), share
+        )
 
     def confirm_prices_match_reference(self, template: str) -> None:
         prices = _get_reference(template).prices
@@ -86,6 +130,23 @@ class RunDsl:
             )
         index = position - 1
         self._driver.confirm_solve_refused(f"{weighting}[{index}]", self._snapshots[index])
+
+    def _read_weights(self, weighting: str) -> list[float]:
+        """``weighting`` is the modeller's words, as ``generators weighting``."""
+        network = self._root.network
+        if weighting in _SNAPSHOT_WEIGHTINGS:
+            return network.read_weighting(_SNAPSHOT_WEIGHTINGS[weighting])
+        if weighting == _UNWEIGHTED:
+            return [1.0] * network.count_snapshots()
+        raise ValueError(f"{weighting!r} names no weighting")
+
+
+def _get_solver_params(framework: str) -> Mapping[str, JsonValue]:
+    """A framework name is matched whatever its case, as Composer matches it."""
+    for name, params in _SOLVER_BY_FRAMEWORK.items():
+        if name.casefold() == framework.casefold():
+            return params
+    raise ValueError(f"{framework!r} names no framework the run DSL solves")
 
 
 def _get_reference(template: str) -> Reference:

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from pydantic import JsonValue
 from tz_ps_testing.paths import BACKEND
+
+from tests.acceptance.drivers.interfaces import Weighting
 
 _FIRST_SNAPSHOT = "2030-01-01T00:00:00"
 
@@ -28,6 +30,8 @@ class Reference:
     measures: Mapping[tuple[str, str, str], tuple[float, ...]] = field(default_factory=dict)
     """Each measure of a component at each snapshot, keyed by the measure, the component
     type and the component's name."""
+    constrained_objectives: Mapping[tuple[str, ...], float] = field(default_factory=dict)
+    """The objective with custom constraints added, keyed by the constraints' names."""
 
 
 @dataclass(frozen=True)
@@ -36,9 +40,15 @@ class BuiltTemplate:
     snapshots: int
     spacing_hours: int
     components: tuple[TemplateComponent, ...]
-    weightings: Mapping[str, float] = field(default_factory=dict)
+    weightings: Mapping[str, Weighting] = field(default_factory=dict)
     solve_params: Mapping[str, JsonValue] = field(default_factory=dict)
     reference: Reference = field(default_factory=Reference)
+
+    def expand_weightings(self) -> dict[str, list[float]]:
+        return {
+            name: expand_weighting(values, self.snapshots)
+            for name, values in self.weightings.items()
+        }
 
 
 @dataclass(frozen=True)
@@ -50,6 +60,12 @@ class FileTemplate:
 
 
 NetworkTemplate = BuiltTemplate | FileTemplate
+
+
+def expand_weighting(values: Weighting, snapshots: int) -> list[float]:
+    if isinstance(values, Sequence):
+        return [float(value) for value in values]
+    return [float(values)] * snapshots
 
 
 def build_snapshots(count: int, spacing_hours: int) -> list[str]:
@@ -105,8 +121,8 @@ _EXPANSION_COMPONENTS = (
 )
 
 
-def _set_carrier(component: TemplateComponent, carrier: str) -> TemplateComponent:
-    return replace(component, attributes={**component.attributes, "carrier": carrier})
+def _update(component: TemplateComponent, **attributes: object) -> TemplateComponent:
+    return replace(component, attributes={**component.attributes, **attributes})
 
 
 # Every reference value below was computed once with PyPSA 1.4.0 and HiGHS 1.15.1: the
@@ -115,7 +131,9 @@ def _set_carrier(component: TemplateComponent, carrier: str) -> TemplateComponen
 # `n.objective`, and each template's objective constant is 0. Each per-snapshot measure is
 # its `n.statistics` call with `groupby_time=False`, `round=0` and `drop_zero=False`, times
 # the snapshot weighting decision 6 of `docs/specs/2026-11-06-snapshot-weightings-design.md`
-# gives it; `opex` is that for each of its `cost_types`, summed.
+# gives it; `opex` is that for each of its `cost_types`, summed. A constrained objective
+# adds the constraint through `extra_functionality` as linopy rows written by hand, each
+# sum over snapshots weighted by the generators weighting.
 
 _THREE_HOURLY_EXPANSION = BuiltTemplate(
     framework="PyPSA",
@@ -135,7 +153,7 @@ _THREE_HOURLY_CO2_LIMIT = BuiltTemplate(
         TemplateComponent("Carrier", "gas", {"co2_emissions": 0.4}),
         TemplateComponent("Carrier", "wind", {"co2_emissions": 0.0}),
         *(
-            _set_carrier(component, component.name) if component in (_GAS, _WIND) else component
+            _update(component, carrier=component.name) if component in (_GAS, _WIND) else component
             for component in _EXPANSION_COMPONENTS
         ),
         TemplateComponent(
@@ -251,6 +269,23 @@ _UNEQUAL_WEIGHTINGS = BuiltTemplate(
     ),
 )
 
+_VARYING_WEIGHTINGS = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=6,
+    spacing_hours=1,
+    weightings={"objective": (3, 1, 2, 4, 1, 2), "generators": (1, 2, 3, 1, 4, 2)},
+    components=(
+        TemplateComponent("Bus", "electricity", {}),
+        TemplateComponent(
+            "Load", "demand", {"bus": "electricity", "p_set": [50, 70, 40, 90, 60, 80]}
+        ),
+        # Gas is cheap enough to run that wind is built only to meet the wind share.
+        _update(_GAS, carrier="gas", marginal_cost=10.0),
+        _update(_WIND, carrier="wind", p_max_pu=[0.8, 0.3, 0.6, 0.2, 0.9, 0.5]),
+    ),
+    reference=Reference(constrained_objectives={("wind share",): 19961.939486671803}),
+)
+
 TEMPLATES: Mapping[str, NetworkTemplate] = {
     "model energy": FileTemplate(
         "PyPSA",
@@ -262,6 +297,7 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
     "three-hourly maintenance": _THREE_HOURLY_MAINTENANCE,
     "three-hourly pipeline": _THREE_HOURLY_PIPELINE,
     "unequal weightings": _UNEQUAL_WEIGHTINGS,
+    "varying weightings": _VARYING_WEIGHTINGS,
     "national scale": FileTemplate(
         "Calliope", BACKEND / "tests" / "fixtures" / "calliope" / "national_scale.nc"
     ),

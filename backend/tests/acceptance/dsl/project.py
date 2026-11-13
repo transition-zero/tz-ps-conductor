@@ -49,6 +49,7 @@ class ProjectDsl:
             ],
         )
         self._root.network.hold_snapshots(snapshots)
+        self._root.run.hold_framework(framework)
         self._root.run.hold_snapshots(labels)
 
     def has_network_from_template(self, template: str) -> None:

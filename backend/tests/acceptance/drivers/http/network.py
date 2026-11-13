@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from tests.acceptance.drivers.http.api import HttpDriver, expect
-from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots
+from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
 
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import SeriesKey, Weighting
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 _PYTHON_ONLY = "the http driver has no network object to change before a save"
 _REFUSALS = {httpx.codes.PRECONDITION_FAILED, httpx.codes.UNPROCESSABLE_ENTITY}
+_REFUSED_VALUES = ("invalid-snapshot-weightings", "invalid-network-values")
 _SPELLING_BY_NON_FINITE = {math.inf: "Infinity", -math.inf: "-Infinity"}
 
 
@@ -24,10 +25,8 @@ class HttpNetworkDriver(HttpDriver):
         super().__init__(base_url)
         self._project = ""
         self._name = ""
-        self._framework = ""
         self._copy_name: str | None = None
         self._series: dict[SeriesKey, tuple[float, ...]] = {}
-        self._url_tokens: dict[str, str] = {}
         self._versions_before: list[str] = []
         self._version_read: str | None = None
         self._refusal: httpx.Response | None = None
@@ -61,9 +60,7 @@ class HttpNetworkDriver(HttpDriver):
         for component in template.components:
             self._add_component(component.component_type, component.name, component.attributes)
         if template.weightings:
-            written = self._write_weightings(
-                {name: [value] * template.snapshots for name, value in template.weightings.items()}
-            )
+            written = self._write_weightings(template.expand_weightings())
             expect(written, httpx.codes.OK)
 
     def has_network_from_before(
@@ -83,8 +80,30 @@ class HttpNetworkDriver(HttpDriver):
         self._write_series(component_type, component, attribute, values)
         self._series[(component_type, component, attribute)] = tuple(values)
 
+    def set_series(
+        self, component_type: str, component: str, attribute: str, values: Sequence[float]
+    ) -> None:
+        self._start_action()
+        response = self._send_series(component_type, component, attribute, values)
+        if response.status_code in _REFUSALS:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.OK)
+
+    def has_constraint(self, name: str, expression: str) -> None:
+        held = self._read_network(self._name)["constraints"]
+        response = self._send(
+            "PUT",
+            f"{self._network_path()}/constraints",
+            json={"constraints": [*held, {"name": name, "expression": expression}]},
+        )
+        expect(response, httpx.codes.OK)
+
     def has_weighting(self, name: str, values: Weighting) -> None:
-        expect(self._write_weightings({name: self._expand(values)}), httpx.codes.OK)
+        expect(
+            self._write_weightings({name: expand_weighting(values, self.count_snapshots())}),
+            httpx.codes.OK,
+        )
 
     def has_all_weightings(self, value: float) -> None:
         expect(self._write_weightings(self._expand_all(value)), httpx.codes.OK)
@@ -100,7 +119,7 @@ class HttpNetworkDriver(HttpDriver):
 
     def set_weighting(self, name: str, values: Weighting) -> None:
         self._start_action()
-        self._try_write_weightings({name: self._expand(values)})
+        self._try_write_weightings({name: expand_weighting(values, self.count_snapshots())})
 
     def set_all_weightings(self, value: float, *, unsaved: bool = False) -> None:
         if unsaved:
@@ -156,8 +175,19 @@ class HttpNetworkDriver(HttpDriver):
     def save(self) -> None:
         raise NotImplementedError(_PYTHON_ONLY)
 
+    def count_snapshots(self) -> int:
+        return len(self._read_network(self._name)["timesteps"])
+
+    def read_weighting(self, name: str) -> list[float]:
+        held = self._read_weightings(self._name).get(name)
+        if held is None:
+            raise AssertionError(f"expected the network to hold the {name} weighting")
+        return [float(value) for value in held]
+
     def confirm_weighting(self, name: str, values: Weighting) -> None:
-        self._confirm_weightings(self._name, {name: self._expand(values)})
+        self._confirm_weightings(
+            self._name, {name: expand_weighting(values, self.count_snapshots())}
+        )
 
     def confirm_all_weightings(self, value: float) -> None:
         self._confirm_weightings(self._name, self._expand_all(value))
@@ -253,9 +283,7 @@ class HttpNetworkDriver(HttpDriver):
                 raise AssertionError(f"expected {name!r} listed unchanged, found {entry}")
 
     def confirm_refused(self, reason: str) -> None:
-        refusal = self._get_refusal(
-            httpx.codes.UNPROCESSABLE_ENTITY, "invalid-snapshot-weightings", reason
-        )
+        refusal = self._get_refusal(httpx.codes.UNPROCESSABLE_ENTITY, _REFUSED_VALUES, reason)
         messages = [error["message"] for error in refusal.get("errors", [])]
         if reason not in messages:
             raise AssertionError(f"expected a refusal because {reason}, found {messages}")
@@ -263,7 +291,7 @@ class HttpNetworkDriver(HttpDriver):
     def confirm_refused_as_stale(self) -> None:
         self._get_refusal(
             httpx.codes.PRECONDITION_FAILED,
-            "precondition-failed",
+            ("precondition-failed",),
             "the network changed since it was read",
         )
 
@@ -307,18 +335,13 @@ class HttpNetworkDriver(HttpDriver):
     def _write_series(
         self, component_type: str, component: str, attribute: str, values: Sequence[float]
     ) -> None:
-        body = {self._get_url_token(component_type): {attribute: {component: list(values)}}}
-        expect(self._send("PATCH", f"{self._network_path()}/series", json=body), httpx.codes.OK)
+        expect(self._send_series(component_type, component, attribute, values), httpx.codes.OK)
 
-    def _get_url_token(self, component_type: str) -> str:
-        if not self._url_tokens:
-            response = self._send("GET", f"/frameworks/{self._framework}/component-types")
-            expect(response, httpx.codes.OK)
-            self._url_tokens = {
-                summary["component_type"]: summary["url_token"]
-                for summary in response.json()["items"]
-            }
-        return self._url_tokens[component_type]
+    def _send_series(
+        self, component_type: str, component: str, attribute: str, values: Sequence[float]
+    ) -> httpx.Response:
+        body = {self._get_url_token(component_type): {attribute: {component: list(values)}}}
+        return self._send("PATCH", f"{self._network_path()}/series", json=body)
 
     def _write_weightings(self, weightings: Mapping[str, Sequence[float]]) -> httpx.Response:
         headers = {} if self._version_read is None else {"If-Match": self._version_read}
@@ -336,14 +359,15 @@ class HttpNetworkDriver(HttpDriver):
             return
         expect(response, httpx.codes.OK)
 
-    def _get_refusal(self, status: int, slug: str, reason: str) -> dict[str, Any]:
+    def _get_refusal(self, status: int, slugs: Collection[str], reason: str) -> dict[str, Any]:
         refusal = self._refusal
         if refusal is None:
             raise AssertionError(f"expected a refusal because {reason}, found none")
         problem: dict[str, Any] = refusal.json()
-        if (refusal.status_code, problem.get("type")) != (status, f"/problems/{slug}"):
+        types = {f"/problems/{slug}" for slug in slugs}
+        if refusal.status_code != status or problem.get("type") not in types:
             raise AssertionError(
-                f"expected a {status} /problems/{slug} because {reason}, found "
+                f"expected a {status} of {sorted(types)} because {reason}, found "
                 f"{refusal.status_code}: {refusal.text}"
             )
         return problem
@@ -373,14 +397,6 @@ class HttpNetworkDriver(HttpDriver):
 
     def _start_action(self) -> None:
         self._versions_before = self._list_versions()
-
-    def _count_snapshots(self) -> int:
-        return len(self._read_network(self._name)["timesteps"])
-
-    def _expand(self, values: Weighting) -> list[float]:
-        if isinstance(values, Sequence):
-            return [float(value) for value in values]
-        return [float(values)] * self._count_snapshots()
 
     def _expand_all(self, value: float) -> dict[str, list[float]]:
         return {

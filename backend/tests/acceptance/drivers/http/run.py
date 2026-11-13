@@ -2,21 +2,25 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import JsonValue
 
 from tests.acceptance.drivers.http.api import HttpDriver, expect
-from tests.acceptance.drivers.pypsa_import import FRAMEWORK
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
     confirm_idle_snapshots,
+    confirm_not_share,
+    confirm_share,
     confirm_sums_to_total,
     confirm_values,
 )
 from tests.support.waits import wait_until
+
+if TYPE_CHECKING:
+    from tests.acceptance.drivers.interfaces import SeriesKey
 
 _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
@@ -29,9 +33,11 @@ class HttpRunDriver(HttpDriver):
         self._run: dict[str, Any] | None = None
         self._refusal: httpx.Response | None = None
         self._results: dict[str, Any] | None = None
-        self._url_tokens: dict[str, str] = {}
 
-    def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
+    def solve(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
+        self._framework = framework
         response = self._send(
             "POST",
             f"/projects/{project}/networks/{network}/runs",
@@ -63,6 +69,12 @@ class HttpRunDriver(HttpDriver):
         if not math.isclose(found, objective, rel_tol=TOLERANCE):
             raise AssertionError(f"expected the objective {objective!r}, found {found!r}")
 
+    def confirm_constraint_binding(self, name: str) -> None:
+        held = {result["name"]: result for result in self._get_results()["constraints"]}
+        found = held.get(name)
+        if found is None or found["binding"] is not True:
+            raise AssertionError(f"expected the constraint {name!r} binding, found {found}")
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         for bus, expected in prices.items():
             confirm_values(
@@ -82,6 +94,24 @@ class HttpRunDriver(HttpDriver):
         confirm_sums_to_total(
             f"{measure} of {component_type} {component!r}", row["values"], row["total"]
         )
+
+    def confirm_share(
+        self,
+        supply: Sequence[SeriesKey],
+        demand: Sequence[SeriesKey],
+        weights: Sequence[float],
+        share: float,
+    ) -> None:
+        confirm_share(self._read_outputs(supply), self._read_outputs(demand), weights, share)
+
+    def confirm_not_share(
+        self,
+        supply: Sequence[SeriesKey],
+        demand: Sequence[SeriesKey],
+        weights: Sequence[float],
+        share: float,
+    ) -> None:
+        confirm_not_share(self._read_outputs(supply), self._read_outputs(demand), weights, share)
 
     def confirm_idle_snapshots(self, generator: str, count: int) -> None:
         confirm_idle_snapshots(generator, self._read_series("Generator", generator, "p"), count)
@@ -147,6 +177,9 @@ class HttpRunDriver(HttpDriver):
             )
         return rows[0]
 
+    def _read_outputs(self, keys: Sequence[SeriesKey]) -> list[list[float]]:
+        return [self._read_series(*key) for key in keys]
+
     def _read_series(self, component_type: str, name: str, attribute: str) -> list[float]:
         outputs = self._get_results()["outputs"]
         values = outputs.get(self._get_url_token(component_type), {}).get(attribute, {}).get(name)
@@ -156,16 +189,6 @@ class HttpRunDriver(HttpDriver):
                 f"found {values!r}"
             )
         return [float(value) for value in values]
-
-    def _get_url_token(self, component_type: str) -> str:
-        if not self._url_tokens:
-            response = self._send("GET", f"/frameworks/{FRAMEWORK}/component-types")
-            expect(response, httpx.codes.OK)
-            self._url_tokens = {
-                summary["component_type"]: summary["url_token"]
-                for summary in response.json()["items"]
-            }
-        return self._url_tokens[component_type]
 
 
 def _is_refused_weighting(response: httpx.Response) -> bool:
