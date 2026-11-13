@@ -1,0 +1,106 @@
+import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import { Button } from "#/ui/components/button";
+import { Input } from "#/ui/components/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/ui/components/select";
+
+// The types a variable takes, as the fluent API spells them.
+const TYPES = ["NetworkRef", "str", "int", "float", "bool"] as const;
+
+const NEW_NAME = "new_variable";
+
+export function WorkflowVariablesPanel({
+	variables,
+	onChange,
+}: {
+	variables: readonly WorkflowVariable[];
+	onChange: (variables: WorkflowVariable[]) => void;
+}) {
+	return (
+		<fieldset aria-label="Variables" className="flex flex-col gap-2">
+			{variables.map((variable, index) => (
+				<VariableRow
+					key={variable.name}
+					variable={variable}
+					onChange={(next) =>
+						onChange(variables.map((held, at) => (at === index ? next : held)))
+					}
+					onRemove={() =>
+						onChange(variables.filter((_held, at) => at !== index))
+					}
+				/>
+			))}
+			<Button
+				variant="outline"
+				size="sm"
+				className="self-start"
+				onClick={() => onChange([...variables, buildVariable(variables)])}
+			>
+				Add a variable
+			</Button>
+		</fieldset>
+	);
+}
+
+function VariableRow({
+	variable,
+	onChange,
+	onRemove,
+}: {
+	variable: WorkflowVariable;
+	onChange: (variable: WorkflowVariable) => void;
+	onRemove: () => void;
+}) {
+	return (
+		<fieldset aria-label={variable.name} className="flex items-end gap-2">
+			<Input
+				aria-label={`${variable.name}, name`}
+				value={variable.name}
+				onChange={(event) =>
+					onChange({ ...variable, name: event.target.value })
+				}
+			/>
+			<Select
+				value={variable.type}
+				onValueChange={(next) =>
+					next !== null && onChange({ ...variable, type: next })
+				}
+			>
+				<SelectTrigger aria-label={`${variable.name}, type`} size="sm">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{TYPES.map((type) => (
+						<SelectItem key={type} value={type}>
+							{type}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			<Button variant="ghost" size="sm" onClick={onRemove}>
+				Remove
+			</Button>
+		</fieldset>
+	);
+}
+
+// A network variable names a framework, which a run reads to pin its network.
+function buildVariable(held: readonly WorkflowVariable[]): WorkflowVariable {
+	const taken = new Set(held.map((variable) => variable.name));
+	let name = NEW_NAME;
+	for (let count = 2; taken.has(name); count += 1) {
+		name = `${NEW_NAME}_${count}`;
+	}
+	return { name, type: "float" };
+}
+
+export function listNetworkVariables(
+	variables: readonly WorkflowVariable[],
+): WorkflowVariable[] {
+	return variables.filter((variable) => variable.type === "NetworkRef");
+}
