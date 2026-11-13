@@ -80,6 +80,20 @@ export interface FlowGroup {
 
 export type FlowItem = FlowBox | FlowNote | FlowGroup;
 
+export interface FlowPlace {
+	x: number;
+	y: number;
+}
+
+// The graph a modeller edits: where each moved node sits, which node is selected, and a
+// report of each move and each selection.
+export interface FlowEditing {
+	places: Readonly<Record<string, FlowPlace>>;
+	selectedId?: string;
+	onMove: (id: string, place: FlowPlace) => void;
+	onSelect: (id: string | undefined) => void;
+}
+
 // An edge beside the column, for a node that reads one other than the node above it.
 export interface FlowLink {
 	from: string;
@@ -140,6 +154,17 @@ interface Size {
 interface Point {
 	x: number;
 	y: number;
+}
+
+export function withEditing(
+	nodes: readonly FlowNode[],
+	editing: FlowEditing,
+): FlowNode[] {
+	return nodes.map((node) => ({
+		...node,
+		position: editing.places[node.id] ?? node.position,
+		selected: node.id === editing.selectedId,
+	}));
 }
 
 export function layoutFlow(
