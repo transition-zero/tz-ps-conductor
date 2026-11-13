@@ -309,6 +309,7 @@ function MeasuresGrid({ measures }: { measures: Measures }) {
 						colId: `group:${key}`,
 						headerName: keyLabel(key),
 						key: (row) => row.group[index] ?? null,
+						compact: true,
 					}),
 				),
 				...measures.measures.map((measure, index) => {
@@ -316,7 +317,9 @@ function MeasuresGrid({ measures }: { measures: Measures }) {
 					return valueColumn<GroupRow>({
 						colId: `measure:${measure.name}`,
 						headerName: measureLabel(measure.name),
-						headerSubtitle: `${scale.unit}${isOverTime(measure) ? " · total over time" : ""}`,
+						headerSubtitle: scale.unit,
+						headerHint: isOverTime(measure) ? "Total over time" : undefined,
+						compact: true,
 						exportHeader: seriesHeader(measure.name, scale.unit),
 						divisor: scale.divisor,
 						cell: (row) => row.totals[index],

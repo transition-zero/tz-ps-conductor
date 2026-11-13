@@ -11,22 +11,22 @@ export function TopBar() {
 	const { project, name } = useParams({ strict: false });
 
 	return (
-		<header className="flex h-shell-top shrink-0 items-center gap-4 border-b bg-card px-3">
+		<header className="sticky top-0 z-40 flex h-12 shrink-0 items-center gap-4 border-b border-border/55 bg-card/90 px-3 backdrop-blur-md">
 			<div className="@container flex min-w-0 flex-1 items-center gap-2">
 				<Link
 					to="/"
 					aria-label={t`Composer`}
-					className="group/home flex shrink-0 items-center gap-2 rounded-md pe-1 outline-none"
+					className="group/home flex shrink-0 items-center gap-2 rounded-sm pe-1 outline-none"
 				>
-					<span className="relative flex size-8 items-center justify-center rounded-md transition-colors group-hover/home:bg-accent group-focus-visible/home:bg-accent">
+					<span className="relative flex size-8 items-center justify-center rounded-sm transition-colors group-hover/home:bg-accent group-focus-visible/home:bg-accent">
 						<img
 							src={tzIcon}
 							alt=""
-							className="transition duration-base ease-standard motion-reduce:transition-none size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0 dark:brightness-0 dark:invert"
+							className="transition duration-200 ease-standard motion-reduce:transition-none size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0 dark:brightness-0 dark:invert"
 						/>
 						<HouseIcon
 							strokeWidth={1.75}
-							className="transition duration-base ease-standard motion-reduce:transition-none absolute size-4.5 scale-60 opacity-0 blur-xs group-hover/home:scale-100 group-hover/home:opacity-100 group-hover/home:blur-none group-focus-visible/home:scale-100 group-focus-visible/home:opacity-100 group-focus-visible/home:blur-none"
+							className="transition duration-200 ease-standard motion-reduce:transition-none absolute size-4.5 scale-60 opacity-0 blur-xs group-hover/home:scale-100 group-hover/home:opacity-100 group-hover/home:blur-none group-focus-visible/home:scale-100 group-focus-visible/home:opacity-100 group-focus-visible/home:blur-none"
 						/>
 					</span>
 					{project === undefined && (
@@ -43,7 +43,7 @@ export function TopBar() {
 					</>
 				)}
 			</div>
-			<div className="flex shrink-0 items-center gap-1">
+			<div className="flex shrink-0 items-center gap-1.5">
 				<HelpMenu />
 				<ThemeToggle />
 			</div>

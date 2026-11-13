@@ -16,3 +16,15 @@ export function findVersion(
 ): NetworkVersion | undefined {
 	return versions?.find((version) => version.version_id === id);
 }
+
+const REQUEST_NOTE = /^request urn:uuid:[0-9a-f-]{36}$/;
+
+// A version saved without a description keeps the request note, which names a log line.
+export function versionDescription(
+	version: NetworkVersion,
+): string | undefined {
+	const description = version.description?.trim();
+	return description && !REQUEST_NOTE.test(description)
+		? version.description
+		: undefined;
+}

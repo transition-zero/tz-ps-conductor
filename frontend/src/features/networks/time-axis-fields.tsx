@@ -43,6 +43,7 @@ import {
 	type StepChoice,
 	startProblem,
 	stepChoiceOf,
+	timestepLabel,
 	UNITS,
 	type Unit,
 	untilProblem,
@@ -206,7 +207,7 @@ function LabelsPreview({
 									<span className="w-12 shrink-0 text-end text-muted-foreground">
 										{formatCount(from + index + 1)}
 									</span>
-									<span className="truncate">{label}</span>
+									<span className="truncate">{timestepLabel(label)}</span>
 								</li>
 							))}
 						</ol>

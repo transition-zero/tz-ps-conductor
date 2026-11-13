@@ -159,6 +159,9 @@ test.describe("the expression editor", () => {
 
 		// Assert
 		await expect(reading).not.toContainText("is not an attribute");
+		// The preview lands after a debounce and grows the centred dialog, which moves
+		// the textarea under a click aimed before it.
+		await expect(reading).toContainText("Matches 3 components");
 
 		// Act
 		const width = (await box.boundingBox())?.width ?? 0;

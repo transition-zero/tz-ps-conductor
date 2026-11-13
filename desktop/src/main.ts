@@ -15,6 +15,7 @@ import {
 	type WebPreferences,
 } from "electron";
 import electronUpdater from "electron-updater";
+import { saveMovedConfigFile } from "./config-document.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
@@ -63,6 +64,11 @@ if (app.requestSingleInstanceLock()) {
 }
 
 function run(): void {
+	try {
+		saveMovedConfigFile(process.env, homedir());
+	} catch (error) {
+		console.error(`The config file was not saved: ${(error as Error).message}`);
+	}
 	const settings = readSettings(process.env, {
 		resourcesPath: process.resourcesPath,
 		home: homedir(),
