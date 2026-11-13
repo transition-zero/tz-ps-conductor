@@ -136,6 +136,7 @@ export function SolveOptionField({
 					value={rows}
 					onValueChange={onValueChange}
 					disabled={disabled}
+					errorId={isInvalid ? errorId : undefined}
 				/>
 			)}
 			{error}

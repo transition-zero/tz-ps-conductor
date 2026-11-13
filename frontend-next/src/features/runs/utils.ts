@@ -121,7 +121,8 @@ function rawValue(text: string): string | number | boolean {
 	if (trimmed === "true" || trimmed === "false") {
 		return trimmed === "true";
 	}
-	return DECIMAL.test(trimmed) ? Number(trimmed) : trimmed;
+	const number = Number(trimmed);
+	return DECIMAL.test(trimmed) && Number.isFinite(number) ? number : trimmed;
 }
 
 function parse(option: SolveOption, value: ChoiceValue): unknown {
@@ -192,10 +193,10 @@ export function problemOfChoice(
 	if (text === "") {
 		return undefined;
 	}
-	if (!DECIMAL.test(text)) {
+	const number = Number(text);
+	if (!DECIMAL.test(text) || !Number.isFinite(number)) {
 		return i18n._(msg`Enter a number.`);
 	}
-	const number = Number(text);
 	if (option.value_type === "integer" && !Number.isInteger(number)) {
 		return i18n._(msg`Enter a whole number.`);
 	}

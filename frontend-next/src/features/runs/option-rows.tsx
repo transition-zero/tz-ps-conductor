@@ -10,11 +10,13 @@ export function OptionRows({
 	value,
 	onValueChange,
 	disabled,
+	errorId,
 }: {
 	keys: string[];
 	value: RawRow[];
 	onValueChange: (rows: RawRow[]) => void;
 	disabled: boolean;
+	errorId: string | undefined;
 }) {
 	const { t, i18n } = useLingui();
 	const edit = (id: string, change: Partial<RawRow>) =>
@@ -26,11 +28,23 @@ export function OptionRows({
 		<div className="flex flex-col gap-1">
 			{value.map((row, index) => {
 				const number = i18n.number(index + 1);
+				const name = row.key.trim();
+				const nameAtFault =
+					errorId !== undefined &&
+					(name === ""
+						? row.value.trim() !== ""
+						: value.some(
+								(other) => other.id !== row.id && other.key.trim() === name,
+							));
+				const valueAtFault =
+					errorId !== undefined && name !== "" && row.value.trim() === "";
 				return (
 					<div key={row.id} className="flex items-center gap-1">
 						{keys.length > 0 ? (
 							<ItemsSelect
 								aria-label={t`Option name ${number}`}
+								aria-invalid={nameAtFault}
+								aria-describedby={nameAtFault ? errorId : undefined}
 								value={row.key}
 								items={keys.map((key) => ({ value: key, label: key }))}
 								placeholder={t`Name`}
@@ -41,6 +55,8 @@ export function OptionRows({
 						) : (
 							<Input
 								aria-label={t`Option name ${number}`}
+								aria-invalid={nameAtFault}
+								aria-describedby={nameAtFault ? errorId : undefined}
 								placeholder={t`Name`}
 								className="min-w-0 flex-1"
 								value={row.key}
@@ -50,6 +66,8 @@ export function OptionRows({
 						)}
 						<Input
 							aria-label={t`Option value ${number}`}
+							aria-invalid={valueAtFault}
+							aria-describedby={valueAtFault ? errorId : undefined}
 							placeholder={t`Value`}
 							className="w-25 shrink-0"
 							value={row.value}

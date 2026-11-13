@@ -107,6 +107,7 @@ export function SolveForm({
 				</div>
 			) : (
 				<OptionsForm
+					key={declared === undefined ? "defaults" : "declared"}
 					project={project}
 					name={name}
 					versionId={versionId}

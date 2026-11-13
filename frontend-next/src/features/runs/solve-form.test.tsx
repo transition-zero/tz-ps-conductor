@@ -13,6 +13,7 @@ import {
 	getGetNetworkVersionResponseMock,
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListFrameworkMethodsQueryKey } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { getListFrameworkMethodsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import {
@@ -562,9 +563,9 @@ test("the server's refusal of an option under Advanced opens it", async () => {
 test("the dialog opened before the last run is read waits for it, and opens on its options", async () => {
 	// Arrange
 	server.use(
-		http.get("*/runs", async () => {
+		getListRunsMockHandler(async () => {
 			await delay(200);
-			return HttpResponse.json({
+			return {
 				items: [
 					getGetRunResponseMock({
 						id: "r0",
@@ -576,7 +577,7 @@ test("the dialog opened before the last run is read waits for it, and opens on i
 				total: 1,
 				limit: 1,
 				offset: 0,
-			});
+			};
 		}),
 	);
 
@@ -632,6 +633,7 @@ test.each([
 	["1.5", "Enter a whole number."],
 	["0", "At least 1."],
 	["0x10", "Enter a number."],
+	["1e309", "Enter a number."],
 ])(
 	"Threads of %s is refused as it is typed, and Solve sends nothing",
 	async (typed, words) => {
@@ -683,6 +685,35 @@ test("when the solve options cannot be read, Solve still solves with the default
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
 	expect(sent).toHaveLength(1);
 	expect(sent[0]?.body).toBeNull();
+});
+
+test("solve options read after a failed read open on the first method", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/methods", () =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+		),
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Solve zonal?" }),
+	);
+	await dialog.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
+	server.use(getListFrameworkMethodsMockHandler({ items: METHODS }));
+
+	// Act
+	await queryClient.invalidateQueries({
+		queryKey: getListFrameworkMethodsQueryKey("PyPSA", { descriptions: true }),
+	});
+
+	// Assert
+	expect(await dialog.findByRole("combobox", { name: "Solver" })).toBeVisible();
 });
 
 async function reopen(
@@ -835,11 +866,18 @@ test.each([
 		["presolve", "presolve"],
 		["on", "off"],
 		"Name each option once.",
+		"Option name 2",
 	],
-	["a name with no value", ["presolve"], [""], "Give each option a value."],
+	[
+		"a name with no value",
+		["presolve"],
+		[""],
+		"Give each option a value.",
+		"Option value 1",
+	],
 ])(
 	"solver options with %s are refused, and Solve sends nothing",
-	async (_case, names, values, words) => {
+	async (_case, names, values, words, atFault) => {
 		// Arrange
 		runsAnswer(queued);
 		const dialog = await openSolve();
@@ -860,6 +898,9 @@ test.each([
 
 		// Assert
 		expect(await dialog.findByText(words)).toBeVisible();
+		const cell = dialog.getByLabelText(atFault);
+		expect(cell).toBeInvalid();
+		expect(cell).toHaveAccessibleDescription(words);
 		await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 		expect(sent).toHaveLength(0);
 	},
