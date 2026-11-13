@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { registerGridModules } from "@/components/data-grid";
 import { configureGridForTests } from "@/components/data-grid/testing";
 import { server } from "@/test/server";
+import "@/test/zustand";
 
 // AG Grid injects no theme CSS where `document.fonts` is missing, as in jsdom, taking
 // it for server rendering. It reads this when its module is first imported.
