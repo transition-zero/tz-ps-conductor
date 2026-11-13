@@ -1,3 +1,5 @@
+import { Blob as NodeBlob } from "node:buffer";
+import { createRequire } from "node:module";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { toast } from "sonner";
@@ -50,6 +52,29 @@ globalThis.FormData = (
 		headers: { "content-type": "application/x-www-form-urlencoded" },
 	}).formData()
 ).constructor as typeof FormData;
+// Node's FormData writes jsdom's Blob as "[object Blob]", and a Node Blob must not be
+// assigned to the global, where Vitest's jsdom layer then misreads it. So a jsdom Blob
+// is converted on append, reading its bytes from jsdom's internals as Vitest does.
+const { implForWrapper } = createRequire(import.meta.url)(
+	"jsdom/lib/generated/idl/utils.js",
+) as { implForWrapper: (blob: Blob) => { _bytes: Uint8Array } };
+const nodeAppend = FormData.prototype.append;
+FormData.prototype.append = function append(
+	this: FormData,
+	...args: [string, string | Blob, string?]
+) {
+	const [name, value, ...rest] = args;
+	if (value instanceof window.Blob) {
+		const bytes = implForWrapper(value)._bytes;
+		return nodeAppend.call(
+			this,
+			name,
+			new NodeBlob([bytes], { type: value.type }) as unknown as Blob,
+			...rest,
+		);
+	}
+	return nodeAppend.apply(this, args as Parameters<typeof nodeAppend>);
+};
 // jsdom measures every element as zero, so every pointer lands on the shell's resize
 // handle, which preventDefaults the pointerdown a Base UI menu opens on. Moving the
 // handles' boxes away from the origin keeps pointers off them.
