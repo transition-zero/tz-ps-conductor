@@ -137,7 +137,9 @@ def test_two_runs_of_one_workflow_built_with_positional_and_with_keyword_argumen
     ]
 
     # Assert
-    assert by_position != by_keyword
+    # The stored module binds each call to the signature, so the two graphs read back equal
+    # (#1438, decision 14). Before that, only the form made them agree.
+    assert by_position == by_keyword
     assert forms == [RAISE_GAS_FORM, RAISE_GAS_FORM]
 
 

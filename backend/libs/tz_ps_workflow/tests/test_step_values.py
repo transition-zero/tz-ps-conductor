@@ -57,8 +57,8 @@ def raise_once(base: NetworkRef, step_mw: float = 20.0) -> None:
     )
     raise_output = update_component(
         check_gas_output,
-        "Generator",
-        "gas",
+        component_type="Generator",
+        name="gas",
         p_nom=Add(step_mw),
         id="raise",
     )
@@ -66,8 +66,8 @@ def raise_once(base: NetworkRef, step_mw: float = 20.0) -> None:
         raise_output,
         component_type="Generator",
         name="gas",
-        marginal_cost=Scale(1.5),
         carrier=Set("gas"),
+        marginal_cost=Scale(1.5),
         id="price",
     )
     save(price_output, as_new_network=NetworkRef(project="Demo", name="raised"), id="save")
@@ -119,6 +119,11 @@ def _list_calls(path: Path) -> dict[str, ast.Call]:
     return {_find_id(call): call for call in calls if isinstance(call, ast.Call) and _find_id(call)}
 
 
+def _unparse_keyword(call: ast.Call, name: str) -> str:
+    found = next(keyword for keyword in call.keywords if keyword.arg == name)
+    return ast.unparse(found)
+
+
 def _find_id(call: ast.Call) -> str:
     found = next((keyword.value for keyword in call.keywords if keyword.arg == "id"), None)
     if isinstance(found, ast.Constant) and isinstance(found.value, str):
@@ -160,7 +165,7 @@ def test_a_step_whose_output_a_change_reads_gets_a_name(tmp_path: Path) -> None:
     )
 
     raised = _list_calls(tmp_path / "changes.py")["raise"]
-    assert ast.unparse(raised.keywords[0]) == "p_nom=Add(count_output)"
+    assert _unparse_keyword(raised, "p_nom") == "p_nom=Add(count_output)"
     assert "    count_output = calculate_component_count(" in (tmp_path / "changes.py").read_text(
         encoding="utf-8"
     )
@@ -277,7 +282,7 @@ def test_a_set_reads_a_variable_of_any_plain_type(tmp_path: Path) -> None:
     ).write(tmp_path / "changes.py")
 
     recarried = _list_calls(tmp_path / "changes.py")["recarry"]
-    assert ast.unparse(recarried.keywords[0]) == "carrier=Set(fuel)"
+    assert _unparse_keyword(recarried, "carrier") == "carrier=Set(fuel)"
 
 
 @pytest.mark.parametrize(

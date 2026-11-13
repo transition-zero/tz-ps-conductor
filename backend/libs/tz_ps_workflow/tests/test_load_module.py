@@ -519,7 +519,13 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
     solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
     if solve_output.is_feasible:
         return Finished(solve_output.network)
-    raise_output = update_component(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
+    raise_output = update_component(
+        loop_input,
+        component_type="Generator",
+        name="gas",
+        p_nom=Add(step_mw),
+        id="raise",
+    )
     return NextPass(raise_output)
 """
 
@@ -600,7 +606,7 @@ _HAND_EDITS = (
     (
         '    solve(cheap_gas_output, id="solve")\n',
         "    # count the generators before the solve\n"
-        '    calculate_component_count(cheap_gas_output, "Generator", id="count")\n'
+        '    calculate_component_count(cheap_gas_output, component_type="Generator", id="count")\n'
         '    solve(cheap_gas_output, id="solve")\n',
     ),
 )
@@ -681,7 +687,7 @@ def raise_loop_pass(loop_input: Network,
     if (solve_output.is_feasible):
         return Finished((solve_output.network))
     raise_output = update_component(
-        loop_input, "Gene" "rator", "gas", p_nom=Add(step_mw), id="raise")
+        loop_input, component_type="Gene" "rator", name="gas", p_nom=Add(step_mw), id="raise")
     return NextPass(raise_output)
 """
 
@@ -970,7 +976,7 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(net: Network, step_mw: float)", "net:"
     ),
     "a pass that reads a variable it does not take": _Edit(
-        _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(loop_input: Network)", "step_mw), id"
+        _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(loop_input: Network)", "step_mw),"
     ),
     "a pass that does not end with NextPass": _Edit(
         _RAISE_GAS,

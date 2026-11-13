@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from tz_ps_workflow._arguments import build_written_call
 from tz_ps_workflow._condition_code import build_condition_code
 from tz_ps_workflow._graph import (
     ConditionStep,
@@ -140,9 +141,10 @@ def _build_call_code(step: StepCall | LoopStep, target: str | None, module: _Mod
 def _build_bare_call_code(step: StepCall | LoopStep, module: _Module) -> Bracketed:
     if isinstance(step, LoopStep):
         return Bracketed("loop_until(", _build_loop_items(step, module), ")")
+    written = build_written_call(step)
     items = (
-        *(build_value_code(value) for value in step.arguments),
-        *(build_value_code(value, f"{name}=") for name, value in step.keywords),
+        *(build_value_code(value) for value in written.positional),
+        *(build_value_code(value, f"{name}=") for name, value in written.keywords),
         f"id={build_string_literal(step.step_id)}",
     )
     return Bracketed(f"{step.function.__name__}(", items, ")")
