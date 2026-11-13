@@ -138,6 +138,10 @@ class _NetworksMovedOnBeforeASeriesWrite:
 def _(lifecycle_context: LifecycleContext, generator: str, project: str, network: str) -> None:
     warehouse = get_warehouse()
     moved_on = _NetworksMovedOnBeforeASeriesWrite(warehouse.networks, project, network, generator)
-    wrapped = Warehouse(networks=cast(NetworkWarehouse, moved_on), projects=warehouse.projects)
+    wrapped = Warehouse(
+        networks=cast(NetworkWarehouse, moved_on),
+        projects=warehouse.projects,
+        workflows=warehouse.workflows,
+    )
     app: Any = _client(lifecycle_context).app
     app.dependency_overrides[get_warehouse_dependency] = lambda: wrapped

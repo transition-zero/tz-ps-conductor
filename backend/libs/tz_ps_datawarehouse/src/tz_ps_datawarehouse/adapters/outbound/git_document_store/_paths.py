@@ -73,9 +73,11 @@ record lock against every other reader and writer of that record.
 
 PROJECTS_DIRECTORY = "projects"
 NETWORKS_DIRECTORY = "networks"
+WORKFLOWS_DIRECTORY = "workflows"
 SERIES_DIRECTORY = "series"
 PROJECT_FILE = "project.json"
 NETWORK_FILE = "network.json"
+WORKFLOW_FILE = "workflow.json"
 
 PROJECT_ALIASES_FILE = "_aliases.json"
 RENAMES_DIRECTORY = "_renames"
@@ -131,6 +133,30 @@ def build_network_directory(root: Path, project: str, name: str) -> Path:
 
 def build_network_record_path(root: Path, project: str, name: str) -> Path:
     return build_network_directory(root, project, name) / NETWORK_FILE
+
+
+def build_workflow_directory(root: Path, project: str, name: str) -> Path:
+    return build_project_directory(root, project) / WORKFLOWS_DIRECTORY / encode_segment(name)
+
+
+def build_workflow_record_path(root: Path, project: str, name: str) -> Path:
+    return build_workflow_directory(root, project, name) / WORKFLOW_FILE
+
+
+def list_workflow_record_paths(root: Path, project: str | None = None) -> list[Path]:
+    """Every stored workflow's record, in the order of its encoded (project, name)
+    segments, so a listing is stable."""
+    directories = (
+        [build_project_directory(root, project)]
+        if project is not None
+        else sorted(path.parent for path in list_project_record_paths(root))
+    )
+    found = [
+        record
+        for directory in directories
+        for record in sorted((directory / WORKFLOWS_DIRECTORY).glob(f"*/{WORKFLOW_FILE}"))
+    ]
+    return found
 
 
 def build_project_directory_from_segment(root: Path, segment: str) -> Path:

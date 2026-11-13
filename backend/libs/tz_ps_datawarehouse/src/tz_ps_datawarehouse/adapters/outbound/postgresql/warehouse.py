@@ -24,6 +24,10 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_warehouse import (
+    AsyncPostgresqlWorkflowWarehouse,
+    PostgresqlWorkflowWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
@@ -43,7 +47,11 @@ def build_postgresql_warehouse(
     )
     projects = SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread)
     discard_an_empty_unassigned_project(projects)
-    return Warehouse(networks=SyncNetworkWarehouse(networks, loop_thread), projects=projects)
+    return Warehouse(
+        networks=SyncNetworkWarehouse(networks, loop_thread),
+        projects=projects,
+        workflows=PostgresqlWorkflowWarehouse(),
+    )
 
 
 def build_async_postgresql_warehouse(
@@ -58,6 +66,7 @@ def build_async_postgresql_warehouse(
             engine, AttemptLocks(lock_engine), limits, keyframe_interval
         ),
         projects=PostgresqlProjectWarehouse(engine),
+        workflows=AsyncPostgresqlWorkflowWarehouse(),
         stop=partial(_stop_engines, engine, lock_engine),
     )
 
