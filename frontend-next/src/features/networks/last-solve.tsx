@@ -1,8 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
-import type { NetworkSummaryStatus } from "@tz-ps-composer/sdk/generated/model/networkSummaryStatus";
 import { getListAllNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect } from "react";
 import { RUN_POLL_MS, RUN_STATUS_DOT } from "@/features/runs/constants";
@@ -10,14 +10,10 @@ import { isUnfinished } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
-const DOT: Record<NetworkSummaryStatus | "queued" | "running", string> = {
-	queued: RUN_STATUS_DOT.queued,
-	running: RUN_STATUS_DOT.running,
-	succeeded: "bg-success",
-	failed: "bg-destructive",
+const DOT = {
+	...RUN_STATUS_DOT,
 	invalid: "bg-destructive",
 	infeasible: "bg-warning",
-	not_run: "bg-foreground-faint",
 };
 
 export function LastSolve({ network }: { network: NetworkSummary }) {
@@ -42,10 +38,11 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 		run !== undefined && !isFetching && !isUnfinished(run) ? dataUpdatedAt : 0;
 	useEffect(() => {
 		if (endedAt)
-			void queryClient.invalidateQueries(
-				{ queryKey: [getListAllNetworksQueryKey()[0]] },
-				{ cancelRefetch: false },
-			);
+			for (const key of [getListAllNetworksQueryKey, getListProjectsQueryKey])
+				void queryClient.invalidateQueries(
+					{ queryKey: [key()[0]] },
+					{ cancelRefetch: false },
+				);
 	}, [endedAt, queryClient]);
 
 	const shown =
@@ -61,8 +58,10 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 		infeasible: t`Infeasible`,
 		not_run: t`Not run`,
 	};
+	if (shown === "not_run")
+		return <span className="text-foreground-faint">{words.not_run}</span>;
 	return (
-		<span className="inline-flex items-center gap-2 text-xs text-foreground-secondary">
+		<span className="inline-flex items-center gap-2 text-foreground-secondary">
 			<span
 				aria-hidden
 				className={cn("size-2 shrink-0 rounded-full", DOT[shown])}

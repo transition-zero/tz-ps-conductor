@@ -6,8 +6,9 @@ import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
 import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
-import { RUN_STATUS_DOT } from "@/features/runs/constants";
-import { isUnfinished, pollWhileUnfinished } from "@/features/runs/utils";
+import { RUN_POLL_MS, RUN_STATUS_DOT } from "@/features/runs/constants";
+import { isUnfinished } from "@/features/runs/utils";
+import { isClientError } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -26,7 +27,10 @@ export const recentRunsQueryOptions = () =>
 		{
 			query: {
 				retryOnMount: false,
-				refetchInterval: pollWhileUnfinished,
+				refetchInterval: ({ state }) =>
+					state.data?.items.some(isUnfinished) && !isClientError(state.error)
+						? RUN_POLL_MS
+						: false,
 			},
 		},
 	);
