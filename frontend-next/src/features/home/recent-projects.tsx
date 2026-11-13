@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { UNASSIGNED } from "@/features/projects/constants";
 import { ProjectCard } from "@/features/projects/project-card";
+import { buttonVariants } from "@/ui/button";
 import { ArrowRightIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import {
@@ -36,10 +37,10 @@ export function RecentProjects() {
 				<HomeSectionTitle>{t`Projects`}</HomeSectionTitle>
 				<Link
 					to="/projects"
-					className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground"
+					className={buttonVariants({ variant: "ghost", size: "sm" })}
 				>
 					{t`View all`}
-					<ArrowRightIcon className="size-3.5" strokeWidth={1.75} />
+					<ArrowRightIcon data-icon="inline-end" strokeWidth={1.75} />
 				</Link>
 			</HomeSectionHeader>
 			{error && !shown ? (
