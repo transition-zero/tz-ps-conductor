@@ -11,6 +11,7 @@ import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath, setListItems } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -100,7 +101,9 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 						<PencilIcon />
 						{t`Rename…`}
 					</DropdownMenuItem>
-					<DropdownMenuItem disabled>
+					<DropdownMenuItem
+						onClick={() => useMakeCopy.getState().open({ project, name })}
+					>
 						<CopyIcon />
 						{t`Make a copy…`}
 					</DropdownMenuItem>

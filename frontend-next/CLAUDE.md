@@ -56,6 +56,10 @@ person's approval first,** and states its reason.
   its route needs too. A value another file needs goes in the feature's `constants.ts`,
   a helper in its `utils.ts`; those hold many exports. A hook keeps its own `use-*.ts`.
 - A form's state is TanStack Form's (`@tanstack/react-form`).
+- **An overlay opened from more than one place is mounted once in `_shell.tsx` and
+  opened through a Zustand store in its feature** (`use-make-copy.ts`). One opened from
+  one place keeps local state. A store holds which overlay is open and with what;
+  server data stays in TanStack Query.
 
 ## Data and routes
 

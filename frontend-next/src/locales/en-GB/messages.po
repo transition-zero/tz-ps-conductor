@@ -11,6 +11,11 @@ msgstr ""
 msgid ".nc file"
 msgstr ".nc file"
 
+#. placeholder {0}: source.name
+#: src/features/networks/make-copy-dialog.tsx
+msgid "{0} · copy"
+msgstr "{0} · copy"
+
 #: src/features/projects/project-card.tsx
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
@@ -34,6 +39,10 @@ msgstr "{name} created"
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
+
+#: src/features/networks/make-copy-dialog.tsx
+msgid "A copy you can change without touching the original."
+msgstr "A copy you can change without touching the original."
 
 #: src/features/projects/new-project-dialog.tsx
 msgid "A project of that name already exists."
@@ -99,6 +108,7 @@ msgstr "Buses"
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
+#: src/features/networks/make-copy-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
@@ -146,9 +156,17 @@ msgstr "Composer"
 msgid "Contains"
 msgstr "Contains"
 
+#: src/features/networks/make-copy-dialog.tsx
+msgid "Copies that version's inputs. Drafts, results and History stay with the original."
+msgstr "Copies that version's inputs. Drafts, results and History stay with the original."
+
 #: src/features/home/new-network-button.tsx
 msgid "Copy a network…"
 msgstr "Copy a network…"
+
+#: src/features/networks/make-copy-dialog.tsx
+msgid "Copy saved"
+msgstr "Copy saved"
 
 #: src/features/projects/new-project-dialog.tsx
 msgid "Could not create the project. Try again."
@@ -162,9 +180,17 @@ msgstr "Could not delete the network. Try again."
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
 
+#: src/features/networks/make-copy-dialog.tsx
+msgid "Could not load this network. Try again."
+msgstr "Could not load this network. Try again."
+
 #: src/features/home/home-section.tsx
 msgid "Could not load this section."
 msgstr "Could not load this section."
+
+#: src/features/networks/make-copy-dialog.tsx
+msgid "Could not make the copy. Try again."
+msgstr "Could not make the copy. Try again."
 
 #: src/features/networks/network-menu.tsx
 msgid "Could not rename the network. Try again."
@@ -277,6 +303,10 @@ msgstr "Filtering operator"
 msgid "From"
 msgstr "From"
 
+#: src/features/networks/make-copy-dialog.tsx
+msgid "From version"
+msgstr "From version"
+
 #: src/features/networks/networks-table.tsx
 msgid "Generators"
 msgstr "Generators"
@@ -355,6 +385,10 @@ msgstr "Like"
 msgid "Lines"
 msgstr "Lines"
 
+#: src/features/networks/make-copy-dialog.tsx
+msgid "Make a copy"
+msgstr "Make a copy"
+
 #: src/features/networks/network-menu.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Make a copy…"
@@ -374,6 +408,7 @@ msgid "More ways to make a network"
 msgstr "More ways to make a network"
 
 #: src/components/rename-dialog.tsx
+#: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/projects/new-project-dialog.tsx
 msgid "Name"
@@ -477,6 +512,7 @@ msgstr "Press Ctrl+Enter to open filter"
 msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
 
+#: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/projects/new-project-dialog.tsx
 msgid "Project"
@@ -635,6 +671,18 @@ msgstr "v{0}"
 #: src/features/shell/crumbs.tsx
 msgid "V{0}"
 msgstr "V{0}"
+
+#. placeholder {0}: i18n.number(version.version_number)
+#. placeholder {1}: version.title
+#: src/features/networks/make-copy-dialog.tsx
+msgid "v{0} · {1}"
+msgstr "v{0} · {1}"
+
+#. placeholder {0}: i18n.number(version.version_number)
+#. placeholder {1}: version.title
+#: src/features/networks/make-copy-dialog.tsx
+msgid "v{0} · Current · {1}"
+msgstr "v{0} · Current · {1}"
 
 #. placeholder {0}: i18n.number(number)
 #: src/features/shell/crumbs.tsx

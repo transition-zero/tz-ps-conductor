@@ -7,6 +7,7 @@ import {
 	getListNetworkVersionsMockHandler,
 	getRestoreNetworkVersionMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
@@ -259,17 +260,24 @@ test("picking v1 in the badge menu opens it read-only with Restore in the row", 
 	).toBeVisible();
 });
 
-test("Make a copy… is disabled", async () => {
+test("Make a copy… opens the copy dialog for this network", async () => {
 	// Arrange
+	server.use(
+		getListProjectsMockHandler({ items: [], total: 0, limit: 200, offset: 0 }),
+	);
 	await renderWithRouter({ initialLocation: NETWORK });
-
-	// Act
 	const menu = await openMenu();
 
-	// Assert
-	expect(
+	// Act
+	await userEvent.click(
 		await menu.findByRole("menuitem", { name: "Make a copy…" }),
-	).toHaveAttribute("aria-disabled", "true");
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	);
+	expect(await dialog.findByLabelText("Name")).toHaveValue("zonal · copy");
 });
 
 test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", async () => {
