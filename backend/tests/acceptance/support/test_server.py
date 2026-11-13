@@ -49,7 +49,12 @@ def test_two_workers_run_two_servers_whose_coverage_is_combined(tmp_path: Path) 
 
     # Assert
     assert records[0]["pid"] != records[1]["pid"]
-    routes = json.loads(report.read_text(encoding="utf-8"))["files"][_ROUTES]["functions"]
+    # coverage keys each file by its path in the OS's form, with backslashes on Windows.
+    files = {
+        Path(name).as_posix(): data
+        for name, data in json.loads(report.read_text(encoding="utf-8"))["files"].items()
+    }
+    routes = files[_ROUTES]["functions"]
     assert routes["list_projects"]["executed_lines"]
     assert routes["list_frameworks"]["executed_lines"]
 

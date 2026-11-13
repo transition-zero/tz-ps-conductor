@@ -78,6 +78,22 @@ MEASURES = (
         frozenset({PYPSA}),
     ),
     Measure(
+        "optimal_energy_capacity",
+        "The energy capacity the solve chose for each store and storage unit.",
+        MEGAWATT_HOUR,
+        False,
+        frozenset({PYPSA}),
+        component_types=frozenset({"Store", "StorageUnit"}),
+    ),
+    Measure(
+        "installed_energy_capacity",
+        "The energy capacity each store and storage unit had before the solve.",
+        MEGAWATT_HOUR,
+        False,
+        frozenset({PYPSA}),
+        component_types=frozenset({"Store", "StorageUnit"}),
+    ),
+    Measure(
         "supply",
         "The energy each component put into the system in each timestep.",
         MEGAWATT_HOUR,

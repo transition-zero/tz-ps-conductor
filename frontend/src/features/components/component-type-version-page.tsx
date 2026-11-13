@@ -50,6 +50,7 @@ import { type GridScope, GridScopeContext } from "./grid/grid-scope";
 import { outputKeysOf, outputsBeside } from "./grid/output-values";
 import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
 import {
+	defaultStatistics,
 	useStatisticFields,
 	useStatisticValues,
 	withStatistics,
@@ -174,8 +175,9 @@ export function ComponentTypeVersionPage({
 					false,
 				),
 				...defaultOutputs(fields, bodies),
+				...defaultStatistics(description.component_type),
 			]),
-		[fields, bodies, series, gridWidth, tokens],
+		[fields, bodies, series, gridWidth, tokens, description],
 	);
 	const [chosen, choose] = useColumnChoice(
 		framework,
