@@ -78,7 +78,7 @@ export function SeriesSetFilters({
 	return (
 		<search
 			aria-label={`Filter ${noun}`}
-			className="flex flex-wrap items-end gap-3"
+			className="flex flex-1 flex-wrap items-end gap-3"
 		>
 			<div className="flex flex-col gap-1">
 				<Label htmlFor={nameId}>Name</Label>

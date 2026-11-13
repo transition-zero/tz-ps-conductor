@@ -1,26 +1,35 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { NetworkSeries } from "#/sdk/generated/model/networkSeries";
-import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesIndex";
-import type { SeriesCsvSelection } from "#/sdk/generated/model/seriesCsvSelection";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { NetworkSeries } from "@tz-ps-composer/sdk/generated/model/networkSeries";
+import type { NetworkSeriesIndex } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndex";
+import type { SeriesCsvSelection } from "@tz-ps-composer/sdk/generated/model/seriesCsvSelection";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import {
+	forgetLoadedDrafts,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
-import { component, componentPage, network, version } from "#/test/fixtures";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	field,
+	network,
+	version,
+} from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
 import { arrangeSeries, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
-import {
-	forgetLoadedSeriesDrafts,
-	writeSeriesDraft,
-} from "./series-draft-store";
+import { startUserpilot } from "#/test/usage-events";
 
 const SET =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators/series";
@@ -77,6 +86,11 @@ function arrangeSolvedVersion({
 				version_id: new URL(request.url).searchParams.get("version") ?? current,
 				timesteps: LABELS,
 				component_counts: { generators: 3 },
+				results_run_id:
+					(new URL(request.url).searchParams.get("version") ?? current) ===
+					"v-10"
+						? RUN
+						: null,
 			}),
 		),
 		getGetNetworkSeriesIndexMockHandler(({ request }) => ({
@@ -281,15 +295,15 @@ test("a paste into an output does nothing, and leaves no series draft behind", a
 	expect(await cell(0, "ES1-solar")).toHaveTextContent("10");
 	expect(await cell(1, "ES1-solar")).toHaveTextContent("20");
 	expect(screen.queryByText(/edited/)).toBeNull();
-	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Draft" })).toBeNull();
 	unmount();
-	forgetLoadedSeriesDrafts();
+	forgetLoadedDrafts();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
 	await renderWithRouter({
 		initialLocation: `${SET}?attribute=p_max_pu`,
 	});
 	await cell(0, "ES1-solar");
-	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Draft" })).toBeNull();
 });
 
 test("Without a series narrows an output to the generators its output index leaves out", async () => {
@@ -418,11 +432,100 @@ test("an older version of an input series is read-only, pinned to that version",
 	]) {
 		expect(screen.queryByRole("button", { name })).toBeNull();
 	}
-	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Draft" })).toBeNull();
 	expect(new Set(reads.components)).toEqual(new Set(["v-10"]));
 	expect(new Set(series.map((read) => read.version))).toEqual(
 		new Set(["v-10"]),
 	);
 	await userEvent.dblClick(await cell(1, "ES1-solar"));
 	expect(screen.queryByRole("textbox", { name: /^ES1-solar at/ })).toBeNull();
+});
+
+test("Download CSV on an output sends results_downloaded with the table and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSolvedVersion();
+	await renderOutput();
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Download CSV of the 3 matched" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(
+		track.mock.calls.filter(([event]) => event === "results_downloaded"),
+	).toEqual([["results_downloaded", { table: "generators.p" }]]);
+});
+
+test("a solved version's attribute list ends with its output series, and choosing one opens it read-only", async () => {
+	// Arrange
+	arrangeSolvedVersion({ current: "v-10" });
+	await renderWithRouter({ initialLocation: `${SET}?attribute=p_max_pu` });
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Attribute" }));
+	const options = (await screen.findAllByRole("option")).map(
+		(option) => option.textContent,
+	);
+	await userEvent.click(screen.getByRole("option", { name: "p · output" }));
+
+	// Assert
+	expect(options).toEqual([
+		"p_max_pu · 1 series",
+		"p_set · none",
+		"p · output",
+	]);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "p" }),
+	).toBeInTheDocument();
+	expect(screen.getByText("Read-only")).toBeInTheDocument();
+});
+
+test("an unsolved version's attribute list holds no output series", async () => {
+	// Arrange
+	arrangeSolvedVersion({ current: "v-11" });
+	await renderWithRouter({ initialLocation: `${SET}?attribute=p_max_pu` });
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Attribute" }));
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((option) => option.textContent),
+	).toEqual(["p_max_pu · 1 series", "p_set · none"]);
+});
+
+test("a solved type whose only series attributes are outputs opens on the first output", async () => {
+	// Arrange
+	arrangeSolvedVersion({ current: "v-10" });
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators", {
+				fields: [
+					field("bus", { value_type: "string", required: true }),
+					field("p", {
+						unit: "MW",
+						is_output: true,
+						series_support: "optional",
+					}),
+				],
+			}),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: SET });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "p" }),
+	).toBeInTheDocument();
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("20");
+	expect(screen.getByText("Read-only")).toBeInTheDocument();
+	expect(screen.queryByText(/has no attribute that takes a series/)).toBeNull();
 });

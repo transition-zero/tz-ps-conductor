@@ -17,6 +17,9 @@ from typing import Protocol
 
 from tz_ps_models import FailureReason, LogLine, SolveOptions
 from tz_ps_ports import (
+    MeasuresRequest,
+    MeasuresRequestRecord,
+    MeasuresWriter,
     NetworkHandover,
     ProvisioningGuide,
     SolveCancellation,
@@ -52,6 +55,13 @@ PARENT_GONE_EXIT_CODE = 3
 # How multiprocessing reports a child that signal 9, SIGKILL, ended.
 _KILLED_EXIT_CODE = -9
 
+# The Windows exit statuses of a process that could not get memory under a Job Object limit:
+# STATUS_STACK_OVERFLOW, when a thread's stack cannot commit, STATUS_NO_MEMORY and
+# STATUS_COMMITMENT_LIMIT.
+_WINDOWS_NO_MEMORY_EXIT_CODES = frozenset({0xC00000FD, 0xC0000017, 0xC000012D})
+
+_NO_MEMORY_EXIT_CODES = _WINDOWS_NO_MEMORY_EXIT_CODES | {_KILLED_EXIT_CODE}
+
 # How long a child that has sent its response may take to exit before its group is ended.
 _EXIT_GRACE_SECONDS = 5.0
 
@@ -76,6 +86,12 @@ class PreparedSolve:
     request: SolveRequest
 
 
+@dataclass(frozen=True)
+class PreparedMeasures:
+    writer: MeasuresWriter
+    request: MeasuresRequest
+
+
 class SolveProcessLog(SolverLog, Protocol):
     def write_log_record(self, record: logging.LogRecord) -> None:
         """Hand ``record`` to the process that started this one, which handles it on the
@@ -90,6 +106,10 @@ solve needs, because a library loaded under the memory limit can fail to reserve
 memory. The solve process imports it by name, so it must be a module-level function or a
 ``functools.partial`` of one. The directory is the solve's own, and is removed when the
 solve ends."""
+
+PreparedMeasuresFactory = Callable[[MeasuresRequestRecord, Path, SolveProcessLog], PreparedMeasures]
+"""``PreparedSolveFactory``'s counterpart for working out the measures of a network solved
+before, under the same rules."""
 
 
 @dataclass(frozen=True)
@@ -108,8 +128,13 @@ class SolveProcessSettings:
     grace_seconds: float
     """How long a cancel or a stop waits after SIGTERM before it sends SIGKILL."""
 
+    build_prepared_measures: PreparedMeasuresFactory | None = None
+    """None where no measures are worked out in a process of their own."""
 
-class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, StoppableSolver):
+
+class LocalProcessSolver(
+    Solver, SolveOptionsBuilder, MeasuresWriter, ProvisioningGuide, StoppableSolver
+):
     def __init__(self, solver: Solver, settings: SolveProcessSettings) -> None:
         self.framework = solver.framework
         self._solver = solver
@@ -131,13 +156,29 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, Stoppab
         return None
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
+        self._run_in_a_process(request)
+        return request.output_handover
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        """Raises ``SolveError`` at once when the solver this wraps cannot work out
+        measures, so no process starts for it."""
+        if self._settings.build_prepared_measures is None or not isinstance(
+            self._solver, MeasuresWriter
+        ):
+            raise SolveError(
+                FailureReason.SOLVER_ERROR,
+                f"the {self.framework} solver cannot work out the measures of a solved network",
+            )
+        self._run_in_a_process(request)
+
+    def _run_in_a_process(self, request: SolveRequest | MeasuresRequest) -> None:
         directory = self._settings.work_directory / uuid.uuid4().hex
         directory.mkdir(parents=True)
         try:
             exit_code, response = self._run_process(directory, request)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
-        return _take_response(response, exit_code, request)
+        _validate_response(response, exit_code, self._settings.memory_limit_bytes)
 
     def stop(self) -> None:
         """Each solve then answers with no response, as a solve process ended from outside
@@ -147,7 +188,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, Stoppab
         end_process_groups(running, self._settings.grace_seconds)
 
     def _run_process(
-        self, directory: Path, request: SolveRequest
+        self, directory: Path, request: SolveRequest | MeasuresRequest
     ) -> tuple[int | None, SolveResponse | None]:
         receiver, sender = _CONTEXT.Pipe(duplex=False)
         with receiver:
@@ -182,7 +223,10 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, Stoppab
                 self._running.discard(group)
 
     def _start_process(
-        self, directory: Path, request: SolveRequest, sender: multiprocessing.connection.Connection
+        self,
+        directory: Path,
+        request: SolveRequest | MeasuresRequest,
+        sender: multiprocessing.connection.Connection,
     ) -> multiprocessing.process.BaseProcess:
         record = request.build_record(self.framework)
         process = _CONTEXT.Process(
@@ -194,7 +238,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, Stoppab
     def _read_the_response(
         self,
         receiver: multiprocessing.connection.Connection,
-        request: SolveRequest,
+        request: SolveRequest | MeasuresRequest,
         process: multiprocessing.process.BaseProcess,
         group: SolveProcessGroup,
     ) -> SolveResponse | None:
@@ -227,7 +271,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, Stoppab
         process: multiprocessing.process.BaseProcess,
         group: SolveProcessGroup,
         receiver: multiprocessing.connection.Connection,
-        request: SolveRequest,
+        request: SolveRequest | MeasuresRequest,
     ) -> SolveErrorResponse:
         # No grace: a solve past its memory ceiling would keep allocating.
         group.kill()
@@ -341,15 +385,18 @@ def _stop(
     group.close()
 
 
-def _take_response(
-    response: SolveResponse | None, exit_code: int | None, request: SolveRequest
-) -> NetworkHandover:
+def _validate_response(
+    response: SolveResponse | None, exit_code: int | None, limit_bytes: int | None
+) -> None:
     if isinstance(response, SolvedResponse):
-        return request.output_handover
+        return
     if isinstance(response, SolveErrorResponse):
         raise SolveError(response.reason, response.detail)
     if response is not None:
         raise TransientSolveError(response.detail)
+    if limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
+        out_of_memory = _build_out_of_memory(limit_bytes)
+        raise SolveError(out_of_memory.reason, out_of_memory.detail)
     raise SolveError(FailureReason.SOLVER_ERROR, _build_no_response_detail(exit_code))
 
 
@@ -373,7 +420,7 @@ def discard_left_solve_directories(work_directory: Path) -> None:
 
 def _serve_one_solve(
     settings: SolveProcessSettings,
-    request: SolveRequestRecord,
+    request: SolveRequestRecord | MeasuresRequestRecord,
     directory: Path,
     sender: multiprocessing.connection.Connection,
 ) -> None:
@@ -390,14 +437,14 @@ class _SolveProcessChannel(SolveProcessLog, Protocol):
 
 def _answer_one_solve(
     settings: SolveProcessSettings,
-    request: SolveRequestRecord,
+    request: SolveRequestRecord | MeasuresRequestRecord,
     directory: Path,
     log: _SolveProcessChannel,
 ) -> SolveResponse:
     """Do not narrow the guard: an escape sends no response, and the starting process
     then reports a fault with no cause."""
     try:
-        prepared = settings.build_prepared_solve(request, directory, log)
+        prepared = _build_prepared(settings, request, directory, log)
         return _solve_under_the_limit(prepared, settings.memory_limit_bytes, log)
     except TransientSolveError as failure:
         return TransientSolveErrorResponse(detail=failure.detail)
@@ -410,21 +457,43 @@ def _answer_one_solve(
         )
 
 
+def _build_prepared(
+    settings: SolveProcessSettings,
+    request: SolveRequestRecord | MeasuresRequestRecord,
+    directory: Path,
+    log: _SolveProcessChannel,
+) -> PreparedSolve | PreparedMeasures:
+    if isinstance(request, SolveRequestRecord):
+        return settings.build_prepared_solve(request, directory, log)
+    if settings.build_prepared_measures is None:
+        raise SolveError(FailureReason.SOLVER_ERROR, "this process works out no measures")
+    return settings.build_prepared_measures(request, directory, log)
+
+
 def _solve_under_the_limit(
-    prepared: PreparedSolve, limit_bytes: int | None, channel: _SolveProcessChannel
+    prepared: PreparedSolve | PreparedMeasures,
+    limit_bytes: int | None,
+    channel: _SolveProcessChannel,
 ) -> SolveResponse:
     if limit_bytes is not None:
         footprint_ceiling = limit_memory(limit_bytes)
         if footprint_ceiling is not None:
             channel.write_footprint_ceiling(footprint_ceiling)
     try:
-        prepared.solver.solve(prepared.request)
+        _run_prepared(prepared)
     except Exception as failure:
         if not _is_a_failure_to_get_memory(failure):
             raise
         logger.warning("solve %r ran out of memory", prepared.request.solve_id, exc_info=True)
         return _build_out_of_memory(limit_bytes)
     return SolvedResponse()
+
+
+def _run_prepared(prepared: PreparedSolve | PreparedMeasures) -> None:
+    if isinstance(prepared, PreparedSolve):
+        prepared.solver.solve(prepared.request)
+    else:
+        prepared.writer.write_measures(prepared.request)
 
 
 def _is_a_failure_to_get_memory(failure: Exception) -> bool:

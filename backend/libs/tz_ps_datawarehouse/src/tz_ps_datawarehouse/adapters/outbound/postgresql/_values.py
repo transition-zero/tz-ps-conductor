@@ -294,9 +294,16 @@ def _build_network_document(
         "metadata": rows.version.metadata,
         "timesteps": list(rows.version.timesteps),
         "constraints": rows.version.constraints,
+        "derived_values": rows.version.derived_values,
+        **_build_snapshot_weightings_entry(rows.version.snapshot_weightings),
         "components": components,
         "parameters": parameters,
     }
+
+
+def _build_snapshot_weightings_entry(held: Mapping[str, Any] | None) -> dict[str, Any]:
+    """No key while every weighting is 1, as the model writes none."""
+    return {"snapshot_weightings": held} if held else {}
 
 
 def _as_scalar(row: Row[Any]) -> Any:

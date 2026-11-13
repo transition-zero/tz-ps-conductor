@@ -12,10 +12,13 @@ from typing import Any
 
 import pytest
 from dbos import DBOS, SetEnqueueOptions, SetWorkflowID, WorkflowStatusString
+from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse import ImportStore, StorageConfig, build_import_store
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
+    DbosExecutor,
     DbosImportExecutor,
+    DurableConfig,
     DurableRuntime,
     mark_stranded_jobs_failed,
     start_durable_runtime,
@@ -30,8 +33,10 @@ from tz_ps_models import (
     ImportRequest,
     ImportStatus,
     JobStatus,
+    NewVersionTarget,
     Outcome,
     RecordResult,
+    StoredVersionInput,
     VersionId,
 )
 
@@ -307,3 +312,60 @@ def test_an_import_the_sweep_cannot_settle_leaves_the_rest_swept(
     assert submitted == [swept]
     _wait_for_the_outcome(imports, swept)
     assert imports.get(refused).outcome is None
+
+
+def _move_to_another_executor(workflows_url: str, workflow_id: str) -> None:
+    """As if another process, live or stopped, ran the workflow."""
+    with create_engine(workflows_url).begin() as connection:
+        connection.execute(
+            text("UPDATE workflow_status SET executor_id = 'another' WHERE workflow_uuid = :id"),
+            {"id": workflow_id},
+        )
+
+
+def test_a_job_whose_workflow_another_executor_runs_is_left_alone(
+    store: SqliteRunStore,
+    runtime_for: Callable[..., DurableRuntime],
+    blocking_work: Any,
+    build_workflows_url: str,
+    stored_version: StoredVersionInput,
+) -> None:
+    # Arrange
+    work = blocking_work()
+    start_durable_runtime(runtime_for(work))
+    try:
+        job_id = store.create_job(RUN)
+        DbosExecutor(
+            store, DurableConfig().retry_policy, DurableConfig().storage_retry_policy
+        ).submit_solve(job_id, stored_version, NewVersionTarget(), {})
+        assert work.started.wait(timeout=_TIMEOUT_SECONDS)
+        workflow_id = store.get_job(job_id).workflow_id
+        assert workflow_id is not None
+        _move_to_another_executor(build_workflows_url, workflow_id)
+
+        # Act
+        stranded = mark_stranded_jobs_failed(store, RecordingCompletion(store))
+
+        # Assert
+        assert (stranded, store.get_job(job_id).outcome) == ([], None)
+    finally:
+        work.release.set()
+        stop_durable_runtime()
+
+
+def test_an_import_whose_workflow_another_executor_runs_is_left_alone(
+    imports: ImportStore, import_steps: ImportSteps, build_workflows_url: str
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    DbosImportExecutor(imports).submit_import(import_id)
+    assert import_steps.started.wait(timeout=_TIMEOUT_SECONDS)
+    workflow_id = imports.get(import_id).workflow_id
+    assert workflow_id is not None
+    _move_to_another_executor(build_workflows_url, workflow_id)
+
+    # Act
+    submitted = submit_stranded_imports(imports, import_steps)
+
+    # Assert
+    assert (submitted, imports.get(import_id).workflow_id) == ([], workflow_id)

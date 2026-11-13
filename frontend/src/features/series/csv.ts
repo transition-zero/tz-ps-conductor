@@ -1,6 +1,6 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import Papa from "papaparse";
 import { guardFormula, unguardFormula } from "#/lib/formula-guard";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 
 export interface CsvRow {
 	/** The row's 1-based number in the file, blank rows counted. */

@@ -22,6 +22,11 @@ Feature: Every API error is an RFC 9457 problem document
       | an unknown network                      | 404    | network-not-found      |
       | an unknown run                          | 404    | run-not-found          |
       | the log of an unknown run               | 404    | run-not-found          |
+      | an unknown workflow run                 | 404    | workflow-run-not-found |
+      | the steps of an unknown workflow run    | 404    | workflow-run-not-found |
+      | the graph of an unknown workflow run    | 404    | workflow-run-not-found |
+      | the nodes of an unknown workflow run    | 404    | workflow-run-not-found |
+      | the graph of a run whose code is gone   | 409    | workflow-run-unreadable |
       | a framework this deployment lacks       | 422    | unknown-framework      |
       | a component type nothing declares       | 404    | component-type-not-found |
       | a body naming a different type          | 422    | component-type-mismatch |
@@ -35,6 +40,7 @@ Feature: Every API error is an RFC 9457 problem document
       | a project name already in the warehouse | 409    | project-exists         |
       | results asked for before the run ends   | 409    | run-unfinished         |
       | results that cannot be read             | 409    | results-expired        |
+      | results of a run that writes a handover | 409    | result-not-stored      |
       | an objective no number can hold         | 409    | objective-unreportable |
       | a body that does not parse              | 422    | validation-failed      |
       | a project name of only spaces           | 422    | validation-failed      |

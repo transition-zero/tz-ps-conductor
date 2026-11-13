@@ -1,4 +1,4 @@
-import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
+import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
 
 // url token -> `component_type`, e.g. `storage_units` -> `StorageUnit`.
 export type TypeNames = ReadonlyMap<string, string>;

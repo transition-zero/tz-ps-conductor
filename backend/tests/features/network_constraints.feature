@@ -163,16 +163,16 @@ Feature: A network's custom constraints
     When the constraints of the network are replaced with [{"name": "fine", "expression": "sum(Generator.p_nom) >= 5"}, {"name": "broken", "expression": "<expression>"}]
     Then the API answers 422
     And the problem is a "invalid-constraints"
-    And the refusal locates "body.constraints.1.expression" at position <position>
+    And the refusal locates "body.constraints.1.expression" from <position> to <end>
     And the refusal says "<message>"
     And the problem detail says "broken"
     And the network is still at the version that was remembered
 
     Examples:
-      | case                 | expression                                    | position | message                      |
-      | a strict inequality  | sum(Generator.p_nom) > 5                      | 21       | Use `>=`                     |
-      | a missing right side | sum(Generator.p_nom) <=                       | 23       | but found the end            |
-      | the old spelling     | sum(Generator.p_nom[carrier=\"wind\"]) >= 5    | 19       | Expected `)`, but found `[`. |
+      | case                 | expression                                    | position | end      | message                      |
+      | a strict inequality  | sum(Generator.p_nom) > 5                      | 21       | 22       | Use `>=`                     |
+      | a missing right side | sum(Generator.p_nom) <=                       | 23       | 23       | but found the end            |
+      | the old spelling     | sum(Generator.p_nom[carrier=\"wind\"]) >= 5    | 19       | 20       | Expected `,` or `)`, but found `[`. |
 
   Scenario Outline: A list that is not a set of named constraints is refused, <case>
     Given a running API against an empty warehouse

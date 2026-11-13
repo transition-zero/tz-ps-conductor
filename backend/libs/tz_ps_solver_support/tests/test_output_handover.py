@@ -10,7 +10,7 @@ from typing import Any
 import duckdb
 import pytest
 from pandas import DataFrame
-from tz_ps_models import FailureReason, ObjectKey
+from tz_ps_models import RUN_VALUES_COLUMNS, FailureReason, ObjectKey
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError, SolveError, WritableBinaryStream
 from tz_ps_solver_support import (
     SolvedFrame,
@@ -51,6 +51,58 @@ def _rows_in(handover: NetworkHandover) -> list[tuple[Any, ...]]:
             "SELECT component_type, component_name, attribute, timestep_index, value "
             "FROM read_parquet('handover://series') ORDER BY 1, 2, 3, 4"
         ).fetchall()
+
+
+def _handover_with_run_values() -> NetworkHandover:
+    return NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey("out/topology.json"),
+        series=ObjectKey("out/series.parquet"),
+        run_values=ObjectKey("out/run_values.parquet"),
+    )
+
+
+def _run_values_in(handover: NetworkHandover) -> tuple[list[str], list[tuple[Any, ...]]]:
+    with open_connection(handover, None) as connection:
+        result = connection.execute(
+            "SELECT * FROM read_parquet('handover://run_values') ORDER BY ALL NULLS FIRST"
+        )
+        assert result.description is not None
+        return [column[0] for column in result.description], result.fetchall()
+
+
+def test_the_run_values_go_into_a_third_parquet_object_in_their_columns() -> None:
+    handover = _handover_with_run_values()
+    run_values = DataFrame(
+        {
+            "name": ["supply", "supply", "supply"],
+            "kind": ["measure", "measure", "measure"],
+            "component_type": ["Generator"] * 3,
+            "component_name": ["gen_1"] * 3,
+            "bus": ["north"] * 3,
+            "timestep_index": [None, 0, 1],
+            "value": [900.0, 500.0, 400.0],
+        }
+    )
+
+    write_output_handover(handover, SolvedNetwork(dict(_DOCUMENT), (), run_values=run_values), None)
+
+    assert _run_values_in(handover) == (
+        list(RUN_VALUES_COLUMNS),
+        [
+            ("measure", "supply", "Generator", "gen_1", "north", None, 900.0),
+            ("measure", "supply", "Generator", "gen_1", "north", 0, 500.0),
+            ("measure", "supply", "Generator", "gen_1", "north", 1, 400.0),
+        ],
+    )
+
+
+def test_a_solve_that_computed_no_run_values_still_writes_their_object() -> None:
+    handover = _handover_with_run_values()
+
+    write_output_handover(handover, SolvedNetwork(dict(_DOCUMENT), ()), None)
+
+    assert _run_values_in(handover) == (list(RUN_VALUES_COLUMNS), [])
 
 
 def test_the_topology_object_holds_the_document() -> None:

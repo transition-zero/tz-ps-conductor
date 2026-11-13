@@ -22,11 +22,12 @@ dependencies = [
     "fsspec>=2024.6",
     "netcdf4>=1.6",
     "numpy>=2",
-    "opentelemetry-api>=1.44,<1.45",
-    "opentelemetry-exporter-otlp-proto-http>=1.44,<1.45",
-    "opentelemetry-sdk>=1.44,<1.45",
+    "opentelemetry-api>=1.45.1,<1.46",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.1,<1.46",
+    "opentelemetry-sdk>=1.45.1,<1.46",
     "pandas>=3.0.5",
     "pydantic>=2.12",
+    "pydantic>=2.7",
     "pypsa==1.4.0",
     "python-multipart>=0.0.20",
     "sqlalchemy>=2",
@@ -39,12 +40,18 @@ dependencies = [
 postgresql = [
     "alembic>=1.19.1",
     "asyncpg>=0.30",
+    "croniter>=6.2.4,<7",
     "sqlalchemy[asyncio]>=2",
 ]
 
 [project.scripts]
 tz-ps-composer = "tz_ps_app.__main__:main"
 tz-ps-http = "tz_ps_http.__main__:main"
+
+[project.entry-points."tz_ps_datawarehouse.warehouses"]
+GIT = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBackend"
+NON_VERSIONED = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:NonVersionedBackend"
+POSTGRESQL = "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
 
 [project.entry-points."tz_ps_composer.frameworks"]
 tz-ps-pypsa = "tz_ps_pypsa:PyPSAFramework"
@@ -61,6 +68,12 @@ pypsa = "tz_ps_solver_pypsa.solve"
 [project.entry-points."tz_ps_composer.library_loggers"]
 pypsa = "pypsa"
 linopy = "linopy"
+
+[project.entry-points."tz_ps_workflow.steps"]
+workflow = "tz_ps_workflow.steps"
+
+[project.entry-points."tz_ps_composer.workflow_runs"]
+engine = "tz_ps_workflow._durable_runs:WorkflowEngine"
 
 [tool.hatch.build]
 artifacts = [
@@ -85,4 +98,5 @@ packages = [
     "libs/tz_ps_runner/src/tz_ps_runner",
     "libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa",
     "libs/tz_ps_solver_support/src/tz_ps_solver_support",
+    "libs/tz_ps_workflow/src/tz_ps_workflow",
 ]

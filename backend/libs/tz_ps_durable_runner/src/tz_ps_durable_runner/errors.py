@@ -11,6 +11,23 @@ class ImportStepsNotBoundError(RuntimeError):
         super().__init__("the durable runtime was started with no import steps to run")
 
 
+_NO_WORKFLOW_ENGINE = (
+    "the durable runtime was started with no workflow engine; install tz-ps-workflow, "
+    "which announces it in the tz_ps_composer.workflow_runs entry point group"
+)
+
+
+class WorkflowRunsNotBoundError(RuntimeError):
+    def __init__(self, message: str = _NO_WORKFLOW_ENGINE) -> None:
+        """DBOS records the error and rebuilds it from its message."""
+        super().__init__(message)
+
+
+class MeasuresStepsNotBoundError(RuntimeError):
+    def __init__(self) -> None:
+        super().__init__("the durable runtime was started with no measures backfill to run")
+
+
 class SystemDatabaseMismatchError(RuntimeError):
     def __init__(self, launched_url: str, requested_url: str) -> None:
         super().__init__(

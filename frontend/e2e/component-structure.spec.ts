@@ -51,8 +51,8 @@ test.describe("Add a component", () => {
 			.getByRole("group")
 			.filter({ has: page.getByRole("textbox").or(page.getByRole("combobox")) })
 			.allInnerTexts();
-		expect(labels[0]).toMatch(/^Name\s+required/);
-		expect(labels[1]).toMatch(/^Bus\s+required/);
+		expect(labels[0]).toMatch(/^Name\s*\*/);
+		expect(labels[1]).toMatch(/^Bus\s*\*/);
 		await expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveText(
 			/Choose a bus/,
 		);

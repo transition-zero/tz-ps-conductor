@@ -47,7 +47,7 @@ UseComputeConfig = Callable[[int, int], None]
 
 @pytest.fixture
 def use_compute_config(
-    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
 ) -> UseComputeConfig:
     def use(solve_limit_bytes: int, query_limit_bytes: int) -> None:
         compute = {

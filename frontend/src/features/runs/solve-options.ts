@@ -1,10 +1,10 @@
+import type { RunCreateSolveParams } from "@tz-ps-composer/sdk/generated/model/runCreateSolveParams";
+import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
 import {
 	type ProblemMapping,
 	problemSlug,
 	readProblem,
 } from "#/features/forms/problem";
-import type { RunCreateSolveParams } from "#/sdk/generated/model/runCreateSolveParams";
-import type { SolveOption } from "#/sdk/generated/model/solveOption";
 
 export interface RawRow {
 	key: string;
@@ -55,8 +55,15 @@ export function optionLabel(name: string): string {
 	return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function isMainOption(option: SolveOption): boolean {
-	return option.value_type === "string";
+// A method with at most this many options shows them all; one with more keeps all but
+// its string options under Advanced.
+const SHOWN_WHOLE = 6;
+
+export function isMainOption(
+	option: SolveOption,
+	options: readonly SolveOption[],
+): boolean {
+	return options.length <= SHOWN_WHOLE || option.value_type === "string";
 }
 
 export function shownValue(

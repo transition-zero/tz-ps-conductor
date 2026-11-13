@@ -37,6 +37,9 @@ on:
       RUNNER_STATUS_TOKEN:
         description: A token with Administration read on this repository, to see whether the self-hosted Mac is online
         required: false
+      USER_PILOT_TOKEN:
+        description: The Userpilot app token, stamped into a release build so its product tips can load
+        required: false
 
 permissions:
   contents: read
@@ -110,20 +113,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: |
             frontend/pnpm-lock.yaml
@@ -159,10 +162,16 @@ jobs:
       # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
       # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
       # secrets reaching a fork's code; this workflow has none.
+      # A push or same-repository pull_request run reads the repository's secrets too, so
+      # the token is stamped only when a release calls with a version. Stamped, the app
+      # shows its first-run notice, which the smoke tests do not expect.
       - name: Build the installer
         env:
           CSC_FOR_PULL_REQUEST: "true"
-        run: pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"}
+          USER_PILOT_TOKEN: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+        run: |
+          pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"} \
+            ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"}
 
       # electron-builder names the metadata for the publish channel, `${channel}`, which
       # is the version's pre-release id (nightly) or latest. A nightly's files must be
@@ -213,6 +222,12 @@ jobs:
       - name: Check the app's ad-hoc signature
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict "release/mac-arm64/TZ Power System Composer.app"
+
+      # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
+      # PATH.
+      - name: Install py-spy
+        if: runner.os == 'Windows'
+        run: uv tool install py-spy==0.4.2
 
       # Electron opens no window while the runner's user is switched out, as on the Mac
       # whenever someone else is at it, so the macOS app is built and signed, not opened.

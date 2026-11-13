@@ -5,16 +5,18 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 """
 
 import json
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 import pytest
 import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, WarehouseKind, build_run_store
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
+from tests.acceptance.support.server import ComposerServer, start_server
 from tests.support.expected_failures import (
     build_stale_names_check,
     mark_expected_failures,
@@ -49,11 +51,6 @@ SCENARIOS_MODULE = "test_features.py"
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
-        "--shard",
-        metavar="K/N",
-        help="run only the collected tests at positions K, K+N, K+2N, ... (1-based)",
-    )
-    parser.addoption(
         VERSIONED_WAREHOUSE_OPTION,
         choices=("git", POSTGRESQL),
         default="git",
@@ -62,7 +59,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         PYPSA_COVERAGE_OPTION,
         action="store_true",
-        help="run the PyPSA coverage ports under docs/examples/pypsa/, which CI leaves out",
+        help="run the PyPSA coverage notebooks under docs/examples/pypsa/, skipped by default",
     )
 
 
@@ -70,16 +67,16 @@ def pytest_collection_modifyitems(
     session: pytest.Session, config: pytest.Config, items: list[pytest.Item]
 ) -> None:
     if _is_on_postgresql(config):
+        _deselect_the_unversioned_examples(config, items)
         _mark_postgresql_expected_failures(session, items)
     if not config.getoption(PYPSA_COVERAGE_OPTION):
         _skip_the_pypsa_coverage_ports(items)
-    _keep_the_shard(config, items)
 
 
 def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
-    """The ports are a point-in-time assessment of what the composer covers, run on
-    demand with ``make pypsa-coverage``. In CI they added about 40 minutes to each test job."""
-    skip = pytest.mark.skip(reason=f"a PyPSA coverage port: pass {PYPSA_COVERAGE_OPTION}")
+    """The notebooks added about 40 minutes to each CI test job. ``make pypsa-coverage`` and
+    CI's ``pypsa-weightings`` job pass the option."""
+    skip = pytest.mark.skip(reason=f"a PyPSA coverage notebook: pass {PYPSA_COVERAGE_OPTION}")
     for item in items:
         if item.get_closest_marker("pypsa_coverage"):
             item.add_marker(skip)
@@ -87,6 +84,20 @@ def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
 
 def _is_on_postgresql(config: pytest.Config) -> bool:
     return bool(config.getoption(VERSIONED_WAREHOUSE_OPTION) == POSTGRESQL)
+
+
+def _deselect_the_unversioned_examples(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """`unversioned` names the same warehouse whatever --versioned-warehouse says, so the
+    run on git already runs these examples (owner, 2026-11-05)."""
+    dropped = [item for item in items if _is_an_unversioned_example(item)]
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = [item for item in items if not _is_an_unversioned_example(item)]
+
+
+def _is_an_unversioned_example(item: pytest.Item) -> bool:
+    callspec = getattr(item, "callspec", None)
+    example = callspec.params.get("_pytest_bdd_example", {}) if callspec else {}
+    return bool(example.get("backend") == "unversioned")
 
 
 def _mark_postgresql_expected_failures(session: pytest.Session, items: list[pytest.Item]) -> None:
@@ -99,27 +110,6 @@ def _mark_postgresql_expected_failures(session: pytest.Session, items: list[pyte
 def _collects_every_scenario(config: pytest.Config) -> bool:
     is_narrowed = bool(config.option.keyword or config.option.markexpr)
     return not is_narrowed and any(Path(arg).name == SCENARIOS_MODULE for arg in config.args)
-
-
-def _keep_the_shard(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Round-robin rather than in halves, so each shard takes a share of every feature
-    file and the shards stay even as one file grows. Every xdist worker collects the
-    same order, so each computes the same shard."""
-    shard = config.getoption("--shard")
-    if shard is None:
-        return
-    index, count = _parse_shard(shard)
-    kept = [item for position, item in enumerate(items) if position % count == index - 1]
-    dropped = [item for position, item in enumerate(items) if position % count != index - 1]
-    config.hook.pytest_deselected(items=dropped)
-    items[:] = kept
-
-
-def _parse_shard(shard: str) -> tuple[int, int]:
-    index, _, count = shard.partition("/")
-    if not (index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count)):
-        raise pytest.UsageError(f"--shard takes K/N with 1 <= K <= N, got {shard!r}")
-    return int(index), int(count)
 
 
 @pytest.fixture(autouse=True)
@@ -141,20 +131,39 @@ def write_config() -> Callable[[Path, dict[str, object]], Path]:
 
 
 @pytest.fixture
-def versioned_storage(request: pytest.FixtureRequest) -> dict[str, str]:
+def versioned_storage(request: pytest.FixtureRequest) -> dict[str, object]:
     if _is_on_postgresql(request.config):
         url: str = request.getfixturevalue("postgresql_url")
-        return {"warehouse_kind": WarehouseKind.POSTGRESQL.value, "warehouse_url": url}
+        return {
+            "warehouse_kind": WarehouseKind.POSTGRESQL.value,
+            "warehouse_settings": {"url": url},
+        }
     return {"warehouse_kind": WarehouseKind.GIT.value}
 
 
 @pytest.fixture
-def default_storage(request: pytest.FixtureRequest) -> dict[str, str]:
+def default_storage(request: pytest.FixtureRequest) -> dict[str, object]:
     """Empty on git, so a test reads the config of a deployment that names no storage."""
     if _is_on_postgresql(request.config):
-        storage: dict[str, str] = request.getfixturevalue("versioned_storage")
+        storage: dict[str, object] = request.getfixturevalue("versioned_storage")
         return storage
     return {}
+
+
+@pytest.fixture(
+    params=[WarehouseKind.GIT, WarehouseKind.NON_VERSIONED, WarehouseKind.POSTGRESQL],
+    ids=lambda kind: kind.value,
+)
+def warehouse_kind(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> WarehouseKind:
+    kind: WarehouseKind = request.param
+    storage: dict[str, object] = {"warehouse_kind": kind.value}
+    if kind is WarehouseKind.POSTGRESQL:
+        storage["warehouse_settings"] = {"url": request.getfixturevalue("postgresql_url")}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+    clear_dependencies()
+    return kind
 
 
 @pytest.fixture
@@ -167,7 +176,7 @@ def run_store(request: pytest.FixtureRequest, tmp_path: Path) -> DurableRunStore
 
 
 @pytest.fixture
-def storage_by_backend(versioned_storage: dict[str, str]) -> dict[str, dict[str, str]]:
+def storage_by_backend(versioned_storage: dict[str, object]) -> dict[str, dict[str, object]]:
     """The storage section each word of a scenario names."""
     return {
         "versioned": versioned_storage,
@@ -177,7 +186,7 @@ def storage_by_backend(versioned_storage: dict[str, str]) -> dict[str, dict[str,
 
 @pytest.fixture(autouse=True)
 def isolated_dependencies(
-    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str]
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
 ) -> None:
     """The env var must be replaced, not just left to a test's own value: a developer
     running the suite locally may have it set for a real deployment."""
@@ -442,6 +451,7 @@ class StubFramework(Framework):
             series_support=SeriesSupport.OPTIONAL,
             display_name="p_max_pu",
             is_output_field=False,
+            kind=AttributeKind.INPUT,
         )
         return (
             ComponentType(name="Bus", framework_name=self._name, url_token="buses"),
@@ -482,3 +492,34 @@ def unregister_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Non
 @pytest.fixture
 def acme_framework(register_stub_framework: Callable[[str], Framework]) -> Framework:
     return register_stub_framework("acme-fw")
+
+
+@pytest.fixture(scope="session")
+def composer_server(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[ComposerServer]:
+    """One server for each worker, on a warehouse of its own: git, or PostgreSQL under
+    `--versioned-warehouse=postgresql`."""
+    root = tmp_path_factory.mktemp("warehouse")
+    if request.config.getoption(VERSIONED_WAREHOUSE_OPTION) != POSTGRESQL:
+        with start_server(_build_storage(root, WarehouseKind.GIT)) as server:
+            yield server
+        return
+    from tz_ps_testing.postgresql import create_test_database
+
+    database = create_test_database(request.getfixturevalue("postgresql_server"))
+    url = next(database)
+    try:
+        with start_server(_build_storage(root, WarehouseKind.POSTGRESQL, url)) as server:
+            yield server
+    finally:
+        next(database, None)
+
+
+def _build_storage(
+    root: Path, kind: WarehouseKind, warehouse_url: str | None = None
+) -> dict[str, str]:
+    storage = {"root_path": str(root), "warehouse_kind": kind.value}
+    if warehouse_url is not None:
+        storage["warehouse_url"] = warehouse_url
+    return storage

@@ -1,7 +1,9 @@
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { parseCsv } from "#/features/series/csv";
 import { formatCount } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -39,7 +41,8 @@ import {
 	type Parsed,
 	parseValue,
 } from "../grid/values";
-import { expandColumnar } from "../import/read-components";
+import { isNameKey } from "../import/map-columns";
+import { readComponents } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular, typeLabel } from "../type-label";
 import { MOST_NAMES, type NameEntry, NamesField } from "./names-field";
@@ -117,6 +120,11 @@ function gatherMessage(
 // A series-only field takes no single value, so a form cannot set it.
 const offered = (field: FieldDescription) =>
 	field.series_support !== "required";
+
+const COMMITTABLE = "committable";
+
+const inUnitCommitment = (field: FieldDescription) =>
+	field.name !== COMMITTABLE && field.group === ParameterGroup.unit_commitment;
 
 const isCurve = (value: unknown) => typeof value === "object" && value !== null;
 
@@ -297,18 +305,29 @@ function AddComponentForm({
 		.filter(
 			(field) => !heldSeries.includes(field) && !heldCurves.includes(field),
 		);
+	const hasCommittable = inputs.some((field) => field.name === COMMITTABLE);
+	const isCommitment = (field: FieldDescription) =>
+		hasCommittable && inUnitCommitment(field);
 	const isUsual = (field: FieldDescription) =>
-		field.default_rank !== null || shownColumns.has(field.name);
-	const [initial] = useState<Texts>(() => sourceTexts(inputs, source));
+		field.default_rank !== null ||
+		shownColumns.has(field.name) ||
+		field.name === COMMITTABLE;
+	const [initial, setInitial] = useState<Texts>(() =>
+		sourceTexts(inputs, source),
+	);
 	const [texts, setTexts] = useState<Texts>(initial);
 	const [separate, setSeparate] = useState<PerName>({});
 	const [showAll, setShowAll] = useState(() =>
 		fields.some(
 			(field) =>
-				field.required !== true && !isUsual(field) && field.name in texts,
+				field.required !== true &&
+				!isUsual(field) &&
+				!isCommitment(field) &&
+				field.name in texts,
 		),
 	);
 	const [attempted, setAttempted] = useState(false);
+	const [pasteProblem, setPasteProblem] = useState<string>();
 	const [warnings, setWarnings] = useState<Messages>({});
 	const [listedErrors, setListedErrors] = useState<Messages>({});
 
@@ -327,12 +346,25 @@ function AddComponentForm({
 	}, [unsaved, onUnsaved]);
 
 	const required = inputs.filter((field) => field.required === true);
+	const commitment = inputs.filter(
+		(field) => field.required !== true && isCommitment(field),
+	);
 	const usual = inputs.filter(
-		(field) => field.required !== true && isUsual(field),
+		(field) =>
+			field.required !== true && isUsual(field) && !commitment.includes(field),
 	);
 	const others = inputs.filter(
-		(field) => field.required !== true && !isUsual(field),
+		(field) =>
+			field.required !== true && !isUsual(field) && !commitment.includes(field),
 	);
+	const committing =
+		texts[COMMITTABLE] === "true" ||
+		Object.values(separate[COMMITTABLE] ?? {}).includes("true") ||
+		commitment.some(
+			(field) =>
+				(texts[field.name] ?? "") !== "" ||
+				Object.values(separate[field.name] ?? {}).some((text) => text !== ""),
+		);
 
 	const trimmedNames = names.map((entry) => entry.text.trim());
 	const trimmed = trimmedNames[0] ?? "";
@@ -431,7 +463,88 @@ function AddComponentForm({
 		}
 		setFocusName(kept[Math.max(0, index - 1)]?.id);
 	};
-	const pasteNames = (index: number, lines: readonly string[]) => {
+	const pasteTable = (text: string): boolean => {
+		const read = readComponents(text);
+		if ("problem" in read) {
+			const table = parseCsv(text);
+			const headed =
+				"rows" in table &&
+				(table.rows[0]?.cells ?? []).some((cell) => isNameKey(cell.trim()));
+			if (headed) {
+				setPasteProblem(read.problem);
+			}
+			return headed;
+		}
+		const nameHeader = read.headers.find(isNameKey);
+		if (nameHeader === undefined) {
+			return false;
+		}
+		const matched = new Map<string, FieldDescription>();
+		for (const field of inputs) {
+			const header = read.headers.find(
+				(candidate) =>
+					candidate === field.name || candidate === field.display_name,
+			);
+			if (header !== undefined) {
+				matched.set(header, field);
+			}
+		}
+		const unnamed = read.rows.find(
+			(row) => (row.cells.get(nameHeader) ?? "").trim() === "",
+		);
+		const unmatched = read.headers.find(
+			(header) =>
+				header !== nameHeader &&
+				!matched.has(header) &&
+				read.rows.some((row) => (row.cells.get(header) ?? "").trim() !== ""),
+		);
+		if (unnamed !== undefined) {
+			setPasteProblem(`Row ${unnamed.label} has no name.`);
+			return true;
+		}
+		if (unmatched !== undefined) {
+			setPasteProblem(`${unmatched} matches no field.`);
+			return true;
+		}
+		const rows = read.rows.slice(0, MOST_NAMES);
+		const added = newNames(
+			rows.map((row) => (row.cells.get(nameHeader) ?? "").trim()),
+		);
+		const shared: Record<string, string> = {};
+		const split: Record<string, Record<number, string>> = {};
+		for (const [header, field] of matched) {
+			const values = rows.map((row) => (row.cells.get(header) ?? "").trim());
+			if (values.every((value) => value === "")) {
+				continue;
+			}
+			if (values.every((value) => value === values[0])) {
+				shared[field.name] = values[0] ?? "";
+			} else {
+				split[field.name] = Object.fromEntries(
+					added.map((entry, at) => [entry.id, values[at] ?? ""]),
+				);
+			}
+		}
+		if (others.some((field) => field.name in { ...shared, ...split })) {
+			setShowAll(true);
+		}
+		setPasteProblem(undefined);
+		setNames(added);
+		setTexts((current) => ({ ...current, ...shared }));
+		setSeparate(split);
+		setWarnings({});
+		setListedErrors({});
+		touch(added);
+		return true;
+	};
+	const pasteNames = (
+		index: number,
+		lines: readonly string[],
+		text: string,
+	) => {
+		if (pasteTable(text)) {
+			return;
+		}
 		const replaced = names[index];
 		const added = newNames(lines.slice(0, MOST_NAMES - names.length + 1));
 		setNames(spliced(names, index, 1, added));
@@ -536,31 +649,33 @@ function AddComponentForm({
 		) {
 			return;
 		}
-		const values = inputs.map(
-			(field) =>
-				[
-					field.name,
-					isSeparate(field)
-						? names.map((entry) => parsedValue(parse(field, entry.id)))
-						: parsedValue(parse(field)),
-				] as const,
-		);
+		const parsed = inputs.map((field) => ({
+			name: field.name,
+			separate: isSeparate(field),
+			values: isSeparate(field)
+				? names.map((entry) => parsedValue(parse(field, entry.id)))
+				: [parsedValue(parse(field))],
+		}));
 		if (editing !== undefined) {
-			applyEdit(editing, values);
+			applyEdit(
+				editing,
+				parsed.map(({ name, separate, values }) => [
+					name,
+					separate ? values : values[0],
+				]),
+			);
 			return;
 		}
-		const records = expandColumnar({
-			...Object.fromEntries(values),
-			name: trimmedNames,
-		});
-		if ("problem" in records) {
-			return;
-		}
-		const bodies = records.map((record) => ({
+		const bodies = trimmedNames.map((name, index) => ({
 			...Object.fromEntries(
-				Object.entries(record).filter(([, value]) => value !== null),
+				parsed
+					.map(
+						({ name: field, separate, values }) =>
+							[field, separate ? values[index] : values[0]] as const,
+					)
+					.filter(([, value]) => value !== null),
 			),
-			name: String(record.name),
+			name,
 		}));
 		const add = () =>
 			updateDraft(scope.project, scope.network, baseVersion, (draft) =>
@@ -606,6 +721,13 @@ function AddComponentForm({
 
 	const setText = (field: string, text: string) =>
 		setTexts((current) => ({ ...current, [field]: text }));
+	// The filled name counts as the form's starting value, so closing asks nothing.
+	const fillOnly = (field: string, name: string) => {
+		setInitial((current) => ({ ...current, [field]: name }));
+		setTexts((current) =>
+			(current[field] ?? "") === "" ? { ...current, [field]: name } : current,
+		);
+	};
 	const setCell = (field: string, id: number, text: string) =>
 		setSeparate((current) => ({
 			...current,
@@ -646,6 +768,10 @@ function AddComponentForm({
 					setWarnings((current) => withMessage(current, field.name, warning)),
 				onListedError: (error) =>
 					setListedErrors((current) => withMessage(current, field.name, error)),
+				onOnlyName:
+					editing === undefined && field.required === true
+						? (name) => fillOnly(field.name, name)
+						: undefined,
 			}}
 			perName={isSeparate(field) ? cells(field) : undefined}
 			helpers={helpersFor(helpers, field, type)}
@@ -682,11 +808,21 @@ function AddComponentForm({
 						onRemove={removeName}
 						onPaste={pasteNames}
 					/>
+					{pasteProblem !== undefined && (
+						<p role="alert" className="text-destructive text-sm">
+							{pasteProblem}
+						</p>
+					)}
 					{required.map(renderField)}
 				</FieldGroup>
 				{usual.length > 0 && (
 					<SheetSection title="Common fields">
 						{usual.map(renderField)}
+					</SheetSection>
+				)}
+				{committing && commitment.length > 0 && (
+					<SheetSection title="Unit commitment">
+						{commitment.map(renderField)}
 					</SheetSection>
 				)}
 				{others.length > 0 &&

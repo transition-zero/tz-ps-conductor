@@ -1,16 +1,17 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
+import {
+	getDeleteNetworkMutationKey,
+	getListNetworksQueryKey,
+	useDeleteNetwork,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { toast } from "sonner";
 import {
 	problemSlug,
 	readProblem,
 	toastProblem,
 } from "#/features/forms/problem";
-import {
-	getDeleteNetworkMutationKey,
-	getListNetworksQueryKey,
-	useDeleteNetwork,
-} from "#/sdk/generated/networks/networks";
+import { track } from "#/features/product-tips/track";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -71,6 +72,7 @@ export function DeleteNetworkDialog({
 		let done = `Deleted ${name}.`;
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
+			track("network_deleted");
 		} catch (error) {
 			const problem = readProblem(error);
 			if (

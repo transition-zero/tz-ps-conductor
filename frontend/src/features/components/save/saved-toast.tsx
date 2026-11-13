@@ -1,8 +1,7 @@
+import type { RemovedComponent } from "@tz-ps-composer/sdk/generated/model/removedComponent";
+import type { WriteWarning } from "@tz-ps-composer/sdk/generated/model/writeWarning";
 import { toast } from "sonner";
-import type { FollowingSave } from "#/features/series/series-draft-save";
 import { plural } from "#/lib/format-number";
-import type { RemovedComponent } from "#/sdk/generated/model/removedComponent";
-import type { WriteWarning } from "#/sdk/generated/model/writeWarning";
 import { type Draft, type EntryKey, entryId } from "../draft/draft";
 import { type TypeNames, typeNameOf } from "../type-label";
 
@@ -71,23 +70,4 @@ export function toastSaved(
 			),
 		},
 	);
-}
-
-export function toastFollowing(
-	following: FollowingSave,
-	versionName: string | undefined,
-) {
-	if (following.kind === "saved") {
-		const series = plural(following.count, "series", "series");
-		toast.success(
-			versionName === undefined
-				? `Saved ${series} as a new version.`
-				: `Saved ${series} as ${versionName}.`,
-		);
-	} else if (following.kind === "kept") {
-		toast.warning("The series draft was not saved.", {
-			duration: 15_000,
-			description: `${following.reason} Its edits are kept, with their own Save bar on the series page.`,
-		});
-	}
 }

@@ -1,0 +1,62 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import { useParams } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import { TabLink } from "@/components/tab-link";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { RestoreVersion } from "@/features/shell/restore-version";
+import { tabLinks } from "@/features/shell/tab-links";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import {
+	CustomGauge,
+	CustomMap,
+	CustomResults,
+	CustomTable,
+	History,
+} from "@/ui/icons";
+
+export function NetworkTabs() {
+	const { t } = useLingui();
+	const { project = "", name = "" } = useParams({ strict: false });
+	const readOnly = useReadOnlyVersion();
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const keepsHistory = keepsNetworkHistory(capabilities.data);
+	const links = tabLinks(project, name, readOnly?.version_id ?? null);
+	const tabs = [
+		{ label: t`Overview`, Icon: CustomGauge, link: links.overview },
+		{ label: t`Map`, Icon: CustomMap, link: links.map },
+		{ label: t`Components`, Icon: CustomTable, link: links.components },
+		{ label: t`Visualisation`, Icon: CustomResults, link: links.visualisation },
+		...(keepsHistory
+			? [{ label: t`History`, Icon: History, link: links.history }]
+			: []),
+	];
+
+	return (
+		<div className="flex h-11.5 items-center gap-1 border-b border-border/55 bg-card px-3">
+			<nav
+				aria-label={t`Network`}
+				className="@container no-scrollbar -ms-2 flex h-full min-w-0 flex-1 scroll-fade-x items-end gap-1 overflow-x-auto"
+			>
+				{tabs.map(({ label, Icon, link }) => (
+					<TabLink key={label} {...link}>
+						<Icon
+							className="size-4 shrink-0 @max-xl:hidden"
+							strokeWidth={1.75}
+						/>
+						{label}
+					</TabLink>
+				))}
+			</nav>
+			{readOnly && keepsHistory && (
+				<div className="shrink-0">
+					<RestoreVersion
+						project={project}
+						name={name}
+						version={readOnly.version_id}
+					/>
+				</div>
+			)}
+		</div>
+	);
+}

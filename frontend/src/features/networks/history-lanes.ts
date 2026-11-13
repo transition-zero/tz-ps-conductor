@@ -1,5 +1,5 @@
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import type { Run } from "#/sdk/generated/model/run";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import { SHOWN_IN_HISTORY } from "./latest-run";
 
 export type Lane = 0 | 1;

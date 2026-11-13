@@ -16,7 +16,11 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
-from tz_ps_datawarehouse.config import DEFAULT_KEYFRAME_INTERVAL
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import (
+    DEFAULT_KEYFRAME_INTERVAL,
+    PostgresqlSettings,
+)
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -53,6 +57,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         series_support=SeriesSupport.NONE,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
@@ -113,8 +118,7 @@ def _open_warehouse(
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=url,
-            keyframe_interval=keyframe_interval,
+            warehouse_settings=PostgresqlSettings(url=url, keyframe_interval=keyframe_interval),
         )
     )
     try:
@@ -473,7 +477,9 @@ def test_a_listing_counts_the_components_the_current_version_holds(
     save(warehouse)
 
     # Assert
-    assert [record.component_counts for record in warehouse.networks.list_records()] == [counts]
+    assert [
+        summary.component_counts for summary in warehouse.networks.list_summaries(limit=10).items
+    ] == [counts]
 
 
 def test_a_record_counts_each_typed_component_its_version_holds(warehouse: Warehouse) -> None:
@@ -487,7 +493,9 @@ def test_a_record_counts_each_typed_component_its_version_holds(warehouse: Wareh
     # Assert
     counts = {"Generator": 2, "Load": 1}
     assert warehouse.networks.get_record(KEY).component_counts == counts
-    assert [record.component_counts for record in warehouse.networks.list_records()] == [counts]
+    assert [
+        summary.component_counts for summary in warehouse.networks.list_summaries(limit=10).items
+    ] == [counts]
 
 
 _KEYFRAMES = """
@@ -611,21 +619,21 @@ class TestKeyframes:
             )
             assert written == lineage
 
-    def test_a_keyframe_never_changes_after_a_thousand_later_saves(
+    def test_a_keyframe_never_changes_after_later_saves(
         self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
     ) -> None:
-        """Every 100th save makes an older branch current, and every 100th, offset, is a
-        run that lost its race."""
+        """A run that lost its race and an older branch made current, each between two
+        keyframes, then another lost run after the keyframe that follows the branch."""
         # Arrange
         warehouse.networks.add(_network(), "create network")
 
         # Act
-        for index in range(1, 1001):
+        for index in range(1, _SAVES + 1):
             _save_the_next_version(warehouse, index)
 
         # Assert
         keyframes = _read_keyframes(read_postgresql, postgresql_url)
-        assert len(keyframes) > 1000 // DEFAULT_KEYFRAME_INTERVAL
+        assert len(keyframes) > _SAVES // DEFAULT_KEYFRAME_INTERVAL
         for number, keyframe_id in keyframes.items():
             for table in ("component", "value"):
                 lineage = _read_lineage_rows(read_postgresql, postgresql_url, table, number)
@@ -645,11 +653,21 @@ WHERE s.version_number <> ALL(v.ancestors)
 """
 
 
+_SAVES_PER_KEYFRAME = DEFAULT_KEYFRAME_INTERVAL // 2
+"""A one-attribute save removes one value row and adds one."""
+
+_CYCLE = 4 * _SAVES_PER_KEYFRAME
+"""The last save of each cycle makes an older branch current, and the middle one is a run
+that lost its race."""
+
+_SAVES = _CYCLE + 2 * _SAVES_PER_KEYFRAME
+
+
 def _save_the_next_version(warehouse: Warehouse, index: int) -> None:
     current = warehouse.networks.get_record(KEY).version.version_number
-    if index % 100 == 0:
+    if index % _CYCLE == 0:
         _save_p_nom(warehouse, float(index), parent=VersionId(str(current - 5)))
-    elif index % 100 == 50:
+    elif index % _CYCLE == _CYCLE // 2:
         warehouse.networks.update(
             KEY,
             SolveResult(RunAttempt(run_id=RUN, attempt_id=f"job-{index}")),

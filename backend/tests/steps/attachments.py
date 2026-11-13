@@ -307,8 +307,10 @@ def _patch_series(context: AttachmentsContext) -> None:
 
 
 def _slice_time_axis(context: AttachmentsContext) -> None:
-    context.saved = Project.get(_PROJECT).slice_timesteps(
-        _NETWORK, ["t0", "t1"], title="keep two timesteps"
+    context.saved = (
+        Project.get(_PROJECT)
+        .slice_timesteps(_NETWORK, ["t0", "t1"], title="keep two timesteps")
+        .version
     )
 
 

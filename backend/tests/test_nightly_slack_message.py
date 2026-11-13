@@ -76,3 +76,31 @@ def test_a_nightly_without_pull_requests_or_changelog_says_so() -> None:
 
     assert "No pull requests since the previous nightly." in text.splitlines()
     assert "Full changelog" not in text
+
+
+def test_a_download_section_above_the_notes_does_not_change_the_message() -> None:
+    release = _release(_pull("Add a thing", 7))
+    plain = _message(release)
+    section = f"## Download\n\n- [Windows]({_REPO}/releases/download/v1/pkg.exe)\n\n"
+
+    text = _message({**release, "body": section + release["body"]})
+
+    assert text == plain
+
+
+def test_each_installer_in_the_assets_is_linked_before_the_install_hint() -> None:
+    release = _release(_pull("Add a thing", 7))
+    release["assets"] += [
+        {"name": "app-win-x64.exe.blockmap", "url": f"{_REPO}/blockmap"},
+        {"name": "app-linux-x86_64.AppImage", "url": f"{_REPO}/appimage"},
+        {"name": "app-win-x64.exe", "url": f"{_REPO}/exe"},
+        {"name": "app-mac-arm64.dmg", "url": f"{_REPO}/dmg"},
+    ]
+
+    lines = _message(release).splitlines()
+
+    download = (
+        f"Download: <{_REPO}/exe|Windows> · <{_REPO}/dmg|macOS (Apple silicon)>"
+        f" · <{_REPO}/appimage|Linux>"
+    )
+    assert lines[-2:] == [download, f"Install: `uv tool install {_WHEEL}`"]

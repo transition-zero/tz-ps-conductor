@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_pypsa.registry import (
     DEFAULT_INPUTS,
     DEFAULT_OUTPUTS,
@@ -49,3 +50,15 @@ def test_no_type_ranks_a_field_twice(ranked: dict[str, tuple[str, ...]]) -> None
 
     # Assert
     assert repeated == {}
+
+
+def test_a_generators_quadratic_cost_is_offered_straight_after_its_marginal_cost() -> None:
+    # Act
+    ranks = {
+        p.name: p.default_rank
+        for p in PyPSAFramework().get_component_type("Generator").parameter_types
+    }
+
+    # Assert
+    assert ranks["marginal_cost"] is not None
+    assert ranks["marginal_cost_quadratic"] == ranks["marginal_cost"] + 1

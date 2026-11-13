@@ -7,9 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import (
     ComponentModel,
     ComponentSelection,
@@ -33,7 +32,7 @@ def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=postgresql_url,
+            warehouse_settings=PostgresqlSettings(url=postgresql_url),
             root_path=str(tmp_path),
         )
     )
@@ -43,24 +42,6 @@ def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
         yield built
     finally:
         built.stop()
-
-
-@pytest.fixture()
-def fetched_rows() -> Iterator[list[dict[str, Any]]]:
-    """Every row fetched whose statement answered a ``component_type`` column."""
-    rows: list[dict[str, Any]] = []
-
-    def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
-        columns = [column[0] for column in cursor.description or ()]
-        if "component_type" in columns:
-            # asyncpg's adapted cursor holds every fetched row in `_rows` until it is read.
-            rows.extend(dict(zip(columns, fetched, strict=True)) for fetched in cursor._rows)
-
-    event.listen(Engine, "after_cursor_execute", record)
-    try:
-        yield rows
-    finally:
-        event.remove(Engine, "after_cursor_execute", record)
 
 
 def _network() -> NetworkModel:
