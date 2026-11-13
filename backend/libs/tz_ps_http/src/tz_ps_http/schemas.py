@@ -916,6 +916,7 @@ class NetworkImport(BaseModel):
     load_failure_reason: LoadFailureReason | None = None
     network: Network | None = None
     warnings: list[WriteWarning]
+    dropped_warnings: int
 
 
 class WorkflowRun(BaseModel):

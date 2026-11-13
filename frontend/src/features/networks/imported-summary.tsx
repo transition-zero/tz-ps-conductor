@@ -84,6 +84,7 @@ export function ImportedSummary({ network }: { network: Network }) {
 				)}
 				{leftOut > 0 && (
 					<div className="text-foreground">
+						{imported.dropped_warnings > 0 && "At least "}
 						{plural(leftOut, "value")}{" "}
 						{leftOut === 1
 							? "was left unset because it was not valid. Put it right in the grid."
@@ -117,6 +118,14 @@ export function ImportedSummary({ network }: { network: Network }) {
 								</li>
 							))}
 						</ul>
+						{imported.dropped_warnings > 0 && (
+							<div>
+								{plural(imported.dropped_warnings, "more warning")}{" "}
+								{imported.dropped_warnings === 1 ? "was" : "were"} not kept; the
+								server log holds{" "}
+								{imported.dropped_warnings === 1 ? "it" : "them all"}.
+							</div>
+						)}
 					</div>
 				)}
 			</AlertDescription>
