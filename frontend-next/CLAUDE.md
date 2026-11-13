@@ -50,12 +50,11 @@ person's approval first,** and states its reason.
   ban.
 - `src/ui` is a package in waiting: keep it extractable by `git mv` with `src/hooks`,
   `src/lib/utils.ts` and `src/styles.css`.
-- **A file under `src/features` exports one thing, named for the file:**
-  `project-card.tsx` exports `ProjectCard`. A helper only it uses stays unexported; one
-  another file needs gets its own file. Exceptions: shadcn-style parts prefixed with the
-  file's name (`HomeSection`, `HomeSectionTitle`), a type the export's signature uses,
-  and a constant or query options the export is built on, when its route needs them too.
-- **A piece used a second time moves to `src/components`.**
+- **A component file under `src/features` exports its component, named for the file:**
+  `project-card.tsx` exports `ProjectCard`, plus shadcn-style parts prefixed with its
+  name (`HomeSection`, `HomeSectionTitle`), the types its props use, and query options
+  its route needs too. A value another file needs goes in the feature's `constants.ts`,
+  a helper in its `utils.ts`; those hold many exports.
 - A form's state is TanStack Form's (`@tanstack/react-form`).
 
 ## Data and routes

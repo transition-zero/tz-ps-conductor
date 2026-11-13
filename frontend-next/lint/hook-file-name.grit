@@ -1,6 +1,5 @@
 // What: an exported hook lives in a file named use-<name>.ts(x).
-// Why: a feature file exports one thing named for the file, so a hook is found by its
-//   name.
+// Why: a feature file is named for what it exports, so a hook is found by its name.
 // Fails: export function useCurrentPlace(), export default function useCurrentPlace() or
 //   export { useCurrentPlace } in tab-links.ts
 // Passes: the same export in use-current-place.ts
