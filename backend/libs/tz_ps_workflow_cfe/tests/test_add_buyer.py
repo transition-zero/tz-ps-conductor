@@ -94,6 +94,15 @@ def test_the_import_link_starts_from_a_grid_counted_as_fully_dirty(grid: Network
     assert list(held) == [0.0] * CFE_HOURS
 
 
+def test_the_import_link_is_lossless(grid: Network) -> None:
+    """`set_grid_cfe_share` writes the share into `efficiency2` as it stands, and
+    upstream multiplies the import by the link's own efficiency as well, so a link built
+    with a loss would under-count the clean import."""
+    with_buyer = _add_the_buyer(grid)
+
+    assert _read_value(with_buyer, "Link", f"{CFE_BUYER} import", "efficiency") == 1.0
+
+
 def test_the_buyers_own_load_is_the_whole_load_it_was_given(grid: Network) -> None:
     """The target scales the certificate load alone; the buyer still draws all its own
     power."""

@@ -112,6 +112,10 @@ class BuyerPlan:
                     "bus0": settings.node,
                     "bus1": names.bus,
                     "bus2": names.certificate_bus,
+                    # Lossless, so `set_grid_cfe_share` writes the share into efficiency2
+                    # as it stands; upstream multiplies the import by this efficiency too
+                    # (`solve_network.py:1306-1312`).
+                    "efficiency": 1.0,
                     # The grid is counted as fully dirty until the first pass measures it,
                     # as `247-cfe` starts from a share of 0 (`solve_network.py:1589-1591`).
                     "efficiency2": [0.0] * len(self.timesteps),
