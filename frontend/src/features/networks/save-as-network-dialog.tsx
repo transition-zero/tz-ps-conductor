@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	type ComponentProps,
 	type ReactNode,
@@ -13,8 +15,6 @@ import {
 } from "#/features/forms/field-message";
 import { nameRefusal } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,

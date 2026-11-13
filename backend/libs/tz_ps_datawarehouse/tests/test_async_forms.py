@@ -35,6 +35,9 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _engine as postgresql_engine_module
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine
+from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
+    PostgresqlExecutorHeartbeatStore,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import PostgresqlImportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
@@ -43,11 +46,17 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
+from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
+    PostgresqlWorkflowRunStore,
+)
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
+    SyncExecutorHeartbeatStore,
     SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
+    SyncWorkflowRunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
@@ -69,6 +78,7 @@ from tz_ps_models import (
 KEY = NetworkKey(project="acme", name="baseline")
 
 _REQUEST = RunRequest(
+    method="optimize",
     input=StoredVersionInput(
         network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
     ),
@@ -109,7 +119,10 @@ class TestEachBackendAnswersThroughItsAsyncForm:
     ) -> None:
         # Arrange
         warehouse = build_async_warehouse(
-            StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(url=postgresql_url),
+            )
         )
         network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
 
@@ -153,7 +166,8 @@ class TestEachBackendAnswersThroughItsAsyncForm:
         """Its connections open on the caller's loop, so no call crosses to a thread."""
         # Arrange
         storage = StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_settings=PostgresqlSettings(url=postgresql_url),
         )
         before = _count_event_loop_threads()
 
@@ -177,7 +191,9 @@ def _build_storage(
     if kind is not WarehouseKind.POSTGRESQL:
         return StorageConfig(root_path=str(root), warehouse_kind=kind)
     url = request.getfixturevalue("postgresql_url")
-    return StorageConfig(root_path=str(root), warehouse_kind=kind, warehouse_url=url)
+    return StorageConfig(
+        root_path=str(root), warehouse_kind=kind, warehouse_settings=PostgresqlSettings(url=url)
+    )
 
 
 class _LoopRecordingProjects:
@@ -583,6 +599,10 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (SyncImportStore, ImportStore),
     (ThreadedImportStore, AsyncImportStore),
     (PostgresqlImportStore, AsyncImportStore),
+    (SyncWorkflowRunStore, WorkflowRunStore),
+    (PostgresqlWorkflowRunStore, AsyncWorkflowRunStore),
+    (SyncExecutorHeartbeatStore, ExecutorHeartbeatStore),
+    (PostgresqlExecutorHeartbeatStore, AsyncExecutorHeartbeatStore),
 ]
 
 

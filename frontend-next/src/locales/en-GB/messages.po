@@ -1,0 +1,511 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-11-06 16:39+0000\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en-GB\n"
+
+#: src/features/projects/project-card.tsx
+msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
+msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
+
+#: src/lib/relative-time.ts
+msgid "{days, plural, one {# day ago} other {# days ago}}"
+msgstr "{days, plural, one {# day ago} other {# days ago}}"
+
+#: src/lib/relative-time.ts
+msgid "{hours, plural, one {# hour ago} other {# hours ago}}"
+msgstr "{hours, plural, one {# hour ago} other {# hours ago}}"
+
+#: src/lib/relative-time.ts
+msgid "{minutes, plural, one {# minute ago} other {# minutes ago}}"
+msgstr "{minutes, plural, one {# minute ago} other {# minutes ago}}"
+
+#: src/features/shell/restore-version.tsx
+msgid "{name} is back to how v{from} was. v{latest} stays in History."
+msgstr "{name} is back to how v{from} was. v{latest} stays in History."
+
+#: src/features/projects/project-card.tsx
+msgid "Actions for {name}"
+msgstr "Actions for {name}"
+
+#: src/components/data-grid/locale-text.ts
+msgid "After"
+msgstr "After"
+
+#: src/features/shell/crumbs.tsx
+msgid "All networks in this project"
+msgstr "All networks in this project"
+
+#: src/features/shell/crumbs.tsx
+msgid "All projects"
+msgstr "All projects"
+
+#: src/components/data-grid/locale-text.ts
+msgid "AND"
+msgstr "AND"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Back"
+msgstr "Back"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Before"
+msgstr "Before"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Begins with"
+msgstr "Begins with"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Between"
+msgstr "Between"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Blank"
+msgstr "Blank"
+
+#: src/features/home/new-network-button.tsx
+msgid "Blank network"
+msgstr "Blank network"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Bug report opened on GitHub"
+msgstr "Bug report opened on GitHub"
+
+#: src/features/shell/feedback-form.tsx
+#: src/features/shell/restore-version.tsx
+msgid "Cancel"
+msgstr "Cancel"
+
+#: src/features/home/recent-runs.tsx
+msgid "Cancelled"
+msgstr "Cancelled"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Choose one"
+msgstr "Choose one"
+
+#: src/ui/dialog.tsx
+msgid "Close"
+msgstr "Close"
+
+#: src/ui/toast.tsx
+msgid "Close toast"
+msgstr "Close toast"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Column filter"
+msgstr "Column filter"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Column filtered"
+msgstr "Column filtered"
+
+#: src/features/shell/placeholder.tsx
+msgid "Coming soon"
+msgstr "Coming soon"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Components"
+msgstr "Components"
+
+#: src/features/shell/top-bar.tsx
+msgid "Composer"
+msgstr "Composer"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Contains"
+msgstr "Contains"
+
+#: src/features/home/new-network-button.tsx
+msgid "Copy a network…"
+msgstr "Copy a network…"
+
+#: src/features/home/home-section.tsx
+msgid "Could not load this section."
+msgstr "Could not load this section."
+
+#: src/features/shell/restore-version.tsx
+msgid "Could not restore the version. Try again."
+msgstr "Could not restore the version. Try again."
+
+#: src/features/shell/crumbs.tsx
+msgid "Current version"
+msgstr "Current version"
+
+#: src/components/theme-toggle.tsx
+msgid "Dark"
+msgstr "Dark"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Date filter input"
+msgstr "Date filter input"
+
+#: src/features/projects/project-card.tsx
+msgid "Delete project…"
+msgstr "Delete project…"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Dislike"
+msgstr "Dislike"
+
+#: src/features/shell/help-menu.tsx
+msgid "Documentation"
+msgstr "Documentation"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Does not contain"
+msgstr "Does not contain"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Does not equal"
+msgstr "Does not equal"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Ends with"
+msgstr "Ends with"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Equals"
+msgstr "Equals"
+
+#: src/features/home/recent-runs.tsx
+msgid "Failed"
+msgstr "Failed"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Feedback opened on GitHub"
+msgstr "Feedback opened on GitHub"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Filter input"
+msgstr "Filter input"
+
+#: src/features/shell/crumbs.tsx
+msgid "Filter versions"
+msgstr "Filter versions"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Filter…"
+msgstr "Filter…"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Filtering operator"
+msgstr "Filtering operator"
+
+#: src/components/data-grid/locale-text.ts
+msgid "From"
+msgstr "From"
+
+#: src/features/shell/shell-not-found.tsx
+msgid "Go to Home"
+msgstr "Go to Home"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Greater than"
+msgstr "Greater than"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Greater than or equal to"
+msgstr "Greater than or equal to"
+
+#: src/features/shell/help-menu.tsx
+msgid "Help and feedback"
+msgstr "Help and feedback"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "History"
+msgstr "History"
+
+#: src/features/home/home-page.tsx
+#: src/features/shell/workspace-tabs.tsx
+msgid "Home"
+msgstr "Home"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Idea opened on GitHub"
+msgstr "Idea opened on GitHub"
+
+#: src/features/home/new-network-button.tsx
+msgid "Import a network…"
+msgstr "Import a network…"
+
+#: src/lib/relative-time.ts
+msgid "just now"
+msgstr "just now"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Less than"
+msgstr "Less than"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Less than or equal to"
+msgstr "Less than or equal to"
+
+#: src/components/theme-toggle.tsx
+msgid "Light"
+msgstr "Light"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Like"
+msgstr "Like"
+
+#: src/features/shell/crumbs.tsx
+msgid "Make a copy…"
+msgstr "Make a copy…"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Map"
+msgstr "Map"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Mention the page you're on"
+msgstr "Mention the page you're on"
+
+#: src/features/home/new-network-button.tsx
+msgid "More ways to make a network"
+msgstr "More ways to make a network"
+
+#: src/features/shell/network-tabs.tsx
+msgid "Network"
+msgstr "Network"
+
+#: src/features/shell/crumbs.tsx
+msgid "Network {name}, switch network"
+msgstr "Network {name}, switch network"
+
+#: src/features/shell/crumbs.tsx
+msgid "Networks in this project"
+msgstr "Networks in this project"
+
+#: src/features/home/new-network-button.tsx
+msgid "New network"
+msgstr "New network"
+
+#: src/features/home/home-page.tsx
+msgid "New project"
+msgstr "New project"
+
+#. placeholder {0}: query.trim()
+#: src/features/shell/crumbs.tsx
+msgid "No networks match “{0}”"
+msgstr "No networks match “{0}”"
+
+#. placeholder {0}: query.trim()
+#: src/features/shell/crumbs.tsx
+msgid "No projects match “{0}”"
+msgstr "No projects match “{0}”"
+
+#: src/components/data-grid/locale-text.ts
+msgid "No rows to show"
+msgstr "No rows to show"
+
+#. placeholder {0}: query.trim()
+#: src/features/shell/crumbs.tsx
+msgid "No versions match “{0}”"
+msgstr "No versions match “{0}”"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Not blank"
+msgstr "Not blank"
+
+#: src/features/shell/crumbs.tsx
+msgid "Open {project}"
+msgstr "Open {project}"
+
+#: src/features/shell/crumbs.tsx
+msgid "Open History"
+msgstr "Open History"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Open on GitHub"
+msgstr "Open on GitHub"
+
+#: src/components/data-grid/locale-text.ts
+msgid "OR"
+msgstr "OR"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Overview"
+msgstr "Overview"
+
+#: src/features/shell/shell-not-found.tsx
+msgid "Page not found"
+msgstr "Page not found"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Press Ctrl+Enter to open filter"
+msgstr "Press Ctrl+Enter to open filter"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Press Enter to sort"
+msgstr "Press Enter to sort"
+
+#: src/features/shell/crumbs.tsx
+msgid "Project {project}, switch project"
+msgstr "Project {project}, switch project"
+
+#: src/features/home/recent-projects.tsx
+#: src/features/shell/crumbs.tsx
+#: src/features/shell/placeholder.tsx
+#: src/features/shell/workspace-tabs.tsx
+msgid "Projects"
+msgstr "Projects"
+
+#: src/features/home/recent-runs.tsx
+msgid "Queued"
+msgstr "Queued"
+
+#: src/features/shell/crumbs.tsx
+msgid "Recent"
+msgstr "Recent"
+
+#: src/features/home/recent-runs.tsx
+msgid "Recent runs"
+msgstr "Recent runs"
+
+#: src/features/projects/project-card.tsx
+msgid "Rename…"
+msgstr "Rename…"
+
+#: src/features/shell/feedback-form.tsx
+#: src/features/shell/help-menu.tsx
+msgid "Report a bug"
+msgstr "Report a bug"
+
+#: src/features/shell/restore-version.tsx
+msgid "Restore"
+msgstr "Restore"
+
+#: src/features/shell/restore-version.tsx
+msgid "Restore this version…"
+msgstr "Restore this version…"
+
+#: src/features/shell/restore-version.tsx
+msgid "Restore v{from}?"
+msgstr "Restore v{from}?"
+
+#: src/features/home/recent-runs.tsx
+msgid "Running"
+msgstr "Running"
+
+#. placeholder {0}: i18n.number(restored.version_number)
+#: src/features/shell/restore-version.tsx
+msgid "Saved v{0}"
+msgstr "Saved v{0}"
+
+#: src/features/shell/crumbs.tsx
+msgid "Search networks"
+msgstr "Search networks"
+
+#: src/features/shell/crumbs.tsx
+msgid "Search projects"
+msgstr "Search projects"
+
+#: src/features/shell/feedback-form.tsx
+#: src/features/shell/help-menu.tsx
+msgid "Send feedback"
+msgstr "Send feedback"
+
+#: src/features/shell/placeholder.tsx
+msgid "Solve"
+msgstr "Solve"
+
+#: src/features/shell/restore-version.tsx
+msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
+msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
+
+#: src/features/home/recent-runs.tsx
+msgid "Succeeded"
+msgstr "Succeeded"
+
+#: src/features/shell/feedback-form.tsx
+#: src/features/shell/help-menu.tsx
+msgid "Suggest an idea"
+msgstr "Suggest an idea"
+
+#: src/components/theme-toggle.tsx
+msgid "System"
+msgstr "System"
+
+#: src/components/theme-toggle.tsx
+msgid "Theme"
+msgstr "Theme"
+
+#: src/components/data-grid/locale-text.ts
+msgid "To"
+msgstr "To"
+
+#: src/features/projects/project-name.tsx
+msgid "Unassigned"
+msgstr "Unassigned"
+
+#. placeholder {0}: i18n.number(version.version_number)
+#: src/features/shell/crumbs.tsx
+msgid "v{0}"
+msgstr "v{0}"
+
+#. placeholder {0}: i18n.number(number)
+#: src/features/shell/crumbs.tsx
+msgid "V{0}"
+msgstr "V{0}"
+
+#. placeholder {0}: i18n.number(number)
+#: src/features/shell/crumbs.tsx
+msgid "V{0} · Read-only"
+msgstr "V{0} · Read-only"
+
+#. placeholder {0}: i18n.number(current.data.version_number)
+#. placeholder {1}: i18n.number(current.data.version_number)
+#: src/features/shell/restore-version.tsx
+msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
+msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
+
+#. placeholder {0}: i18n.number(number)
+#: src/features/shell/crumbs.tsx
+msgid "Version {0}, open versions"
+msgstr "Version {0}, open versions"
+
+#: src/features/home/recent-projects.tsx
+msgid "View all"
+msgstr "View all"
+
+#: src/features/shell/crumbs.tsx
+msgid "viewing"
+msgstr "viewing"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Visualisation"
+msgstr "Visualisation"
+
+#: src/features/shell/feedback-form.tsx
+msgid "What happened, and what did you expect?"
+msgstr "What happened, and what did you expect?"
+
+#: src/features/shell/feedback-form.tsx
+msgid "What would you like to be able to do?"
+msgstr "What would you like to be able to do?"
+
+#: src/features/shell/feedback-form.tsx
+msgid "What's working, or what isn't?"
+msgstr "What's working, or what isn't?"
+
+#: src/features/home/recent-runs.tsx
+msgid "Workflow run"
+msgstr "Workflow run"
+
+#: src/features/shell/workspace-tabs.tsx
+msgid "Workspace"
+msgstr "Workspace"
+
+#: src/components/data-grid/locale-text.ts
+msgid "yyyy-mm-dd"
+msgstr "yyyy-mm-dd"

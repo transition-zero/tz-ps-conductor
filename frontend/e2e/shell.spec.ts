@@ -1,6 +1,12 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { createProject, iberia, uniqueName } from "./support/seed";
+import {
+	createNetwork,
+	createProject,
+	hourlyTimesteps,
+	iberia,
+	uniqueName,
+} from "./support/seed";
 import { expectScreen } from "./support/visual";
 
 test.describe("an empty warehouse", () => {
@@ -305,4 +311,86 @@ test("the theme survives a reload with no light frame", async ({ page }) => {
 		() => (window as unknown as { themeFrames: object }).themeFrames,
 	);
 	expect(frames).toEqual({ body: true, app: true });
+});
+
+test("a long network name wraps in the rail and every line of it is visible", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const project = uniqueName(testInfo, "Iberia");
+	const name = "minimum-capacity-factor-with-ramp-limits-and-storage-cycling";
+	await createProject(request, { name: project });
+	await createNetwork(request, project, {
+		name,
+		framework: "PyPSA",
+		timesteps: hourlyTimesteps("2030-01-01T00:00", 24),
+	});
+
+	// Act
+	await page.goto(
+		`/projects/${encodeURIComponent(project)}/networks/${encodeURIComponent(name)}`,
+	);
+	const rail = page.getByRole("navigation", { name: "Projects" });
+	const label = rail
+		.getByRole("link", { name })
+		.getByText(name, { exact: true });
+	await expect(label).toBeVisible();
+
+	// Assert
+	const lines = await label.evaluate((element) => {
+		const range = document.createRange();
+		range.selectNodeContents(element);
+		const rail = element.closest("nav") as HTMLElement;
+		const bounds = rail.getBoundingClientRect();
+		return {
+			clipped: element.scrollWidth > element.clientWidth,
+			rects: [...range.getClientRects()].map((rect) => {
+				const hit = document.elementFromPoint(
+					rect.left + rect.width / 2,
+					rect.top + rect.height / 2,
+				);
+				return {
+					inside: rect.left >= bounds.left && rect.right <= bounds.right,
+					seen: hit !== null && element.contains(hit),
+				};
+			}),
+		};
+	});
+	expect(lines.clipped).toBe(false);
+	expect(lines.rects.length).toBeGreaterThan(1);
+	expect(lines.rects.every(({ inside, seen }) => inside && seen)).toBe(true);
+});
+
+test("a deep link scrolls its network's row into view in a long rail", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const prefix = uniqueName(testInfo, "Above");
+	await Promise.all(
+		Array.from({ length: 40 }, (_, index) =>
+			createProject(request, {
+				name: `${prefix} ${String(index).padStart(2, "0")}`,
+			}),
+		),
+	);
+	const project = `zz ${uniqueName(testInfo, "Last")}`;
+	await createProject(request, { name: project });
+	await createNetwork(request, project, {
+		name: "Iberia 2030",
+		framework: "PyPSA",
+		timesteps: hourlyTimesteps("2030-01-01T00:00", 24),
+	});
+
+	// Act
+	await page.goto(
+		`/projects/${encodeURIComponent(project)}/networks/Iberia%202030`,
+	);
+
+	// Assert
+	const rail = page.getByRole("navigation", { name: "Projects" });
+	await expect(
+		rail.getByRole("link", { name: "Iberia 2030" }),
+	).toBeInViewport();
 });

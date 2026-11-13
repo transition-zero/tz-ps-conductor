@@ -4,7 +4,7 @@ import hashlib
 import json
 import warnings
 from abc import abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -17,22 +17,28 @@ from tz_ps_models.constraints import (
     QuantityMatchCount,
     list_syntax_problems,
 )
+from tz_ps_models.derived_values import DerivedValue, list_derived_syntax_problems
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    UnknownMethodError,
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
+from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value
 
 if TYPE_CHECKING:
+    from tz_ps_expressions import ValueLookup
+
     from tz_ps_models.network import NetworkModel
 
 
 _frameworks: dict[str, Framework] = {}
+_NAME_KEY = "name"
 _discover: Callable[[], None] | None = None
 
 
@@ -172,6 +178,43 @@ class Framework(Protocol):
         return SolveOptions()
 
     @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        """The methods a run of this framework's networks may take. The first is the
+        default method, which a run naming none takes, and its options are
+        ``solve_options``."""
+        return (
+            RunMethod(
+                name="solve",
+                label="Solve",
+                description="Solves the network.",
+                options=self.solve_options,
+            ),
+        )
+
+    @property
+    def default_method(self) -> str:
+        return self.methods[0].name
+
+    def find_method(self, name: str) -> RunMethod | None:
+        return next((method for method in self.methods if method.name == name), None)
+
+    def get_method(self, name: str) -> RunMethod:
+        found = self.find_method(name)
+        if found is None:
+            declared = ", ".join(method.name for method in self.methods)
+            raise UnknownMethodError(
+                f"{self.name} declares no method {name!r}; it declares: {declared}"
+            )
+        return found
+
+    def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
+        """Whether ``model`` meets a precondition its components answer: every kind but
+        ``has_results``, which the version's metadata answers. ``model`` is loaded
+        without its series values, so an implementer must read none. A kind the
+        framework does not check is not met, so a method declaring it is refused."""
+        return False
+
+    @property
     def revision(self) -> str:
         """A digest of everything the framework describes, so a cache keyed on it goes
         stale exactly when a description served from it would change."""
@@ -182,8 +225,10 @@ class Framework(Protocol):
                 component_type.model_dump(mode="json") for component_type in self.component_types
             ],
             "solve_options": self.solve_options.model_dump(mode="json"),
+            "methods": [method.model_dump(mode="json") for method in self.methods],
             "supports_constraints": self.supports_constraints,
             "constraint_vocabulary": self.constraint_vocabulary.model_dump(mode="json"),
+            "measure_keys": self.measure_keys,
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -219,6 +264,19 @@ class Framework(Protocol):
         return []
 
     @property
+    def snapshot_weighting_names(self) -> tuple[str, ...]:
+        """The snapshot weightings a network of this framework holds. A network of a
+        framework that declares none takes none."""
+        return ()
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        """The snapshot weighting that counts energy, which a derived value's
+        ``capacity_factor``, ``curtailment`` and ``total_timestep_weight`` read. It must
+        be one of ``snapshot_weighting_names``, or None to count each snapshot 1."""
+        return None
+
+    @property
     def supports_constraints(self) -> bool:
         """Whether a network of this framework may hold custom constraints. A network
         holding any is refused at save while this is False."""
@@ -229,6 +287,14 @@ class Framework(Protocol):
         """The quantities a constraint may name and the filter keys each takes, which a
         client offers as completions. Empty for a framework that publishes none."""
         return ConstraintVocabulary()
+
+    @property
+    def measure_keys(self) -> Mapping[str, tuple[str, ...]]:
+        """The keys a run's measures may be grouped and filtered by besides a component's
+        type and name, each with the component fields it reads, the first one a component
+        holds. By default each filter key of ``constraint_vocabulary`` but ``name``, read
+        from the field of its own name."""
+        return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
 
     def check_constraints(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]
@@ -241,6 +307,23 @@ class Framework(Protocol):
         one, which finds what the shared grammar refuses.
         """
         return list_syntax_problems(constraints)
+
+    def list_derived_value_problems(
+        self, network: NetworkModel, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        """Every problem of ``derived_values`` on ``network``, with no refusal raised.
+
+        An override adds the framework's own checks of names, kinds and shapes to this
+        one, which finds what the shared grammar refuses and each measure the framework
+        does not provide.
+        """
+        return list_derived_syntax_problems(derived_values, self.name)
+
+    def find_value_lookup(self, network: NetworkModel) -> ValueLookup | None:
+        """What a derived value's calculation reads of the framework and of ``network``, a
+        model that may hold none of its series. None for a framework whose derived values
+        cannot be calculated yet."""
+        return None
 
     def count_constraint_matches(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]

@@ -27,11 +27,21 @@ _SNAPSHOTS = 6
 # and drop, next to one it must keep.
 _SHIPPED_LINE_TYPE = "243-AL1/39-ST1A 20.0"
 
+# Not 1, because an import that drops a weighting reads it as 1 at every snapshot, and
+# different from each other, because an import that mixes them up must fail too.
+_SNAPSHOT_WEIGHTINGS = {"objective": 2.0, "generators": 3.0, "stores": 4.0}
+
+
+def _set_snapshot_weightings(network: pypsa.Network) -> None:
+    for name, value in _SNAPSHOT_WEIGHTINGS.items():
+        network.snapshot_weightings[name] = value
+
 
 def representative(path: Path) -> Path:
     network = pypsa.Network()
     network.name = "generated"
     network.set_snapshots(range(_SNAPSHOTS))
+    _set_snapshot_weightings(network)
 
     network.add("Carrier", "AC")
     network.add("Carrier", "gas", co2_emissions=0.2)
@@ -87,6 +97,7 @@ def at_scale(path: Path, buses: int = 60, generators: int = 6000) -> Path:
     network = pypsa.Network()
     network.name = "generated at scale"
     network.set_snapshots(range(_SNAPSHOTS))
+    _set_snapshot_weightings(network)
     network.add("Carrier", "AC")
     network.add("Bus", [f"b{i}" for i in range(buses)], v_nom=380.0, carrier="AC")
     network.add(

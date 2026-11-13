@@ -31,7 +31,7 @@ if [[ -z "${TZ_PS_COMPOSER_CONFIG:-}" ]]; then
       echo "DATABASE=postgresql needs WAREHOUSE_URL=postgresql+asyncpg://user@host/name" >&2
       exit 64
     fi
-    storage="$storage, \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_url\": \"$WAREHOUSE_URL\""
+    storage="$storage, \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_settings\": {\"url\": \"$WAREHOUSE_URL\"}"
   fi
   export TZ_PS_COMPOSER_CONFIG="{\"storage\": {$storage}}"
 fi

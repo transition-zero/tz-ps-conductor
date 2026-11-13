@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import tempfile
 import threading
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
+    DuckdbLimits,
     DurableRunStore,
     NetworkWarehouse,
     ProjectWarehouse,
@@ -15,6 +18,7 @@ from tz_ps_datawarehouse import (
     RunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     HandoverInput,
     HandoverKeys,
@@ -34,7 +38,9 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 
-BASELINE_REQUEST = RunRequest(input=StoredVersionInput(network=BASELINE), target=NewVersionTarget())
+BASELINE_REQUEST = RunRequest(
+    method="optimize", input=StoredVersionInput(network=BASELINE), target=NewVersionTarget()
+)
 
 
 def _build_keys(prefix: str) -> HandoverKeys:
@@ -42,6 +48,8 @@ def _build_keys(prefix: str) -> HandoverKeys:
         topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
     )
 
+
+_UNUSED_WRITER = SolvedNetworkWriter(DuckdbLimits.build_default(Path(tempfile.gettempdir())))
 
 _CONCURRENT_REPLAYS = 8
 _BLOCKED_COMPLETION_SECONDS = 0.2
@@ -101,7 +109,7 @@ def _runner_dispatching_to(
         projects=projects,
         executor=executor,
         # Nothing here solves, so no handover is ever written into it.
-        handover=HandoverSpace(InMemoryObjectStore()),
+        handover=HandoverSpace(InMemoryObjectStore(), _UNUSED_WRITER),
     )
 
 
@@ -111,6 +119,7 @@ def test_solve_hands_the_executor_what_the_run_reads_and_where_it_writes(
     executor = _RecordingExecutor(run_store)
     runner = _runner_dispatching_to(run_store, executor, networks, projects)
     asked = RunRequest(
+        method="optimize",
         input=HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/run-7/load")),
         target=HandoverTarget(keys=_build_keys("workflow-run/run-7/solve")),
         solve_params={"solver": "highs"},

@@ -61,6 +61,8 @@ class SeriesSelection:
     component_types: frozenset[str] = frozenset()
     attributes: frozenset[str] = frozenset()
     component_names: frozenset[str] = frozenset()
+    includes_results: bool = False
+    """Whether a read keeps the series a solve wrote as well as the inputs."""
 
     def is_selected(self, identity: SeriesIdentity) -> bool:
         return (

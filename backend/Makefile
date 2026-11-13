@@ -8,11 +8,11 @@ install:
 	uv sync --all-packages --all-extras
 	uv run pre-commit install --config $(PRE_COMMIT_CONFIG)
 
-# frontend-biome and desktop-biome are skipped: they shell out to `pnpm exec biome`,
+# The Biome hooks are skipped: they shell out to `pnpm exec biome`,
 # and this target has to work on a setup that installed the backend alone. The root
 # `make lint` runs each through its subproject's own target.
 lint:
-	SKIP=frontend-biome,desktop-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
+	SKIP=frontend-sdk-biome,frontend-biome,frontend-next-biome,desktop-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
 
 # Check the package-boundary contracts on their own (also run inside `make lint`
 # via the backend-import-linter pre-commit hook). Config: [tool.importlinter].
@@ -32,16 +32,16 @@ test:
 # traceback for that. Serial, not -n auto: interleaved worker output would make
 # the Given/When/Then report unreadable.
 test-bdd:
-	uv run pytest tests/test_features.py -vv --gherkin-terminal-reporter
+	uv run pytest tests/test_features.py tests/acceptance -vv --gherkin-terminal-reporter
 
 # The acceptance scenarios on PostgreSQL, as the `bdd-postgresql` CI job runs them.
 test-bdd-postgresql:
-	uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n auto
+	uv run pytest tests/test_features.py tests/acceptance --versioned-warehouse=postgresql -n auto
 
 coverage:
 	uv run pytest --cov -n auto
 
-# The PyPSA coverage ports, which CI leaves out. Run on demand; update
+# The PyPSA coverage notebooks, which CI leaves out. Run on demand; update
 # docs/examples/pypsa/COVERAGE.md only when a gap closes or changes. Its "Run the
 # assessment" says how.
 pypsa-coverage:

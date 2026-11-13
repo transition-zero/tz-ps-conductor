@@ -1,6 +1,6 @@
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import { formatObjective, isInFlight } from "#/features/runs/run-format";
 import { RunPill } from "#/features/runs/run-status";
-import type { Run } from "#/sdk/generated/model/run";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { RunLink, runFacts } from "./latest-run";

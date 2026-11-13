@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
-	ComponentTypeGridPage,
+	ComponentTypePage,
 	type ComponentTypeSearch,
-	loadComponentTypeGridPage,
+	loadComponentTypePage,
 	readComponentTypeSearch,
-} from "#/features/components/component-type-grid-page";
+} from "#/features/components/component-type-page";
 import { ShellError } from "#/features/shell/shell-error";
 import { ShellNotFound } from "#/features/shell/shell-not-found";
 import { ShellPending } from "#/features/shell/shell-pending";
@@ -14,12 +14,14 @@ export const Route = createFileRoute(
 )({
 	validateSearch: (search): ComponentTypeSearch =>
 		readComponentTypeSearch(search),
-	loader: ({ context, params }) =>
-		loadComponentTypeGridPage(
+	loaderDeps: ({ search }) => ({ version: search.version }),
+	loader: ({ context, params, deps }) =>
+		loadComponentTypePage(
 			context.queryClient,
 			params.project,
 			params.name,
 			params.type,
+			deps,
 		),
 	component: ComponentTypeGridRoute,
 	pendingComponent: ShellPending,
@@ -29,13 +31,13 @@ export const Route = createFileRoute(
 
 function ComponentTypeGridRoute() {
 	const { project, name, type } = Route.useParams();
-	const { add } = Route.useSearch();
+	const search = Route.useSearch();
 	return (
-		<ComponentTypeGridPage
+		<ComponentTypePage
 			project={project}
 			network={name}
 			type={type}
-			add={add === true}
+			search={search}
 		/>
 	);
 }

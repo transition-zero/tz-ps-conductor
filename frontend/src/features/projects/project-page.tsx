@@ -3,6 +3,16 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
+import {
+	getListNetworksSuspenseQueryOptions,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetProjectQueryKey,
+	getGetProjectSuspenseQueryOptions,
+	getListProjectsQueryKey,
+	useUpdateProject,
+} from "@tz-ps-composer/sdk/generated/projects/projects";
 import { toastProblem } from "#/features/forms/problem";
 import { NetworksGrid } from "#/features/networks/networks-grid";
 import {
@@ -11,15 +21,9 @@ import {
 } from "#/features/networks/new-network-dialog";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
-	getListNetworksSuspenseQueryOptions,
-	getListNetworkVersionsQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetProjectQueryKey,
-	getGetProjectSuspenseQueryOptions,
-	getListProjectsQueryKey,
-	useUpdateProject,
-} from "#/sdk/generated/projects/projects";
+	ProjectWorkflowRuns,
+	prefetchProjectWorkflowRuns,
+} from "#/features/workflow-runs/project-workflow-runs";
 import { EditableText } from "#/ui/components/editable-text";
 import {
 	PageBody,
@@ -36,6 +40,7 @@ export async function loadProjectPage(
 	queryClient: QueryClient,
 	project: string,
 ): Promise<void> {
+	prefetchProjectWorkflowRuns(queryClient, project);
 	try {
 		const [, networks] = await Promise.all([
 			queryClient.ensureQueryData(getGetProjectSuspenseQueryOptions(project)),
@@ -106,6 +111,7 @@ export function ProjectPage({ project }: { project: string }) {
 				</PageHeaderActions>
 			</PageHeader>
 			<NetworksGrid project={project} networks={networks.items} />
+			<ProjectWorkflowRuns key={project} project={project} />
 		</PageBody>
 	);
 }

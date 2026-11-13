@@ -42,4 +42,5 @@ export const gridTheme = quartz.withParams({
 	cellHorizontalPadding: 12,
 	columnBorder: false,
 	browserColorScheme: "inherit",
+	autoHeightMinBodyHeight: 0,
 });

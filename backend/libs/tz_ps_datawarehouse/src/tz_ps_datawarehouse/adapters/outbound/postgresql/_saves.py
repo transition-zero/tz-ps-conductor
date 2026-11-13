@@ -3,19 +3,20 @@ guard on the current version."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, NamedTuple, Protocol
 
 from sqlalchemy import Row, Table, insert, update
 from sqlalchemy.ext.asyncio import AsyncConnection
-from tz_ps_models import ComponentKey, CopiedFrom, NetworkStatus, VersionId
+from tz_ps_models import AuthoringStep, ComponentKey, CopiedFrom, NetworkStatus, VersionId
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
     SeriesInVersion,
     build_series_in_version,
+    get_transaction_driver,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
@@ -62,11 +63,14 @@ class VersionFields:
     metadata: Mapping[str, Any]
     timesteps: tuple[str, ...]
     constraints: tuple[Mapping[str, Any], ...]
+    derived_values: tuple[Mapping[str, Any], ...]
+    snapshot_weightings: Mapping[str, Sequence[float]] | None
     authoring_run_id: str | None = None
     authoring_attempt_id: str | None = None
     restored_from: VersionId | None = None
     copied_from: CopiedFrom | None = None
     authoring_import_id: str | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 class ValueCopy(Protocol):
@@ -251,12 +255,30 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "metadata": dict(fields.metadata),
         "timesteps": list(fields.timesteps),
         "constraints": [dict(constraint) for constraint in fields.constraints],
+        "derived_values": [dict(held) for held in fields.derived_values],
+        "snapshot_weightings": _serialize_snapshot_weightings(fields.snapshot_weightings),
         "authoring_run_id": fields.authoring_run_id,
         "authoring_attempt_id": fields.authoring_attempt_id,
         "restored_from": fields.restored_from,
         **_serialize_copied_from(fields.copied_from),
         "authoring_import_id": fields.authoring_import_id,
+        **_serialize_authoring_step(fields.authoring_step),
     }
+
+
+def _serialize_snapshot_weightings(
+    weightings: Mapping[str, Sequence[float]] | None,
+) -> dict[str, list[float]] | None:
+    """NULL while every weighting is 1, as a version saved before the column holds."""
+    if not weightings:
+        return None
+    return {name: list(values) for name, values in weightings.items()}
+
+
+def _serialize_authoring_step(step: AuthoringStep | None) -> dict[str, str]:
+    if step is None:
+        return {}
+    return {"authoring_workflow_run_id": step.workflow_run_id, "authoring_step_key": step.step_key}
 
 
 def _serialize_copied_from(copied_from: CopiedFrom | None) -> dict[str, str | None]:
@@ -294,8 +316,8 @@ async def write_change(
         {**added, **_serialize_value_row(framework_name, key, value)}
         for key, value in change.added_values.items()
     ]
-    await _insert_rows(connection, COMPONENT, components)
-    await _insert_rows(connection, VALUE, values)
+    await _write_rows(connection, COMPONENT, components)
+    await _write_rows(connection, VALUE, values)
     if change.copied_values is not None:
         await change.copied_values.write(connection, network_id, number)
     for table, row_ids in (
@@ -305,14 +327,20 @@ async def write_change(
         removals = [
             {"network_id": network_id, "row_id": row_id, "removed_in": number} for row_id in row_ids
         ]
-        await _insert_rows(connection, table, removals)
+        await _write_rows(connection, table, removals)
 
 
-async def _insert_rows(
+async def _write_rows(
     connection: AsyncConnection, table: Table, rows: list[dict[str, Any]]
 ) -> None:
-    if rows:
-        await connection.execute(insert(table), rows)
+    """One binary ``COPY``, because an ``INSERT`` of many rows costs the server a statement for
+    each row. Every row names the same columns."""
+    if not rows:
+        return
+    columns = list(rows[0])
+    records = [tuple(row[column] for column in columns) for row in rows]
+    driver = await get_transaction_driver(connection)
+    await driver.copy_records_to_table(table.name, records=records, columns=columns)
 
 
 def _serialize_value_row(framework_name: str, key: ValueKey, value: StoredValue) -> dict[str, Any]:
@@ -337,6 +365,8 @@ async def update_current_version(
             NETWORK.c.network_id == network.network_id,
             NETWORK.c.current_version_number == expected,
         )
-        .values(current_version_number=written.version_number)
+        .values(
+            current_version_number=written.version_number, current_created_at=written.created_at
+        )
     )
     return bool((await connection.execute(statement)).rowcount)

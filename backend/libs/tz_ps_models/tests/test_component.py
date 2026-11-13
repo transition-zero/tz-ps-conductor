@@ -6,7 +6,9 @@ from typing import Any, ClassVar, Literal
 
 import pytest
 from pydantic import ValidationError
+from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import (
+    MEMOISED_NAME_LIMIT,
     ComponentKey,
     ComponentModel,
     ComponentType,
@@ -19,6 +21,7 @@ from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import (
     FieldReference,
     Parameter,
+    ParameterGroup,
     ParameterType,
     ReferenceKind,
     ReferenceStrength,
@@ -33,6 +36,8 @@ def _build_parameter_type(
     *,
     series_support: SeriesSupport = SeriesSupport.NONE,
     output_field: bool = False,
+    group: ParameterGroup | None = None,
+    paired_input: str | None = None,
 ) -> ParameterType:
     return ParameterType(
         name=name,
@@ -41,6 +46,9 @@ def _build_parameter_type(
         display_name=name,
         series_support=series_support,
         is_output_field=output_field,
+        kind=AttributeKind.RESULT if output_field else AttributeKind.INPUT,
+        group=group,
+        paired_input=paired_input,
     )
 
 
@@ -551,6 +559,63 @@ class TestTheLookupFollowsTheFields:
 
         assert link == _link_type()
 
+    def test_an_output_answer_follows_assigned_parameter_types(self) -> None:
+        link = _link_type()
+        assert link.is_output_attribute("p1")
+
+        link.parameter_types = (_build_parameter_type("p1"),)
+
+        assert not link.is_output_attribute("p1")
+
+    def test_an_output_answer_follows_a_copy_that_updates_the_port_families(self) -> None:
+        link = _link_type()
+        assert link.is_output_attribute("p2")
+
+        copied = link.model_copy(update={"port_families": ()})
+
+        assert not copied.is_output_attribute("p2")
+        assert link.is_output_attribute("p2")
+
+    def test_an_output_answer_follows_a_field_changed_in_place(self) -> None:
+        link = _link_type()
+        assert link.is_output_attribute("p1")
+        found = link.find_parameter_type("p1")
+        assert found is not None
+
+        found.is_output_field = False
+
+        assert not link.is_output_attribute("p1")
+
+    def test_an_attribute_is_looked_up_once(self) -> None:
+        link, looked_up = _build_counting_link()
+
+        answers = [link.is_output_attribute("p2"), link.is_output_attribute("p2")]
+
+        assert answers == [True, True]
+        assert looked_up == ["p2"]
+
+    def test_a_full_memo_still_answers_without_keeping_the_answer(self) -> None:
+        link, looked_up = _build_counting_link()
+        for index in range(MEMOISED_NAME_LIMIT):
+            link.is_output_attribute(f"undeclared_{index}")
+        looked_up.clear()
+
+        answers = [link.is_output_attribute("p2"), link.is_output_attribute("p2")]
+
+        assert answers == [True, True]
+        assert looked_up == ["p2", "p2"]
+
+
+def _build_counting_link() -> tuple[ComponentType, list[str]]:
+    looked_up: list[str] = []
+
+    class _Counting(ComponentType):
+        def find_parameter_type(self, attribute: str) -> ParameterType | None:
+            looked_up.append(attribute)
+            return super().find_parameter_type(attribute)
+
+    return _Counting.model_validate(_link_type().model_dump()), looked_up
+
 
 def test_two_equal_types_stay_equal_after_one_is_looked_up() -> None:
     looked_up, untouched = _link_type(), _link_type()
@@ -558,6 +623,104 @@ def test_two_equal_types_stay_equal_after_one_is_looked_up() -> None:
 
     assert looked_up.find_parameter_type("bus1") is not None
     assert looked_up.find_parameter_type("efficiency2") is not None
+    assert looked_up.is_output_attribute("p1")
 
     assert looked_up == untouched
     assert untouched == looked_up
+
+
+def _build_pairing(
+    *, input_group: ParameterGroup, output_group: ParameterGroup, paired_input: str
+) -> ComponentType:
+    return ComponentType(
+        name="Generator",
+        framework_name="pypsa",
+        url_token="generators",
+        parameter_types=(
+            _build_parameter_type("p_nom", group=input_group),
+            _build_parameter_type(
+                "p_nom_opt", output_field=True, group=output_group, paired_input=paired_input
+            ),
+        ),
+    )
+
+
+class TestPairedInput:
+    def test_an_output_pairs_with_a_declared_input_in_its_group(self) -> None:
+        # Act
+        component_type = _build_pairing(
+            input_group=ParameterGroup.CAPACITY,
+            output_group=ParameterGroup.CAPACITY,
+            paired_input="p_nom",
+        )
+
+        # Assert
+        assert component_type.parameter_types[1].paired_input == "p_nom"
+
+    def test_a_pairing_naming_an_undeclared_input_is_refused(self) -> None:
+        # Act / Assert
+        with pytest.raises(ValidationError, match="p_nom_max"):
+            _build_pairing(
+                input_group=ParameterGroup.CAPACITY,
+                output_group=ParameterGroup.CAPACITY,
+                paired_input="p_nom_max",
+            )
+
+    def test_a_pairing_with_an_input_in_another_group_is_refused(self) -> None:
+        # Act / Assert
+        with pytest.raises(ValidationError, match="group"):
+            _build_pairing(
+                input_group=ParameterGroup.CAPACITY,
+                output_group=ParameterGroup.RESULTS,
+                paired_input="p_nom",
+            )
+
+    def test_a_pairing_naming_an_output_is_refused(self) -> None:
+        # Arrange
+        paired = _build_parameter_type(
+            "p_nom_opt", output_field=True, group=ParameterGroup.CAPACITY, paired_input="p_nom_opt"
+        )
+
+        # Act / Assert
+        with pytest.raises(ValidationError, match="p_nom_opt"):
+            ComponentType(
+                name="Generator",
+                framework_name="pypsa",
+                url_token="generators",
+                parameter_types=(paired,),
+            )
+
+    def test_an_input_naming_a_paired_input_is_refused(self) -> None:
+        # Arrange
+        parameter_types = (
+            _build_parameter_type("p_nom", group=ParameterGroup.CAPACITY),
+            _build_parameter_type("p_nom_max", group=ParameterGroup.CAPACITY, paired_input="p_nom"),
+        )
+
+        # Act / Assert
+        with pytest.raises(ValidationError, match="is an input"):
+            ComponentType(
+                name="Generator",
+                framework_name="pypsa",
+                url_token="generators",
+                parameter_types=parameter_types,
+            )
+
+    def test_the_groups_are_in_column_order(self) -> None:
+        # Assert
+        assert [group.value for group in ParameterGroup] == [
+            "basics",
+            "electrical",
+            "capacity",
+            "costs",
+            "operation",
+            "storage",
+            "unit_commitment",
+            "maintenance",
+            "emissions",
+            "constraint",
+            "model_settings",
+            "time",
+            "spores",
+            "results",
+        ]
