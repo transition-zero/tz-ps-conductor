@@ -109,3 +109,28 @@ test("a solved network lists under Networks with its project and last solve, and
 	await row.getByText(project, { exact: true }).click();
 	await expect(page).toHaveURL(`/projects/${project}/networks/${network}`);
 });
+
+test("New project creates a project and opens it, and Home then lists it", async ({
+	page,
+}) => {
+	// Arrange
+	const project = `made-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	await page.goto("/");
+
+	// Act
+	await page.getByRole("button", { name: "New project" }).click();
+	const dialog = page.getByRole("dialog", { name: "New project" });
+	await dialog.getByLabel("Name").fill(project);
+	await dialog.getByLabel("Description").fill("Made from Home");
+	await dialog.getByRole("button", { name: "Create project" }).click();
+
+	// Assert
+	await expect(page).toHaveURL(`/projects/${project}`);
+	await expect(page.getByText(`${project} created`)).toBeVisible();
+	await page.goto("/");
+	await expect(
+		page
+			.getByRole("region", { name: "Projects" })
+			.getByRole("link", { name: new RegExp(`^${project}`) }),
+	).toContainText("0 networks");
+});

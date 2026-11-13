@@ -11,6 +11,11 @@ msgstr ""
 msgid ".nc file"
 msgstr ".nc file"
 
+#. placeholder {0}: created.name
+#: src/features/projects/new-project-dialog.tsx
+msgid "{0} created"
+msgstr "{0} created"
+
 #: src/features/projects/project-card.tsx
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
@@ -30,6 +35,10 @@ msgstr "{minutes, plural, one {# minute ago} other {# minutes ago}}"
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
+
+#: src/features/projects/new-project-dialog.tsx
+msgid "A project of that name already exists."
+msgstr "A project of that name already exists."
 
 #: src/features/projects/project-card.tsx
 msgid "Actions for {name}"
@@ -88,6 +97,7 @@ msgstr "Build your first network"
 msgid "Buses"
 msgstr "Buses"
 
+#: src/features/projects/new-project-dialog.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
 msgid "Cancel"
@@ -138,6 +148,10 @@ msgstr "Contains"
 msgid "Copy a network…"
 msgstr "Copy a network…"
 
+#: src/features/projects/new-project-dialog.tsx
+msgid "Could not create the project. Try again."
+msgstr "Could not create the project. Try again."
+
 #: src/features/home/home-section.tsx
 msgid "Could not load this section."
 msgstr "Could not load this section."
@@ -145,6 +159,10 @@ msgstr "Could not load this section."
 #: src/features/shell/restore-version.tsx
 msgid "Could not restore the version. Try again."
 msgstr "Could not restore the version. Try again."
+
+#: src/features/projects/new-project-dialog.tsx
+msgid "Create project"
+msgstr "Create project"
 
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
@@ -161,6 +179,10 @@ msgstr "Date filter input"
 #: src/features/projects/project-card.tsx
 msgid "Delete project…"
 msgstr "Delete project…"
+
+#: src/features/projects/new-project-dialog.tsx
+msgid "Description"
+msgstr "Description"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Dislike"
@@ -315,6 +337,7 @@ msgid "More ways to make a network"
 msgstr "More ways to make a network"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/new-project-dialog.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -340,6 +363,7 @@ msgid "New network"
 msgstr "New network"
 
 #: src/features/home/home-page.tsx
+#: src/features/projects/new-project-dialog.tsx
 msgid "New project"
 msgstr "New project"
 
@@ -555,6 +579,10 @@ msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History.
 msgid "Version {0}, open versions"
 msgstr "Version {0}, open versions"
 
+#: src/features/projects/new-project-dialog.tsx
+msgid "Vietnam power transition"
+msgstr "Vietnam power transition"
+
 #: src/features/home/recent-projects.tsx
 msgid "View all"
 msgstr "View all"
@@ -571,6 +599,10 @@ msgstr "Visualisation"
 #: src/features/shell/feedback-form.tsx
 msgid "What happened, and what did you expect?"
 msgstr "What happened, and what did you expect?"
+
+#: src/features/projects/new-project-dialog.tsx
+msgid "What question this project answers."
+msgstr "What question this project answers."
 
 #: src/features/shell/feedback-form.tsx
 msgid "What would you like to be able to do?"
