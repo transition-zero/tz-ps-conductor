@@ -271,7 +271,7 @@ export function TimeAxisFields({
 								<Choice<LengthUnit | "until">
 									key={value.unit}
 									aria-label={t`Length unit`}
-									className="w-32"
+									className="w-26"
 									value={value.lengthUnit}
 									items={lengthItems}
 									onChange={(next) =>
