@@ -6725,6 +6725,11 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: The body is not `application/json`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
             Validation error: the body's `component_type` names a
