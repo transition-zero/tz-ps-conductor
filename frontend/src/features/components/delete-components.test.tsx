@@ -1,18 +1,22 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWrite";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentReferrers } from "#/sdk/generated/model/componentReferrers";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBatchWrite } from "@tz-ps-composer/sdk/generated/model/componentBatchWrite";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentReferrers } from "@tz-ps-composer/sdk/generated/model/componentReferrers";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { storeDraft, storedDraft } from "#/test/draft";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
+import {
+	storeDraft,
+	storeDraftFromAnotherTab,
+	storedDraft,
+} from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -26,9 +30,8 @@ import {
 	version,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
-import { act, screen, userEvent, waitFor, within } from "#/test/render";
+import { screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
-import { draftKey } from "./draft/store";
 
 const busField = (name: string) =>
 	field(name, {
@@ -409,14 +412,8 @@ test("a referrer another tab moves off while the dialog is open leaves the delet
 	};
 
 	// Act
-	act(() => {
-		storeDraft([moved]);
-		window.dispatchEvent(
-			new StorageEvent("storage", {
-				key: draftKey("Iberia 2035", "iberia-base"),
-			}),
-		);
-	});
+	storeDraftFromAnotherTab([moved]);
+	await waitFor(() => expect(storedDraft()?.entries).toEqual([moved]));
 	await userEvent.click(
 		await dialog.findByRole("button", { name: "Delete 3 components" }),
 	);

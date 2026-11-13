@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import logging
 
+from tz_ps_datawarehouse.backends import WAREHOUSE_ENTRY_POINT_GROUP, WarehouseBackend
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
+    DuplicateWarehouseKindError,
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
     ImportNotFoundError,
@@ -27,11 +29,13 @@ from tz_ps_datawarehouse.errors import (
     RefusedSeries,
     ReservedProjectError,
     RunNotFoundError,
+    RunValuesNotKeptError,
     SeriesChangeRefusedError,
     StorageTimeoutError,
     StorageUnwritableError,
     UnknownJobError,
     UnknownResultError,
+    UnknownWarehouseKindError,
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -42,10 +46,15 @@ from tz_ps_datawarehouse.factories import (
     build_async_import_store,
     build_async_run_store,
     build_async_warehouse,
+    build_heartbeat_store,
     build_import_store,
+    build_log_location,
     build_persistence,
     build_run_store,
+    build_solved_network_writer,
     build_warehouse,
+    build_workflow_run_store,
+    find_workflows_url,
 )
 from tz_ps_datawarehouse.git_installed import is_git_installed
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore, ExecutorHeartbeatStore
@@ -69,16 +78,25 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncWarehouse,
     ComponentsChange,
     ConstraintsChange,
+    DerivedValuesChange,
+    InputsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     PutComponent,
     SeriesChange,
     SeriesWriteResult,
+    SnapshotWeightingsChange,
     SolveResult,
+    StepSave,
     TimestepsChange,
     Warehouse,
 )
-from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore, WorkflowRunStore
+from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
+from tz_ps_datawarehouse.workflow_run_store import (
+    AsyncWorkflowRunStore,
+    WorkflowRunFilter,
+    WorkflowRunStore,
+)
 
 # No adapter is exported here: build one with build_warehouse/build_run_store, or
 # reach it at its full path (`tz_ps_datawarehouse.adapters.outbound.sqlite.run_store`)
@@ -90,6 +108,9 @@ __all__ = [
     # config
     "StorageConfig",
     "WarehouseKind",
+    "WarehouseBackend",
+    "WarehouseSettings",
+    "WAREHOUSE_ENTRY_POINT_GROUP",
     "DuckdbLimits",
     "PostgresqlLimits",
     "LogCap",
@@ -115,12 +136,17 @@ __all__ = [
     "SeriesChange",
     "SeriesWriteResult",
     "TimestepsChange",
+    "SnapshotWeightingsChange",
     "ComponentsChange",
     "ConstraintsChange",
+    "DerivedValuesChange",
+    "InputsChange",
     "PutComponent",
     "SolveResult",
     "Persistence",
+    "StepSave",
     "Warehouse",
+    "WorkflowRunFilter",
     "WorkflowRunStore",
     # errors
     "CorruptRecordError",
@@ -131,6 +157,7 @@ __all__ = [
     "LastVersionError",
     "NetworkAlreadyExistsError",
     "NetworkRenameNotSupportedError",
+    "RunValuesNotKeptError",
     "ProjectAlreadyExistsError",
     "ProjectHasNetworksError",
     "RefusedSeries",
@@ -141,6 +168,8 @@ __all__ = [
     "UnknownJobError",
     "NetworkNotFoundError",
     "ProjectNotFoundError",
+    "DuplicateWarehouseKindError",
+    "UnknownWarehouseKindError",
     "ReservedProjectError",
     "UnknownResultError",
     "RunNotFoundError",
@@ -154,8 +183,13 @@ __all__ = [
     "build_async_run_store",
     "build_async_warehouse",
     "build_import_store",
+    "build_log_location",
     "build_persistence",
     "build_run_store",
+    "build_solved_network_writer",
     "build_warehouse",
+    "build_heartbeat_store",
+    "build_workflow_run_store",
+    "find_workflows_url",
     "is_git_installed",
 ]

@@ -1,7 +1,7 @@
 import type { Icon } from "@phosphor-icons/react";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { cn } from "cn";
 import { type ComponentType, useState } from "react";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { InputGroupButton } from "#/ui/components/input-group";
 import {
 	Popover,

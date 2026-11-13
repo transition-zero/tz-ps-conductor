@@ -29,6 +29,18 @@ class NetworkRenameNotSupportedError(RuntimeError):
         self.key = key
 
 
+class RunValuesNotKeptError(RuntimeError):
+    """The warehouse keeps no run values, so a solve's measures and per-cell duals cannot
+    be read from it."""
+
+    def __init__(self, key: NetworkKey) -> None:
+        super().__init__(
+            f"this warehouse keeps no run values for network {key.name!r} in project "
+            f"{key.project!r}"
+        )
+        self.key = key
+
+
 class VersionNotFoundError(KeyError):
     def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
         super().__init__(
@@ -87,14 +99,15 @@ class ProjectHasNetworksError(RuntimeError):
 
 
 class ReservedProjectError(RuntimeError):
-    """Raised by create(), update() and delete() for the reserved unassigned project.
+    """Raised by create(), update() and delete(), and by a workflow run, for the reserved
+    unassigned project.
 
     Not a KeyError, for the same reason as ProjectHasNetworksError: ``exists("")`` is
     always True, so the project is present and the operation is refused for what it is.
     """
 
     def __init__(self, name: str) -> None:
-        super().__init__(f"project {name!r} is reserved and cannot be created, updated or deleted")
+        super().__init__(f"project {name!r} is the reserved unassigned project")
         self.name = name
 
 
@@ -190,6 +203,15 @@ class StorageUnwritableError(RuntimeError):
         self.path = path
 
 
+class DamagedIndexFileError(RuntimeError):
+    def __init__(self, path: Path) -> None:
+        super().__init__(
+            f"the network index file {path} is damaged and cannot be moved aside; it is a cache"
+            " that git can build again, so it is safe to delete"
+        )
+        self.path = path
+
+
 class StorageTimeoutError(TimeoutError):
     def __init__(self) -> None:
         super().__init__("a warehouse call did not finish within its time limit")
@@ -252,8 +274,8 @@ class GitNotInstalledError(RuntimeError):
     def __init__(self, git_path: str | None = None) -> None:
         if git_path is not None:
             super().__init__(
-                f'storage.git_path is "{git_path}", which is not an executable this process '
-                "can run as git, and the GIT warehouse backend needs one"
+                f'storage.warehouse_settings.git_path is "{git_path}", which is not an '
+                "executable this process can run as git, and the GIT warehouse backend needs one"
             )
             return
         super().__init__(
@@ -324,3 +346,27 @@ class ComponentsChangeRefusedError(ValueError):
         )
         self.key = key
         self.reasons = tuple(reasons)
+
+
+class UnknownWarehouseKindError(ValueError):
+    """A ``ValueError``, so ``StorageConfig`` reports it as a validation error."""
+
+    def __init__(self, kind: str, installed: Sequence[str]) -> None:
+        super().__init__(
+            f"no installed warehouse declares the kind {kind!r}; the installed kinds are "
+            f"{', '.join(installed) or 'none'}"
+        )
+        self.kind = kind
+        self.installed = tuple(installed)
+
+
+class DuplicateWarehouseKindError(ValueError):
+    """A ``ValueError``, so ``StorageConfig`` reports it as a validation error."""
+
+    def __init__(self, kind: str, entry_points: Sequence[str]) -> None:
+        super().__init__(
+            f"more than one installed warehouse declares the kind {kind!r}: "
+            f"{', '.join(entry_points)}"
+        )
+        self.kind = kind
+        self.entry_points = tuple(entry_points)

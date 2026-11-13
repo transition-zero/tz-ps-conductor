@@ -113,11 +113,16 @@ class SolveRequest:
     True, the solver stops, writes no output handover and raises
     ``SolveCancelledError``. A solver may ignore it."""
 
+    method: str = field(kw_only=True)
+    """The name of one of the methods the framework declares, which ``params`` are the
+    options of."""
+
     def build_record(self, framework: str) -> SolveRequestRecord:
         return SolveRequestRecord(
             framework=framework,
             solve_id=self.solve_id,
             params=dict(self.params),
+            method=self.method,
             input_handover=self.input_handover.as_record(),
             output_handover=self.output_handover.as_record(),
             log_context=dict(self.log_context),
@@ -130,6 +135,7 @@ class SolveRequest:
         return cls(
             solve_id=record.solve_id,
             params=record.params,
+            method=record.method,
             input_handover=NetworkHandover.build_from_record(record.input_handover, object_store),
             output_handover=NetworkHandover.build_from_record(record.output_handover, object_store),
             log=log,
@@ -146,8 +152,60 @@ class SolveRequestRecord:
     framework: str
     solve_id: str
     params: dict[str, object]
+    method: str
     input_handover: HandoverKeys
     output_handover: HandoverKeys
+    log_context: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class MeasuresRequest:
+    """Work out measures of a network that was solved before, without solving it again."""
+
+    solve_id: str
+    """Names the work as ``SolveRequest.solve_id`` does; ``tz_ps_runner`` passes the run id."""
+
+    measures: frozenset[str]
+    """The names to compute, each one the framework declares."""
+
+    handover: NetworkHandover
+    """The solved version, as ``NetworkWarehouse.write_handover`` writes it, outputs
+    included. Its run values object is where the measures go."""
+
+    log: SolverLog = _DiscardedLog()
+
+    log_context: Mapping[str, str] = field(default_factory=dict)
+
+    cancellation: SolveCancellation = _NeverCancelled()
+
+    def build_record(self, framework: str) -> MeasuresRequestRecord:
+        return MeasuresRequestRecord(
+            framework=framework,
+            solve_id=self.solve_id,
+            measures=tuple(sorted(self.measures)),
+            handover=self.handover.as_record(),
+            log_context=dict(self.log_context),
+        )
+
+    @classmethod
+    def build_from_record(
+        cls, record: MeasuresRequestRecord, object_store: ObjectStore, log: SolverLog
+    ) -> MeasuresRequest:
+        return cls(
+            solve_id=record.solve_id,
+            measures=frozenset(record.measures),
+            handover=NetworkHandover.build_from_record(record.handover, object_store),
+            log=log,
+            log_context=record.log_context,
+        )
+
+
+@dataclass(frozen=True)
+class MeasuresRequestRecord:
+    framework: str
+    solve_id: str
+    measures: tuple[str, ...]
+    handover: HandoverKeys
     log_context: dict[str, str] = field(default_factory=dict)
 
 
@@ -185,8 +243,8 @@ class Solver(Protocol):
     def solve(self, request: SolveRequest) -> NetworkHandover:
         """Compute, write the output handover, and return it.
 
-        Read the input handover through the two streams it answers. Write the two streams
-        of ``request.output_handover`` and return it.
+        Read the input handover through the two streams it answers. Write the streams of
+        ``request.output_handover`` and return it.
 
         A write through a handover commits when its stream closes, so a solve that then
         raises must call ``discard()`` on the output handover itself.
@@ -198,6 +256,9 @@ class Solver(Protocol):
 
         Values covering the whole horizon are constants and stay in the document: they
         have no snapshot axis.
+
+        When the output handover has a run values object, write it, in
+        ``tz_ps_models.RUN_VALUES_COLUMNS``, with no rows for a solve that computed none.
 
         Raise ``SolveError(reason, detail)`` for a domain failure. ``detail`` is
         optional except for ``FailureReason.UNKNOWN``, which requires one.
@@ -227,3 +288,19 @@ The registry loads this from the ``tz_ps_runner.solvers`` entry-point group and 
 it once. A caller of ``tz_ps_runner`` must never need to know a solver's memory limit,
 so nothing about the machine travels with a solve call.
 """
+
+
+@runtime_checkable
+class MeasuresWriter(Protocol):
+    """A solver that can work out measures of a network it solved before."""
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        """Compute ``request.measures`` off the solved network the handover's topology and
+        series hold, with the framework's own calculation, and write them, alone, into the
+        handover's run values object, as ``Solver.solve`` writes its run values: in
+        ``RUN_VALUES_COLUMNS``, naming every measure computed under
+        ``COMPUTED_MEASURES_KEY``, one with no rows included.
+
+        Raise as ``Solver.solve`` raises.
+        """
+        ...

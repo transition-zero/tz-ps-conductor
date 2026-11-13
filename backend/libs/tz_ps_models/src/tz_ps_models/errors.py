@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, NamedTuple
 if TYPE_CHECKING:
     from tz_ps_models.constraints import ConstraintProblem
     from tz_ps_models.references import UnresolvedReference
+    from tz_ps_models.run_method import MethodPrecondition
+    from tz_ps_models.snapshot_weightings import WeightingProblem
 
 
 class ModelsError(ValueError): ...
@@ -20,10 +22,23 @@ class AttachedComponentRenameError(ModelsError): ...
 class UnknownFrameworkError(ModelsError): ...
 
 
+class UnknownMethodError(ModelsError): ...
+
+
+class MethodNotApplicableError(ModelsError):
+    def __init__(self, method: str, reason: MethodPrecondition) -> None:
+        super().__init__(f"method {method!r} cannot run on this version: {reason.unmet_detail}")
+        self.method = method
+        self.reason = reason
+
+
 class UnsupportedFrameworkWarning(UserWarning): ...
 
 
 class UndeclaredComponentWarning(UserWarning): ...
+
+
+class PartYearInvestmentWarning(UserWarning): ...
 
 
 class ValueCountError(ModelsError):
@@ -94,6 +109,9 @@ class MalformedParameterError(ModelsError): ...
 
 
 class SeriesLengthMismatchError(ModelsError): ...
+
+
+class GroupOrderError(ModelsError): ...
 
 
 class Inconsistency(NamedTuple):
@@ -174,6 +192,50 @@ class InvalidConstraintsError(ModelsError):
         self,
     ) -> tuple[type[InvalidConstraintsError], tuple[tuple[ConstraintProblem, ...]]]:
         return (type(self), (self.problems,))
+
+
+class InvalidDerivedValuesError(ModelsError):
+    def __init__(self, problems: Iterable[ConstraintProblem]) -> None:
+        self.problems = tuple(problems)
+        if not self.problems:
+            raise ValueError("an InvalidDerivedValuesError needs at least one problem")
+        listed = "; ".join(_describe_constraint_problem(problem) for problem in self.problems)
+        super().__init__(f"{self.summary}: {listed}")
+
+    @property
+    def summary(self) -> str:
+        names = ", ".join(sorted({repr(problem.name) for problem in self.problems}))
+        count = len(self.problems)
+        return f"{count} derived value problem{'' if count == 1 else 's'}, in {names}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidDerivedValuesError], tuple[tuple[ConstraintProblem, ...]]]:
+        return (type(self), (self.problems,))
+
+
+class InvalidSnapshotWeightingsError(ModelsError):
+    """``unlisted`` counts the problems left out of ``problems``, which the message names
+    so that a caller does not fix the listed ones only to be refused again."""
+
+    def __init__(self, problems: Iterable[WeightingProblem], unlisted: int = 0) -> None:
+        self.problems = tuple(problems)
+        self.unlisted = unlisted
+        if not self.problems:
+            raise ValueError("an InvalidSnapshotWeightingsError needs at least one problem")
+        listed = "; ".join(f"{problem.location}: {problem.message}" for problem in self.problems)
+        if unlisted > 0:
+            listed += f"; and {unlisted} more"
+        super().__init__(f"snapshot weightings refused: {listed}")
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidSnapshotWeightingsError], tuple[tuple[WeightingProblem, ...], int]]:
+        return (type(self), (self.problems, self.unlisted))
 
 
 def _describe_constraint_problem(problem: ConstraintProblem) -> str:

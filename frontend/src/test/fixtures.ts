@@ -1,25 +1,42 @@
-import type { Capabilities } from "#/sdk/generated/model/capabilities";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentPage } from "#/sdk/generated/model/componentPage";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
-import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
-import type { ConstraintVocabulary } from "#/sdk/generated/model/constraintVocabulary";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
-import type { Framework } from "#/sdk/generated/model/framework";
-import type { FrameworkPage } from "#/sdk/generated/model/frameworkPage";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkImport } from "#/sdk/generated/model/networkImport";
-import type { NetworkPage } from "#/sdk/generated/model/networkPage";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import type { PortFamily } from "#/sdk/generated/model/portFamily";
-import type { Project } from "#/sdk/generated/model/project";
-import type { ProjectPage } from "#/sdk/generated/model/projectPage";
-import type { Run } from "#/sdk/generated/model/run";
-import type { RunPage } from "#/sdk/generated/model/runPage";
-import type { SolveOption } from "#/sdk/generated/model/solveOption";
-import type { SolveOptionPage } from "#/sdk/generated/model/solveOptionPage";
+import type { Capabilities } from "@tz-ps-composer/sdk/generated/model/capabilities";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentOutputs } from "@tz-ps-composer/sdk/generated/model/componentOutputs";
+import type { ComponentPage } from "@tz-ps-composer/sdk/generated/model/componentPage";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
+import type { ComponentTypeSummaryPage } from "@tz-ps-composer/sdk/generated/model/componentTypeSummaryPage";
+import type { ConstraintVocabulary } from "@tz-ps-composer/sdk/generated/model/constraintVocabulary";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
+import type { Framework } from "@tz-ps-composer/sdk/generated/model/framework";
+import type { FrameworkMeasures } from "@tz-ps-composer/sdk/generated/model/frameworkMeasures";
+import type { FrameworkPage } from "@tz-ps-composer/sdk/generated/model/frameworkPage";
+import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
+import type { MethodPrecondition } from "@tz-ps-composer/sdk/generated/model/methodPrecondition";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import type { NetworkMethodPage } from "@tz-ps-composer/sdk/generated/model/networkMethodPage";
+import type { NetworkPage } from "@tz-ps-composer/sdk/generated/model/networkPage";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { PortFamily } from "@tz-ps-composer/sdk/generated/model/portFamily";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { ProjectPage } from "@tz-ps-composer/sdk/generated/model/projectPage";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
+import type { RunMethodPage } from "@tz-ps-composer/sdk/generated/model/runMethodPage";
+import type { RunPage } from "@tz-ps-composer/sdk/generated/model/runPage";
+import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
+import type { SolveOptionPage } from "@tz-ps-composer/sdk/generated/model/solveOptionPage";
+import type { Workflow } from "@tz-ps-composer/sdk/generated/model/workflow";
+import type { WorkflowPage } from "@tz-ps-composer/sdk/generated/model/workflowPage";
+import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
+import type { WorkflowRunGraph } from "@tz-ps-composer/sdk/generated/model/workflowRunGraph";
+import type { WorkflowRunNode } from "@tz-ps-composer/sdk/generated/model/workflowRunNode";
+import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
+import type { WorkflowRunPage } from "@tz-ps-composer/sdk/generated/model/workflowRunPage";
+import type { WorkflowRunPass } from "@tz-ps-composer/sdk/generated/model/workflowRunPass";
+import type { WorkflowRunStep } from "@tz-ps-composer/sdk/generated/model/workflowRunStep";
+import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
 
 export function project(
 	name: string,
@@ -30,6 +47,8 @@ export function project(
 		description: "",
 		created_at: "2026-08-11T09:00:00Z",
 		updated_at: "2026-09-26T09:00:00Z",
+		network_count: 0,
+		last_updated_at: "2026-09-26T09:00:00Z",
 		...overrides,
 	};
 }
@@ -54,6 +73,7 @@ export function network(
 		name,
 		framework: "PyPSA",
 		created_at: "2026-08-11T09:00:00Z",
+		updated_at: "2026-08-11T09:00:00Z",
 		version_id: `${name}-v1`,
 		status: "not_run",
 		metadata: {},
@@ -117,9 +137,12 @@ export function field(
 		required: null,
 		series_support: "none",
 		is_output: false,
+		kind: overrides.is_output === true ? "result" : "input",
 		curve: null,
 		references: null,
 		default_rank: null,
+		group: null,
+		paired_input: null,
 		...overrides,
 	};
 }
@@ -201,9 +224,22 @@ export function componentPage(
 		total = items.length,
 		offset = 0,
 		versionId = "v-1",
-	}: { total?: number; offset?: number; versionId?: string } = {},
+		outputs,
+	}: {
+		total?: number;
+		offset?: number;
+		versionId?: string;
+		outputs?: ComponentOutputs;
+	} = {},
 ): ComponentPage {
-	return { version_id: versionId, items, total, limit: null, offset };
+	return {
+		version_id: versionId,
+		items,
+		total,
+		limit: null,
+		offset,
+		...(outputs === undefined ? {} : { outputs }),
+	};
 }
 
 export function run(id: string, overrides: Partial<Run> = {}): Run {
@@ -219,7 +255,9 @@ export function run(id: string, overrides: Partial<Run> = {}): Run {
 		solve_seconds: null,
 		network: null,
 		output_version_id: null,
+		method: "optimize",
 		solve_params: {},
+		warnings: [],
 		...overrides,
 	};
 }
@@ -229,6 +267,244 @@ export function runPage(
 	{ total = items.length }: { total?: number } = {},
 ): RunPage {
 	return { items, total, limit: 50, offset: 0 };
+}
+
+export function workflowRun(
+	id: string,
+	overrides: Partial<WorkflowRun> = {},
+): WorkflowRun {
+	return {
+		id,
+		name: "raise-gas",
+		project: "Demo",
+		status: "running",
+		note: null,
+		submitted_at: "2026-11-20T09:00:00Z",
+		started_at: "2026-11-20T09:00:01Z",
+		finished_at: null,
+		...overrides,
+	};
+}
+
+export function workflowRunPage(
+	items: WorkflowRun[],
+	{
+		total = items.length,
+		offset = 0,
+	}: { total?: number; offset?: number } = {},
+): WorkflowRunPage {
+	return { items, total, limit: 10, offset };
+}
+
+// The workflow of milestone 1, as the design's sample of GET /workflow-runs/{id}/graph.
+export function workflowRunGraph(
+	id: string,
+	overrides: Partial<WorkflowRunGraph> = {},
+): WorkflowRunGraph {
+	return {
+		id,
+		name: "raise-gas",
+		project: "Demo",
+		code: "# raise_gas.py, generated by tz_ps_workflow\nfrom tz_ps_composer import Network\n",
+		workflow: {
+			name: "raise-gas",
+			variables: [
+				{ name: "base", type: "NetworkRef" },
+				{ name: "step_mw", type: "float", default: 20.0 },
+				{ name: "max_passes", type: "int", default: 10 },
+			],
+			steps: [
+				{
+					kind: "step",
+					id: "load",
+					step: "workflow.load",
+					input: { $var: "base" },
+				},
+				{
+					kind: "step",
+					id: "check-gas",
+					step: "workflow.check",
+					keywords: {
+						has_component: { component_type: "Generator", name: "gas" },
+					},
+				},
+				{
+					kind: "loop_until",
+					id: "raise-loop",
+					max_passes: { $var: "max_passes" },
+					on_limit: "stop",
+					body: [
+						{
+							kind: "step",
+							id: "solve",
+							step: "workflow.solve",
+							keywords: { on_infeasible: "continue" },
+						},
+						{
+							kind: "finished_when",
+							condition: { $output: "solve", attributes: ["is_feasible"] },
+							value: { $output: "solve", attributes: ["network"] },
+						},
+						{
+							kind: "step",
+							id: "raise",
+							step: "workflow.change",
+							input: { $loop_input: {} },
+							keywords: {
+								component_type: "Generator",
+								name: "gas",
+								p_nom: { $add: { $var: "step_mw" } },
+							},
+						},
+					],
+				},
+				{
+					kind: "step",
+					id: "save",
+					step: "workflow.save",
+					keywords: { as_new_version_of: { $var: "base" } },
+				},
+			],
+		},
+		step_descriptions: {
+			"workflow.load": {
+				version: 1,
+				label: "Load",
+				group: "Storage",
+				description: "Reads a network at a version.",
+			},
+			"workflow.check": {
+				version: 1,
+				label: "Check",
+				group: "Model",
+				description: "Stops the run when the network fails a test.",
+			},
+			"workflow.solve": {
+				version: 1,
+				label: "Solve",
+				group: "Model",
+				description: "Solves the network.",
+			},
+			"workflow.change": {
+				version: 1,
+				label: "Change",
+				group: "Model",
+				description: "Changes one value of one component.",
+			},
+			"workflow.save": {
+				version: 1,
+				label: "Save",
+				group: "Storage",
+				description: "Saves the network as a new version.",
+			},
+		},
+		values: {
+			base: { project: "Demo", name: "short-of-supply", version_id: "9a3f11" },
+			step_mw: 20.0,
+			max_passes: 10,
+		},
+		...overrides,
+	};
+}
+
+export function workflowRunStep(
+	stepKey: string,
+	overrides: Partial<WorkflowRunStep> = {},
+): WorkflowRunStep {
+	return {
+		step_key: stepKey,
+		status: "succeeded",
+		started_at: "2026-11-20T09:00:02Z",
+		finished_at: "2026-11-20T09:00:03Z",
+		detail: null,
+		...overrides,
+	};
+}
+
+export function workflowRunStepPage(
+	items: WorkflowRunStep[],
+	{ total = items.length }: { total?: number } = {},
+): WorkflowRunStepPage {
+	return { items, total, limit: 200, offset: 0 };
+}
+
+export function workflowRunNode(
+	stepId: string,
+	overrides: Partial<WorkflowRunNode> = {},
+): WorkflowRunNode {
+	return {
+		step_key: stepId,
+		step_id: stepId,
+		passes: [],
+		status: "succeeded",
+		detail: null,
+		...overrides,
+	};
+}
+
+export function workflowRunPass(
+	loopKey: string,
+	passes: number[],
+	overrides: Partial<WorkflowRunPass> = {},
+): WorkflowRunPass {
+	return {
+		loop_key: loopKey,
+		passes,
+		status: "succeeded",
+		detail: null,
+		...overrides,
+	};
+}
+
+export const INFEASIBLE_REASON = "the load exceeds the supply";
+
+// The design's sample of GET /workflow-runs/{id}/nodes for the workflow of milestone 1:
+// pass 1 of the loop was infeasible, and pass 2 runs.
+export function workflowRunNodes(
+	overrides: Partial<WorkflowRunNodes> = {},
+): WorkflowRunNodes {
+	return {
+		status: "running",
+		nodes: [
+			workflowRunNode("load"),
+			workflowRunNode("check-gas"),
+			workflowRunNode("raise-loop", { status: "running" }),
+			workflowRunNode("solve", {
+				step_key: "raise-loop/1/solve",
+				passes: [1],
+				status: "infeasible",
+				detail: INFEASIBLE_REASON,
+			}),
+			workflowRunNode("raise", { step_key: "raise-loop/1/raise", passes: [1] }),
+			workflowRunNode("solve", {
+				step_key: "raise-loop/2/solve",
+				passes: [2],
+				status: "running",
+			}),
+			workflowRunNode("raise", {
+				step_key: "raise-loop/2/raise",
+				passes: [2],
+				status: "not_started",
+			}),
+			workflowRunNode("save", { status: "not_started" }),
+		],
+		passes: [
+			workflowRunPass("raise-loop", [1], {
+				status: "infeasible",
+				detail: INFEASIBLE_REASON,
+			}),
+			workflowRunPass("raise-loop", [2], { status: "running" }),
+		],
+		...overrides,
+	};
+}
+
+export function workflow(name: string, latestRunId: string): Workflow {
+	return { name, latest_run: workflowRun(latestRunId, { name }) };
+}
+
+export function workflowPage(items: Workflow[]): WorkflowPage {
+	return { items };
 }
 
 export function networkImport(
@@ -271,30 +547,142 @@ export function solveOption(
 	};
 }
 
-// PyPSA's constraint vocabulary as the API publishes it.
+// Part of PyPSA's constraint vocabulary as the API publishes it: each type's variables,
+// then its inputs that may vary over time.
 export function pypsaConstraintVocabulary(): ConstraintVocabulary {
 	const one = ["name", "carrier", "bus"];
 	const two = [...one, "bus0", "bus1"];
 	return {
 		quantities: [
-			{ name: "Generator.p_nom", kind: "capacity", filter_keys: one },
-			{ name: "Line.s_nom", kind: "capacity", filter_keys: two },
-			{ name: "Link.p_nom", kind: "capacity", filter_keys: two },
-			{ name: "Process.p_nom", kind: "capacity", filter_keys: two },
-			{ name: "StorageUnit.p_nom", kind: "capacity", filter_keys: one },
-			{ name: "Store.e_nom", kind: "capacity", filter_keys: one },
+			{ name: "Generator.p_nom", kind: "variable", filter_keys: one },
+			{ name: "Generator.p", kind: "variable", filter_keys: one },
+			{ name: "Generator.p_max_pu", kind: "input", filter_keys: one },
+			{ name: "Line.s_nom", kind: "variable", filter_keys: two },
+			{ name: "Link.p_nom", kind: "variable", filter_keys: two },
+			{ name: "Link.p0", kind: "variable", filter_keys: two },
+			{ name: "Link.p1", kind: "variable", filter_keys: two },
+			{ name: "Link.efficiency", kind: "input", filter_keys: two },
+			{ name: "Load.p_set", kind: "input", filter_keys: one },
+			{ name: "Process.p_nom", kind: "variable", filter_keys: two },
+			{ name: "StorageUnit.p_nom", kind: "variable", filter_keys: one },
+			{ name: "StorageUnit.p_dispatch", kind: "variable", filter_keys: one },
+			{ name: "Store.e_nom", kind: "variable", filter_keys: one },
+			{ name: "Store.e", kind: "variable", filter_keys: one },
 			{
 				name: "Transformer.s_nom",
-				kind: "capacity",
+				kind: "variable",
 				filter_keys: ["name", "bus", "bus0", "bus1"],
 			},
-			{ name: "Generator.p", kind: "dispatch", filter_keys: one },
-			{ name: "Link.p0", kind: "dispatch", filter_keys: two },
-			{ name: "Link.p1", kind: "dispatch", filter_keys: two },
-			{ name: "StorageUnit.p_dispatch", kind: "dispatch", filter_keys: one },
-			{ name: "Load.p_set", kind: "input", filter_keys: one },
 		],
 		filter_keys: two,
+		measure_keys: two.filter((key) => key !== "name"),
+	};
+}
+
+export function measureDescription(
+	name: string,
+	unit: string,
+	dimensions: MeasureDescription["dimensions"],
+	description: string,
+	componentTypes: string[] | null = null,
+): MeasureDescription {
+	return {
+		name,
+		arguments: dimensions.length === 0 ? [] : ["components?"],
+		description,
+		unit,
+		dimensions,
+		component_types: componentTypes,
+	};
+}
+
+export function pypsaMeasures(): FrameworkMeasures {
+	const each = ["components"] as MeasureDescription["dimensions"];
+	const overTime = ["components", "time"] as MeasureDescription["dimensions"];
+	return {
+		measures: [
+			measureDescription(
+				"optimal_capacity",
+				"MW",
+				each,
+				"The capacity the solve chose for each component.",
+			),
+			measureDescription(
+				"installed_capacity",
+				"MW",
+				each,
+				"The capacity each component had before the solve.",
+			),
+			measureDescription(
+				"supply",
+				"MWh",
+				overTime,
+				"The energy each component put into the system in each timestep.",
+			),
+			measureDescription(
+				"withdrawal",
+				"MWh",
+				overTime,
+				"The energy each component took out of the system in each timestep.",
+			),
+			measureDescription(
+				"capex",
+				"currency",
+				each,
+				"The capital cost of each component's capacity.",
+			),
+			measureDescription(
+				"opex",
+				"currency",
+				overTime,
+				"The operating cost of each component in each timestep.",
+			),
+			measureDescription(
+				"revenue",
+				"currency",
+				overTime,
+				"What each component earned at the market price in each timestep.",
+			),
+			measureDescription(
+				"load_weighted_price",
+				"currency/MWh",
+				each,
+				"Each bus's price over the horizon, weighted at each timestep by the objective weighting and by all that the bus withdraws.",
+				["Bus"],
+			),
+		],
+		built_ins: [
+			measureDescription(
+				"capacity_factor",
+				"p.u.",
+				each,
+				"The supply over the horizon as a share of what the optimal capacity could supply.",
+			),
+			measureDescription(
+				"curtailment",
+				"MWh",
+				overTime,
+				"The energy each component could have supplied but did not, in each timestep.",
+			),
+			measureDescription(
+				"market_value",
+				"currency/MWh",
+				each,
+				"The average price each component's supply earned, which is revenue over supply.",
+			),
+			measureDescription(
+				"total_timestep_weight",
+				"unitless",
+				[],
+				"The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.",
+			),
+			measureDescription(
+				"objective",
+				"currency",
+				[],
+				"The objective value of the solve.",
+			),
+		],
 	};
 }
 
@@ -308,11 +696,12 @@ export function pypsaSolveOptions(
 		items: [
 			solveOption("solver", "string", {
 				default: "highs",
-				description: "The solver linopy hands the model to.",
+				description:
+					"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
 				allowed_values: solvers,
 			}),
-			solveOption("method", "string", {
-				description: "The HiGHS method. Left unchosen, HiGHS chooses.",
+			solveOption("algorithm", "string", {
+				description: "The HiGHS algorithm. Left unchosen, HiGHS chooses.",
 				allowed_values: ["simplex", "ipm", "hipo", "pdlp"],
 				applies_when: WITH_HIGHS,
 			}),
@@ -354,7 +743,7 @@ export function pypsaSolveOptions(
 				description: "How many tangents approximate the losses.",
 			}),
 			solveOption("assign_all_duals", "boolean", {
-				default: false,
+				default: true,
 				description: "Whether every constraint's dual is kept.",
 			}),
 			solveOption("compute_infeasibilities", "boolean", {
@@ -362,6 +751,104 @@ export function pypsaSolveOptions(
 				description: "Whether an infeasible model's IIS is computed.",
 			}),
 		],
+	};
+}
+
+export function runMethod(
+	name: string,
+	label: string,
+	overrides: Partial<RunMethod> = {},
+): RunMethod {
+	return {
+		name,
+		label,
+		description: `What ${label} does.`,
+		preconditions: [],
+		writes: "results",
+		has_objective: true,
+		options: [],
+		...overrides,
+	};
+}
+
+// PyPSA's methods as the API publishes them on a machine with HiGHS alone.
+export function pypsaMethods(solvers: string[] = ["highs"]): RunMethodPage {
+	const fix = {
+		preconditions: ["has_results" as const],
+		writes: "inputs" as const,
+		has_objective: false,
+	};
+	return {
+		items: [
+			runMethod("optimize", "Optimize", {
+				description:
+					"Finds the dispatch, and the capacities marked extendable, that meet demand at the least total cost.",
+				options: pypsaSolveOptions(solvers).items,
+			}),
+			runMethod("pf", "Power flow", {
+				description:
+					"Finds the voltages and the flows that the set-points give, by a full AC power flow at each timestep.",
+				has_objective: false,
+				options: [
+					solveOption("x_tol", "number", {
+						default: 1e-6,
+						minimum: 0,
+						description:
+							"The largest power mismatch, in per unit, at which a timestep counts as converged.",
+					}),
+					solveOption("use_seed", "boolean", {
+						default: false,
+						description:
+							"Whether each timestep starts from the voltages the version holds.",
+					}),
+					solveOption("distribute_slack", "boolean", {
+						default: false,
+						description: "Whether the slack is shared among the generators.",
+					}),
+					solveOption("slack_weights", "string", {
+						default: "p_set",
+						allowed_values: ["p_set", "p_nom"],
+						description: "How the slack is shared.",
+						applies_when: [{ option: "distribute_slack", values: [true] }],
+					}),
+				],
+			}),
+			runMethod("fix_optimal_capacities", "Fix optimal capacities", {
+				...fix,
+				description:
+					"Each extendable capacity takes the optimum that run found, and stops being extendable.",
+			}),
+			runMethod("fix_optimal_dispatch", "Fix optimal dispatch", {
+				...fix,
+				description: "Each set-point takes the dispatch that run found.",
+			}),
+		],
+	};
+}
+
+const UNMET: Record<MethodPrecondition, string> = {
+	has_results:
+		"This version holds no results. Run a method that writes results first.",
+	fixed_capacities:
+		"This version leaves some capacities free. Fix its capacities first.",
+	no_cyclic_storage:
+		"This version holds cyclic storage. Turn cyclic storage off first.",
+};
+
+// Every method of `methods` available on `version_id`, but those `refused` names.
+export function networkMethods(
+	refused: Record<string, MethodPrecondition> = {},
+	methods: RunMethodPage = pypsaMethods(),
+	version_id = "v-8",
+): NetworkMethodPage {
+	return {
+		version_id,
+		items: methods.items.map(({ name }) => {
+			const reason = refused[name];
+			return reason === undefined
+				? { name, is_available: true, reason: null, detail: "" }
+				: { name, is_available: false, reason, detail: UNMET[reason] };
+		}),
 	};
 }
 
@@ -388,5 +875,12 @@ const NETWORK_HISTORY = {
 export function capabilities(
 	history: keyof typeof NETWORK_HISTORY = "kept",
 ): Capabilities {
-	return { network_history: { ...NETWORK_HISTORY[history] } };
+	return {
+		network_history: { ...NETWORK_HISTORY[history] },
+		run_measures: {
+			is_available: true,
+			reason: "configured",
+			detail: "This storage keeps the measures each run computes.",
+		},
+	};
 }

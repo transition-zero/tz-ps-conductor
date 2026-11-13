@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { importNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
+import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { nextNewName } from "#/features/forms/names";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { progressToast } from "#/lib/progress-toast";
-import { importNetwork } from "#/sdk/generated/imports/imports";
-import type { NetworkImport } from "#/sdk/generated/model/networkImport";
-import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 import {
 	freshNetworkNames,
 	importFailureWords,

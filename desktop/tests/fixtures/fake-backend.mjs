@@ -130,7 +130,7 @@ if (
 // exception is not the reason, so a reason read from stderr would be wrong.
 if (mode === "startup-failed-event" || mode === "root-in-use-event") {
 	process.stdout.write(
-		`${JSON.stringify({ event: "startup-failed", reason: "GitNotInstalledError", detail: 'storage.git_path is "/nope", which is not an executable' })}\n`,
+		`${JSON.stringify({ event: "startup-failed", reason: "GitNotInstalledError", detail: 'storage.warehouse_settings.git_path is "/nope", which is not an executable' })}\n`,
 	);
 	process.stderr.write(
 		[

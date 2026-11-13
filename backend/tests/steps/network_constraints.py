@@ -135,9 +135,9 @@ def _(lifecycle_context: LifecycleContext, constraints: str) -> None:
     assert body["constraints"] == json.loads(constraints), body
 
 
-@then(parsers.parse('the refusal locates "{location}" at position {position:d}'))
-def _(lifecycle_context: LifecycleContext, location: str, position: int) -> None:
+@then(parsers.parse('the refusal locates "{location}" from {position:d} to {end:d}'))
+def _(lifecycle_context: LifecycleContext, location: str, position: int, end: int) -> None:
     errors = _body(lifecycle_context)["errors"]
-    assert [(error["location"], error.get("position")) for error in errors] == [
-        (location, position)
+    assert [(error["location"], error.get("position"), error.get("end")) for error in errors] == [
+        (location, position, end)
     ], errors

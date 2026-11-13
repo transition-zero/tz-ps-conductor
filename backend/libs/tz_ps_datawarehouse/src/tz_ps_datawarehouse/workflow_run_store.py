@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from typing import Protocol
 
+from pydantic import BaseModel, ConfigDict
 from tz_ps_models import (
     RecordResult,
     StepRecord,
@@ -10,6 +11,18 @@ from tz_ps_models import (
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
+
+
+class WorkflowRunFilter(BaseModel):
+    """Each field given narrows the runs to those that match it; a field left None narrows
+    nothing, so a filter with no project keeps a run that names no project too.
+    ``is_latest_of_each_workflow`` keeps only the newest run of each workflow name in each
+    project, and no run that names no workflow."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str | None = None
+    is_latest_of_each_workflow: bool = False
 
 
 class WorkflowRunStore(Protocol):
@@ -41,9 +54,10 @@ class WorkflowRunStore(Protocol):
         so a replay of the run writes again only what the store does not hold as ended."""
         ...
 
-    def list_unowned_runs(self, live_executor_ids: Collection[str]) -> list[WorkflowRunRecord]:
-        """Each queued or running run whose executor is not in ``live_executor_ids``, or that
-        names no executor, in the order the store created them."""
+    def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
+        """Each queued or running run whose executor has no beat at or after ``since``, or that
+        names no executor, in the order the store created them. The runs and the beats are
+        read in one statement, so a run is never seen without the beat written before it."""
         ...
 
     def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:
@@ -74,6 +88,21 @@ class WorkflowRunStore(Protocol):
         when ``note`` holds the NUL character, writing nothing either way."""
         ...
 
+    # Anything annotated `list[...]` must sit above `def list`, here and in every
+    # implementer: after it, `list` in an annotation resolves to the method.
+    def list(
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]:
+        """The runs that ``filter`` keeps, newest first, skipping ``offset`` and holding at
+        most ``limit``. A run that a newer vocabulary wrote is logged and left out, so a
+        window can hold fewer than ``limit``. An implementer must take the window in the
+        query, and must put runs created at one time in the same order in every window."""
+        ...
+
+    def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
+        """How many runs ``filter`` keeps, with each run that ``list`` leaves out."""
+        ...
+
 
 class AsyncWorkflowRunStore(Protocol):
     """Each method keeps the contract that ``WorkflowRunStore`` documents for its namesake."""
@@ -90,9 +119,7 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None: ...
 
-    async def list_unowned_runs(
-        self, live_executor_ids: Collection[str]
-    ) -> list[WorkflowRunRecord]: ...
+    async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]: ...
 
     async def record_takeover(
         self, run_id: str, held_by: str | None, executor_id: str
@@ -105,3 +132,9 @@ class AsyncWorkflowRunStore(Protocol):
     async def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
     ) -> RecordResult: ...
+
+    async def list(
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]: ...
+
+    async def read_count(self, filter: WorkflowRunFilter | None = None) -> int: ...

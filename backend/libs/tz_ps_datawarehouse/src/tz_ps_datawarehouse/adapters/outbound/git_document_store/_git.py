@@ -30,7 +30,7 @@ import subprocess
 import tempfile
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -39,16 +39,17 @@ from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from tz_ps_models import (
+    AuthoringStep,
     CopiedFrom,
     NetworkKey,
     NetworkModel,
     ProjectModel,
-    ProjectRecord,
     SeriesIdentity,
     VersionId,
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._run_values import RUN_VALUES_FILE
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
@@ -59,7 +60,9 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
     parse_stored_network,
 )
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_run_values_path,
     encode_project_segment,
     encode_segment,
     list_network_record_paths,
@@ -71,6 +74,8 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     StoredNetwork,
+    find_run_values_name,
+    parse_authoring_step,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
@@ -80,6 +85,9 @@ logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
 ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
+RUN_VALUES_REFS_PREFIX = f"{REF_ROOT}/run-values/"
+"""Where a version's run values live once added after its commit, keyed by the commit, so
+the version keeps its id. A ref there wins over the commit's own run values file."""
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -95,6 +103,12 @@ _RESTORED_FROM_TRAILER = "Restored-From"
 
 _AUTHORING_IMPORT_TRAILER = "Authoring-Import"
 """On the first commit of a network a file import created, and absent on every other."""
+
+_AUTHORING_WORKFLOW_RUN_TRAILER = "Authoring-Workflow-Run"
+"""Written with the one below, on a version a workflow step saved, and absent on every
+other."""
+
+_AUTHORING_STEP_TRAILER = "Authoring-Step"
 
 _STATUS_TRAILER = "Status"
 
@@ -181,10 +195,14 @@ def create_repository_if_absent(
 
 _REPOSITORY_SETTINGS = {
     "core.longpaths": "true",
+    "core.packedrefstimeout": "10000",
 }
 """``core.longpaths``: a ref nests two encoded segments and a 40-character commit id,
 which passes Windows' 260-character limit on names well short of the length the models
 allow; git enforces that limit itself unless told not to.
+
+``core.packedrefstimeout``: a ref delete and the scheduled ``pack-refs`` both take
+``packed-refs.lock``, and git gives up on it after 1 s by default.
 
 Each key is in lower case, as git answers it, or it is written again on every start."""
 
@@ -217,6 +235,7 @@ def commit_tree(
     restored_from: str | None = None,
     identity: CommitIdentity | None = None,
     authoring_import_id: str | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     return _commit_tree(
         root,
@@ -232,6 +251,7 @@ def commit_tree(
         restored_from=restored_from,
         identity=identity,
         authoring_import_id=authoring_import_id,
+        authoring_step=authoring_step,
     )
 
 
@@ -303,6 +323,76 @@ def update_refs(root: Path, updates: list[RefUpdate]) -> None:
 def delete_refs(root: Path, refs: list[str]) -> None:
     """Delete every ref, or none of them. See update_refs()."""
     _run_ref_transaction(root, [f"delete {ref}" for ref in refs])
+
+
+def write_packed_refs(root: Path) -> None:
+    """A scan of loose refs opens one file for each ref, and git reads a loose ref before
+    its packed copy, so a later save needs no pack of its own."""
+    _run_git(["pack-refs", "--all"], cwd=root)
+
+
+class CurrentRef(NamedTuple):
+    sha: str
+    updated_at: datetime
+    """The author date of the commit the ref names."""
+
+    status: str
+    """The ``Status`` trailer of that commit, or ``not_run`` where it has none."""
+
+
+_EVERY_CURRENT_REF = f"{REF_ROOT}/networks/*/*/current"
+_CURRENT_REF_FIELDS = ("%(refname)", "%(objectname)", "%(authordate:unix)", "%(contents)")
+_CURRENT_REF_FORMAT = "".join(f"{field}%00" for field in _CURRENT_REF_FIELDS)
+"""The status is parsed from the whole message, not with ``%(trailers)``: git reads the
+trailers of a migrated commit, whose title is empty, as its title."""
+
+
+def read_current_refs(
+    root: Path, refs: Sequence[str] = (_EVERY_CURRENT_REF,)
+) -> dict[tuple[str, str], CurrentRef]:
+    """Every network's ``current`` ref, or only ``refs``, keyed by its (project, name) path
+    segments, in one ``for-each-ref``. A ref git does not hold is left out."""
+    if not refs:
+        return {}
+    output = _run_git(["for-each-ref", f"--format={_CURRENT_REF_FORMAT}", *refs], cwd=root).decode(
+        "utf-8"
+    )
+    fields = output.split("\0")
+    held: dict[tuple[str, str], CurrentRef] = {}
+    for start in range(0, len(fields) - 1, len(_CURRENT_REF_FIELDS)):
+        ref, sha, seconds, message = fields[start : start + len(_CURRENT_REF_FIELDS)]
+        parts = ref.strip().removeprefix(f"{REF_ROOT}/networks/").split("/")
+        if len(parts) == 3 and parts[2] == _CURRENT_REF and seconds:
+            updated_at = datetime.fromtimestamp(int(seconds), UTC)
+            held[parts[0], parts[1]] = CurrentRef(sha, updated_at, _parse_status(message))
+    return held
+
+
+def _parse_status(message: str) -> str:
+    trailers = _parse_trailers(message.rstrip("\n").split("\n"))[1]
+    return trailers.get(_STATUS_TRAILER, _DEFAULT_STATUS)
+
+
+def read_blobs_at_paths(root: Path, entries: Sequence[tuple[str, str]]) -> list[bytes | None]:
+    """The blob each (commit, path) names, in the order given, in one ``cat-file --batch``.
+    None for an entry git cannot find."""
+    if not entries:
+        return []
+    payload = "".join(f"{commit_sha}:{path}\n" for commit_sha, path in entries)
+    output = _run_git(["cat-file", "--batch"], cwd=root, input_bytes=payload.encode("utf-8"))
+    blobs: list[bytes | None] = []
+    position = 0
+    for _ in entries:
+        end_of_header = output.index(b"\n", position)
+        header = output[position:end_of_header].split(b" ")
+        position = end_of_header + 1
+        if len(header) != 3:
+            blobs.append(None)
+            continue
+        size = int(header[2])
+        blobs.append(output[position : position + size])
+        position += size + 1
+    return blobs
 
 
 def _run_git(
@@ -484,9 +574,11 @@ def write_network_tree(
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
     sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
+    run_values: Path | None = None,
 ) -> str:
-    """A version's document and every partition it names, as one tree. The partitions
-    are written to ``dataset`` and left there for the caller.
+    """A version's document and every partition it names, as one tree, with its run
+    values file when it has one. The partitions are written to ``dataset`` and left there
+    for the caller.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -511,21 +603,35 @@ def write_network_tree(
         f"{name_segment}.json": write_object(root, _serialize_document(version_to_write.document))
     }
     names = [f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions]
-    entries.update(zip(names, write_objects_from_files(root, partitions), strict=True))
+    files = list(partitions)
+    if run_values is not None:
+        names.append(RUN_VALUES_FILE)
+        files.append(run_values)
+    entries.update(zip(names, write_objects_from_files(root, files), strict=True))
     return write_tree(root, entries)
 
 
 def write_network_tree_over_partitions(
-    root: Path, name_segment: str, document: dict[str, Any], partitions_from: str
+    root: Path,
+    name_segment: str,
+    document: dict[str, Any],
+    partitions_from: str,
+    *,
+    keeps_run_values: bool = False,
 ) -> str:
     """A version's document and the partitions of commit ``partitions_from`` it still
     names, each carried by its blob sha, so no partition is read or written. ``document``
-    must name no partition that commit does not hold."""
+    must name no partition that commit does not hold. ``keeps_run_values`` carries that
+    commit's run values file the same way."""
     wanted = parse_partition_pairs(document)
     entries = {f"{name_segment}.json": write_object(root, _serialize_document(document))}
     for path, blob_sha in list_blobs_under(root, partitions_from, SERIES_DIRECTORY):
         if parse_partition_pair(path[len(SERIES_DIRECTORY) + 1 :]) in wanted:
             entries[path] = blob_sha
+    if keeps_run_values:
+        held = find_run_values_sha(root, partitions_from)
+        if held is not None:
+            entries[RUN_VALUES_FILE] = held
     return write_tree(root, entries)
 
 
@@ -596,6 +702,7 @@ def _build_message(
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
     authoring_import_id: str | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     parts = [title]
     if description:
@@ -614,6 +721,9 @@ def _build_message(
         parts.append(f"{_RESTORED_FROM_TRAILER}: {restored_from}")
     if authoring_import_id is not None:
         parts.append(f"{_AUTHORING_IMPORT_TRAILER}: {authoring_import_id}")
+    if authoring_step is not None:
+        parts.append(f"{_AUTHORING_WORKFLOW_RUN_TRAILER}: {authoring_step.workflow_run_id}")
+        parts.append(f"{_AUTHORING_STEP_TRAILER}: {authoring_step.step_key}")
     parts.append(f"{_STATUS_TRAILER}: {status}")
     parts.append(f"{_WRITTEN_AT_TRAILER}: {written_at.isoformat()}")
     parts.append(f"{_VERSION_NUMBER_TRAILER}: {version_number}")
@@ -635,6 +745,7 @@ def _commit_tree(
     restored_from: str | None = None,
     identity: CommitIdentity | None = None,
     authoring_import_id: str | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
@@ -654,6 +765,7 @@ def _commit_tree(
         copied_from,
         restored_from,
         authoring_import_id,
+        authoring_step,
     )
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
@@ -692,6 +804,7 @@ class CommitMetadata:
     copied_from: CopiedFrom | None = None
     restored_from: str | None = None
     authoring_import_id: str | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
@@ -719,6 +832,7 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
         copied_from=parsed.copied_from,
         restored_from=parsed.restored_from,
         authoring_import_id=parsed.authoring_import_id,
+        authoring_step=parsed.authoring_step,
     )
 
 
@@ -734,6 +848,7 @@ class _ParsedMessage:
     copied_from: CopiedFrom | None = None
     restored_from: str | None = None
     authoring_import_id: str | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 def _parse_message(message: str) -> _ParsedMessage:
@@ -747,6 +862,7 @@ def _parse_message(message: str) -> _ParsedMessage:
     copied_from = _parse_copied_from(trailers)
     restored_from = trailers.get(_RESTORED_FROM_TRAILER)
     authoring_import_id = trailers.get(_AUTHORING_IMPORT_TRAILER)
+    authoring_step = _parse_authoring_step(trailers)
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
@@ -761,6 +877,7 @@ def _parse_message(message: str) -> _ParsedMessage:
             copied_from,
             restored_from,
             authoring_import_id,
+            authoring_step,
         )
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
@@ -776,6 +893,16 @@ def _parse_message(message: str) -> _ParsedMessage:
         copied_from,
         restored_from,
         authoring_import_id,
+        authoring_step,
+    )
+
+
+def _parse_authoring_step(trailers: Mapping[str, str]) -> AuthoringStep | None:
+    if _AUTHORING_STEP_TRAILER not in trailers:
+        return None
+    return AuthoringStep(
+        workflow_run_id=trailers[_AUTHORING_WORKFLOW_RUN_TRAILER],
+        step_key=trailers[_AUTHORING_STEP_TRAILER],
     )
 
 
@@ -824,6 +951,8 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
         _AUTHORING_ATTEMPT_TRAILER,
         _RESTORED_FROM_TRAILER,
         _AUTHORING_IMPORT_TRAILER,
+        _AUTHORING_WORKFLOW_RUN_TRAILER,
+        _AUTHORING_STEP_TRAILER,
         _STATUS_TRAILER,
         _WRITTEN_AT_TRAILER,
         _COPIED_FROM_PROJECT_TRAILER,
@@ -891,6 +1020,80 @@ def extract_series(
             continue
         extract_blob(root, commit_sha, path, dataset.build_path(relative))
     return dataset
+
+
+def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+    """The version's run values file, extracted into ``scratch``, or None when the version
+    holds none."""
+    blob_sha = find_run_values_sha(root, commit_sha)
+    if blob_sha is None:
+        return None
+    destination = scratch / RUN_VALUES_FILE
+    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
+    return destination
+
+
+def build_run_values_ref(commit_sha: str) -> str:
+    return f"{RUN_VALUES_REFS_PREFIX}{commit_sha}"
+
+
+def list_run_values_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """The (ref, blob sha) pairs of ``refs`` holding run values added to one of
+    ``commit_shas``. A delete of those versions takes them, since no read reaches them
+    after it."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(RUN_VALUES_REFS_PREFIX)
+        and ref.removeprefix(RUN_VALUES_REFS_PREFIX) in commit_shas
+    ]
+
+
+def find_run_values_sha(root: Path, commit_sha: str) -> str | None:
+    """The blob of the version's run values: the ref's when any were added after its
+    commit, otherwise the commit's own file, or None when it holds neither."""
+    added = find_ref_sha(root, build_run_values_ref(commit_sha))
+    if added is not None:
+        return added
+    return next(
+        (
+            entry.sha
+            for entry in list_tree_entries(root, commit_sha)
+            if entry.kind == "blob" and entry.name == RUN_VALUES_FILE
+        ),
+        None,
+    )
+
+
+def list_tree_entries_with_run_values(root: Path, commit_sha: str) -> list[TreeEntry]:
+    """``list_tree_entries``, with the run values file the version holds now, so a commit
+    carrying the tree forward also carries the run values added after it."""
+    entries = [
+        entry
+        for entry in list_tree_entries(root, commit_sha)
+        if not (entry.kind == "blob" and entry.name == RUN_VALUES_FILE)
+    ]
+    blob_sha = find_run_values_sha(root, commit_sha)
+    if blob_sha is not None:
+        entries.append(TreeEntry("100644", "blob", blob_sha, RUN_VALUES_FILE))
+    return entries
+
+
+def find_run_values_ref_sha(root: Path, commit_sha: str) -> str:
+    """The version's run values ref's sha, or UNBORN when none were added after its
+    commit."""
+    return find_ref_sha(root, build_run_values_ref(commit_sha)) or UNBORN
+
+
+def write_run_values_ref(root: Path, commit_sha: str, run_values: Path, *, expected: str) -> None:
+    """Points the version's run values ref at ``run_values``' bytes. Raises GitCommandError
+    when the ref no longer holds ``expected``, which the caller reads before it reads the
+    run values ``run_values`` was built from."""
+    ref = build_run_values_ref(commit_sha)
+    (blob_sha,) = write_objects_from_files(root, [run_values])
+    update_refs(root, [RefUpdate(ref, blob_sha, expected)])
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
@@ -1005,8 +1208,8 @@ class CachedReads:
         return self._identity()
 
 
-def read_project_record(reads: CachedReads, segment: str, commit_sha: str) -> ProjectRecord:
-    return ProjectRecord(
+def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> StoredProject:
+    return StoredProject(
         project=ProjectModel.model_validate_json(
             reads.read_blob_at_path(commit_sha, f"{segment}.json")
         ),
@@ -1030,6 +1233,10 @@ def _run_ref_transaction(root: Path, commands: list[str]) -> None:
         return
     stdin = "".join(f"{command}\n" for command in commands)
     _run_git(["update-ref", "--stdin"], cwd=root, input_bytes=stdin.encode("utf-8"))
+
+
+def build_network_current_ref(project_segment: str, name_segment: str) -> str:
+    return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/{_CURRENT_REF}"
 
 
 def build_network_mirror_ref(project_segment: str, name_segment: str) -> str:
@@ -1354,6 +1561,13 @@ def _migrate_network_file(
 
         stored = StoredNetwork.load(path, DuckdbLimits.build_default(root))
         import_id = payload.get(AUTHORING_IMPORT_KEY)
+        run_values_name = find_run_values_name(payload)
+        run_values = (
+            build_run_values_path(path, run_values_name) if run_values_name is not None else None
+        )
+        if run_values is not None and not run_values.is_file():
+            run_values = None
+        authoring_step = parse_authoring_step(payload, path)
         replaced = (
             _list_refs_a_recreated_network_replaces(root, project, name)
             if current_sha is not None and _is_recreated(root, current_sha, import_id)
@@ -1386,6 +1600,8 @@ def _migrate_network_file(
                 version_number=_MIGRATED_VERSION_NUMBER,
                 author_date=stored.created_at,
                 authoring_import_id=import_id,
+                run_values=run_values,
+                authoring_step=authoring_step,
             )
             logger.info("imported network %r (project %r)", key.name, key.project)
         else:
@@ -1397,6 +1613,7 @@ def _migrate_network_file(
                 parent_sha=current_sha,
                 title=_RECONCILED_TITLE,
                 version_number=version_number,
+                run_values=run_values,
             )
             logger.info(
                 "imported an update made outside git to network %r (project %r) as version %d",
@@ -1434,7 +1651,8 @@ def _list_refs_a_recreated_network_replaces(
     versions = list_refs(root, f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/")
     shas = {sha for _, sha in versions}
     attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
-    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts]]
+    added = list_run_values_refs_naming(list_refs(root, RUN_VALUES_REFS_PREFIX), shas)
+    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added]]
 
 
 def _is_network_at_git_tip(
@@ -1461,6 +1679,8 @@ def _commit_network(
     version_number: int,
     author_date: datetime | None = None,
     authoring_import_id: str | None = None,
+    run_values: Path | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     """A fresh import (``parent_sha=None``) carries fixed, empty title/description:
     the pre-migration JSON file stores neither, so there is nothing to recover. A
@@ -1478,6 +1698,7 @@ def _commit_network(
             name_segment,
             version_to_write,
             StoredSeries(Path(scratch) / SERIES_DIRECTORY, DuckdbLimits.build_default(root)),
+            run_values=run_values,
         )
     return _commit_tree(
         root,
@@ -1489,6 +1710,7 @@ def _commit_network(
         author_date=author_date,
         status=network.status.value,
         authoring_import_id=authoring_import_id,
+        authoring_step=authoring_step,
     )
 
 
@@ -1506,17 +1728,17 @@ def _migrate_project_file(
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(raw, dict) and "project" in raw:
-                record = ProjectRecord.model_validate(raw)
+                stored = StoredProject.model_validate(raw)
             else:
                 stamped = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
-                record = ProjectRecord(
+                stored = StoredProject(
                     project=ProjectModel.model_validate(raw),
                     created_at=stamped,
                     updated_at=stamped,
                 )
         except (ValidationError, ValueError, KeyError, TypeError, OSError) as unreadable:
             raise CorruptRecordError(path) from unreadable
-        project = record.project
+        project = stored.project
         segment = encode_project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"
         mirror_ref = build_project_mirror_ref(segment)
@@ -1528,7 +1750,7 @@ def _migrate_project_file(
             logger.debug("project %r is already imported", project.name)
             return False
 
-        if current_sha is not None and _is_project_at_git_tip(root, segment, current_sha, project):
+        if current_sha is not None and _is_project_at_git_tip(root, segment, current_sha, stored):
             # See _migrate_network_file: only the marker publish failed on an
             # otherwise-successful write. Refresh it rather than committing a
             # duplicate of what git already holds.
@@ -1544,9 +1766,9 @@ def _migrate_project_file(
                 parent_sha=None,
                 title=_GENERIC_PROJECT_TITLE,
                 version_number=_MIGRATED_VERSION_NUMBER,
-                author_date=record.created_at,
+                author_date=stored.created_at,
             )
-            if _whole_second(record.updated_at) != _whole_second(record.created_at):
+            if _whole_second(stored.updated_at) != _whole_second(stored.created_at):
                 commit_sha = _commit_project(
                     root,
                     segment,
@@ -1554,7 +1776,7 @@ def _migrate_project_file(
                     parent_sha=commit_sha,
                     title=_GENERIC_PROJECT_TITLE,
                     version_number=_MIGRATED_VERSION_NUMBER + 1,
-                    author_date=record.updated_at,
+                    author_date=stored.updated_at,
                 )
             logger.info("imported project %r", project.name)
         else:
@@ -1566,7 +1788,7 @@ def _migrate_project_file(
                 parent_sha=current_sha,
                 title=_RECONCILED_TITLE,
                 version_number=version_number,
-                author_date=record.updated_at,
+                author_date=stored.updated_at,
             )
             logger.info(
                 "imported an update made outside git to project %r as version %d",
@@ -1581,11 +1803,14 @@ def _migrate_project_file(
 
 
 def _is_project_at_git_tip(
-    root: Path, segment: str, commit_sha: str, project: ProjectModel
+    root: Path, segment: str, commit_sha: str, stored: StoredProject
 ) -> bool:
-    """See `_network_matches_git_tip`."""
+    """See `_is_network_at_git_tip`. The tip's author date is the project's ``updated_at``,
+    so a stamp the tip does not hold is an edit too."""
     content = read_blob_at_path(root, commit_sha, f"{segment}.json")
-    return ProjectModel.model_validate_json(content) == project
+    committed_at = read_commit_metadata(root, commit_sha).created_at
+    is_same_project = ProjectModel.model_validate_json(content) == stored.project
+    return is_same_project and _whole_second(committed_at) == _whole_second(stored.updated_at)
 
 
 def _commit_project(

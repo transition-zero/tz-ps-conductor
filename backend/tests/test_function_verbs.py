@@ -4,6 +4,7 @@ import ast
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 from tz_ps_testing.paths import BACKEND
 
@@ -11,7 +12,7 @@ VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,
 # so only this count refuses it. Lower it as the list shrinks; never raise it.
-ALLOW_LIST_LENGTH = 296
+ALLOW_LIST_LENGTH = 277
 
 # A property, a fixture, a route and an override take their names from elsewhere: a noun
 # by the naming rules, the route's `operation_id` in the contract, and the overridden
@@ -23,15 +24,40 @@ _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "op
 # `upgrade` and `downgrade`.
 _FOREIGN_PREFIXES = ("test_", "model_")
 _MIGRATION_HOOKS = frozenset({"upgrade", "downgrade"})
+# A step verb may lead only a function with this decorator, imported from one of these modules.
+_STEP_DECORATOR = "step"
+_STEP_MODULES = frozenset({"tz_ps_workflow", "tz_ps_workflow._step"})
+# Each is recorded under 'The exceptions to every rule above' in backend/CLAUDE.md.
+_EXCEPTIONS = frozenset(
+    {
+        "tz_ps_workflow._step:step",
+        "tz_ps_workflow._loop_until:loop_until",
+        "tz_ps_workflow._arguments:bind_arguments",
+    }
+)
 # `make grammar` writes the expression parser here, named by the grammar's rules.
 _GENERATED_DIRECTORY = "_generated"
+
+
+class _Function(NamedTuple):
+    name: str
+    is_step: bool
+
+
+class _Vocabulary(NamedTuple):
+    verbs: frozenset[str]
+    step_verbs: frozenset[str]
+
+    def admits(self, function: _Function) -> bool:
+        verb = _leading_verb(function.name)
+        return verb in self.verbs or (function.is_step and verb in self.step_verbs)
 
 
 def _source_roots(backend: Path) -> list[Path]:
     return [backend / "src", *sorted(backend.glob("libs/*/src"))]
 
 
-def _read_verbs(vocabulary: Path) -> frozenset[str]:
+def _read_verbs(vocabulary: Path) -> _Vocabulary:
     text = vocabulary.read_text(encoding="utf-8")
     table = text.split("### The verbs", 1)[1].split("\n#", 1)[0]
     verbs = {
@@ -40,9 +66,13 @@ def _read_verbs(vocabulary: Path) -> frozenset[str]:
         if line.startswith("| `")
         for token in re.findall(r"`([a-z_]+)`", line.split("|")[1])
     }
-    domain_line = next(line for line in table.splitlines() if line.startswith("**Domain verbs"))
-    verbs.update(re.findall(r"`([a-z]+)`", domain_line))
-    return frozenset(verbs)
+    verbs.update(_read_verb_line(table, "**Domain verbs"))
+    return _Vocabulary(frozenset(verbs), frozenset(_read_verb_line(table, "**Step verbs")))
+
+
+def _read_verb_line(table: str, label: str) -> list[str]:
+    line = next((line for line in table.splitlines() if line.startswith(label)), "")
+    return re.findall(r"`([a-z]+)`", line)
 
 
 def _read_allow_list(allow_list: Path) -> list[str]:
@@ -76,10 +106,30 @@ def _takes_its_name_elsewhere(function: ast.FunctionDef | ast.AsyncFunctionDef) 
     return False
 
 
-def _iterate_named_functions(tree: ast.AST, prefix: str = "") -> Iterator[tuple[str, str]]:
+def _list_step_decorator_names(tree: ast.AST) -> frozenset[str]:
+    return frozenset(
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module in _STEP_MODULES
+        for alias in node.names
+        if alias.name == _STEP_DECORATOR
+    )
+
+
+def _is_step(function: ast.FunctionDef | ast.AsyncFunctionDef, step_names: frozenset[str]) -> bool:
+    for decorator in function.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if isinstance(target, ast.Name) and target.id in step_names:
+            return True
+    return False
+
+
+def _iterate_named_functions(
+    tree: ast.AST, step_names: frozenset[str], prefix: str = ""
+) -> Iterator[tuple[_Function, str]]:
     for node in ast.iter_child_nodes(tree):
         if isinstance(node, ast.ClassDef):
-            yield from _iterate_named_functions(node, f"{prefix}{node.name}.")
+            yield from _iterate_named_functions(node, step_names, f"{prefix}{node.name}.")
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             is_dunder = node.name.startswith("__") and node.name.endswith("__")
             if not (
@@ -87,10 +137,10 @@ def _iterate_named_functions(tree: ast.AST, prefix: str = "") -> Iterator[tuple[
                 or node.name.startswith(_FOREIGN_PREFIXES)
                 or _takes_its_name_elsewhere(node)
             ):
-                yield node.name, f"{prefix}{node.name}"
-            yield from _iterate_named_functions(node, f"{prefix}{node.name}.")
+                yield _Function(node.name, _is_step(node, step_names)), f"{prefix}{node.name}"
+            yield from _iterate_named_functions(node, step_names, f"{prefix}{node.name}.")
         else:
-            yield from _iterate_named_functions(node, prefix)
+            yield from _iterate_named_functions(node, step_names, prefix)
 
 
 def _module_name(root: Path, source: Path) -> str:
@@ -98,9 +148,9 @@ def _module_name(root: Path, source: Path) -> str:
     return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
-def _list_functions(backend: Path) -> dict[str, str]:
+def _list_functions(backend: Path) -> dict[str, _Function]:
     """Answer each function's key, `module:Qualified.name`, mapped to its bare name."""
-    functions: dict[str, str] = {}
+    functions: dict[str, _Function] = {}
     for root in _source_roots(backend):
         for source in sorted(root.rglob("*.py")):
             if _GENERATED_DIRECTORY in source.relative_to(root).parts:
@@ -108,9 +158,10 @@ def _list_functions(backend: Path) -> dict[str, str]:
             tree = ast.parse(source.read_text(encoding="utf-8"))
             module = _module_name(root, source)
             is_migration = "._migrations.versions." in module
-            for name, qualified in _iterate_named_functions(tree):
+            step_names = _list_step_decorator_names(tree)
+            for function, qualified in _iterate_named_functions(tree, step_names):
                 if not (is_migration and qualified in _MIGRATION_HOOKS):
-                    functions[f"{module}:{qualified}"] = name
+                    functions[f"{module}:{qualified}"] = function
     return functions
 
 
@@ -119,25 +170,25 @@ def _leading_verb(name: str) -> str:
 
 
 def _list_unknown_verb_problems(
-    functions: dict[str, str], verbs: frozenset[str], allowed: list[str]
+    functions: dict[str, _Function], vocabulary: _Vocabulary, allowed: list[str]
 ) -> list[str]:
-    allowed_keys = set(allowed)
+    passed = set(allowed) | _EXCEPTIONS
     return [
-        f"{key}: `{_leading_verb(name)}` is not a verb in the table. Add it to the table "
-        "under '### The verbs' in backend/CLAUDE.md, or rename the function."
-        for key, name in sorted(functions.items())
-        if key not in allowed_keys and _leading_verb(name) not in verbs
+        f"{key}: `{_leading_verb(function.name)}` is not a verb in the table. Add it to the "
+        "table under '### The verbs' in backend/CLAUDE.md, or rename the function."
+        for key, function in sorted(functions.items())
+        if key not in passed and not vocabulary.admits(function)
     ]
 
 
 def _list_stale_allow_list_problems(
-    functions: dict[str, str], verbs: frozenset[str], allowed: list[str]
+    functions: dict[str, _Function], vocabulary: _Vocabulary, allowed: list[str]
 ) -> list[str]:
     problems: list[str] = []
     for key in allowed:
         if key not in functions:
             problems.append(f"{key}: no longer exists. Delete its line from the allow list.")
-        elif _leading_verb(functions[key]) in verbs:
+        elif vocabulary.admits(functions[key]):
             problems.append(
                 f"{key}: now leads with a verb in the table. Delete its line from the allow list."
             )
@@ -165,7 +216,8 @@ def _write_backend(backend: Path, source: str) -> None:
     (backend / "src" / "pkg" / "mod.py").write_text(source, encoding="utf-8")
     (backend / "CLAUDE.md").write_text(
         "### The verbs\n\n| Verb | Means |\n| --- | --- |\n| `get_` | fetch |\n"
-        "| `is_` / `has_` | a predicate |\n\n**Domain verbs:** `solve`.\n\n## Next\n",
+        "| `is_` / `has_` | a predicate |\n\n**Domain verbs:** `solve`.\n\n"
+        "**Step verbs:** `check`.\n\n## Next\n",
         encoding="utf-8",
     )
 
@@ -256,6 +308,36 @@ def test_a_method_marked_override_keeps_the_library_s_name(tmp_path: Path) -> No
     assert problems == [
         "pkg.mod:Handler.handle: `handle` is not a verb in the table. Add it to the table "
         "under '### The verbs' in backend/CLAUDE.md, or rename the function."
+    ]
+
+
+def test_a_step_verb_leads_only_the_name_of_a_workflow_step(tmp_path: Path) -> None:
+    # Arrange
+    _write_backend(
+        tmp_path,
+        "import other\n"
+        "from tz_ps_workflow import step\n"
+        "from tz_ps_workflow._step import step as workflow_step\n"
+        "@step(name='testing.check', version=1)\n"
+        "def check_predicate(): ...\n"
+        "@workflow_step(name='testing.check_more', version=1)\n"
+        "def check_more(): ...\n"
+        "@other.step(name='other.check', version=1)\n"
+        "def check_other(): ...\n"
+        "def check_value(): ...\n",
+    )
+
+    # Act
+    problems = _list_unknown_verb_problems(
+        _list_functions(tmp_path), _read_verbs(tmp_path / "CLAUDE.md"), []
+    )
+
+    # Assert
+    assert problems == [
+        "pkg.mod:check_other: `check` is not a verb in the table. Add it to the table "
+        "under '### The verbs' in backend/CLAUDE.md, or rename the function.",
+        "pkg.mod:check_value: `check` is not a verb in the table. Add it to the table "
+        "under '### The verbs' in backend/CLAUDE.md, or rename the function.",
     ]
 
 

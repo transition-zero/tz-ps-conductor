@@ -4,7 +4,6 @@ import type {
 	SaveResult,
 	SettingsBridge,
 	SettingsCheck,
-	SettingsView,
 } from "./bridge.ts";
 
 const GB = 1e9;
@@ -28,6 +27,7 @@ const logLevel = element<HTMLSelectElement>("log-level");
 const logFile = element<HTMLInputElement>("log-file");
 const usage = element<HTMLInputElement>("usage");
 const usageHint = element("usage-hint");
+const productTips = element<HTMLInputElement>("product-tips");
 const attempts = element<HTMLInputElement>("attempts");
 const backoff = element<HTMLInputElement>("backoff");
 const backoffRate = element<HTMLInputElement>("backoff-rate");
@@ -57,7 +57,7 @@ const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
 	endpoint,
 ];
 
-let view: SettingsView;
+let view: Awaited<ReturnType<SettingsBridge["view"]>>;
 let chosenFolder: string | undefined;
 let shownHistory = false;
 let shownGitPath = "";
@@ -68,6 +68,7 @@ let chosenMemory: "share" | "unlimited" | undefined;
 let shownLevel = "";
 let shownLogFile = true;
 let shownUsage = false;
+let shownProductTips = true;
 let shownAttempts = "";
 let shownBackoff = "";
 let shownBackoffRate = "";
@@ -118,7 +119,8 @@ function changes(): Partial<OwnedSettings> {
 			: "NON_VERSIONED";
 	}
 	if (gitPath.value !== shownGitPath) {
-		changed["storage.git_path"] = gitPath.value.trim() || undefined;
+		changed["storage.warehouse_settings.git_path"] =
+			gitPath.value.trim() || undefined;
 	}
 	if (solves.value !== shownSolves) {
 		changed["durable.worker_concurrency"] = solves.valueAsNumber;
@@ -263,12 +265,14 @@ function render(): void {
 	if (checked?.solveBytes !== undefined) {
 		each.textContent = `Each solve may use up to ${formatGigabytes(checked.solveBytes)}.`;
 	}
+	productTips.disabled = saving;
+	const configChanged = Object.keys(changes()).length > 0;
 	save.disabled =
-		readOnly ||
 		saving ||
-		!valid ||
 		!warning.hidden ||
-		Object.keys(changes()).length === 0;
+		(configChanged
+			? readOnly || !valid
+			: productTips.checked === shownProductTips);
 	element<HTMLButtonElement>("cancel").disabled = saving;
 }
 
@@ -297,7 +301,7 @@ function renderStorage(readOnly: boolean): void {
 			: `The config file sets the storage to ${view.settings["storage.warehouse_kind"]}. Change it there.`,
 		"warning",
 	);
-	const gitError = errors["storage.git_path"];
+	const gitError = errors["storage.warehouse_settings.git_path"];
 	showMessage(
 		"git-control",
 		gitError ??
@@ -416,7 +420,7 @@ async function load(): Promise<void> {
 	showOld.setAttribute("aria-label", `Show the old folder in ${fileManager}`);
 	shownHistory = settings["storage.warehouse_kind"] === "GIT";
 	history.checked = shownHistory;
-	shownGitPath = settings["storage.git_path"] ?? "";
+	shownGitPath = settings["storage.warehouse_settings.git_path"] ?? "";
 	gitPath.value = shownGitPath;
 	shownSolves = String(settings["durable.worker_concurrency"]);
 	shownShare = String(
@@ -440,6 +444,8 @@ async function load(): Promise<void> {
 	logFile.checked = shownLogFile;
 	shownUsage = settings["telemetry.enabled"] === true;
 	usage.checked = shownUsage;
+	shownProductTips = view.productTips;
+	productTips.checked = shownProductTips;
 	shownEndpoint = settings["telemetry.endpoint"] ?? "";
 	endpoint.value = shownEndpoint;
 	shownAttempts = String(settings["durable.max_attempts"]);
@@ -460,6 +466,14 @@ async function submit(when: "ask" | "now" | "when finished"): Promise<void> {
 	render();
 	let result: SaveResult;
 	try {
+		if (productTips.checked !== shownProductTips) {
+			await bridge.setProductTips(productTips.checked);
+			shownProductTips = productTips.checked;
+			if (Object.keys(changes()).length === 0) {
+				window.close();
+				return;
+			}
+		}
 		result =
 			when === "when finished"
 				? await bridge.saveWhenFinished(changes())
@@ -588,6 +602,7 @@ element("use-no-limit").addEventListener("click", () =>
 element("open-file").addEventListener("click", () => void bridge.openFile());
 element("open-logs").addEventListener("click", () => void bridge.openLogs());
 logLevel.addEventListener("change", () => void recheck());
+productTips.addEventListener("change", render);
 for (const box of [logFile, usage]) {
 	box.addEventListener("change", () => void recheck());
 }

@@ -1,8 +1,13 @@
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
+import {
+	forgetLoadedDrafts,
+	readSeriesDraft,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { component, componentPage, network } from "#/test/fixtures";
 import {
 	abortIndexedDbCommits,
@@ -26,10 +31,7 @@ import {
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
-import {
-	forgetLoadedSeriesDrafts,
-	writeSeriesDraft,
-} from "./series-draft-store";
+import { startUserpilot } from "#/test/usage-events";
 
 const PAGE =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p_max_pu";
@@ -65,12 +67,34 @@ function rangeUndo() {
 }
 
 function draftBar() {
-	return screen.findByRole("region", { name: "Series draft" });
+	return screen.findByRole("region", { name: "Draft" });
+}
+
+// The save goes on after its request, until it empties the draft.
+async function saved() {
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Draft" })).toBeNull(),
+	);
+}
+
+async function reapply() {
+	const dialog = within(
+		await screen.findByRole("dialog", { name: /^Re-apply your changes/ }),
+	);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Keep my edits" }),
+	);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Save version…" }),
+	);
+	return within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
 }
 
 async function openSave() {
 	await userEvent.click(
-		within(await draftBar()).getByRole("button", { name: "Save as version…" }),
+		within(await draftBar()).getByRole("button", { name: "Save version…" }),
 	);
 	return within(await screen.findByRole("dialog", { name: /^Save / }));
 }
@@ -88,12 +112,27 @@ test("the grid shows a column per generator by timestep, with the fallback where
 	expect(await cell(1, "ES1-ccgt")).toHaveTextContent("1");
 	expect(
 		screen.getByTestId(gridTestId.cell("2", "timestep")),
-	).toHaveTextContent("2030-01-01T02:00");
+	).toHaveTextContent("2030-01-01 02:00");
 	expect(
 		await within(
 			screen.getByTestId(gridTestId.headerCell("ES1-ccgt")),
 		).findByText("ES1 · 1, no series"),
 	).toBeInTheDocument();
+});
+
+test("copying a timestep cell copies the axis' own label, not the one the grid shows", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await user.click(await screen.findByTestId(gridTestId.cell("1", "timestep")));
+
+	// Act
+	await user.keyboard("{Control>}c{/Control}");
+
+	// Assert
+	expect(await navigator.clipboard.readText()).toBe("2030-01-01T01:00");
 });
 
 test("the page's heading names the attribute, and its subtitle the unit and the timesteps", async () => {
@@ -121,7 +160,7 @@ test("an edit is kept in the series draft and survives a reload", async () => {
 	await editCell(1, "ES1-solar", "0.5");
 	expect(await screen.findByText("1 cell edited")).toBeInTheDocument();
 	unmount();
-	forgetLoadedSeriesDrafts();
+	forgetLoadedDrafts();
 	await renderPage();
 
 	// Assert
@@ -148,11 +187,11 @@ test("when the browser refuses to store the draft, a warning says once that a re
 
 	// Assert
 	expect(
-		await screen.findByText("This browser would not store your edits."),
+		await screen.findByText("This browser would not store your draft."),
 	).toBeInTheDocument();
 	expect(
 		screen.getAllByText(
-			"They are kept in this tab only and will be lost if the page reloads. Save them soon.",
+			"It is kept in this tab only and will be lost if the page reloads. Save it soon.",
 		),
 	).toHaveLength(1);
 	expect(screen.getByText("2 cells edited")).toBeInTheDocument();
@@ -171,7 +210,7 @@ test("when the browser aborts the write at commit, the warning says a reload los
 
 	// Assert
 	expect(
-		await screen.findByText("This browser would not store your edits."),
+		await screen.findByText("This browser would not store your draft."),
 	).toBeInTheDocument();
 });
 
@@ -187,20 +226,18 @@ test("Save writes one PATCH with If-Match, each edited series in full, and a tit
 	// Act
 	const dialog = await openSave();
 	await waitFor(() =>
-		expect(dialog.getByLabelText("Version title")).toHaveValue(
+		expect(dialog.getByLabelText("Title")).toHaveValue(
 			"Edit p_max_pu for 2 generators",
 		),
 	);
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(1));
 	expect(patches[0]).toEqual({
 		ifMatch: '"v-7"',
 		title: "Edit p_max_pu for 2 generators",
-		description: "Edited p_max_pu of ES1-solar and ES1-ccgt in the grid.",
+		description: null,
 		body: {
 			generators: {
 				p_max_pu: {
@@ -212,7 +249,7 @@ test("Save writes one PATCH with If-Match, each edited series in full, and a tit
 	});
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("region", { name: "Series draft" }),
+			screen.queryByRole("region", { name: "Draft" }),
 		).not.toBeInTheDocument(),
 	);
 });
@@ -227,16 +264,14 @@ test("a draft the server finds holds its values already saves no version and say
 
 	// Act
 	const dialog = await openSave();
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
 	expect(patches).toHaveLength(1);
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("region", { name: "Series draft" }),
+			screen.queryByRole("region", { name: "Draft" }),
 		).not.toBeInTheDocument(),
 	);
 });
@@ -255,11 +290,11 @@ test("an invalid cell is marked and keeps Save off", async () => {
 		await within(await cell(1, "ES1-solar")).findByText("abc"),
 	).toHaveAttribute("aria-invalid", "true");
 	expect(
-		within(await draftBar()).getByRole("button", { name: "Save as version…" }),
+		within(await draftBar()).getByRole("button", { name: "Save version…" }),
 	).toBeDisabled();
 });
 
-test("a stale save keeps the changes on the newer version and saves against it", async () => {
+test("a stale save opens Re-apply, where keeping my edits saves them over the newer version's series", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
@@ -286,7 +321,22 @@ test("a stale save keeps the changes on the newer version and saves against it",
 		}
 		refuse = false;
 		current = "v-8";
-		serveTypeSeries({ "ES1-solar": [0.4, 0.2, 0.6] }, LABELS, "v-8");
+		server.use(
+			http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+				const at = new URL(request.url).searchParams.get("version") ?? current;
+				return HttpResponse.json({
+					version_id: at,
+					timesteps: LABELS,
+					series: {
+						generators: {
+							p_max_pu: {
+								"ES1-solar": at === "v-7" ? [0.1, 0.2, 0.3] : [0.4, 0.2, 0.6],
+							},
+						},
+					},
+				});
+			}),
+		);
 		return problemResponse(412, "precondition-failed", "stale");
 	});
 	await renderPage();
@@ -294,18 +344,9 @@ test("a stale save keeps the changes on the newer version and saves against it",
 
 	// Act
 	const dialog = await openSave();
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
-	await userEvent.click(await dialog.findByRole("button", { name: "Reload" }));
-	const bar = await draftBar();
-	await userEvent.click(
-		await within(bar).findByRole("button", { name: "Keep my changes" }),
-	);
-	const again = await openSave();
-	await userEvent.click(
-		again.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	const again = await reapply();
+	await userEvent.click(again.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(2));
@@ -313,6 +354,7 @@ test("a stale save keeps the changes on the newer version and saves against it",
 	expect(patches[1]?.body).toEqual({
 		generators: { p_max_pu: { "ES1-solar": [0.4, 0.5, 0.6] } },
 	});
+	await saved();
 });
 
 function serveNetworkAt(version: () => string) {
@@ -341,7 +383,7 @@ function servePSetAt(
 			if (query.get("attribute") !== "p_set") {
 				return undefined;
 			}
-			const at = version();
+			const at = query.get("version") ?? version();
 			return HttpResponse.json({
 				version_id: at,
 				timesteps: LABELS,
@@ -351,7 +393,7 @@ function servePSetAt(
 	);
 }
 
-test("after Keep my changes, Save rebuilds each series from the newer version's values", async () => {
+test("after a Re-apply, Save rebuilds each series from the newer version's values", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
@@ -378,19 +420,9 @@ test("after Keep my changes, Save rebuilds each series from the newer version's 
 
 	// Act
 	const dialog = await openSave();
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
-	await userEvent.click(await dialog.findByRole("button", { name: "Reload" }));
-	await userEvent.click(
-		await within(await draftBar()).findByRole("button", {
-			name: "Keep my changes",
-		}),
-	);
-	const again = await openSave();
-	await userEvent.click(
-		again.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	const again = await reapply();
+	await userEvent.click(again.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(2));
@@ -398,6 +430,7 @@ test("after Keep my changes, Save rebuilds each series from the newer version's 
 		ifMatch: '"v-8"',
 		body: { generators: { p_set: { "ES1-solar": [4, 9, 6] } } },
 	});
+	await saved();
 });
 
 test("a series read at a version other than the draft's base is not saved over", async () => {
@@ -414,13 +447,11 @@ test("a series read at a version other than the draft's base is not saved over",
 
 	// Act
 	const dialog = await openSave();
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	expect(
-		await dialog.findByText("iberia-base changed since you opened it."),
+		await screen.findByRole("dialog", { name: /^Re-apply your changes/ }),
 	).toBeInTheDocument();
 	expect(patches).toHaveLength(0);
 });
@@ -440,15 +471,14 @@ test("a draft cell past the end of the time axis is left out of the save", async
 
 	// Act
 	const dialog = await openSave();
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(1));
 	expect(patches[0]?.body).toEqual({
 		generators: { p_max_pu: { "ES1-solar": [0.1, 0.5, 0.3] } },
 	});
+	await saved();
 });
 
 test("a long time axis is read whole in one request and saved whole", async () => {
@@ -473,9 +503,7 @@ test("a long time axis is read whole in one request and saved whole", async () =
 	await editCell(1, "ES1-solar", "0.5");
 	await editCell(2, "ES1-ccgt", "7");
 	const dialog = await openSave();
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(1), { timeout: 30_000 });
@@ -502,7 +530,7 @@ test("a long time axis is read whole in one request and saved whole", async () =
 		},
 	});
 	expect(
-		await screen.findByText("Saved 2 series to iberia-base."),
+		await screen.findByText(/^Saved (v\d+|a new version)\.$/),
 	).toBeInTheDocument();
 }, 60_000);
 
@@ -558,9 +586,7 @@ test("a draft over many long-named components reads the held series in parts who
 
 	// Act
 	const dialog = await openSave();
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(1), { timeout: 30_000 });
@@ -605,13 +631,12 @@ test("a small draft reads the held series in one request", async () => {
 
 	// Act
 	const dialog = await openSave();
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(1));
 	expect(reads).toEqual([["ES1-solar"]]);
+	await saved();
 });
 
 test("a draft is not stale while the network reports no version", async () => {
@@ -645,7 +670,7 @@ test("a draft is not stale while the network reports no version", async () => {
 	const bar = await draftBar();
 	expect(within(bar).getByText("DRAFT")).toBeInTheDocument();
 	expect(
-		within(bar).getByRole("button", { name: "Save as version…" }),
+		within(bar).getByRole("button", { name: "Save version…" }),
 	).toBeEnabled();
 });
 
@@ -662,9 +687,7 @@ test("a draft for a component removed since names it and saves nothing", async (
 
 	// Act
 	const dialog = await openSave();
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	expect(
@@ -692,13 +715,16 @@ test("a refusal names the column it concerns", async () => {
 
 	// Act
 	const dialog = await openSave();
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("listitem", { name: "Generator ES1-solar p_max_pu" }),
+		).toHaveTextContent("value 1 is out of range"),
+	);
 	expect(
-		await dialog.findByText("ES1-solar p_max_pu: value 1 is out of range"),
+		dialog.getByText("Nothing was saved. Your draft is kept."),
 	).toBeInTheDocument();
 });
 
@@ -867,7 +893,7 @@ describe("the selected range", () => {
 		]);
 		expect(
 			screen.getByTestId(gridTestId.cell("1", "timestep")),
-		).toHaveTextContent("2030-01-01T01:00");
+		).toHaveTextContent("2030-01-01 01:00");
 	});
 
 	test("Set selected cells keeps a value that is not a number, and marks it", async () => {
@@ -1126,7 +1152,7 @@ test("the series history clears when the draft is discarded", async () => {
 	);
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("region", { name: "Series draft" }),
+			screen.queryByRole("region", { name: "Draft" }),
 		).not.toBeInTheDocument(),
 	);
 
@@ -1186,4 +1212,47 @@ test("Go to clears the timestep filter when it hides the cell", async () => {
 	// Assert
 	expect(filter).toHaveValue("");
 	await waitFor(async () => expect(await cell(2, "ES1-ccgt")).toHaveFocus());
+});
+
+test("saving the series draft sends series_edited once, with the component type and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	capturePatches();
+	await renderPage();
+	await editCell(1, "ES1-solar", "0.5");
+	await editCell(2, "ES1-ccgt", "0.7");
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Draft" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(
+		track.mock.calls.filter(([event]) => event === "series_edited"),
+	).toEqual([["series_edited", { component_type: "generators" }]]);
+});
+
+test("a draft begun by typing a cell records the time axis it was typed against", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+
+	// Act
+	await editCell(1, "ES1-solar", "0.5");
+
+	// Assert
+	await waitFor(() =>
+		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toMatchObject({
+			baseVersion: "v-7",
+			baseAxis: { count: 3, first: LABELS[0], last: LABELS[2] },
+		}),
+	);
 });

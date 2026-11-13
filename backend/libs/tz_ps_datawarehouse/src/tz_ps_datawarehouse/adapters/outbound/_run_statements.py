@@ -20,12 +20,13 @@ from sqlalchemy import (
     or_,
     select,
 )
-from tz_ps_models import JobStatus, Outcome, RunMeasurements, VersionId
+from tz_ps_models import JobStatus, Outcome, RunMeasurements, RunWarning, VersionId
 
 from tz_ps_datawarehouse.adapters.outbound._run_kinds import (
     serialize_run_input,
     serialize_run_target,
 )
+from tz_ps_datawarehouse.adapters.outbound._run_records import serialize_run_warnings
 from tz_ps_datawarehouse.run_store import RunFilter, RunNameSpan, RunRequest
 
 LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
@@ -41,6 +42,7 @@ class RunClosing(NamedTuple):
     is_finished: bool
     output_version_id: VersionId | None
     measurements: RunMeasurements | None
+    warnings: tuple[RunWarning, ...] = ()
 
 
 class RunStatements:
@@ -65,6 +67,7 @@ class RunStatements:
             **serialize_run_input(run.request.input),
             **serialize_run_target(run.request.target),
             solve_params_json=json.dumps(dict(run.request.solve_params)),
+            method=run.request.method,
             created_at=self._build_now(),
             finished_at=None,
             idempotency_key=run.idempotency_key,
@@ -139,7 +142,9 @@ class RunStatements:
             # The correlated subquery names the jobs table as well, so the left side is
             # stated rather than inferred.
             .select_from(runs)
-            .join(latest_job, latest_job.c.job_id == self._build_latest_job_id_query())
+            .join(
+                latest_job, latest_job.c.job_id == self._build_latest_job_query(self._jobs.c.job_id)
+            )
             .where(*self._build_columns_naming(filter))
             .order_by(runs.c.sequence.desc())
         )
@@ -199,13 +204,14 @@ class RunStatements:
         authored, because a failed run writes one too to carry its status. An attempt that
         authored none writes NULL rather than skipping the column: leaving it would report
         a later attempt's results as the version an earlier, failed one wrote. The
-        measurements are written the same way, but only a success's are kept.
+        measurements and warnings are written the same way, but only a success's are kept.
         """
         runs, jobs = self._runs, self._jobs
         is_finished, output_version_id = closing.is_finished, closing.output_version_id
         values: dict[str, Any] = {
             "output_version_id": None if output_version_id is None else str(output_version_id),
             **_serialize_measurements(closing.measurements if is_finished else None),
+            "warnings": serialize_run_warnings(closing.warnings if is_finished else ()),
         }
         if is_finished:
             values["finished_at"] = self._build_now()
@@ -216,11 +222,11 @@ class RunStatements:
             .values(**values)
         )
 
-    def _build_latest_job_id_query(self) -> ScalarSelect[Any]:
-        """The id of the highest-sequence job of whichever runs row encloses this."""
+    def _build_latest_job_query(self, column: ColumnElement[Any]) -> ScalarSelect[Any]:
+        """``column`` of the highest-sequence job of whichever runs row encloses this."""
         jobs = self._jobs
         return (
-            select(jobs.c.job_id)
+            select(column)
             .where(jobs.c.run_id == self._runs.c.run_id)
             .order_by(jobs.c.sequence.desc())
             .limit(1)
@@ -242,6 +248,10 @@ class RunStatements:
         if filter.spans is not None:
             inside = (self._build_columns_inside(span) for span in filter.spans)
             columns.append(or_(false(), *inside))
+        if filter.is_in_flight:
+            # A subquery, not the latest_job join: the count query has no such join.
+            latest_status = self._build_latest_job_query(self._jobs.c.status)
+            columns.append(latest_status.in_(LIVE_STATUSES))
         return columns
 
     def _build_columns_inside(self, span: RunNameSpan) -> ColumnElement[bool]:

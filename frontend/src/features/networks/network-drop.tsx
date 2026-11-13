@@ -1,6 +1,8 @@
 import { PlusIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
+import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
@@ -14,8 +16,6 @@ import {
 import { ProjectPickerList } from "#/features/shell/project-picker";
 import { useWindowDropHandler } from "#/features/shell/window-drop";
 import { plural } from "#/lib/format-number";
-import type { NetworkImport } from "#/sdk/generated/model/networkImport";
-import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
 import { Alert, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
