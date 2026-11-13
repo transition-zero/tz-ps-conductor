@@ -25,7 +25,7 @@ from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
-from tz_ps_workflow._solve_handovers import build_solve_handovers
+from tz_ps_workflow._solve_handovers import build_solve_handovers, discard_solve_input
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow.errors import (
@@ -177,9 +177,11 @@ async def solve(
     outcome = (await run).find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
-    return await asyncio.to_thread(
+    result = await asyncio.to_thread(
         _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
     )
+    await asyncio.to_thread(discard_solve_input, handovers.input)
+    return result
 
 
 @step(

@@ -19,6 +19,7 @@ from tz_ps_workflow import (
     LoopBody,
     LoopInput,
     Output,
+    StepOutputNotKeptError,
     StepOutputNotRecordedError,
     Var,
     Workflow,
@@ -195,14 +196,16 @@ def test_the_solve_output_of_pass_2_reads_back_as_its_solve_result_with_its_deta
     assert _read_gas_and_status(output.network) == (50.0, NetworkStatus.INFEASIBLE)
 
 
-def test_the_output_of_a_load_reads_back_as_the_network_it_loaded() -> None:
+def test_the_output_of_a_load_is_not_kept_once_the_run_has_ended() -> None:
+    """Only a solve keeps its network once a run ends; decision 1 of
+    ``docs/specs/2026-11-03-workflow-step-previews-design.md``. The preview stays."""
     _save_short_of_supply()
 
     run = _run_raise_gas(max_passes=1)
 
-    output = run.get_step_output("load")
-    assert isinstance(output, Network)
-    assert _read_gas_and_status(output) == (30.0, NetworkStatus.NOT_RUN)
+    with pytest.raises(StepOutputNotKeptError, match="only a solve"):
+        run.get_step_output("load")
+    assert run.get_step_preview("load").tables != ()
 
 
 def test_a_recomputed_change_in_a_pass_keeps_no_output() -> None:

@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, cast
 
 from tz_ps_models import WorkflowRunStatus
@@ -75,6 +75,8 @@ class _ActiveRun:
     previews: StepPreviews
     solve_params: SolveParamsByFramework
     loop: asyncio.AbstractEventLoop
+    ended_step_keys: set[str] = field(default_factory=set)
+    solve_step_keys: set[str] = field(default_factory=set)
 
     def run_step_from_module(self, invocation: StepInvocation, step_key: str) -> object:
         """Called on the thread that runs the generated module, never on the loop."""
@@ -132,10 +134,20 @@ class _ActiveRun:
             logger.warning("the preview of the step %s was not written: %s", step_key, error)
 
     def _record_step_ended(self, step_key: str, output: object) -> None:
+        self.ended_step_keys.add(step_key)
+        if isinstance(output, FeasibilityReport):
+            # A solve keeps its network once the run ends; decision 1 of the design.
+            self.solve_step_keys.add(step_key)
         if isinstance(output, FeasibilityReport) and not output.is_feasible:
             self.report.record_step_infeasible(step_key, output.detail)
         else:
             self.report.record_step_succeeded(step_key)
+
+    def discard_networks_not_kept(self) -> None:
+        """Each step of this attempt that is not a solve loses its recorded network when the
+        run ends. Every JSON record stays whole."""
+        for step_key in sorted(self.ended_step_keys - self.solve_step_keys):
+            self.outputs.discard_networks(step_key)
 
     async def _run_step_function(self, step_key: str, invocation: StepInvocation) -> object:
         """Only a RECORD step goes through the recorder: a RECOMPUTE step runs again on a
@@ -312,6 +324,16 @@ async def _run_entry(run: EngineRun) -> None:
         logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
     # Ended whatever else escapes, or an await of the run never returns.
     await asyncio.to_thread(run.report.record_run_ended, status)
+    await asyncio.to_thread(_discard_networks_not_kept, active)
+
+
+def _discard_networks_not_kept(active: _ActiveRun) -> None:
+    """After the end is recorded, so a store that cannot be written leaves the networks for
+    the sweep rather than losing the run's end."""
+    try:
+        active.discard_networks_not_kept()
+    except Exception as error:
+        logger.warning("workflow run %s kept its networks: %s", active.run_id, error)
 
 
 async def _run_module(run: EngineRun) -> WorkflowRunStatus:

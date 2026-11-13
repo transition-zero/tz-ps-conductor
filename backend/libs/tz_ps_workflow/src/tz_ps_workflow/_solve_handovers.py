@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from tz_ps_models import HandoverKeys
 
+from tz_ps_composer.dependencies import get_object_store
 from tz_ps_workflow._engine import CurrentStep
 from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
 
@@ -13,6 +14,14 @@ class SolveHandovers:
     input: HandoverKeys
     target: HandoverKeys
     idempotency_key: str
+
+
+def discard_solve_input(keys: HandoverKeys) -> None:
+    """The solve has its outcome, and a replay gets the same run through its idempotency
+    key, so it writes the input again only when there is no run to answer it."""
+    object_store = get_object_store()
+    object_store.discard(keys.topology)
+    object_store.discard(keys.series)
 
 
 def build_solve_handovers(current: CurrentStep) -> SolveHandovers:

@@ -5,6 +5,7 @@ import math
 import pkgutil
 import types
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final, Union, get_args, get_origin
 
@@ -13,8 +14,9 @@ from tz_ps_models import HandoverKeys, ObjectKey
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_composer import Network
-from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
+from tz_ps_workflow._step_objects import build_handover_keys, build_run_prefix, build_step_prefix
 from tz_ps_workflow.errors import (
+    StepOutputNotKeptError,
     StepOutputNotRecordedError,
     UnreadableOutputError,
     UnsupportedValueError,
@@ -60,9 +62,8 @@ class StepOutputs:
     def write_output(self, step_key: str, output: object) -> str:
         """Answers the JSON record that it wrote, which ``load_output`` reads back."""
         prefix = self._build_prefix(step_key)
-        record = json.dumps(
-            {_VALUE: _write_value(output, self._get_output_type(step_key), f"{prefix}/{_VALUE}")}
-        )
+        place = _Place(f"{prefix}/{_VALUE}", build_run_prefix(self._run_id))
+        record = json.dumps({_VALUE: _write_value(output, self._get_output_type(step_key), place)})
         with self._object_store.open_for_write(ObjectKey(f"{prefix}/{_RECORD_FILE}")) as stream:
             stream.write(record.encode("utf-8"))
         return record
@@ -88,8 +89,53 @@ class StepOutputs:
         with stream:
             return stream.read().decode("utf-8")
 
+    def discard_networks(self, step_key: str) -> None:
+        """Discards each handover the step wrote under its own prefix, and leaves the JSON
+        record whole. A handover another step owns is left, because a record can name a
+        shared one."""
+        owned = f"{build_step_prefix(self._run_id, step_key)}/"
+        for keys in self._list_network_keys(step_key):
+            if keys.topology.startswith(owned):
+                self._object_store.discard(keys.topology)
+                self._object_store.discard(keys.series)
+
+    def _list_network_keys(self, step_key: str) -> list[HandoverKeys]:
+        try:
+            record = self._read_record(step_key)
+        except StepOutputNotRecordedError:
+            return []
+        return list(_iterate_network_keys(json.loads(record)[_VALUE]))
+
     def _build_prefix(self, step_key: str) -> str:
         return f"{build_step_prefix(self._run_id, step_key)}/{_RECORDED}"
+
+
+@dataclass(frozen=True)
+class _Place:
+    """Where a value's objects go, and the prefix of the run that owns them."""
+
+    prefix: str
+    run_prefix: str
+
+    def go_to(self, part: str) -> _Place:
+        return _Place(f"{self.prefix}/{part}", self.run_prefix)
+
+    def holds(self, keys: HandoverKeys) -> bool:
+        return keys.topology.startswith(f"{self.run_prefix}/")
+
+
+def _iterate_network_keys(node: JsonValue) -> Iterator[HandoverKeys]:
+    if not isinstance(node, Mapping):
+        return
+    ((kind, held),) = node.items()
+    if kind == _NETWORK:
+        yield HandoverKeys.model_validate(held)
+    elif kind == _MODEL:
+        assert isinstance(held, Mapping)
+        fields = held[_FIELDS]
+        assert isinstance(fields, Mapping)
+        for field in fields.values():
+            yield from _iterate_network_keys(field)
 
 
 def _build_adapter(output_type: Any) -> TypeAdapter[tuple[Any]]:
@@ -103,26 +149,30 @@ def _build_not_recorded_error(step_key: str) -> StepOutputNotRecordedError:
     )
 
 
-def _write_value(value: object, declared_type: Any, prefix: str) -> JsonValue:
-    """Writes each ``Network`` in ``value`` as a handover under ``prefix``, and answers the
-    JSON node that names it."""
+def _write_value(value: object, declared_type: Any, place: _Place) -> JsonValue:
+    """Writes each ``Network`` in ``value`` as a handover at ``place``, and answers the JSON
+    node that names it."""
     if isinstance(value, Network):
-        return {_NETWORK: _write_network(value, prefix)}
+        return {_NETWORK: _write_network(value, place)}
     if isinstance(value, BaseModel):
-        return {_MODEL: _write_model(value, declared_type, prefix)}
-    return {_PLAIN: _serialize_plain_value(value, prefix)}
+        return {_MODEL: _write_model(value, declared_type, place)}
+    return {_PLAIN: _serialize_plain_value(value, place.prefix)}
 
 
-def _write_network(network: Network, prefix: str) -> JsonValue:
-    keys = build_handover_keys(prefix)
-    network.write_handover(keys)
+def _write_network(network: Network, place: _Place) -> JsonValue:
+    """A network that still holds the content of a handover of this run names that
+    handover, so a solved network is kept once and not twice."""
+    keys = network.find_unchanged_handover()
+    if keys is None or not place.holds(keys):
+        keys = build_handover_keys(place.prefix)
+        network.write_handover(keys)
     dumped: JsonValue = keys.model_dump(mode="json")
     return dumped
 
 
-def _write_model(model: BaseModel, declared_type: Any, prefix: str) -> JsonValue:
-    _validate_readable_class(type(model), declared_type, prefix)
-    return {_CLASS: _build_class_name(type(model)), _FIELDS: _write_fields(model, prefix)}
+def _write_model(model: BaseModel, declared_type: Any, place: _Place) -> JsonValue:
+    _validate_readable_class(type(model), declared_type, place.prefix)
+    return {_CLASS: _build_class_name(type(model)), _FIELDS: _write_fields(model, place)}
 
 
 def _validate_readable_class(model_class: type[BaseModel], declared_type: Any, prefix: str) -> None:
@@ -140,9 +190,9 @@ def _build_class_name(model_class: type[BaseModel]) -> str:
     return f"{model_class.__module__}.{model_class.__qualname__}"
 
 
-def _write_fields(model: BaseModel, prefix: str) -> JsonValue:
+def _write_fields(model: BaseModel, place: _Place) -> JsonValue:
     return {
-        name: _write_value(getattr(model, name), field.annotation, f"{prefix}/{name}")
+        name: _write_value(getattr(model, name), field.annotation, place.go_to(name))
         for name, field in type(model).model_fields.items()
     }
 
@@ -190,12 +240,22 @@ def _load_value(node: JsonValue, output_type: Any) -> object:
     assert isinstance(node, Mapping)
     ((kind, held),) = node.items()
     if kind == _NETWORK:
-        return Network.load_handover(HandoverKeys.model_validate(held))
+        return _load_network(HandoverKeys.model_validate(held))
     if kind == _MODEL:
         assert isinstance(held, Mapping)
         return _load_model(held, output_type)
     (plain,) = _build_adapter(output_type).validate_python((held,))
     return plain
+
+
+def _load_network(keys: HandoverKeys) -> Network:
+    try:
+        return Network.load_handover(keys)
+    except ObjectNotFoundError:
+        raise StepOutputNotKeptError(
+            f"the network at {keys.topology!r} is gone: once a run ends, only a solve keeps "
+            "its network, so save an output you want to keep"
+        ) from None
 
 
 def _load_model(node: Mapping[str, JsonValue], output_type: Any) -> BaseModel:

@@ -125,16 +125,18 @@ def test_a_feasible_solve_answers_its_objective_and_the_solved_network(tmp_path:
     assert result["network"]["objective"] == pytest.approx(result["objective"])
 
 
-def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path: Path) -> None:
+def test_the_solve_writes_its_handover_under_the_run_and_its_step_key(tmp_path: Path) -> None:
+    """The input handover goes when the step ends, and the record names the target, so one
+    copy of the solved network is left; decision 4 of
+    ``docs/specs/2026-11-03-workflow-step-previews-design.md``."""
     _save_one_bus(gas_mw=200.0)
 
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
 
     prefix = f"workflow-run/{run.run_id}/solve"
-    handovers = [key for key in _list_keys_under(prefix) if f"{prefix}/recorded/" not in key]
+    parts = ("topology.json", "series.parquet")
+    handovers = [key for key in _list_keys_under(prefix) if key.endswith(parts)]
     assert handovers == [
-        f"{prefix}/input/series.parquet",
-        f"{prefix}/input/topology.json",
         f"{prefix}/output/series.parquet",
         f"{prefix}/output/topology.json",
     ]

@@ -11,9 +11,13 @@ _TOPOLOGY: Final = "topology.json"
 _SERIES: Final = "series.parquet"
 
 
+def build_run_prefix(run_id: str) -> str:
+    return f"{_WORKFLOW_RUN_PREFIX}/{run_id}"
+
+
 def build_step_prefix(run_id: str, step_key: str) -> str:
     """From the run id and the step key alone, so a replay finds the same objects."""
-    return f"{_WORKFLOW_RUN_PREFIX}/{run_id}/{step_key}"
+    return f"{build_run_prefix(run_id)}/{step_key}"
 
 
 def build_handover_keys(prefix: str) -> HandoverKeys:

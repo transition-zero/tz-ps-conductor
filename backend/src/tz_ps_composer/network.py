@@ -204,6 +204,11 @@ class Network:
     # None for a network built in memory, which falls back to the shared factory.
     _projects: ProjectFactory | None
 
+    # The handover this object was read from, and the digest of the model as that handover
+    # held it, so a recorded output can name the handover in place of a second copy.
+    _handover_keys: HandoverKeys | None
+    _handover_digest: str
+
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         if isinstance(framework, str):
             _get_registered(framework)
@@ -220,6 +225,8 @@ class Network:
         new_self._version_info = None
         new_self._saved_digest = ""
         new_self._projects = None
+        new_self._handover_keys = None
+        new_self._handover_digest = ""
         return new_self
 
     def __eq__(self, other: object) -> bool:
@@ -1255,7 +1262,19 @@ class Network:
         """On whatever framework the handover names, as a stored network loads, and at no
         version."""
         handover = _build_shared_handover(keys)
-        return cls._build_around(read_network_handover(handover, _read_duckdb_limits()))
+        loaded = cls._build_around(read_network_handover(handover, _read_duckdb_limits()))
+        loaded._handover_keys = keys
+        loaded._handover_digest = loaded._model.hash_content()
+        return loaded
+
+    def find_unchanged_handover(self) -> HandoverKeys | None:
+        """The handover this network was read from, while nothing has changed its content
+        since. None for a network built in memory or read from a version."""
+        if self._handover_keys is None:
+            return None
+        if self._model.hash_content() != self._handover_digest:
+            return None
+        return self._handover_keys
 
     def _validate_solve(
         self,
