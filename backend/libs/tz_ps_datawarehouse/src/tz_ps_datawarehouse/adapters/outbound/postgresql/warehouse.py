@@ -25,12 +25,12 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_warehouse import (
-    AsyncPostgresqlWorkflowWarehouse,
     PostgresqlWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
+    SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
@@ -50,7 +50,7 @@ def build_postgresql_warehouse(
     return Warehouse(
         networks=SyncNetworkWarehouse(networks, loop_thread),
         projects=projects,
-        workflows=PostgresqlWorkflowWarehouse(),
+        workflows=SyncWorkflowWarehouse(PostgresqlWorkflowWarehouse(engine), loop_thread),
     )
 
 
@@ -66,7 +66,7 @@ def build_async_postgresql_warehouse(
             engine, AttemptLocks(lock_engine), limits, keyframe_interval
         ),
         projects=PostgresqlProjectWarehouse(engine),
-        workflows=AsyncPostgresqlWorkflowWarehouse(),
+        workflows=PostgresqlWorkflowWarehouse(engine),
         stop=partial(_stop_engines, engine, lock_engine),
     )
 
