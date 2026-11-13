@@ -42,6 +42,9 @@ class Measure:
     """False for one number for the whole run."""
     framework_units: Mapping[str, str] = field(default_factory=dict, hash=False)
     """The unit on a framework that reports its own, keyed as ``frameworks`` is."""
+    component_types: frozenset[str] | None = None
+    """The types a measure has rows of, such as a price only buses have; None for every
+    type. A client lists the measure only on the types named."""
 
     def get_unit(self, framework: str) -> str:
         return self.framework_units.get(framework.strip().lower(), self.unit)
@@ -113,6 +116,16 @@ MEASURES = (
         True,
         frozenset({PYPSA}),
         is_priced=True,
+    ),
+    Measure(
+        "load_weighted_price",
+        "Each bus's price over the horizon, weighted at each timestep by the objective "
+        "weighting and by all that the bus withdraws.",
+        CURRENCY_PER_MEGAWATT_HOUR,
+        False,
+        frozenset({PYPSA}),
+        is_priced=True,
+        component_types=frozenset({"Bus"}),
     ),
 )
 

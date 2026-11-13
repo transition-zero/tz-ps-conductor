@@ -338,6 +338,23 @@ describe("a pinned statistic in the editable grid", () => {
 		});
 	});
 
+	test("the picker leaves out a built-in statistic another type alone has", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+
+		// Act
+		const picker = await openPicker();
+
+		// Assert
+		expect(
+			await picker.findByRole("checkbox", { name: "Show optimal_capacity" }),
+		).toBeInTheDocument();
+		expect(
+			picker.queryByRole("checkbox", { name: "Show load_weighted_price" }),
+		).not.toBeInTheDocument();
+	});
+
 	test("without a solve the pin is hidden and the picker still lists the statistics", async () => {
 		// Arrange
 		const { reads } = arrange({

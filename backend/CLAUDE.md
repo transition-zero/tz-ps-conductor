@@ -60,7 +60,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
-| `make pypsa-coverage` | Run the PyPSA coverage ports, which CI leaves out. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
+| `make pypsa-coverage` | Run the PyPSA coverage notebooks. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make mutation-check` | Every test that fails only under mutmut, by package (`PACKAGE=<name>` for one). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
@@ -114,8 +114,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   a feature file the `@calliope` tag. One that misses its mark fails on every other
   shard. Do not guard one with a `skipif` on `find_spec("calliope")` in `tests/`: the
   mark skips it where Calliope is absent.
-- **The PyPSA coverage ports run on demand, not in CI** (owner, 2026-10-21). The notebooks
-  under `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
+- **The PyPSA coverage notebooks run on demand, not in CI, except those marked
+  `pypsa_weightings`** (owner, 2026-10-21 and 2026-11-06). The notebooks under
+  `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
   `tests/test_examples_notebooks.py` marks them `pypsa_coverage`, and `tests/conftest.py`
   skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. Update
   `COVERAGE.md` only when a run shows that a gap closed or changed. Do not record the date
@@ -133,6 +134,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A fixture more than one workspace member needs goes in `libs/tz_ps_testing`,** never
   in another member's `conftest.py`. A suite's own shared fixtures go in its
   `tests/conftest.py`, not in a test module.
+- **A wrong test-suite setting raises `pytest.UsageError`** (owner, 2026-11-06): an
+  option, an environment variable or a list file such as
+  `tests/postgresql_expected_failures.txt`. The run then stops before any test, with the
+  message and no traceback. Do not add an error type of its own.
 - **The test process never resets or replaces an OpenTelemetry global provider.**
   `ProxyTracer` caches the first real tracer it resolves, so a reset leaves a module-level
   tracer bound to the old provider. A scenario that needs a process with no backend-owned
@@ -148,9 +153,11 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   feature-specific names (`series_context`), and define shared wording once.
 
   Unit tests, including those under `libs/*/tests/`, stay plain pytest. BDD is for
-  app-level acceptance behaviour, except the HTTP surface, which is covered by scenarios
-  only. HTTP and library scenarios share no driver: an HTTP scenario names the status
-  code, media type and problem slug it expects.
+  app-level acceptance behaviour: a scenario describes behaviour. A check that names a
+  route, status code, media type, JSON body or problem slug is plain pytest under
+  `tests/contract/`, and a scenario in `tests/acceptance/` names none of them. In
+  `tests/features/`, HTTP and library scenarios share no driver: an HTTP scenario there
+  names the status code, media type and problem slug it expects.
 
   **A scenario names its warehouse by what it keeps, never by its adapter:** `versioned`
   or `unversioned`, through the `storage_by_backend` fixture. A step that writes its own
@@ -192,7 +199,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tz_ps_datawarehouse.warehouses`.
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_composer.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
-  library's records never reach the file, even at `WARNING`.
+  library reaches the file through the root, so when a solver lowers its logger for the
+  run log, its detail fills the process log too.
 - **A network is strict when it is built or imported, and lenient when it is loaded.**
   `Network(name, framework)`, its `framework_name` and `framework` setters, and
   `import_network` and `load_network_file` given a name refuse a framework nothing
@@ -210,9 +218,6 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   handlers stop receiving their records. In the test process the autouse
   `registry_without_discovery` turns discovery off, so a test of discovery on a registry
   read runs in a child process, as `tests/test_framework_discovery.py` does.
-- **The first `pypsa.Network()` in a process calls `logging.basicConfig(level=INFO)`.** A
-  logger the composer does not route then prints its INFO records bare on stderr; that is
-  not a routing fault in ours, which stop propagating.
 
 ### Package boundaries
 
@@ -337,6 +342,13 @@ section keeps only what none of them states.
   network's content, or when it writes no version: `POST …/runs` is safe that way because
   the run's `NetworkRef` names the version it loaded. A project or network `DELETE` takes
   no `If-Match`, because its storage takes no guard.
+- **A `Project` write that decides a warning returns it in its result,** as
+  `Project.slice_timesteps` returns `TimestepsSliceSummary.part_year_investment`, and its
+  route builds the `WriteWarning` from that result. Never catch the Python warning with
+  `warnings.catch_warnings`: on Python 3.13 it changes process-wide state, so two requests
+  at once swap their warnings and can leave every later warning silenced. Never read the
+  version back after the write either: a failed read answers an error for a version that
+  was written.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
   and `offset` beside `items`.** `list_components` takes `ComponentPageLimit`
   instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the
@@ -453,8 +465,8 @@ section keeps only what none of them states.
   the model alone uses a private helper. Versions are listed through `list_versions` and
   its filters, on `NetworkWarehouse`, `Project` and `Network`; there is no `list_solves`.
 - **`update` takes its content as one union,** `VersionContent` (`NetworkModel |
-  SolveResult | StepSave | TimestepsChange | ConstraintsChange | DerivedValuesChange |
-  ComponentsChange | None`), so each form carries its own facts and no call can pass a
+  SolveResult | StepSave | TimestepsChange | ConstraintsChange | SnapshotWeightingsChange |
+  DerivedValuesChange | ComponentsChange | None`), so each form carries its own facts and no call can pass a
   wrong combination. A series change goes through `write_series` instead. The
   `NetworkWarehouse.update` docstring is the contract.
 - **Each port has an async form with the same methods as coroutines,** and a rule is

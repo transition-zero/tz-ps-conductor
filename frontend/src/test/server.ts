@@ -9,6 +9,7 @@ import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/n
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getCheckNetworkDerivedValuesMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
 	getNetworksMock,
 	getPreviewNetworkExpressionMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
@@ -117,6 +118,12 @@ export const server = setupServer(
 		components: [],
 		value: null,
 		problem: null,
+	}),
+	// The generated weightings have random names and lengths, and the time axis lists
+	// each one.
+	getGetNetworkSnapshotWeightingsMockHandler({
+		version_id: "v-1",
+		weightings: {},
 	}),
 	// The generated options have random names and types; these are PyPSA's.
 	getListFrameworkSolveOptionsMockHandler(pypsaSolveOptions()),

@@ -7,9 +7,29 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
+#: src/features/projects/project-card.tsx
+msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
+msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
+
+#: src/lib/relative-time.ts
+msgid "{days, plural, one {# day ago} other {# days ago}}"
+msgstr "{days, plural, one {# day ago} other {# days ago}}"
+
+#: src/lib/relative-time.ts
+msgid "{hours, plural, one {# hour ago} other {# hours ago}}"
+msgstr "{hours, plural, one {# hour ago} other {# hours ago}}"
+
+#: src/lib/relative-time.ts
+msgid "{minutes, plural, one {# minute ago} other {# minutes ago}}"
+msgstr "{minutes, plural, one {# minute ago} other {# minutes ago}}"
+
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
+
+#: src/features/projects/project-card.tsx
+msgid "Actions for {name}"
+msgstr "Actions for {name}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "After"
@@ -47,6 +67,10 @@ msgstr "Between"
 msgid "Blank"
 msgstr "Blank"
 
+#: src/features/home/new-network-button.tsx
+msgid "Blank network"
+msgstr "Blank network"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
@@ -55,6 +79,10 @@ msgstr "Bug report opened on GitHub"
 #: src/features/shell/restore-version.tsx
 msgid "Cancel"
 msgstr "Cancel"
+
+#: src/features/home/recent-runs.tsx
+msgid "Cancelled"
+msgstr "Cancelled"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Choose one"
@@ -76,8 +104,6 @@ msgstr "Column filter"
 msgid "Column filtered"
 msgstr "Column filtered"
 
-#: src/features/shell/crumbs.tsx
-#: src/features/shell/help-menu.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
 msgstr "Coming soon"
@@ -88,13 +114,20 @@ msgid "Components"
 msgstr "Components"
 
 #: src/features/shell/top-bar.tsx
-#: src/routes/_shell/index.tsx
 msgid "Composer"
 msgstr "Composer"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"
 msgstr "Contains"
+
+#: src/features/home/new-network-button.tsx
+msgid "Copy a network…"
+msgstr "Copy a network…"
+
+#: src/features/home/home-section.tsx
+msgid "Could not load this section."
+msgstr "Could not load this section."
 
 #: src/features/shell/restore-version.tsx
 msgid "Could not restore the version. Try again."
@@ -111,6 +144,10 @@ msgstr "Dark"
 #: src/components/data-grid/locale-text.ts
 msgid "Date filter input"
 msgstr "Date filter input"
+
+#: src/features/projects/project-card.tsx
+msgid "Delete project…"
+msgstr "Delete project…"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Dislike"
@@ -135,6 +172,10 @@ msgstr "Ends with"
 #: src/components/data-grid/locale-text.ts
 msgid "Equals"
 msgstr "Equals"
+
+#: src/features/home/recent-runs.tsx
+msgid "Failed"
+msgstr "Failed"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Feedback opened on GitHub"
@@ -181,6 +222,7 @@ msgstr "Help and feedback"
 msgid "History"
 msgstr "History"
 
+#: src/features/home/home-page.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Home"
 msgstr "Home"
@@ -188,6 +230,14 @@ msgstr "Home"
 #: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
+
+#: src/features/home/new-network-button.tsx
+msgid "Import a network…"
+msgstr "Import a network…"
+
+#: src/lib/relative-time.ts
+msgid "just now"
+msgstr "just now"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Less than"
@@ -218,6 +268,10 @@ msgstr "Map"
 msgid "Mention the page you're on"
 msgstr "Mention the page you're on"
 
+#: src/features/home/new-network-button.tsx
+msgid "More ways to make a network"
+msgstr "More ways to make a network"
+
 #: src/features/shell/network-tabs.tsx
 msgid "Network"
 msgstr "Network"
@@ -229,6 +283,14 @@ msgstr "Network {name}, switch network"
 #: src/features/shell/crumbs.tsx
 msgid "Networks in this project"
 msgstr "Networks in this project"
+
+#: src/features/home/new-network-button.tsx
+msgid "New network"
+msgstr "New network"
+
+#: src/features/home/home-page.tsx
+msgid "New project"
+msgstr "New project"
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
@@ -290,15 +352,28 @@ msgstr "Press Enter to sort"
 msgid "Project {project}, switch project"
 msgstr "Project {project}, switch project"
 
+#: src/features/home/recent-projects.tsx
 #: src/features/shell/crumbs.tsx
 #: src/features/shell/placeholder.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Projects"
 msgstr "Projects"
 
+#: src/features/home/recent-runs.tsx
+msgid "Queued"
+msgstr "Queued"
+
 #: src/features/shell/crumbs.tsx
 msgid "Recent"
 msgstr "Recent"
+
+#: src/features/home/recent-runs.tsx
+msgid "Recent runs"
+msgstr "Recent runs"
+
+#: src/features/projects/project-card.tsx
+msgid "Rename…"
+msgstr "Rename…"
 
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
@@ -316,6 +391,10 @@ msgstr "Restore this version…"
 #: src/features/shell/restore-version.tsx
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
+
+#: src/features/home/recent-runs.tsx
+msgid "Running"
+msgstr "Running"
 
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/shell/restore-version.tsx
@@ -343,6 +422,10 @@ msgstr "Solve"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/home/recent-runs.tsx
+msgid "Succeeded"
+msgstr "Succeeded"
+
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
 msgid "Suggest an idea"
@@ -359,6 +442,10 @@ msgstr "Theme"
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
+
+#: src/features/projects/project-name.tsx
+msgid "Unassigned"
+msgstr "Unassigned"
 
 #. placeholder {0}: i18n.number(version.version_number)
 #: src/features/shell/crumbs.tsx
@@ -386,6 +473,10 @@ msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History.
 msgid "Version {0}, open versions"
 msgstr "Version {0}, open versions"
 
+#: src/features/home/recent-projects.tsx
+msgid "View all"
+msgstr "View all"
+
 #: src/features/shell/crumbs.tsx
 msgid "viewing"
 msgstr "viewing"
@@ -406,6 +497,10 @@ msgstr "What would you like to be able to do?"
 #: src/features/shell/feedback-form.tsx
 msgid "What's working, or what isn't?"
 msgstr "What's working, or what isn't?"
+
+#: src/features/home/recent-runs.tsx
+msgid "Workflow run"
+msgstr "Workflow run"
 
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"

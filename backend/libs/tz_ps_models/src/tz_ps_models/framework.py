@@ -257,6 +257,19 @@ class Framework(Protocol):
         return []
 
     @property
+    def snapshot_weighting_names(self) -> tuple[str, ...]:
+        """The snapshot weightings a network of this framework holds. A network of a
+        framework that declares none takes none."""
+        return ()
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        """The snapshot weighting that counts energy, which a derived value's
+        ``capacity_factor``, ``curtailment`` and ``total_timestep_weight`` read. It must
+        be one of ``snapshot_weighting_names``, or None to count each snapshot 1."""
+        return None
+
+    @property
     def supports_constraints(self) -> bool:
         """Whether a network of this framework may hold custom constraints. A network
         holding any is refused at save while this is False."""

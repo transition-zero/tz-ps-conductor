@@ -12,6 +12,10 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { placeLink } from "@/features/shell/place-link";
+import { useCurrentPlace } from "@/features/shell/use-current-place";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -34,15 +38,10 @@ import {
 	SearchIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
-import { keepsNetworkHistory } from "./keeps-history";
-import { useReadOnlyVersion } from "./read-only-version";
-import { placeLink, useCurrentPlace } from "./tab-links";
 
 type FooterItem = {
 	label: string;
 	Icon: LucideIcon;
-	// null draws the item disabled, as coming soon.
 	link: ReactElement | null;
 };
 
@@ -67,7 +66,6 @@ function Switcher({
 	children?: ReactNode;
 	footer: FooterItem[];
 }) {
-	const { t } = useLingui();
 	return (
 		<Menu.FilterProvider {...query} filter={null}>
 			<DropdownMenu>
@@ -110,15 +108,10 @@ function Switcher({
 										<span className="truncate">{label}</span>
 									</DropdownMenuItem>
 								) : (
-									<Tooltip key={label}>
-										<TooltipTrigger render={<div />}>
-											<DropdownMenuItem label={label} disabled>
-												<Icon />
-												<span className="truncate">{label}</span>
-											</DropdownMenuItem>
-										</TooltipTrigger>
-										<TooltipContent>{t`Coming soon`}</TooltipContent>
-									</Tooltip>
+									<DropdownMenuItem key={label} label={label} disabled>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
 								),
 							)}
 						</div>
@@ -438,9 +431,9 @@ export function VersionBadge({
 			onIntent={
 				keepsHistory
 					? () =>
-							void queryClient.prefetchQuery(
-								getListNetworkVersionsQueryOptions(project, name),
-							)
+							void queryClient
+								.query(getListNetworkVersionsQueryOptions(project, name))
+								.catch(() => {})
 					: undefined
 			}
 			footer={[

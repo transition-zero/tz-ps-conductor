@@ -512,6 +512,36 @@ test("a draft another tab stores under the new name while the rename lands is ke
 	});
 });
 
+test("a draft edit another tab stores under the old name while the rename lands is kept there", async () => {
+	// Arrange
+	serveIberia();
+	const other = [{ ...DRAFTED[0], name: "ES1-ocgt" }];
+	server.use(
+		http.patch("*/projects/:project/networks/:name", () => {
+			storeDraft(other, {
+				baseVersion: BASE.version_id ?? "",
+				stamp: crypto.randomUUID(),
+			});
+		}),
+	);
+	storeDraft([...DRAFTED], { baseVersion: BASE.version_id ?? "" });
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await rename("iberia-central");
+	await screen.findByText("Renamed iberia-base to iberia-central.");
+
+	// Assert
+	await waitFor(() =>
+		expect(storedDraft({ network: "iberia-base" })).toEqual({
+			baseVersion: BASE.version_id,
+			entries: other,
+		}),
+	);
+});
+
 test("an old draft another tab migrates under the new name while the rename lands is kept, and the old name's draft stays where it was", async () => {
 	// Arrange
 	serveIberia();

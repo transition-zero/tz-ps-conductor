@@ -36,11 +36,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+      - name: Set up the backend
+        uses: ./.github/actions/setup-backend
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -57,20 +54,6 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: pnpm install --frozen-lockfile
-
-      - name: Resolve the Python version
-        id: resolve
-        working-directory: backend
-        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
-
-      - name: Set up Python ${{ steps.resolve.outputs.version }}
-        working-directory: backend
-        run: uv python install ${{ steps.resolve.outputs.version }}
-
-      # tz-ps-app owns `tz-ps-composer serve` and depends on the backend's pypsa extra.
-      - name: Sync what serve needs
-        working-directory: backend
-        run: uv sync --locked --package tz-ps-app
 
       - name: Build and bundle
         run: make bundle
