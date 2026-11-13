@@ -44,6 +44,7 @@ from tz_ps_expressions.evaluation import (
     Cells,
     ValueLookup,
     ValueSource,
+    Weighting,
     calculate_derived_value,
 )
 from tz_ps_expressions.kinds import AttributeKind
@@ -98,6 +99,7 @@ __all__ = [
     "TIME",
     "ValueLookup",
     "ValueSource",
+    "Weighting",
     "build_constraint_shape",
     "build_derived_shape",
     "calculate_derived_value",

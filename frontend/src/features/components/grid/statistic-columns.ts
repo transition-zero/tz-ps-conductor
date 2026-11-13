@@ -53,6 +53,7 @@ function put(
 // each is listed; a built-in one says so in the framework's description.
 export function useStatisticFields(
 	framework: string,
+	componentType: string,
 	custom: readonly DerivedValue[] | undefined,
 ): FieldDescription[] {
 	const published = useQuery(
@@ -61,7 +62,12 @@ export function useStatisticFields(
 	return useMemo(
 		() => [
 			...(published?.measures ?? [])
-				.filter((measure) => measure.dimensions.includes("components"))
+				.filter(
+					(measure) =>
+						measure.dimensions.includes("components") &&
+						(measure.component_types === null ||
+							measure.component_types.includes(componentType)),
+				)
 				.map((measure) =>
 					statisticField(MEASURE + measure.name, measure.name, measure.unit),
 				),
@@ -73,7 +79,7 @@ export function useStatisticFields(
 				),
 			),
 		],
-		[published, custom],
+		[published, componentType, custom],
 	);
 }
 

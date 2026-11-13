@@ -4,7 +4,8 @@ and staging space. A caller with its own goes through
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Sequence
+import warnings
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     ProjectNotFoundError,
     SeriesChangeRefusedError,
+    SnapshotWeightingsChange,
     StepSave,
     TimestepsChange,
     VersionConflictError,
@@ -43,6 +45,8 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkSummaryPage,
     NetworkVersion,
+    PartYearInvestment,
+    PartYearInvestmentWarning,
     ProjectModel,
     ProjectRecord,
     ReferencePreview,
@@ -57,6 +61,11 @@ from tz_ps_models import (
     parse_network_without_series,
 )
 from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.snapshot_weightings import (
+    OBJECTIVE_WEIGHTING,
+    build_kept_snapshot_weightings,
+    list_declared_weighting_names,
+)
 from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -508,7 +517,8 @@ class Project:
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
         record = stored.record
         model = parse_network_without_series(stored.document)
-        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(model)
+        framework = get_framework_or_fallback(record.framework_name)
+        lookup = framework.find_value_lookup(model)
         if lookup is None:
             return None
         read_at = record.version.version_id
@@ -519,6 +529,8 @@ class Project:
             lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
             is_solved=record.version.status is NetworkStatus.SUCCEEDED,
             metadata=model.metadata,
+            snapshot_weightings=model.build_snapshot_weightings(),
+            energy_weighting_name=framework.energy_weighting_name,
         )
 
     def _read_result_series(
@@ -1037,29 +1049,46 @@ class Project:
         title: str,
         description: str = "",
         expected_version_id: VersionId | None = None,
+        snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
     ) -> VersionInfo:
         """Replace the time axis of one of this project's networks, as the
         ``Network.timesteps`` setter does, dropping the results. Labels that name the
         timesteps already held, by ``find_unmatched_timestep``, write nothing and answer the
         current version.
 
+        A new axis weighs each snapshot 1, unless ``snapshot_weightings`` names other
+        values, which are set as the ``Network.snapshot_weightings`` setter sets them.
+        With the axis already held, ``snapshot_weightings`` is written as
+        ``update_snapshot_weightings`` writes it.
+
         Whether a series is in the way is read off the document, so a refusal loads no
         number. A stale ``expected_version_id`` raises VersionConflictError before that
         check, so a client re-reads before it is told about series it may not see.
-        Raises TimestepsHaveSeriesError while the network holds an input series, and
-        otherwise what ``save_network`` raises.
+        Raises TimestepsHaveSeriesError while the network holds an input series,
+        InvalidSnapshotWeightingsError before anything is written, and otherwise what
+        ``save_network`` raises.
         """
         index = self.get_series_index(name)
         current = index.record.version.version_id
         held = index.record.timesteps
         if len(timesteps) == len(held) and find_unmatched_timestep(timesteps, held) is None:
-            return index.record.version
+            if snapshot_weightings is None:
+                return index.record.version
+            return self.update_snapshot_weightings(
+                name,
+                snapshot_weightings,
+                title=title,
+                description=description,
+                expected_version_id=expected_version_id,
+            )
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(index.record.key, expected_version_id, current)
         if index.series:
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
         network = self.get_network(name)
         network.timesteps = timesteps
+        if snapshot_weightings is not None:
+            network.snapshot_weightings = snapshot_weightings
         # Guarded on the version the series check read, so a series written since
         # refuses the save rather than being dropped by it.
         return self.save_network(
@@ -1139,6 +1168,42 @@ class Project:
             expected_version_id=current,
         )
 
+    def update_snapshot_weightings(
+        self,
+        name: str,
+        weightings: Mapping[str, Sequence[float]],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the snapshot weightings of one of this project's networks, as the
+        ``Network.snapshot_weightings`` setter does, dropping the results. The weightings
+        already held write nothing and answer the current version, even to a stale
+        ``expected_version_id``.
+
+        No series is read or written again, as for ``update_constraints``. A stale
+        ``expected_version_id`` raises VersionConflictError before the weightings are
+        checked. Raises InvalidSnapshotWeightingsError before anything is written. The
+        write is guarded on the version checked, as ``update_constraints``'s is.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key)
+        current = stored.record.version.version_id
+        checked = _build_model_for_check(stored)
+        if checked.holds_snapshot_weightings(weightings):
+            return stored.record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(stored.record.key, expected_version_id, current)
+        checked.set_snapshot_weightings(weightings)
+        return self._warehouse.networks.update(
+            key,
+            SnapshotWeightingsChange(checked.snapshot_weightings),
+            title,
+            description=description,
+            expected_version_id=current,
+        )
+
     def check_constraints(
         self, name: str, constraints: Sequence[CustomConstraint]
     ) -> ConstraintCheck:
@@ -1164,10 +1229,11 @@ class Project:
         title: str,
         description: str = "",
         expected_version_id: VersionId | None = None,
-    ) -> VersionInfo:
+    ) -> TimestepsSliceSummary:
         """Keep only the timesteps labelled ``keep`` of one of this project's networks, in
         axis order, cutting every series to them in one new version that holds no results.
-        Keeping every label writes nothing and answers the current version.
+        Keeping every label writes nothing and answers the current version, with the
+        warning it holds.
 
         No stored number becomes a Python object. A stale ``expected_version_id`` raises
         VersionConflictError before the labels are checked, so a client re-reads before it
@@ -1176,22 +1242,53 @@ class Project:
         VersionConflictError rather than cutting the wrong positions.
 
         Raises TimestepsSliceRefusedError, before anything is written, for a label not on
-        the axis, a repeated or out-of-order label, or an empty ``keep``.
+        the axis, a repeated or out-of-order label, or an empty ``keep``. Warns
+        PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one
+        in the sliced network, worked out from the parent before the write and reading no
+        series, and answers it as ``part_year_investment``.
         """
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:
-            return record.version
+            held = self._find_sliced_part_year_investment(record, range(len(record.timesteps)))
+            if held is not None:
+                warnings.warn(held.message, PartYearInvestmentWarning, stacklevel=2)
+            return TimestepsSliceSummary(record.version, part_year_investment=held)
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
-        return self._warehouse.networks.update(
+        found = self._find_sliced_part_year_investment(record, kept)
+        # Before the write, so a warning filter that raises it writes nothing rather than
+        # failing after the version is saved.
+        if found is not None:
+            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
+        sliced = self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             TimestepsChange(kept),
             title,
             description=description,
             expected_version_id=current,
         )
+        return TimestepsSliceSummary(sliced, part_year_investment=found)
+
+    def _find_sliced_part_year_investment(
+        self, record: NetworkRecord, kept: Sequence[int]
+    ) -> PartYearInvestment | None:
+        if OBJECTIVE_WEIGHTING not in list_declared_weighting_names(record.framework_name, ()):
+            return None
+        stored = self._warehouse.networks.get_document(
+            record.key, version_id=record.version.version_id
+        )
+        parent = _build_model_for_check(stored)
+        sliced: NetworkModel = parent.model_copy(
+            update={
+                "timesteps": [record.timesteps[index] for index in kept],
+                "snapshot_weightings": build_kept_snapshot_weightings(
+                    parent.snapshot_weightings, kept
+                ),
+            }
+        )
+        return sliced.find_part_year_investment()
 
     def _build_staging(self, framework_name: str, staging_id: str | None) -> SeriesChangeStaging:
         return self._projects.staging_space.build_staging(
@@ -1222,7 +1319,9 @@ class Project:
     ) -> VersionInfo:
         """Given ``expected_version_id``, a save of a stored network lands only while that
         version is still its current one, and raises VersionConflictError otherwise. A
-        network never saved is created, as without it."""
+        network never saved is created, as without it. Raises
+        InvalidSnapshotWeightingsError, writing nothing, for a weighting whose count is not
+        the snapshot count."""
         return self._write_the_saved_version(
             network,
             title=title,
@@ -1302,6 +1401,7 @@ class Project:
                 f"network {network.name!r} was read without its series' values, so only its "
                 "own save can write it"
             )
+        network.model.validate_snapshot_weightings()
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"
@@ -1393,6 +1493,12 @@ def _iterate_ancestry(
 def _build_restore_title(restored: VersionInfo) -> str:
     restoring = f"Restore v{restored.version_number}"
     return f"{restoring}: {restored.title}" if restored.title else restoring
+
+
+@dataclass(frozen=True)
+class TimestepsSliceSummary:
+    version: VersionInfo
+    part_year_investment: PartYearInvestment | None
 
 
 @dataclass(frozen=True)

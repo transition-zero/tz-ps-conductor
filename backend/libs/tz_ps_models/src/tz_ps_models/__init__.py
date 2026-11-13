@@ -43,12 +43,14 @@ from tz_ps_models.errors import (
     InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
+    InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
     MalformedParameterError,
     MethodNotApplicableError,
     ModelsError,
     NulCharacterError,
     PartialNetworkError,
+    PartYearInvestmentWarning,
     SeriesLengthMismatchError,
     SolveParamFailure,
     UndeclaredComponentWarning,
@@ -196,6 +198,7 @@ from tz_ps_models.series_table import (
     SeriesSelection,
     SolvedSeriesFile,
 )
+from tz_ps_models.snapshot_weightings import PartYearInvestment
 from tz_ps_models.solve_options import (
     SolveOption,
     SolveOptionCondition,
@@ -290,6 +293,7 @@ __all__ = [
     "InvalidComponentSelectionError",
     "InvalidConstraintsError",
     "InvalidDerivedValuesError",
+    "InvalidSnapshotWeightingsError",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "InvalidSolveParamsError",
@@ -305,6 +309,7 @@ __all__ = [
     "SeriesLengthMismatchError",
     "UnknownAttributeError",
     "UnknownComponentTypeError",
+    "PartYearInvestmentWarning",
     "UndeclaredComponentWarning",
     "UnknownFrameworkError",
     "UnknownMethodError",
@@ -419,4 +424,5 @@ __all__ = [
     "list_negative_capacities",
     "list_unresolved_references",
     "NegativeCapacity",
+    "PartYearInvestment",
 ]
