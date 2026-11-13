@@ -84,6 +84,7 @@ export function ImportedSummary({ network }: { network: Network }) {
 				)}
 				{leftOut > 0 && (
 					<div className="text-foreground">
+						{imported.dropped_warnings > 0 && "At least "}
 						{plural(leftOut, "value")}{" "}
 						{leftOut === 1
 							? "was left unset because it was not valid. Put it right in the grid."
