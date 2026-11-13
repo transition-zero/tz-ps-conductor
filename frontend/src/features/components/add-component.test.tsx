@@ -1422,9 +1422,17 @@ describe("several names", () => {
 		expect(storedDraft().entries).toEqual([existing]);
 	});
 
-	test("closing an add begun from the network page stays on the type's grid", async () => {
+	test("closing an add begun from the network page stays on an empty type's grid", async () => {
 		// Arrange
-		arrange();
+		arrange({ buses: SAVED.buses ?? [], carriers: SAVED.carriers ?? [] });
+		server.use(
+			getGetNetworkMockHandler(
+				network("Iberia 2035", "iberia-base", {
+					version_id: "v-8",
+					component_counts: { buses: 2, carriers: 1 },
+				}),
+			),
+		);
 		const { router } = await renderWithRouter({
 			initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 		});
@@ -1449,10 +1457,56 @@ describe("several names", () => {
 			"/projects/Iberia 2035/networks/iberia-base/components/generators",
 		);
 		expect(router.state.location.search).not.toHaveProperty("add");
-		expect(screen.getByRole("button", { name: /import/i })).toBeVisible();
+		expect(
+			await screen.findByRole("button", { name: /import/i }),
+		).toBeVisible();
 		await userEvent.click(
 			screen.getByRole("button", { name: "Add generator" }),
 		);
+		expect(
+			await screen.findByRole("dialog", { name: "Add generator" }),
+		).toBeVisible();
+	});
+
+	test("a search change that sets add opens the sheet again on a mounted grid whose sheet was closed", async () => {
+		// Arrange
+		arrange();
+		const { router } = await renderWithRouter({
+			initialLocation:
+				"/projects/Iberia%202035/networks/iberia-base/components/generators?add=true",
+		});
+		const addAgain = () =>
+			router.navigate({
+				to: "/projects/$project/networks/$name/components/$type",
+				params: {
+					project: "Iberia 2035",
+					name: "iberia-base",
+					type: "generators",
+				},
+				search: { add: true },
+			});
+		await screen.findByRole("dialog", { name: "Add generator" });
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Add generator" }),
+			).not.toBeInTheDocument(),
+		);
+
+		// Act
+		await addAgain();
+
+		// Assert
+		expect(
+			await screen.findByRole("dialog", { name: "Add generator" }),
+		).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Add generator" }),
+			).not.toBeInTheDocument(),
+		);
+		await addAgain();
 		expect(
 			await screen.findByRole("dialog", { name: "Add generator" }),
 		).toBeVisible();

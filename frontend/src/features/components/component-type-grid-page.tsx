@@ -317,6 +317,13 @@ export function ComponentTypeGridPage({
 		choose(next);
 	};
 	const [adding, setAdding] = useState(add);
+	const [addSeen, setAddSeen] = useState(add);
+	if (add !== addSeen) {
+		setAddSeen(add);
+		if (add) {
+			setAdding(true);
+		}
+	}
 	const [importing, setImporting] = useState<{
 		dropped: FileDrop | undefined;
 	}>();
