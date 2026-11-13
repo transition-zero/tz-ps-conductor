@@ -3548,6 +3548,7 @@ def _build_import_resource(
             )
             for warning in (outcome.warnings if outcome else ())
         ],
+        dropped_warnings=outcome.dropped_warnings if outcome else 0,
     )
 
 

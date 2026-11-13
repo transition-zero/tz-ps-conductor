@@ -526,6 +526,7 @@ export function networkImport(
 		load_failure_reason: null,
 		network: null,
 		warnings: [],
+		dropped_warnings: 0,
 		...overrides,
 	};
 }
