@@ -46,6 +46,7 @@ export function RunControls({
 			)}
 			{isInFlight(run) ? (
 				<CancelSolve
+					key={run.id}
 					ref={focusOnSwap}
 					run={run}
 					project={project}

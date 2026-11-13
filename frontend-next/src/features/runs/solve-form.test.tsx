@@ -412,6 +412,25 @@ test("Escape does not close the dialog while its run is being sent", async () =>
 	expect(screen.getByRole("dialog", { name: "Solve zonal?" })).toBeVisible();
 });
 
+test("Method cannot be changed while its run is being sent", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", async () => {
+			await delay("infinite");
+			return queued();
+		}),
+	);
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("combobox", { name: "Method" })).toBeDisabled(),
+	);
+});
+
 test("a solver option is named from the server's list and sent with its value", async () => {
 	// Arrange
 	runsAnswer(queued);

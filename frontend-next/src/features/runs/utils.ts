@@ -28,7 +28,8 @@ export const latestRunQueryOptions = (project: string, network: string) => {
 		queryFn: async ({ client, queryKey, signal }) => {
 			const was = client.getQueryData<RunPage>(queryKey)?.items[0];
 			const page = await listRuns(params, { signal });
-			if (isInFlight(was) && !isInFlight(page.items[0])) {
+			const now = page.items[0];
+			if (isInFlight(was) && (now?.id !== was.id || !isInFlight(now))) {
 				void invalidatePath(client, getListProjectsQueryKey()[0]);
 			}
 			return page;
@@ -120,7 +121,7 @@ function rawValue(text: string): string | number | boolean {
 	if (trimmed === "true" || trimmed === "false") {
 		return trimmed === "true";
 	}
-	return DECIMAL.test(trimmed) ? Number(trimmed) : text;
+	return DECIMAL.test(trimmed) ? Number(trimmed) : trimmed;
 }
 
 function parse(option: SolveOption, value: ChoiceValue): unknown {

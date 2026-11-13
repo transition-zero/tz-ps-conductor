@@ -64,12 +64,7 @@ export function CancelSolve({
 
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
-			<Button
-				ref={ref}
-				variant="outline"
-				disabled={cancel.isPending}
-				onClick={() => setOpen(true)}
-			>
+			<Button ref={ref} variant="outline" onClick={() => setOpen(true)}>
 				{t`Cancel solve`}
 			</Button>
 			<DialogContent initialFocus={keep}>

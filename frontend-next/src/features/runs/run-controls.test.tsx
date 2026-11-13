@@ -146,6 +146,23 @@ test("a run that goes queued, running, succeeded is read three times, then refre
 	expect(runReads).toBe(3);
 });
 
+test("a run replaced by another in flight between two polls refreshes the network", async () => {
+	// Arrange
+	runs = [run("running", 5)];
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("link", { name: /^Running · / });
+	const before = networkReads;
+
+	// Act
+	runs = [{ ...run("queued"), id: "r2" }];
+	currentVersion = 6;
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Assert
+	expect(await screen.findByText("V6")).toBeVisible();
+	expect(networkReads).toBeGreaterThan(before);
+});
+
 test("a poll answered 4xx keeps the run shown and stops polling", async () => {
 	// Arrange
 	runs = [run("running", 5)];
@@ -315,6 +332,25 @@ test.each([
 		expect(cancelled).toEqual(["r1"]);
 	},
 );
+
+test("Cancel solve closes, cancelling nothing, when another run replaces the one it named", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	await openCancel();
+
+	// Act
+	runs = [{ ...run("queued"), id: "r2" }];
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(cancelled).toEqual([]);
+});
 
 test("an accepted cancel moves focus to Solve, which replaces Cancel solve", async () => {
 	// Arrange

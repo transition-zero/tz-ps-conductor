@@ -243,6 +243,10 @@ function OptionsForm({
 							staleTime: 0,
 						});
 						onMoved(fresh.version_id ?? undefined);
+						setRefused(undefined);
+						void queryClient.invalidateQueries({
+							queryKey: getListNetworkMethodsQueryKey(project, name),
+						});
 						setAlert(
 							t`${name} changed since you opened this, so nothing was solved.`,
 						);
@@ -278,6 +282,7 @@ function OptionsForm({
 	});
 
 	const values = useStore(form.store, (state) => state.values);
+	const submitting = useStore(form.store, (state) => state.isSubmitting);
 	const options = optionsOf(values.method);
 	const layout = layOutOptions(options);
 	const isBlocked = (option: SolveOption) =>
@@ -395,6 +400,7 @@ function OptionsForm({
 								id="method"
 								className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
 								value={values.method}
+								disabled={submitting}
 								items={methods.map((each) => ({
 									value: each.name,
 									label: each.label,
