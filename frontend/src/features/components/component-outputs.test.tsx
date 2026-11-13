@@ -17,7 +17,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { afterEach, describe, expect, test } from "vitest";
-import { writeSeriesDraft } from "#/features/series/series-draft-store";
+import { writeSeriesDraft } from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft } from "#/test/draft";
 import {

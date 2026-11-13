@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { DiscardDraftDialog } from "./discard-draft-dialog";
 import type { BatchRefusal } from "./draft/batch-problem";
-import type { Draft } from "./draft/draft";
+import type { DraftRecord } from "./draft/record";
 import { RebaseDialog } from "./rebase/rebase-dialog";
 import { SaveVersionDialog } from "./save/save-dialog";
 import type { TypeMaps } from "./type-label";
@@ -30,7 +30,7 @@ export function DraftDialogs({
 	project: string;
 	network: string;
 	framework: string;
-	draft: Draft;
+	draft: DraftRecord;
 	types: TypeMaps;
 	open: DraftDialog | undefined;
 	onOpenChange: (open: DraftDialog | undefined) => void;

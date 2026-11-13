@@ -56,6 +56,8 @@ interface LoadSeriesDialogProps {
 	held: NetworkSeriesItem | undefined;
 	// What the field holds at every timestep without a series.
 	fallback: ExtendedFloat | undefined;
+	// Where given, the loaded series goes into the draft instead of a new version.
+	intoDraft?: (values: ExtendedFloat[]) => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -187,6 +189,7 @@ function LoadSeries({
 	address,
 	held,
 	fallback,
+	intoDraft,
 	over,
 	receive,
 	onSubmittingChange,
@@ -224,6 +227,12 @@ function LoadSeries({
 		onSubmit: async () => {
 			const ready = readyRef.current;
 			if (ready === undefined) {
+				return;
+			}
+			if (intoDraft !== undefined) {
+				intoDraft(ready.values);
+				toast.success(`Loaded ${attribute} for ${component} into the draft.`);
+				onDone();
 				return;
 			}
 			onSubmittingChange(true);

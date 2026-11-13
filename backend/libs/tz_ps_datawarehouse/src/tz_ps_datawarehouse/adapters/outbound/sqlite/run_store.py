@@ -153,6 +153,14 @@ class SqliteRunStore(DurableRunStore):
         logger.debug("read run %r", run_id)
         return run
 
+    def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        validate_storable_text(idempotency_key)
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                _STATEMENTS.build_claimed_run_query(idempotency_key)
+            ).one_or_none()
+        return None if row is None else build_run(row)
+
     def get_view(self, run_id: str) -> RunView:
         statement = _STATEMENTS.build_run_view_query(run_id)
         with self._engine.connect() as connection:
