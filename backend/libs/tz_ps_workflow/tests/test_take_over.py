@@ -28,6 +28,7 @@ from tz_ps_models import (
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
+from tz_ps_testing.workflow_runs import NO_DELETIONS
 from tz_ps_workflow import Var, Workflow
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._generator import build_module_text
@@ -81,9 +82,9 @@ def test_a_process_with_the_recorded_version_of_each_step_or_newer_can_run_the_r
     run_id = _create_run_requiring(version=2)
 
     assert (
-        WorkflowEngine(get_workflow_run_store(), get_object_store()).find_missing_step_package(
-            run_id
-        )
+        WorkflowEngine(
+            get_workflow_run_store(), get_object_store(), NO_DELETIONS
+        ).find_missing_step_package(run_id)
         is None
     )
 
@@ -95,9 +96,9 @@ def test_a_process_with_an_older_version_of_a_step_has_its_package_missing(
     run_id = _create_run_requiring(version=2)
 
     assert (
-        WorkflowEngine(get_workflow_run_store(), get_object_store()).find_missing_step_package(
-            run_id
-        )
+        WorkflowEngine(
+            get_workflow_run_store(), get_object_store(), NO_DELETIONS
+        ).find_missing_step_package(run_id)
         == _PACKAGE
     )
 
@@ -109,9 +110,9 @@ def test_a_process_whose_step_module_no_entry_point_announces_has_its_package_mi
     run_id = _create_run_requiring(version=2, module="other_steps.steps")
 
     assert (
-        WorkflowEngine(get_workflow_run_store(), get_object_store()).find_missing_step_package(
-            run_id
-        )
+        WorkflowEngine(
+            get_workflow_run_store(), get_object_store(), NO_DELETIONS
+        ).find_missing_step_package(run_id)
         == _PACKAGE
     )
 
@@ -123,9 +124,9 @@ def test_a_process_whose_step_module_fails_to_import_has_its_package_missing(
     run_id = _create_run_requiring(version=1)
 
     assert (
-        WorkflowEngine(get_workflow_run_store(), get_object_store()).find_missing_step_package(
-            run_id
-        )
+        WorkflowEngine(
+            get_workflow_run_store(), get_object_store(), NO_DELETIONS
+        ).find_missing_step_package(run_id)
         == _PACKAGE
     )
 

@@ -25,6 +25,11 @@ class Executor(Protocol):
         """
         ...
 
+    def discard_solve(self, job_id: str) -> None:
+        """Delete every durable record of this job's solve, with its children. A job that
+        reached no executor, or whose records are already gone, is not an error."""
+        ...
+
     def cancel_solve(self, job_id: str) -> None:
         """Stop scheduling work for this job: take it off its queue, end a wait between
         two attempts, and start no further attempt or publish.
@@ -55,4 +60,9 @@ class WorkflowRunExecutor(Protocol):
     def submit_workflow_run(self, run_id: str) -> None:
         """Schedule the run off the caller's thread and return. The implementer reads the run
         and its code from storage, never from a queue payload."""
+        ...
+
+    def discard_workflow_run(self, run_id: str) -> None:
+        """Delete every durable record of this run's workflow, with its children. A run that
+        reached no executor, or whose records are already gone, is not an error."""
         ...

@@ -1,8 +1,26 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Protocol
 
+from tz_ps_models import RunRetention
+
 from tz_ps_ports.step_recorder import StepRecorder
+
+
+class WorkflowRunDeletions(Protocol):
+    """What the engine cannot delete by itself, because only the composition root holds the
+    runner and the durable executor. An implementer must leave nothing of the run in either.
+    Both calls are safe to make again for a run that is already gone."""
+
+    def delete_solves_of(self, workflow_run_id: str) -> None:
+        """Deletes each solve run of the workflow run, with its jobs, its log lines and the
+        durable workflow of each job."""
+        ...
+
+    def discard_workflow_run(self, workflow_run_id: str) -> None:
+        """Deletes the durable workflow of the run itself, with its children."""
+        ...
 
 
 class WorkflowRuns(Protocol):
@@ -16,6 +34,18 @@ class WorkflowRuns(Protocol):
         failed and does not raise; a run that has ended is left as it is. When the recorder
         raises ``StepNotRecordedError``, it records no end and raises that error, so the run
         continues after a restart."""
+        ...
+
+    def discard_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
+        """Deletes each ended run that ``retention`` does not keep at ``now``, and answers
+        their ids, oldest first. A queued or running run is never deleted.
+
+        One run owns five things, and they go in this order: its solve runs with their
+        durable workflows, the durable workflow of the run itself, every object under its
+        own prefix, then its record last. The record is what a later sweep finds, so a run
+        that a crash left half deleted is deleted again from the start. A network version
+        that the run saved stays, and so does its code object.
+        """
         ...
 
     def find_missing_step_package(self, run_id: str) -> str | None:

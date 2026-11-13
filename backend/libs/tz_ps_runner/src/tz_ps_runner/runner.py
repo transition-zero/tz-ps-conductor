@@ -136,6 +136,18 @@ class Runner:
             self._dispatch(submission.job_id, request)
         return submission.run_id
 
+    def delete_runs_of_workflow(self, workflow_run_id: str) -> None:
+        """Deletes each solve run that the workflow run started."""
+        for view in self.runs.list(RunFilter(workflow_run_id=workflow_run_id)):
+            self.delete_run(view.run.run_id)
+
+    def delete_run(self, run_id: str) -> None:
+        """Deletes the run with its jobs, its log lines and the durable workflow of each
+        job. The durable records go first, because the job rows are what names them."""
+        for job in self.runs.list_jobs(run_id):
+            self.executor.discard_solve(job.job_id)
+        self.runs.delete(run_id)
+
     def build_solve_options(self, framework_name: str) -> SolveOptions:
         """The options of the framework's default method, as its solver on this machine
         can honour them. Raises UnknownFrameworkError for a framework nothing

@@ -57,6 +57,9 @@ class _RecordingExecutor:
     ) -> None:
         return None
 
+    def discard_solve(self, job_id: str) -> None:
+        pass
+
     def cancel_solve(self, job_id: str) -> None:
         self.cancelled.append((job_id, self.runs.get_job(job_id).status))
 
@@ -66,6 +69,9 @@ class _RefusingExecutor:
         self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
     ) -> None:
         return None
+
+    def discard_solve(self, job_id: str) -> None:
+        pass
 
     def cancel_solve(self, job_id: str) -> None:
         raise RuntimeError("the queue did not answer")

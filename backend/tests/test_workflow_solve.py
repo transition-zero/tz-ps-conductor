@@ -31,7 +31,12 @@ from tz_ps_ports import (
     SolveRequest,
 )
 from tz_ps_runner import SolverRegistry
-from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import (
+    NO_DELETIONS,
+    RUN_PROJECT,
+    get_finished_run,
+    list_step_keys_and_statuses,
+)
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow._durable_runs import WorkflowEngine
@@ -368,7 +373,7 @@ def test_a_run_that_the_engine_reads_from_the_store_solves_with_its_stored_solve
     store.create(recovered, store.get(started.run_id).request, executor_id=executor_id)
 
     # Act
-    WorkflowEngine(store, get_object_store()).run(recovered, InProcessStepRecorder())
+    WorkflowEngine(store, get_object_store(), NO_DELETIONS).run(recovered, InProcessStepRecorder())
 
     # Assert
     _, line = kept.read_text(encoding="utf-8").splitlines()

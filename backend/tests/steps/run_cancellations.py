@@ -61,6 +61,9 @@ class _ExecutorThatStopsPartWayThroughThePublish:
     def __init__(self, runs: DurableRunStore) -> None:
         self.runs = runs
 
+    def discard_solve(self, job_id: str) -> None:
+        pass
+
     def cancel_solve(self, job_id: str) -> None:
         return None
 
