@@ -304,7 +304,7 @@ or pass the JSON itself in that variable.
 **A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
 with the PostgreSQL driver and DuckDB's `postgres` extension. Its config,
 `deploy/config.postgresql.json`, names no database, so the container stops at start until
-you pass a config that names `storage.warehouse_url`, and the password in `PGPASSWORD`
+you pass a config that names `storage.warehouse_settings.url`, and the password in `PGPASSWORD`
 (`-e PGPASSWORD=…`). [A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse)
 lists what the database needs. Any other value of `DATABASE` stops the build.
 

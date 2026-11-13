@@ -20,7 +20,7 @@ export interface StorageView {
 	readonly defaultFolder: string;
 	/** The variable that sets the folder, which then cannot be changed here. */
 	readonly fixedBy?: string;
-	/** Whether the backend finds a git with no `storage.git_path`. */
+	/** Whether the backend finds a git with no `storage.warehouse_settings.git_path`. */
 	readonly gitFound: boolean;
 }
 

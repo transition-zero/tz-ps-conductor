@@ -147,6 +147,12 @@ def _list_put_parameters(
         yield {**by_identity[identity], **owner}
 
 
+def holds_changes(change: ComponentsChange | None) -> bool:
+    return change is not None and bool(
+        change.removed_components or change.put_components or change.network_description is not None
+    )
+
+
 def list_renamed_series(change: ComponentsChange) -> dict[SeriesIdentity, SeriesIdentity]:
     """Each kept series that takes another component's rows, by the identity it takes."""
     renamed: dict[SeriesIdentity, SeriesIdentity] = {}

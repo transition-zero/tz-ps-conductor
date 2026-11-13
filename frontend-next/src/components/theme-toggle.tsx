@@ -15,7 +15,7 @@ const ICONS: Record<Theme, LucideIcon> = {
 };
 
 const MOTION =
-	"motion-safe:transition-transform motion-safe:duration-flourish motion-safe:ease-spring";
+	"motion-safe:transition-transform motion-safe:duration-450 motion-safe:ease-spring";
 const HOVER: Record<Theme, string> = {
 	light:
 		"motion-safe:group-hover/theme:rotate-45 motion-safe:group-hover/theme:scale-106",
@@ -185,7 +185,7 @@ function ThemeToggle() {
 								>
 									<span
 										className={cn(
-											"block w-full overflow-hidden rounded-lg ring-1 transition-shadow",
+											"block w-full overflow-hidden rounded-md ring-1 transition-shadow",
 											on
 												? "ring-2 ring-brand ring-offset-2 ring-offset-popover"
 												: "ring-border-strong group-hover/theme:ring-foreground/30",

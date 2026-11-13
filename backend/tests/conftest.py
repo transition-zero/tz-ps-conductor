@@ -131,18 +131,21 @@ def write_config() -> Callable[[Path, dict[str, object]], Path]:
 
 
 @pytest.fixture
-def versioned_storage(request: pytest.FixtureRequest) -> dict[str, str]:
+def versioned_storage(request: pytest.FixtureRequest) -> dict[str, object]:
     if _is_on_postgresql(request.config):
         url: str = request.getfixturevalue("postgresql_url")
-        return {"warehouse_kind": WarehouseKind.POSTGRESQL.value, "warehouse_url": url}
+        return {
+            "warehouse_kind": WarehouseKind.POSTGRESQL.value,
+            "warehouse_settings": {"url": url},
+        }
     return {"warehouse_kind": WarehouseKind.GIT.value}
 
 
 @pytest.fixture
-def default_storage(request: pytest.FixtureRequest) -> dict[str, str]:
+def default_storage(request: pytest.FixtureRequest) -> dict[str, object]:
     """Empty on git, so a test reads the config of a deployment that names no storage."""
     if _is_on_postgresql(request.config):
-        storage: dict[str, str] = request.getfixturevalue("versioned_storage")
+        storage: dict[str, object] = request.getfixturevalue("versioned_storage")
         return storage
     return {}
 
@@ -155,9 +158,9 @@ def warehouse_kind(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> WarehouseKind:
     kind: WarehouseKind = request.param
-    storage: dict[str, str] = {"warehouse_kind": kind.value}
+    storage: dict[str, object] = {"warehouse_kind": kind.value}
     if kind is WarehouseKind.POSTGRESQL:
-        storage["warehouse_url"] = request.getfixturevalue("postgresql_url")
+        storage["warehouse_settings"] = {"url": request.getfixturevalue("postgresql_url")}
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
     clear_dependencies()
     return kind
@@ -173,7 +176,7 @@ def run_store(request: pytest.FixtureRequest, tmp_path: Path) -> DurableRunStore
 
 
 @pytest.fixture
-def storage_by_backend(versioned_storage: dict[str, str]) -> dict[str, dict[str, str]]:
+def storage_by_backend(versioned_storage: dict[str, object]) -> dict[str, dict[str, object]]:
     """The storage section each word of a scenario names."""
     return {
         "versioned": versioned_storage,
@@ -183,7 +186,7 @@ def storage_by_backend(versioned_storage: dict[str, str]) -> dict[str, dict[str,
 
 @pytest.fixture(autouse=True)
 def isolated_dependencies(
-    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str]
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
 ) -> None:
     """The env var must be replaced, not just left to a test's own value: a developer
     running the suite locally may have it set for a real deployment."""

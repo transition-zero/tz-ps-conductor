@@ -87,12 +87,12 @@ class TelemetryContext:
     child_result: dict[str, Any] | None = None
     last_span_is_recording: bool | None = None
     reference_body: object = None
-    default_storage: dict[str, str] = field(default_factory=dict)
+    default_storage: dict[str, object] = field(default_factory=dict)
 
 
 @pytest.fixture
 def telemetry_context(
-    tmp_path: Path, default_storage: dict[str, str]
+    tmp_path: Path, default_storage: dict[str, object]
 ) -> Generator[TelemetryContext]:
     context = TelemetryContext(
         stack=ExitStack(), storage_root=tmp_path / "storage", default_storage=default_storage
