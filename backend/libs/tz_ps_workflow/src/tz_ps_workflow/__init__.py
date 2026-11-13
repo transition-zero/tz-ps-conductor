@@ -15,6 +15,12 @@ from tz_ps_workflow._registry import StepDescription, list_steps
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
+from tz_ps_workflow._step_types import (
+    StepField,
+    StepParameter,
+    StepValueKind,
+    StepValueType,
+)
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow.errors import (
     ConditionDivisionByZeroError,
@@ -103,6 +109,10 @@ __all__ = [
     "Recovery",
     "ReservedNameError",
     "StepDescription",
+    "StepField",
+    "StepParameter",
+    "StepValueKind",
+    "StepValueType",
     "StepNotFoundError",
     "StepOutputNotRecordedError",
     "StepOutsideRunError",

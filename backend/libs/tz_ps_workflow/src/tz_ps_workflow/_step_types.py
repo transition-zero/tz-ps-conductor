@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+import functools
+import inspect
+import math
+import operator
+import types
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from enum import Enum, StrEnum
+from typing import Annotated, Final, Union, get_args, get_origin
+
+from pydantic import BaseModel
+from tz_ps_models import NetworkRef
+
+from tz_ps_composer import Network
+from tz_ps_workflow._changes import AttributeChange
+from tz_ps_workflow._expressions import OneNumberOver
+from tz_ps_workflow._step_definition import is_step_enum
+from tz_ps_workflow._types import get_annotations
+from tz_ps_workflow.errors import WorkflowError
+
+_UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
+_KEYWORDLESS_KINDS: Final = frozenset(
+    {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}
+)
+
+
+class StepValueKind(StrEnum):
+    """The closed vocabulary that an editor builds one control from. ``UNKNOWN`` is every
+    type outside it, and a step that holds one cannot be edited."""
+
+    NETWORK = "network"
+    NETWORK_REF = "network_ref"
+    BOOLEAN = "boolean"
+    INTEGER = "integer"
+    NUMBER = "number"
+    STRING = "string"
+    ENUM = "enum"
+    TUPLE = "tuple"
+    LIST = "list"
+    MAPPING = "mapping"
+    ATTRIBUTE_CHANGES = "attribute_changes"
+    BOUND_CHANGE = "bound_change"
+    EXPRESSION = "expression"
+    MODEL = "model"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class StepField:
+    name: str
+    type: StepValueType
+
+
+@dataclass(frozen=True)
+class StepValueType:
+    kind: StepValueKind
+    is_optional: bool = False
+    allowed_values: tuple[str, ...] | None = None
+    items: tuple[StepValueType, ...] | None = None
+    fields: tuple[StepField, ...] | None = None
+
+
+@dataclass(frozen=True)
+class StepParameter:
+    """``default`` holds the value only while ``has_default`` is true. A default that the JSON
+    form cannot hold makes the parameter ``UNKNOWN``."""
+
+    name: str
+    type: StepValueType
+    is_required: bool
+    is_keyword_only: bool
+    has_default: bool = False
+    default: object = None
+
+
+@dataclass(frozen=True)
+class StepSignature:
+    parameters: tuple[StepParameter, ...]
+    output: StepValueType
+    is_editable: bool
+
+
+_UNKNOWN: Final = StepValueType(kind=StepValueKind.UNKNOWN)
+_UNREADABLE: Final = StepSignature(parameters=(), output=_UNKNOWN, is_editable=False)
+
+
+def build_step_signature(function: Callable[..., object]) -> StepSignature:
+    """A step whose annotations Python cannot resolve answers no parameter and cannot be
+    edited, because the registry is built while the step's module is imported."""
+    try:
+        return _build_signature(function)
+    except WorkflowError:
+        return _UNREADABLE
+
+
+def _build_signature(function: Callable[..., object]) -> StepSignature:
+    annotations = get_annotations(function)
+    parameters = tuple(
+        _build_parameter(parameter, annotations.get(parameter.name))
+        for parameter in inspect.signature(function).parameters.values()
+    )
+    output = _build_type(annotations.get("return"), frozenset())
+    held = [parameter.type for parameter in parameters] + [output]
+    return StepSignature(parameters, output, not any(map(_holds_unknown, held)))
+
+
+def _build_parameter(parameter: inspect.Parameter, annotation: object) -> StepParameter:
+    has_default = parameter.default is not inspect.Parameter.empty
+    is_readable, default = _build_default(parameter.default) if has_default else (True, None)
+    return StepParameter(
+        name=parameter.name,
+        type=_build_parameter_type(parameter, annotation) if is_readable else _UNKNOWN,
+        is_required=not has_default and parameter.kind not in _KEYWORDLESS_KINDS,
+        is_keyword_only=parameter.kind in {inspect.Parameter.KEYWORD_ONLY}
+        or parameter.kind is inspect.Parameter.VAR_KEYWORD,
+        has_default=has_default,
+        default=default,
+    )
+
+
+def _build_parameter_type(parameter: inspect.Parameter, annotation: object) -> StepValueType:
+    """Only a ``**`` parameter of attribute changes has a control; every other ``*`` or ``**``
+    parameter is a name the editor cannot ask for."""
+    if parameter.kind is inspect.Parameter.VAR_KEYWORD and _is_change(annotation):
+        return StepValueType(kind=StepValueKind.ATTRIBUTE_CHANGES)
+    if parameter.kind in _KEYWORDLESS_KINDS:
+        return _UNKNOWN
+    return _build_type(annotation, frozenset())
+
+
+def _build_type(annotation: object, seen: frozenset[type]) -> StepValueType:
+    if _is_expression(annotation):
+        return StepValueType(kind=StepValueKind.EXPRESSION)
+    core, is_optional = _split_optional(_strip_annotated(annotation))
+    built = _build_core(core, seen)
+    if built is None:
+        return StepValueType(kind=StepValueKind.UNKNOWN, is_optional=is_optional)
+    return StepValueType(
+        kind=built.kind,
+        is_optional=is_optional,
+        allowed_values=built.allowed_values,
+        items=built.items,
+        fields=built.fields,
+    )
+
+
+def _build_core(annotation: object, seen: frozenset[type]) -> StepValueType | None:
+    scalar = _build_scalar(annotation)
+    if scalar is not None:
+        return scalar
+    collection = _build_collection(annotation, seen)
+    if collection is not None:
+        return collection
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return _build_model(annotation, seen)
+    return None
+
+
+def _build_scalar(annotation: object) -> StepValueType | None:
+    # NetworkRef is a pydantic model, so this table is read before the model branch.
+    for held, kind in _SCALAR_KINDS:
+        if annotation is held:
+            return StepValueType(kind=kind)
+    if _is_change(annotation):
+        return StepValueType(kind=StepValueKind.BOUND_CHANGE)
+    if isinstance(annotation, type) and issubclass(annotation, Enum) and is_step_enum(annotation):
+        return _build_enum(annotation)
+    return None
+
+
+def _build_enum(annotation: type[Enum]) -> StepValueType | None:
+    values = tuple(member.value for member in annotation)
+    if not all(isinstance(value, str) for value in values):
+        return None
+    return StepValueType(kind=StepValueKind.ENUM, allowed_values=values)
+
+
+def _build_collection(annotation: object, seen: frozenset[type]) -> StepValueType | None:
+    origin, arguments = get_origin(annotation), get_args(annotation)
+    if origin is tuple:
+        members = tuple(held for held in arguments if held is not Ellipsis)
+        return _build_items(StepValueKind.TUPLE, members, seen)
+    if origin is list:
+        return _build_items(StepValueKind.LIST, arguments, seen)
+    if origin is dict and arguments[:1] == (str,):
+        return StepValueType(kind=StepValueKind.MAPPING)
+    return None
+
+
+def _build_items(
+    kind: StepValueKind, members: tuple[object, ...], seen: frozenset[type]
+) -> StepValueType | None:
+    if not members:
+        return None
+    return StepValueType(kind=kind, items=tuple(_build_type(held, seen) for held in members))
+
+
+def _build_model(annotation: type[BaseModel], seen: frozenset[type]) -> StepValueType | None:
+    if annotation in seen:
+        return None
+    deeper = seen | {annotation}
+    fields = tuple(
+        StepField(name=name, type=_build_type(held.annotation, deeper))
+        for name, held in annotation.model_fields.items()
+    )
+    return StepValueType(kind=StepValueKind.MODEL, fields=fields)
+
+
+def _is_change(annotation: object) -> bool:
+    members = get_args(annotation) if get_origin(annotation) in _UNION_ORIGINS else (annotation,)
+    return bool(members) and all(
+        isinstance(member, type) and issubclass(member, AttributeChange) for member in members
+    )
+
+
+def _is_expression(annotation: object) -> bool:
+    if get_origin(annotation) is not Annotated:
+        return False
+    return any(isinstance(held, OneNumberOver) for held in get_args(annotation)[1:])
+
+
+def _strip_annotated(annotation: object) -> object:
+    return get_args(annotation)[0] if get_origin(annotation) is Annotated else annotation
+
+
+def _split_optional(annotation: object) -> tuple[object, bool]:
+    if get_origin(annotation) not in _UNION_ORIGINS:
+        return annotation, False
+    members = [held for held in get_args(annotation) if held is not type(None)]
+    is_optional = len(members) < len(get_args(annotation))
+    return functools.reduce(operator.or_, members), is_optional
+
+
+def _holds_unknown(value_type: StepValueType) -> bool:
+    if value_type.kind is StepValueKind.UNKNOWN:
+        return True
+    return any(map(_holds_unknown, _iterate_held(value_type)))
+
+
+def _iterate_held(value_type: StepValueType) -> Iterator[StepValueType]:
+    yield from value_type.items or ()
+    yield from (field.type for field in value_type.fields or ())
+
+
+def _build_default(value: object) -> tuple[bool, object]:
+    """Whether the JSON form can hold the default, and the form it takes there."""
+    match value:
+        # Before str and int, which a StrEnum or an IntEnum member also is.
+        case Enum():
+            return _build_default(value.value)
+        case None | bool() | str():
+            return True, value
+        case int() | float():
+            return math.isfinite(value), value if math.isfinite(value) else None
+        case list() | tuple():
+            return _build_default_members(value)
+        case _:
+            return False, None
+
+
+def _build_default_members(values: list[object] | tuple[object, ...]) -> tuple[bool, object]:
+    built = [_build_default(member) for member in values]
+    if not all(is_readable for is_readable, _ in built):
+        return False, None
+    return True, [member for _, member in built]
+
+
+_SCALAR_KINDS: Final[tuple[tuple[object, StepValueKind], ...]] = (
+    (Network, StepValueKind.NETWORK),
+    (NetworkRef, StepValueKind.NETWORK_REF),
+    (bool, StepValueKind.BOOLEAN),
+    (int, StepValueKind.INTEGER),
+    (float, StepValueKind.NUMBER),
+    (str, StepValueKind.STRING),
+)

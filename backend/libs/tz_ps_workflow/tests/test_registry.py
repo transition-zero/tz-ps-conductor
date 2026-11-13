@@ -4,7 +4,14 @@ import logging
 from collections.abc import Callable
 
 import pytest
-from tz_ps_workflow import Recovery, StepDescription, list_steps
+from tz_ps_workflow import (
+    Recovery,
+    StepDescription,
+    StepParameter,
+    StepValueKind,
+    StepValueType,
+    list_steps,
+)
 
 # Defined out of the order of their names, so a listing that keeps this order is not sorted.
 _COST_STEPS = """\
@@ -73,6 +80,16 @@ def test_a_step_of_an_installed_package_is_listed(
         package="my-cost-steps",
         module="my_cost_steps.steps",
         function_name="add_one",
+        parameters=(
+            StepParameter(
+                name="value",
+                type=StepValueType(kind=StepValueKind.NUMBER),
+                is_required=True,
+                is_keyword_only=False,
+            ),
+        ),
+        output=StepValueType(kind=StepValueKind.NUMBER),
+        is_editable=True,
     )
 
 
