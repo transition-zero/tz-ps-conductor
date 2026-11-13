@@ -10,14 +10,16 @@ import { isUnfinished } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
-const DOT: Record<NetworkSummaryStatus | "queued" | "running", string> = {
+const DOT: Record<
+	Exclude<NetworkSummaryStatus, "not_run"> | "queued" | "running",
+	string
+> = {
 	queued: RUN_STATUS_DOT.queued,
 	running: RUN_STATUS_DOT.running,
 	succeeded: "bg-success",
 	failed: "bg-destructive",
 	invalid: "bg-destructive",
 	infeasible: "bg-warning",
-	not_run: "bg-foreground-faint",
 };
 
 export function LastSolve({ network }: { network: NetworkSummary }) {
@@ -61,6 +63,8 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 		infeasible: t`Infeasible`,
 		not_run: t`Not run`,
 	};
+	if (shown === "not_run")
+		return <span className="text-foreground-faint">{words.not_run}</span>;
 	return (
 		<span className="inline-flex items-center gap-2 text-foreground-secondary">
 			<span
