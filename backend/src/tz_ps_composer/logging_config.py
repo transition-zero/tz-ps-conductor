@@ -302,11 +302,14 @@ def _calculate_lowest_level(config: LoggingConfig) -> int:
 
 
 class NetworkFileWarningHandler(logging.Handler):
-    """Appends to ``warnings`` each warning a file reader logs on the thread that built it."""
+    """Appends to ``warnings`` the first ``max_kept`` warnings a file reader logs on the
+    thread that built it, all of them when it is ``None``, and counts the rest in ``dropped``."""
 
-    def __init__(self, warnings: list[NetworkFileWarning]) -> None:
+    def __init__(self, warnings: list[NetworkFileWarning], max_kept: int | None = None) -> None:
         super().__init__(logging.WARNING)
         self._warnings = warnings
+        self._max_kept = max_kept
+        self.dropped = 0
         # Another import, or a solve, may be logging on another thread at the same time.
         self._thread = threading.get_ident()
 
@@ -315,8 +318,12 @@ class NetworkFileWarningHandler(logging.Handler):
         if record.thread != self._thread:
             return
         warning = NetworkFileWarning.find_in_log_record(record)
-        if warning is not None:
+        if warning is None:
+            return
+        if self._max_kept is None or len(self._warnings) < self._max_kept:
             self._warnings.append(warning)
+        else:
+            self.dropped += 1
 
 
 @contextmanager

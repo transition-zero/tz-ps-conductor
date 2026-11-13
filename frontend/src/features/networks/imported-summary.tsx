@@ -117,6 +117,14 @@ export function ImportedSummary({ network }: { network: Network }) {
 								</li>
 							))}
 						</ul>
+						{imported.dropped_warnings > 0 && (
+							<div>
+								{plural(imported.dropped_warnings, "more warning")}{" "}
+								{imported.dropped_warnings === 1 ? "was" : "were"} not kept; the
+								server log holds{" "}
+								{imported.dropped_warnings === 1 ? "it" : "them all"}.
+							</div>
+						)}
 					</div>
 				)}
 			</AlertDescription>

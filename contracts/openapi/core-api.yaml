@@ -2871,7 +2871,7 @@ components:
       type: object
       description: >-
         An upload waiting to become version 1 of a new network, or one that has.
-      required: [id, status, project, name, framework, file_name, submitted_at, warnings]
+      required: [id, status, project, name, framework, file_name, submitted_at, warnings, dropped_warnings]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ImportStatus'}
@@ -2934,7 +2934,15 @@ components:
             refuses, or a series holding one, is left out of the network and reported
             with type `network-file-value-left-out`, its message naming the value and
             the reason; every other warning has type `network-file-warning`. Empty until
-            the import ends; a failed import keeps those raised before it failed.
+            the import ends; a failed import keeps those raised before it failed. At
+            most 500 are kept, the first in the order the reader logged them; the server
+            log holds every one.
+        dropped_warnings:
+          type: integer
+          minimum: 0
+          description: >-
+            How many warnings beyond the 500 kept in `warnings` the import logged. 0
+            when it kept them all.
 
     ImportStatus:
       type: string

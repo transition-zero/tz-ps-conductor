@@ -29,6 +29,15 @@ _SUCCEEDED_WITH_WARNINGS = ImportOutcome.build_success(VersionId("v1"), warnings
 _UNREADABLE_WITH_WARNINGS = ImportOutcome.build_failure(
     ImportFailureReason.INVALID_NETWORK_VALUES, "bad values", warnings=_WARNINGS
 )
+_SUCCEEDED_WITH_DROPPED = ImportOutcome.build_success(
+    VersionId("v1"), warnings=_WARNINGS, dropped_warnings=4812
+)
+_UNREADABLE_WITH_DROPPED = ImportOutcome.build_failure(
+    ImportFailureReason.INVALID_NETWORK_VALUES,
+    "bad values",
+    warnings=_WARNINGS,
+    dropped_warnings=7,
+)
 
 
 def _submit(import_store: ImportStore) -> str:
@@ -62,8 +71,22 @@ def test_a_started_import_reads_running_from_when_it_first_started(
 
 @pytest.mark.parametrize(
     "outcome",
-    [_SUCCEEDED, _UNREADABLE, _SUCCEEDED_WITH_WARNINGS, _UNREADABLE_WITH_WARNINGS],
-    ids=["succeeded", "failed", "succeeded-with-warnings", "failed-with-warnings"],
+    [
+        _SUCCEEDED,
+        _UNREADABLE,
+        _SUCCEEDED_WITH_WARNINGS,
+        _UNREADABLE_WITH_WARNINGS,
+        _SUCCEEDED_WITH_DROPPED,
+        _UNREADABLE_WITH_DROPPED,
+    ],
+    ids=[
+        "succeeded",
+        "failed",
+        "succeeded-with-warnings",
+        "failed-with-warnings",
+        "succeeded-with-dropped",
+        "failed-with-dropped",
+    ],
 )
 def test_an_outcome_reads_back_as_recorded(
     import_store: ImportStore, outcome: ImportOutcome

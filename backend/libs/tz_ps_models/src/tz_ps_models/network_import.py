@@ -5,7 +5,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from tz_ps_models.types import StorableText, normalise_storable_text
 from tz_ps_models.version import VersionId
@@ -84,7 +84,8 @@ class NetworkFileWarning(BaseModel):
 
 class ImportOutcome(BaseModel):
     """``load_failure_reason`` holds a ``tz_ps_ports.LoadFailureReason`` value, as text
-    because that vocabulary sits above this package."""
+    because that vocabulary sits above this package. ``dropped_warnings`` counts the
+    warnings the import logged but did not keep in ``warnings``."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -94,12 +95,17 @@ class ImportOutcome(BaseModel):
     detail: Annotated[str, AfterValidator(normalise_storable_text)] | None = None
     load_failure_reason: str | None = None
     warnings: tuple[NetworkFileWarning, ...] = ()
+    dropped_warnings: int = Field(default=0, ge=0)
 
     @classmethod
     def build_success(
-        cls, version_id: VersionId, *, warnings: tuple[NetworkFileWarning, ...] = ()
+        cls,
+        version_id: VersionId,
+        *,
+        warnings: tuple[NetworkFileWarning, ...] = (),
+        dropped_warnings: int = 0,
     ) -> ImportOutcome:
-        return cls(version_id=version_id, warnings=warnings)
+        return cls(version_id=version_id, warnings=warnings, dropped_warnings=dropped_warnings)
 
     @classmethod
     def build_failure(
@@ -109,12 +115,14 @@ class ImportOutcome(BaseModel):
         *,
         load_failure_reason: str | None = None,
         warnings: tuple[NetworkFileWarning, ...] = (),
+        dropped_warnings: int = 0,
     ) -> ImportOutcome:
         return cls(
             failure_reason=failure_reason,
             detail=detail,
             load_failure_reason=load_failure_reason,
             warnings=warnings,
+            dropped_warnings=dropped_warnings,
         )
 
     @property

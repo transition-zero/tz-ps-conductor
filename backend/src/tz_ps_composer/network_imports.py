@@ -43,6 +43,7 @@ _REASON_BY_ERROR: tuple[
 _YAML_SUFFIXES = frozenset({".yaml", ".yml"})
 _UNEXPECTED_DETAIL = "the import failed unexpectedly; the server log holds the cause"
 _DISPATCH_DETAIL = "the import could not be queued to run"
+MAX_KEPT_WARNINGS = 500
 
 
 @dataclass(frozen=True)
@@ -101,12 +102,17 @@ class NetworkImports:
         request = self.store.get(import_id).request
         path = self.staging.build_path(request.staged_file)
         warnings: list[NetworkFileWarning] = []
+        collector = NetworkFileWarningHandler(warnings, MAX_KEPT_WARNINGS)
         try:
-            with add_log_handler(NetworkFileWarningHandler(warnings)):
+            with add_log_handler(collector):
                 saved = self._save_network(import_id, request, path)
         except Exception as failure:
-            return _build_failure(import_id, failure, request, path, tuple(warnings))
-        return ImportOutcome.build_success(saved, warnings=tuple(warnings))
+            return _build_failure(
+                import_id, failure, request, path, tuple(warnings), collector.dropped
+            )
+        return ImportOutcome.build_success(
+            saved, warnings=tuple(warnings), dropped_warnings=collector.dropped
+        )
 
     def _save_network(self, import_id: str, request: ImportRequest, path: Path) -> VersionId:
         """A replay after a stop between the save and the step's checkpoint finds the
@@ -170,6 +176,7 @@ def _build_failure(
     request: ImportRequest,
     path: Path,
     warnings: tuple[NetworkFileWarning, ...],
+    dropped_warnings: int,
 ) -> ImportOutcome:
     for error_types, reason in _REASON_BY_ERROR:
         if isinstance(failure, error_types):
@@ -179,10 +186,14 @@ def _build_failure(
                 _build_detail(failure, request, path),
                 load_failure_reason=_find_load_failure_reason(failure),
                 warnings=warnings,
+                dropped_warnings=dropped_warnings,
             )
     logger.exception("import %r failed unexpectedly", import_id, exc_info=failure)
     return ImportOutcome.build_failure(
-        ImportFailureReason.UNKNOWN, _UNEXPECTED_DETAIL, warnings=warnings
+        ImportFailureReason.UNKNOWN,
+        _UNEXPECTED_DETAIL,
+        warnings=warnings,
+        dropped_warnings=dropped_warnings,
     )
 
 

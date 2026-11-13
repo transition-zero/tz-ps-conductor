@@ -31,7 +31,7 @@ from tz_ps_composer.dependencies import (
 )
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.logging_config import add_log_handler
-from tz_ps_composer.network_imports import NetworkImports
+from tz_ps_composer.network_imports import MAX_KEPT_WARNINGS, NetworkImports
 
 _logger = logging.getLogger("tz_ps_pypsa.fake_reader")
 
@@ -78,6 +78,63 @@ def test_a_failed_import_keeps_the_warnings_logged_before_it_failed() -> None:
     # Assert
     assert outcome.failure_reason is ImportFailureReason.NETWORK_FILE_UNREADABLE
     assert [(w.location, w.message) for w in outcome.warnings] == [("Carrier..co2", "dropped co2")]
+
+
+def test_an_import_logging_more_warnings_than_the_cap_keeps_the_first_and_counts_the_rest(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    extra = 3
+
+    def read_noisily() -> None:
+        for index in range(MAX_KEPT_WARNINGS + extra):
+            _log_located_warning(f"dropped {index}")
+
+    imports = _build_imports(read_noisily)
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger=_logger.name):
+        outcome = imports.import_staged_file("import-1")
+
+    # Assert
+    assert [w.message for w in outcome.warnings] == [
+        f"dropped {index}" for index in range(MAX_KEPT_WARNINGS)
+    ]
+    assert outcome.dropped_warnings == extra
+    assert len(caplog.records) == MAX_KEPT_WARNINGS + extra
+
+
+def test_an_import_logging_exactly_the_cap_drops_nothing() -> None:
+    # Arrange
+    def read_noisily() -> None:
+        for index in range(MAX_KEPT_WARNINGS):
+            _log_located_warning(f"dropped {index}")
+
+    imports = _build_imports(read_noisily)
+
+    # Act
+    outcome = imports.import_staged_file("import-1")
+
+    # Assert
+    assert len(outcome.warnings) == MAX_KEPT_WARNINGS
+    assert outcome.dropped_warnings == 0
+
+
+def test_a_failed_import_counts_the_warnings_it_did_not_keep() -> None:
+    # Arrange
+    def read_noisily_then_fail() -> None:
+        for index in range(MAX_KEPT_WARNINGS + 2):
+            _log_located_warning(f"dropped {index}")
+        raise ValueError("bad values")
+
+    imports = _build_imports(read_noisily_then_fail)
+
+    # Act
+    outcome = imports.import_staged_file("import-1")
+
+    # Assert
+    assert outcome.failure_reason is ImportFailureReason.NETWORK_FILE_UNREADABLE
+    assert (len(outcome.warnings), outcome.dropped_warnings) == (MAX_KEPT_WARNINGS, 2)
 
 
 def test_a_warning_logged_on_another_thread_is_not_captured() -> None:
