@@ -19,6 +19,7 @@ from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow._step_errors import build_recordable_error
 from tz_ps_workflow._step_keys import build_pass_key, build_step_key_in_pass
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow.errors import StepExitedError, StepOutsideRunError
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,7 @@ class EngineRun:
     recorder: StepRecorder
     report: RunReport
     outputs: StepOutputs
+    previews: StepPreviews
     entry: Callable[..., object]
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
@@ -70,6 +72,7 @@ class _ActiveRun:
     recorder: StepRecorder
     report: RunReport
     outputs: StepOutputs
+    previews: StepPreviews
     solve_params: SolveParamsByFramework
     loop: asyncio.AbstractEventLoop
 
@@ -102,6 +105,7 @@ class _ActiveRun:
             message = f"the step {step_key!r} raised {type(error).__name__}: {error}"
             raise StepExitedError(message) from error
         self._record_step_ended(step_key, output)
+        await asyncio.to_thread(self._write_preview, step_key, output)
         await write_steps()
         return output
 
@@ -118,6 +122,14 @@ class _ActiveRun:
 
     async def _write_steps(self) -> None:
         await asyncio.to_thread(self.report.write_steps)
+
+    def _write_preview(self, step_key: str, output: object) -> None:
+        """A step that answered must not fail because its preview could not be built or
+        written: the run's own record of the output is already whole."""
+        try:
+            self.previews.write_preview(step_key, output)
+        except Exception as error:
+            logger.warning("the preview of the step %s was not written: %s", step_key, error)
 
     def _record_step_ended(self, step_key: str, output: object) -> None:
         if isinstance(output, FeasibilityReport) and not output.is_feasible:
@@ -281,6 +293,7 @@ async def _run_entry(run: EngineRun) -> None:
         run.recorder,
         run.report,
         run.outputs,
+        run.previews,
         run.solve_params,
         asyncio.get_running_loop(),
     )

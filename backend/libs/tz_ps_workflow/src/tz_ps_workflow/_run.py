@@ -9,13 +9,14 @@ from typing import Any, Final
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import StepRecord, WorkflowRunState, WorkflowRunStatus
+from tz_ps_models import StepPreview, StepRecord, WorkflowRunState, WorkflowRunStatus
 
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._step_previews import StepPreviews
 
 DEFAULT_POLL_SECONDS: Final = 1.0
 
@@ -29,6 +30,7 @@ class RunContents:
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     outputs: StepOutputs
+    previews: StepPreviews
 
 
 class WorkflowRun:
@@ -93,6 +95,11 @@ class WorkflowRun:
         """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
         keeps none, so it raises StepOutputNotRecordedError."""
         return self._get_contents().outputs.read_output(step_key)
+
+    def get_step_preview(self, step_key: str) -> StepPreview:
+        """The first rows of the step's output, which every step that answered has, a
+        RECOMPUTE step included. Raises StepPreviewNotFoundError."""
+        return self._get_contents().previews.read_preview(step_key)
 
     def _read_status_inputs(
         self,

@@ -14,6 +14,7 @@ from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._run_values import parse_run_values
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow._stored_code import read_module_text
 from tz_ps_workflow._types import get_return_type
 
@@ -31,6 +32,9 @@ class StoredRun:
 
     def build_outputs(self, object_store: ObjectStore) -> StepOutputs:
         return StepOutputs(self.record.run_id, object_store, build_output_types(self.graph))
+
+    def build_previews(self, object_store: ObjectStore) -> StepPreviews:
+        return StepPreviews(self.record.run_id, object_store)
 
     def load_entry_function(self) -> Callable[..., object]:
         return load_entry_function(self.graph, self.text)

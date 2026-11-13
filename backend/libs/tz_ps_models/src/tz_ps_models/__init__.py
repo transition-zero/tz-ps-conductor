@@ -46,6 +46,7 @@ from tz_ps_models.errors import (
     InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
     MalformedParameterError,
+    MalformedPreviewError,
     MethodNotApplicableError,
     ModelsError,
     NulCharacterError,
@@ -205,6 +206,7 @@ from tz_ps_models.solve_options import (
     SolveOptions,
     SolveOptionType,
 )
+from tz_ps_models.step_preview import PREVIEW_ROW_LIMIT, PreviewTable, StepPreview
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
@@ -303,6 +305,7 @@ __all__ = [
     "SolveOptions",
     "SolveOptionType",
     "MalformedParameterError",
+    "MalformedPreviewError",
     "ModelsError",
     "NulCharacterError",
     "PartialNetworkError",
@@ -345,6 +348,9 @@ __all__ = [
     "WorkflowRunState",
     "StepStatus",
     "StepRecord",
+    "StepPreview",
+    "PreviewTable",
+    "PREVIEW_ROW_LIMIT",
     "RequiredStep",
     "CopiedFrom",
     "AuthoringStep",

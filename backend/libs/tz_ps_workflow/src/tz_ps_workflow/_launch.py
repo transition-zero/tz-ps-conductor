@@ -23,6 +23,7 @@ from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_solve_params
 from tz_ps_workflow._run_values import build_run_values, serialize_run_values
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
 from tz_ps_workflow.errors import TypeMismatchError
@@ -66,7 +67,8 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
         set_run_end(run_id)
         raise
     outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
-    contents = RunContents(graph, values, run_params, outputs)
+    previews = StepPreviews(run_id, get_object_store())
+    contents = RunContents(graph, values, run_params, outputs, previews)
     return WorkflowRun(run_id, store, lambda: contents, ended)
 
 
@@ -84,7 +86,8 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
 def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
     stored = load_stored_run(store.get(run_id), get_object_store())
     outputs = stored.build_outputs(get_object_store())
-    return RunContents(stored.graph, stored.values, stored.solve_params, outputs)
+    previews = stored.build_previews(get_object_store())
+    return RunContents(stored.graph, stored.values, stored.solve_params, outputs, previews)
 
 
 def _validate_project(project: object) -> str:

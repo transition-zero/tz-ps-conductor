@@ -108,6 +108,12 @@ def set_description(net: Network, description: object) -> Network:
     return net
 
 
+@step(name="testing.list_limits", version=1, recovery=Recovery.RECOMPUTE)
+def list_limits(net: Network) -> list[float]:
+    """The three numbers JSON cannot hold, and one it can."""
+    return [float("nan"), float("inf"), float("-inf"), 1.0]
+
+
 @step(name="testing.count_components", version=1, recovery=Recovery.RECOMPUTE)
 def calculate_component_count(net: Network, component_type: str) -> int:
     return len(net.list_components(component_type))
