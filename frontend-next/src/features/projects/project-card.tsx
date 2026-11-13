@@ -89,6 +89,7 @@ function ProjectMenu({ project }: { project: Project }) {
 				params: count > 0 ? { cascade: true } : undefined,
 			});
 		} catch (error) {
+			void refresh();
 			return (
 				problemOf(error)?.detail ?? t`Could not delete the project. Try again.`
 			);

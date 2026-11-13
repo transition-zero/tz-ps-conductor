@@ -76,8 +76,7 @@ function ConfirmDeleteForm({
 			}
 		},
 	});
-	const isConfirmed = (value: string) =>
-		typed === undefined || value.trim() === typed;
+	const isConfirmed = (value: string) => typed === undefined || value === typed;
 
 	return (
 		<form

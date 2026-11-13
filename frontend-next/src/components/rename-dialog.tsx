@@ -61,11 +61,13 @@ function RenameForm({
 	const form = useForm({
 		defaultValues: { name },
 		onSubmit: async ({ value }) => {
+			setRefusal(undefined);
 			onSubmittingChange(true);
+			const to = value.name.trim();
 			try {
-				const refused = await onRename(value.name.trim());
+				const refused = await onRename(to);
 				if (refused === undefined) onDone();
-				else setRefusal(refused);
+				else if (form.state.values.name.trim() === to) setRefusal(refused);
 			} finally {
 				onSubmittingChange(false);
 			}

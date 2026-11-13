@@ -8,6 +8,7 @@ import {
 	getUpdateProjectMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
 	renderWithRouter,
@@ -74,6 +75,9 @@ test("deleting a project that holds networks needs its exact name typed, and tak
 	expect(confirm).toBeDisabled();
 	await userEvent.type(typed, "GB zonal{Enter}");
 	expect(confirm).toBeDisabled();
+	await userEvent.clear(typed);
+	await userEvent.type(typed, ` ${NAME} {Enter}`);
+	expect(confirm).toBeDisabled();
 	expect(cascade).toBeUndefined();
 
 	// Act
@@ -90,6 +94,41 @@ test("deleting a project that holds networks needs its exact name typed, and tak
 	expect(cascade).toBe("true");
 	expect(screen.getByText(`Deleted ${NAME}`)).toBeVisible();
 	expect(router.history.location.pathname).toBe("/");
+});
+
+test("a cascade that fails part-way reads Home again and shows the refusal", async () => {
+	// Arrange
+	let projectReads = 0;
+	server.use(
+		getListProjectsMockHandler(() => {
+			projectReads += 1;
+			return page(projects);
+		}),
+		http.delete("*/projects/*", () =>
+			HttpResponse.json(
+				{ status: 500, detail: "One network could not be removed." },
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await openItem("Delete project…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: `Delete ${NAME}?` }),
+	);
+	await userEvent.type(dialog.getByLabelText(`Type ${NAME} to confirm`), NAME);
+	const readsBefore = projectReads;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"One network could not be removed.",
+	);
+	await waitFor(() => expect(projectReads).toBeGreaterThan(readsBefore));
 });
 
 test("deleting an empty project asks once, with no name to type and no cascade", async () => {

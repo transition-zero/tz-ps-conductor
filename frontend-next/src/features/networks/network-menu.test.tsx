@@ -195,6 +195,84 @@ test("a refused delete shows the server's detail and keeps the dialog", async ()
 	);
 });
 
+test("a delete in flight holds its dialog open and is sent once", async () => {
+	// Arrange
+	let deletes = 0;
+	server.use(
+		getDeleteNetworkMockHandler(async () => {
+			deletes += 1;
+			await new Promise(() => {});
+		}),
+	);
+	await openItem("Delete…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete base?" }),
+	);
+	const confirm = dialog.getByRole("button", { name: "Delete" });
+	confirm.focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}{Enter}{Escape}");
+
+	// Assert
+	await waitFor(() => expect(deletes).toBe(1));
+	expect(screen.getByRole("dialog", { name: "Delete base?" })).toBeVisible();
+	expect(dialog.queryByRole("button", { name: "Close" })).toBeNull();
+});
+
+test("a rename refused after the name changed does not mark the new name", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.patch("*/projects/gb/networks/base", async () => {
+			await answered;
+			return HttpResponse.json(
+				{ status: 409, detail: "taken" },
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	const name = dialog.getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "solved{Enter}");
+	await userEvent.clear(name);
+	await userEvent.type(name, "free");
+
+	// Act
+	answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Rename" })).toBeEnabled(),
+	);
+	expect(name).toBeValid();
+});
+
+test("Enter on a row's menu button opens the menu, not the network", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	(await screen.findByRole("button", { name: "Actions for base" })).focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	).toBeVisible();
+	expect(router.history.location.pathname).toBe("/");
+});
+
 test("Make a copy is in the menu, not yet available", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: "/" });
