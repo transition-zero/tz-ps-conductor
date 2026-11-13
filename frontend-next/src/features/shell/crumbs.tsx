@@ -38,12 +38,10 @@ import {
 	SearchIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 type FooterItem = {
 	label: string;
 	Icon: LucideIcon;
-	// null draws the item disabled, as coming soon.
 	link: ReactElement | null;
 };
 
@@ -68,7 +66,6 @@ function Switcher({
 	children?: ReactNode;
 	footer: FooterItem[];
 }) {
-	const { t } = useLingui();
 	return (
 		<Menu.FilterProvider {...query} filter={null}>
 			<DropdownMenu>
@@ -111,15 +108,10 @@ function Switcher({
 										<span className="truncate">{label}</span>
 									</DropdownMenuItem>
 								) : (
-									<Tooltip key={label}>
-										<TooltipTrigger render={<div />}>
-											<DropdownMenuItem label={label} disabled>
-												<Icon />
-												<span className="truncate">{label}</span>
-											</DropdownMenuItem>
-										</TooltipTrigger>
-										<TooltipContent>{t`Coming soon`}</TooltipContent>
-									</Tooltip>
+									<DropdownMenuItem key={label} label={label} disabled>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
 								),
 							)}
 						</div>
@@ -439,9 +431,9 @@ export function VersionBadge({
 			onIntent={
 				keepsHistory
 					? () =>
-							void queryClient.prefetchQuery(
-								getListNetworkVersionsQueryOptions(project, name),
-							)
+							void queryClient
+								.query(getListNetworkVersionsQueryOptions(project, name))
+								.catch(() => {})
 					: undefined
 			}
 			footer={[

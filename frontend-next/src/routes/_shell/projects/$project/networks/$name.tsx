@@ -8,9 +8,10 @@ export const Route = createFileRoute(
 )({
 	beforeLoad: async ({ context, params }) => {
 		try {
-			await context.queryClient.ensureQueryData(
-				getGetNetworkQueryOptions(params.project, params.name),
-			);
+			await context.queryClient.query({
+				...getGetNetworkQueryOptions(params.project, params.name),
+				staleTime: "static",
+			});
 		} catch (error) {
 			if (isApiNotFound(error)) throw notFound();
 
