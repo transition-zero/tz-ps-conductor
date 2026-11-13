@@ -349,7 +349,9 @@ def _(
         {
             "step_key": step["step_key"],
             "item": "" if step["item"] is None else json.dumps(step["item"]),
-            "reused from": labels.get(step["reused_from_run_id"], ""),
+            "reused from": (
+                "" if step["reused_from_run_id"] is None else labels[step["reused_from_run_id"]]
+            ),
         }
         for step in _body(lifecycle_context)["items"]
     ]
