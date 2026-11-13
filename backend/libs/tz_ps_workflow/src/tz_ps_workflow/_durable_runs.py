@@ -13,6 +13,7 @@ from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._step_objects import build_run_prefix
+from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow._stored_runs import StoredRun, load_stored_run
 from tz_ps_workflow.errors import (
     NotGeneratedCodeError,
@@ -87,7 +88,7 @@ def _run_stored(
     run_id = stored.record.run_id
     report = RunReport(run_id, stored.record.executor_id, store)
     outputs = stored.build_outputs(object_store)
-    previews = stored.build_previews(object_store)
+    previews = StepPreviews(run_id, object_store)
     entry = stored.load_entry_function()
     run_to_end(
         EngineRun(

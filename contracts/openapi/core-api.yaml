@@ -236,6 +236,14 @@ components:
       description: >-
         Opaque id of a workflow run, as the notebook that started the run gives it and
         list_workflow_runs reports it.
+    WorkflowName:
+      name: name
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        The name of a workflow, as the runs that name it give it and list_workflows
+        reports it.
   schemas:
 
     Error:
@@ -485,6 +493,123 @@ components:
           type: string
           description: Left out, it is empty.
 
+    AuthoringStep:
+      type: object
+      required: [workflow_run_id, step_key]
+      description: The workflow run and the step of it that wrote a version.
+      properties:
+        workflow_run_id: {type: string}
+        step_key:
+          type: string
+          description: >-
+            The step's id, with one part for each loop around it, as `years/8/solve`.
+
+    PreviewTable:
+      type: object
+      required: [name, columns, rows, row_count]
+      description: >-
+        One table of a step's preview: a component type of a network, one series
+        attribute of one component type, or a report.
+      properties:
+        name:
+          type: string
+          description: '`Generator`, or `Generator.p_max_pu` for a series.'
+        columns:
+          type: array
+          items: {type: string}
+        rows:
+          type: array
+          items:
+            type: array
+            items: {}
+          description: >-
+            The first rows of the table, ten or fewer. A number that JSON cannot hold
+            is spelled as an ExtendedFloat sentinel.
+        row_count:
+          type: integer
+          description: The rows of the whole table, which `rows` holds the first few of.
+
+    StepPreview:
+      type: object
+      required: [step_key, value, is_cut, tables]
+      properties:
+        step_key: {type: string}
+        value:
+          description: >-
+            The output's plain values: a plain output whole, or one entry for each
+            plain field of a model. A network is in `tables` instead. Each list, tuple
+            and object is cut to its first ten items.
+        is_cut:
+          type: boolean
+          description: Whether `value` holds fewer items than the output did.
+        tables:
+          type: array
+          items: {$ref: '#/components/schemas/PreviewTable'}
+
+    NetworkReference:
+      type: object
+      required: [project, name]
+      description: A network, and one version of it where `version_id` is given.
+      properties:
+        project: {type: string}
+        name: {type: string}
+        version_id: {type: [string, 'null']}
+
+    SaveStepOutputRequest:
+      type: object
+      required: [step_key]
+      additionalProperties: false
+      description: >-
+        Exactly one of `as_new_version_of` and `as_new_network`. A request that gives
+        both, or neither, is a 422.
+      properties:
+        step_key:
+          type: string
+          minLength: 1
+          description: >-
+            The step whose output is saved, with one part for each loop around it.
+        as_new_version_of:
+          oneOf:
+            - $ref: '#/components/schemas/NetworkReference'
+            - type: 'null'
+          description: >-
+            The network to save a new version of. With no `version_id` the save takes
+            the version that is current when it starts, so the saved version becomes
+            current.
+        as_new_network:
+          oneOf:
+            - $ref: '#/components/schemas/NetworkReference'
+            - type: 'null'
+          description: >-
+            The name to save the output under as a new network. It carries no
+            `version_id`.
+        title:
+          type: string
+          minLength: 1
+          description: The title of the version that the save writes.
+
+    SavedStepOutput:
+      type: object
+      required: [workflow_run_id, step_key, network, saved_at]
+      properties:
+        workflow_run_id: {type: string}
+        step_key: {type: string}
+        network: {$ref: '#/components/schemas/NetworkReference'}
+        saved_at: {type: string, format: date-time}
+
+    SavedStepOutputPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/SavedStepOutput'}
+        total:
+          type: integer
+          description: Every save of the workflow, not only the ones in `items`.
+        limit: {type: [integer, 'null']}
+        offset: {type: integer}
+
     NetworkVersion:
       type: object
       required: [version_id, version_number, title, created_at]
@@ -519,6 +644,14 @@ components:
             The version this network was copied from, on the first version of a copy
             alone; null on every other version. A file-backed warehouse keeps no
             genealogy and reports null.
+        authoring_step:
+          oneOf:
+            - $ref: '#/components/schemas/AuthoringStep'
+            - type: 'null'
+          description: >-
+            The workflow run and the step that saved this version, or null where no
+            step of a workflow saved it. A warehouse that keeps no genealogy records
+            it on the first version alone.
 
     TimestepsSliceWrite:
       type: object
@@ -7772,6 +7905,35 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/WorkflowPage'}
 
+  /projects/{project}/workflows/{name}/saved-versions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    get:
+      tags: [workflow-runs]
+      operationId: list_saved_step_outputs
+      summary: List the network versions that the runs of a workflow saved.
+      description: |
+        One page of the network versions that the runs of the workflow saved, oldest
+        first, with the run and the step that made each one. A network renamed since
+        the save, or one whose project was renamed, reads under the name it has now.
+        A save stays in the list after its run record is gone, and a workflow that
+        saved nothing answers an empty page.
+      parameters:
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageOffset'
+      responses:
+        '200':
+          description: The saves of the workflow, oldest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SavedStepOutputPage'}
+        '422':
+          description: The project name or the page is malformed (`invalid-request`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /workflow-runs/{id}:
     parameters:
       - $ref: '#/components/parameters/WorkflowRunId'
@@ -7834,6 +7996,101 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: A paging query outside its bounds.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /workflow-runs/{id}/preview:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    get:
+      tags: [workflow-runs]
+      operationId: get_workflow_run_step_preview
+      summary: Read the first rows of the output of one step of a workflow run.
+      description: |
+        The first rows of the output of one step of the run. Every step that ended
+        with an output has a preview, a step that the engine recomputes on a replay
+        included. The step key goes in the query, because it holds a `/` for each loop
+        around the step. A read keeps the run's outputs another cache time.
+      parameters:
+        - name: step
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: >-
+            The step's id, with one part for each loop around it, as `years/8/solve`.
+      responses:
+        '200':
+          description: The preview of the step's output.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StepPreview'}
+        '404':
+          description: >-
+            Workflow run not found (`workflow-run-not-found`), or the step did not end
+            with an output (`step-preview-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '410':
+          description: >-
+            The cache has deleted the outputs of this run (`step-output-expired`). A
+            retry cannot bring them back; a saved network stays.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /workflow-runs/{id}:save-step-output:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    post:
+      tags: [workflow-runs]
+      operationId: save_workflow_run_step_output
+      summary: Save the network of one step's output to the warehouse.
+      description: |
+        Saves the network of one step's output, as a new network or as a new version
+        of one, and answers the version it saved. The version records this run and
+        this step, as a version that the run's own save step writes does. An
+        `as_new_version_of` with no `version_id` takes the version that is current
+        when the save starts. A second save of one output to one name answers the
+        first version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SaveStepOutputRequest'}
+      responses:
+        '201':
+          description: The version that the save wrote.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkReference'}
+        '404':
+          description: >-
+            Workflow run not found (`workflow-run-not-found`), or the step recorded no
+            output (`step-output-not-recorded`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            The run kept no network of this step, because only a solve keeps one once
+            a run ends (`step-output-not-kept`); or another network already holds the
+            name (`network-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '410':
+          description: >-
+            The cache has deleted the outputs of this run (`step-output-expired`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: >-
+            The output holds no network, or more than one
+            (`network-not-in-output`); or the request names no target, or both
+            (`invalid-request`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

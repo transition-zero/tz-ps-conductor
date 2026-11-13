@@ -48,6 +48,7 @@ from tz_ps_models import (
     RESULTS_RUN_ID,
     UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
+    AuthoringStep,
     ComponentModel,
     ComponentSelection,
     ComponentType,
@@ -76,13 +77,16 @@ from tz_ps_models import (
     Outcome,
     ParameterType,
     PartYearInvestment,
+    PreviewTable,
     ProjectRecord,
     ReferenceStrength,
     Run,
     RunInput,
     RunMethod,
+    SavedStepOutput,
     SeriesIndex,
     SolveOption,
+    StepPreview,
     StepRecord,
     StorableText,
     StoredVersionInput,
@@ -108,6 +112,8 @@ from tz_ps_workflow import (
     StepPackageBrokenError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
+    build_run_handle,
+    list_saved_versions,
 )
 from tz_ps_workflow.graph import (
     NodeState,
@@ -334,6 +340,8 @@ SeriesAttributeSegment = Annotated[str, Path(min_length=1), AfterValidator(valid
 RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
+StepKeyQuery = Annotated[str, Query(alias="step", min_length=1)]
+WorkflowNameSegment = Annotated[str, Path(alias="name", min_length=1)]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]
@@ -1752,6 +1760,12 @@ def _build_compared_series(compared: ComparedSeries) -> schemas.ComparedSeries:
     )
 
 
+def _build_authoring_step(step: AuthoringStep | None) -> schemas.AuthoringStep | None:
+    if step is None:
+        return None
+    return schemas.AuthoringStep(workflow_run_id=step.workflow_run_id, step_key=step.step_key)
+
+
 def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:
     return schemas.NetworkVersion(
         version_id=info.version_id,
@@ -1764,6 +1778,7 @@ def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:
         restored_from=info.restored_from,
         status=info.status,
         copied_from=None if info.copied_from is None else _build_copied_from(info.copied_from),
+        authoring_step=_build_authoring_step(info.authoring_step),
     )
 
 
@@ -4124,6 +4139,135 @@ def list_workflow_run_nodes(
     body = _build_workflow_run_nodes(record, graph, store.list_steps(run_id))
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
+    "/workflow-runs/{id}/preview",
+    operation_id="get_workflow_run_step_preview",
+    response_model=schemas.StepPreview,
+    responses=schemas.build_problem_responses(404, 410),
+    tags=["workflow-runs"],
+    description=(
+        "The first rows of the output of one step of the run. Every step that ended with an "
+        "output has a preview, a step that the engine recomputes on a replay included. The "
+        "step key goes in the query, because it holds a `/` for each loop around the step. A "
+        "step that did not end with an output answers 404 (`step-preview-not-found`), and a "
+        "run whose outputs the cache has deleted answers 410 (`step-output-expired`); a "
+        "retry cannot bring either back. A read keeps the run's outputs another cache time."
+    ),
+)
+def get_workflow_run_step_preview(
+    run_id: WorkflowRunIdSegment,
+    store: WorkflowRunStoreDep,
+    object_store: ObjectStoreDep,
+    step: StepKeyQuery,
+) -> schemas.StepPreview:
+    run = build_run_handle(store.get(run_id), store, object_store)
+    return _build_step_preview(run.get_step_preview(step))
+
+
+@router.post(
+    "/workflow-runs/{id}:save-step-output",
+    operation_id="save_workflow_run_step_output",
+    response_model=schemas.NetworkReference,
+    status_code=201,
+    responses=schemas.build_problem_responses(404, 409, 410, 422),
+    tags=["workflow-runs"],
+    description=(
+        "Saves the network of one step's output to the warehouse, as a new network or as a "
+        "new version of one, and answers the version it saved. The version records this run "
+        "and this step, as a version that the run's own save step writes does. An "
+        "`as_new_version_of` with no `version_id` takes the version that is current when the "
+        "save starts. A second save of one output to one name answers the first version. An "
+        "output that holds no network, or more than one, answers 422 "
+        "(`network-not-in-output`); an output that the run did not keep answers 409 "
+        "(`step-output-not-kept`); a run whose outputs the cache has deleted answers 410 "
+        "(`step-output-expired`)."
+    ),
+)
+def save_workflow_run_step_output(
+    run_id: WorkflowRunIdSegment,
+    store: WorkflowRunStoreDep,
+    object_store: ObjectStoreDep,
+    body: schemas.SaveStepOutputRequest,
+) -> schemas.NetworkReference:
+    run = build_run_handle(store.get(run_id), store, object_store)
+    saved = run.save_step_output(
+        body.step_key,
+        as_new_version_of=_build_network_ref(body.as_new_version_of),
+        as_new_network=_build_network_ref(body.as_new_network),
+        title=body.title,
+    )
+    return _build_network_reference(saved)
+
+
+@router.get(
+    "/projects/{project}/workflows/{name}/saved-versions",
+    operation_id="list_saved_step_outputs",
+    response_model=schemas.SavedStepOutputPage,
+    responses=schemas.build_problem_responses(422),
+    tags=["workflow-runs"],
+    description=(
+        "One page of the network versions that the runs of the workflow saved, oldest first, "
+        "with the run and the step that made each one. A network renamed since the save, or "
+        "one whose project was renamed, reads under the name it has now. A save stays in the "
+        "list after its run record is gone, and a workflow that saved nothing answers an "
+        "empty page."
+    ),
+)
+def list_saved_step_outputs(
+    project: ProjectSegment,
+    name: WorkflowNameSegment,
+    limit: PageLimit = 50,
+    offset: PageOffset = 0,
+) -> schemas.SavedStepOutputPage:
+    saves = list_saved_versions(project, name)
+    return schemas.SavedStepOutputPage(
+        items=[_build_saved_step_output(saved) for saved in saves[offset : offset + limit]],
+        total=len(saves),
+        limit=limit,
+        offset=offset,
+    )
+
+
+def _build_step_preview(preview: StepPreview) -> schemas.StepPreview:
+    return schemas.StepPreview(
+        step_key=preview.step_key,
+        value=preview.value,
+        is_cut=preview.is_cut,
+        tables=[_build_preview_table(table) for table in preview.tables],
+    )
+
+
+def _build_preview_table(table: PreviewTable) -> schemas.PreviewTable:
+    return schemas.PreviewTable(
+        name=table.name,
+        columns=list(table.columns),
+        rows=[list(row) for row in table.rows],
+        row_count=table.row_count,
+    )
+
+
+def _build_network_ref(given: schemas.NetworkReference | None) -> NetworkRef | None:
+    if given is None:
+        return None
+    version_id = None if given.version_id is None else VersionId(given.version_id)
+    return NetworkRef(project=given.project, name=given.name, version_id=version_id)
+
+
+def _build_network_reference(saved: NetworkRef) -> schemas.NetworkReference:
+    return schemas.NetworkReference(
+        project=serialize_project_name(saved.project), name=saved.name, version_id=saved.version_id
+    )
+
+
+def _build_saved_step_output(saved: SavedStepOutput) -> schemas.SavedStepOutput:
+    return schemas.SavedStepOutput(
+        workflow_run_id=saved.workflow_run_id,
+        step_key=saved.step_key,
+        network=_build_network_reference(saved.network),
+        saved_at=saved.saved_at,
+    )
 
 
 _UNREADABLE_RUN_ERRORS: Final = (

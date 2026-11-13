@@ -52,6 +52,7 @@ from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
+from tz_ps_workflow import SAVE_TITLE
 from tz_ps_workflow.graph import NodeStatus
 
 from tz_ps_composer.capabilities import CapabilityReason
@@ -418,6 +419,11 @@ class CopiedFrom(BaseModel):
     version_id: str
 
 
+class AuthoringStep(BaseModel):
+    workflow_run_id: str
+    step_key: str
+
+
 class NetworkVersion(BaseModel):
     version_id: str
     version_number: int
@@ -429,6 +435,7 @@ class NetworkVersion(BaseModel):
     restored_from: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
     copied_from: CopiedFrom | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 class SeriesRef(BaseModel):
@@ -1368,3 +1375,53 @@ class RunComparison(BaseModel):
     group_by: list[str]
     measures: list[ComparedMeasure]
     derived_values: list[ComparedDerivedValue]
+
+
+class PreviewTable(BaseModel):
+    name: str
+    columns: list[str]
+    rows: list[list[JsonValue]]
+    row_count: int
+
+
+class StepPreview(BaseModel):
+    step_key: str
+    value: JsonValue
+    is_cut: bool
+    tables: list[PreviewTable]
+
+
+class NetworkReference(BaseModel):
+    project: str
+    name: str
+    version_id: str | None = None
+
+
+class SaveStepOutputRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    step_key: Annotated[str, Field(min_length=1)]
+    as_new_version_of: NetworkReference | None = None
+    as_new_network: NetworkReference | None = None
+    title: Annotated[str, Field(min_length=1)] = SAVE_TITLE
+
+    @model_validator(mode="after")
+    def _exactly_one_target(self) -> SaveStepOutputRequest:
+        named = [self.as_new_version_of, self.as_new_network]
+        if len([target for target in named if target is not None]) != 1:
+            raise ValueError("give exactly one of as_new_version_of and as_new_network")
+        return self
+
+
+class SavedStepOutput(BaseModel):
+    workflow_run_id: str
+    step_key: str
+    network: NetworkReference
+    saved_at: datetime
+
+
+class SavedStepOutputPage(BaseModel):
+    items: list[SavedStepOutput]
+    total: int
+    limit: int | None
+    offset: int

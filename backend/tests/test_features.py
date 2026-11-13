@@ -89,6 +89,7 @@ from tests.steps.update_check import *  # noqa: F401, F403
 from tests.steps.workflow_run_graph import *  # noqa: F401, F403
 from tests.steps.workflow_run_reads import *  # noqa: F401, F403
 from tests.steps.workflow_runs import *  # noqa: F401, F403
+from tests.steps.workflow_step_previews_and_saves import *  # noqa: F401, F403
 from tests.steps.write_preconditions import *  # noqa: F401, F403
 
 scenarios("features")
