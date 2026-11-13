@@ -85,11 +85,22 @@ def test_a_series_whose_time_labels_are_in_another_order_is_refused() -> None:
         series.validate_timesteps(tuple(reversed(_TIMESTEPS)))
 
 
-def test_a_series_with_fewer_values_than_time_labels_is_refused_when_it_is_built() -> None:
-    with pytest.raises(ValidationError) as refusal:
-        HourlySeries(timesteps=_TIMESTEPS, values=(1.0, 0.5))
+def test_a_series_with_fewer_values_than_time_labels_is_refused_when_it_is_read() -> None:
+    """``model_construct`` builds a recorded series without a validator, so the guard is
+    the one check that every reader runs."""
+    series = HourlySeries.model_construct(timesteps=_TIMESTEPS, values=(1.0, 0.5))
+
+    with pytest.raises(TimestepsMismatchError) as refusal:
+        series.validate_timesteps(_TIMESTEPS)
 
     assert "3 time labels and 2 values" in str(refusal.value)
+
+
+def test_a_time_label_that_holds_the_nul_character_is_refused() -> None:
+    """No stored text holds NUL, and a recorded series puts its labels in the object
+    store."""
+    with pytest.raises(ValidationError):
+        HourlySeries(timesteps=("2030-01-01T00:00:00\x00",), values=(1.0,))
 
 
 def test_a_series_is_frozen() -> None:

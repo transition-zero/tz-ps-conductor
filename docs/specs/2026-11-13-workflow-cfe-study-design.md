@@ -15,8 +15,12 @@ Milestone 6 of the super epic #817. The epic is #1440.
   its own load, and its own contracted generators and storage.
 - **The PPA** (power purchase agreement) is the set of clean generators and storage that
   the buyer builds and pays for.
-- **The CFE target** is the share of the buyer's load that clean supply must meet, hour by
-  hour, for example 0.9.
+- **The CFE target** is the share of the buyer's load, over the whole horizon, that clean
+  supply must meet, for example 0.9. It is not a bound on each hour on its own: `247-cfe`
+  writes it as one sum over the horizon
+  (`PyPSA/247-cfe@7d4c55f:scripts/solve_network.py:1330-1336`). What makes the study
+  "24/7" is that each hour's import counts only at that hour's grid CFE share, so clean
+  supply at an hour the grid is dirty is worth more than at an hour it is clean.
 - **The grid CFE share** is the clean share of the electricity that the buyer imports from
   the grid, one number for each hour. A solve gives it, and the next pass uses it.
 
@@ -54,8 +58,16 @@ output types (`backend/libs/tz_ps_workflow/src/tz_ps_workflow/_outputs.py:20-23`
 (`_step_outputs.py:153-158`, `:248-262`), so the engine needs no change.
 
 `HourlySeries.validate_timesteps(timesteps)` raises `TimestepsMismatchError` when the
-count of labels, or any label, differs from the ones it is read against. A step that
-reads a series calls it before it writes anything.
+series holds the wrong count of values, or when the count of labels or any label differs
+from the ones it is read against. A step that reads a series calls it before it writes
+anything. The guard holds all three, rather than a pydantic validator, because
+`model_construct` builds a recorded series without running one
+(`_step_outputs.py:248-262`), so a validator would fire on the write path alone.
+
+A time label is stored text, so a `field_validator` runs `validate_storable_text` over
+the labels and refuses the NUL character. The annotation stays a plain `str`:
+`is_step_output_type` does not strip an `Annotated`
+(`_outputs.py:40-52`), so `StorableText` would stop a step from returning this type.
 
 The labels must match in order. Nothing in the composer sorts timesteps or a series, and
 both are positional (`backend/CLAUDE.md`, "Keep the component sort in
@@ -92,12 +104,22 @@ certificate bus carries three components that make the two the same:
 | Component on `<buyer> certificates` | Why |
 | --- | --- |
 | `Load <buyer> certificate target`, `p_set` = target times the buyer's load | the right side |
-| `Store <buyer> certificate balance`, `e_cyclic=True`, `e_min_pu=-1`, fixed `e_nom` | moves energy freely between hours, so only the sum over the horizon binds |
-| `Generator <buyer> certificate sink`, `p_max_pu=0`, `p_min_pu=-1`, fixed `p_nom`, no cost | absorbs any surplus, so the balance reads `>=` and not `=` |
+| `Store <buyer> certificate balance`, `e_cyclic=True`, `e_min_pu=-1`, extendable at no cost | moves energy freely between hours, so only the sum over the horizon binds |
+| `Generator <buyer> certificate sink`, `p_max_pu=0`, `p_min_pu=-1`, extendable at no cost | absorbs any surplus, so the balance reads `>=` and not `=` |
 
-Both sizes come from the buyer's total load. An extendable size at zero cost would give
-the solve a continuum of equal optima, and the PyPSA solver maps an unbounded solve to
-`INFEASIBLE` (`backend/libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/solve.py:148-152`).
+The store is what makes the bus balance the horizon rather than each hour. That is the
+shape of `247-cfe`'s constraint, which is one sum
+(`solve_network.py:1330-1336`), so a buyer may cover an hour of no clean supply with a
+surplus from another hour. A target that bound each hour on its own would be a different
+study.
+
+Each of the two carries a cost of zero, so the objective holds no term in either size and
+the solve stays bounded: an unbounded **objective** is what the PyPSA solver maps to
+`INFEASIBLE` (`backend/libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/solve.py:148-152`),
+and a variable with no cost does not make one. A fixed size was tried first and dropped:
+no bound on the hourly surplus can be worked out in advance, because the surplus depends
+on the PPA capacity that the solve chooses, and a bound that binds would silently change
+the answer.
 
 Each inflow reaches the bus as the third port of a link, which `Link` accepts today
 (`backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/models/link.py:440-476`):
@@ -108,11 +130,16 @@ Each inflow reaches the bus as the third port of a link, which `Link` accepts to
 | `<buyer> battery discharger` | the certificate bus | its discharge efficiency |
 | `<buyer> battery charger` | the certificate bus | `-1` |
 | `<buyer> export` | the certificate bus | `-1` |
-| `<buyer> import` | the certificate bus | the hourly grid CFE share |
+| `<buyer> import` | the certificate bus | the import link's efficiency times the hourly grid CFE share |
 
-`set_grid_cfe_share` writes the share into `efficiency2` of the import link. A series
-`efficiency2` reads back as `1.0` from its static slot (#478, finding 7), so every CFE
-step reads the series through `ComponentHandle.find_value`
+`add_buyer` builds the import link lossless, with `efficiency` of 1, so
+`set_grid_cfe_share` writes the hourly grid CFE share into `efficiency2` as it stands.
+Upstream multiplies the import by the link's efficiency as well
+(`solve_network.py:1309`), so a link built with a loss would have to carry that factor in
+`efficiency2` too.
+
+A series `efficiency2` reads back as `1.0` from its static slot (#478, finding 7), so
+every CFE step reads the series through `ComponentHandle.find_value`
 (`backend/src/tz_ps_composer/component_handle.py:171-173`) and never the static slot.
 
 The excess cap and the PPA cap are custom constraints in the grammar
@@ -200,10 +227,18 @@ step (`backend/libs/tz_ps_workflow/src/tz_ps_workflow/steps.py:106-112`), so the
 cannot mark every network a step holds. The composer cannot ask `tz_ps_workflow` instead,
 because the workflow sits above it in the layers contract.
 
+The refusal reaches the step's own thread and any work that carries its context, such as
+`asyncio.to_thread` and `contextvars.copy_context`, which is how the engine calls a sync
+step. A bare `threading.Thread` that a step starts does not inherit the context, so a save
+from one is not refused. A step library must not write the warehouse from such a thread;
+nothing stops it.
+
 A run in the notebook may name any `version_id`; the service takes the current version
-only, which milestone 5 builds. A run pins the current version when it starts, and the
-refusal above keeps that version current, so a second run starts from the same network as
-the first.
+only, which milestone 5 builds. The refusal stops a *step* from moving the base version.
+It does not make a version current for good: a workflow's own `save` step, a person, or
+another client can still write a new version of the base between two runs. So two runs
+give the same answer only when they name the same version, which a run of the proving
+workflow does because it pins the version it read when it started.
 
 ## 6. The input network and the reference
 

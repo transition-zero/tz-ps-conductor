@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator
+from tz_ps_models import validate_storable_text
 
 from tz_ps_workflow.errors import TimestepsMismatchError
 
@@ -23,16 +24,25 @@ class HourlySeries(BaseModel):
     timesteps: tuple[str, ...]
     values: tuple[float, ...]
 
-    @model_validator(mode="after")
-    def _validate_one_value_for_each_time_label(self) -> HourlySeries:
-        if len(self.timesteps) != len(self.values):
-            raise ValueError(
-                f"an hourly series holds one value for each time label, and this one holds "
-                f"{len(self.timesteps)} time labels and {len(self.values)} values"
-            )
-        return self
+    # The annotation stays a plain `str`: `is_step_output_type` does not strip an
+    # `Annotated`, so `StorableText` would stop a step from returning this type.
+    @field_validator("timesteps")
+    @classmethod
+    def _validate_timesteps_are_storable(cls, timesteps: tuple[str, ...]) -> tuple[str, ...]:
+        for label in timesteps:
+            validate_storable_text(label)
+        return timesteps
 
     def validate_timesteps(self, timesteps: Sequence[str]) -> None:
+        """Raises ``TimestepsMismatchError`` when this series does not line up with the
+        time labels it is read against, including when it holds the wrong count of
+        values. ``model_construct`` builds a recorded series without a validator, so this
+        is the one check every reader runs."""
+        if len(self.values) != len(self.timesteps):
+            raise TimestepsMismatchError(
+                f"the series holds {len(self.timesteps)} time labels and {len(self.values)} "
+                "values, and it holds one value for each time label"
+            )
         if len(self.timesteps) != len(timesteps):
             raise TimestepsMismatchError(
                 f"the series holds {len(self.timesteps)} time labels, and it is read against "
