@@ -3625,9 +3625,9 @@ def get_workflow_run(
     responses={**schemas.build_problem_responses(404, 422), **_NOT_MODIFIED},
     tags=["workflow-runs"],
     description=(
-        "One page of the steps and the loops that the run started, in the order that the run "
-        "first recorded each. The ETag is a digest of the page, so a poll with `If-None-Match` "
-        "answers 304 while nothing on the page changed."
+        "One page of the steps, the loops and the passes that the run started, in the order "
+        "that the run first recorded each. The ETag is a digest of the page, so a poll with "
+        "`If-None-Match` answers 304 while nothing on the page changed."
     ),
 )
 def list_workflow_run_steps(
@@ -3798,6 +3798,8 @@ def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
         started_at=step.started_at,
         finished_at=step.finished_at,
         detail=step.reason,
+        item=step.item,
+        reused_from_run_id=step.reused_from_run_id,
     )
 
 

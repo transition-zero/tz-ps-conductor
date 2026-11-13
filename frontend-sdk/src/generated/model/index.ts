@@ -287,6 +287,7 @@ export * from './workflowRunPass.ts';
 export * from './workflowRunPassItem.ts';
 export * from './workflowRunStatus.ts';
 export * from './workflowRunStep.ts';
+export * from './workflowRunStepItem.ts';
 export * from './workflowRunStepPage.ts';
 export * from './workflowStepDescription.ts';
 export * from './workflowStepNode.ts';
