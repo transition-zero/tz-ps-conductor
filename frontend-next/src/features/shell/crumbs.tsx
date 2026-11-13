@@ -1,0 +1,469 @@
+import { Menu } from "@base-ui/react/menu";
+import { useLingui } from "@lingui/react/macro";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model";
+import {
+	getGetNetworkQueryOptions,
+	getGetNetworkVersionQueryOptions,
+	getListNetworksQueryOptions,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
+import { type ReactElement, type ReactNode, useState } from "react";
+import { cn } from "@/lib/utils";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuGroup,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu";
+import {
+	CheckIcon,
+	ChevronDownIcon,
+	CopyIcon,
+	FolderOpenIcon,
+	FoldersIcon,
+	HistoryIcon,
+	LockIcon,
+	type LucideIcon,
+	SearchIcon,
+} from "@/ui/icons";
+import { ScrollArea } from "@/ui/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
+import { keepsNetworkHistory } from "./keeps-history";
+import { useReadOnlyVersion } from "./read-only-version";
+import { placeLink, useCurrentPlace } from "./tab-links";
+
+type FooterItem = {
+	label: string;
+	Icon: LucideIcon;
+	// null draws the item disabled, as coming soon.
+	link: ReactElement | null;
+};
+
+function Switcher({
+	trigger,
+	label,
+	className,
+	search,
+	query,
+	onIntent,
+	children,
+	footer,
+}: {
+	trigger: ReactNode;
+	label: string;
+	className?: string;
+	search?: string;
+	query: { value: string; onValueChange: (value: string) => void };
+	// Starts the reads the menu will show, before it opens.
+	onIntent?: () => void;
+	// Mounted only while the menu is open, so its reads wait for the menu.
+	children?: ReactNode;
+	footer: FooterItem[];
+}) {
+	const { t } = useLingui();
+	return (
+		<Menu.FilterProvider {...query} filter={null}>
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					aria-label={label}
+					onPointerEnter={onIntent}
+					onFocus={onIntent}
+					className={cn(
+						"flex h-8 min-w-0 items-center gap-1.5 rounded-lg ps-1.5 pe-1 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
+						className,
+					)}
+				>
+					{trigger}
+				</DropdownMenuTrigger>
+				<DropdownMenuContent variant="elevated" className="flex w-80 flex-col">
+					{search !== undefined && (
+						<div className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-background px-3">
+							<SearchIcon className="size-4 text-foreground-secondary" />
+							<Menu.Input
+								placeholder={search}
+								aria-label={search}
+								className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+							/>
+						</div>
+					)}
+					<Menu.List className="mt-1.5 flex min-h-0 flex-col">
+						{children !== undefined && (
+							<>
+								<ScrollArea className="-mx-2 flex max-h-96 min-h-0 flex-col">
+									<div className="px-2">{children}</div>
+								</ScrollArea>
+								<DropdownMenuSeparator />
+							</>
+						)}
+						<div className="shrink-0">
+							{footer.map(({ label, Icon, link }) =>
+								link ? (
+									<DropdownMenuItem key={label} label={label} render={link}>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
+								) : (
+									<Tooltip key={label}>
+										<TooltipTrigger render={<div />}>
+											<DropdownMenuItem label={label} disabled>
+												<Icon />
+												<span className="truncate">{label}</span>
+											</DropdownMenuItem>
+										</TooltipTrigger>
+										<TooltipContent>{t`Coming soon`}</TooltipContent>
+									</Tooltip>
+								),
+							)}
+						</div>
+					</Menu.List>
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</Menu.FilterProvider>
+	);
+}
+
+function SwitcherGroup({
+	label,
+	children,
+}: {
+	label: string;
+	children: ReactNode;
+}) {
+	return (
+		<DropdownMenuGroup className="pt-2 not-first:pt-4">
+			<DropdownMenuLabel className="px-3 pt-0 pb-1.5">
+				{label}
+			</DropdownMenuLabel>
+			{children}
+		</DropdownMenuGroup>
+	);
+}
+
+function NoMatch({ children }: { children: ReactNode }) {
+	return (
+		<div className="px-3 py-3 text-sm text-muted-foreground">{children}</div>
+	);
+}
+
+function matches(text: string, query: string) {
+	return text.toLowerCase().includes(query.trim().toLowerCase());
+}
+
+function Slash() {
+	return (
+		<span
+			aria-hidden
+			className="-me-0.5 shrink-0 text-xl font-extralight text-border-strong select-none"
+		>
+			/
+		</span>
+	);
+}
+
+function ProjectList({ project, query }: { project: string; query: string }) {
+	const { t } = useLingui();
+	const { data } = useQuery(getListProjectsQueryOptions({ limit: 200 }));
+	if (data === undefined) return null;
+	const listed = data.items.filter(({ name }) => matches(name, query));
+	if (listed.length === 0) {
+		return <NoMatch>{t`No projects match “${query.trim()}”`}</NoMatch>;
+	}
+	return (
+		<SwitcherGroup label={t`Projects`}>
+			{listed.map(({ name }) => (
+				<DropdownMenuItem
+					key={name}
+					render={<Link to="/projects/$project" params={{ project: name }} />}
+				>
+					<span className="min-w-0 flex-1 truncate">{name}</span>
+					{name === project && <CheckIcon />}
+				</DropdownMenuItem>
+			))}
+		</SwitcherGroup>
+	);
+}
+
+export function ProjectCrumb({
+	project,
+	inNetwork,
+}: {
+	project: string;
+	inNetwork: boolean;
+}) {
+	const { t } = useLingui();
+	const [query, setQuery] = useState("");
+	return (
+		<>
+			<Switcher
+				label={t`Project ${project}, switch project`}
+				className="ms-1"
+				trigger={
+					// A narrow bar keeps only the folder icon.
+					<span title={project} className="flex min-w-0 items-center gap-1.5">
+						<FolderOpenIcon
+							className="hidden size-4 shrink-0 @max-2xl:block"
+							strokeWidth={1.75}
+						/>
+						<span className="truncate @max-2xl:hidden">{project}</span>
+						<ChevronDownIcon className="size-4 shrink-0 @max-2xl:hidden" />
+					</span>
+				}
+				search={t`Search projects`}
+				query={{ value: query, onValueChange: setQuery }}
+				footer={[
+					...(inNetwork
+						? [
+								{
+									label: t`Open ${project}`,
+									Icon: FolderOpenIcon,
+									link: <Link to="/projects/$project" params={{ project }} />,
+								},
+							]
+						: []),
+					{
+						label: t`All projects`,
+						Icon: FoldersIcon,
+						link: <Link to="/projects" />,
+					},
+				]}
+			>
+				<ProjectList project={project} query={query} />
+			</Switcher>
+			{inNetwork && <Slash />}
+		</>
+	);
+}
+
+function NetworkList({
+	project,
+	name,
+	query,
+}: {
+	project: string;
+	name: string;
+	query: string;
+}) {
+	const { t } = useLingui();
+	const place = useCurrentPlace();
+	const { data } = useQuery(getListNetworksQueryOptions(project));
+	if (data === undefined) return null;
+	const listed = data.items.filter((network) => matches(network.name, query));
+	if (listed.length === 0) {
+		return <NoMatch>{t`No networks match “${query.trim()}”`}</NoMatch>;
+	}
+	return (
+		<SwitcherGroup label={t`Networks in this project`}>
+			{listed.map((network) => (
+				<DropdownMenuItem
+					key={network.name}
+					render={<Link {...placeLink(project, network.name, null, place)} />}
+				>
+					<span className="min-w-0 flex-1 truncate">{network.name}</span>
+					{network.name === name && <CheckIcon />}
+				</DropdownMenuItem>
+			))}
+		</SwitcherGroup>
+	);
+}
+
+export function NetworkCrumb({
+	project,
+	name,
+}: {
+	project: string;
+	name: string;
+}) {
+	const { t } = useLingui();
+	const [query, setQuery] = useState("");
+	return (
+		<>
+			<Switcher
+				label={t`Network ${name}, switch network`}
+				trigger={
+					<>
+						<span className="truncate text-foreground">{name}</span>
+						<ChevronDownIcon className="size-4 shrink-0" />
+					</>
+				}
+				search={t`Search networks`}
+				query={{ value: query, onValueChange: setQuery }}
+				footer={[
+					{
+						label: t`All networks in this project`,
+						Icon: FolderOpenIcon,
+						link: <Link to="/projects/$project" params={{ project }} />,
+					},
+				]}
+			>
+				<NetworkList project={project} name={name} query={query} />
+			</Switcher>
+			<Slash />
+		</>
+	);
+}
+
+function VersionItem({
+	version,
+	link,
+	mark,
+}: {
+	version: NetworkVersion;
+	link: ReactElement;
+	mark?: ReactNode;
+}) {
+	const { t, i18n } = useLingui();
+	return (
+		<DropdownMenuItem render={link}>
+			<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
+				{t`v${i18n.number(version.version_number)}`}
+			</span>
+			<span className="min-w-0 flex-1 truncate">{version.title}</span>
+			{mark}
+		</DropdownMenuItem>
+	);
+}
+
+function VersionList({
+	project,
+	name,
+	query,
+}: {
+	project: string;
+	name: string;
+	query: string;
+}) {
+	const { t } = useLingui();
+	const readOnly = useReadOnlyVersion();
+	const place = useCurrentPlace();
+	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const { data } = useQuery(getListNetworkVersionsQueryOptions(project, name));
+	if (data === undefined) return null;
+	const currentId = network.data?.version_id;
+	const latest = data.items.find(({ version_id }) => version_id === currentId);
+	const recent = data.items
+		.filter(
+			(version) =>
+				version !== latest &&
+				matches(`v${version.version_number} ${version.title}`, query),
+		)
+		.slice(-8)
+		.reverse();
+	return (
+		<>
+			{latest && (
+				<SwitcherGroup label={t`Current version`}>
+					<VersionItem
+						version={latest}
+						link={<Link {...placeLink(project, name, null, place)} />}
+						mark={readOnly === null && <CheckIcon />}
+					/>
+				</SwitcherGroup>
+			)}
+			{recent.length > 0 ? (
+				<SwitcherGroup label={t`Recent`}>
+					{recent.map((version) => (
+						<VersionItem
+							key={version.version_id}
+							version={version}
+							link={
+								<Link
+									{...placeLink(project, name, version.version_id, place)}
+								/>
+							}
+							mark={
+								version.version_id === readOnly?.version_id && (
+									<span className="text-xs text-muted-foreground">{t`viewing`}</span>
+								)
+							}
+						/>
+					))}
+				</SwitcherGroup>
+			) : (
+				query.trim() !== "" &&
+				!(
+					latest && matches(`v${latest.version_number} ${latest.title}`, query)
+				) && <NoMatch>{t`No versions match “${query.trim()}”`}</NoMatch>
+			)}
+		</>
+	);
+}
+
+export function VersionBadge({
+	project,
+	name,
+}: {
+	project: string;
+	name: string;
+}) {
+	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
+	const readOnly = useReadOnlyVersion();
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const keepsHistory = keepsNetworkHistory(capabilities.data);
+	const [query, setQuery] = useState("");
+	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const currentId = network.data?.version_id;
+	const current = useQuery({
+		...getGetNetworkVersionQueryOptions(project, name, currentId ?? ""),
+		enabled: readOnly === null && currentId !== undefined,
+	});
+	const number = readOnly?.version_number ?? current.data?.version_number;
+	const locked = readOnly !== null && keepsHistory;
+	if (number === undefined) return null;
+
+	return (
+		<Switcher
+			label={t`Version ${i18n.number(number)}, open versions`}
+			className="ms-1.5 h-7 shrink-0 bg-foreground/5 ps-2.5 pe-2 font-medium text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10"
+			trigger={
+				<>
+					{locked && <LockIcon className="size-3.5 shrink-0" />}
+					<span>
+						{locked
+							? t`V${i18n.number(number)} · Read-only`
+							: t`V${i18n.number(number)}`}
+					</span>
+					<ChevronDownIcon className="size-4 shrink-0 text-foreground-secondary" />
+				</>
+			}
+			search={keepsHistory ? t`Filter versions` : undefined}
+			query={{ value: query, onValueChange: setQuery }}
+			onIntent={
+				keepsHistory
+					? () =>
+							void queryClient.prefetchQuery(
+								getListNetworkVersionsQueryOptions(project, name),
+							)
+					: undefined
+			}
+			footer={[
+				...(keepsHistory
+					? [
+							{
+								label: t`Open History`,
+								Icon: HistoryIcon,
+								link: (
+									<Link
+										to="/projects/$project/networks/$name/versions"
+										params={{ project, name }}
+									/>
+								),
+							},
+						]
+					: []),
+				{ label: t`Make a copy…`, Icon: CopyIcon, link: null },
+			]}
+		>
+			{keepsHistory ? (
+				<VersionList project={project} name={name} query={query} />
+			) : undefined}
+		</Switcher>
+	);
+}

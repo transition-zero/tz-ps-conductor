@@ -1,42 +1,41 @@
 import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
-import { useQueryClient } from "@tanstack/react-query";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import {
+	getNetworkOutputSeriesCsv,
+	getNetworkSeriesCsv,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
-import { toast } from "sonner";
-import { typeLabel } from "#/features/components/type-label";
+import { savedName } from "#/features/components/draft/record";
+import { SaveDraftDialog } from "#/features/components/save/save-draft-dialog";
 import { readProblem } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import { formatCount, plural } from "#/lib/format-number";
 import { progressToast } from "#/lib/progress-toast";
 import { saveFile } from "#/lib/save-file";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
 import { Button } from "#/ui/components/button";
-import { seriesHeader, writeWideCsv } from "./csv";
 import { ImportSheetDialog } from "./import-sheet-dialog";
-import { withEditedValues } from "./series-cells";
 import type { SeriesCells } from "./series-draft";
-import {
-	attributeSeriesQueryOptions,
-	readAttributeSeries,
-} from "./series-read";
-import { PAGE_SIZE } from "./series-set";
+import { outputTable } from "./track-series";
 
 export function saveCsv(fileName: string, text: string) {
 	saveFile(fileName, new Blob([text], { type: "text/csv" }));
 }
 
-export const DOWNLOAD_CAP = 10_000_000;
+// The server writes the file from the version the board shows, so it holds only saved
+// values: with unsaved edits to the input in the draft, or a matched `drafted` component
+// that the draft creates with a series, the whole draft is saved first and the file is
+// written from the version that save leaves current, under the names it gave the
+// matched components.
+const NONE: readonly string[] = [];
 
-// Only the matched components that hold a series are columns, so the file reads
-// back through Upload for all as unchanged. Every page is read at the first's version.
-// The draft's cells go over the saved values, and a matched component the draft gives
-// a series is a column too, blank where the draft sets nothing.
 export function DownloadMatchedButton({
 	network,
 	type,
 	field,
 	matched,
+	drafted = NONE,
 	held,
 	edits,
 	version,
@@ -45,141 +44,79 @@ export function DownloadMatchedButton({
 	type: string;
 	field: FieldDescription;
 	matched: readonly string[];
+	drafted?: readonly string[];
 	held: Readonly<Record<string, number>>;
 	edits: Readonly<Record<string, SeriesCells>>;
-	version?: string;
+	version: string;
 }) {
 	const [busy, setBusy] = useState(false);
+	const [saving, setSaving] = useState(false);
+	const unsaved =
+		drafted.length > 0 ||
+		Object.values(edits).some((cells) => Object.keys(cells).length > 0);
 	const holders = matched.filter((name) => held[name] !== undefined);
-	const written = matched.filter(
-		(name) =>
-			held[name] !== undefined || Object.keys(edits[name] ?? {}).length > 0,
-	);
-	const download = async () => {
-		const values = holders.reduce((sum, name) => sum + (held[name] ?? 0), 0);
-		if (values > DOWNLOAD_CAP) {
-			toast.error(
-				`The ${plural(holders.length, "series", "series")} hold ${formatCount(values)} values, over the limit of ${formatCount(DOWNLOAD_CAP)}. Filter to fewer.`,
-			);
-			return;
-		}
+	const writeCsv = field.is_output
+		? getNetworkOutputSeriesCsv
+		: getNetworkSeriesCsv;
+	const download = async (at: string, components: readonly string[]) => {
 		setBusy(true);
 		const progress = progressToast();
+		progress.pending(
+			`Writing the CSV of ${plural(components.length, "component")}…`,
+			{ dismissible: false },
+		);
 		try {
-			const columns = new Map<string, ExtendedFloat[]>();
-			let timesteps = network.timesteps ?? [];
-			let pinned = version;
-			for (let first = 0; first < holders.length; first += PAGE_SIZE) {
-				progress.pending(
-					`Reading ${formatCount(first)} of ${plural(holders.length, "series", "series")}…`,
-					{ dismissible: false },
-				);
-				const names = holders.slice(first, first + PAGE_SIZE);
-				const read = await readAttributeSeries(
-					{
-						project: network.project,
-						network: network.name,
-						type,
-						attribute: field.name,
-						version: pinned,
-						components: names,
-					},
-					names.length,
-				);
-				pinned = read.version_id;
-				timesteps = read.timesteps;
-				for (const [name, values] of Object.entries(read.series)) {
-					columns.set(name, values);
-				}
+			const file = await writeCsv(network.project, network.name, {
+				type,
+				attribute: field.name,
+				components: [...components],
+				version: at,
+			});
+			saveFile(`${type}-${field.name}.csv`, file);
+			if (field.is_output) {
+				track("results_downloaded", {
+					table: outputTable(type, field.name),
+				});
 			}
-			saveCsv(
-				`${type}-${field.name}.csv`,
-				writeWideCsv(
-					written.map((name) => seriesHeader(name, field.unit)),
-					timesteps,
-					written.map((name) =>
-						withEditedValues(
-							columns.get(name) ?? new Array<ExtendedFloat>(timesteps.length),
-							edits[name] ?? {},
-						),
-					),
-				),
-			);
-			progress.succeed(
-				`Downloaded ${plural(written.length, "series", "series")}.`,
-			);
+			progress.succeed(`Downloaded the CSV of ${field.name}.`);
 		} catch (error) {
-			progress.fail(readProblem(error)?.detail ?? "Could not read the series.");
+			progress.fail(
+				readProblem(error)?.detail ?? "Could not download the series.",
+			);
 		} finally {
 			setBusy(false);
 		}
 	};
 	return (
-		<Button
-			variant="outline"
-			size="sm"
-			disabled={busy || written.length === 0}
-			onClick={() => void download()}
-		>
-			<DownloadSimpleIcon data-icon="inline-start" />
-			Download CSV of the {formatCount(matched.length)} matched
-		</Button>
-	);
-}
-
-export function DownloadAllButton({
-	network,
-	type,
-	field,
-	components,
-	version,
-}: {
-	network: Network;
-	type: string;
-	field: FieldDescription;
-	components: readonly string[] | undefined;
-	version?: string;
-}) {
-	const queryClient = useQueryClient();
-	const downloadAll = async (names: readonly string[]) => {
-		try {
-			const read = await queryClient.fetchQuery(
-				attributeSeriesQueryOptions(
-					{
-						project: network.project,
-						network: network.name,
-						type,
-						attribute: field.name,
-						version,
-					},
-					names.length,
-					field.is_output,
-				),
-			);
-			saveCsv(
-				`${type}-${field.name}.csv`,
-				writeWideCsv(
-					names.map((name) => seriesHeader(name, field.unit)),
-					read.timesteps,
-					names.map((name) => read.series[name]),
-				),
-			);
-		} catch (error) {
-			toast.error(readProblem(error)?.detail ?? "Could not read the series.");
-		}
-	};
-	return (
-		<Button
-			variant="outline"
-			size="sm"
-			disabled={
-				(network.timesteps ?? []).length === 0 || components === undefined
-			}
-			onClick={() => components && void downloadAll(components)}
-		>
-			<DownloadSimpleIcon data-icon="inline-start" />
-			Download all {typeLabel(type)}
-		</Button>
+		<>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={busy || (holders.length === 0 && !unsaved)}
+				onClick={() =>
+					unsaved ? setSaving(true) : void download(version, matched)
+				}
+			>
+				<DownloadSimpleIcon data-icon="inline-start" />
+				Download CSV of the {formatCount(matched.length + drafted.length)}{" "}
+				matched
+			</Button>
+			<SaveDraftDialog
+				project={network.project}
+				network={network.name}
+				heading="Save the draft before downloading"
+				open={saving}
+				onOpenChange={setSaving}
+				onSaved={(saved, draft) =>
+					void download(
+						saved,
+						[...matched, ...drafted].flatMap(
+							(name) => savedName(draft, { type, name }) ?? [],
+						),
+					)
+				}
+			/>
+		</>
 	);
 }
 
@@ -189,6 +126,7 @@ export function ImportSheetButton({
 	componentType,
 	field,
 	components,
+	unsaved,
 	held,
 	version,
 }: {
@@ -197,6 +135,7 @@ export function ImportSheetButton({
 	componentType: string;
 	field: FieldDescription;
 	components: readonly ComponentBody[];
+	unsaved?: readonly string[];
 	held: Readonly<Record<string, number>>;
 	version: string;
 }) {
@@ -218,6 +157,7 @@ export function ImportSheetButton({
 				componentType={componentType}
 				field={field}
 				components={components}
+				{...(unsaved !== undefined && { unsaved })}
 				held={held}
 				version={version}
 				open={open}

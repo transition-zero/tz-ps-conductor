@@ -8,6 +8,7 @@ on, so neither drifts.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import time
@@ -27,6 +28,7 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
     ProjectWarehouse,
     SolveResult,
+    StepSave,
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -34,7 +36,9 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _paths
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
+    AuthoringStep,
     ComponentKey,
     ComponentModel,
     ComponentSelection,
@@ -46,7 +50,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkStatus,
+    NetworkSummary,
+    NetworkSummaryPage,
     Parameter,
     ParameterType,
     ProjectModel,
@@ -65,6 +72,7 @@ KEY = NetworkKey(project="acme", name="baseline")
 RUN = "run-1"
 OTHER_RUN = "run-2"
 ATTEMPT = "job-1"
+STEP = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
 
 
 def _network() -> NetworkModel:
@@ -556,6 +564,23 @@ class TestUpdateArgumentsMisuse:
         with pytest.raises(ValueError, match="expected_version_id"):
             stored.update(KEY, _network(), "save", expected_version_id=VersionId.LATEST)
 
+    def test_a_step_save_without_a_named_parent_is_refused(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(ValueError, match="parent_version_id"):
+            stored.update(KEY, StepSave(_network(), STEP), "workflow save")
+
+    def test_a_step_save_naming_an_expected_version_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        parent = stored.get_version(KEY).version.version_id
+        with pytest.raises(ValueError, match="expected_version_id"):
+            stored.update(
+                KEY,
+                StepSave(_network(), STEP),
+                "workflow save",
+                parent_version_id=parent,
+                expected_version_id=parent,
+            )
+
 
 _ONE_CLOCK_TICK_NS = 1_700_000_000_000_000_000
 
@@ -747,9 +772,6 @@ class TestTheConstraintsAreStored:
         # Assert
         assert networks.get_version(KEY).network.constraints == (CAP, FLOOR)
         assert networks.get_record(KEY).constraints == (CAP, FLOOR)
-        assert [record.constraints for record in networks.list_records(KEY.project)] == [
-            (CAP, FLOOR)
-        ]
 
     def test_each_version_reads_its_own(
         self, stored: NetworkWarehouse, keeps_every_version: bool
@@ -1179,15 +1201,15 @@ class TestGetRecord:
         # Assert
         assert record.component_counts == {"Bus": 2, "bus": 1}
 
-    def test_a_listed_record_counts_the_components_too(self, stored: NetworkWarehouse) -> None:
+    def test_a_listed_summary_counts_the_components_too(self, stored: NetworkWarehouse) -> None:
         # Arrange
         stored.update(KEY, _with_components(("Generator", "gas")), "add")
 
         # Act
-        (record,) = stored.list_records(KEY.project)
+        (summary,) = stored.list_summaries(limit=10).items
 
         # Assert
-        assert record.component_counts == {"Generator": 1}
+        assert summary.component_counts == {"Generator": 1}
 
     def test_a_component_with_a_blank_type_is_not_counted(self, stored: NetworkWarehouse) -> None:
         # Arrange
@@ -1333,6 +1355,7 @@ class _FrameworkWithAnOutputConstant(Framework):
             series_support=SeriesSupport.NONE,
             display_name="p_nom_opt",
             is_output_field=True,
+            kind=AttributeKind.RESULT,
         )
         return (
             ComponentType(name="Bus", framework_name=self.name, url_token="buses"),
@@ -1690,6 +1713,19 @@ class TestDelete:
         # Assert
         assert info.version_number == 1
         assert [version.version_id for version in stored.list_versions(KEY)] == [info.version_id]
+
+    def test_a_recreated_network_gives_an_earlier_version_id_again_only_where_the_warehouse_says(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        earlier = stored.get_record(KEY).version.version_id
+        stored.delete(KEY)
+
+        # Act
+        info = stored.add(_network(), "create network")
+
+        # Assert
+        assert (info.version_id != earlier) is stored.has_unique_version_ids
 
     def test_the_emptied_project_can_be_deleted(
         self, stored: NetworkWarehouse, projects: ProjectWarehouse
@@ -2112,3 +2148,544 @@ class TestAnImportNamesItself:
 
     def test_a_network_created_without_an_import_names_none(self, stored: NetworkWarehouse) -> None:
         assert stored.get_version(KEY).version.authoring_import_id is None
+
+
+def _saved_by_a_step(
+    stored: NetworkWarehouse,
+    parent: VersionId,
+    *,
+    step: AuthoringStep = STEP,
+    network: NetworkModel | None = None,
+) -> VersionInfo:
+    return stored.update(
+        KEY, StepSave(network or _network(), step), "workflow save", parent_version_id=parent
+    )
+
+
+def _edited_while_the_workflow_ran(stored: NetworkWarehouse) -> VersionInfo:
+    edited = _network()
+    edited.timesteps = ("a", "b")
+    return stored.update(KEY, edited, "an edit while the workflow ran")
+
+
+class TestAStepSave:
+    """A workflow step saves a whole network under the rule of a run's save: the version is
+    a child of the version the run pinned, it becomes the current version only while that
+    version is still current, and it never raises a version conflict."""
+
+    def test_the_version_holds_the_network_the_step_saved(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        parent = stored.get_version(KEY).version.version_id
+
+        # Act
+        _saved_by_a_step(stored, parent, network=_with_components(("Generator", "gas")))
+
+        # Assert
+        held = stored.get_version(KEY).network.list_components("Generator")
+        assert [component.name for component in held] == ["gas"]
+
+    def test_every_read_of_the_version_names_the_step_that_wrote_it(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        parent = stored.get_version(KEY).version.version_id
+
+        # Act
+        written = _saved_by_a_step(stored, parent)
+
+        # Assert
+        read = (
+            written,
+            stored.get_version(KEY).version,
+            stored.get_version(KEY, version_id=written.version_id).version,
+            stored.get_record(KEY).version,
+            stored.list_versions(KEY)[-1],
+        )
+        expected = STEP if keeps_every_version else None
+        assert [version.authoring_step for version in read] == [expected] * 5
+
+    def test_a_save_nobody_overtook_becomes_the_current_version(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        parent = stored.get_version(KEY).version.version_id
+
+        written = _saved_by_a_step(stored, parent)
+
+        assert stored.get_record(KEY).version.version_id == written.version_id
+
+    def test_a_save_after_another_save_keeps_both_versions(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        theirs = _edited_while_the_workflow_ran(stored)
+
+        # Act
+        written = _saved_by_a_step(stored, pinned)
+
+        # Assert
+        current = stored.get_record(KEY).version
+        if keeps_every_version:
+            listed = [version.version_id for version in stored.list_versions(KEY)]
+            assert current.version_id == theirs.version_id
+            assert {theirs.version_id, written.version_id} <= set(listed)
+            assert written.parent_version_id == pinned
+        else:
+            # One version and no genealogy: the save overwrites, as a run's save does.
+            assert current.version_id == written.version_id
+            assert stored.get_version(KEY).network.timesteps == ()
+
+    def test_a_replayed_save_answers_the_version_the_first_call_wrote(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        written = _saved_by_a_step(stored, pinned)
+        theirs = _edited_while_the_workflow_ran(stored)
+        count = len(stored.list_versions(KEY))
+
+        # Act
+        replayed = _saved_by_a_step(stored, pinned)
+
+        # Assert
+        if keeps_every_version:
+            assert replayed.version_id == written.version_id
+            assert len(stored.list_versions(KEY)) == count
+            assert stored.get_record(KEY).version.version_id == theirs.version_id
+        else:
+            # Nothing records which step wrote the one version, so a replay rewrites it.
+            assert stored.get_record(KEY).version.version_id == replayed.version_id
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            AuthoringStep(workflow_run_id="workflow-run-1", step_key="save-again"),
+            AuthoringStep(workflow_run_id="workflow-run-2", step_key="save"),
+        ],
+        ids=["another-step-of-the-run", "the-same-step-of-another-run"],
+    )
+    def test_another_step_writes_its_own_version(
+        self, stored: NetworkWarehouse, keeps_every_version: bool, other: AuthoringStep
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        first = _saved_by_a_step(stored, pinned)
+
+        # Act
+        second = _saved_by_a_step(stored, pinned, step=other)
+
+        # Assert
+        assert second.version_id != first.version_id
+        if keeps_every_version:
+            assert second.authoring_step == other
+
+    def test_two_steps_whose_ids_join_to_one_text_write_two_versions(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        first = _saved_by_a_step(
+            stored, pinned, step=AuthoringStep(workflow_run_id="w/x", step_key="save")
+        )
+
+        # Act
+        second = _saved_by_a_step(
+            stored, pinned, step=AuthoringStep(workflow_run_id="w", step_key="x/save")
+        )
+
+        # Assert
+        assert second.version_id != first.version_id
+        if keeps_every_version:
+            assert second.authoring_step == AuthoringStep(workflow_run_id="w", step_key="x/save")
+
+    def test_one_step_writes_a_version_of_each_network_it_saves(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        second = NetworkKey(project=KEY.project, name="second")
+        network = NetworkModel(
+            project_name=second.project, name=second.name, framework_name="pypsa"
+        )
+        stored.add(network, "create network")
+        _saved_by_a_step(stored, stored.get_version(KEY).version.version_id)
+        network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+
+        # Act
+        written = stored.update(
+            second,
+            StepSave(network, STEP),
+            "workflow save",
+            parent_version_id=stored.get_version(second).version.version_id,
+        )
+
+        # Assert
+        held = stored.get_version(second).network.list_components("Generator")
+        assert [component.name for component in held] == ["gas"]
+        assert stored.get_record(second).version.version_id == written.version_id
+
+
+class TestAStepNamesTheNetworkItCreated:
+    """Every backend keeps it on the first version: a replayed save reads it to find the
+    network it created."""
+
+    CREATED = NetworkKey(project=KEY.project, name="raised")
+
+    def _created(self, stored: NetworkWarehouse) -> VersionInfo:
+        network = NetworkModel(
+            project_name=self.CREATED.project, name=self.CREATED.name, framework_name="pypsa"
+        )
+        return stored.add(network, "workflow save", authoring_step=STEP)
+
+    def test_every_read_of_the_first_version_names_the_step(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        info = self._created(stored)
+
+        # Act
+        read = (
+            info,
+            stored.get_version(self.CREATED).version,
+            stored.get_version(self.CREATED, version_id=info.version_id).version,
+            stored.get_record(self.CREATED).version,
+            stored.list_versions(self.CREATED)[0],
+        )
+
+        # Assert
+        assert [version.authoring_step for version in read] == [STEP] * 5
+
+    def test_a_later_version_names_no_step(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        self._created(stored)
+
+        # Act
+        later = stored.update(self.CREATED, stored.get_version(self.CREATED).network, "edit")
+
+        # Assert
+        assert later.authoring_step is None
+        assert stored.list_versions(self.CREATED)[-1].authoring_step is None
+
+    def test_a_later_save_by_the_same_step_stores_its_edit(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        first = self._created(stored)
+        edited = stored.get_version(self.CREATED).network
+        edited.timesteps = ("a", "b")
+
+        # Act
+        stored.update(
+            self.CREATED,
+            StepSave(edited, STEP),
+            "workflow save",
+            parent_version_id=first.version_id,
+        )
+
+        # Assert
+        assert stored.get_version(self.CREATED).network.timesteps == ("a", "b")
+
+    def test_a_network_a_person_created_names_no_step(self, stored: NetworkWarehouse) -> None:
+        assert stored.get_version(KEY).version.authoring_step is None
+
+
+class _Tools(NamedTuple):
+    networks: NetworkWarehouse
+    projects: ProjectWarehouse
+    record_run: Callable[[str], None]
+    build_solved_handover: Callable[..., Any]
+    renames_networks: bool
+
+
+def _add_network(tools: _Tools, project: str, name: str) -> NetworkKey:
+    if not tools.projects.exists(project):
+        tools.projects.create(ProjectModel(name=project))
+    network = NetworkModel(project_name=project, name=name, framework_name="pypsa")
+    tools.networks.add(network, "create network")
+    return NetworkKey(project, name)
+
+
+def _change_nothing(tools: _Tools) -> None:
+    return None
+
+
+def _solve_a_network(tools: _Tools) -> None:
+    tools.record_run(RUN)
+    key = NetworkKey("acme", "early")
+    parent = tools.networks.get_version(key).version.version_id
+    solved = tools.build_solved_handover(prefix="handover/job-1/output")
+    result = SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT), solved.handover)
+    tools.networks.update(key, result, "results", parent_version_id=parent)
+
+
+def _rename_a_network(tools: _Tools) -> None:
+    if tools.renames_networks:
+        tools.networks.rename(NetworkKey("acme", "early"), "renamed")
+
+
+def _copy_a_network(tools: _Tools) -> None:
+    if not tools.projects.exists("zeta"):
+        tools.projects.create(ProjectModel(name="zeta"))
+    network = NetworkModel(project_name="zeta", name="copy", framework_name="pypsa")
+    source = tools.networks.get_record(NetworkKey("acme", "early")).version.version_id
+    copied_from = CopiedFrom(project="acme", network="early", version_id=source)
+    tools.networks.add(network, "copy", copied_from=copied_from)
+
+
+def _restore_a_version(tools: _Tools) -> None:
+    key = NetworkKey("acme", "early")
+    first = tools.networks.get_record(key).version.version_id
+    tools.networks.update(key, _network(), "add wind")
+    tools.networks.update(key, _network(), "restore", restored_from=first)
+
+
+def _delete_a_network(tools: _Tools) -> None:
+    tools.networks.delete(NetworkKey("acme", "early"))
+
+
+_CHANGES = [
+    pytest.param(_change_nothing, id="unchanged"),
+    pytest.param(_solve_a_network, id="after-a-solve"),
+    pytest.param(_rename_a_network, id="after-a-rename"),
+    pytest.param(_copy_a_network, id="after-a-copy"),
+    pytest.param(_restore_a_version, id="after-a-restore"),
+    pytest.param(_delete_a_network, id="after-a-delete"),
+]
+
+
+@pytest.fixture()
+def tools(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    record_run: Callable[[str], None],
+    build_solved_handover: Callable[..., Any],
+    renames_networks: bool,
+) -> _Tools:
+    return _Tools(networks, projects, record_run, build_solved_handover, renames_networks)
+
+
+def _add_the_listed_networks(tools: _Tools) -> None:
+    for project, name in [("zeta", "central"), ("acme", "later"), ("acme", "early")]:
+        _add_network(tools, project, name)
+
+
+def _read_every_summary(networks: NetworkWarehouse) -> list[NetworkSummary]:
+    page = networks.list_summaries(limit=100)
+    assert page.total == len(page.items)
+    return list(page.items)
+
+
+def _list_keys_in_name_order(networks: NetworkWarehouse) -> list[NetworkKey]:
+    return sorted(networks.list(), key=lambda key: (key.project or "_unassigned", key.name))
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_sorts_by_project_then_name(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+    change(tools)
+
+    # Act
+    page = tools.networks.list_summaries(NetworkOrder.NAME, limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+
+
+def test_list_summaries_sorts_by_project_then_name_unchanged(tools: _Tools) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+
+    # Act
+    page = tools.networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("acme", "early"),
+        NetworkKey("acme", "later"),
+        NetworkKey("zeta", "central"),
+    ]
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_sorts_the_unassigned_project_as_its_token(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    for project, name in [("Beta", "solo"), ("", "loose"), ("acme", "early")]:
+        _add_network(tools, project, name)
+    change(tools)
+
+    # Act
+    page = tools.networks.list_summaries(NetworkOrder.NAME, limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+
+
+def test_list_summaries_sorts_the_unassigned_project_as_its_token_unchanged(
+    tools: _Tools,
+) -> None:
+    # Arrange
+    for project, name in [("Beta", "solo"), ("", "loose"), ("acme", "early")]:
+        _add_network(tools, project, name)
+
+    # Act
+    page = tools.networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("Beta", "solo"),
+        NetworkKey("", "loose"),
+        NetworkKey("acme", "early"),
+    ]
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_lists_the_newest_update_first(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+    change(tools)
+    time.sleep(1.1)  # git dates a commit to the whole second
+    newest = _add_network(tools, "zeta", "newest")
+
+    # Act
+    page = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_FIRST, limit=100)
+
+    # Assert
+    assert page.items[0].key == newest
+    updated = [summary.updated_at for summary in page.items]
+    assert updated == sorted(updated, reverse=True)
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_breaks_a_tie_by_project_then_name(
+    tools: _Tools,
+    change: Callable[[_Tools], None],
+    records_a_rename_version: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    if not records_a_rename_version:
+        pytest.skip("only git dates every save to the same second")
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "1767225600 +0000")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "1767225600 +0000")
+    _add_the_listed_networks(tools)
+    change(tools)
+
+    # Act
+    page = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_FIRST, limit=100)
+
+    # Assert
+    assert len({summary.updated_at for summary in page.items}) == 1
+    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_pages_and_counts_every_network(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+    change(tools)
+    every = _read_every_summary(tools.networks)
+
+    # Act
+    page = tools.networks.list_summaries(NetworkOrder.NAME, limit=1, offset=1)
+
+    # Assert
+    assert page == NetworkSummaryPage(items=(every[1],), total=len(every))
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_answers_the_summary_fields(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+    change(tools)
+
+    # Act
+    summaries = _read_every_summary(tools.networks)
+
+    # Assert
+    records = [tools.networks.get_record(summary.key) for summary in summaries]
+    assert summaries == [
+        NetworkSummary(
+            key=record.key,
+            framework_name=record.framework_name,
+            created_at=record.created_at,
+            updated_at=record.version.created_at,
+            version_id=record.version.version_id,
+            status=record.version.status,
+            component_counts=record.component_counts,
+            snapshot_count=len(record.timesteps),
+        )
+        for record in records
+    ]
+
+
+def test_list_summaries_of_an_empty_warehouse(networks: NetworkWarehouse) -> None:
+    assert networks.list_summaries(limit=50) == NetworkSummaryPage(items=(), total=0)
+
+
+def test_list_summaries_leaves_out_an_unreadable_network(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    corrupt_a_network: Callable[[NetworkKey], None],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    tools = _Tools(networks, projects, lambda run_id: None, lambda **_: None, False)
+    _add_network(tools, "acme", "baseline")
+    _add_network(tools, "acme", "central")
+    corrupt_a_network(NetworkKey("acme", "baseline"))
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        page = networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey("acme", "central")]
+    assert page.total == 1
+    assert any(
+        record.levelno == logging.WARNING and "left network" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+MALFORMED_BASELINE_DOCUMENTS = [
+    pytest.param(None, id="null-network"),
+    pytest.param(
+        {"project_name": "acme", "name": "baseline", "framework_name": "pypsa", "components": [1]},
+        id="number-component",
+    ),
+    pytest.param(
+        {
+            "project_name": "acme",
+            "name": "baseline",
+            "framework_name": "pypsa",
+            "components": ["x"],
+        },
+        id="string-component",
+    ),
+]
+
+
+@pytest.mark.parametrize("document", MALFORMED_BASELINE_DOCUMENTS)
+def test_list_summaries_leaves_out_a_malformed_network(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    overwrite_a_network_document: Callable[[NetworkKey, Any], None],
+    document: Any,
+) -> None:
+    # Arrange
+    tools = _Tools(networks, projects, lambda run_id: None, lambda **_: None, False)
+    _add_network(tools, "acme", "baseline")
+    _add_network(tools, "acme", "central")
+    overwrite_a_network_document(NetworkKey("acme", "baseline"), document)
+
+    # Act
+    page = networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey("acme", "central")]

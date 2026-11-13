@@ -5,15 +5,16 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import JobStatus, NetworkModel, NetworkRef
+from tz_ps_datawarehouse import RunRequest
+from tz_ps_models import JobStatus, NetworkModel, NetworkRef, NewVersionTarget, StoredVersionInput
 from tz_ps_runner import Runner
 
+from tests.support.waits import wait_until
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     build_logging_config,
@@ -26,7 +27,6 @@ from tz_ps_composer.dependencies import (
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
-_SOLVE_TIMEOUT_SECONDS = 60.0
 _CALLIOPE_FIXTURE = (
     Path(__file__).resolve().parent / "fixtures" / "calliope" / "transmission_only_outputs.nc"
 )
@@ -68,17 +68,19 @@ def _store_calliope_network() -> NetworkRef:
 
 
 def _solve_to_its_outcome(runner: Runner, network: NetworkRef) -> tuple[str, str]:
-    run_id = runner.solve(network, {})
-    deadline = time.monotonic() + _SOLVE_TIMEOUT_SECONDS
-    while runner.find_outcome(run_id) is None:
-        assert time.monotonic() < deadline, "the solve did not finish in time"
-        time.sleep(0.01)
+    run_id = runner.solve(
+        RunRequest(
+            method="optimize", input=StoredVersionInput(network=network), target=NewVersionTarget()
+        )
+    )
+    wait_until(lambda: runner.find_outcome(run_id) is not None, "the solve's outcome")
     job_id = runner.get_latest_job(run_id).job_id
     # The store logs a job's finish after it commits the outcome, so the outcome can be
     # readable before that line is in the file.
-    while not any(f"job '{job_id}' finished " in line for line in _read_log_lines()):
-        assert time.monotonic() < deadline, "the job's finish was not logged in time"
-        time.sleep(0.01)
+    wait_until(
+        lambda: any(f"job '{job_id}' finished " in line for line in _read_log_lines()),
+        "the job's finish line",
+    )
     return run_id, job_id
 
 

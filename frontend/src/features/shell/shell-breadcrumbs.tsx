@@ -5,15 +5,19 @@ import {
 	useMatchRoute,
 	useParams,
 } from "@tanstack/react-router";
-import type { ReactElement, ReactNode } from "react";
-import { typeMaps, typeNameOf } from "#/features/components/type-label";
-import { FrameworkPicker } from "#/features/frameworks/framework-picker";
-import { projectLabel } from "#/features/projects/reserved-project";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import { getGetWorkflowRunQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import type { ReactElement, ReactNode } from "react";
+import { typeMaps, typeNameOf } from "#/features/components/type-label";
+import { projectLabel } from "#/features/projects/reserved-project";
+import { useRunTitle } from "#/features/runs/run-title";
+import { workflowRunName } from "#/features/workflow-runs/workflow-run-status";
 import {
 	Breadcrumb,
 	BreadcrumbItem,
@@ -22,17 +26,15 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "#/ui/components/breadcrumb";
+import { CrumbText, titleFromText } from "./crumb-picker";
 import { NetworkPicker, TypePicker } from "./network-picker";
 import { ProjectPicker } from "./project-picker";
-import { SECTIONS, sectionOf } from "./section";
-import { SectionSwitcher } from "./section-switcher";
 
 export function ShellBreadcrumbs() {
-	const { project, name, framework, type, attribute, id, version } = useParams({
+	const { project, name, type, id, version } = useParams({
 		strict: false,
 	});
 	const pathname = useLocation({ select: (l) => l.pathname });
-	const section = sectionOf(pathname);
 	const matchRoute = useMatchRoute();
 	const versions = matchRoute({
 		to: "/projects/$project/networks/$name/versions",
@@ -41,56 +43,45 @@ export function ShellBreadcrumbs() {
 	const comparing = matchRoute({
 		to: "/projects/$project/networks/$name/versions/compare",
 	});
+	const statistics = matchRoute({
+		to: "/projects/$project/networks/$name/statistics",
+	});
+	const comparingRuns = matchRoute({ to: "/runs/compare" }) !== false;
 	const seriesSet = matchRoute({
 		to: "/projects/$project/networks/$name/components/$type/series",
 	});
-	const root =
-		SECTIONS.find((entry) => entry.section === section) ?? SECTIONS[0];
+	const workflowRun = matchRoute({ to: "/workflow-runs/$id" });
+	const isNetworkRun = id !== undefined && workflowRun === false;
 
 	return (
-		<Breadcrumb>
-			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
+		<Breadcrumb className="min-w-0">
+			<BreadcrumbList className="flex-nowrap gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
-					{id !== undefined ? (
-						<>
-							<CrumbPage>Runs</CrumbPage>
-							<SectionSwitcher current={section} />
-						</>
+					{pathname === "/runs" ? (
+						<CrumbPage>Runs</CrumbPage>
+					) : isNetworkRun || comparingRuns ? (
+						<BreadcrumbLink
+							render={<Link to="/runs" activeOptions={{ exact: true }} />}
+						>
+							Runs
+						</BreadcrumbLink>
+					) : pathname === "/projects" ? (
+						<CrumbPage>Projects</CrumbPage>
 					) : (
-						<PickerCrumb
-							label={root.label}
-							link={pathname === root.to ? undefined : <Link to={root.to} />}
-							picker={(label) => (
-								<SectionSwitcher current={section} label={label} />
-							)}
-						/>
+						<BreadcrumbLink render={<Link to="/projects" />}>
+							Projects
+						</BreadcrumbLink>
 					)}
 				</BreadcrumbItem>
-				{id !== undefined && (
+				{isNetworkRun && (
 					<Crumb>
-						<CrumbPage>{id}</CrumbPage>
+						<RunCrumb id={id} />
 					</Crumb>
 				)}
-				{framework !== undefined && (
+				{workflowRun !== false && <WorkflowRunCrumbs id={workflowRun.id} />}
+				{comparingRuns && (
 					<Crumb>
-						<PickerCrumb
-							label={framework}
-							link={
-								type === undefined ? undefined : (
-									<Link to="/frameworks/$framework" params={{ framework }} />
-								)
-							}
-							picker={(label) => (
-								<FrameworkPicker current={framework} label={label} />
-							)}
-						/>
-					</Crumb>
-				)}
-				{framework !== undefined && type !== undefined && (
-					<Crumb>
-						<CrumbPage>
-							<TypeLabel framework={framework} urlToken={type} />
-						</CrumbPage>
+						<CrumbPage>Compare</CrumbPage>
 					</Crumb>
 				)}
 				{project !== undefined && (
@@ -113,7 +104,7 @@ export function ShellBreadcrumbs() {
 						<PickerCrumb
 							label={name}
 							link={
-								type === undefined && !versions ? undefined : (
+								type === undefined && !versions && !statistics ? undefined : (
 									<Link
 										to="/projects/$project/networks/$name"
 										params={{ project, name }}
@@ -142,6 +133,11 @@ export function ShellBreadcrumbs() {
 						) : (
 							<CrumbPage>Versions</CrumbPage>
 						)}
+					</Crumb>
+				)}
+				{project !== undefined && name !== undefined && statistics && (
+					<Crumb>
+						<CrumbPage>Statistics</CrumbPage>
 					</Crumb>
 				)}
 				{project !== undefined && name !== undefined && comparing && (
@@ -173,7 +169,7 @@ export function ShellBreadcrumbs() {
 								/>
 							}
 							link={
-								attribute === undefined && !seriesSet ? undefined : (
+								!seriesSet ? undefined : (
 									<Link
 										to="/projects/$project/networks/$name/components/$type"
 										params={{ project, name, type }}
@@ -191,11 +187,6 @@ export function ShellBreadcrumbs() {
 						/>
 					</Crumb>
 				)}
-				{attribute !== undefined && (
-					<Crumb>
-						<CrumbPage>{attribute} series</CrumbPage>
-					</Crumb>
-				)}
 				{seriesSet !== false && (
 					<Crumb>
 						<CrumbPage>Series</CrumbPage>
@@ -206,18 +197,58 @@ export function ShellBreadcrumbs() {
 	);
 }
 
+function RunCrumb({ id }: { id: string }) {
+	const { data: run } = useQuery(getGetRunQueryOptions(id));
+	return (
+		<CrumbPage>{run === undefined ? id : <RunTitle run={run} />}</CrumbPage>
+	);
+}
+
+function RunTitle({ run }: { run: Run }) {
+	return useRunTitle(run);
+}
+
+function WorkflowRunCrumbs({ id }: { id: string }) {
+	const { data: run } = useQuery(getGetWorkflowRunQueryOptions(id));
+	if (run === undefined) {
+		return null;
+	}
+	return (
+		<>
+			{run.project !== null && (
+				<Crumb>
+					<BreadcrumbLink
+						render={
+							<Link to="/projects/$project" params={{ project: run.project }} />
+						}
+						className="min-w-0 truncate"
+					>
+						<CrumbText>{projectLabel(run.project)}</CrumbText>
+					</BreadcrumbLink>
+				</Crumb>
+			)}
+			<Crumb>
+				<CrumbPage>{workflowRunName(run)}</CrumbPage>
+			</Crumb>
+		</>
+	);
+}
+
 function Crumb({ children }: { children: ReactNode }) {
 	return (
 		<>
 			<BreadcrumbSeparator>/</BreadcrumbSeparator>
-			<BreadcrumbItem>{children}</BreadcrumbItem>
+			<BreadcrumbItem className="min-w-0">{children}</BreadcrumbItem>
 		</>
 	);
 }
 
 function CrumbPage({ children }: { children: ReactNode }) {
 	return (
-		<BreadcrumbPage className="px-2 py-1 font-semibold">
+		<BreadcrumbPage
+			ref={titleFromText}
+			className="min-w-0 truncate px-2 py-1 font-semibold"
+		>
 			{children}
 		</BreadcrumbPage>
 	);
@@ -237,7 +268,9 @@ function PickerCrumb({
 	}
 	return (
 		<>
-			<BreadcrumbLink render={link}>{label}</BreadcrumbLink>
+			<BreadcrumbLink render={link} className="min-w-0 truncate">
+				<CrumbText>{label}</CrumbText>
+			</BreadcrumbLink>
 			{picker()}
 		</>
 	);

@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
+# Registry hash: sha256:054b59f59783901f2caf11281c4136effb4044b842b96d144dcff15fa49309af
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Process component model (input fields only)."""
@@ -282,7 +282,7 @@ class Process(ComponentModel):
     min_up_time: int | None = Field(
         default=None,
         description=(
-            "Minimum number of snapshots for status to be 1.  Only used if "
+            "Minimum number of timesteps for status to be 1.  Only used if "
             "`committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
@@ -290,7 +290,7 @@ class Process(ComponentModel):
     min_down_time: int | None = Field(
         default=None,
         description=(
-            "Minimum number of snapshots for status to be 0.  Only used if "
+            "Minimum number of timesteps for status to be 0.  Only used if "
             "`committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
@@ -298,8 +298,8 @@ class Process(ComponentModel):
     up_time_before: int | None = Field(
         default=None,
         description=(
-            "Number of snapshots that the process was online before the first "
-            "optimized snapshot. Replaced by the solved status if earlier snapshots "
+            "Number of timesteps that the process was online before the first "
+            "optimized timestep. Replaced by the solved status if earlier timesteps "
             "were already optimized. Only used if `committable=True`. Does not "
             "consider snapshot weightings."
         ),
@@ -308,8 +308,8 @@ class Process(ComponentModel):
     down_time_before: int | None = Field(
         default=None,
         description=(
-            "Number of snapshots that the process was offline before the first "
-            "optimized snapshot. Replaced by the solved status if earlier snapshots "
+            "Number of timesteps that the process was offline before the first "
+            "optimized timestep. Replaced by the solved status if earlier timesteps "
             "were already optimized. Takes precedence over `up_time_before` if "
             "positive. Only used if `committable=True`. Does not consider snapshot "
             "weightings."

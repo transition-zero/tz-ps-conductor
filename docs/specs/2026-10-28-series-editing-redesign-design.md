@@ -67,9 +67,9 @@ Five boards, A to E. Each is a still of the design canvas.
   #1149).
 - Applying one series to many components.
 - Editing several attributes at once.
-- Output series in D: a solve's series are read from the whole results body
-  (`frontend/src/features/series/series-read.ts:58-70`), so paging saves nothing there. The
-  read-only view of an output keeps today's page until a results read narrows (decision 8).
+- Output series in D were read from the whole results body until the output series reads
+  of `docs/specs/2026-11-02-output-series-reads-design.md`; D now pages them as it pages
+  inputs (decision 8).
 - Changing the time axis, which #754 settled (slice only, once series exist).
 
 ## Why this is not trivial
@@ -344,6 +344,10 @@ version links working.
 
 **Decided:** A, replace both; the old URL redirects to D, keeping `?version=`. By @jdunkerley in chat (2026-10-28).
 
+**Reopened for outputs** by `docs/specs/2026-11-02-output-series-reads-design.md`: D pages an
+output as it pages an input, from `…/results/series` at a named version, with its holders from
+`…/results/series:index`, and the server writes its CSV.
+
 ### 9. What the sheet's other actions become — **Decided**
 
 B shows Load from CSV, Copy from another series and Remove series only. Today's sheet also has
@@ -389,6 +393,12 @@ rare mistake a version restore already covers.
 
 **Decided:** A, cell edits go to the series draft; loads, copies and removals write at once. By @jdunkerley in chat (2026-10-28).
 
+**Revised (2026-11-11):** narrowed by decision 7 of
+`docs/specs/2026-11-10-one-draft-for-components-and-series-design.md`, which chose C: on a
+component the draft creates, Load from CSV and Copy go into the draft as a whole series, since
+there is no saved component to write to. On a saved component they still write at once, and
+Remove and Import a sheet keep A everywhere.
+
 ### 11. Undo when both drafts are on one page — **Decided**
 
 B opens over the type grid, which has the component draft's Undo and Ctrl/Cmd+Z
@@ -402,6 +412,11 @@ B opens over the type grid, which has the component draft's Undo and Ctrl/Cmd+Z
 stores.
 
 **Decided:** A, one history per draft, chosen by focus. By @jdunkerley in chat (2026-10-28).
+
+**Revised (2026-11-11):** reopened by decision 9 of
+`docs/specs/2026-11-10-one-draft-for-components-and-series-design.md`, which chose B: with one
+draft there is one history, in the order of the edits, and Ctrl/Cmd+Z and the bar's Undo step
+back through component and series edits alike, inside B too.
 
 ### 12. How E writes a large sheet — **Decided**
 
@@ -429,6 +444,12 @@ the cap is hit.
 
 **Decided:** A, the matched set in the browser, capped at about 10 M values. By @jdunkerley in chat (2026-10-28).
 
+**Followed by C** (#1287, decided by @jdunkerley 2026-10-29): `POST …/series:csv` takes the type,
+the attribute, the components and the version, and streams the file `writeWideCsv` would write,
+a block of timesteps at a time. D downloads it through the generated client, so a refusal is a
+toast, and with unsaved draft edits it saves the draft first. The browser's cap and its merge of
+the draft into the file are gone.
+
 ### 14. How Copy from another series picks its source — **Decided**
 
 - **Option A: any component and attribute, in any network of the project with an identical axis,**
@@ -455,6 +476,11 @@ component saved.
 **Recommendation:** A with decision 10A; B only with 10B.
 
 **Decided:** A, keep it disabled until the component is saved. By @jdunkerley in chat (2026-10-28).
+
+**Revised (2026-11-11):** reversed by
+`docs/specs/2026-11-10-one-draft-for-components-and-series-design.md` (decisions 6 and 7):
+"Add series" is offered on a created row, and the series is saved with the component in one
+version.
 
 ### Claude's calls
 

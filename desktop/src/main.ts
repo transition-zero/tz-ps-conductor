@@ -9,14 +9,17 @@ import {
 	Menu,
 	type MenuItemConstructorOptions,
 	Notification,
+	session,
 	shell,
 	type WebContents,
 	type WebPreferences,
 } from "electron";
 import electronUpdater from "electron-updater";
+import { saveMovedConfigFile } from "./config-document.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
+import { ProductTips, readUserpilotToken } from "./product-tips.ts";
 import { readSettings } from "./settings.ts";
 import { SettingsController } from "./settings-window/controller.ts";
 import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
@@ -61,6 +64,11 @@ if (app.requestSingleInstanceLock()) {
 }
 
 function run(): void {
+	try {
+		saveMovedConfigFile(process.env, homedir());
+	} catch (error) {
+		console.error(`The config file was not saved: ${(error as Error).message}`);
+	}
 	const settings = readSettings(process.env, {
 		resourcesPath: process.resourcesPath,
 		home: homedir(),
@@ -82,6 +90,19 @@ function run(): void {
 		path.join(app.getPath("userData"), "preferences.json"),
 		app.getVersion(),
 	);
+	const productTips = new ProductTips(
+		readUserpilotToken(app.getAppPath()),
+		preferences,
+		(token) => {
+			// Userpilot cannot be unloaded from a page, so turning it off reloads the page.
+			if (token === undefined) {
+				window?.webContents.reload();
+			} else {
+				window?.webContents.send("product-tips:token", token);
+			}
+		},
+	);
+	let showingNotice = false;
 	const updater = createUpdater();
 	const updates = new UpdateController({
 		platform: process.platform,
@@ -146,6 +167,7 @@ function run(): void {
 	});
 	const settingsWindow = new SettingsWindow(
 		settingsController,
+		productTips,
 		() => settings.logDirectory,
 		app.isPackaged ? undefined : DEV_ICON,
 	);
@@ -154,6 +176,25 @@ function run(): void {
 		console.log(`Backend ${pid} listening at ${url}`);
 		backendOrigin = new URL(url).origin;
 		void window?.loadURL(url);
+		void showProductTipsNotice();
+	}
+
+	async function showProductTipsNotice(): Promise<void> {
+		if (showingNotice || !productTips.needsNotice) {
+			return;
+		}
+		showingNotice = true;
+		const response = await showMessage({
+			type: "info",
+			message: "Composer shows product tips and surveys",
+			detail:
+				"It uses Userpilot to show tips, checklists and short surveys. Userpilot receives an anonymous id for this install, which kind of page you are on, and what you do in its tips and surveys. It receives no project, network or file names, and none of your model data.\n\nTo turn this off, open Settings, then Diagnostics.",
+			buttons: ["OK", "Turn Off"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		showingNotice = false;
+		productTips.dismissNotice(response === 1);
 	}
 
 	async function offerLog(): Promise<void> {
@@ -423,15 +464,26 @@ function run(): void {
 		);
 	}
 
-	function handleUpdates(): void {
-		const fromBackend =
-			<T>(handler: (...args: unknown[]) => T) =>
-			(event: IpcMainInvokeEvent, ...args: unknown[]): T => {
-				if (!isBackend(event.senderFrame?.url ?? "")) {
-					throw new Error("Only Composer's own pages may use the updater");
-				}
-				return handler(...args);
-			};
+	function fromBackend<T>(
+		handler: (...args: unknown[]) => T,
+	): (event: IpcMainInvokeEvent, ...args: unknown[]) => T {
+		return (event, ...args) => {
+			if (!isBackend(event.senderFrame?.url ?? "")) {
+				throw new Error("Only Composer's own pages may use the desktop bridge");
+			}
+			return handler(...args);
+		};
+	}
+
+	function handleBridge(): void {
+		ipcMain.handle(
+			"product-tips:token",
+			fromBackend(() => productTips.token),
+		);
+		ipcMain.handle(
+			"product-tips:stop",
+			fromBackend(() => productTips.stop()),
+		);
 		ipcMain.handle(
 			"updates:get-state",
 			fromBackend(() => updates.state),
@@ -559,7 +611,10 @@ function run(): void {
 		if (!app.isPackaged) {
 			app.dock?.setIcon(DEV_ICON);
 		}
-		handleUpdates();
+		session.defaultSession.webRequest.onBeforeRequest((details, callback) =>
+			callback({ cancel: !productTips.allows(details.url) }),
+		);
+		handleBridge();
 		buildMenu();
 		window = createWindow();
 		supervisor.start();

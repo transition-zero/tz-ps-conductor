@@ -63,6 +63,10 @@ if TYPE_CHECKING:
 # and `unmapped` holds a mapping rather than one attribute's value.
 NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 
+# A document's attribute names are caller data, and a framework's types live for the
+# process, so each type's memo of found parameter types stops growing at this size.
+MEMOISED_NAME_LIMIT = 1024
+
 
 def _as_float(value: object) -> float | None:
     """Only a number is a value in force: text, a bool or ``component_type`` is not."""
@@ -316,6 +320,9 @@ class ComponentModel(NamedModel):
         # Everything else here is bookkeeping, and all of it happens *after* the
         # write: pydantic validates during the write, so doing it first would let
         # a rejected assignment take the attribute's previous value with it.
+        if name.startswith("_"):
+            super().__setattr__(name, value)
+            return
         if (
             is_curve_value(value)
             and self._is_an_attribute_name(name)
@@ -432,7 +439,7 @@ class ComponentModel(NamedModel):
         # an empty series means "no series", so it clears the field.
         if info.field_name is not None:
             return self
-        for attribute in type(self).model_fields:
+        for attribute in self._list_set_fields():
             value = getattr(self, attribute, None)
             if is_series_value(value):
                 self._store_series(
@@ -725,9 +732,7 @@ class ComponentModel(NamedModel):
         sent again.
         """
         return {
-            attribute: dict(
-                zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True)
-            )
+            attribute: serialize_curve(parameter)
             for attribute, parameter in self._explicit_parameters.items()
             if parameter.value_kind is ValueKind.CURVE
         }
@@ -842,10 +847,14 @@ class ComponentModel(NamedModel):
 
     def _series_field_names(self) -> list[str]:
         """The attributes whose current value is a series."""
-        names = [f for f in type(self).model_fields if is_series_value(getattr(self, f, None))]
+        names = [f for f in self._list_set_fields() if is_series_value(getattr(self, f, None))]
         extra = self.__pydantic_extra__ or {}
         names += [k for k, v in extra.items() if is_series_value(v)]
         return names
+
+    def _list_set_fields(self) -> list[str]:
+        # An unset field holds its default, which is never a series.
+        return [f for f in self.__pydantic_fields_set__ if f in type(self).model_fields]
 
     def _store_series(self, attribute: str, values: FloatArray) -> None:
         # An empty series means "no series": clear the field.
@@ -886,6 +895,10 @@ class ComponentModel(NamedModel):
                 extra = {}
                 object.__setattr__(self, "__pydantic_extra__", extra)
             extra[attribute] = value
+
+
+def serialize_curve(parameter: Parameter) -> dict[float, float]:
+    return dict(zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True))
 
 
 class PortFamily(BaseModel):
@@ -949,6 +962,29 @@ class ComponentType(NamedModel):
         default=(), description="The families of fields that grow one member per port"
     )
 
+    @model_validator(mode="after")
+    def _validate_paired_inputs(self) -> ComponentType:
+        inputs = {pt.name: pt for pt in self.parameter_types if not pt.is_output_field}
+        for parameter_type in self.parameter_types:
+            if parameter_type.paired_input is None:
+                continue
+            if not parameter_type.is_output_field:
+                raise ValueError(
+                    f"{parameter_type.name!r} is an input and cannot have a paired input"
+                )
+            paired = inputs.get(parameter_type.paired_input)
+            if paired is None:
+                raise ValueError(
+                    f"{parameter_type.name!r} is paired with {parameter_type.paired_input!r}, "
+                    f"which is not an input of {self.name!r}"
+                )
+            if paired.group != parameter_type.group:
+                raise ValueError(
+                    f"{parameter_type.name!r} is in group {parameter_type.group!r} but its "
+                    f"paired input {paired.name!r} is in group {paired.group!r}"
+                )
+        return self
+
     def find_parameter_type(self, attribute: str) -> ParameterType | None:
         """The declared field named exactly ``attribute``, else the base field of the
         first family whose pattern matches it in full, else None."""
@@ -965,7 +1001,13 @@ class ComponentType(NamedModel):
         return None if family is None else family.references
 
     def is_output_attribute(self, attribute: str) -> bool:
-        found = self.find_parameter_type(attribute)
+        memo = self._parameter_type_memo
+        try:
+            found = memo[attribute]
+        except KeyError:
+            found = self.find_parameter_type(attribute)
+            if len(memo) < MEMOISED_NAME_LIMIT:
+                memo[attribute] = found
         return found is not None and found.is_output_field
 
     def _find_family(self, attribute: str) -> PortFamily | None:
@@ -974,11 +1016,11 @@ class ComponentType(NamedModel):
             None,
         )
 
-    # Each index is kept beside the tuple it was built from and rebuilt when the field no
-    # longer holds that tuple, so neither an assignment nor model_copy(update=...), which
-    # copies __dict__, can answer from stale fields. It lives in __dict__ rather than a
-    # private attribute because pydantic's equality compares private attributes but ignores
-    # __dict__ keys that are not fields.
+    # Each index, and the memo of found parameter types, is kept beside the tuples it was
+    # built from and rebuilt when a field no longer holds that tuple, so neither an assignment
+    # nor model_copy(update=...), which copies __dict__, can answer from stale fields. Each
+    # lives in __dict__ rather than a private attribute because pydantic's equality compares
+    # private attributes but ignores __dict__ keys that are not fields.
     @property
     def _parameter_types_by_name(self) -> dict[str, ParameterType]:
         cached: tuple[tuple[ParameterType, ...], dict[str, ParameterType]] | None
@@ -999,6 +1041,16 @@ class ComponentType(NamedModel):
             patterns = tuple((re.compile(family.pattern), family) for family in self.port_families)
             cached = (self.port_families, patterns)
             self.__dict__["_family_index"] = cached
+        return cached[1]
+
+    @property
+    def _parameter_type_memo(self) -> dict[str, ParameterType | None]:
+        fields = (self.parameter_types, self.port_families)
+        cached: tuple[tuple[object, object], dict[str, ParameterType | None]] | None
+        cached = self.__dict__.get("_parameter_type_memo")
+        if cached is None or cached[0][0] is not fields[0] or cached[0][1] is not fields[1]:
+            cached = (fields, {})
+            self.__dict__["_parameter_type_memo"] = cached
         return cached[1]
 
     @property

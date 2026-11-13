@@ -1,26 +1,21 @@
 import { File as NodeFile } from "node:buffer";
 import { fireEvent } from "@testing-library/react";
-import { HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import {
-	readSeriesDraft,
-	writeSeriesDraft,
-} from "#/features/series/series-draft-store";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { drop, fakeFile } from "#/test/drop";
@@ -35,11 +30,11 @@ import {
 	network,
 	networkPage,
 	portFamily,
-	version,
 } from "#/test/fixtures";
+import { refuseIndexedDbWrites } from "#/test/indexed-db";
 import { renderComponentGrid } from "#/test/networks";
 import { screen, userEvent, waitFor, within } from "#/test/render";
-import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
+import { LABELS } from "#/test/series";
 import { server } from "#/test/server";
 import { writeDraft } from "../draft/store";
 
@@ -201,6 +196,27 @@ test("a CSV of three new generators reviews as three new rows, and Apply adds th
 	expect(
 		await screen.findByTestId(gridTestId.rowNode("G2")),
 	).toBeInTheDocument();
+});
+
+test("the review shows the values each new or changed row will write", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	const dialog = await importFile(
+		textFile(
+			"mixed.csv",
+			"name,bus,p_nom,marginal_cost\nG1,ES1,10,2.5\nES1-ccgt,,3500,\n",
+		),
+	);
+
+	// Assert
+	const table = await review(dialog);
+	expect(resultOf(table, "G1")).toHaveTextContent("bus = ES1");
+	expect(resultOf(table, "G1")).toHaveTextContent(/p_nom = 10(?!\d)/);
+	expect(resultOf(table, "G1")).toHaveTextContent("marginal_cost = 2.5");
+	expect(resultOf(table, "ES1-ccgt")).toHaveTextContent("p_nom = 3500");
+	expect(resultOf(table, "ES1-ccgt")).not.toHaveTextContent("bus");
 });
 
 test("a row naming a saved component patches only the file's non-empty columns", async () => {
@@ -518,125 +534,6 @@ test("a bus2 header on links maps to the port family", async () => {
 
 	// Assert
 	expect(entries()?.[0]?.patch).toEqual({ bus2: "heat" });
-});
-
-describe("JSON", () => {
-	test("an array dropped on the dialog reads, with unmapped dropped and warned about", async () => {
-		// Arrange
-		arrange();
-		const dialog = await openImport();
-		const file = textFile(
-			"export.json",
-			JSON.stringify([
-				{ component_type: "Generator", name: "G1", bus: "ES1", unmapped: {} },
-			]),
-		);
-
-		// Act
-		fireEvent.dragEnter(dialog, { dataTransfer: drop(file) });
-		fireEvent.drop(dialog, { dataTransfer: drop(file) });
-
-		// Assert
-		await review(dialog);
-		expect(
-			within(dialog).getByText("unmapped cannot be written and is ignored."),
-		).toBeInTheDocument();
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Add 1" }),
-		);
-		expect(entries()?.[0]?.body).toEqual({ bus: "ES1" });
-	});
-
-	test("JSON lines read, a null clearing a field", async () => {
-		// Arrange
-		arrange();
-		const dialog = await importFile(
-			textFile(
-				"lines.json",
-				'{"name": "ES1-ccgt", "marginal_cost": null}\n{"name": "G1", "bus": "ES1"}\n',
-			),
-		);
-		await review(dialog);
-
-		// Act
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Add 1 and update 1" }),
-		);
-
-		// Assert
-		expect(entries()).toEqual([
-			{
-				op: "update",
-				type: "generators",
-				name: "ES1-ccgt",
-				patch: { marginal_cost: null },
-				before: { marginal_cost: 61 },
-			},
-			{ op: "create", type: "generators", name: "G1", body: { bus: "ES1" } },
-		]);
-	});
-
-	test("a columnar object adds a create per name, and Undo import restores the draft", async () => {
-		// Arrange
-		arrange();
-		const dialog = await importFile(
-			textFile(
-				"columnar.json",
-				JSON.stringify(
-					{ name: ["G1", "G2", "G3"], bus: "ES1", p_nom: [100, 250, 400] },
-					null,
-					2,
-				),
-			),
-		);
-		const table = await review(dialog);
-		expect(within(resultOf(table, "G3")).getByText("1.3")).toBeInTheDocument();
-
-		// Act
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Add 3" }),
-		);
-
-		// Assert
-		expect(entries()).toEqual(
-			[
-				["G1", 100],
-				["G2", 250],
-				["G3", 400],
-			].map(([name, p_nom]) => ({
-				op: "create",
-				type: "generators",
-				name,
-				body: { bus: "ES1", p_nom },
-			})),
-		);
-		fireEvent.click(await screen.findByRole("button", { name: "Undo import" }));
-		expect(storedDraft()).toBeNull();
-	});
-
-	test("names a columnar object repeats are refused by their labels", async () => {
-		// Arrange
-		arrange();
-
-		// Act
-		const dialog = await importFile(
-			textFile(
-				"dupes.json",
-				JSON.stringify({ name: ["G1", "G2", "G1"], bus: "ES1" }),
-			),
-		);
-
-		// Assert
-		const table = await review(dialog);
-		expect(
-			table.getAllByText("Rows 1.1 and 1.3 share the name G1."),
-		).toHaveLength(2);
-		expect(
-			within(dialog).getByRole("button", {
-				name: "Add 1, leaving out 2 refused",
-			}),
-		).toBeEnabled();
-	});
 });
 
 describe("export", () => {
@@ -971,245 +868,6 @@ describe("references", () => {
 	});
 });
 
-describe("curves", () => {
-	const CURVED = componentTypeDescription("Generator", "generators", {
-		fields: [
-			...GENERATOR.fields,
-			field("efficiency", {
-				display_name: "Efficiency",
-				default: 1,
-				curve: { x: "p_pu", scaled_by: "p_nom", one_sign: true },
-			}),
-		],
-	});
-
-	test("a JSON curve is checked and applied, and one from CSV refused", async () => {
-		// Arrange
-		arrange({ description: CURVED });
-		const dialog = await importFile(
-			textFile(
-				"g.json",
-				'[{"name": "ES1-ccgt", "efficiency": {"0": 0.3, "1": 0.5}}, {"name": "ES1-solar", "efficiency": {"0": 0.3}}]',
-			),
-		);
-		const table = await review(dialog);
-		expect(
-			within(resultOf(table, "ES1-solar")).getByText(
-				"efficiency: A curve needs at least two points.",
-			),
-		).toBeInTheDocument();
-
-		// Act
-		await userEvent.click(
-			within(dialog).getByRole("button", {
-				name: "Update 1, leaving out 1 refused",
-			}),
-		);
-
-		// Assert
-		expect(entries()).toEqual([
-			{
-				op: "update",
-				type: "generators",
-				name: "ES1-ccgt",
-				patch: { efficiency: { "0": 0.3, "1": 0.5 } },
-				before: { efficiency: null },
-			},
-		]);
-	});
-});
-
-describe("series", () => {
-	const SERIES_FILE =
-		'[{"name": "G9", "bus": "ES1", "p_nom": 5, "p_max_pu": [0.1, 0.2, 0.3]}]';
-
-	test("a JSON series array goes into the series draft, and one Save writes the components then the series", async () => {
-		// Arrange
-		const order: string[] = [];
-		let saved = false;
-		arrange();
-		server.use(
-			getListComponentsMockHandler(({ params }) =>
-				componentPage(
-					params.type === "buses"
-						? BUSES
-						: saved
-							? [...GENERATORS, component("Generator", "G9", { bus: "ES1" })]
-							: GENERATORS,
-				),
-			),
-			http.post(
-				"*/projects/:project/networks/:name/components\\:batch",
-				async ({ request }) => {
-					order.push(`batch ${request.headers.get("If-Match")}`);
-					saved = true;
-					return HttpResponse.json({
-						version_id: "v-9",
-						components: [],
-						warnings: [],
-						removed: [],
-					});
-				},
-			),
-			getListNetworkVersionsMockHandler({
-				items: [
-					version(10, "Edit p_max_pu", { version_id: "v-10" }),
-					version(9, "Add 1 generator", { version_id: "v-9" }),
-				],
-			}),
-		);
-		serveTypeSeries({ "ES1-solar": [1, 1, 1] }, LABELS, "v-9");
-		const patches = capturePatches(() => {
-			order.push("patch");
-			return undefined;
-		});
-		const dialog = await importFile(textFile("g.json", SERIES_FILE));
-		expect(
-			within(resultOf(await review(dialog), "G9")).getByText(
-				"Series for p_max_pu, into your series draft.",
-			),
-		).toBeInTheDocument();
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Add 1" }),
-		);
-		expect(
-			await screen.findByText(
-				"1 series went into your series draft. Save writes it straight after the generators.",
-			),
-		).toBeInTheDocument();
-		await userEvent.click(
-			await screen.findByRole("button", { name: "Save version…" }),
-		);
-		const save = await screen.findByRole("dialog", {
-			name: "Save a new version",
-		});
-		expect(
-			within(save).getByText(
-				"Then 1 series from your series draft is saved as the next version.",
-			),
-		).toBeInTheDocument();
-
-		// Act
-		await userEvent.click(
-			within(save).getByRole("button", { name: "Save version" }),
-		);
-
-		// Assert
-		expect(
-			await screen.findByText("Saved 1 series as v10."),
-		).toBeInTheDocument();
-		expect(screen.getByText("Saved v9.")).toBeInTheDocument();
-		expect(order).toEqual(['batch "iberia-base-v1"', "patch"]);
-		expect(patches).toEqual([
-			expect.objectContaining({
-				ifMatch: '"v-9"',
-				body: { generators: { p_max_pu: { G9: [0.1, 0.2, 0.3] } } },
-			}),
-		]);
-		expect(storedDraft()).toBeNull();
-		expect(readSeriesDraft("Iberia 2035", "iberia-base")).toEqual({
-			draft: undefined,
-		});
-	});
-
-	test("Undo import restores the series draft as it was before", async () => {
-		// Arrange
-		const earlier = {
-			baseVersion: "iberia-base-v1",
-			changes: { generators: { p_max_pu: { "ES1-solar": { 0: "0.7" } } } },
-		};
-		writeSeriesDraft("Iberia 2035", "iberia-base", earlier);
-		arrange();
-		const dialog = await importFile(textFile("g.json", SERIES_FILE));
-		await review(dialog);
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Add 1" }),
-		);
-		await screen.findByText("Added 1 generator in your draft.");
-		expect(
-			readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.changes.generators
-				?.p_max_pu?.G9,
-		).toEqual({ 0: "0.1", 1: "0.2", 2: "0.3" });
-
-		// Act
-		fireEvent.click(await screen.findByRole("button", { name: "Undo import" }));
-
-		// Assert
-		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(earlier);
-		expect(storedDraft()).toBeNull();
-	});
-
-	test("Undo import after a later write to the series draft, even one that puts the same draft back, leaves it", async () => {
-		// Arrange
-		arrange();
-		const dialog = await importFile(textFile("g.json", SERIES_FILE));
-		await review(dialog);
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Add 1" }),
-		);
-		await screen.findByText("Added 1 generator in your draft.");
-		const imported = readSeriesDraft("Iberia 2035", "iberia-base")?.draft;
-		writeSeriesDraft("Iberia 2035", "iberia-base", undefined);
-		writeSeriesDraft("Iberia 2035", "iberia-base", imported);
-
-		// Act
-		fireEvent.click(await screen.findByRole("button", { name: "Undo import" }));
-
-		// Assert
-		expect(
-			await screen.findByText(
-				"Your draft changed after the import, so it was not undone.",
-			),
-		).toBeInTheDocument();
-		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(imported);
-		expect(entries()?.map(({ name }: { name: string }) => name)).toEqual([
-			"G9",
-		]);
-	});
-
-	test("a series draft on an older version takes no series, and the row's other values still import", async () => {
-		// Arrange
-		const stale = {
-			baseVersion: "iberia-base-v0",
-			changes: { generators: { p_max_pu: { "ES1-solar": { 0: "0.7" } } } },
-		};
-		writeSeriesDraft("Iberia 2035", "iberia-base", stale);
-		arrange();
-		const dialog = await importFile(textFile("g.json", SERIES_FILE));
-		const row = resultOf(await review(dialog), "G9");
-		expect(
-			within(row).getByText(
-				"p_max_pu: not imported, as your series draft is on an older version. Keep or discard its changes on its bar, then import again.",
-			),
-		).toBeInTheDocument();
-		expect(
-			within(row).queryByText("Series for p_max_pu, into your series draft."),
-		).not.toBeInTheDocument();
-
-		// Act
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Add 1" }),
-		);
-
-		// Assert
-		expect(
-			await screen.findByText("Added 1 generator in your draft."),
-		).toBeInTheDocument();
-		expect(
-			screen.queryByText(/went into your series draft/),
-		).not.toBeInTheDocument();
-		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(stale);
-		expect(entries()).toEqual([
-			{
-				op: "create",
-				type: "generators",
-				name: "G9",
-				body: { bus: "ES1", p_nom: 5 },
-			},
-		]);
-	});
-});
-
 describe("refused files", () => {
 	test("a file over 5 MB is refused before it is read", async () => {
 		// Arrange
@@ -1247,32 +905,7 @@ describe("refused files", () => {
 		).toBeInTheDocument();
 	});
 
-	test("the 5,000 cap counts the components columnar objects expand into", async () => {
-		// Arrange
-		arrange();
-		const names = (from: number) =>
-			Array.from({ length: 2501 }, (_, index) => `G${from + index}`);
-
-		// Act
-		const dialog = await importFile(
-			textFile(
-				"many.json",
-				JSON.stringify([
-					{ name: names(0), bus: "ES1" },
-					{ name: names(2501), bus: "ES1" },
-				]),
-			),
-		);
-
-		// Assert
-		expect(
-			await within(dialog).findByText(
-				"The file holds 5,002 components; an import takes at most 5,000.",
-			),
-		).toBeInTheDocument();
-	});
-
-	test("a file that is not CSV or JSON is refused", async () => {
+	test("a JSON file is refused", async () => {
 		// Arrange
 		arrange();
 		const dialog = await openImport();
@@ -1282,12 +915,12 @@ describe("refused files", () => {
 			.setup({ applyAccept: false })
 			.upload(
 				within(dialog).getByLabelText("File"),
-				textFile("model.nc", "CDF"),
+				textFile("model.json", "[]"),
 			);
 
 		// Assert
 		expect(
-			await within(dialog).findByText("Choose a .csv or .json file."),
+			await within(dialog).findByText("Choose a .csv file."),
 		).toBeInTheDocument();
 	});
 
@@ -1320,9 +953,7 @@ describe("storage", () => {
 		arrange();
 		const dialog = await importFile(textFile("g.csv", "name,bus\nG1,ES1\n"));
 		await review(dialog);
-		vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-			throw new DOMException("full", "QuotaExceededError");
-		});
+		refuseIndexedDbWrites();
 
 		// Act
 		await userEvent.click(
@@ -1361,7 +992,7 @@ describe("a drop on the type page", () => {
 
 		// Assert
 		expect(overlay()).toHaveTextContent(
-			"Drop a .csv or .json file to import generators",
+			"Drop a .csv file to import generators",
 		);
 
 		// Act
@@ -1377,7 +1008,7 @@ describe("a drop on the type page", () => {
 		expect(overlay()).not.toBeInTheDocument();
 	});
 
-	test("a .nc is refused as not a .csv or .json file, and imports nothing", async () => {
+	test("a .nc is refused as not a .csv file, and imports nothing", async () => {
 		// Arrange
 		arrange();
 		const sent: string[] = [];
@@ -1398,9 +1029,7 @@ describe("a drop on the type page", () => {
 		expect(
 			await screen.findByText("Could not import example_3.nc."),
 		).toBeInTheDocument();
-		expect(
-			screen.getByText("It is not a .csv or .json file."),
-		).toBeInTheDocument();
+		expect(screen.getByText("It is not a .csv file.")).toBeInTheDocument();
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		expect(sent).toEqual([]);
 	});
@@ -1453,4 +1082,18 @@ describe("a drop on the type page", () => {
 			await within(dialog).findByText("Drop one file at a time."),
 		).toBeInTheDocument();
 	});
+});
+
+test("the review shows a number as written, without rounding it", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	const dialog = await importFile(
+		textFile("small.csv", "name,bus,p_nom\nG1,ES1,0.0000012345\n"),
+	);
+
+	// Assert
+	const table = await review(dialog);
+	expect(resultOf(table, "G1")).toHaveTextContent("p_nom = 0.0000012345");
 });

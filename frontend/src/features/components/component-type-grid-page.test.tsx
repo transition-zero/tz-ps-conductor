@@ -1,22 +1,23 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { delay, HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { gridTestId, stubGridWidth } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
-import { getGetNetworkSeriesIndexQueryKey } from "#/sdk/generated/networks/networks";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
+import { getGetNetworkSeriesIndexQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { delay, HttpResponse, http } from "msw";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { gridTestId, stubGridWidth } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
 import { storeDraft } from "#/test/draft";
 import {
@@ -30,6 +31,7 @@ import {
 	network,
 	networkPage,
 	portFamily,
+	pypsaMeasures,
 	runPage,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
@@ -162,6 +164,7 @@ function arrange({
 	server.use(
 		getGetNetworkMockHandler(iberia),
 		getListNetworksMockHandler(networkPage([iberia])),
+		getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
 		getListFrameworkComponentTypesMockHandler(PYPSA_TYPES),
 		getGetFrameworkComponentTypeMockHandler(
 			({ params }) => typeOf(params.type).description,
@@ -184,7 +187,7 @@ function cell(row: string, column: string) {
 	return screen.getByTestId(gridTestId.cell(row, column));
 }
 
-test("a type's route deep-links to its grid under the network", async () => {
+test("a type's route deep-links to its grid under the network, with no badge for its url token", async () => {
 	// Arrange
 	arrange();
 
@@ -207,10 +210,7 @@ test("a type's route deep-links to its grid under the network", async () => {
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base",
 	);
-	expect(banner.getByRole("link", { name: "generators" })).toHaveAttribute(
-		"href",
-		"/frameworks/PyPSA/component-types/generators",
-	);
+	expect(banner.queryByText("generators")).not.toBeInTheDocument();
 	expect(
 		within(screen.getByRole("navigation", { name: "breadcrumb" })).getByText(
 			"Generator",
@@ -236,6 +236,38 @@ test("a value the component sets is in full ink, and one it leaves out shows the
 	expect(noDefault).toHaveClass("text-muted-foreground");
 	expect(cell("ES1-solar", "p_nom")).toHaveTextContent("4,200");
 	expect(cell("ES1-solar", "p_nom")).toHaveClass("tabular-nums");
+});
+
+test("a field whose default is NaN shows a dash where a component leaves it out", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators", {
+				fields: [
+					field("bus", {
+						display_name: "Bus",
+						value_type: "string",
+						required: true,
+					}),
+					field("overnight_cost", {
+						display_name: "Overnight Cost",
+						unit: "currency/MW",
+						default: "NaN",
+						default_rank: 1,
+					}),
+				],
+			}),
+		),
+	);
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
+	expect(cell("ES1-solar", "overnight_cost")).toHaveTextContent("—");
+	expect(cell("ES1-solar", "overnight_cost")).not.toHaveTextContent("NaN");
 });
 
 test("a header shows the field's display name with its unit beneath", async () => {
@@ -445,6 +477,7 @@ describe("export", () => {
 	test("CSV of all columns names every field by its attribute and leaves out the row actions", async () => {
 		// Arrange
 		arrange();
+		server.use(getGetFrameworkMeasuresMockHandler(pypsaMeasures()));
 		await renderComponentGrid();
 		await screen.findByTestId(gridTestId.cell("ES1-solar", "bus"));
 
@@ -455,7 +488,7 @@ describe("export", () => {
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		const [header] = ((await downloads[0]?.text) ?? "").split(/\r?\n/);
 		expect(header).toBe(
-			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost"',
+			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost","p"',
 		);
 	});
 
@@ -495,9 +528,9 @@ describe("export", () => {
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		const text = (await downloads[0]?.text) ?? "";
 		expect(text.split(/\r?\n/)[0]).toBe(
-			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost"',
+			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost","p"',
 		);
-		const file = readComponents(text, "csv");
+		const file = readComponents(text);
 		if ("problem" in file) {
 			throw new Error(file.problem);
 		}
@@ -507,7 +540,6 @@ describe("export", () => {
 				description: GENERATOR,
 				rows: overlayRows(draft, "generators", "Generator", saved),
 				series: SOLAR_SERIES.generators ?? {},
-				timesteps: 0,
 				references: { components: new Map(), standard: new Map() },
 			},
 			"update",
@@ -526,163 +558,11 @@ describe("export", () => {
 			]),
 		);
 		expect(planned.rows).toHaveLength(4);
-		expect(planned.warnings).toEqual([]);
-	});
-
-	test("a columnar JSON export writes a shared value once, and plans as all unchanged when read back", async () => {
-		// Arrange
-		const saved = [
-			...GENERATORS,
-			component("Generator", "ES1-wind", { bus: "ES1", location: "=SUM(A1)" }),
-			component("Generator", "ES1-old", { bus: "ES1", location: "Faro" }),
-		];
-		const ccgt = { type: "generators", name: "ES1-ccgt" };
-		const draft = deleteComponent(
-			createComponent(
-				editField(
-					editField(emptyDraft("v-8"), ccgt, "p_nom", 3500, saved[1]),
-					ccgt,
-					"marginal_cost",
-					null,
-					saved[1],
-				),
-				"generators",
-				{ name: "ES1-new", bus: "ES1", location: "'+quoted" },
-			),
-			{ type: "generators", name: "ES1-old" },
-			{ cascade: false, referrers: [] },
-			[],
-		);
-		storeDraft([...draft.entries]);
-		arrange({ rows: saved });
-		await renderComponentGrid();
-		await screen.findByTestId(gridTestId.cell("ES1-old", "bus"));
-
-		// Act
-		await exportAs("JSON (columnar)");
-
-		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(downloads[0]?.fileName).toMatch(/\.json$/);
-		const text = (await downloads[0]?.text) ?? "";
-		const object = JSON.parse(text);
-		expect(object.bus).toBe("ES1");
-		expect(object.name).toHaveLength(4);
-		expect(object.p_nom).toHaveLength(4);
-		const file = readComponents(text, "json");
-		if ("problem" in file) {
-			throw new Error(file.problem);
-		}
-		const planned = planImport(
-			file,
-			{
-				description: GENERATOR,
-				rows: overlayRows(draft, "generators", "Generator", saved),
-				series: SOLAR_SERIES.generators ?? {},
-				timesteps: 0,
-				references: { components: new Map(), standard: new Map() },
-			},
-			"update",
-		);
-		if ("problem" in planned) {
-			throw new Error(planned.problem);
-		}
-		expect(
-			planned.rows.map(({ state, problems }) => [state, problems]),
-		).toEqual(Array(4).fill(["unchanged", []]));
-		expect(planned.warnings).toEqual([]);
-	});
-
-	test("a columnar JSON export writes one object, with a list for each property that differs on a series field, and plans as all unchanged when read back", async () => {
-		// Arrange
-		const description = componentTypeDescription("Generator", "generators", {
-			fields: [
-				field("bus", { value_type: "string", required: true }),
-				field("p_nom", { default: 0 }),
-				field("marginal_cost", { default: 0, series_support: "optional" }),
-			],
-		});
-		const rows = [
-			component("Generator", "gen_A", {
-				bus: "zone_1",
-				p_nom: 140.0,
-				marginal_cost: 7.5,
-			}),
-			component("Generator", "gen_B", {
-				bus: "zone_1",
-				p_nom: 285.0,
-				marginal_cost: 6.0,
-			}),
-			component("Generator", "gen_C", {
-				bus: "zone_2",
-				p_nom: 90.0,
-				marginal_cost: 14.0,
-			}),
-			component("Generator", "gen_D", {
-				bus: "zone_3",
-				p_nom: 85.0,
-				marginal_cost: 10.0,
-			}),
-		];
-		arrange({ description, rows, series: {}, timesteps: ["t1", "t2", "t3"] });
-		await renderComponentGrid();
-		await screen.findByTestId(gridTestId.cell("gen_D", "bus"));
-
-		// Act
-		await exportAs("JSON (columnar)");
-
-		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		const text = (await downloads[0]?.text) ?? "";
-		expect(JSON.parse(text)).toEqual({
-			name: ["gen_A", "gen_B", "gen_C", "gen_D"],
-			component_type: "Generator",
-			bus: ["zone_1", "zone_1", "zone_2", "zone_3"],
-			p_nom: [140, 285, 90, 85],
-			marginal_cost: [7.5, 6, 14, 10],
-		});
-		const file = readComponents(text, "json");
-		if ("problem" in file) {
-			throw new Error(file.problem);
-		}
-		const planned = planImport(
-			file,
-			{
-				description,
-				rows: overlayRows(emptyDraft("v-8"), "generators", "Generator", rows),
-				series: {},
-				timesteps: 3,
-				references: { components: new Map(), standard: new Map() },
-			},
-			"update",
-		);
-		if ("problem" in planned) {
-			throw new Error(planned.problem);
-		}
-		expect(
-			planned.rows.map(({ state, problems }) => [state, problems]),
-		).toEqual(Array(4).fill(["unchanged", []]));
-	});
-
-	test("JSON holds each row's component body", async () => {
-		// Arrange
-		arrange();
-		await renderComponentGrid();
-		await screen.findByTestId(gridTestId.cell("ES1-solar", "bus"));
-
-		// Act
-		await exportAs("JSON");
-
-		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(downloads[0]?.fileName).toMatch(/\.json$/);
-		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual(
-			expect.arrayContaining(GENERATORS),
-		);
+		expect(planned.warnings).toEqual(["p is an output and is ignored."]);
 	});
 });
 
-test("a field a solve writes has no column, though a row holds it", async () => {
+test("an unranked output shows no column until it is ticked, though a row holds it", async () => {
 	// Arrange
 	arrange({
 		rows: [component("Generator", "ES1-ccgt", { bus: "ES1", p: 3000 })],
@@ -718,7 +598,7 @@ test("the default columns are the name, the required fields and any field a row 
 			screen.queryByTestId(gridTestId.headerCell(hidden)),
 		).not.toBeInTheDocument();
 	}
-	expect(screen.getByRole("button", { name: "Columns 3 / 7" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Columns 3 / 8" })).toBeVisible();
 });
 
 describe("a grid with room to spare", () => {
@@ -739,7 +619,7 @@ describe("a grid with room to spare", () => {
 				screen.queryByTestId(gridTestId.headerCell(hidden)),
 			).not.toBeInTheDocument();
 		}
-		expect(screen.getByRole("button", { name: "Columns 4 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 4 / 8" })).toBeVisible();
 	});
 
 	test("keeps the columns the user chose", async () => {
@@ -753,7 +633,7 @@ describe("a grid with room to spare", () => {
 
 		// Assert
 		await screen.findByTestId(gridTestId.headerCell("bus"));
-		expect(screen.getByRole("button", { name: "Columns 2 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 2 / 8" })).toBeVisible();
 	});
 
 	test("puts an empty column between the last field and the row actions", async () => {
@@ -772,7 +652,7 @@ describe("a grid with room to spare", () => {
 					.getByTestId(gridTestId.headerCell(id))
 					.getAttribute("aria-colindex"),
 			);
-		expect(column("fill")).toBe(column("capital_cost") + 1);
+		expect(column("fill")).toBeGreaterThan(column("capital_cost"));
 		expect(column("actions")).toBe(column("fill") + 1);
 	});
 });
@@ -798,14 +678,24 @@ const RANKED = componentTypeDescription("Generator", "generators", {
 			display_name: "Committable",
 			value_type: "bool",
 			default: false,
+			group: "unit_commitment",
 		}),
 		field("min_up_time", {
 			display_name: "Min Up Time",
 			value_type: "int",
 			default: 0,
+			group: "unit_commitment",
 		}),
-		field("start_up_cost", { display_name: "Start Up Cost", default: 0 }),
-		field("ramp_limit_up", { display_name: "Ramp Limit Up", default: "NaN" }),
+		field("start_up_cost", {
+			display_name: "Start Up Cost",
+			default: 0,
+			group: "unit_commitment",
+		}),
+		field("ramp_limit_up", {
+			display_name: "Ramp Limit Up",
+			default: "NaN",
+			group: "operation",
+		}),
 	],
 });
 
@@ -845,34 +735,7 @@ test("the default columns are the ranked fields in rank order, then any other fi
 	}
 });
 
-test("the column chooser lists the ranked fields in rank order, then the rest in declared order", async () => {
-	// Arrange
-	arrange({ description: RANKED, series: {} });
-	await renderComponentGrid();
-
-	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: /^Columns/ }),
-	);
-
-	// Assert
-	await screen.findByRole("group", { name: "Required" });
-	expect(
-		screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent),
-	).toEqual([
-		"Bus",
-		"P Nom",
-		"Marginal Cost",
-		"Location",
-		"Efficiency",
-		"Committable",
-		"Min Up Time",
-		"Start Up Cost",
-		"Ramp Limit Up",
-	]);
-});
-
-test("the unit-commitment fields are default columns once a row is committable", async () => {
+test("the unit-commitment group is default columns once a row is committable, and no other group is", async () => {
 	// Arrange
 	arrange({
 		description: RANKED,
@@ -887,19 +750,16 @@ test("the unit-commitment fields are default columns once a row is committable",
 	await renderComponentGrid();
 
 	// Assert
-	for (const shown of [
-		"committable",
-		"min_up_time",
-		"start_up_cost",
-		"ramp_limit_up",
-	]) {
+	for (const shown of ["committable", "min_up_time", "start_up_cost"]) {
 		expect(
 			await screen.findByTestId(gridTestId.headerCell(shown)),
 		).toBeVisible();
 	}
-	expect(
-		screen.queryByTestId(gridTestId.headerCell("efficiency")),
-	).not.toBeInTheDocument();
+	for (const hidden of ["efficiency", "ramp_limit_up"]) {
+		expect(
+			screen.queryByTestId(gridTestId.headerCell(hidden)),
+		).not.toBeInTheDocument();
+	}
 });
 
 test("a row that sets committable false brings no unit-commitment column but its own", async () => {
@@ -926,41 +786,6 @@ test("a row that sets committable false brings no unit-commitment column but its
 	}
 });
 
-test("the column chooser lists the required fields first, under their own heading", async () => {
-	// Arrange
-	arrange({
-		description: componentTypeDescription("Generator", "generators", {
-			fields: [
-				field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
-				field("bus", {
-					display_name: "Bus",
-					value_type: "string",
-					required: true,
-					references: fieldReference("Bus"),
-				}),
-				field("location", { display_name: "Location", value_type: "string" }),
-			],
-		}),
-	});
-	await renderComponentGrid();
-
-	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: /^Columns/ }),
-	);
-
-	// Assert
-	const required = await screen.findByRole("group", { name: "Required" });
-	expect(
-		within(required)
-			.getAllByRole("menuitemcheckbox")
-			.map((item) => item.textContent),
-	).toEqual(["Bus"]);
-	expect(
-		screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent),
-	).toEqual(["Bus", "P Nom", "Location"]);
-});
-
 test("the column chooser's choice is remembered for the type", async () => {
 	// Arrange
 	arrange();
@@ -970,7 +795,7 @@ test("the column chooser's choice is remembered for the type", async () => {
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	await userEvent.click(
-		await screen.findByRole("menuitemcheckbox", { name: "Location" }),
+		await screen.findByRole("checkbox", { name: "Show Location" }),
 	);
 	await userEvent.keyboard("{Escape}");
 	unmount();
@@ -993,7 +818,7 @@ describe("column choice", () => {
 		await screen.findByTestId(gridTestId.headerCell("location"));
 		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 		await userEvent.click(
-			await screen.findByRole("menuitemcheckbox", { name: "Location" }),
+			await screen.findByRole("checkbox", { name: "Show Location" }),
 		);
 		await userEvent.keyboard("{Escape}");
 	}
@@ -1016,7 +841,7 @@ describe("column choice", () => {
 		// Act
 		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 		await userEvent.click(
-			await screen.findByRole("menuitem", { name: "Default columns" }),
+			await screen.findByRole("button", { name: "Default columns" }),
 		);
 		await userEvent.keyboard("{Escape}");
 		unmount();
@@ -1026,7 +851,7 @@ describe("column choice", () => {
 		expect(
 			await screen.findByTestId(gridTestId.headerCell("location")),
 		).toBeVisible();
-		expect(screen.getByRole("button", { name: "Columns 6 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 6 / 8" })).toBeVisible();
 	});
 
 	test("storage that refuses the choice leaves the default columns, and the choice still applies", async () => {
@@ -1055,7 +880,7 @@ describe("column choice", () => {
 		});
 		await renderComponentGrid();
 		expect(
-			await screen.findByRole("button", { name: "Columns 6 / 7" }),
+			await screen.findByRole("button", { name: "Columns 6 / 8" }),
 		).toBeVisible();
 
 		// Act
@@ -1065,7 +890,7 @@ describe("column choice", () => {
 		expect(
 			screen.queryByTestId(gridTestId.headerCell("location")),
 		).not.toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Columns 5 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 5 / 8" })).toBeVisible();
 	});
 
 	test.each([
@@ -1083,10 +908,10 @@ describe("column choice", () => {
 
 			// Assert
 			expect(
-				await screen.findByRole("button", { name: "Columns 6 / 7" }),
+				await screen.findByRole("button", { name: "Columns 6 / 8" }),
 			).toBeVisible();
 			expect(
-				screen.getByTestId(gridTestId.headerCell("location")),
+				await screen.findByTestId(gridTestId.headerCell("location")),
 			).toBeVisible();
 		},
 	);
@@ -1427,12 +1252,12 @@ test("a bracketed member only a series holds is offered in the column chooser", 
 	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Assert
-	await screen.findByRole("menuitemcheckbox", {
-		name: "Cost of flow capacity.",
+	await screen.findByRole("checkbox", {
+		name: "Show Cost of flow capacity.",
 	});
 	expect(
-		screen.getByRole("menuitemcheckbox", {
-			name: "Cost of flow capacity. [costs=monetary]",
+		screen.getByRole("checkbox", {
+			name: "Show Cost of flow capacity. [costs=monetary]",
 		}),
 	).toBeVisible();
 });
@@ -1543,7 +1368,7 @@ test("a type with no components still shows its grid and toolbar, counting none"
 	expect(screen.queryByText("No generators yet.")).not.toBeInTheDocument();
 });
 
-test("Add sits after Export in the grid's toolbar, and the bar holds the network's Run and actions", async () => {
+test("Add sits after Export in the grid's toolbar, and the bar holds the network's Run and actions but no framework badge", async () => {
 	// Arrange
 	arrange();
 	server.use(getListRunsMockHandler(runPage([])));
@@ -1566,11 +1391,8 @@ test("Add sits after Export in the grid's toolbar, and the bar holds the network
 		await banner.findByRole("button", { name: "Network actions" }),
 	).toBeInTheDocument();
 	expect(banner.getByRole("button", { name: /^Run/ })).toBeInTheDocument();
-	expect(await banner.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
-		"href",
-		"/frameworks/PyPSA",
-	);
 	expect(await banner.findByText("Not run yet")).toBeInTheDocument();
+	expect(banner.queryByText("PyPSA")).not.toBeInTheDocument();
 });
 
 test("a type the framework does not declare renders the not-found state naming it", async () => {

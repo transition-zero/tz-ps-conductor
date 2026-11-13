@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
+from typing import Any
 
 from tz_ps_models.component import ComponentKey, ComponentModel
+from tz_ps_models.component_bodies import serialize_write_bodies
 from tz_ps_models.errors import PartialNetworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import (
@@ -26,9 +30,25 @@ class NetworkNoSeries:
 
     record: NetworkRecord
     series: tuple[HeldSeries, ...]
-    _model: NetworkModel = field(repr=False, compare=False)
+    _document: Mapping[str, Any] = field(repr=False, compare=False)
     component_total: int | None = None
     """As ``NetworkDocument.component_total``: set, this holds one page of components."""
+
+    @cached_property
+    def _model(self) -> NetworkModel:
+        """Built on first use, so a caller that reads ``bodies`` alone builds no model."""
+        return parse_network_without_series(self._document)
+
+    @property
+    def results_model(self) -> NetworkModel:
+        """For reading the results a solve left, never to save, solve or copy: it holds no
+        series' numbers."""
+        return self._model
+
+    @cached_property
+    def bodies(self) -> tuple[dict[str, Any], ...]:
+        """Each component as ``ComponentModel.serialize_write_body`` writes it."""
+        return serialize_write_bodies(self._document)
 
     @property
     def name(self) -> str:
@@ -74,6 +94,6 @@ def parse_network_no_series(stored: NetworkDocument) -> NetworkNoSeries:
     return NetworkNoSeries(
         stored.record,
         stored.series,
-        parse_network_without_series(stored.document),
+        stored.document,
         stored.component_total,
     )

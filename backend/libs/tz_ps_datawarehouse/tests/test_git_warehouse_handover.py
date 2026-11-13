@@ -1,15 +1,20 @@
-"""The git adapter's two handover operations.
+"""The git adapter's handover operations, its read of the input series and how it stores
+a partition.
 
 A version's parquet is a set of blobs in a commit, not a directory, so this adapter
-unpacks a commit before either operation can read it. What that unpacking must never do
-is make a Python object of a number, which is the property these tests hold.
+unpacks a commit before any of these operations can read it. What that unpacking must
+never do is make a Python object of a number, or unpack a partition the operation does
+not copy from.
 
-The framework here declares one output attribute and one input attribute, which is the
+The framework here declares two output attributes and two input attributes, which is the
 only thing the warehouse needs to tell a parent version's results from its inputs.
 """
 
 from __future__ import annotations
 
+import os
+import stat
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -17,8 +22,10 @@ from typing import Any
 import pytest
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
+from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
+    _selected_series,
     git_json_network_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -34,12 +41,15 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import GitCommandError, NetworkNotFoundError, VersionNotFoundError
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
     Framework,
+    HeldSeries,
     NetworkKey,
     NetworkModel,
     ObjectKey,
@@ -47,12 +57,14 @@ from tz_ps_models import (
     ParameterType,
     ProjectModel,
     RunAttempt,
+    SeriesIdentity,
+    SeriesSelection,
     SeriesSupport,
     ValueType,
     VersionId,
     VersionInfo,
 )
-from tz_ps_ports import NetworkHandover
+from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 FRAMEWORK = "git_solving_fw"
@@ -63,7 +75,7 @@ RUN = "run-1"
 
 ATTEMPT = "job-1"
 
-CAPABLE = frozenset({"p", "p_max_pu"})
+CAPABLE = frozenset({"p", "p_max_pu", "p_min_pu"})
 
 LONG = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
 """One value longer than the limit, so the version keeps this series as parquet."""
@@ -77,6 +89,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         series_support=SeriesSupport.OPTIONAL,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
@@ -94,7 +107,9 @@ class _SolvingFramework(Framework):
                 url_token="generators",
                 parameter_types=(
                     _parameter_type("p", is_output=True),
+                    _parameter_type("q", is_output=True),
                     _parameter_type("p_max_pu", is_output=False),
+                    _parameter_type("p_min_pu", is_output=False),
                 ),
             ),
         )
@@ -123,7 +138,9 @@ def stored(networks: GitJsonNetworkWarehouse, tmp_path: Path) -> GitJsonNetworkW
     return networks
 
 
-def _input_network(inputs: tuple[float, ...] = (0.1, 0.2)) -> NetworkModel:
+def _input_network(
+    inputs: tuple[float, ...] = (0.1, 0.2), minimums: tuple[float, ...] | None = None
+) -> NetworkModel:
     network = NetworkModel(
         project_name=KEY.project,
         name=KEY.name,
@@ -133,6 +150,8 @@ def _input_network(inputs: tuple[float, ...] = (0.1, 0.2)) -> NetworkModel:
     generator = ComponentModel(name="gas", component_type="generator")
     network.add_or_replace(generator)
     generator.set_parameter(Parameter(attribute="p_max_pu", values=inputs), capable=CAPABLE)
+    if minimums is not None:
+        generator.set_parameter(Parameter(attribute="p_min_pu", values=minimums), capable=CAPABLE)
     return network
 
 
@@ -286,6 +305,272 @@ class TestWritingTheInputHandover:
 
         assert not store.exists(ObjectKey("handover/job-1/0/input/topology.json"))
         assert not store.exists(ObjectKey("handover/job-1/0/input/series.parquet"))
+
+
+def _discard_partition_blobs(root: Path, commit_sha: str, attribute: str) -> None:
+    """Deletes the generator partition's loose objects, so any later extraction of that
+    partition fails."""
+    prefix = f"{_git.SERIES_DIRECTORY}/component_type=generator/attribute={attribute}"
+    paths = _git.list_paths_under(root, commit_sha, prefix)
+    assert paths
+    for path in paths:
+        blob = _git._run_git(["rev-parse", f"{commit_sha}:{path}"], cwd=root).decode().strip()
+        loose = root / ".git" / "objects" / blob[:2] / blob[2:]
+        assert loose.is_file()
+        os.chmod(loose, stat.S_IWRITE)
+        loose.unlink()
+
+
+def _read_staged_lengths(target: StoredObject, root: Path) -> dict[SeriesIdentity, int]:
+    return ParquetSeriesReader(target, DuckdbLimits.build_default(root)).read_lengths()
+
+
+class TestReadingTheInputSeries:
+    """A partition holds one attribute of every component of a type, so it can be far
+    larger than what a read keeps."""
+
+    def test_a_read_needs_no_partition_its_selection_leaves_out(
+        self, stored: GitJsonNetworkWarehouse, framework: Framework, tmp_path: Path
+    ) -> None:
+        # Arrange
+        minimums = tuple(value / 2 for value in LONG)
+        info = stored.update(KEY, _input_network(LONG, minimums=minimums), "two partitions")
+        _discard_partition_blobs(tmp_path, info.version_id, "p_min_pu")
+        target = StoredObject(InMemoryObjectStore(), ObjectKey("staged/series.parquet"))
+
+        # Act
+        stored.write_input_series(
+            KEY, target, selection=SeriesSelection(attributes=frozenset({"p_max_pu"}))
+        )
+
+        # Assert
+        assert _read_staged_lengths(target, tmp_path) == {
+            SeriesIdentity("generator", "gas", "p_max_pu"): len(LONG)
+        }
+
+    def test_a_read_needs_no_partition_of_a_solved_output(
+        self,
+        stored: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        parent = stored.update(KEY, _input_network(LONG), "the input the solve reads")
+        dispatch = tuple(value * 3 for value in LONG)
+        solved = build_solved_handover({"p": dispatch}, component_type="generator")
+        info = _from_a_handover(stored, solved.handover, parent.version_id)
+        _discard_partition_blobs(tmp_path, info.version_id, "p")
+        target = StoredObject(InMemoryObjectStore(), ObjectKey("staged/series.parquet"))
+
+        # Act
+        stored.write_input_series(KEY, target, version_id=info.version_id)
+
+        # Assert
+        assert _read_staged_lengths(target, tmp_path) == {
+            SeriesIdentity("generator", "gas", "p_max_pu"): len(LONG)
+        }
+
+
+def test_a_read_lists_the_input_series_without_the_walk_over_the_components(
+    stored: GitJsonNetworkWarehouse,
+    framework: Framework,
+    build_solved_handover: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    parent = stored.get_record(KEY).version.version_id
+    solved = build_solved_handover({"p": (3.0, 6.0)}, component_type="generator")
+    _from_a_handover(stored, solved.handover, parent)
+
+    def refuse(document: Any) -> None:
+        raise AssertionError("the components were walked")
+
+    monkeypatch.setattr(_selected_series, "document_without_results", refuse)
+
+    # Act
+    held = stored.get_document(KEY).series
+
+    # Assert
+    assert held == (HeldSeries(SeriesIdentity("generator", "gas", "p_max_pu"), 2),)
+
+
+DISPATCH = tuple(value * 3 for value in LONG)
+"""Unlike every input, so its partition is a blob of its own."""
+
+
+class TestReadingTheOutputSeries:
+    def test_a_read_needs_no_partition_of_an_input(
+        self,
+        stored: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        parent = stored.update(KEY, _input_network(LONG), "the input the solve reads")
+        solved = build_solved_handover({"p": DISPATCH}, component_type="generator")
+        info = _from_a_handover(stored, solved.handover, parent.version_id)
+        _discard_partition_blobs(tmp_path, info.version_id, "p_max_pu")
+        target = StoredObject(InMemoryObjectStore(), ObjectKey("staged/series.parquet"))
+
+        # Act
+        stored.write_output_series(KEY, target)
+
+        # Assert
+        assert _read_staged_lengths(target, tmp_path) == {
+            SeriesIdentity("generator", "gas", "p"): len(LONG)
+        }
+
+    def test_a_read_needs_no_partition_its_selection_leaves_out(
+        self,
+        stored: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        parent = stored.update(KEY, _input_network(LONG), "the input the solve reads")
+        solved = build_solved_handover(
+            {"p": DISPATCH, "q": tuple(-value for value in LONG)}, component_type="generator"
+        )
+        info = _from_a_handover(stored, solved.handover, parent.version_id)
+        _discard_partition_blobs(tmp_path, info.version_id, "q")
+        target = StoredObject(InMemoryObjectStore(), ObjectKey("staged/series.parquet"))
+
+        # Act
+        stored.write_output_series(
+            KEY, target, selection=SeriesSelection(attributes=frozenset({"p"}))
+        )
+
+        # Assert
+        assert _read_staged_lengths(target, tmp_path) == {
+            SeriesIdentity("generator", "gas", "p"): len(LONG)
+        }
+
+
+_ZLIB_LEVEL_0_HEADER = b"\x78\x01"
+
+
+def _is_stored_without_compression(zlib_stream: bytes) -> bool:
+    """A zlib header naming the fastest level, then a deflate block of type 0, which
+    holds its bytes as they are."""
+    return zlib_stream[:2] == _ZLIB_LEVEL_0_HEADER and (zlib_stream[2] >> 1) & 0b11 == 0
+
+
+def _read_packed_zlib_stream(root: Path, blob: str) -> bytes:
+    for index in (root / ".git" / "objects" / "pack").glob("*.idx"):
+        verified = subprocess.run(
+            _git._build_git_command(["verify-pack", "-v", str(index)]),
+            cwd=root,
+            capture_output=True,
+            check=True,
+            text=True,
+        ).stdout
+        entries = [line.split() for line in verified.splitlines() if line.startswith(blob)]
+        if entries:
+            break
+    else:
+        raise AssertionError(f"{blob} is in no pack")
+    offset = int(entries[0][4])
+    pack = index.with_suffix(".pack").read_bytes()
+    # The entry's type and size come first, seven bits a byte while the top bit is set.
+    while pack[offset] & 0x80:
+        offset += 1
+    return pack[offset + 1 :]
+
+
+def _find_document_blob(root: Path, commit_sha: str) -> str:
+    listed = subprocess.run(
+        _git._build_git_command(["ls-tree", "-r", commit_sha]),
+        cwd=root,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.splitlines()
+    (document,) = [line for line in listed if line.endswith(".json")]
+    return document.split()[2]
+
+
+def _find_partition_blob(root: Path, commit_sha: str) -> str:
+    listed = subprocess.run(
+        _git._build_git_command(
+            ["ls-tree", "-r", "--object-only", commit_sha, _git.SERIES_DIRECTORY]
+        ),
+        cwd=root,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.split()
+    assert len(listed) == 1
+    return listed[0]
+
+
+@pytest.fixture()
+def opened_over_an_existing_repository(tmp_path: Path) -> GitJsonNetworkWarehouse:
+    subprocess.run(_git._build_git_command(["init", "--quiet"]), cwd=tmp_path, check=True)
+    networks = GitJsonNetworkWarehouse(tmp_path)
+    GitJsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=KEY.project))
+    networks.add(_input_network(), "create network")
+    return networks
+
+
+class TestStoringAPartition:
+    """A series read extracts a whole partition, and inflating one is most of its cost."""
+
+    def test_a_new_partition_is_a_loose_object_git_does_not_compress(
+        self,
+        opened_over_an_existing_repository: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+    ) -> None:
+        # Arrange
+        stored = opened_over_an_existing_repository
+
+        # Act
+        info = stored.update(KEY, _input_network(LONG), "a partition")
+
+        # Assert
+        blob = _find_partition_blob(tmp_path, info.version_id)
+        loose = tmp_path / ".git" / "objects" / blob[:2] / blob[2:]
+        assert _is_stored_without_compression(loose.read_bytes())
+
+    def test_a_partition_over_the_big_file_threshold_is_packed_uncompressed(
+        self,
+        opened_over_an_existing_repository: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+    ) -> None:
+        # Arrange
+        subprocess.run(
+            _git._build_git_command(["config", "core.bigFileThreshold", "1"]),
+            cwd=tmp_path,
+            check=True,
+        )
+
+        # Act
+        info = opened_over_an_existing_repository.update(KEY, _input_network(LONG), "a partition")
+
+        # Assert
+        blob = _find_partition_blob(tmp_path, info.version_id)
+        assert _is_stored_without_compression(_read_packed_zlib_stream(tmp_path, blob))
+
+    def test_the_document_is_a_loose_object_git_compresses(
+        self,
+        opened_over_an_existing_repository: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+    ) -> None:
+        # Arrange
+        stored = opened_over_an_existing_repository
+
+        # Act
+        info = stored.update(KEY, _input_network(LONG), "a document")
+
+        # Assert
+        blob = _find_document_blob(tmp_path, info.version_id)
+        loose = tmp_path / ".git" / "objects" / blob[:2] / blob[2:]
+        assert not _is_stored_without_compression(loose.read_bytes())
 
 
 class TestAParentThatKeepsItsNumbersInParquet:

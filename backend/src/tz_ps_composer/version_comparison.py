@@ -1,23 +1,32 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models import (
     CustomConstraint,
+    DerivedValue,
     HeldSeries,
     NetworkDocument,
     NetworkRecord,
     ValueKind,
     document_without_results,
 )
+from tz_ps_models.snapshot_weightings import (
+    SnapshotWeightings,
+    build_full_snapshot_weightings,
+    list_declared_weighting_names,
+    normalise_snapshot_weightings,
+)
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.series_patch import SeriesItem
 
 _IDENTITY_KEYS = frozenset({"name", "component_type"})
+_SUMMARISED_VALUES = 5
 
 
 @dataclass(frozen=True)
@@ -84,6 +93,55 @@ class ConstraintComparison:
 
 
 @dataclass(frozen=True)
+class ChangedDerivedValue:
+    name: str
+    fields: tuple[FieldChange, ...]
+
+
+@dataclass(frozen=True)
+class DerivedValueComparison:
+    added: tuple[DerivedValue, ...]
+    removed: tuple[DerivedValue, ...]
+    changed: tuple[ChangedDerivedValue, ...]
+
+
+@dataclass(frozen=True)
+class WeightingValue:
+    value: float
+    snapshots: int
+
+
+@dataclass(frozen=True)
+class WeightingSummary:
+    values: tuple[WeightingValue, ...]
+    """The distinct values, most common first, at most five."""
+
+    other_snapshots: int
+    """The snapshots holding a value ``values`` leaves out."""
+
+
+@dataclass(frozen=True)
+class ComparedWeighting:
+    name: str
+    changed: bool
+    """Whether a snapshot both versions hold has a different value in each, which the
+    summaries may not show."""
+
+    from_summary: WeightingSummary
+    to_summary: WeightingSummary
+
+
+@dataclass(frozen=True)
+class SnapshotWeightingsComparison:
+    weightings: tuple[ComparedWeighting, ...]
+    """Every name either version's framework declares, or either version holds."""
+
+    @property
+    def changed(self) -> bool:
+        return any(weighting.changed for weighting in self.weightings)
+
+
+@dataclass(frozen=True)
 class VersionComparison:
     from_record: NetworkRecord
     to_record: NetworkRecord
@@ -95,6 +153,11 @@ class VersionComparison:
     constraints: ConstraintComparison
     """Matched by name, so a renamed constraint is one removed and one added, and a
     change of order alone is no difference."""
+
+    derived_values: DerivedValueComparison
+    """Matched by name, as the constraints are."""
+
+    snapshot_weightings: SnapshotWeightingsComparison
 
     @property
     def has_changed_timesteps(self) -> bool:
@@ -127,6 +190,65 @@ def build_version_comparison(before: NetworkDocument, after: NetworkDocument) ->
             _build_series_lengths(after.series, after_spellings),
         ),
         constraints=_compare_constraints(before.record.constraints, after.record.constraints),
+        derived_values=_build_derived_value_comparison(
+            before.record.derived_values, after.record.derived_values
+        ),
+        snapshot_weightings=_build_snapshot_weightings_comparison(before, after),
+    )
+
+
+def _build_full_weightings(stored: NetworkDocument) -> SnapshotWeightings:
+    """A version saved before snapshot weightings holds none, so it weighs each snapshot 1."""
+    held = normalise_snapshot_weightings(stored.document.get("snapshot_weightings"))
+    declared = list_declared_weighting_names(stored.record.framework_name, held)
+    return build_full_snapshot_weightings(held, declared, len(stored.record.timesteps))
+
+
+def _build_snapshot_weightings_comparison(
+    before: NetworkDocument, after: NetworkDocument
+) -> SnapshotWeightingsComparison:
+    before_held = _build_full_weightings(before)
+    after_held = _build_full_weightings(after)
+    names = [*before_held, *(name for name in after_held if name not in before_held)]
+    return SnapshotWeightingsComparison(
+        tuple(
+            ComparedWeighting(
+                name=name,
+                changed=_has_changed_at_a_kept_snapshot(
+                    _build_values_by_label(before, before_held.get(name)),
+                    _build_values_by_label(after, after_held.get(name)),
+                ),
+                from_summary=_build_weighting_summary(before_held.get(name, ())),
+                to_summary=_build_weighting_summary(after_held.get(name, ())),
+            )
+            for name in names
+        )
+    )
+
+
+def _build_values_by_label(
+    stored: NetworkDocument, values: tuple[float, ...] | None
+) -> dict[str, float] | None:
+    if values is None:
+        return None
+    return dict(zip(stored.record.timesteps, values, strict=True))
+
+
+def _has_changed_at_a_kept_snapshot(
+    before: Mapping[str, float] | None, after: Mapping[str, float] | None
+) -> bool:
+    """Compared by label, so a change to the axis alone changes no weighting."""
+    if before is None or after is None:
+        return before is not after
+    return any(before[label] != value for label, value in after.items() if label in before)
+
+
+def _build_weighting_summary(values: tuple[float, ...]) -> WeightingSummary:
+    counted = Counter(values).most_common()
+    listed = counted[:_SUMMARISED_VALUES]
+    return WeightingSummary(
+        values=tuple(WeightingValue(value, snapshots) for value, snapshots in listed),
+        other_snapshots=sum(snapshots for _, snapshots in counted[_SUMMARISED_VALUES:]),
     )
 
 
@@ -256,28 +378,40 @@ def _compare_series(
 def _compare_constraints(
     before: Iterable[CustomConstraint], after: Iterable[CustomConstraint]
 ) -> ConstraintComparison:
-    before_by_name = {constraint.name: constraint for constraint in before}
-    after_by_name = {constraint.name: constraint for constraint in after}
-    changed = (
-        ChangedConstraint(
+    added, removed, changed = _build_comparison_by_name(before, after)
+    return ConstraintComparison(
+        added, removed, tuple(ChangedConstraint(name, fields) for name, fields in changed)
+    )
+
+
+def _build_derived_value_comparison(
+    before: Iterable[DerivedValue], after: Iterable[DerivedValue]
+) -> DerivedValueComparison:
+    added, removed, changed = _build_comparison_by_name(before, after)
+    return DerivedValueComparison(
+        added, removed, tuple(ChangedDerivedValue(name, fields) for name, fields in changed)
+    )
+
+
+def _build_comparison_by_name[Named: CustomConstraint | DerivedValue](
+    before: Iterable[Named], after: Iterable[Named]
+) -> tuple[tuple[Named, ...], tuple[Named, ...], list[tuple[str, tuple[FieldChange, ...]]]]:
+    before_by_name = {held.name: held for held in before}
+    after_by_name = {held.name: held for held in after}
+    changed = [
+        (
             name,
             _compare_fields(
-                _build_constraint_fields(before_by_name[name]),
-                _build_constraint_fields(after_by_name[name]),
+                before_by_name[name].model_dump(exclude={"name"}),
+                after_by_name[name].model_dump(exclude={"name"}),
             ),
         )
         for name in sorted(before_by_name.keys() & after_by_name.keys())
-    )
-    return ConstraintComparison(
-        added=tuple(
-            after_by_name[name] for name in sorted(after_by_name.keys() - before_by_name.keys())
-        ),
-        removed=tuple(
+    ]
+    return (
+        tuple(after_by_name[name] for name in sorted(after_by_name.keys() - before_by_name.keys())),
+        tuple(
             before_by_name[name] for name in sorted(before_by_name.keys() - after_by_name.keys())
         ),
-        changed=tuple(constraint for constraint in changed if constraint.fields),
+        [(name, fields) for name, fields in changed if fields],
     )
-
-
-def _build_constraint_fields(constraint: CustomConstraint) -> dict[str, Any]:
-    return constraint.model_dump(exclude={"name"})

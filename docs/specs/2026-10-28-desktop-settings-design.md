@@ -77,7 +77,8 @@ Design items 2–4 are built in part 1's PR, not in the settings window's.
 3. **Parallel solves (`durable.worker_concurrency`) default to 2,** not 4.
 4. **The backend computes the default,** not the desktop app. When no
    `compute.solve_memory_limit_bytes` is set, it is 80% of the memory the process can see,
-   divided by `durable.worker_concurrency`, and at least min(4 GiB, 80% of that memory).
+   divided by `durable.worker_concurrency` plus one (the measures backfill's process), and at
+   least min(4 GiB, 80% of that memory).
    - In a container, "the memory it can see" is the cgroup limit: v2 `memory.max`, v1
      `memory.limit_in_bytes`. Otherwise it is the machine's total.
    - `compute.memory_limit_bytes` must stay below the solve limit, as
@@ -89,7 +90,7 @@ Design items 2–4 are built in part 1's PR, not in the settings window's.
 | --- | --- |
 | Storage | Data folder (path, Change…, Show in Finder); version history On/Off; Git program (path, Choose…), when set or when no git is installed |
 | Solving | Solves at once (stepper, 1–n); memory for all solves (% of the machine's memory, with "of 32 GB"); the line "Each solve may use up to X GB" |
-| Diagnostics | Write a log file On/Off; Open Logs; log file detail (Errors, Warnings, Info, Debug); send telemetry On/Off |
+| Diagnostics | Write a log file On/Off; Open Logs; log file detail (Errors, Warnings, Info, Debug); send telemetry On/Off; product tips and surveys On/Off, a desktop preference that saves at once and restarts nothing |
 | Advanced | Telemetry endpoint; under "When a solve fails": tries, first wait (seconds), multiply each wait by |
 
 - **Buttons:** Cancel and Save and apply. Save is disabled until something changes.
@@ -147,10 +148,10 @@ and after the number of parallel solves changes.
 
 5. **The window's preview reads `os.totalmem()`.** The desktop app's backend runs on the
    same machine, so no endpoint is needed. It shows decimal GB to one decimal place.
-   - **The rule:** per solve = max(fraction × memory ÷ solves at once, min(4 GiB, 80% of
+   - **The rule:** per solve = max(fraction × memory ÷ (solves at once + 1), min(4 GiB, 80% of
      the memory)); query limit = min(1 GiB, per solve ÷ 4). The 80% in the floor is fixed,
      not the fraction (owner, 2026-10-28).
-   - When solves at once × per solve passes 80% of the memory, the Solving tab warns, for a
+   - When (solves at once + 1) × per solve passes 80% of the memory, the Solving tab warns, for a
      hand-set `compute.solve_memory_limit_bytes` too. When a
      solve would get less than 256 MiB, the count is refused on its control, as the backend
      refuses it at start.
@@ -167,6 +168,13 @@ and after the number of parallel solves changes.
    - **When the file sets `compute.solve_memory_limit_bytes` by hand,** the memory control
      shows that value as fixed, "set in the config file", with a **Use a share of memory**
      button that removes the key.
+   - **No limit** (#1315), a button beside the share, writes
+     `compute.solve_memory_unlimited: true` and removes a hand-set
+     `solve_memory_limit_bytes`, which the backend refuses beside it. It also sets
+     **Solves at once** to 1 and disables it, since the backend refuses no limit beside
+     more than one solve. The control then shows "No limit", warns that a large solve may
+     use swap and take a long time, and offers **Use a share of memory**; the "Each solve
+     may use up to" line is hidden.
    - The builder reads `logging.file`'s sub-keys (`path`, `level`) from
      `FileLoggingConfig`.
    - Two keys mean something different missing and set:

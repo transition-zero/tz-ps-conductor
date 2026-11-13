@@ -3,30 +3,40 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import math
 import random
-from collections.abc import Callable, Iterator
+import threading
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.pool import NullPool
 from sqlalchemy.sql.compiler import SQLCompiler
 from sqlalchemy.sql.expression import ClauseElement, Executable
 from tz_ps_datawarehouse import (
+    ComponentsChange,
+    PutComponent,
     SolveResult,
     StorageConfig,
     TimestepsChange,
+    VersionConflictError,
     Warehouse,
     WarehouseKind,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql import _array_series
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     build_values_in_version_without_series_query,
     find_version,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -54,6 +64,7 @@ KEY = NetworkKey(project="acme", name="baseline")
 RUN = "run-1"
 GAS = ComponentKey(name="gas", component_type="Generator")
 WIND = ComponentKey(name="wind", component_type="Generator")
+GAS_OUTPUT = SeriesIdentity(GAS.component_type, GAS.name, "p")
 CAPABLE = frozenset({"p", "p_max_pu"})
 LINEAGE_TABLES = ("version", "component", "component_removal", "value", "value_removal")
 
@@ -66,6 +77,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         series_support=SeriesSupport.OPTIONAL,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
@@ -102,16 +114,19 @@ def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
 
 
 @pytest.fixture()
-def warehouse(
-    postgresql_url: str, tmp_path: Path, record_postgresql_run: Callable[[str], None]
-) -> Iterator[Warehouse]:
-    built = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=postgresql_url,
-            root_path=str(tmp_path),
-        )
+def storage(postgresql_url: str, tmp_path: Path) -> StorageConfig:
+    return StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
+        root_path=str(tmp_path),
     )
+
+
+@pytest.fixture()
+def warehouse(
+    storage: StorageConfig, record_postgresql_run: Callable[[str], None]
+) -> Iterator[Warehouse]:
+    built = build_warehouse(storage)
     try:
         built.projects.create(ProjectModel(name=KEY.project))
         record_postgresql_run(RUN)
@@ -120,26 +135,30 @@ def warehouse(
         built.stop()
 
 
-def _network(gas: tuple[float, ...] = (0.5, -1.0, 2.0)) -> NetworkModel:
+def _network(
+    gas: tuple[float, ...] = (0.5, -1.0, 2.0), wind: tuple[float, ...] = (0.1, 0.2, 0.3)
+) -> NetworkModel:
     network = NetworkModel(
         project_name=KEY.project,
         name=KEY.name,
         framework_name=FRAMEWORK,
         timesteps=("t0", "t1", "t2"),
     )
-    for key, values in ((GAS, gas), (WIND, (0.1, 0.2, 0.3))):
+    for key, values in ((GAS, gas), (WIND, wind)):
         generator = ComponentModel(name=key.name, component_type=key.component_type)
         network.add_or_replace(generator)
         generator.set_parameter(Parameter(attribute="p_max_pu", values=values), capable=CAPABLE)
     return network
 
 
-def _solved_network() -> NetworkModel:
+def _solved_network(
+    gas: tuple[float, ...] = (0.5, -1.0, 2.0), output: tuple[float, ...] = (1.0, 2.0, 3.0)
+) -> NetworkModel:
     """The status goes on last: adding a component clears the results."""
-    network = _network()
+    network = _network(gas)
     held = network.find_component(GAS)
     assert held is not None
-    held.set_parameter(Parameter(attribute="p", values=(1.0, 2.0, 3.0)), capable=CAPABLE)
+    held.set_parameter(Parameter(attribute="p", values=output), capable=CAPABLE)
     network.status = NetworkStatus.SUCCEEDED
     return network
 
@@ -154,12 +173,18 @@ def _solve(
     warehouse: Warehouse, attempt: str, solved: tuple[ComponentKey, ...] = (GAS, WIND)
 ) -> VersionId:
     """Each component in ``solved`` gets an output series ``p``."""
+    outputs = {SeriesIdentity(key.component_type, key.name, "p"): (1.0, 2.0, 3.0) for key in solved}
+    return _record_solve(warehouse, attempt, outputs)
+
+
+def _record_solve(
+    warehouse: Warehouse, attempt: str, outputs: Mapping[SeriesIdentity, Sequence[float | None]]
+) -> VersionId:
     handover = NetworkHandover(
         InMemoryObjectStore(),
         topology=ObjectKey(f"handover/{attempt}/0/output/topology.json"),
         series=ObjectKey(f"handover/{attempt}/0/output/series.parquet"),
     )
-    outputs = {SeriesIdentity(key.component_type, key.name, "p"): (1.0, 2.0, 3.0) for key in solved}
     write_solved_handover(handover, series=outputs)
     parent = warehouse.networks.get_record(KEY).version.version_id
     return warehouse.networks.update(
@@ -272,9 +297,146 @@ class TestAVersionWritesOnlyWhatChanged:
         # Assert
         assert (written["value"], written["value_removal"]) == (0, 0)
 
+    def test_a_nan_saved_over_a_stored_null_writes_no_value_row(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+    ) -> None:
+        # Arrange
+        warehouse.networks.add(_network(), "create network")
+        _record_solve(warehouse, "job-1", {GAS_OUTPUT: (1.0, None, 3.0)})
+        incoming = _solved_network(output=(1.0, math.nan, 3.0))
+
+        # Act
+        written = _count_written(
+            read_postgresql,
+            postgresql_url,
+            lambda: warehouse.networks.update(KEY, incoming, "copy"),
+        )
+
+        # Assert
+        assert (written["value"], written["value_removal"]) == (0, 0)
+
+    def test_a_changed_series_writes_one_row_and_removes_its_old_one(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+    ) -> None:
+        # Arrange
+        warehouse.networks.add(_network(), "create network")
+
+        # Act
+        written = _count_written(
+            read_postgresql,
+            postgresql_url,
+            lambda: warehouse.networks.update(KEY, _network(gas=(0.5, -1.0, 3.0)), "edit"),
+        )
+
+        # Assert
+        assert (written["value"], written["value_removal"]) == (1, 1)
+        assert _series_of(warehouse, GAS, "p_max_pu") == (0.5, -1.0, 3.0)
+        assert _series_of(warehouse, WIND, "p_max_pu") == (0.1, 0.2, 0.3)
+
+    def test_a_series_whose_zero_changes_sign_is_not_written_again(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+    ) -> None:
+        # Arrange
+        warehouse.networks.add(_network(gas=(0.0, 1.0, 2.0)), "create network")
+
+        # Act
+        written = _count_written(
+            read_postgresql,
+            postgresql_url,
+            lambda: warehouse.networks.update(KEY, _network(gas=(-0.0, 1.0, 2.0)), "edit"),
+        )
+
+        # Assert
+        assert (written["value"], written["value_removal"]) == (0, 0)
+
+
+def test_a_version_that_never_ran_reads_without_the_outputs_it_was_saved_with(
+    warehouse: Warehouse,
+) -> None:
+    # Arrange
+    network = _network()
+    held = network.find_component(GAS)
+    assert held is not None
+    held.set_parameter(Parameter(attribute="p", values=(1.0, 2.0, 3.0)), capable=CAPABLE)
+
+    # Act
+    warehouse.networks.add(network, "create network")
+
+    # Assert
+    assert warehouse.networks.get_record(KEY).version.status is NetworkStatus.NOT_RUN
+    assert _series_of(warehouse, GAS, "p") is None
+    assert _series_of(warehouse, GAS, "p_max_pu") == (0.5, -1.0, 2.0)
+
+
+def test_a_stored_null_reads_as_nan(warehouse: Warehouse) -> None:
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+
+    # Act
+    _record_solve(warehouse, "job-1", {GAS_OUTPUT: (1.0, None, 3.0)})
+
+    # Assert
+    first, middle, last = _series_of(warehouse, GAS, "p")
+    assert (first, math.isnan(middle), last) == (1.0, True, 3.0)
+
 
 def _slice(warehouse: Warehouse) -> None:
     warehouse.networks.update(KEY, TimestepsChange((0, 2)), "slice timesteps")
+
+
+def _build_gas(**body: Any) -> ComponentModel:
+    return ComponentModel(name=GAS.name, component_type=GAS.component_type, **body)
+
+
+def _gas_series() -> frozenset[SeriesIdentity]:
+    return frozenset({SeriesIdentity(GAS.component_type, GAS.name, "p_max_pu")})
+
+
+def _change_one_scalar(warehouse: Warehouse) -> None:
+    put = PutComponent(_build_gas(marginal_cost=10.0), _gas_series())
+    warehouse.networks.update(KEY, ComponentsChange(put_components=(put,)), "change gas")
+
+
+def _rename_gas(warehouse: Warehouse) -> None:
+    renamed = PutComponent(
+        ComponentModel(name="gas2", component_type=GAS.component_type), _gas_series()
+    )
+    change = ComponentsChange(removed_components=frozenset({GAS}), put_components=(renamed,))
+    warehouse.networks.update(KEY, change, "rename gas")
+
+
+def test_a_change_that_adds_one_scalar_writes_one_value_row_and_no_series(
+    warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+) -> None:
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+
+    # Act
+    written = _count_written(read_postgresql, postgresql_url, lambda: _change_one_scalar(warehouse))
+
+    # Assert
+    assert written == {
+        "version": 1,
+        "component": 0,
+        "component_removal": 0,
+        "value": 1,
+        "value_removal": 0,
+    }
+
+
+def test_a_renamed_component_copies_its_series_row_under_its_new_name(
+    warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+) -> None:
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+
+    # Act
+    written = _count_written(read_postgresql, postgresql_url, lambda: _rename_gas(warehouse))
+
+    # Assert
+    assert (written["component"], written["value"], written["component_removal"]) == (1, 1, 1)
+    renamed = ComponentKey(name="gas2", component_type=GAS.component_type)
+    assert _series_of(warehouse, renamed, "p_max_pu") == (0.5, -1.0, 2.0)
 
 
 _ROWS_IN_THE_CURRENT_VERSION = """
@@ -419,7 +581,9 @@ def _list_the_input_series(warehouse: Warehouse) -> None:
     warehouse.networks.get_series_index(KEY)
 
 
-@pytest.mark.parametrize("save", [_slice, _save_no_content, _list_the_input_series])
+@pytest.mark.parametrize(
+    "save", [_slice, _save_no_content, _list_the_input_series, _change_one_scalar, _rename_gas]
+)
 def test_no_number_becomes_a_python_object(
     warehouse: Warehouse, answered_numbers: list[str], save: Callable[[Warehouse], None]
 ) -> None:
@@ -446,3 +610,179 @@ def test_the_listener_sees_a_read_that_answers_numbers(
 
     # Assert
     assert answered_numbers != []
+
+
+_LOOP_THREAD = "tz-ps-warehouse-loop"
+_POSTGRESQL_ADAPTER = "tz_ps_datawarehouse.adapters.outbound.postgresql"
+
+
+def _record_threads(monkeypatch: pytest.MonkeyPatch, targets: list[str]) -> list[str]:
+    """The name of each thread that calls one of ``targets``, each a module and a function
+    of the PostgreSQL adapter."""
+    threads: list[str] = []
+    for target in targets:
+        module_name, function_name = target.split(".")
+        module = importlib.import_module(f"{_POSTGRESQL_ADAPTER}.{module_name}")
+        original = getattr(module, function_name)
+
+        def recorded(*args: Any, original: Any = original, **kwargs: Any) -> Any:
+            threads.append(threading.current_thread().name)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(module, function_name, recorded)
+    return threads
+
+
+def _add(warehouse: Warehouse) -> None:
+    warehouse.networks.add(_network(), "create network")
+
+
+def _load(warehouse: Warehouse) -> None:
+    warehouse.networks.get_version(KEY)
+
+
+def _save_an_edit(warehouse: Warehouse) -> None:
+    warehouse.networks.update(KEY, _network(gas=(0.5, -1.0, 3.0)), "edit")
+
+
+@pytest.mark.parametrize(
+    ("act", "targets"),
+    [
+        (_add, ["network_warehouse.build_incoming_model", "_array_series._iterate_row_pieces"]),
+        (
+            _load,
+            [
+                "network_warehouse.build_document_without_series",
+                "network_warehouse.parse_stored_network_awaiting_series",
+                "network_warehouse._add_series_part",
+            ],
+        ),
+        (
+            _save_an_edit,
+            [
+                "_changes.build_incoming_model",
+                "_changes.build_change",
+                "_array_series._list_unchanged_in_part",
+            ],
+        ),
+    ],
+    ids=["add", "full-load", "whole-model-save"],
+)
+def test_the_work_on_each_value_runs_off_the_warehouse_loop(
+    warehouse: Warehouse,
+    monkeypatch: pytest.MonkeyPatch,
+    act: Callable[[Warehouse], None],
+    targets: list[str],
+) -> None:
+    """Every other call of the warehouse waits for work on its loop thread."""
+    # Arrange
+    if act is not _add:
+        _add(warehouse)
+    threads = _record_threads(monkeypatch, targets)
+
+    # Act
+    act(warehouse)
+
+    # Assert
+    assert threads
+    assert _LOOP_THREAD not in threads
+
+
+async def _can_lock_the_network_at_once(url: str) -> bool:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("SELECT network_id FROM network FOR UPDATE NOWAIT"))
+        return True
+    except DBAPIError:
+        return False
+    finally:
+        await engine.dispose()
+
+
+def _run_before_each_comparison(
+    monkeypatch: pytest.MonkeyPatch, before: Callable[[int], Awaitable[None]]
+) -> list[int]:
+    """Counts the comparisons of a whole model's series with its parent's, and runs
+    ``before`` with the count ahead of each."""
+    calls: list[int] = []
+    original = _array_series.list_unchanged_series
+
+    async def compared(*args: Any) -> Any:
+        calls.append(len(calls) + 1)
+        await before(len(calls))
+        return await original(*args)
+
+    monkeypatch.setattr(f"{_POSTGRESQL_ADAPTER}._changes.list_unchanged_series", compared)
+    return calls
+
+
+def test_a_whole_model_save_compares_its_series_with_no_lock_on_the_network(
+    warehouse: Warehouse, postgresql_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+    could_lock: list[bool] = []
+
+    async def probe(call: int) -> None:
+        could_lock.append(await _can_lock_the_network_at_once(postgresql_url))
+
+    _run_before_each_comparison(monkeypatch, probe)
+
+    # Act
+    _save_an_edit(warehouse)
+
+    # Assert
+    assert could_lock == [True]
+
+
+def test_a_whole_model_save_whose_parent_moved_meanwhile_builds_its_change_again(
+    warehouse: Warehouse, storage: StorageConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other writer drops the outputs, so a change built against the first parent would
+    leave the output series out."""
+    # Arrange
+    warehouse.networks.add(_solved_network(), "create network")
+    other = build_warehouse(storage)
+
+    async def drop_the_outputs_first(call: int) -> None:
+        if call == 1:
+            await asyncio.to_thread(
+                other.networks.update, KEY, None, "invalid", status=NetworkStatus.INVALID
+            )
+
+    calls = _run_before_each_comparison(monkeypatch, drop_the_outputs_first)
+
+    # Act
+    try:
+        info = warehouse.networks.update(KEY, _solved_network(gas=(0.5, -1.0, 3.0)), "edit")
+    finally:
+        other.stop()
+
+    # Assert
+    assert calls == [1, 2]
+    assert info.parent_version_id == VersionId("2")
+    assert _series_of(warehouse, GAS, "p_max_pu") == (0.5, -1.0, 3.0)
+    assert _series_of(warehouse, GAS, "p") == (1.0, 2.0, 3.0)
+
+
+def test_a_stale_guarded_save_is_refused_before_it_reads_the_parents_series(
+    warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+    warehouse.networks.update(KEY, None, "invalid", status=NetworkStatus.INVALID)
+
+    async def nothing(call: int) -> None:
+        return None
+
+    calls = _run_before_each_comparison(monkeypatch, nothing)
+
+    # Act
+    with pytest.raises(VersionConflictError):
+        warehouse.networks.update(
+            KEY, _network(gas=(0.5, -1.0, 3.0)), "edit", expected_version_id=VersionId("1")
+        )
+
+    # Assert
+    assert calls == []

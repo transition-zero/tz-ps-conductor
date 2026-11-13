@@ -7,6 +7,9 @@ on:
       - "backend/**"
       - "!backend/**/*.md"
       - "contracts/**"
+      # backend/tests/test_examples_notebooks.py runs every notebook under docs/examples.
+      - "docs/examples/**"
+      - "!docs/examples/**/*.md"
       - ".github/workflows/backend.yml"
       - ".github/workflows/backend-tests.yml"
   pull_request:
@@ -15,6 +18,8 @@ on:
       - "backend/**"
       - "!backend/**/*.md"
       - "contracts/**"
+      - "docs/examples/**"
+      - "!docs/examples/**/*.md"
       - ".github/workflows/backend.yml"
       - ".github/workflows/backend-tests.yml"
 
@@ -33,8 +38,10 @@ defaults:
 
 # `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
 # of CI: installing it makes the solver look provisioned, silently skipping the tests that
-# assert the un-provisioned path. `--no-group calliope-registry` does the same for the
-# Calliope pin read by generate_calliope_registry.py.
+# assert the un-provisioned path. `--no-group calliope-registry` leaves out the Calliope pin
+# read by generate_calliope_registry.py, but the `dev` group installs Calliope anyway, for the
+# version-skew check and the tests that compare the registry with the installed maths. No
+# test relies on Calliope being absent.
 
 jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
@@ -51,7 +58,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
       - name: Resolve the Python version
         id: resolve
@@ -130,7 +137,7 @@ jobs:
         run: git fetch --depth=1 origin main:refs/remotes/origin/main
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -180,7 +187,7 @@ jobs:
         run: git fetch --depth=1 origin main:refs/remotes/origin/main
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -199,6 +206,40 @@ jobs:
       - name: Check no Calliope parameter or lookup narrowed
         run: make calliope-registry-narrowing-check NARROWING_ARGS=--require-baseline
 
+  # The Python parser is generated from contracts/grammar/Expression.g4 by the ANTLR tool,
+  # which needs Java. The make target fetches the tool jar and checks its checksum.
+  grammar-drift:
+    if: >-
+      (github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
+
+      - name: Set up Java
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Check the generated parser matches the grammar
+        run: make grammar-check
+
   maintainability:
     if: >-
       (github.event_name != 'pull_request'
@@ -215,7 +256,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock

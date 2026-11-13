@@ -1,14 +1,14 @@
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import type { NetworkImport } from "#/sdk/generated/model/networkImport";
-import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
+import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getCreateProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworksMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworksMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
 import { directory, drop, fakeFile } from "#/test/drop";
 import {
 	framework,
@@ -222,56 +222,50 @@ test("a drop while a dialog is open imports nothing", async () => {
 	expect(sent).toEqual([]);
 });
 
-test.each([
-	{ where: "the Projects list", location: "/projects" },
-	{ where: "the Frameworks page", location: "/frameworks" },
-])(
-	"a .nc dropped on $where asks for a project, then imports into the one chosen",
-	async ({ location }) => {
-		// Arrange
-		const sent = arrangeUploads(succeeded("Sandbox"));
-		await openShell(location);
-		const dataTransfer = drop(fakeFile("example_3.nc"));
+test("a .nc dropped on the Projects list asks for a project, then imports into the one chosen", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects");
+	const dataTransfer = drop(fakeFile("example_3.nc"));
 
-		// Act
-		fireEvent.dragEnter(document.body, { dataTransfer });
+	// Act
+	fireEvent.dragEnter(document.body, { dataTransfer });
 
-		// Assert
-		expect(screen.getByText(/^Drop .nc files/)).toHaveTextContent(
-			"Drop .nc files or a folder to import them as new networks in a project you choose",
-		);
+	// Assert
+	expect(screen.getByText(/^Drop .nc files/)).toHaveTextContent(
+		"Drop .nc files or a folder to import them as new networks in a project you choose",
+	);
 
-		// Act
-		fireEvent.drop(document.body, { dataTransfer });
+	// Act
+	fireEvent.drop(document.body, { dataTransfer });
 
-		// Assert
-		const chooser = await screen.findByRole("dialog", {
-			name: "Import into which project?",
-		});
-		expect(
-			within(chooser).getByText(
-				"example_3.nc becomes a new network in the project you choose.",
-			),
-		).toBeInTheDocument();
-		expect(
-			await within(chooser).findByRole("option", { name: "<No Project>" }),
-		).toBeInTheDocument();
-		await tick();
-		expect(sent).toEqual([]);
+	// Assert
+	const chooser = await screen.findByRole("dialog", {
+		name: "Import into which project?",
+	});
+	expect(
+		within(chooser).getByText(
+			"example_3.nc becomes a new network in the project you choose.",
+		),
+	).toBeInTheDocument();
+	expect(
+		await within(chooser).findByRole("option", { name: "<No Project>" }),
+	).toBeInTheDocument();
+	await tick();
+	expect(sent).toEqual([]);
 
-		// Act
-		await userEvent.click(
-			within(chooser).getByRole("option", { name: "Sandbox" }),
-		);
-		await tick();
+	// Act
+	await userEvent.click(
+		within(chooser).getByRole("option", { name: "Sandbox" }),
+	);
+	await tick();
 
-		// Assert
-		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.project).toBe("Sandbox");
-		expect(await screen.findByText("Imported example_3.")).toBeInTheDocument();
-		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-	},
-);
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.project).toBe("Sandbox");
+	expect(await screen.findByText("Imported example_3.")).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
 
 test("Cancel on the project chooser imports nothing", async () => {
 	// Arrange

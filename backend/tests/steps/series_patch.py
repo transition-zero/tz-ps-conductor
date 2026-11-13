@@ -73,6 +73,16 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     _create_dispatch_network(lifecycle_context, project, network)
 
 
+@given(parsers.parse('project "{project}" holds network "{network}" over the timesteps {labels}'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str, labels: str) -> None:
+    client = _client(lifecycle_context)
+    create_project(client, project)
+    create_network(client, project, network, timesteps=json.loads(labels))
+    lifecycle_context.component_responses = add_components(
+        client, DISPATCH_COMPONENTS, project, network
+    )
+
+
 @given(parsers.parse('the unassigned project holds network "{network}" over 2 timesteps'))
 def _(lifecycle_context: LifecycleContext, network: str) -> None:
     _create_dispatch_network(lifecycle_context, UNASSIGNED_PROJECT_TOKEN, network)
@@ -261,3 +271,88 @@ def _fetch_component_body(context: LifecycleContext, kind: str, name: str) -> di
 def _(lifecycle_context: LifecycleContext) -> None:
     held = list(get_object_store().iterate_keys_under(ObjectKey(STAGING_KEY_PREFIX)))
     assert held == [], held
+
+
+@when("the network's versions are counted")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.version_count = _count_versions(lifecycle_context)
+
+
+def _count_versions(context: LifecycleContext) -> int:
+    listed = get(_client(context), f"{network_url('acme', 'baseline')}/versions").json()
+    return len(listed["items"])
+
+
+@when(parsers.parse("the series change {body} is sent at the remembered version"))
+def _(lifecycle_context: LifecycleContext, body: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).patch(
+        f"{network_url('acme', 'baseline')}/series",
+        content=body.encode("utf-8"),
+        headers={
+            "Content-Type": JSON_MEDIA_TYPE,
+            "If-Match": f'"{lifecycle_context.version_id}"',
+        },
+    )
+
+
+@then("the change answers the remembered version, not created, with its ETag")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert lifecycle_context.response is not None
+    etag = lifecycle_context.response.headers.get("ETag")
+    remembered = lifecycle_context.version_id
+    assert (body["version_id"], body["created"], etag) == (remembered, False, f'"{remembered}"')
+    assert _fetch_network(lifecycle_context)["version_id"] == remembered
+
+
+@then("the change answers a created version whose parent is the remembered one")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert (body["created"], body["parent_version_id"]) == (True, lifecycle_context.version_id)
+
+
+@then(parsers.parse("the change names as {verdict}: {series}"))
+def _(lifecycle_context: LifecycleContext, verdict: str, series: str) -> None:
+    named = [
+        f"{entry['type']}.{entry['component']}.{entry['attribute']}"
+        for entry in _body(lifecycle_context)[verdict]
+    ]
+    expected = [] if series == "nothing" else series.split(", ")
+    assert named == expected, _body(lifecycle_context)
+
+
+@then("the network holds as many versions as were counted")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _count_versions(lifecycle_context) == lifecycle_context.version_count
+
+
+@then("the network holds one version more than were counted")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _count_versions(lifecycle_context) == lifecycle_context.version_count + 1
+
+
+@then(parsers.parse('the {token} series {attribute} of "{name}" reads {first} then {second}'))
+def _(
+    lifecycle_context: LifecycleContext,
+    token: str,
+    attribute: str,
+    name: str,
+    first: str,
+    second: str,
+) -> None:
+    url = f"{network_url('acme', 'baseline')}/series/{token}/{attribute}/{name}"
+    held = get(_client(lifecycle_context), url).json()
+    assert held["values"] == [float(first), float(second)], held
+
+
+@then(parsers.parse('the network reports status "{status}"'))
+def _(lifecycle_context: LifecycleContext, status: str) -> None:
+    assert _body(lifecycle_context)["status"] == status, _body(lifecycle_context)
+
+
+@then("the change answers the network's current version, not created")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert body["created"] is False, body
+    assert body["version_id"] == _fetch_network(lifecycle_context)["version_id"]
+    assert body["version_id"] != lifecycle_context.version_id

@@ -1,14 +1,14 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import {
 	component,
 	componentPage,
@@ -61,7 +61,7 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 
 const IBERIA = network("Iberia 2035", "iberia-base", {
 	version_id: "v-8",
-	component_counts: { generators: 1, buses: 1 },
+	component_counts: { generators: 1, buses: 2 },
 });
 
 function arrange() {
@@ -89,7 +89,7 @@ function arrange() {
 				HttpResponse.json(
 					componentPage(
 						params.type === "buses"
-							? [component("Bus", "ES1")]
+							? [component("Bus", "ES1"), component("Bus", "ES2")]
 							: [component("Generator", "ES1-solar", { bus: "ES1" })],
 					),
 				),
@@ -109,12 +109,14 @@ async function openSheet() {
 	return sheet;
 }
 
-test.each([
+const FIELDS = [
 	["textbox", "P Nom", "Nominal power."],
 	["combobox", "Bus", "The bus the generator feeds."],
 	["checkbox", "Committable, default", "Use unit commitment."],
-] as const)(
-	"a %s's description is its accessible description, shown under its name only while the name is hovered",
+] as const;
+
+test.each(FIELDS)(
+	"hovering a %s's name shows no description",
 	async (role, name, description) => {
 		// Arrange
 		arrange();
@@ -124,33 +126,18 @@ test.each([
 		const label = input
 			.closest("[data-slot=field]")
 			?.querySelector("[data-slot=field-label]") as HTMLElement;
-		expect(input).toHaveAccessibleDescription(description);
-		expect(sheet.getByText(description)).toHaveClass("sr-only");
 
 		// Act
 		await userEvent.hover(label);
 
 		// Assert
-		await waitFor(() =>
-			expect(sheet.getByText(description)).not.toHaveClass("sr-only"),
-		);
-
-		// Act
-		await userEvent.unhover(label);
-
-		// Assert
-		await waitFor(() =>
-			expect(sheet.getByText(description)).toHaveClass("sr-only"),
-		);
+		expect(sheet.queryByText(description)).not.toBeInTheDocument();
+		expect(input).not.toHaveAccessibleDescription();
 	},
 );
 
-test.each([
-	["textbox", "P Nom", "Nominal power."],
-	["combobox", "Bus", "The bus the generator feeds."],
-	["checkbox", "Committable, default", "Use unit commitment."],
-] as const)(
-	"a %s's description is shown under its name while it has keyboard focus",
+test.each(FIELDS)(
+	"a %s with keyboard focus shows no description",
 	async (role, name, description) => {
 		// Arrange
 		arrange();
@@ -159,36 +146,16 @@ test.each([
 		const input = sheet.getByRole(role, { name });
 		input.focus();
 		await userEvent.tab();
-		expect(sheet.getByText(description)).toHaveClass("sr-only");
 
 		// Act
 		await userEvent.tab({ shift: true });
 
 		// Assert
 		expect(input).toHaveFocus();
-		expect(sheet.getByText(description)).not.toHaveClass("sr-only");
-
-		// Act
-		await userEvent.tab();
-
-		// Assert
-		expect(sheet.getByText(description)).toHaveClass("sr-only");
+		expect(sheet.queryByText(description)).not.toBeInTheDocument();
+		expect(input).not.toHaveAccessibleDescription();
 	},
 );
-
-test("a click into a field does not show its description", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-	const sheet = await openSheet();
-
-	// Act
-	await userEvent.click(sheet.getByRole("textbox", { name: "P Nom" }));
-
-	// Assert
-	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveFocus();
-	expect(sheet.getByText("Nominal power.")).toHaveClass("sr-only");
-});
 
 test("a required bool field left unset is marked invalid on its checkbox", async () => {
 	// Arrange
@@ -224,20 +191,6 @@ test("a required bool field left unset is marked invalid on its checkbox", async
 	const active = sheet.getByRole("checkbox", { name: "Active, default" });
 	await waitFor(() => expect(active).toBeInvalid());
 	expect(active).toHaveAccessibleDescription("Active is required.");
-});
-
-test("a field with no description has none", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-
-	// Act
-	const sheet = await openSheet();
-
-	// Assert
-	expect(
-		sheet.getByRole("textbox", { name: "Marginal Cost" }),
-	).not.toHaveAttribute("aria-describedby");
 });
 
 test("a refusal shows in the field it belongs to", async () => {

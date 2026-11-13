@@ -20,7 +20,7 @@ export interface StorageView {
 	readonly defaultFolder: string;
 	/** The variable that sets the folder, which then cannot be changed here. */
 	readonly fixedBy?: string;
-	/** Whether the backend finds a git with no `storage.git_path`. */
+	/** Whether the backend finds a git with no `storage.warehouse_settings.git_path`. */
 	readonly gitFound: boolean;
 }
 
@@ -41,7 +41,8 @@ export interface SettingsView {
 
 export interface SettingsCheck {
 	readonly errors: SettingsErrors;
-	readonly solveBytes: number;
+	/** `undefined` when a solve has no limit. */
+	readonly solveBytes: number | undefined;
 	/** The solves together may use more than 80% of the memory. */
 	readonly overcommitted: boolean;
 }
@@ -70,7 +71,10 @@ export type PendingListener = (
 /** `window.settings` on the settings page. A change set holds only the keys the user
  * changed; a key present as `undefined` removes it from the document. */
 export interface SettingsBridge {
-	view(): Promise<SettingsView>;
+	/** `productTips` is a desktop preference, outside the config document. */
+	view(): Promise<SettingsView & { readonly productTips: boolean }>;
+	/** Takes effect at once, with no restart. */
+	setProductTips(on: boolean): Promise<void>;
 	check(changes: Partial<OwnedSettings>): Promise<SettingsCheck>;
 	/** Asks first while solves are queued or running. */
 	save(changes: Partial<OwnedSettings>): Promise<SaveResult>;

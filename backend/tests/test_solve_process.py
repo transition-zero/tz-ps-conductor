@@ -12,10 +12,9 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_models import LogLine, ObjectKey
+from tz_ps_models import HandoverKeys, LogLine, ObjectKey
 from tz_ps_ports import (
     NetworkHandover,
-    NetworkHandoverRecord,
     ObjectStore,
     SolverDependencies,
     SolveRequest,
@@ -64,14 +63,15 @@ class _Registry:
         return self.solver
 
 
-def _record(name: str) -> NetworkHandoverRecord:
-    return NetworkHandoverRecord(
+def _record(name: str) -> HandoverKeys:
+    return HandoverKeys(
         topology=ObjectKey(f"{name}/topology.json"), series=ObjectKey(f"{name}/series.parquet")
     )
 
 
 def _request() -> SolveRequestRecord:
     return SolveRequestRecord(
+        method="optimize",
         framework="pypsa",
         solve_id="run-1",
         params={"time_limit": 60},
@@ -236,6 +236,7 @@ def _solve_in_a_solve_process(
         _build_handover(store, "input"),
         _build_handover(store, "output"),
         log_context=log_context or {},
+        method="optimize",
     )
     with set_log_context(request="the-parents-request"):
         LocalProcessSolver(_UnsolvedSolver(), settings).solve(request)

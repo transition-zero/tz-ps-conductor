@@ -13,7 +13,13 @@ from typing import Any
 import pytest
 from tz_ps_testing.paths import BACKEND
 
+pytestmark = pytest.mark.mutation_kit
+
 _SETTINGS = BACKEND / "mutation.toml"
+
+_RUNS_MUTMUT = pytest.mark.skipif(
+    sys.platform == "win32", reason="mutmut refuses Windows; the mutation workflow runs on Linux"
+)
 
 _SOURCE = """
 def add(left, right):
@@ -114,11 +120,13 @@ def _write_project(
     pytest_section = f'[tool.pytest.ini_options]\nmarkers = ["inspects_code: x"]\n{pytest_config}\n'
     (root / "pyproject.toml").write_text(pytest_section)
     path = os.pathsep.join([str(Path(sys.executable).parent), os.environ["PATH"]])
+    # JSON's escapes are TOML's, and a Windows path holds backslashes.
+    path_variable = json.dumps(f"PATH={path}")
     settings = root / "mutation.toml"
     settings.write_text(
         f"""
 [run]
-command = ["env", "PATH={path}"]
+command = ["env", {path_variable}]
 install = "true"
 workers = 2
 mutmut_minutes = 10
@@ -190,6 +198,7 @@ def mutants(report: Path) -> dict[str, dict[str, Any]]:
     return {row["mutant"]: row for row in _read_rows(report / "mutants.jsonl")}
 
 
+@_RUNS_MUTMUT
 def test_the_report_holds_the_five_files_and_a_summary(report: Path) -> None:
     names = {path.name for path in report.iterdir()}
 
@@ -203,6 +212,7 @@ def test_the_report_holds_the_five_files_and_a_summary(report: Path) -> None:
     }
 
 
+@_RUNS_MUTMUT
 def test_a_mutant_no_test_reaches_is_reported_without_tests(
     mutants: dict[str, dict[str, Any]],
 ) -> None:
@@ -211,6 +221,7 @@ def test_a_mutant_no_test_reaches_is_reported_without_tests(
     assert statuses == {"no_tests"}
 
 
+@_RUNS_MUTMUT
 def test_a_weak_assertion_leaves_a_survivor_on_lines_that_run(
     mutants: dict[str, dict[str, Any]],
 ) -> None:
@@ -222,6 +233,7 @@ def test_a_weak_assertion_leaves_a_survivor_on_lines_that_run(
     assert all(row["lines"] and row["diff"].startswith("--- maths.py:") for row in survivors)
 
 
+@_RUNS_MUTMUT
 def test_a_survivor_on_a_branch_no_test_runs_is_not_executed(
     mutants: dict[str, dict[str, Any]],
 ) -> None:
@@ -234,6 +246,7 @@ def test_a_survivor_on_a_branch_no_test_runs_is_not_executed(
     assert all(row["lines"] == [15] for row in unexecuted)
 
 
+@_RUNS_MUTMUT
 def test_the_matrix_names_every_test_that_kills_a_mutant(report: Path) -> None:
     rows = _read_rows(report / "kills.jsonl")
     killers = {
@@ -246,6 +259,7 @@ def test_the_matrix_names_every_test_that_kills_a_mutant(report: Path) -> None:
     assert ("x_add", "tests/test_scenario.py::test_a_sum_reads_as_written") in killers
 
 
+@_RUNS_MUTMUT
 def test_a_test_takes_the_highest_level_that_matches_it(report: Path) -> None:
     levels = {row["test"]: row["level"] for row in _read_rows(report / "tests.jsonl")}
 
@@ -253,6 +267,7 @@ def test_a_test_takes_the_highest_level_that_matches_it(report: Path) -> None:
     assert levels["tests/test_scenario.py::test_a_sum_reads_as_written"] == "scenario"
 
 
+@_RUNS_MUTMUT
 def test_a_scenario_names_its_feature_file(report: Path) -> None:
     features = {row["test"]: row["feature"] for row in _read_rows(report / "tests.jsonl")}
 
@@ -263,6 +278,7 @@ def test_a_scenario_names_its_feature_file(report: Path) -> None:
     assert features["tests/test_unit.py::test_add"] is None
 
 
+@_RUNS_MUTMUT
 def test_a_package_whose_planned_mutants_all_have_rows_is_complete(report: Path) -> None:
     run = json.loads((report / "run.json").read_text())
 
@@ -270,6 +286,7 @@ def test_a_package_whose_planned_mutants_all_have_rows_is_complete(report: Path)
     assert run["packages"]["calc"]["is_complete"] is True
 
 
+@_RUNS_MUTMUT
 def test_a_second_run_with_no_time_for_the_matrix_keeps_the_rows_it_cached(
     tmp_path: Path,
 ) -> None:
@@ -288,6 +305,7 @@ def test_a_second_run_with_no_time_for_the_matrix_keeps_the_rows_it_cached(
     assert first and second == first
 
 
+@_RUNS_MUTMUT
 def test_an_equivalent_mutant_in_the_register_is_reported_as_equivalent(tmp_path: Path) -> None:
     # Arrange
     settings = _write_project(tmp_path)
@@ -309,6 +327,7 @@ def test_an_equivalent_mutant_in_the_register_is_reported_as_equivalent(tmp_path
     assert {row["status"] for row in rows if row["mutant"] == survivor} == {"equivalent"}
 
 
+@_RUNS_MUTMUT
 def test_check_names_a_test_that_fails_only_under_mutmut(tmp_path: Path) -> None:
     # Arrange
     names_test = """
@@ -328,6 +347,73 @@ def test_the_module_holds_only_its_own_names():
     assert not (tmp_path / "setup.cfg").exists()
 
 
+@_RUNS_MUTMUT
+def test_check_names_a_test_that_fails_only_in_mutmuts_stats_run(tmp_path: Path) -> None:
+    # Arrange
+    stats_test = """
+
+def test_runs_outside_the_stats_run():
+    import os
+    assert os.environ.get("MUTANT_UNDER_TEST") != "stats"
+"""
+    settings = _write_project(tmp_path, extra_tests=stats_test)
+
+    # Act
+    completed = _run_kit(settings, "check")
+
+    # Assert
+    assert completed.returncode == 1
+    assert "tests/test_unit.py::test_runs_outside_the_stats_run" in completed.stdout
+
+
+@_RUNS_MUTMUT
+def test_a_mutant_that_breaks_an_import_in_a_conftest_errors_every_test_it_plans(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    double_test = """
+
+def test_double_answers():
+    from calc.maths import double
+    assert double(2) is not None
+"""
+    settings = _write_project(tmp_path, extra_tests=double_test)
+    maths = tmp_path / "src" / "calc" / "maths.py"
+    maths.write_text(maths.read_text() + "\nassert double(1) == 2\n")
+    (tmp_path / "tests" / "conftest.py").write_text("import calc.maths  # noqa: F401\n")
+
+    # Act
+    _run_week(settings, tmp_path / "results")
+
+    # Assert
+    rows = _read_rows(tmp_path / "results" / "report" / "kills.jsonl")
+    results = {row["result"] for row in rows if ".x_double__" in row["mutant"]}
+    assert results == {"error"}
+
+
+@_RUNS_MUTMUT
+def test_a_mutant_whose_tests_have_a_pytest_config_of_their_own_keeps_its_rows(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    member = tmp_path / "tests" / "member"
+    member.mkdir()
+    (tmp_path / "tests" / "test_describe.py").rename(member / "test_describe.py")
+    (member / "pyproject.toml").write_text(
+        '[tool.pytest.ini_options]\nmarkers = ["inspects_code: x"]\n'
+    )
+
+    # Act
+    _run_week(settings, tmp_path / "results")
+
+    # Assert
+    rows = _read_rows(tmp_path / "results" / "report" / "kills.jsonl")
+    tests = {row["test"] for row in rows if ".x_describe__" in row["mutant"]}
+    assert tests == {"tests/member/test_describe.py::test_describe_names_a_positive_value"}
+
+
+@_RUNS_MUTMUT
 def test_a_pytest_pythonpath_that_hides_the_mutants_stops_the_matrix(tmp_path: Path) -> None:
     # Arrange
     settings = _write_project(tmp_path, pytest_config='pythonpath = ["src"]')
@@ -344,6 +430,66 @@ def test_a_pytest_pythonpath_that_hides_the_mutants_stops_the_matrix(tmp_path: P
     # Assert
     assert completed.returncode != 0
     assert "pythonpath setting, hides it" in completed.stderr
+
+
+@_RUNS_MUTMUT
+def test_a_matrix_that_cannot_find_the_tests_of_the_coverage_run_stops(tmp_path: Path) -> None:
+    # Arrange
+    renaming_conftest = """
+import os
+
+import pytest
+
+
+@pytest.fixture(autouse=True, params=[os.environ.get("COVERAGE_CORE", "unset")])
+def core(request):
+    return request.param
+"""
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "conftest.py").write_text(renaming_conftest)
+    results = tmp_path / "results"
+    assert _run_kit(settings, "coverage", "--output", str(results / "coverage")).returncode == 0
+
+    # Act
+    completed = _run_kit(
+        settings,
+        *("mutate", "--package", "calc", "--coverage", str(results / "coverage")),
+        *("--output", str(results / "packages" / "calc")),
+    )
+
+    # Assert
+    assert completed.returncode != 0
+    assert "cannot tell which test kills a mutant" in completed.stderr
+
+
+@_RUNS_MUTMUT
+def test_a_matrix_whose_tests_fail_with_no_mutant_stops(tmp_path: Path) -> None:
+    # Arrange
+    matrix_only_conftest = """
+import os
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def passes_outside_the_matrix():
+    assert "MUTATION_KIT_RECORD" not in os.environ or "COVERAGE_CORE" in os.environ
+"""
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "conftest.py").write_text(matrix_only_conftest)
+    results = tmp_path / "results"
+    assert _run_kit(settings, "coverage", "--output", str(results / "coverage")).returncode == 0
+
+    # Act
+    completed = _run_kit(
+        settings,
+        *("mutate", "--package", "calc", "--coverage", str(results / "coverage")),
+        *("--output", str(results / "packages" / "calc")),
+    )
+
+    # Assert
+    assert completed.returncode != 0
+    assert "cannot tell which test kills a mutant" in completed.stderr
 
 
 def test_the_backend_settings_name_every_package_but_the_test_fixtures() -> None:
@@ -409,6 +555,7 @@ def _list_statuses(results: Path, function: str) -> set[str]:
     return {row["status"] for row in rows if f".{function}__" in row["mutant"]}
 
 
+@_RUNS_MUTMUT
 def test_a_test_the_mutation_runs_leave_out_is_left_out_of_the_coverage_run(
     report: Path,
 ) -> None:
@@ -418,12 +565,14 @@ def test_a_test_the_mutation_runs_leave_out_is_left_out_of_the_coverage_run(
     assert "tests/test_unit.py::test_add" in tests
 
 
+@_RUNS_MUTMUT
 def test_each_package_records_the_mutmut_version_it_ran(report: Path) -> None:
     progress = json.loads((report.parent / "packages" / "calc" / "package.json").read_text())
 
     assert progress["mutmut"] == importlib.metadata.version("mutmut")
 
 
+@_RUNS_MUTMUT
 def test_a_module_renamed_between_two_runs_is_reported_under_its_new_name(
     tmp_path: Path,
 ) -> None:
@@ -442,6 +591,7 @@ def test_a_module_renamed_between_two_runs_is_reported_under_its_new_name(
     assert {row["file"] for row in rows} == {"src/calc/arith.py"}
 
 
+@_RUNS_MUTMUT
 def test_a_removed_test_leaves_no_kill_behind(tmp_path: Path) -> None:
     # Arrange
     settings = _write_project(tmp_path)
@@ -456,6 +606,7 @@ def test_a_removed_test_leaves_no_kill_behind(tmp_path: Path) -> None:
     assert _list_statuses(tmp_path / "second", "x_describe") == {"no_tests"}
 
 
+@_RUNS_MUTMUT
 def test_a_deleted_test_file_leaves_no_kill_behind(tmp_path: Path) -> None:
     # Arrange
     settings = _write_project(tmp_path)
@@ -469,6 +620,7 @@ def test_a_deleted_test_file_leaves_no_kill_behind(tmp_path: Path) -> None:
     assert _list_statuses(tmp_path / "second", "x_describe") == {"no_tests"}
 
 
+@_RUNS_MUTMUT
 def test_mutate_fails_when_mutmut_cannot_run_the_suite(tmp_path: Path) -> None:
     # Arrange
     settings = _write_project(tmp_path, extra_tests="\n\ndef test_broken():\n    assert False\n")
@@ -486,6 +638,7 @@ def test_mutate_fails_when_mutmut_cannot_run_the_suite(tmp_path: Path) -> None:
     assert completed.returncode != 0
 
 
+@_RUNS_MUTMUT
 def test_check_refuses_a_session_that_runs_no_test(tmp_path: Path) -> None:
     # Arrange
     settings = _write_project(tmp_path)

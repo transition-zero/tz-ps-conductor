@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { Framework } from "@tz-ps-composer/sdk/generated/model/framework";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useMemo } from "react";
-import { frameworkName } from "#/features/frameworks/framework-name";
 import { VersionName } from "#/features/versions/version-name";
 import {
 	DataGrid,
@@ -10,9 +12,6 @@ import {
 } from "#/lib/data-grid";
 import { formatDate } from "#/lib/format-date";
 import { plural } from "#/lib/format-number";
-import type { Framework } from "#/sdk/generated/model/framework";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import {
@@ -22,6 +21,7 @@ import {
 	EmptyHeader,
 	EmptyTitle,
 } from "#/ui/components/empty";
+import { frameworkName } from "./framework-name";
 import { NetworkActions } from "./network-actions";
 import { NetworkStatus, statusLabel } from "./network-status";
 import { NewNetworkButton } from "./new-network-dialog";
@@ -132,6 +132,7 @@ export function NetworksGrid({
 	);
 	return (
 		<DataGrid
+			aria-label="Networks"
 			columns={columns}
 			rows={networks}
 			rowId={networkId}

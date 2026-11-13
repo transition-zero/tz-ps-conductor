@@ -1,18 +1,18 @@
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkStandardTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
@@ -28,10 +28,11 @@ import {
 	project,
 	projectPage,
 } from "#/test/fixtures";
+import { holdIndexedDbWrites, refuseIndexedDbWrites } from "#/test/indexed-db";
 import { renderComponentGrid } from "#/test/networks";
 import { fireEvent, screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
-import { draftKey } from "./draft/store";
+import { draftKey, draftsSettled } from "./draft/store";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	generators: componentTypeDescription("Generator", "generators", {
@@ -276,6 +277,23 @@ test("a value that does not parse as its field's type stays in the editor with t
 	expect(storedDraft()).toBeNull();
 });
 
+test("typing over a selected number cell replaces its value", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const user = userEvent.setup();
+	await user.click(await cell("ES1-ccgt", "p_nom"));
+
+	// Act
+	await user.keyboard("75{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(storedDraft().entries[0].patch).toEqual({ p_nom: 75 }),
+	);
+	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("75");
+});
+
 test("an Enter that confirms a composed character keeps the editor open", async () => {
 	// Arrange
 	arrange();
@@ -490,6 +508,45 @@ test("a field that may name a standard type also lists the framework's", async (
 	);
 });
 
+test("a reference picker's reset names a default it can show, and not NaN", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/lines", () =>
+			HttpResponse.json(
+				componentTypeDescription("Line", "lines", {
+					fields: [
+						field("bus0", {
+							display_name: "Bus0",
+							value_type: "string",
+							required: true,
+							references: fieldReference("Bus"),
+						}),
+						field("type", {
+							display_name: "Type",
+							value_type: "string",
+							default: "NaN",
+							references: fieldReference("LineType", {
+								strength: "advisory",
+								also_catalogue: true,
+							}),
+						}),
+					],
+				}),
+			),
+		),
+	);
+	await renderComponentGrid("lines");
+
+	// Act
+	await userEvent.dblClick(await cell("L1", "type"));
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: "Reset to default" }),
+	).toBeInTheDocument();
+});
+
 test("a rename rewrites a draft reference to the old name", async () => {
 	// Arrange
 	arrange();
@@ -687,6 +744,109 @@ test("Discard asks first, then empties the draft", async () => {
 	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
 	expect(storedDraft()).toBeNull();
 	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,300");
+});
+
+test("Discard keeps its dialog open until the stored draft is emptied", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 1 },
+			before: { p_nom: 3300 },
+		},
+	]);
+	await renderComponentGrid();
+	await userEvent.click(
+		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
+			"button",
+			{ name: "Discard" },
+		),
+	);
+	const dialog = await screen.findByRole("alertdialog");
+	const release = holdIndexedDbWrites();
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("alertdialog")).toBe(dialog);
+	expect(
+		within(dialog).getByRole("button", { name: "Keep editing" }),
+	).toBeDisabled();
+	expect(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	).toBeDisabled();
+	expect(storedDraft()).not.toBeNull();
+	release();
+	await waitFor(() =>
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+	);
+	expect(storedDraft()).toBeNull();
+	expect(draftBar()).not.toBeInTheDocument();
+});
+
+test("a Discard the browser will not store still empties the draft, and says so", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 1 },
+			before: { p_nom: 3300 },
+		},
+	]);
+	await renderComponentGrid();
+	await userEvent.click(
+		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
+			"button",
+			{ name: "Discard" },
+		),
+	);
+	refuseIndexedDbWrites();
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Discard changes",
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("This browser would not store your draft."),
+	).toBeInTheDocument();
+	await waitFor(() =>
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+	);
+	expect(draftBar()).not.toBeInTheDocument();
+});
+
+test("leaving the page asks first only while a draft write is not yet stored", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const release = holdIndexedDbWrites();
+	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
+
+	// Act
+	const whilePending = new Event("beforeunload", { cancelable: true });
+	window.dispatchEvent(whilePending);
+	release();
+	await draftsSettled();
+	const onceStored = new Event("beforeunload", { cancelable: true });
+	window.dispatchEvent(onceStored);
+
+	// Assert
+	expect(whilePending.defaultPrevented).toBe(true);
+	expect(onceStored.defaultPrevented).toBe(false);
 });
 
 test("after Discard, the next edit does not reopen the discard dialog", async () => {

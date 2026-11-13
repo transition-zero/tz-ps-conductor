@@ -1,5 +1,6 @@
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -14,9 +15,11 @@ import {
 	calculateSolveMemory,
 	checkStorageFolder,
 	DEFAULT_SETTINGS,
+	moveRetiredKeys,
 	type OwnedSettings,
 	readConfigSource,
 	readOwnedSettings,
+	saveMovedConfigFile,
 	validateSettings,
 	writeConfigDocument,
 } from "../src/config-document.ts";
@@ -113,15 +116,243 @@ test("writes version history turned on as GIT, from which the backend does not f
 	expect(written).toEqual({ storage: { warehouse_kind: "GIT" } });
 });
 
-test("removes the git path when version history is turned off", () => {
+test("removes the warehouse settings when version history is turned off", () => {
 	// Act
 	const written = saved(
-		{ storage: { git_path: "/opt/git/bin/git" } },
+		{
+			storage: {
+				warehouse_kind: "GIT",
+				warehouse_settings: { git_path: "/opt/git/bin/git" },
+			},
+		},
 		{ "storage.warehouse_kind": "NON_VERSIONED" },
 	);
 
 	// Assert
 	expect(written).toEqual({ storage: { warehouse_kind: "NON_VERSIONED" } });
+});
+
+test("leaves no empty warehouse settings when the git path returns to the default", () => {
+	// Act
+	const written = saved(
+		{ storage: { warehouse_settings: { git_path: "/opt/git/bin/git" } } },
+		{ "storage.warehouse_settings.git_path": undefined },
+	);
+
+	// Assert
+	expect(written).toEqual({});
+});
+
+test("keeps the other warehouse settings when the git path returns to the default", () => {
+	// Act
+	const written = saved(
+		{
+			storage: {
+				warehouse_settings: { git_path: "/opt/git/bin/git", other: 1 },
+			},
+		},
+		{ "storage.warehouse_settings.git_path": undefined },
+	);
+
+	// Assert
+	expect(written).toEqual({ storage: { warehouse_settings: { other: 1 } } });
+});
+
+test("moves an old git path into the warehouse settings", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { git_path: "/opt/git", root_path: "/r" },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: { root_path: "/r", warehouse_settings: { git_path: "/opt/git" } },
+	});
+});
+
+test("keeps the other warehouse settings when it moves the git path", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { git_path: "/opt/git", warehouse_settings: { other: 1 } },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: { warehouse_settings: { other: 1, git_path: "/opt/git" } },
+	});
+});
+
+test("keeps the new git path when the document holds both", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { git_path: "/old", warehouse_settings: { git_path: "/new" } },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: { warehouse_settings: { git_path: "/new" } },
+	});
+});
+
+test("drops a null git path instead of moving it", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { warehouse_kind: "NON_VERSIONED", git_path: null },
+	});
+
+	// Assert
+	expect(moved).toEqual({ storage: { warehouse_kind: "NON_VERSIONED" } });
+});
+
+test("saves the file with its old git path moved", () => {
+	// Arrange
+	writeDefaultConfig(JSON.stringify({ storage: { git_path: "/opt/git" } }));
+
+	// Act
+	saveMovedConfigFile({}, home);
+
+	// Assert
+	expect(readWritten()).toEqual({
+		storage: { warehouse_settings: { git_path: "/opt/git" } },
+	});
+});
+
+test("leaves a file that holds no old key as it was written", () => {
+	// Arrange
+	const text = '{"storage": {"root_path": "/r"}}';
+	writeDefaultConfig(text);
+
+	// Act
+	saveMovedConfigFile({}, home);
+
+	// Assert
+	expect(readFileSync(defaultFile(), "utf8")).toBe(text);
+});
+
+test("writes no file for an inline document with an old git path", () => {
+	// Arrange
+	const env = {
+		[CONFIG_VARIABLE]: JSON.stringify({ storage: { git_path: "/opt/git" } }),
+	};
+
+	// Act
+	saveMovedConfigFile(env, home);
+
+	// Assert
+	expect(existsSync(defaultFile())).toBe(false);
+});
+
+test("leaves the git path of a kind other than GIT for the backend to report", () => {
+	// Arrange
+	const document = {
+		storage: { warehouse_kind: "POSTGRESQL", git_path: "/opt/git" },
+	};
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).toEqual(document);
+});
+
+test("moves the git path of a GIT warehouse", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { warehouse_kind: "GIT", git_path: "/opt/git" },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: {
+			warehouse_kind: "GIT",
+			warehouse_settings: { git_path: "/opt/git" },
+		},
+	});
+});
+
+test("leaves warehouse settings that are not an object as they are", () => {
+	// Arrange
+	const document = {
+		storage: { git_path: "/opt/git", warehouse_settings: "x" },
+	};
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).toEqual(document);
+});
+
+test("leaves a document with no old git path as it is", () => {
+	// Arrange
+	const document = { storage: { root_path: "/r" }, other: 1 };
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).toEqual({ storage: { root_path: "/r" }, other: 1 });
+});
+
+test("does not change the document it is given", () => {
+	// Arrange
+	const document = { storage: { git_path: "/opt/git" } };
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).not.toBe(document);
+	expect(document).toEqual({ storage: { git_path: "/opt/git" } });
+});
+
+test("reads a file with an old git path as the new shape", () => {
+	// Arrange
+	writeDefaultConfig(JSON.stringify({ storage: { git_path: "/opt/git" } }));
+
+	// Act
+	const source = readConfigSource({}, home);
+
+	// Assert
+	if (source.kind !== "file") {
+		throw new Error(`the document was ${source.kind}`);
+	}
+	expect(source.document).toEqual({
+		storage: { warehouse_settings: { git_path: "/opt/git" } },
+	});
+	expect(readOwnedSettings(source.document)).toMatchObject({
+		"storage.warehouse_settings.git_path": "/opt/git",
+	});
+});
+
+test("reads an inline document with an old git path as the new shape", () => {
+	// Act
+	const source = readConfigSource(
+		{
+			[CONFIG_VARIABLE]: JSON.stringify({ storage: { git_path: "/opt/git" } }),
+		},
+		home,
+	);
+
+	// Assert
+	expect(source).toEqual({
+		kind: "inline",
+		document: { storage: { warehouse_settings: { git_path: "/opt/git" } } },
+	});
+});
+
+test("writes the new shape on the next save", () => {
+	// Act
+	const written = saved(
+		{ storage: { git_path: "/opt/git", root_path: "/r" } },
+		{ "durable.worker_concurrency": 3 },
+	);
+
+	// Assert
+	expect(written).toEqual({
+		storage: { root_path: "/r", warehouse_settings: { git_path: "/opt/git" } },
+		durable: { worker_concurrency: 3 },
+	});
 });
 
 test("removes a hand-set solve limit when asked to use a share of memory", () => {
@@ -133,6 +364,19 @@ test("removes a hand-set solve limit when asked to use a share of memory", () =>
 
 	// Assert
 	expect(written).toEqual({ compute: { memory_limit_bytes: GIB } });
+});
+
+test("writes no limit, and removes the key when a limit comes back", () => {
+	// Act
+	const unlimited = saved({}, { "compute.solve_memory_unlimited": true });
+	const limited = saved(
+		{ compute: { solve_memory_unlimited: true } },
+		{ "compute.solve_memory_unlimited": false },
+	);
+
+	// Assert
+	expect(unlimited).toEqual({ compute: { solve_memory_unlimited: true } });
+	expect(limited).toEqual({});
 });
 
 test("turns file logging off with null, and back on by removing the key", () => {
@@ -265,8 +509,8 @@ test("reports a file whose sections are not mappings as read-only, naming the se
 
 for (const [machine, memoryBytes, solveBytes, queryBytes] of [
 	["8 GiB machine", 8 * GIB, 4 * GIB, GIB],
-	["16 GiB machine", 16 * GIB, 6_871_947_673, GIB],
-	["32 GiB machine", 32 * GIB, 13_743_895_347, GIB],
+	["16 GiB machine", 16 * GIB, 4_581_298_449, GIB],
+	["32 GiB machine", 32 * GIB, 9_162_596_898, GIB],
 	["4 GiB machine", 4 * GIB, 3_435_973_836, 858_993_459],
 	["2 GiB container", 2 * GIB, 1_717_986_918, 429_496_729],
 ] as const) {
@@ -281,6 +525,14 @@ for (const [machine, memoryBytes, solveBytes, queryBytes] of [
 		]);
 	});
 }
+
+test("leaves room for the measures backfill beside the solves", () => {
+	// Act
+	const memory = calculateSolveMemory(32 * GIB, 0.8, 1);
+
+	// Assert
+	expect(memory.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 2));
+});
 
 test("warns when the solves together may use more than 80% of the memory", () => {
 	// Act
@@ -337,14 +589,14 @@ test("refuses usage data with no endpoint, and a git path without version histor
 			...DEFAULT_SETTINGS,
 			"telemetry.enabled": true,
 			"storage.warehouse_kind": "NON_VERSIONED",
-			"storage.git_path": "/opt/git/bin/git",
+			"storage.warehouse_settings.git_path": "/opt/git/bin/git",
 		},
 		A_32_GIB_MACHINE,
 	);
 
 	// Assert
 	expect(Object.keys(errors).sort()).toEqual([
-		"storage.git_path",
+		"storage.warehouse_settings.git_path",
 		"telemetry.enabled",
 	]);
 });
@@ -358,6 +610,71 @@ test("refuses solves at once that leave a solve less than 256 MiB", () => {
 
 	// Assert
 	expect(errors["durable.worker_concurrency"]).toBeDefined();
+});
+
+test("does not refuse solves at once for memory when a solve has no limit", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": true,
+		},
+		{ cpus: 8, memoryBytes: 256 * MIB },
+	);
+
+	// Assert
+	expect(errors).toEqual({});
+});
+
+test("refuses no limit beside a hand-set solve limit, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": true,
+			"compute.solve_memory_limit_bytes": 6 * GIB,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(Object.keys(errors)).toEqual(["compute.solve_memory_unlimited"]);
+});
+
+test("refuses no limit beside more than one solve at a time, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 2,
+			"compute.solve_memory_unlimited": true,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(errors).toEqual({
+		"compute.solve_memory_unlimited": "No limit needs one solve at a time",
+	});
+});
+
+test("refuses no limit that is not a boolean, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": "true" as unknown as boolean,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(errors).toEqual({
+		"compute.solve_memory_unlimited": "Use true or false",
+	});
 });
 
 test("accepts a new folder under one that can be written to", () => {

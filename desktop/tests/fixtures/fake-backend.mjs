@@ -126,6 +126,24 @@ if (
 	process.exit(3);
 }
 
+// What the backend prints when start-up fails: the event, then a traceback whose last
+// exception is not the reason, so a reason read from stderr would be wrong.
+if (mode === "startup-failed-event" || mode === "root-in-use-event") {
+	process.stdout.write(
+		`${JSON.stringify({ event: "startup-failed", reason: "GitNotInstalledError", detail: 'storage.warehouse_settings.git_path is "/nope", which is not an executable' })}\n`,
+	);
+	process.stderr.write(
+		[
+			"Traceback (most recent call last):",
+			'  File "dependencies.py", line 179, in get_warehouse',
+			"tz_ps_datawarehouse.errors.GitNotInstalledError: from the traceback",
+			"2026-10-28 15:21:06,097 ERROR uvicorn.error Application startup failed. Exiting.",
+			"",
+		].join("\n"),
+	);
+	process.exit(mode === "root-in-use-event" ? 4 : 3);
+}
+
 // How Python prints an exception group, inside the lines uvicorn logs around it.
 if (mode === "exception-group") {
 	process.stderr.write(

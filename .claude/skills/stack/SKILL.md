@@ -17,6 +17,9 @@ people, `/epic build`, and the PR steward.
 `/stack cascade <n>`: `<n>` is the lowest PR that changed. The rungs above it are moved
 onto their parents, lowest first.
 
+- **One writer per stack.** Before moving a rung, read its timeline for a push or merge
+  by someone else since you last read it. If there is one, stop: a second cascade leaves
+  the rung above on a duplicate of the rewritten line.
 - **Scratch files** (`pulls.json` and the diffs) go in one temporary directory, never in a
   worktree. Each Bash call is a fresh shell, so a variable does not survive between calls.
   Run `mktemp -d` once, note the path it prints, and write that literal path wherever this
@@ -261,8 +264,8 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
 
 - `make check`, the root target: lint, the backend, frontend and desktop test suites,
   and the frontend and desktop typecheck and build, as CI runs them.
-- `make -C frontend api`, then `git status --short`, which must print nothing: the
-  generated SDK is up to date.
+- `make -C frontend-sdk drift`, which must succeed: the committed SDK matches the
+  contract.
 
 Before a failing test counts as a failure, rerun it on its own. Report both results.
 

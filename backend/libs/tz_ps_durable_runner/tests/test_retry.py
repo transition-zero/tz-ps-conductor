@@ -18,7 +18,7 @@ from tz_ps_durable_runner import (
 )
 from tz_ps_durable_runner.errors import PublishFailedError
 from tz_ps_durable_runner.runtime import solve_durably
-from tz_ps_models import FailureReason, NetworkRef, Outcome
+from tz_ps_models import FailureReason, NewVersionTarget, Outcome, StoredVersionInput
 from tz_ps_ports import (
     Published,
     SolveAttempt,
@@ -37,10 +37,12 @@ class FlakyWork:
     def __init__(self, failures: int) -> None:
         self._failures = failures
         self.calls = 0
+        self.attempts: list[int] = []
         self.recorded: list[Outcome] = []
 
     def solve(self, task: SolveTask) -> SolveAttempt:
         self.calls += 1
+        self.attempts.append(task.attempt)
         if self.calls <= self._failures:
             raise TransientSolveError(f"attempt {self.calls} failed")
         return SolveAttempt(Outcome.build_success(), None)
@@ -63,28 +65,43 @@ def _start(runtime_for: Any, work: FlakyWork) -> None:
 
 def test_a_transient_failure_is_retried_until_it_succeeds(
     runtime_for: Any,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     quick_retries: RetryPolicy,
 ) -> None:
     work = FlakyWork(failures=2)
     _start(runtime_for, work)
     try:
-        solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
+        solve_durably(_JOB_ID, stored_version, NewVersionTarget(), {}, quick_retries, quick_retries)
     finally:
         stop_durable_runtime()
 
     assert work.calls == 3
 
 
+def test_each_retry_is_given_the_next_attempt_number(
+    runtime_for: Any,
+    stored_version: StoredVersionInput,
+    quick_retries: RetryPolicy,
+) -> None:
+    work = FlakyWork(failures=2)
+    _start(runtime_for, work)
+    try:
+        solve_durably(_JOB_ID, stored_version, NewVersionTarget(), {}, quick_retries, quick_retries)
+    finally:
+        stop_durable_runtime()
+
+    assert work.attempts == [1, 2, 3]
+
+
 def test_a_successful_solve_is_recorded_once(
     runtime_for: Any,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     quick_retries: RetryPolicy,
 ) -> None:
     work = FlakyWork(failures=0)
     _start(runtime_for, work)
     try:
-        solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
+        solve_durably(_JOB_ID, stored_version, NewVersionTarget(), {}, quick_retries, quick_retries)
     finally:
         stop_durable_runtime()
 
@@ -93,14 +110,16 @@ def test_a_successful_solve_is_recorded_once(
 
 def test_a_solve_that_keeps_failing_stops_at_the_policy_attempts(
     runtime_for: Any,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     quick_retries: RetryPolicy,
 ) -> None:
     work = FlakyWork(failures=99)
     _start(runtime_for, work)
     try:
         with pytest.raises(TransientSolveError):
-            solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
+            solve_durably(
+                _JOB_ID, stored_version, NewVersionTarget(), {}, quick_retries, quick_retries
+            )
     finally:
         stop_durable_runtime()
 
@@ -109,14 +128,16 @@ def test_a_solve_that_keeps_failing_stops_at_the_policy_attempts(
 
 def test_exhausting_the_attempts_records_retries_exhausted(
     runtime_for: Any,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     quick_retries: RetryPolicy,
 ) -> None:
     work = FlakyWork(failures=99)
     _start(runtime_for, work)
     try:
         with pytest.raises(TransientSolveError):
-            solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
+            solve_durably(
+                _JOB_ID, stored_version, NewVersionTarget(), {}, quick_retries, quick_retries
+            )
     finally:
         stop_durable_runtime()
 
@@ -125,13 +146,20 @@ def test_exhausting_the_attempts_records_retries_exhausted(
     ]
 
 
-def test_one_attempt_in_the_policy_means_no_retry(runtime_for: Any, network: NetworkRef) -> None:
+def test_one_attempt_in_the_policy_means_no_retry(
+    runtime_for: Any, stored_version: StoredVersionInput
+) -> None:
     work = FlakyWork(failures=99)
     _start(runtime_for, work)
     try:
         with pytest.raises(TransientSolveError):
             solve_durably(
-                _JOB_ID, network, {}, RetryPolicy(1, 0.01, 1.0), RetryPolicy(1, 0.01, 1.0)
+                _JOB_ID,
+                stored_version,
+                NewVersionTarget(),
+                {},
+                RetryPolicy(1, 0.01, 1.0),
+                RetryPolicy(1, 0.01, 1.0),
             )
     finally:
         stop_durable_runtime()
@@ -140,14 +168,19 @@ def test_one_attempt_in_the_policy_means_no_retry(runtime_for: Any, network: Net
 
 
 def test_the_policy_is_the_one_passed_in_not_the_running_config(
-    runtime_for: Any, network: NetworkRef
+    runtime_for: Any, stored_version: StoredVersionInput
 ) -> None:
     work = FlakyWork(failures=99)
     start_durable_runtime(runtime_for(work, config=DurableConfig(max_attempts=1)))
     try:
         with pytest.raises(TransientSolveError):
             solve_durably(
-                _JOB_ID, network, {}, RetryPolicy(3, 0.01, 1.0), RetryPolicy(1, 0.01, 1.0)
+                _JOB_ID,
+                stored_version,
+                NewVersionTarget(),
+                {},
+                RetryPolicy(3, 0.01, 1.0),
+                RetryPolicy(1, 0.01, 1.0),
             )
     finally:
         stop_durable_runtime()
@@ -190,7 +223,7 @@ def _summarise(records: _RecordContexts) -> list[tuple[int, str, dict[str, str]]
 
 def test_each_transient_retry_logs_one_warning_with_its_attempt_and_backoff(
     runtime_for: Any,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     quick_retries: RetryPolicy,
     runtime_records: _RecordContexts,
 ) -> None:
@@ -200,7 +233,7 @@ def test_each_transient_retry_logs_one_warning_with_its_attempt_and_backoff(
 
     # Act
     try:
-        solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
+        solve_durably(_JOB_ID, stored_version, NewVersionTarget(), {}, quick_retries, quick_retries)
     finally:
         stop_durable_runtime()
 
@@ -218,7 +251,7 @@ def test_each_transient_retry_logs_one_warning_with_its_attempt_and_backoff(
 
 def test_a_publish_that_cannot_store_logs_each_retry_and_one_error_naming_the_job(
     runtime_for: Any,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     quick_retries: RetryPolicy,
     runtime_records: _RecordContexts,
 ) -> None:
@@ -229,7 +262,9 @@ def test_a_publish_that_cannot_store_logs_each_retry_and_one_error_naming_the_jo
     # Act
     try:
         with pytest.raises(PublishFailedError):
-            solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
+            solve_durably(
+                _JOB_ID, stored_version, NewVersionTarget(), {}, quick_retries, quick_retries
+            )
     finally:
         stop_durable_runtime()
 
@@ -253,7 +288,7 @@ def test_a_publish_that_cannot_store_logs_each_retry_and_one_error_naming_the_jo
 
 def test_running_out_of_attempts_is_one_error_naming_the_job_and_none_from_dbos(
     runtime_for: Any,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     quick_retries: RetryPolicy,
     runtime_records: _RecordContexts,
     dbos_errors: list[logging.LogRecord],
@@ -264,7 +299,15 @@ def test_running_out_of_attempts_is_one_error_naming_the_job_and_none_from_dbos(
 
     # Act
     try:
-        run_through_dbos(solve_durably, _JOB_ID, network, {}, quick_retries, quick_retries)
+        run_through_dbos(
+            solve_durably,
+            _JOB_ID,
+            stored_version,
+            NewVersionTarget(),
+            {},
+            quick_retries,
+            quick_retries,
+        )
     finally:
         stop_durable_runtime()
 
@@ -282,7 +325,7 @@ def test_running_out_of_attempts_is_one_error_naming_the_job_and_none_from_dbos(
 
 def test_a_publish_that_cannot_store_leaves_dbos_nothing_to_log(
     runtime_for: Any,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     quick_retries: RetryPolicy,
     dbos_errors: list[logging.LogRecord],
     run_through_dbos: Callable[..., None],
@@ -292,7 +335,15 @@ def test_a_publish_that_cannot_store_leaves_dbos_nothing_to_log(
 
     # Act
     try:
-        run_through_dbos(solve_durably, _JOB_ID, network, {}, quick_retries, quick_retries)
+        run_through_dbos(
+            solve_durably,
+            _JOB_ID,
+            stored_version,
+            NewVersionTarget(),
+            {},
+            quick_retries,
+            quick_retries,
+        )
     finally:
         stop_durable_runtime()
 

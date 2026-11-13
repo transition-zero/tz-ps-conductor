@@ -1,8 +1,5 @@
 import { expect, test } from "vitest";
-import { getGetFrameworkMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { framework } from "#/test/fixtures";
 import { renderWithRouter, screen, userEvent, within } from "#/test/render";
-import { server } from "#/test/server";
 
 test("the root sends the browser to the projects page", async () => {
 	// Arrange
@@ -34,31 +31,48 @@ test("the breadcrumbs follow the route down to a network", async () => {
 	expect(
 		within(trail).getByRole("link", { name: "Iberia 2035" }),
 	).toHaveAttribute("href", "/projects/Iberia%202035");
-	expect(within(trail).getByText("iberia-base")).toHaveAttribute(
-		"aria-current",
-		"page",
-	);
+	expect(
+		within(trail).getByText("iberia-base").closest("[aria-current]"),
+	).toHaveAttribute("aria-current", "page");
 });
 
 test.each([
 	["/projects", "Projects"],
 	["/projects/Iberia%202035", "Iberia 2035"],
-	["/frameworks/PyPSA", "PyPSA"],
 ])(
 	"on %s the crumb %s is marked as the current page",
 	async (location, crumb) => {
-		// Arrange
-		server.use(getGetFrameworkMockHandler(framework("PyPSA")));
-
 		// Act
 		await renderWithRouter({ initialLocation: location });
 
 		// Assert
 		const trail = await screen.findByRole("navigation", { name: "breadcrumb" });
-		expect(await within(trail).findByText(crumb)).toHaveAttribute(
+		const text = await within(trail).findByText(crumb);
+		expect(text.closest("[aria-current]")).toHaveAttribute(
 			"aria-current",
 			"page",
 		);
+	},
+);
+
+test.each(["/projects", "/projects/Iberia%202035"])(
+	"on %s the breadcrumbs offer no way to a Frameworks section",
+	async (location) => {
+		// Act
+		await renderWithRouter({ initialLocation: location });
+
+		// Assert
+		const trail = within(
+			await screen.findByRole("navigation", { name: "breadcrumb" }),
+		);
+		expect(await trail.findByText("Projects")).toBeInTheDocument();
+		expect(trail.queryByText("Frameworks")).not.toBeInTheDocument();
+		expect(
+			trail.queryByRole("button", { name: "Switch section" }),
+		).not.toBeInTheDocument();
+		expect(
+			trail.queryByRole("button", { name: "Projects" }),
+		).not.toBeInTheDocument();
 	},
 );
 

@@ -1,23 +1,23 @@
-import { http } from "msw";
-import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
-	getGetNetworkResultsMockHandler,
+	getGetNetworkOutputSeriesIndexMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
-import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { http } from "msw";
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	component,
 	componentPage,
@@ -110,16 +110,13 @@ function serveVersions(items: NetworkVersion[] = [V4, V3]) {
 			);
 		}),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-3", series: {} }),
-		getGetNetworkResultsMockHandler({
+		getGetNetworkOutputSeriesIndexMockHandler({
 			version_id: "v-3",
-			authoring_run_id: RUN_ID,
-			objective: 1,
-			snapshots: ["t1", "t2", "t3"],
-			outputs: {},
+			series: {},
 		}),
 		getGetRunMockHandler(run(RUN_ID, { status: "succeeded", objective: 1 })),
 	);
-	return componentReads;
+	return { componentReads };
 }
 
 test("a version's page names its number, title, description, time, status and authoring run", async () => {
@@ -151,27 +148,106 @@ test("a version's page names its number, title, description, time, status and au
 	).toHaveAttribute("href", `${NETWORK_PATH}/versions`);
 });
 
-test("a version's component counts link to each type's grid, read-only at that version", async () => {
+const V2 = version(2, "Edit 3 generators", {
+	version_id: "v-2",
+	parent_version_id: "v-1",
+	created_at: "2026-10-07T17:00:00Z",
+});
+
+test("a version a run solved names the run and the version it wrote, instead of not run", async () => {
 	// Arrange
-	const componentReads = serveVersions();
-	await renderWithRouter({ initialLocation: VERSION_PAGE });
-	const rail = within(
-		await screen.findByRole("navigation", { name: "Components" }),
+	serveVersions([V4, V3, V2]);
+	server.use(
+		getGetRunMockHandler(
+			run(RUN_ID, {
+				status: "succeeded",
+				network: {
+					project: "Iberia 2035",
+					name: "iberia-base",
+					version_id: "v-2",
+				},
+				output_version_id: "v-3",
+			}),
+		),
 	);
-	expect(
-		rail.getByRole("link", { name: /^Generator\s*2$/ }),
-	).toBeInTheDocument();
 
 	// Act
-	await userEvent.click(rail.getByRole("link", { name: /^Bus\s*1$/ }));
+	await renderWithRouter({ initialLocation: `${NETWORK_PATH}/versions/v-2` });
 
 	// Assert
-	const cell = await screen.findByTestId(gridTestId.cell("ES1", "v_nom"));
-	expect(cell).toHaveTextContent("380");
-	await userEvent.dblClick(cell);
-	expect(screen.queryByRole("textbox", { name: "V Nom" })).toBeNull();
-	expect(componentReads.at(-1)?.pathname).toMatch(/\/components\/buses$/);
-	expect(componentReads.at(-1)?.searchParams.get("version")).toBe("v-3");
+	const pill = await screen.findByRole("link", { name: "Optimize run in v3" });
+	expect(pill).toHaveAttribute(
+		"href",
+		`${NETWORK_PATH}/components/buses?version=v-3`,
+	);
+	expect(screen.queryByText("not run")).toBeNull();
+});
+
+test("a version whose authoring run cannot be read keeps its own status", async () => {
+	// Arrange
+	serveVersions([V4, V3, V2]);
+	server.use(
+		http.get("*/api/runs/:runId", () =>
+			problemResponse(500, "internal", "The run read failed."),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK_PATH}/versions/v-2` });
+
+	// Assert
+	expect(await screen.findByText("not run")).toBeInTheDocument();
+	expect(screen.queryByText(/run in v/)).toBeNull();
+});
+
+test("a version no run solved still reads not run", async () => {
+	// Arrange
+	serveVersions([V4, V3, V2]);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK_PATH}/versions/v-4` });
+
+	// Assert
+	expect(await screen.findByText("not run")).toBeInTheDocument();
+	expect(screen.queryByText(/run in v/)).toBeNull();
+});
+
+test("a version's page links to its components at that version and shows no grid", async () => {
+	// Arrange
+	serveVersions();
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSION_PAGE });
+
+	// Assert
+	const link = await screen.findByRole("link", {
+		name: "Components at this version",
+	});
+	expect(link).toHaveAttribute(
+		"href",
+		`${NETWORK_PATH}/components/buses?version=v-3`,
+	);
+	expect(screen.queryByRole("grid")).toBeNull();
+	expect(screen.queryByRole("navigation", { name: "Components" })).toBeNull();
+});
+
+test("an old ?type= link opens that type's components at the version", async () => {
+	// Arrange
+	serveVersions();
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${VERSION_PAGE}?type=generators`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1-solar", "p_nom")),
+	).toHaveTextContent("4,200");
+	expect(router.state.location.pathname).toBe(
+		"/projects/Iberia 2035/networks/iberia-base/components/generators",
+	);
+	expect(router.state.location.search).toEqual({ version: "v-3" });
 });
 
 test("an older version offers compare with current, which compares it with the current version", async () => {

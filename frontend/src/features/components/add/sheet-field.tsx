@@ -1,10 +1,17 @@
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
-import { type ClipboardEvent, type ReactNode, useId, useState } from "react";
+import {
+	type ClipboardEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { FieldControl } from "#/features/forms/field-message";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import { Field, FieldGroup, FieldLabel } from "#/ui/components/field";
 import {
@@ -19,7 +26,6 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/ui/components/popover";
-import { useKeyboardFocusWithin } from "#/ui/hooks/use-keyboard-focus";
 import { BoolToggle } from "../bool-toggle";
 import {
 	type FieldHelper,
@@ -38,69 +44,44 @@ import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular } from "../type-label";
 import { useDraft } from "../use-draft";
 
-// A field's help shows while its name is hovered or the row has keyboard focus, and is
-// otherwise left to screen readers, through the input's aria-describedby. It floats
-// over the rows below and lets clicks through: in the flow, its collapse on blur would
-// move the next row between mousedown and mouseup, and a click on a checkbox there
-// would be lost.
 export function SheetRow({
 	label,
 	htmlFor,
+	attribute,
+	required = false,
 	hint,
-	help,
 	invalid,
 	after,
 	children,
 }: {
 	label: string;
 	htmlFor: string;
+	attribute?: string;
+	required?: boolean;
 	hint?: string;
-	help?: string;
 	invalid: boolean;
 	after?: ReactNode;
-	children: (describedBy: string | undefined) => ReactNode;
+	children: ReactNode;
 }) {
-	const [hovered, setHovered] = useState(false);
-	const keyboard = useKeyboardFocusWithin();
-	const helpId = useId();
-	const helped = help !== undefined && help !== "";
-	const describedBy = helped ? helpId : undefined;
 	return (
-		<Field
-			data-invalid={invalid}
-			{...keyboard.handlers}
-			className="gap-1 @sm:grid @sm:grid-cols-[9rem_minmax(0,1fr)] @sm:items-start @sm:gap-x-3"
-		>
-			<div className="relative flex min-w-0 flex-col @sm:min-h-7 @sm:justify-center">
-				<FieldLabel
-					htmlFor={htmlFor}
-					className={cn(
-						"break-words leading-tight",
-						helped && "cursor-help decoration-dotted hover:underline",
-					)}
-					onMouseEnter={() => setHovered(true)}
-					onMouseLeave={() => setHovered(false)}
-				>
+		<Field data-invalid={invalid} className="gap-1.5">
+			<div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+				<FieldLabel htmlFor={htmlFor} className="gap-0 leading-tight">
 					{label}
+					{required && (
+						<span aria-hidden className="ms-0.5 text-destructive">
+							*
+						</span>
+					)}
 				</FieldLabel>
-				{hint !== undefined && (
-					<span className="text-muted-foreground text-xs">{hint}</span>
-				)}
-				{helped && (
-					<p
-						id={helpId}
-						className={
-							hovered || keyboard.focused
-								? "pointer-events-none absolute start-0 top-full z-10 mt-1 w-72 max-w-[80vw] rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md"
-								: "sr-only"
-						}
-					>
-						{help}
-					</p>
+				{(attribute !== undefined || hint !== undefined) && (
+					<span className="text-muted-foreground/70 text-xs">
+						{[attribute, hint].filter(Boolean).join(" · ")}
+					</span>
 				)}
 			</div>
 			<div className="flex min-w-0 flex-col gap-1">
-				{children(describedBy)}
+				{children}
 				{after}
 			</div>
 		</Field>
@@ -124,7 +105,7 @@ export function SheetSection({
 			>
 				{title}
 			</SectionLabel>
-			<FieldGroup className="gap-2">{children}</FieldGroup>
+			<FieldGroup className="gap-3">{children}</FieldGroup>
 		</section>
 	);
 }
@@ -146,17 +127,10 @@ export function HeldNote({
 	);
 }
 
-function hintOf(
-	field: FieldDescription,
-	targets: readonly ReferenceTarget[],
-): string | undefined {
-	const parts = [
-		...(field.required === true ? ["required"] : []),
-		...(targets.length > 0
-			? [`→ ${targets.map((target) => target.componentType).join(" or ")}`]
-			: []),
-	];
-	return parts.length === 0 ? undefined : parts.join(" · ");
+function hintOf(targets: readonly ReferenceTarget[]): string | undefined {
+	return targets.length === 0
+		? undefined
+		: `→ ${targets.map((target) => target.componentType).join(" or ")}`;
 }
 
 export interface SheetCell {
@@ -166,6 +140,9 @@ export interface SheetCell {
 	onText: (text: string) => void;
 	onWarning: (warning: string | undefined) => void;
 	onListedError: (error: string | undefined) => void;
+	// Called once, when the names have loaded, if the field is empty and exactly one
+	// name may fill it.
+	onOnlyName?: (name: string) => void;
 }
 
 export interface NameCell extends SheetCell {
@@ -216,6 +193,7 @@ function CellControl({
 	"aria-describedby"?: string;
 }) {
 	const { text, onText } = cell;
+	const required = field.required === true;
 	if (targets.length > 0) {
 		return (
 			<ReferenceInput
@@ -226,11 +204,13 @@ function CellControl({
 				targets={targets}
 				text={text}
 				invalid={invalid}
+				required={required}
 				describedBy={describedBy}
 				className={className}
 				onText={onText}
 				onWarning={cell.onWarning}
 				onListedError={cell.onListedError}
+				onOnlyName={cell.onOnlyName}
 			/>
 		);
 	}
@@ -242,7 +222,8 @@ function CellControl({
 					name={label ?? field.display_name}
 					value={text === "" ? null : text === "true"}
 					fallback={asBool(field.default)}
-					resettable={field.required !== true}
+					resettable={!required}
+					required={required}
 					invalid={invalid}
 					describedBy={describedBy}
 					onChange={(value) => onText(value === null ? "" : String(value))}
@@ -258,6 +239,7 @@ function CellControl({
 				value={text}
 				placeholder={defaultPlaceholder(field)}
 				aria-invalid={invalid}
+				aria-required={required || undefined}
 				aria-describedby={describedBy}
 				className="h-full"
 				onChange={(event) => onText(event.target.value)}
@@ -266,10 +248,7 @@ function CellControl({
 			{(field.unit !== null || helpers.length > 0) && (
 				<InputGroupAddon align="inline-end">
 					{field.unit !== null && (
-						<InputGroupText
-							title={field.unit}
-							className="block max-w-20 truncate text-[11px]"
-						>
+						<InputGroupText className="whitespace-nowrap text-[11px] tabular-nums">
 							{field.unit}
 						</InputGroupText>
 					)}
@@ -329,66 +308,63 @@ export function SheetField({
 		<SheetRow
 			label={field.display_name}
 			htmlFor={first === undefined ? id : cellId(first)}
-			hint={hintOf(field, targets)}
-			help={field.description}
+			attribute={field.name}
+			required={field.required === true}
+			hint={hintOf(targets)}
 			// A separate field marks only the names with a problem.
 			invalid={!separate && shared.error !== undefined}
 			after={toggle}
 		>
-			{(describedBy) =>
-				perName === undefined ? (
-					<FieldControl error={shared.error} warning={shared.warning}>
-						<CellControl
-							id={id}
-							scope={scope}
-							field={field}
-							targets={targets}
-							cell={shared}
-							aria-describedby={describedBy}
-							helpers={helpers}
-							helperContext={helperContext}
-						/>
-					</FieldControl>
-				) : (
-					<div className="flex flex-col gap-1">
-						{perName.map((cell) => (
-							<div
-								key={cell.id}
-								className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2"
+			{perName === undefined ? (
+				<FieldControl error={shared.error} warning={shared.warning}>
+					<CellControl
+						id={id}
+						scope={scope}
+						field={field}
+						targets={targets}
+						cell={shared}
+						helpers={helpers}
+						helperContext={helperContext}
+					/>
+				</FieldControl>
+			) : (
+				<div className="flex flex-col gap-1">
+					{perName.map((cell) => (
+						<div
+							key={cell.id}
+							className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2"
+						>
+							<label
+								htmlFor={cellId(cell)}
+								className="truncate text-muted-foreground text-xs"
 							>
-								<label
-									htmlFor={cellId(cell)}
-									className="truncate text-muted-foreground text-xs"
-								>
-									{cell.name}
-								</label>
-								<FieldControl
-									error={cell.error}
-									warning={cell.warning ?? shared.warning}
-								>
-									<CellControl
-										id={cellId(cell)}
-										label={`${field.display_name} for ${cell.name}`}
-										scope={scope}
-										field={field}
-										targets={targets}
-										cell={cell}
-										aria-describedby={describedBy}
-										helpers={[]}
-										helperContext={helperContext}
-										onPaste={(event) => {
-											const lines = pastedColumn(event);
-											if (lines !== undefined && lines.length > 0) {
-												cell.onPaste(lines);
-											}
-										}}
-									/>
-								</FieldControl>
-							</div>
-						))}
-					</div>
-				)
-			}
+								{cell.name}
+							</label>
+							<FieldControl
+								error={cell.error}
+								warning={cell.warning ?? shared.warning}
+							>
+								<CellControl
+									id={cellId(cell)}
+									label={`${field.display_name} for ${cell.name}`}
+									scope={scope}
+									field={field}
+									targets={targets}
+									cell={cell}
+									helpers={[]}
+									helperContext={helperContext}
+									onPaste={(event) => {
+										const lines = pastedColumn(event);
+										if (lines !== undefined && lines.length > 0) {
+											cell.onPaste(lines);
+										}
+									}}
+								/>
+							</FieldControl>
+						</div>
+					))}
+				</div>
+			)}
 		</SheetRow>
 	);
 }
@@ -405,11 +381,13 @@ function ReferenceInput({
 	targets,
 	text,
 	invalid,
+	required,
 	describedBy,
 	className,
 	onText,
 	onWarning,
 	onListedError,
+	onOnlyName,
 }: {
 	id: string;
 	label: string | undefined;
@@ -418,11 +396,13 @@ function ReferenceInput({
 	targets: readonly ReferenceTarget[];
 	text: string;
 	invalid: boolean | undefined;
+	required: boolean;
 	describedBy: string | undefined;
 	className: string | undefined;
 	onText: (text: string) => void;
 	onWarning: (warning: string | undefined) => void;
 	onListedError: (error: string | undefined) => void;
+	onOnlyName: ((name: string) => void) | undefined;
 }) {
 	const [open, setOpen] = useState(false);
 	const strength = field.references?.strength ?? null;
@@ -449,6 +429,18 @@ function ReferenceInput({
 	);
 	const names = describeTargets(targets);
 
+	const loaded = useRef(false);
+	useEffect(() => {
+		if (listed === undefined || loaded.current) {
+			return;
+		}
+		loaded.current = true;
+		const [only, ...more] = listed;
+		if (text === "" && only !== undefined && more.length === 0) {
+			onOnlyName?.(only);
+		}
+	}, [listed, text, onOnlyName]);
+
 	const pick = (value: string | null) => {
 		const chosen = value ?? "";
 		onText(chosen);
@@ -474,6 +466,7 @@ function ReferenceInput({
 				role="combobox"
 				aria-label={label}
 				aria-invalid={invalid}
+				aria-required={required || undefined}
 				aria-describedby={describedBy}
 				render={
 					<Button

@@ -1,8 +1,13 @@
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import {
+	readSeriesDraft,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { screen, userEvent, waitFor, within } from "#/test/render";
 import {
+	answerUnchanged,
 	arrangeSeries,
 	capturePatches,
 	LABELS,
@@ -11,7 +16,6 @@ import {
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
-import { readSeriesDraft, writeSeriesDraft } from "./series-draft-store";
 
 const cell = (row: number) =>
 	screen.findByTestId(gridTestId.cell(String(row), "ES1-solar"));
@@ -105,6 +109,37 @@ test("typing into a cell changes the series draft and writes nothing to the netw
 	expect(writes).toEqual([]);
 });
 
+test("typing over a selected cell replaces its value without opening it first", async () => {
+	// Arrange
+	await openPanel();
+	const user = userEvent.setup();
+	await user.click(await cell(1));
+
+	// Act
+	await user.keyboard("75{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(draftChanges()).toEqual({
+			generators: { p_max_pu: { "ES1-solar": { "1": "75" } } },
+		}),
+	);
+});
+
+test("an edited cell reads formatted like a saved one, and invalid text reads as typed", async () => {
+	// Arrange
+	await openPanel([4000, 0.2, 0.3]);
+
+	// Act
+	await typeInto(1, "30000");
+	await typeInto(2, "1e");
+
+	// Assert
+	expect(await cell(0)).toHaveTextContent("4,000");
+	expect(await cell(1)).toHaveTextContent("30,000");
+	expect(await cell(2)).toHaveTextContent("1e");
+});
+
 test("Set selected cells writes one value into every selected cell, as draft cells only", async () => {
 	// Arrange
 	const writes = writesSent();
@@ -129,6 +164,31 @@ test("Set selected cells writes one value into every selected cell, as draft cel
 	);
 	expect(await cell(2)).toHaveTextContent("0.3");
 	expect(writes).toEqual([]);
+});
+
+test("Set selected cells acts on the cell the arrow keys moved to, with no range selected, and Fill down waits for a second row", async () => {
+	// Arrange
+	const sheet = await openPanel();
+	const user = userEvent.setup();
+	await user.click(await cell(0));
+	await user.keyboard("{ArrowDown}");
+	expect(await sheet.findByText("1 cell selected")).toBeInTheDocument();
+	expect(sheet.getByRole("button", { name: "Fill down" })).toBeDisabled();
+
+	// Act
+	await user.click(sheet.getByRole("button", { name: "Set selected cells" }));
+	const box = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	await user.type(box.getByRole("textbox", { name: "Value" }), "0.9");
+	await user.click(box.getByRole("button", { name: "Set" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(draftChanges()).toEqual({
+			generators: { p_max_pu: { "ES1-solar": { "1": "0.9" } } },
+		}),
+	);
 });
 
 test("Fill down copies the first selected cell into the rest, as draft cells only", async () => {
@@ -245,7 +305,7 @@ test.each(WRITES)(
 			}),
 		);
 		expect(
-			ask.getByText(/1 cell of p_max_pu is in the series draft/),
+			ask.getByText(/1 cell of p_max_pu is in the draft\./),
 		).toBeInTheDocument();
 		await userEvent.click(ask.getByRole("button", { name: "Discard edits" }));
 
@@ -301,15 +361,17 @@ test("saving what is left after Discard edits never reads a type's series withou
 
 	// Act
 	await userEvent.click(
-		within(
-			await screen.findByRole("region", { name: "Series draft" }),
-		).getByRole("button", { name: "Save as version…" }),
+		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
+			"button",
+			{ name: "Save version…" },
+		),
 	);
 	await userEvent.click(
-		within(await screen.findByRole("dialog", { name: /^Save / })).getByRole(
-			"button",
-			{ name: "Save as a new version" },
-		),
+		within(
+			await screen.findByRole("dialog", {
+				name: /^Save (a new version|the draft)$/,
+			}),
+		).getByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -356,10 +418,12 @@ test("Save draft… writes the cells as one version with If-Match, then goes on"
 			name: "Save draft…",
 		}),
 	);
-	const save = within(await screen.findByRole("dialog", { name: /^Save / }));
-	await userEvent.click(
-		save.getByRole("button", { name: "Save as a new version" }),
+	const save = within(
+		await screen.findByRole("dialog", {
+			name: /^Save (a new version|the draft)$/,
+		}),
 	);
+	await userEvent.click(save.getByRole("button", { name: "Save version" }));
 
 	// Assert
 	expect(
@@ -381,7 +445,7 @@ test("another series' cells in the draft raise no question", async () => {
 	await userEvent.click(sheet.getByRole("button", { name: "Done" }));
 	await userEvent.click(
 		await screen.findByRole("button", {
-			name: "Add a p_max_pu series for ES1-ccgt",
+			name: "Add series for p_max_pu of ES1-ccgt",
 		}),
 	);
 	const other = within(await screen.findByRole("dialog"));
@@ -394,4 +458,150 @@ test("another series' cells in the draft raise no question", async () => {
 		await screen.findByRole("dialog", { name: /^Load / }),
 	).toBeInTheDocument();
 	expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("a save of the sheet's draft the server finds unchanged says Nothing changed", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.1, 0.2, 0.3], LABELS);
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const patches = capturePatches(answerUnchanged());
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await cell(0);
+	await typeInto(1, "0.5");
+	await waitFor(() => expect(draftChanges()).toBeDefined());
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Copy from another series" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Save draft…",
+		}),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", {
+				name: /^Save (a new version|the draft)$/,
+			}),
+		).getByRole("button", { name: "Save version" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
+	expect(patches).toHaveLength(1);
+	expect(draftChanges()).toBeUndefined();
+});
+
+function band() {
+	return document.querySelector("[data-chart]")?.getAttribute("data-band");
+}
+
+const seconds = (row: number) => Date.parse(`${LABELS[row]}Z`) / 1000;
+
+test("selected cells show their timesteps as a band on the chart, and a single focused cell shows one step", async () => {
+	// Arrange
+	const sheet = await openPanel();
+	const user = userEvent.setup();
+	await sheet.findByRole("img", { name: "p_max_pu of ES1-solar over time" });
+	expect(band()).toBeNull();
+
+	// Act
+	await selectRows(user, 1);
+
+	// Assert
+	await waitFor(() => expect(band()).toBe(`${seconds(0)},${seconds(2)}`));
+
+	// Act
+	await user.click(await cell(2));
+
+	// Assert
+	await waitFor(() =>
+		expect(band()).toBe(`${seconds(2)},${seconds(2) + 3600}`),
+	);
+});
+
+test("Start from the static value fills every timestep of the draft with the component's value, then the panel edits it", async () => {
+	// Arrange
+	arrangeSeries();
+	const writes = writesSent();
+	const sheet = await openSheet("Add series for p_set of ES1-ccgt");
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Start from the static value" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(draftChanges()).toEqual({
+			generators: {
+				p_set: { "ES1-ccgt": { "0": "300", "1": "300", "2": "300" } },
+			},
+		}),
+	);
+	for (const timestep of ["0", "1", "2"]) {
+		expect(
+			await screen.findByTestId(gridTestId.cell(timestep, "ES1-ccgt")),
+		).toHaveTextContent("300");
+	}
+	expect(sheet.queryByText("No series held.")).toBeNull();
+	expect(writes).toEqual([]);
+});
+
+test("Start from the static value is disabled while the network has no saved version to base a draft on", async () => {
+	// Arrange
+	arrangeSeries({ version: null });
+
+	// Act
+	const sheet = await openSheet("Add series for p_set of ES1-ccgt");
+
+	// Assert
+	expect(
+		sheet.getByRole("button", { name: "Start from the static value" }),
+	).toBeDisabled();
+});
+
+test("a field with no static value or default offers no start from the static value", async () => {
+	// Arrange
+	arrangeSeries();
+
+	// Act
+	const sheet = await openSheet("Add series for p_set of ES1-solar");
+
+	// Assert
+	expect(sheet.getByText("No series held.")).toBeInTheDocument();
+	expect(
+		sheet.queryByRole("button", { name: "Start from the static value" }),
+	).toBeNull();
+});
+
+test("Escape in a cell's editor cancels the edit and keeps the panel open, and the next Escape closes it", async () => {
+	// Arrange
+	await openPanel();
+	await userEvent.dblClick(await cell(1));
+	const input = await screen.findByRole("textbox", {
+		name: `ES1-solar at ${LABELS[1]}`,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "0.9");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(input).not.toBeInTheDocument());
+	await new Promise((settled) => setTimeout(settled, 300));
+	expect(screen.getByRole("dialog")).toBeInTheDocument();
+	expect(await cell(1)).toHaveTextContent("0.2");
+	expect(draftChanges()).toBeUndefined();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
 });

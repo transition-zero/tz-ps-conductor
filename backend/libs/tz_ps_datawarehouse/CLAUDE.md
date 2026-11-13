@@ -6,10 +6,17 @@ storage rules other packages can break.
 ## Layout
 
 - **The root `tz_ps_datawarehouse` exports contracts, config, errors a caller can act on
-  and the factories, never an adapter or a wrapper.** The factories import their adapters
-  inside the function body; that is the one late import, with no lazy attribute
-  machinery. A test whose subject is a backend imports it at its full path; shipped code
-  does not.
+  and the factories, never an adapter or a wrapper.** A backend imports its adapters
+  inside each method body; that is the one late import, with no lazy attribute
+  machinery. The exception is the module of its `settings_type`, which the class needs at
+  import, so that module must import no driver. A test whose subject is a backend imports
+  it at its full path; shipped code does not.
+- **A kind of warehouse is a `WarehouseBackend` announced under the
+  `tz_ps_datawarehouse.warehouses` entry point, and its class declares the `kind`.**
+  `factories.py` and `config.py` name no kind and no adapter: each asks
+  `backends.get_backend(storage.warehouse_kind)`. A key that only one kind reads goes in
+  its backend's `settings_type`, which parses `storage.warehouse_settings` and refuses a
+  key it does not declare.
 - **`adapters/outbound/` has one folder for each database kind:** `git_document_store/`,
   `postgresql/` and `sqlite/`. A SQL kind keeps its Alembic revisions in its own
   `_migrations/`. A module that more than one kind imports stays in `adapters/outbound/`.
@@ -31,6 +38,10 @@ storage rules other packages can break.
 
 - **A version's parquet stays on local disk** (`StoredSeries.location: Path`). The
   object store is the wire between warehouse and solver, not where a version lives.
+- **A write that keeps the parent's partitions must leave no row in them that its
+  document does not name,** because `write_handover` copies every row of every partition
+  file. A change of components keeps them only when `is_kept_in_place` says so: it
+  renames no series held in parquet, and drops none from a partition it still names.
 - **Do not add an `ORDER BY` to make stored parquet byte-stable:** it costs the write its
   parallel speed.
 - **The record lock guards one call, never two.** `_paths.record_lock` makes one call's
@@ -58,8 +69,8 @@ storage rules other packages can break.
 
 The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
 
-- **One Alembic environment holds the warehouse's tables, the run store's and the import
-  store's,** under one `alembic_version`. Every factory of any of them migrates to head
+- **One Alembic environment holds the warehouse's tables and those of every store,** under
+  one `alembic_version`. Every factory of any of them migrates to head
   before it answers.
 - **A PostgreSQL test that saves a run's version records the run first.** The foreign key
   refuses a run the database does not hold. The contract suites call `record_run`, which
@@ -70,9 +81,11 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   query for the rows in a version, or the counts and the rows can disagree.
 - **An integer is stored in `integer_value` as well as `number_value`,** because a float
   rounds past 2**53.
-- **Only a whole `NetworkModel` save reads a series' numbers out of `values`.** Any other
-  read takes `build_values_in_version_without_series_query` or `read_version_keys`, and
-  the `answered_numbers` fixture fails a test whose statement answers `values`.
+- **Only `get_version` and a whole `NetworkModel` save read a series' numbers,** as the
+  bytes `array_send` gives (`postgresql._array_series`), and never as `values`, which
+  asyncpg would answer as a Python float for each number. Any other read takes
+  `build_values_in_version_without_series_query` or `read_version_keys`, and the
+  `answered_numbers` fixture fails a test whose statement answers either form.
 - **A handover crosses through DuckDB, never through Python** (design section 8).
   `postgresql._crossings` opens one DuckDB session that holds the parquet object and the
   database, attached through DuckDB's `postgres` extension. That session writes through a
@@ -90,12 +103,12 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   The session connects with the warehouse URL less its driver (`PostgresqlAttachment`), so
   a query option only asyncpg reads would fail the attach.
 - **A version takes a keyframe when its save brings `changes_since_keyframe` to
-  `StorageConfig.keyframe_interval` (N, 50 by default) or more,** whether or not it
+  `PostgresqlSettings.keyframe_interval` (N, 50 by default) or more,** whether or not it
   becomes current, so a run's version that lost its race gets one too. The count is the
   rows added and removed since the nearest keyframe on its ancestor list, so a read of
   any version applies at most N changes past its keyframe. The keyframe is the version's
   lineage read (`postgresql._keyframes.write_keyframe`), written in the save's
-  transaction. `keyframe_interval` is refused for every other kind, as `warehouse_url` is.
+  transaction.
 - **`delete_version` locks the network row,** so no save adds a child while it checks. It
   refuses, in this order, an unknown version, the last version, the current version and a
   version that either parent column names. Deleting the version row removes, through the
@@ -141,6 +154,10 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   in `jobs.sqlite` for every other kind. Both read their statements from
   `_import_statements.ImportStatements` and build their models in `_import_records`. On
   PostgreSQL its `warnings` column is JSON text, as on SQLite.
+- **The warehouse kind chooses the workflow run store and the heartbeat store in the same
+  way.** Both kinds read their statements from `_workflow_run_statements.WorkflowRunStatements`
+  and build their models in `_workflow_run_records`; each passes in its own dialect's
+  `insert`, which carries the upsert.
 - **A job names its run with no foreign key, on either database,** and the contract suite
   creates a job for a run no store holds.
 - **On PostgreSQL, `run_log_lines.seq` is `GENERATED BY DEFAULT`, not `ALWAYS`,** because

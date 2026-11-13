@@ -3,6 +3,7 @@ ids a scenario names from network_versions.py's ``versions_context``."""
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, cast
@@ -31,6 +32,10 @@ class _CountingNetworks:
     def update(self, *args: Any, **kwargs: Any) -> Any:
         self.writes += 1
         return self._networks.update(*args, **kwargs)
+
+    def write_series(self, *args: Any, **kwargs: Any) -> Any:
+        self.writes += 1
+        return self._networks.write_series(*args, **kwargs)
 
 
 @dataclass
@@ -114,6 +119,43 @@ def _(
     network: str,
     label: str,
 ) -> None:
+    _send_batch(lifecycle_context, body, project, network, versions_context.by_label[label])
+
+
+def _build_one_update(path: str, patch: str) -> str:
+    url_token, name = path.split("/", 1)
+    operation = {"op": "update", "type": url_token, "name": name, "body": json.loads(patch)}
+    return json.dumps({"operations": [operation]})
+
+
+@when(
+    parsers.re(
+        r'"(?P<path>[^"]+)" of "(?P<project>[^"]+)"/"(?P<network>[^"]+)" is updated in a batch '
+        r"with (?P<patch>\{.*\})$"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, path: str, project: str, network: str, patch: str
+) -> None:
+    _send_batch(lifecycle_context, _build_one_update(path, patch), project, network)
+
+
+@when(
+    parsers.re(
+        r'"(?P<path>[^"]+)" of "(?P<project>[^"]+)"/"(?P<network>[^"]+)" is updated in a batch, '
+        r'if it is still at version "(?P<label>[^"]+)", with (?P<patch>\{.*\})$'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    versions_context: VersionsContext,
+    path: str,
+    project: str,
+    network: str,
+    label: str,
+    patch: str,
+) -> None:
+    body = _build_one_update(path, patch)
     _send_batch(lifecycle_context, body, project, network, versions_context.by_label[label])
 
 

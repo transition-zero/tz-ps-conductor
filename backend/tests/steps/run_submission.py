@@ -3,6 +3,7 @@ the responses a scenario compares in ``run_submission_context``."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,17 +12,18 @@ from typing import Any
 import pytest
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import DurableRunStore, StorageConfig
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
     Job,
-    NetworkRef,
     Outcome,
     Run,
+    RunInput,
     RunMeasurements,
+    RunTarget,
     RunView,
     SeriesIdentity,
     VersionId,
@@ -31,7 +33,7 @@ from tz_ps_runner import HandoverSpace, Runner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tests.steps.api_client import SNAPSHOT, build_client, get, network_url, post
+from tests.steps.api_client import SNAPSHOT, build_client, get, network_url, post, use_storage
 from tests.steps.api_lifecycle import (
     LifecycleContext,
     _body,
@@ -40,7 +42,7 @@ from tests.steps.api_lifecycle import (
     _stub_runner,
     _with_output,
 )
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.dependencies import get_config, get_persistence, get_warehouse
 
 
 @dataclass
@@ -61,7 +63,9 @@ class _NoopExecutor:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         return None
 
 
@@ -107,7 +111,9 @@ def _build_queueing_runner(run_store: DurableRunStore) -> Runner:
         networks=warehouse.networks,
         projects=warehouse.projects,
         executor=_NoopExecutor(),
-        handover=HandoverSpace(InMemoryObjectStore()),
+        handover=HandoverSpace(
+            InMemoryObjectStore(), build_solved_network_writer(get_config(StorageConfig))
+        ),
     )
 
 
@@ -127,6 +133,28 @@ def _(
     run_store: DurableRunStore,
 ) -> None:
     _start_with_runner(lifecycle_context, run_submission_context, _build_queueing_runner(run_store))
+
+
+@given(
+    parsers.parse("a running API whose runs wait in the queue against an empty {backend} warehouse")
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    run_submission_context: RunSubmissionContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+    backend: str,
+) -> None:
+    use_storage(monkeypatch, storage_by_backend[backend])
+    runner = _build_queueing_runner(get_persistence().run_store)
+    _start_with_runner(lifecycle_context, run_submission_context, runner)
+
+
+@when("the run starts solving")
+def _(lifecycle_context: LifecycleContext, run_submission_context: RunSubmissionContext) -> None:
+    assert run_submission_context.runner is not None
+    runs = run_submission_context.runner.runs
+    runs.mark_running(runs.get_latest_job(lifecycle_context.run_id).job_id)
 
 
 @given("a running API whose runs wait in the queue, on a store that can complete one")
@@ -258,15 +286,35 @@ def _(
     _submit_with_key(lifecycle_context, run_submission_context, project, network, "")
 
 
+@when(
+    parsers.parse(
+        'a run of "{project}"/"{network}" naming method "{method}" is submitted with '
+        'idempotency key "{key}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    run_submission_context: RunSubmissionContext,
+    project: str,
+    network: str,
+    method: str,
+    key: str,
+) -> None:
+    _submit_with_key(
+        lifecycle_context, run_submission_context, project, network, key, {"method": method}
+    )
+
+
 def _submit_with_key(
     lifecycle_context: LifecycleContext,
     context: RunSubmissionContext,
     project: str,
     network: str,
     key: str,
+    body: dict[str, str] | None = None,
 ) -> None:
     response = _client(lifecycle_context).post(
-        f"{network_url(project, network)}/runs", headers={"Idempotency-Key": key}
+        f"{network_url(project, network)}/runs", headers={"Idempotency-Key": key}, json=body
     )
     context.submissions.append(response)
     lifecycle_context.response = response
@@ -318,6 +366,7 @@ def _(lifecycle_context: LifecycleContext, objective: float) -> None:
         "snapshots": [],
         "outputs": {},
         "constraints": [],
+        "global_constraints": [],
     }, _body(lifecycle_context)
 
 
@@ -364,3 +413,26 @@ def _(run_submission_context: RunSubmissionContext) -> None:
 )
 def _(run_submission_context: RunSubmissionContext) -> None:
     assert _read_fields(run_submission_context.reads[1]) == ["succeeded", "authored", 1.23, 0.5]
+
+
+@when(parsers.parse('a run is submitted for "{project}"/"{network}" with method "{method}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str, method: str) -> None:
+    response = post(
+        _client(lifecycle_context), f"{network_url(project, network)}/runs", {"method": method}
+    )
+    lifecycle_context.response = response
+    if response.status_code == 202:
+        lifecycle_context.run_id = response.json()["id"]
+        lifecycle_context.run_ids.append(lifecycle_context.run_id)
+
+
+@then(parsers.parse('the run reads method "{method}"'))
+def _(lifecycle_context: LifecycleContext, method: str) -> None:
+    assert _body(lifecycle_context)["method"] == method, _body(lifecycle_context)
+
+
+@then(parsers.parse('the run is listed with method "{method}"'))
+def _(lifecycle_context: LifecycleContext, method: str) -> None:
+    listed = get(_client(lifecycle_context), "/api/runs").json()["items"]
+    [run] = [run for run in listed if run["id"] == lifecycle_context.run_id]
+    assert run["method"] == method, json.dumps(run)

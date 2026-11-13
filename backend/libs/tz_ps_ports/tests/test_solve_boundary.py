@@ -13,9 +13,8 @@ import typing
 from typing import Any
 
 import pytest
-from tz_ps_models import NetworkModel, NetworkVersion, Parameter
+from tz_ps_models import HandoverKeys, NetworkModel, NetworkVersion, Parameter
 from tz_ps_ports import (
-    NetworkHandoverRecord,
     Published,
     SolveAttempt,
     Solver,
@@ -32,7 +31,7 @@ BOUNDARY = (
     SolveAttempt,
     SolveTask,
     Published,
-    NetworkHandoverRecord,
+    HandoverKeys,
 )
 
 
@@ -109,6 +108,7 @@ def test_a_request_carries_the_handover_the_solver_writes_to() -> None:
     assert fields == {
         "solve_id",
         "params",
+        "method",
         "input_handover",
         "output_handover",
         "log",

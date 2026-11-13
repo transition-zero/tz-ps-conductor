@@ -1,4 +1,10 @@
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import {
+	type AxisFingerprint,
+	changedSeries,
+	type SeriesDraft,
+	withoutSeries,
+} from "#/features/series/series-draft";
 import { nextFreeName } from "../grid/values";
 import {
 	currentName,
@@ -6,6 +12,7 @@ import {
 	type Draft,
 	type DraftEntry,
 	deleteComponent,
+	deletedBy,
 	type EntryKey,
 	entryId,
 	type IncomingField,
@@ -13,13 +20,28 @@ import {
 	sameValue,
 	type UpdateEntry,
 } from "./draft";
+import {
+	componentPart,
+	type DraftRecord,
+	followCreates,
+	recordOf,
+	seriesPart,
+} from "./record";
 
 export interface AtVersion {
 	target: string;
+	axis: AxisFingerprint;
 	// The touched types' components at the target, by url token.
 	components: ReadonlyMap<string, readonly ComponentBody[]>;
 	// Each cascade delete's closure at the target, by `entryId`.
 	closures: ReadonlyMap<string, readonly EntryKey[]>;
+	// Whether the time axis changed, and, by `seriesId`, whether the target holds
+	// another series than the base did. A series absent from `changed` could not be
+	// compared.
+	series?: {
+		axisChanged: boolean;
+		changed: ReadonlyMap<string, boolean>;
+	};
 }
 
 export interface FieldConflict {
@@ -41,20 +63,51 @@ export interface RebaseItem {
 	grew?: { closure: EntryKey[]; added: EntryKey[] };
 }
 
-export interface Rebase {
-	target: string;
-	items: RebaseItem[];
+// `component` is the draft's key for it, as the series draft holds it.
+export interface SeriesKey {
+	type: string;
+	attribute: string;
+	component: string;
 }
 
+export const seriesId = ({ type, attribute, component }: SeriesKey) =>
+	JSON.stringify(["series", type, attribute, component]);
+
+export interface SeriesItem {
+	key: SeriesKey;
+	cells: number;
+	whole: boolean;
+	outcome: "carried" | "dropped" | "flagged";
+	dropped?: "axis-changed" | "already-deleted";
+	gone?: boolean;
+	changed?: "differs" | "unknown";
+	// The create it rides on; dropping the create drops the series.
+	create?: EntryKey;
+}
+
+export interface Rebase {
+	target: string;
+	axis: AxisFingerprint;
+	items: RebaseItem[];
+	series: SeriesItem[];
+}
+
+// `side` is a series' choice: "mine" keeps the edited cells over the target's series.
 export interface Choice {
 	drop?: boolean;
 	keep?: boolean;
 	rename?: string;
 	fields?: Record<string, "mine" | "theirs">;
+	side?: "mine" | "theirs";
 }
 
-// By `entryId` of the item's entry.
+// By `entryId` of the item's entry, or `seriesId` of a series item's key.
 export type Choices = ReadonlyMap<string, Choice>;
+
+export type RebaseSource = Draft & {
+	series?: SeriesDraft["changes"];
+	values?: SeriesDraft["values"];
+};
 
 function carried(entry: DraftEntry): RebaseItem {
 	return { entry, outcome: "carried", conflicts: [] };
@@ -137,7 +190,56 @@ function planUpdate(
 			};
 }
 
-export function planRebase(draft: Draft, atVersion: AtVersion): Rebase {
+function planSeries(
+	draft: RebaseSource,
+	atVersion: AtVersion,
+	savedOf: (type: string) => ReadonlyMap<string, ComponentBody>,
+): SeriesItem[] {
+	const held = changedSeries({
+		baseVersion: draft.baseVersion,
+		changes: draft.series ?? {},
+		...(draft.values === undefined ? {} : { values: draft.values }),
+	});
+	return held.map(
+		({ type, attribute, component, cells, values }): SeriesItem => {
+			const key = { type, attribute, component };
+			const item = {
+				key,
+				cells: Object.keys(cells).length,
+				whole: values !== undefined,
+			};
+			if (atVersion.series?.axisChanged) {
+				return { ...item, outcome: "dropped", dropped: "axis-changed" };
+			}
+			const entryKey = { type, name: component };
+			if (
+				draft.entries.some(
+					(entry) =>
+						entry.op === "create" &&
+						entry.type === type &&
+						entry.name === component,
+				)
+			) {
+				return { ...item, outcome: "carried", create: entryKey };
+			}
+			if (!savedOf(type).has(component)) {
+				return deletedBy(draft, entryKey) === undefined
+					? { ...item, outcome: "flagged", gone: true }
+					: { ...item, outcome: "dropped", dropped: "already-deleted" };
+			}
+			const changed = atVersion.series?.changed.get(seriesId(key));
+			return changed === false
+				? { ...item, outcome: "carried" }
+				: {
+						...item,
+						outcome: "flagged",
+						changed: changed === true ? "differs" : "unknown",
+					};
+		},
+	);
+}
+
+export function planRebase(draft: RebaseSource, atVersion: AtVersion): Rebase {
 	const savedOf = (type: string) =>
 		new Map(
 			(atVersion.components.get(type) ?? []).map((body) => [body.name, body]),
@@ -168,7 +270,12 @@ export function planRebase(draft: Draft, atVersion: AtVersion): Rebase {
 		}
 		return planUpdate(entry, saved, suggest);
 	});
-	return { target: atVersion.target, items };
+	return {
+		target: atVersion.target,
+		axis: atVersion.axis,
+		items,
+		series: planSeries(draft, atVersion, savedOf),
+	};
 }
 
 function resolved(item: RebaseItem, choice: Choice | undefined): boolean {
@@ -188,10 +295,35 @@ function resolved(item: RebaseItem, choice: Choice | undefined): boolean {
 	);
 }
 
+function seriesResolved(item: SeriesItem, choice: Choice | undefined) {
+	if (item.outcome !== "flagged" || choice?.drop === true) {
+		return true;
+	}
+	return item.gone !== true && choice?.side !== undefined;
+}
+
 export function unresolved(rebase: Rebase, choices: Choices): number {
-	return rebase.items.filter(
-		(item) => !resolved(item, choices.get(entryId(item.entry))),
-	).length;
+	return (
+		rebase.items.filter(
+			(item) => !resolved(item, choices.get(entryId(item.entry))),
+		).length +
+		rebase.series.filter(
+			(item) => !seriesResolved(item, choices.get(seriesId(item.key))),
+		).length
+	);
+}
+
+// Whether a series is left out by its own outcome or choice, or by its create's.
+export function seriesDropped(item: SeriesItem, choices: Choices): boolean {
+	const choice = choices.get(seriesId(item.key));
+	return (
+		item.outcome === "dropped" ||
+		item.gone === true ||
+		choice?.drop === true ||
+		choice?.side === "theirs" ||
+		(item.create !== undefined &&
+			choices.get(entryId(item.create))?.drop === true)
+	);
 }
 
 function chooseFields(
@@ -265,4 +397,35 @@ export function applyRebase(
 		);
 	}
 	return next;
+}
+
+// The whole draft on the target. A created component's series follow its create
+// through a rename or a drop chosen here.
+export function applyRecordRebase(
+	record: DraftRecord,
+	rebase: Rebase,
+	choices: Choices,
+	incoming: ReadonlyMap<string, readonly IncomingField[]>,
+): DraftRecord | undefined {
+	const component = applyRebase(record, rebase, choices, incoming);
+	let series: SeriesDraft | undefined = {
+		baseVersion: rebase.target,
+		baseAxis: rebase.axis,
+		changes: record.series,
+		...(record.values === undefined ? {} : { values: record.values }),
+	};
+	for (const item of rebase.series) {
+		if (seriesDropped(item, choices)) {
+			const { type, attribute, component: name } = item.key;
+			series = withoutSeries(series, type, attribute, name);
+		}
+	}
+	const next = followCreates(
+		record,
+		recordOf(
+			{ baseVersion: rebase.target, entries: component.entries },
+			series,
+		),
+	);
+	return recordOf(componentPart(next), seriesPart(next));
 }

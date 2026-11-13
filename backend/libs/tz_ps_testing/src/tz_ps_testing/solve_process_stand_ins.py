@@ -21,6 +21,8 @@ from typing import override
 
 from tz_ps_models import FailureReason, LogLine, LogSource
 from tz_ps_ports import (
+    MeasuresRequest,
+    MeasuresRequestRecord,
     NetworkHandover,
     SolveError,
     SolveRequest,
@@ -28,7 +30,7 @@ from tz_ps_ports import (
     SolverLog,
     TransientSolveError,
 )
-from tz_ps_runner import PreparedSolve, PreparedSolveFactory, SolveProcessLog
+from tz_ps_runner import PreparedMeasures, PreparedSolve, PreparedSolveFactory, SolveProcessLog
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 ROOMY_MEMORY_LIMIT_BYTES = 16 * 1024**3
@@ -190,6 +192,54 @@ def build_a_held_footprint(
     return build_prepared_solve_with(_solve, request, log)
 
 
+def build_a_solve_that_logs_its_last_line_over_its_limit(
+    touched_bytes: int,
+    last_line_sent: Path,
+    hold_seconds: float,
+    request: SolveRequestRecord,
+    directory: Path,
+    log: SolverLog,
+) -> PreparedSolve:
+    """Writes a line, goes over its limit, writes ``last`` and creates ``last_line_sent``,
+    then holds."""
+
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        given.log.write([_build_line("first")])
+        held = [b"\x01" * _TOUCH_BLOCK_BYTES for _ in range(touched_bytes // _TOUCH_BLOCK_BYTES)]
+        given.log.write([_build_line("last")])
+        last_line_sent.touch()
+        time.sleep(hold_seconds)
+        del held
+        return given.output_handover
+
+    return build_prepared_solve_with(_solve, request, log)
+
+
+def build_a_solve_that_forks_then_goes_over_its_limit(
+    touched_bytes: int,
+    descendant_pid: Path,
+    hold_seconds: float,
+    request: SolveRequestRecord,
+    directory: Path,
+    log: SolverLog,
+) -> PreparedSolve:
+    """Forks a descendant that holds the inherited pipe for ``hold_seconds``, writes its pid to
+    ``descendant_pid``, then goes over its limit and holds."""
+
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        pid = os.fork()
+        if pid == 0:
+            time.sleep(hold_seconds)
+            os._exit(0)
+        descendant_pid.write_text(str(pid))
+        held = [b"\x01" * _TOUCH_BLOCK_BYTES for _ in range(touched_bytes // _TOUCH_BLOCK_BYTES)]
+        time.sleep(hold_seconds)
+        del held
+        return given.output_handover
+
+    return build_prepared_solve_with(_solve, request, log)
+
+
 def exit_without_a_response(
     exit_code: int, request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
@@ -304,3 +354,43 @@ def _build_path_under_the_storage_root(
     path = directory.parent.parent / folder / request.solve_id
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
+
+
+class _KeepingMeasuresWriter:
+    """Writes where it ran and what it was asked, in place of any measure."""
+
+    def __init__(self, kept: Path) -> None:
+        self._kept = kept
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        self._kept.write_bytes(pickle.dumps((os.getpid(), request.solve_id, request.measures)))
+
+
+class _RefusingMeasuresWriter:
+    def __init__(self, failure: Exception) -> None:
+        self._failure = failure
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        raise self._failure
+
+
+def build_measures_that_keep_their_request(
+    kept: Path, request: MeasuresRequestRecord, directory: Path, log: SolverLog
+) -> PreparedMeasures:
+    return PreparedMeasures(
+        _KeepingMeasuresWriter(kept),
+        MeasuresRequest.build_from_record(request, InMemoryObjectStore(), log),
+    )
+
+
+def build_a_measures_refusal(
+    reason: FailureReason,
+    detail: str,
+    request: MeasuresRequestRecord,
+    directory: Path,
+    log: SolverLog,
+) -> PreparedMeasures:
+    return PreparedMeasures(
+        _RefusingMeasuresWriter(SolveError(reason, detail)),
+        MeasuresRequest.build_from_record(request, InMemoryObjectStore(), log),
+    )

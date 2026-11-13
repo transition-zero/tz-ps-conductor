@@ -13,6 +13,13 @@ PLUGIN = "mutation_kit.pytest_plugin"
 # coverage.py writes its data file where this names, its own SQLite database.
 _DATA_FILE_VARIABLE = "COVERAGE_FILE"
 
+# coverage.py defaults to sys.monitoring on Python 3.14, which records a line only the
+# first time it runs in the process, so a later test that runs it gets no context.
+# pytest-cov's --cov-context switches contexts by hand, which coverage.py does not count
+# as dynamic contexts, so it does not fall back to the C tracer on its own.
+_CORE_VARIABLE = "COVERAGE_CORE"
+_CORE_RECORDING_EVERY_TEST = "ctrace"
+
 
 def run_coverage(settings: Settings, output: Path) -> int:
     """Answers pytest's exit code. A test that fails here also fails with every mutant, so
@@ -21,10 +28,23 @@ def run_coverage(settings: Settings, output: Path) -> int:
     output.mkdir(parents=True, exist_ok=True)
     runs, data = (output / RUNS_FILE).resolve(), (output / COVERAGE_FILE).resolve()
     runs.unlink(missing_ok=True)
-    variables = {RECORD_PATH_VARIABLE: str(runs), _DATA_FILE_VARIABLE: str(data)}
+    variables = {
+        RECORD_PATH_VARIABLE: str(runs),
+        _DATA_FILE_VARIABLE: str(data),
+        _CORE_VARIABLE: _CORE_RECORDING_EVERY_TEST,
+    }
     return subprocess.run(
         [str(settings.python), "-m", "pytest", *settings.test_paths, *settings.pytest_args]
-        + [*settings.coverage_args, "--cov-context=test", "--cov-report=", "-p", PLUGIN],
+        + [*build_root_arguments(settings), *settings.coverage_args]
+        + ["--cov-context=test", "--cov-report=", "-p", PLUGIN],
         cwd=settings.test_root,
         env=build_environment(settings.import_paths, variables),
     ).returncode
+
+
+def build_root_arguments(settings: Settings) -> list[str]:
+    """pytest otherwise takes its root from the tests it is given, so a set of one member's
+    tests would take that member's folder, name each test from there and miss the conftest
+    files above it."""
+    root = str(settings.test_root)
+    return ["--rootdir", root, "--confcutdir", root]

@@ -1,15 +1,37 @@
 from __future__ import annotations
 
 import logging
+import unicodedata
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import RunStore
-from tz_ps_models import ObjectKey
-from tz_ps_ports import NetworkHandover, NetworkHandoverRecord, ObjectStore
+from tz_ps_datawarehouse.solved_network import (
+    SolvedNetworkWriter,
+    read_handover_metadata,
+    write_handover_metadata_entry,
+)
+from tz_ps_models import (
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    NetworkStatus,
+    ObjectKey,
+    RunInput,
+    RunTarget,
+)
+from tz_ps_models.run_result import RESULTS_RUN_ID
+from tz_ps_models.values import MetadataValue
+from tz_ps_ports import NetworkHandover, ObjectStore
+
+from tz_ps_runner.errors import HandoverKeyReservedError, HandoverKeySharedError
 
 logger = logging.getLogger(__name__)
 
 HANDOVER_PREFIX = "handover"
+
+MEASURES_PREFIX = "measures"
+"""Apart from ``HANDOVER_PREFIX``, so the start-up sweep of jobs' handovers never takes a
+run's measures handover, which belongs to no job."""
 
 _SEPARATOR = "/"
 
@@ -19,10 +41,13 @@ _TOPOLOGY = "topology.json"
 
 _SERIES = "series.parquet"
 
+_RUN_VALUES = "run_values.parquet"
+
 
 @dataclass(frozen=True)
 class HandoverSpace:
-    """One key prefix per job attempt, under the object store.
+    """One key prefix per job attempt, under the object store, and the writer that puts a
+    solve into a run's target.
 
     Every key is derived from the job id and the attempt number and from nothing else.
     A uuid or a timestamp would make a replayed publish read an object the solve never
@@ -31,15 +56,66 @@ class HandoverSpace:
     """
 
     object_store: ObjectStore
+    writer: SolvedNetworkWriter
 
     def build_input_handover(self, job_id: str, attempt: int) -> NetworkHandover:
         return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/input")
 
     def build_output_handover(self, job_id: str, attempt: int) -> NetworkHandover:
-        return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/output")
+        prefix = f"{_build_job_prefix(job_id)}/{attempt}/output"
+        return self._build_handover_under(
+            prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
+        )
 
-    def build_handover_from_record(self, record: NetworkHandoverRecord) -> NetworkHandover:
+    def build_measures_handover(self, run_id: str) -> NetworkHandover:
+        """Where a run's stored version is put to work out its measures. Derived from the
+        run alone, so a repeated attempt writes the same objects again."""
+        prefix = f"{MEASURES_PREFIX}{_SEPARATOR}{run_id}"
+        return self._build_handover_under(
+            prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
+        )
+
+    def build_handover_from_record(self, record: HandoverKeys) -> NetworkHandover:
         return NetworkHandover.build_from_record(record, self.object_store)
+
+    def write_solved_network(
+        self, input: HandoverKeys, solved: HandoverKeys, target: HandoverKeys
+    ) -> None:
+        self.writer.write_solved_network(
+            self.build_handover_from_record(input),
+            self.build_handover_from_record(solved),
+            self.build_handover_from_record(target),
+        )
+
+    def write_changed_inputs(
+        self, input: HandoverKeys, solved: HandoverKeys, target: HandoverKeys
+    ) -> None:
+        self.writer.write_changed_inputs(
+            self.build_handover_from_record(input),
+            self.build_handover_from_record(solved),
+            self.build_handover_from_record(target),
+        )
+
+    def write_results_run_id(self, solved: HandoverKeys, run_id: str) -> None:
+        write_handover_metadata_entry(
+            self.build_handover_from_record(solved), RESULTS_RUN_ID, run_id
+        )
+
+    def write_network_without_results(
+        self, input: HandoverKeys, target: HandoverKeys, status: NetworkStatus
+    ) -> None:
+        self.writer.write_network_without_results(
+            self.build_handover_from_record(input), self.build_handover_from_record(target), status
+        )
+
+    def find_missing_key(self, keys: HandoverKeys) -> ObjectKey | None:
+        return next((key for key in (keys.topology, keys.series) if not self._is_stored(key)), None)
+
+    def _is_stored(self, key: ObjectKey) -> bool:
+        return self.object_store.exists(key)
+
+    def read_metadata(self, keys: HandoverKeys) -> dict[str, MetadataValue]:
+        return read_handover_metadata(self.build_handover_from_record(keys))
 
     def discard_handovers(self, job_id: str) -> None:
         # Read the listing whole first: the loop deletes what the iterator walks.
@@ -53,16 +129,57 @@ class HandoverSpace:
         segments = (key.split(_SEPARATOR) for key in keys)
         return sorted({held[_JOB_SEGMENT] for held in segments if len(held) > _JOB_SEGMENT})
 
-    def _build_handover_under(self, prefix: str) -> NetworkHandover:
+    def _build_handover_under(
+        self, prefix: str, run_values: ObjectKey | None = None
+    ) -> NetworkHandover:
         return NetworkHandover(
             self.object_store,
             topology=ObjectKey(f"{prefix}{_SEPARATOR}{_TOPOLOGY}"),
             series=ObjectKey(f"{prefix}{_SEPARATOR}{_SERIES}"),
+            run_values=run_values,
         )
 
 
 def _build_job_prefix(job_id: str) -> str:
     return f"{HANDOVER_PREFIX}{_SEPARATOR}{job_id}"
+
+
+def validate_unreserved_keys(input: RunInput, target: RunTarget) -> None:
+    for key in _list_object_keys(input, target):
+        if _is_under_the_prefix(key):
+            raise HandoverKeyReservedError(key, HANDOVER_PREFIX)
+
+
+def validate_distinct_keys(input: RunInput, target: RunTarget) -> None:
+    named: set[str] = set()
+    for key in _list_object_keys(input, target):
+        normalised = _normalise_key(key)
+        if normalised in named:
+            raise HandoverKeySharedError(key)
+        named.add(normalised)
+
+
+def _list_object_keys(input: RunInput, target: RunTarget) -> list[ObjectKey]:
+    return [
+        key for keys in _list_handover_keys(input, target) for key in (keys.topology, keys.series)
+    ]
+
+
+def _list_handover_keys(input: RunInput, target: RunTarget) -> list[HandoverKeys]:
+    held = [input.keys] if isinstance(input, HandoverInput) else []
+    if isinstance(target, HandoverTarget):
+        held.append(target.keys)
+    return held
+
+
+def _is_under_the_prefix(key: ObjectKey) -> bool:
+    return _normalise_key(key).split(_SEPARATOR)[0] == HANDOVER_PREFIX
+
+
+def _normalise_key(key: ObjectKey) -> str:
+    # Unicode canonical caseless form, because a disk that ignores case or normalisation
+    # keeps every such spelling in one file.
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", key).casefold())
 
 
 def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]:

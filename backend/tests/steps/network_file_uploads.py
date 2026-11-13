@@ -29,6 +29,7 @@ from tests.steps.api_client import (
     networks_url,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer import Network, NetworkImports, Project
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import (
@@ -51,7 +52,6 @@ INVALID_VALUE_TYPE = "network-file-value-left-out"
 IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
 _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed")
-_POLL_TIMEOUT_SECONDS = 120.0
 
 
 def read_upload(file_name: str) -> bytes:
@@ -276,13 +276,6 @@ def _list_staged_files() -> list[Path]:
     return sorted(directory.iterdir()) if directory.exists() else []
 
 
-def _wait_until(predicate: Callable[[], bool], waiting_for: str) -> None:
-    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
-    while not predicate():
-        assert time.monotonic() < deadline, f"timed out waiting for {waiting_for}"
-        time.sleep(0.02)
-
-
 def _start_holding_imports(context: LifecycleContext, held: HeldImports) -> None:
     overrides = {get_import_executor_dependency: lambda: held}
     _start(context, build_client(context.stack, overrides))
@@ -293,7 +286,7 @@ def _(
     lifecycle_context: LifecycleContext,
     held_imports: HeldImports,
     monkeypatch: pytest.MonkeyPatch,
-    default_storage: dict[str, str],
+    default_storage: dict[str, object],
     limit: int,
 ) -> None:
     config = build_config(default_storage, {"http_server": {"max_import_bytes": limit}})
@@ -473,7 +466,7 @@ def _(held_imports: HeldImports) -> None:
     assert held_imports.import_ids, "no import is waiting"
     for import_id in held_imports.import_ids:
         get_import_executor().submit_import(import_id)
-        deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+        deadline = time.monotonic() + TIMEOUT_SECONDS
         while get_import_store().get(import_id).outcome is None:
             assert time.monotonic() < deadline, f"import {import_id} never ended"
             time.sleep(0.02)
@@ -482,7 +475,7 @@ def _(held_imports: HeldImports) -> None:
 @when("the import is polled until it ends")
 def _(lifecycle_context: LifecycleContext) -> None:
     location = f"/api/imports/{_body(lifecycle_context)['id']}"
-    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+    deadline = time.monotonic() + TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         lifecycle_context.response = get(_client(lifecycle_context), location)
         if _body(lifecycle_context)["status"] in _TERMINAL_IMPORT_STATUSES:
@@ -531,7 +524,7 @@ def _(file_name: str) -> None:
 @then("no file is staged")
 def _() -> None:
     # An import records its outcome before it discards its file, so a poll can see both.
-    _wait_until(lambda: _list_staged_files() == [], "the staged file to be discarded")
+    wait_until(lambda: _list_staged_files() == [], "the staged file to be discarded")
 
 
 @then(parsers.parse('the refusal names the field "{location}"'))
@@ -663,10 +656,10 @@ def _(
     kept: str,
     value: float,
 ) -> None:
-    url = f"{network_url(project, network)}/components/generators/{generator}"
+    url = f"{network_url(project, network)}/components/generators?name_prefix={generator}"
     response = get(_client(lifecycle_context), url)
     assert response.status_code == 200, response.text
-    component = response.json()["component"]
+    (component,) = [item for item in response.json()["items"] if item["name"] == generator]
     assert component.get(unset) is None, component
     assert component[kept] == value, component
 

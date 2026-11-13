@@ -11,12 +11,12 @@ Feature: A network's custom constraints
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     And the network's current version is remembered
-    When the constraints of the network are replaced with [{"name": "gas_cap", "expression": "sum(Generator.p_nom[name=\"gas\"]) <= 500", "description": "Gas stays small"}, {"name": "floor", "expression": "sum(Generator.p_nom) >= 10"}]
+    When the constraints of the network are replaced with [{"name": "gas_cap", "expression": "sum(Generator[name=\"gas\"].p_nom) <= 500", "description": "Gas stays small"}, {"name": "floor", "expression": "sum(Generator.p_nom) >= 10"}]
     Then the API answers 200
     And the change answers a version the network did not hold before
     And the ETag names the version the body reports
     When network "baseline" of "acme" is fetched
-    Then the network reports the constraints [{"name": "gas_cap", "expression": "sum(Generator.p_nom[name=\"gas\"]) <= 500", "description": "Gas stays small"}, {"name": "floor", "expression": "sum(Generator.p_nom) >= 10", "description": ""}]
+    Then the network reports the constraints [{"name": "gas_cap", "expression": "sum(Generator[name=\"gas\"].p_nom) <= 500", "description": "Gas stays small"}, {"name": "floor", "expression": "sum(Generator.p_nom) >= 10", "description": ""}]
 
     Examples:
       | backend     |
@@ -60,9 +60,9 @@ Feature: A network's custom constraints
     Then the API answers 200
 
     Examples:
-      | framework | quantity        |
-      | pypsa     | Generator.p_nom |
-      | calliope  | flow_cap        |
+      | framework | quantity          |
+      | pypsa     | Generator.p_nom   |
+      | calliope  | TechNode.flow_cap |
 
   Scenario: A replace of the constraints is titled as one
     Given a running API against an empty versioned warehouse
@@ -163,15 +163,16 @@ Feature: A network's custom constraints
     When the constraints of the network are replaced with [{"name": "fine", "expression": "sum(Generator.p_nom) >= 5"}, {"name": "broken", "expression": "<expression>"}]
     Then the API answers 422
     And the problem is a "invalid-constraints"
-    And the refusal locates "body.constraints.1.expression" at position <position>
+    And the refusal locates "body.constraints.1.expression" from <position> to <end>
     And the refusal says "<message>"
     And the problem detail says "broken"
     And the network is still at the version that was remembered
 
     Examples:
-      | case                 | expression                  | position | message                    |
-      | a strict inequality  | sum(Generator.p_nom) > 5    | 21       | Use `>=`                   |
-      | a missing right side | sum(Generator.p_nom) <=     | 23       | but found the end          |
+      | case                 | expression                                    | position | end      | message                      |
+      | a strict inequality  | sum(Generator.p_nom) > 5                      | 21       | 22       | Use `>=`                     |
+      | a missing right side | sum(Generator.p_nom) <=                       | 23       | 23       | but found the end            |
+      | the old spelling     | sum(Generator.p_nom[carrier=\"wind\"]) >= 5    | 19       | 20       | Expected `,` or `)`, but found `[`. |
 
   Scenario Outline: A list that is not a set of named constraints is refused, <case>
     Given a running API against an empty warehouse
@@ -204,7 +205,7 @@ Feature: A network's custom constraints
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" on a stub framework "plain-fw" that takes no constraints
     And the network's current version is remembered
-    When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(x) <= 5"}]
+    When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(X.x) <= 5"}]
     Then the API answers 422
     And the problem is a "constraints-not-supported"
     And the problem detail says "plain-fw"

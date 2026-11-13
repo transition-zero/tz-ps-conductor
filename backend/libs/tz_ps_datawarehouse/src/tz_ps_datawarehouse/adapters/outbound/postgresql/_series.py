@@ -1,6 +1,6 @@
 """Series value rows a version adds by copying them inside the database: from the staging
-table (design section 8), or cut from the parent's rows to the timesteps a slice keeps.
-No number passes through Python."""
+table (design section 8), cut from the parent's rows to the timesteps a slice keeps, or
+under a renamed component's name. No number passes through Python."""
 
 from __future__ import annotations
 
@@ -43,6 +43,19 @@ SELECT held.network_id, held.component_type, held.component_name, held.attribute
 FROM value AS held
 WHERE held.row_id = ANY(CAST(:row_ids AS bigint[]))
   AND held.length > :last_kept
+""")
+
+
+_COPY_RENAMED_ROWS = text("""
+INSERT INTO value (network_id, component_type, component_name, attribute, is_unmapped,
+                   is_output, value_kind, "values", length, added_in)
+SELECT held.network_id, held.component_type, renamed.component_name, held.attribute,
+       held.is_unmapped, held.is_output, held.value_kind, held."values", held.length,
+       :version_number
+FROM value AS held
+JOIN unnest(CAST(:row_ids AS bigint[]), CAST(:component_names AS text[]))
+     AS renamed(row_id, component_name)
+  ON renamed.row_id = held.row_id
 """)
 
 
@@ -122,3 +135,49 @@ async def discard_staged_rows(connection: AsyncConnection, staging_key: str) -> 
 
 def build_value_keys(identities: Sequence[tuple[str, str, str]]) -> tuple[ValueKey, ...]:
     return tuple(ValueKey(*identity, is_unmapped=False) for identity in identities)
+
+
+@dataclass(frozen=True)
+class RenamedSeries:
+    """The series rows ``row_ids``, each copied under the component name at its position in
+    ``component_names``."""
+
+    row_ids: tuple[int, ...]
+    component_names: tuple[str, ...]
+
+    @property
+    def count(self) -> int:
+        return len(self.row_ids)
+
+    async def write(
+        self, connection: AsyncConnection, network_id: int, version_number: int
+    ) -> None:
+        if not self.row_ids:
+            return
+        await connection.execute(
+            _COPY_RENAMED_ROWS,
+            {
+                "row_ids": list(self.row_ids),
+                "component_names": list(self.component_names),
+                "version_number": version_number,
+            },
+        )
+
+
+@dataclass(frozen=True)
+class SeriesCopies:
+    """A version's renamed series and the series a person's change staged, which name no key
+    in common."""
+
+    renamed: RenamedSeries
+    staged: StagedSeries
+
+    @property
+    def count(self) -> int:
+        return self.renamed.count + self.staged.count
+
+    async def write(
+        self, connection: AsyncConnection, network_id: int, version_number: int
+    ) -> None:
+        await self.renamed.write(connection, network_id, version_number)
+        await self.staged.write(connection, network_id, version_number)

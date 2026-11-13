@@ -8,9 +8,9 @@ requires-python = ">=3.13,<3.15"
 # pandas carries the frames import reads from and export hands to Calliope.
 dependencies = [
     "pandas>=3.0.5",
-    "pydantic>=2.7",
+    "pydantic>=2.12",
     "pyyaml>=6",
-    "tz-ps-constraints",
+    "tz-ps-expressions",
     "tz-ps-models",
 ]
 
@@ -29,7 +29,7 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_calliope"]
 
 [tool.uv.sources]
-tz-ps-constraints = { workspace = true }
+tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }
 
 [tool.pytest.ini_options]

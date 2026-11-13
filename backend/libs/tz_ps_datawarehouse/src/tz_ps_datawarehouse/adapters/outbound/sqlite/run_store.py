@@ -96,7 +96,7 @@ class SqliteRunStore(DurableRunStore):
         migrate(self._engine)
 
     def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
-        validate_a_pinned_version(request.network)
+        validate_a_pinned_version(request.input)
         if idempotency_key == "":
             raise_logged(logger, EmptyIdempotencyKeyError())
         if idempotency_key is not None:
@@ -144,7 +144,7 @@ class SqliteRunStore(DurableRunStore):
             _create_job_row(connection, run_id, job_id)
         submission = RunSubmission(run_id=run_id, job_id=job_id, is_new=True)
         with set_log_context(run=run_id, job=job_id):
-            log_the_submission(logger, submission, request.network)
+            log_the_submission(logger, submission, request.input)
         return submission
 
     def get(self, run_id: str) -> Run:
@@ -152,6 +152,14 @@ class SqliteRunStore(DurableRunStore):
             run = self._get_run(connection, run_id)
         logger.debug("read run %r", run_id)
         return run
+
+    def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        validate_storable_text(idempotency_key)
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                _STATEMENTS.build_claimed_run_query(idempotency_key)
+            ).one_or_none()
+        return None if row is None else build_run(row)
 
     def get_view(self, run_id: str) -> RunView:
         statement = _STATEMENTS.build_run_view_query(run_id)
@@ -231,7 +239,9 @@ class SqliteRunStore(DurableRunStore):
         with self._engine.begin() as connection:
             if not _update_live_job(connection, job_id, values):
                 return report_refused_outcome(self._get_job(connection, job_id), outcome)
-            closing = RunClosing(outcome.is_success, output_version_id, measurements)
+            closing = RunClosing(
+                outcome.is_success, output_version_id, measurements, outcome.warnings
+            )
             connection.execute(_STATEMENTS.build_run_close(job_id, closing))
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED

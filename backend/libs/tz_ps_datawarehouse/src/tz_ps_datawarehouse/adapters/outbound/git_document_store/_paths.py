@@ -242,6 +242,31 @@ def discard_series_except(record: Path, keep: str | None) -> None:
             rmtree(directory, ignore_errors=True)
 
 
+RUN_VALUES_PREFIX = "run_values"
+
+_RUN_VALUES_SUFFIX = ".parquet"
+
+
+def build_run_values_path(record: Path, name: str) -> Path:
+    """Where a record's run values sit: a file beside the document, named by it, as the
+    series directory is."""
+    if name in ("", ".", "..") or name != Path(name).name:
+        raise MalformedSeriesNameError(f"{name!r} does not name a run values file")
+    return record.parent / name
+
+
+def build_fresh_run_values_name() -> str:
+    return f"{RUN_VALUES_PREFIX}-{uuid4().hex}{_RUN_VALUES_SUFFIX}"
+
+
+def discard_run_values_except(record: Path, keep: str | None) -> None:
+    """Every run values file beside ``record`` that its document no longer names. Called
+    only once the document naming ``keep`` is on disk."""
+    for held in record.parent.glob(f"{RUN_VALUES_PREFIX}*{_RUN_VALUES_SUFFIX}"):
+        if held.name != keep:
+            held.unlink(missing_ok=True)
+
+
 _LOCK_SUFFIX = ".lock"
 """Appended to a record's path for its lock file. Distinct from ".tmp", which
 atomic_write already claims for the same path."""
@@ -286,16 +311,28 @@ def encode_project_segment(name: str) -> str:
     return encode_segment(name)
 
 
-def _build_shared_lock(path: Path) -> threading.RLock:
-    """The in-process lock guarding ``path``, creating one on first use.
+def _normalise_lock_path(path: Path) -> Path:
+    """The one spelling both locks on ``path`` are keyed by, so two string or relative
+    spellings of the same file share them.
+
+    Resolved through its folder, made first, never through the record itself: on
+    Windows ``Path.resolve`` keeps the ``\\\\?\\`` prefix on a missing file whose folder
+    appears during the call, so a record resolved as another thread first locks it gets
+    two spellings, two locks of each kind, and a nested hold that deadlocks.
+    """
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as refused:
+        raise_logged(logger, StorageUnwritableError(path), refused)
+    return path.parent.resolve() / path.name
+
+
+def _build_shared_lock(resolved: Path) -> threading.RLock:
+    """The in-process lock guarding ``resolved``, creating one on first use.
 
     An RLock, not a Lock: ``record_lock`` holds it across a read and the
     ``write_atomically`` that follows, and that write takes it again.
-
-    Keyed by the resolved (absolute, symlink-free) path, so two different
-    string/relative spellings of the same file share one lock.
     """
-    resolved = path.resolve()
     with _locks_guard:
         lock = _write_locks.get(resolved)
         if lock is None:
@@ -308,13 +345,12 @@ def _build_lock_path(path: Path) -> Path:
     return path.with_name(path.name + _LOCK_SUFFIX)
 
 
-def _build_shared_file_lock(path: Path) -> FileLock:
-    """The cross-process lock guarding ``path``, creating one on first use.
+def _build_shared_file_lock(resolved: Path) -> FileLock:
+    """The cross-process lock guarding ``resolved``, creating one on first use.
 
     Cached per resolved path because filelock counts nested acquisitions on the
     instance: a fresh one inside ``record_lock`` would block on the outer hold.
     """
-    resolved = path.resolve()
     with _locks_guard:
         lock = _file_locks.get(resolved)
         if lock is None:
@@ -324,18 +360,18 @@ def _build_shared_file_lock(path: Path) -> FileLock:
 
 
 @contextmanager
-def _hold_file_lock(path: Path) -> Iterator[None]:
+def _hold_file_lock(resolved: Path) -> Iterator[None]:
     """filelock opens the lock file O_RDWR|O_TRUNC|O_CREAT, so a directory the process
     cannot write refuses the acquire rather than the read it guards.
 
     Only the acquire is guarded: an OSError out of the caller's body is the read's own
     failure, not the storage refusing a write.
     """
-    lock = _build_shared_file_lock(path)
+    lock = _build_shared_file_lock(resolved)
     try:
         lock.acquire()
     except OSError as refused:
-        raise_logged(logger, StorageUnwritableError(path), refused)
+        raise_logged(logger, StorageUnwritableError(resolved), refused)
     try:
         yield
     finally:
@@ -348,7 +384,8 @@ def _hold_both_locks(path: Path) -> Iterator[None]:
     lock is held per process, so two threads of one process would each take it and
     neither would exclude the other; the in-process lock outside is what settles them.
     """
-    with _build_shared_lock(path), _hold_file_lock(path):
+    resolved = _normalise_lock_path(path)
+    with _build_shared_lock(resolved), _hold_file_lock(resolved):
         yield
 
 

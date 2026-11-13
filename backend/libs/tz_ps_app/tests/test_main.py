@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -8,6 +9,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -20,6 +22,7 @@ from typing import Any, NamedTuple
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from tz_ps_app import __main__ as app_main
 from tz_ps_app.__main__ import (
     ROOT_IN_USE_EXIT_CODE,
     build_parser,
@@ -27,6 +30,7 @@ from tz_ps_app.__main__ import (
     configure_run,
     main,
 )
+from tz_ps_ports import MeasuresWritten
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_composer.dependencies import (
@@ -36,6 +40,7 @@ from tz_ps_composer.dependencies import (
 )
 
 _STARTUP_TIMEOUT_SECONDS = 60.0
+_REQUEST_TIMEOUT_SECONDS = 10.0
 _SHUTDOWN_TIMEOUT_SECONDS = 30.0
 
 
@@ -229,16 +234,67 @@ def _interrupt(process: subprocess.Popen[bytes]) -> None:
         process.send_signal(signal.SIGINT)
 
 
-def _read_when_up(url: str, process: subprocess.Popen[bytes]) -> int:
+def _read_when_up(
+    url: str,
+    process: subprocess.Popen[bytes],
+    request_timeout: float = _REQUEST_TIMEOUT_SECONDS,
+) -> int:
     deadline = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
     while time.monotonic() < deadline and process.poll() is None:
         try:
-            with urllib.request.urlopen(url, timeout=1) as response:
+            with urllib.request.urlopen(url, timeout=request_timeout) as response:
                 status: int = response.status
                 return status
-        except (urllib.error.URLError, ConnectionError):
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
             time.sleep(0.2)
     raise AssertionError(f"nothing answered {url}")
+
+
+def test_read_when_up_retries_an_answer_slower_than_the_request_timeout() -> None:
+    # Arrange
+    response = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    listener = socket.create_server(("127.0.0.1", 0))
+    # Closing a socket from another thread does not wake a blocked accept on Linux, so
+    # the loop polls a stop event instead.
+    listener.settimeout(0.1)
+    port: int = listener.getsockname()[1]
+    stop = threading.Event()
+
+    def answer() -> None:
+        first = True
+        while not stop.is_set():
+            try:
+                connection, _ = listener.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            connection.settimeout(None)
+            with connection:
+                connection.recv(4096)
+                if first:
+                    time.sleep(1.5)
+                    first = False
+                with contextlib.suppress(OSError):
+                    connection.sendall(response)
+
+    server = threading.Thread(target=answer, daemon=True)
+    server.start()
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+
+    # Act
+    try:
+        status = _read_when_up(f"http://127.0.0.1:{port}/", process, request_timeout=0.5)
+    finally:
+        process.kill()
+        process.wait()
+        stop.set()
+        server.join(timeout=5)
+        listener.close()
+
+    # Assert
+    assert status == 200
+    assert not server.is_alive()
 
 
 class _Served(NamedTuple):
@@ -331,16 +387,17 @@ def start_serve(tmp_path: Path) -> Iterator[Callable[..., _Process]]:
     started: list[_Process] = []
     environment = {name: value for name, value in os.environ.items() if name != ENV_VAR}
 
-    def start(root: Path, *flags: str) -> _Process:
+    def start(root: Path | None, *flags: str, config: dict[str, Any] | None = None) -> _Process:
         name = f"serve-{len(started)}"
         stdout, stderr = tmp_path / f"{name}.out", tmp_path / f"{name}.err"
         # Files, not pipes: startup writes more than a pipe buffers, and a full pipe blocks
         # the server before it answers.
+        root_flags = [] if root is None else ["--root", str(root)]
+        env = environment if config is None else {**environment, ENV_VAR: json.dumps(config)}
         with stdout.open("wb") as out, stderr.open("wb") as err:
             process = subprocess.Popen(
-                [sys.executable, "-m", "tz_ps_app", "serve", "--no-open", "--root", str(root)]
-                + list(flags),
-                env=environment,
+                [sys.executable, "-m", "tz_ps_app", "serve", "--no-open", *root_flags, *flags],
+                env=env,
                 stdin=subprocess.PIPE,
                 stdout=out,
                 stderr=err,
@@ -524,3 +581,102 @@ def test_a_killed_serve_leaves_its_root_free(
 
     # Assert
     assert _read_status(f"{url}api/projects") == 200
+
+
+def _read_startup_failed(refused: _Process) -> dict[str, Any]:
+    events = [json.loads(line) for line in refused.read_stdout().splitlines() if line[:1] == "{"]
+    assert [event["event"] for event in events] == ["startup-failed"]
+    failure: dict[str, Any] = events[0]
+    return failure
+
+
+def test_a_wrong_git_path_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    missing = tmp_path / "no-such-git"
+    config = {
+        "storage": {
+            "root_path": str(tmp_path / "root"),
+            "warehouse_settings": {"git_path": str(missing)},
+        },
+        "http_server": {"port": 0},
+    }
+
+    # Act
+    refused = start_serve(None, config=config)
+    returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    failure = _read_startup_failed(refused)
+    assert failure["reason"] == "GitNotInstalledError"
+    assert str(missing) in failure["detail"]
+
+
+def test_an_unwritable_root_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    blocker = tmp_path / "a-file"
+    blocker.write_text("", encoding="utf-8")
+
+    # Act
+    refused = start_serve(blocker / "root", "--port", "0")
+    returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    failure = _read_startup_failed(refused)
+    assert failure["reason"] in {"NotADirectoryError", "FileExistsError"}
+    assert repr(str(blocker))[:-1] in failure["detail"]
+
+
+def test_a_root_another_process_holds_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    _read_listening_url(start_serve(root, "--port", "0"))
+
+    # Act
+    second = start_serve(root, "--port", "0")
+    returncode = second.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == ROOT_IN_USE_EXIT_CODE
+    failure = _read_startup_failed(second)
+    assert failure["reason"] == "StorageRootInUseError"
+    assert str(root.resolve()) in failure["detail"]
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_backfill_measures_reports_how_many_runs_gained_measures(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    written = [MeasuresWritten("run-1", ("supply",)), MeasuresWritten("run-2", ())]
+    monkeypatch.setattr(app_main, "run_measures_backfill", lambda: written)
+
+    # Act
+    main(["backfill-measures", "--root", str(tmp_path)])
+
+    # Assert
+    assert capsys.readouterr().out == "Added measures to 1 run(s)\n"
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_backfill_measures_names_each_run_that_failed_and_exits_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    written = [MeasuresWritten("run-1", (), "OSError: disk full")]
+    monkeypatch.setattr(app_main, "run_measures_backfill", lambda: written)
+
+    # Act
+    with pytest.raises(SystemExit) as exit_info:
+        main(["backfill-measures", "--root", str(tmp_path)])
+
+    # Assert
+    assert exit_info.value.code == app_main.BACKFILL_FAILED_EXIT_CODE
+    assert "run-1 gained no measures: OSError: disk full" in capsys.readouterr().err

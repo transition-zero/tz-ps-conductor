@@ -1,7 +1,14 @@
-import { act, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent } from "@testing-library/react";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { afterEach, expect, test } from "vitest";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import { drawnLine, strokeColours, stubChartBox } from "#/test/canvas";
+import {
+	CHAR_WIDTH,
+	drawnLabels,
+	drawnLine,
+	forgetDrawnPaths,
+	strokeColours,
+	stubChartBox,
+} from "#/test/canvas";
 import { renderWithQuery, screen, userEvent } from "#/test/render";
 import { LineChart } from "./line-chart";
 
@@ -88,7 +95,14 @@ test("a non-date axis draws by position and names the label on hover", async () 
 
 test('"NaN" and the infinities are left out of the line', async () => {
 	// Arrange
-	const values: ExtendedFloat[] = [1, "NaN", 3, "Infinity", 5, "-Infinity"];
+	const values: ExtendedFloat[] = [
+		1.5,
+		"NaN",
+		3.5,
+		"Infinity",
+		5.5,
+		"-Infinity",
+	];
 
 	// Act
 	await chart(hourly(6), values);
@@ -311,4 +325,338 @@ test("the span shown reads date-only labels as UTC whatever the browser's zone",
 	expect(
 		screen.getByText("Showing 1 Jan 2030 to 3 Jan 2030 · drag to zoom"),
 	).toBeInTheDocument();
+});
+
+type Highlight = { from: number; to: number } | undefined;
+
+async function highlighted(count: number, highlight: Highlight) {
+	restoreBox = stubChartBox(WIDTH, 160);
+	const labels = hourly(count);
+	const values = labels.map((_, index) => index);
+	const view = renderWithQuery(
+		<LineChart
+			labels={labels}
+			values={values}
+			label="p_max_pu"
+			highlight={highlight}
+		/>,
+	);
+	await settle();
+	const element = view.container.querySelector<HTMLElement>(
+		"[data-chart]",
+	) as HTMLElement;
+	const over = view.container.querySelector<HTMLElement>(
+		".u-over",
+	) as HTMLElement;
+	const band = () => element.querySelector<HTMLElement>("[data-band-box]");
+	const show = async (next: Highlight) => {
+		view.rerender(
+			<LineChart
+				labels={labels}
+				values={values}
+				label="p_max_pu"
+				highlight={next}
+			/>,
+		);
+		await settle();
+	};
+	const seconds = (index: number) => Date.parse(`${labels[index]}Z`) / 1000;
+	return { element, over, band, show, seconds };
+}
+
+async function dragZoom(over: HTMLElement) {
+	fireEvent.mouseDown(over, { clientX: 100, clientY: 50 });
+	fireEvent.mouseMove(over, { clientX: 160, clientY: 50, movementX: 60 });
+	fireEvent.mouseUp(document, { clientX: 160, clientY: 50 });
+	await settle();
+}
+
+test("a highlighted range of steps is drawn as a band from its first step to the step after its last", async () => {
+	// Act
+	const { element, band, seconds } = await highlighted(100, {
+		from: 10,
+		to: 19,
+	});
+
+	// Assert
+	expect(element.dataset.band).toBe(`${seconds(10)},${seconds(20)}`);
+	expect(band()).not.toBeNull();
+});
+
+test("a one-step highlight is a band one step wide", async () => {
+	// Act
+	const { element, seconds } = await highlighted(100, { from: 5, to: 5 });
+
+	// Assert
+	expect(element.dataset.band).toBe(`${seconds(5)},${seconds(6)}`);
+});
+
+test("a highlight that ends on the last step is a band as wide as its steps", async () => {
+	// Act
+	const { element, seconds } = await highlighted(100, { from: 98, to: 99 });
+
+	// Assert
+	expect(element.dataset.band).toBe(`${seconds(98)},${seconds(99) + 3600}`);
+});
+
+test("a highlight that ends on the last step is drawn to the plot's right edge", async () => {
+	// Arrange
+	const { over, band } = await highlighted(100, { from: 98, to: 99 });
+	const plotWidth = Number.parseFloat(over.style.width);
+
+	// Act
+	const box = band() as HTMLElement;
+	const left = Number.parseFloat(box.style.left);
+	const width = Number.parseFloat(box.style.width);
+
+	// Assert
+	expect(left / plotWidth).toBeCloseTo(0.98, 2);
+	expect(left + width).toBeCloseTo(plotWidth, 0);
+});
+
+test("the band of only the last step starts a step after the band that also covers the step before it", async () => {
+	// Arrange
+	const { over, band, show } = await highlighted(100, { from: 98, to: 99 });
+	const plotWidth = Number.parseFloat(over.style.width);
+	const both = band() as HTMLElement;
+	const bothLeft = Number.parseFloat(both.style.left);
+
+	// Act
+	await show({ from: 99, to: 99 });
+	const box = band() as HTMLElement;
+	const left = Number.parseFloat(box.style.left);
+	const width = Number.parseFloat(box.style.width);
+
+	// Assert
+	expect(left - bothLeft).toBeCloseTo(plotWidth / 100, 0);
+	expect(left + width).toBeCloseTo(plotWidth, 0);
+});
+
+test("removing the highlight removes the band", async () => {
+	// Arrange
+	const { element, band, show } = await highlighted(100, { from: 10, to: 19 });
+
+	// Act
+	await show(undefined);
+
+	// Assert
+	expect(element.dataset.band).toBeUndefined();
+	expect(band()).toBeNull();
+});
+
+test("a band follows a highlight that changes without resetting the zoom", async () => {
+	// Arrange
+	const { element, over, show, seconds } = await highlighted(100, {
+		from: 10,
+		to: 19,
+	});
+	await dragZoom(over);
+
+	// Act
+	await show({ from: 30, to: 31 });
+
+	// Assert
+	expect(element.dataset.band).toBe(`${seconds(30)},${seconds(32)}`);
+	expect(screen.getByRole("button", { name: "Reset zoom" })).toBeVisible();
+});
+
+test("zooming keeps the band on the same steps, wider on the screen", async () => {
+	// Arrange
+	const { element, over, band } = await highlighted(100, { from: 10, to: 19 });
+	const before = element.dataset.band;
+	const wide = (box: HTMLElement | null) =>
+		Number.parseFloat(box?.style.width ?? "0");
+	const whole = wide(band());
+
+	// Act
+	await dragZoom(over);
+
+	// Assert
+	expect(element.dataset.band).toBe(before);
+	expect(whole).toBeGreaterThan(0);
+	expect(wide(band())).toBeGreaterThan(whole);
+});
+
+test("the band takes its tint from the theme's muted token and follows a change of theme", async () => {
+	// Arrange
+	const style = document.createElement("style");
+	style.textContent =
+		":root{--muted-foreground:rgb(1,2,3)} .dark{--muted-foreground:rgb(4,5,6)}";
+	document.head.append(style);
+	const { band } = await highlighted(10, { from: 2, to: 3 });
+	const light = band()?.style.background;
+
+	// Act
+	await act(async () => {
+		document.documentElement.classList.add("dark");
+	});
+	await settle();
+
+	// Assert
+	const dark = band()?.style.background;
+	const opacity = band()?.style.opacity;
+	style.remove();
+	expect(light).toBe("rgb(1, 2, 3)");
+	expect(dark).toBe("rgb(4, 5, 6)");
+	expect(opacity).toBe("0.12");
+});
+
+test("the y axis is as wide as its widest label, so a six-figure value keeps its leading digits", async () => {
+	// Arrange
+	const labels = hourly(48);
+	const values: ExtendedFloat[] = labels.map((_, index) => index * 250_000);
+
+	// Act
+	const over = await chart(labels, values);
+
+	// Assert
+	const widest = Math.max(
+		...drawnLabels()
+			.filter((text) => /^[\d,]{6,}$/.test(text))
+			.map((text) => text.length * CHAR_WIDTH),
+	);
+	expect(widest).toBeGreaterThan(0);
+	expect(Number.parseFloat(over.style.left)).toBeGreaterThanOrEqual(widest);
+});
+
+test("an integer series is drawn as steps, where a fractional one is drawn as slopes", async () => {
+	// Arrange
+	const status: ExtendedFloat[] = [0, 0, 1, 1, 0, 1];
+	const level: ExtendedFloat[] = [0, 0.5, 1, 0.5, 0, 1];
+	const slopes = (line: { x: number; y: number }[]) =>
+		line.slice(1).filter((point, index) => {
+			const before = line[index] as { x: number; y: number };
+			return point.x !== before.x && point.y !== before.y;
+		}).length;
+
+	// Act
+	await chart(hourly(6), status);
+	const stepped = slopes(drawnLine());
+	forgetDrawnPaths();
+	cleanup();
+	await chart(hourly(6), level);
+	const sloped = slopes(drawnLine());
+
+	// Assert
+	expect(stepped).toBe(0);
+	expect(sloped).toBeGreaterThan(0);
+});
+
+test("the x ticks fall no closer than the timestep, so hourly data has no 15-minute ticks", async () => {
+	// Arrange
+	const labels = hourly(4);
+
+	// Act
+	await chart(labels, [1, 2, 3, 4]);
+
+	// Assert
+	const hours = drawnLabels().filter((text) => /\d\d:\d\d$/.test(text));
+	expect(hours.length).toBeGreaterThan(0);
+	for (const text of hours) {
+		expect(text).toMatch(/:00$/);
+	}
+});
+
+test("ticks under a minute apart carry their seconds", async () => {
+	// Arrange
+	const labels = Array.from(
+		{ length: 30 },
+		(_, second) => `2030-01-01T12:34:${String(second).padStart(2, "0")}`,
+	);
+
+	// Act
+	await chart(
+		labels,
+		labels.map((_, index) => index),
+	);
+
+	// Assert
+	expect(
+		drawnLabels().filter((text) => /^\d\d:\d\d:\d\d$/.test(text)),
+	).not.toEqual([]);
+});
+
+test("the x axis labels dates and times in simplified ISO, never US order or a 12-hour clock", async () => {
+	// Arrange
+	const labels = hourly(72);
+
+	// Act
+	await chart(
+		labels,
+		labels.map((_, index) => index),
+	);
+
+	// Assert
+	const drawn = drawnLabels();
+	expect(drawn.some((text) => /^2030-01-0\d/.test(text))).toBe(true);
+	expect(drawn.filter((text) => /[ap]m$|^\d{1,2}\/\d{1,2}/.test(text))).toEqual(
+		[],
+	);
+});
+
+test("a stepped line's last segment is one step wide", async () => {
+	// Arrange
+	const status: ExtendedFloat[] = [0, 0, 1, 1, 0, 1];
+
+	// Act
+	await chart(hourly(6), status);
+
+	// Assert
+	const line = drawnLine();
+	const xs = line.map((point) => point.x);
+	const end = Math.max(...xs);
+	const step = (end - Math.min(...xs)) / 6;
+	const lastEdge = Math.max(
+		...line
+			.slice(1)
+			.filter((point, index) => {
+				const before = line[index] as { x: number; y: number };
+				return point.x === before.x && point.y !== before.y;
+			})
+			.map((point) => point.x),
+	);
+	expect(end - lastEdge).toBeCloseTo(step, 0);
+});
+
+test("a sloped line's x range reaches one step past its last timestep", async () => {
+	// Arrange
+	const level: ExtendedFloat[] = [0, 0.5, 1, 0.5, 0, 0.25];
+
+	// Act
+	const over = await chart(hourly(6), level);
+
+	// Assert
+	const xs = drawnLine().map((point) => point.x);
+	const plotWidth = Number.parseFloat(over.style.width);
+	expect(plotWidth).toBeGreaterThan(0);
+	expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo((plotWidth * 5) / 6, 0);
+});
+
+test("hovering the step past the last timestep reads the last value", async () => {
+	// Arrange
+	const status: ExtendedFloat[] = [0, 0, 1, 1, 0, 7];
+	const over = await chart(hourly(6), status);
+
+	// Act
+	fireEvent.mouseMove(over, { clientX: WIDTH - 1, clientY: 40 });
+	await settle();
+
+	// Assert
+	expect(screen.getByText("7")).toBeInTheDocument();
+});
+
+test("a reduced series that ends between its extremes still reads its last value one step past the end", async () => {
+	// Arrange
+	const status: ExtendedFloat[] = Array.from({ length: 6000 }, () => 5);
+	status[5990] = 9;
+	status[5991] = 0;
+	status[5999] = 7;
+	const over = await chart(hourly(6000), status);
+
+	// Act
+	fireEvent.mouseMove(over, { clientX: WIDTH - 1, clientY: 40 });
+	await settle();
+
+	// Assert
+	expect(screen.getByText("7")).toBeInTheDocument();
 });

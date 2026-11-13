@@ -32,8 +32,10 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql import _crossings as _post
 from tz_ps_datawarehouse.adapters.outbound.postgresql import (
     network_warehouse as postgresql_network_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -82,6 +84,7 @@ def _parameter_type(name: str, *, is_output: bool, support: SeriesSupport) -> Pa
         series_support=support,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
@@ -137,9 +140,8 @@ def _start_warehouse(url: str, root: Path, limits: PostgresqlLimits) -> Iterator
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=url,
+            warehouse_settings=PostgresqlSettings(url=url, limits=limits),
             root_path=str(root),
-            postgresql_limits=limits,
         )
     )
     try:
@@ -516,9 +518,9 @@ def _write_misindexed_series(parquet: StoredObject) -> None:
 class TestAPersonsSeriesChange:
     def test_the_written_series_reads_back(self, warehouse: Warehouse) -> None:
         # Act
-        info = warehouse.networks.update(
+        info = warehouse.networks.write_series(
             KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
-        )
+        ).version
 
         # Assert
         assert _series_of(warehouse, info.version_id, "p_min_pu") == (0.3, 0.4)
@@ -526,20 +528,20 @@ class TestAPersonsSeriesChange:
 
     def test_a_written_series_replaces_the_one_it_names(self, warehouse: Warehouse) -> None:
         # Act
-        info = warehouse.networks.update(
+        info = warehouse.networks.write_series(
             KEY, SeriesChange(_change_object({GAS_MAX: (0.5, 0.6)})), "write series"
-        )
+        ).version
 
         # Assert
         assert _series_of(warehouse, info.version_id, "p_max_pu") == (0.5, 0.6)
 
     def test_a_removed_series_is_gone(self, warehouse: Warehouse) -> None:
         # Act
-        info = warehouse.networks.update(
+        info = warehouse.networks.write_series(
             KEY,
             SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)}), frozenset({GAS_MAX})),
             "write series",
-        )
+        ).version
 
         # Assert
         assert _series_of(warehouse, info.version_id, "p_max_pu") is None
@@ -549,9 +551,9 @@ class TestAPersonsSeriesChange:
         _publish(warehouse, _solved_handover({GAS_P: (5.0, 6.0)}))
 
         # Act
-        info = warehouse.networks.update(
+        info = warehouse.networks.write_series(
             KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
-        )
+        ).version
 
         # Assert
         assert (info.status, _series_of(warehouse, info.version_id, "p")) == (
@@ -565,7 +567,7 @@ class TestAPersonsSeriesChange:
 
         # Act
         with pytest.raises(SeriesChangeRefusedError):
-            warehouse.networks.update(
+            warehouse.networks.write_series(
                 KEY, SeriesChange(_change_object({GAS_MIN: (0.3,)})), "write series"
             )
 
@@ -576,7 +578,7 @@ class TestAPersonsSeriesChange:
 class TestTheInputSeriesOfAVersion:
     @pytest.fixture()
     def solved(self, warehouse: Warehouse) -> Warehouse:
-        warehouse.networks.update(
+        warehouse.networks.write_series(
             KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
         )
         _publish(warehouse, _solved_handover({GAS_P: (5.0, 6.0)}))
@@ -664,7 +666,7 @@ def _publish_onto_a_missing_parent(warehouse: Warehouse) -> None:
 
 
 def _write_a_series_change(warehouse: Warehouse) -> None:
-    warehouse.networks.update(
+    warehouse.networks.write_series(
         KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
     )
 
@@ -673,7 +675,7 @@ def _write_a_series_change_that_conflicts(warehouse: Warehouse) -> None:
     from tz_ps_datawarehouse import VersionConflictError
 
     with pytest.raises(VersionConflictError):
-        warehouse.networks.update(
+        warehouse.networks.write_series(
             KEY,
             SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})),
             "write series",
@@ -832,9 +834,9 @@ class TestAVersionDeletedDuringACopy:
         """The series change is left behind by a save onto version 1."""
         # Arrange
         root = _current(warehouse)
-        changed = warehouse.networks.update(
+        changed = warehouse.networks.write_series(
             KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
-        )
+        ).version
         warehouse.networks.update(KEY, _input_network((0.7, 0.8)), "edit", parent_version_id=root)
         store = InMemoryObjectStore()
         target = StoredObject(store, ObjectKey("export/series.parquet"))
@@ -847,6 +849,28 @@ class TestAVersionDeletedDuringACopy:
 
         # Assert
         assert not store.exists(ObjectKey("export/series.parquet"))
+
+
+def test_the_input_handover_of_a_network_deleted_during_the_copy_is_refused(
+    warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A delete only hides the network, so every row the copy reads is still there."""
+    # Arrange
+    store = InMemoryObjectStore()
+    copy_series = _postgresql_crossings.copy_series
+
+    def delete_the_network_then_copy(*args: Any) -> None:
+        warehouse.networks.delete(KEY)
+        copy_series(*args)
+
+    monkeypatch.setattr(_postgresql_crossings, "copy_series", delete_the_network_then_copy)
+
+    # Act
+    with pytest.raises(VersionNotFoundError):
+        warehouse.networks.write_handover(KEY, _handover(store=store), version_id=VersionId("1"))
+
+    # Assert
+    assert not store.exists(ObjectKey(f"{INPUT_PREFIX}/series.parquet"))
 
 
 def _delete_before_the_copy(

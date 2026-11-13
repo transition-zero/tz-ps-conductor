@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,11 +23,15 @@ from tz_ps_models import (
     LogSource,
     NetworkModel,
     NetworkRef,
+    NewVersionTarget,
     RunResult,
+    StoredVersionInput,
+    VersionId,
 )
 from tz_ps_runner import Runner
 
 from tests.support.solved_values import values_of
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     build_runner,
@@ -41,7 +44,6 @@ from tz_ps_composer.dependencies import (
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
-_SOLVE_TIMEOUT_SECONDS = 30.0
 _LOG = "composer.log"
 _LOG_LINE = re.compile(r"\S+ \S+ (?P<level>[A-Z]+) (?P<name>\S+)(?: \[(?P<context>[^\]]*)\])? ")
 
@@ -93,15 +95,6 @@ def dispatch_model() -> NetworkModel:
     return NetworkModel.model_validate(network.model_dump())
 
 
-def _wait_until(predicate: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + _SOLVE_TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        time.sleep(0.01)
-    raise AssertionError("condition not met within timeout")
-
-
 @pytest.fixture()
 def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
     """A run reads a stored version and writes another, so the results of a solve are
@@ -118,9 +111,15 @@ def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
 def test_a_durable_solve_succeeds(
     durable_runner: Runner, dispatch_model: NetworkModel, stored_dispatch: NetworkRef
 ) -> None:
-    run_id = durable_runner.solve(stored_dispatch, {})
+    run_id = durable_runner.solve(
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=stored_dispatch),
+            target=NewVersionTarget(),
+        )
+    )
 
-    _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
+    wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
     assert durable_runner.get_status(run_id) is JobStatus.SUCCEEDED, durable_runner.find_outcome(
         run_id
@@ -134,8 +133,14 @@ def test_a_durable_solve_succeeds(
 def test_the_run_record_outlives_the_runner(
     durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
 ) -> None:
-    run_id = durable_runner.solve(stored_dispatch, {})
-    _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
+    run_id = durable_runner.solve(
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=stored_dispatch),
+            target=NewVersionTarget(),
+        )
+    )
+    wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
     # A store opened fresh against the same file is what a restarted process sees.
     reopened = SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url)
@@ -160,9 +165,15 @@ def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
 def test_a_time_resolved_solve_reads_back_one_value_per_snapshot(
     durable_runner: Runner, stored_time_resolved: NetworkRef
 ) -> None:
-    run_id = durable_runner.solve(stored_time_resolved, {})
+    run_id = durable_runner.solve(
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=stored_time_resolved),
+            target=NewVersionTarget(),
+        )
+    )
 
-    _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
+    wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
     assert durable_runner.get_status(run_id) is JobStatus.SUCCEEDED, durable_runner.find_outcome(
         run_id
@@ -210,7 +221,15 @@ def test_the_run_store_keeps_the_log_cap_the_durable_section_names(
     clear_dependencies()
     runner = build_runner()
     try:
-        submission = runner.runs.submit(RunRequest())
+        submission = runner.runs.submit(
+            RunRequest(
+                method="optimize",
+                input=StoredVersionInput(
+                    network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+                ),
+                target=NewVersionTarget(),
+            )
+        )
         lines = [
             LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text=text)
             for text in ("first", "second", "third", "last")
@@ -243,8 +262,14 @@ class TestAFailedPublish:
 
     def _failed_run(self, runner: Runner, network: NetworkRef) -> str:
         stop_failing = self._refusing_warehouse(runner)
-        run_id = runner.solve(network, {})
-        _wait_until(lambda: runner.find_outcome(run_id) is not None)
+        run_id = runner.solve(
+            RunRequest(
+                method="optimize",
+                input=StoredVersionInput(network=network),
+                target=NewVersionTarget(),
+            )
+        )
+        wait_until(lambda: runner.find_outcome(run_id) is not None)
         stop_failing()
         return run_id
 
@@ -263,7 +288,7 @@ class TestAFailedPublish:
         # Act
         run_id = self._failed_run(logged_durable_runner, stored_dispatch)
         # DBOS logs how a workflow ended before it counts the workflow as ended.
-        DBOS.destroy(workflow_completion_timeout_sec=int(_SOLVE_TIMEOUT_SECONDS))
+        DBOS.destroy(workflow_completion_timeout_sec=int(TIMEOUT_SECONDS))
 
         # Assert
         job_id = logged_durable_runner.get_latest_job(run_id).job_id
@@ -285,4 +310,4 @@ class TestAFailedPublish:
 
         job_id = durable_runner.get_latest_job(run_id).job_id
         handovers = StorageConfig(root_path=str(tmp_path)).object_store_path / "handover"
-        _wait_until(lambda: not (handovers / job_id).exists())
+        wait_until(lambda: not (handovers / job_id).exists())

@@ -2,20 +2,35 @@ import {
 	CopyIcon,
 	DotsThreeIcon,
 	DownloadSimpleIcon,
+	EqualsIcon,
 	TableIcon,
 	TrashIcon,
 	UploadSimpleIcon,
 } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
+import {
+	getGetNetworkQueryOptions,
+	useDeleteNetworkSeriesItem,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { cn } from "cn";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import {
+	editSeriesDraft,
+	useSeriesDraft,
+} from "#/features/components/draft/store";
 import { displayValue } from "#/features/components/format-value";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
-import { typeMaps } from "#/features/components/type-label";
+import { SaveDraftDialog } from "#/features/components/save/save-draft-dialog";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
+import { timestepLabel } from "#/features/networks/timesteps";
+import { track } from "#/features/product-tips/track";
 import { LineChart } from "#/lib/chart/line-chart";
 import {
 	type CellRange,
@@ -25,15 +40,6 @@ import {
 	type GridCell,
 } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
-import {
-	getGetNetworkQueryOptions,
-	useDeleteNetworkSeriesItem,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
 	AlertDialog,
@@ -61,7 +67,7 @@ import {
 } from "#/ui/components/sheet";
 import { Skeleton } from "#/ui/components/skeleton";
 import { CopySeriesDialog } from "./copy-series-dialog";
-import { readValue, seriesHeader, writeSeriesCsv } from "./csv";
+import { seriesHeader, writeSeriesCsv } from "./csv";
 import { LoadSeriesDialog } from "./load-series-dialog";
 import {
 	CELL_CLASSES,
@@ -75,24 +81,23 @@ import {
 	withEditedValues,
 } from "./series-cells";
 import {
+	axisFingerprint,
 	badCells,
-	changedSeries,
+	extendedFloat,
 	fallbackOf,
+	invalidCells,
 	type SeriesCells,
 	type SeriesDraft,
+	withEdits,
 	withoutSeries,
+	withValues,
 } from "./series-draft";
-import { SaveSeriesDraftDialog } from "./series-draft-bar";
-import {
-	editSeriesDraft,
-	readSeriesDraft,
-	useSeriesDraft,
-} from "./series-draft-store";
 import { CellProblems, RangeTools } from "./series-grid-tools";
 import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";
 import { ifMatch, settle } from "./series-write";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
+import { outputTable, trackSeriesWritten } from "./track-series";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
 import { saveCsv } from "./wide-series-actions";
 
@@ -110,6 +115,10 @@ interface SeriesSheetProps {
 	target: SeriesTarget | undefined;
 	// The series' length from the series index, or undefined where none is held.
 	held: number | undefined;
+	// True where only the series draft holds the series, so none is saved to read.
+	draftOnly?: boolean;
+	// True for a component the draft creates: Load and Copy then go into the draft.
+	created?: boolean;
 	onOpenChange: (open: boolean) => void;
 }
 
@@ -189,9 +198,12 @@ function SeriesBoard({
 	type,
 	target: { field, component, value },
 	held,
+	draftOnly: draftHeld = false,
+	created = false,
 	readOnly,
 	onClose,
 }: PanelProps & { readOnly: boolean }) {
+	const draftOnly = draftHeld && !readOnly;
 	const address: SeriesAddress = {
 		project: network.project,
 		network: network.name,
@@ -204,21 +216,41 @@ function SeriesBoard({
 	};
 	const series = useQuery({
 		...seriesQueryOptions(address, field.is_output),
-		enabled: held !== undefined,
+		enabled: held !== undefined && !draftOnly,
 	});
 	const loaded = useSeriesDraft(network.project, network.name);
 	const draft = loaded?.draft;
 	const cells = readOnly
 		? NO_CELLS
 		: (draft?.changes[type]?.[field.name]?.[component] ?? NO_CELLS);
-	const saved = series.data;
+	const stored = series.data;
+	const labels = network.timesteps ?? [];
+	const whole = readOnly
+		? undefined
+		: draft?.values?.[type]?.[field.name]?.[component];
+	const drafted = useMemo(
+		() => whole && Array.from(whole, extendedFloat),
+		[whole],
+	);
+	const saved = useMemo<NetworkSeriesItem | undefined>(
+		() =>
+			stored ??
+			(draftOnly && draft !== undefined
+				? {
+						version_id: draft.baseVersion,
+						timesteps: labels,
+						values: drafted ?? labels.map((): ExtendedFloat => "NaN"),
+					}
+				: undefined),
+		[stored, draftOnly, draft, labels, drafted],
+	);
 	const column = useMemo<Column>(
 		() => ({
 			component,
-			held: saved?.values,
+			held: drafted ?? stored?.values,
 			fallback: field.is_output ? undefined : fallbackOf(field, value),
 		}),
-		[component, saved, field, value],
+		[component, stored, drafted, field, value],
 	);
 	const sources = useMemo(() => [column], [column]);
 	const edits = useMemo(() => ({ [component]: cells }), [component, cells]);
@@ -230,13 +262,22 @@ function SeriesBoard({
 		() => (saved === undefined ? [] : withEditedValues(saved.values, cells)),
 		[saved, cells],
 	);
+	const editBase = useMemo(
+		() =>
+			saved === undefined
+				? undefined
+				: {
+						version: saved.version_id,
+						axis: axisFingerprint(saved.timesteps),
+					},
+		[saved],
+	);
 	const editing = useSeriesCellEditing({
 		project: network.project,
 		network: network.name,
 		type,
 		attribute: field.name,
-		base: saved?.version_id,
-		draft,
+		base: editBase,
 		rows,
 		sources,
 	});
@@ -246,15 +287,7 @@ function SeriesBoard({
 	const [unsaved, setUnsaved] = useState<{
 		action: Action;
 		step: "ask" | "save";
-		draft?: SeriesDraft;
 	}>();
-	const types = useQuery(
-		getListFrameworkComponentTypesQueryOptions(network.framework),
-	);
-	const typeNames = useMemo(
-		() => typeMaps(types.data?.items ?? []).names,
-		[types.data],
-	);
 	const proceed = (action: Action) => {
 		if (action === "load") {
 			setUploading(true);
@@ -266,8 +299,46 @@ function SeriesBoard({
 	};
 	const cellCount = Object.keys(cells).length;
 	const begin = (action: Action) =>
-		cellCount > 0 ? setUnsaved({ action, step: "ask" }) : proceed(action);
-	const labels = network.timesteps ?? [];
+		cellCount > 0 && !created
+			? setUnsaved({ action, step: "ask" })
+			: proceed(action);
+	const baseVersion = draft?.baseVersion ?? network.version_id;
+	const base =
+		baseVersion == null
+			? undefined
+			: { version: baseVersion, axis: axisFingerprint(labels) };
+	const intoDraft = (values: ExtendedFloat[]) => {
+		if (base == null) {
+			return;
+		}
+		editing.history.undoable(() =>
+			editSeriesDraft(network.project, network.name, (current) =>
+				withValues(
+					current,
+					base,
+					{ type, attribute: field.name, component },
+					values,
+				),
+			),
+		);
+	};
+	const startFromStatic = () => {
+		if (base == null || column.fallback === undefined) {
+			return;
+		}
+		const text = String(column.fallback);
+		editing.history.undoable(() =>
+			editSeriesDraft(network.project, network.name, (current) =>
+				withEdits(
+					current,
+					base,
+					type,
+					field.name,
+					labels.map((_, index) => ({ component, index, text })),
+				),
+			),
+		);
+	};
 	const writable =
 		!readOnly &&
 		labels.length > 0 &&
@@ -321,14 +392,16 @@ function SeriesBoard({
 					network.version_id != null &&
 					field.series_support !== "none" && (
 						<Link
-							to="/projects/$project/networks/$name/components/$type/series/$attribute"
+							to="/projects/$project/networks/$name/components/$type/series"
 							params={{
 								project: network.project,
 								name: network.name,
 								type,
-								attribute: field.name,
 							}}
-							search={{ version: network.version_id }}
+							search={{
+								attribute: field.name,
+								version: network.version_id,
+							}}
 							className={buttonVariants({ variant: "outline" })}
 						>
 							<TableIcon data-icon="inline-start" />
@@ -353,21 +426,52 @@ function SeriesBoard({
 							<CopyIcon data-icon="inline-start" />
 							Copy from another series
 						</Button>
-						{held !== undefined && (
-							<RemoveSeries
-								address={address}
-								version={saved?.version_id}
-								asking={removing}
-								onAskingChange={setRemoving}
-								onRequest={() => begin("remove")}
-								onRemoved={onClose}
-							/>
+						{held === undefined && column.fallback !== undefined && (
+							<Button
+								variant="outline"
+								disabled={!writable || base == null}
+								onClick={startFromStatic}
+							>
+								<EqualsIcon data-icon="inline-start" />
+								Start from the static value
+							</Button>
+						)}
+						{draftOnly ? (
+							<Button
+								variant="ghost"
+								className="text-destructive hover:text-destructive"
+								onClick={() => {
+									editSeriesDraft(network.project, network.name, (current) =>
+										withoutSeries(current, type, field.name, component),
+									);
+									onClose();
+								}}
+							>
+								<TrashIcon data-icon="inline-start" />
+								Remove series
+							</Button>
+						) : (
+							held !== undefined && (
+								<RemoveSeries
+									address={address}
+									version={stored?.version_id}
+									asking={removing}
+									onAskingChange={setRemoving}
+									onRequest={() => begin("remove")}
+									onRemoved={onClose}
+								/>
+							)
 						)}
 					</>
 				)}
 				<div className="ms-auto flex items-center gap-2">
-					{held !== undefined && (
-						<DownloadMenu component={component} field={field} series={saved} />
+					{held !== undefined && !draftOnly && (
+						<DownloadMenu
+							type={type}
+							component={component}
+							field={field}
+							series={saved}
+						/>
 					)}
 					<Button onClick={onClose}>Done</Button>
 				</div>
@@ -389,9 +493,9 @@ function SeriesBoard({
 								</AlertDialogTitle>
 								<AlertDialogDescription>
 									{plural(cellCount, "cell")} of {field.name}{" "}
-									{cellCount === 1 ? "is" : "are"} in the series draft. Writing
-									a new version first would leave{" "}
-									{cellCount === 1 ? "it" : "them"} out of date.
+									{cellCount === 1 ? "is" : "are"} in the draft. Writing a new
+									version first would leave {cellCount === 1 ? "it" : "them"}{" "}
+									out of date.
 								</AlertDialogDescription>
 							</AlertDialogHeader>
 							<AlertDialogFooter>
@@ -409,34 +513,25 @@ function SeriesBoard({
 									Discard edits
 								</Button>
 								<Button
-									onClick={() =>
-										setUnsaved({ ...unsaved, step: "save", draft })
-									}
+									onClick={() => setUnsaved({ ...unsaved, step: "save" })}
 								>
 									Save draft…
 								</Button>
 							</AlertDialogFooter>
 						</AlertDialogContent>
 					</AlertDialog>
-					{unsaved.draft !== undefined && (
-						<SaveSeriesDraftDialog
-							network={network}
-							draft={unsaved.draft}
-							typeNames={typeNames}
-							open={unsaved.step === "save"}
-							onOpenChange={(open) => {
-								if (open) {
-									return;
-								}
-								const left = readSeriesDraft(network.project, network.name)
-									?.draft?.changes[type]?.[field.name]?.[component];
-								if (left === undefined) {
-									proceed(unsaved.action);
-								}
+					<SaveDraftDialog
+						project={network.project}
+						network={network.name}
+						heading="Save the draft"
+						open={unsaved.step === "save"}
+						onOpenChange={(open) => {
+							if (!open) {
 								setUnsaved(undefined);
-							}}
-						/>
-					)}
+							}
+						}}
+						onSaved={() => proceed(unsaved.action)}
+					/>
 				</>
 			)}
 			{!readOnly && (
@@ -446,6 +541,7 @@ function SeriesBoard({
 						address={address}
 						held={saved}
 						fallback={column.fallback}
+						{...(created && { intoDraft })}
 						open={uploading}
 						onOpenChange={setUploading}
 					/>
@@ -454,6 +550,7 @@ function SeriesBoard({
 						address={address}
 						unit={field.unit}
 						held={saved}
+						{...(created && { intoDraft })}
 						open={copying}
 						onOpenChange={setCopying}
 					/>
@@ -530,13 +627,24 @@ function SeriesEditor({
 	const { history, write, clear, fillDown, editScope } = editing;
 	const [range, setRange] = useState<CellRange>();
 	const [setting, setSetting] = useState<CellRange>();
+	const steps = range?.rowIds.map(Number);
+	const first = steps?.reduce((low, step) => Math.min(low, step));
+	const last = steps?.reduce((high, step) => Math.max(high, step));
+	const highlight = useMemo(
+		() =>
+			first === undefined || last === undefined
+				? undefined
+				: { from: first, to: last },
+		[first, last],
+	);
 	const [goTo, setGoTo] = useState<GridCell>();
 	const columns = useMemo<DataGridColumn<TimestepRow>[]>(
 		() => [
 			{
 				colId: "timestep",
 				headerName: "Timestep",
-				valueGetter: ({ data }) => data?.label,
+				valueGetter: ({ data }) =>
+					data === undefined ? undefined : timestepLabel(data.label),
 				flex: 1,
 				suppressNavigable: true,
 				cellClass: "font-mono text-[0.8rem] text-muted-foreground",
@@ -559,14 +667,7 @@ function SeriesEditor({
 		[component, field, readOnly],
 	);
 	const problems = badCells({ [component]: cells });
-	const elsewhere =
-		changedSeries(draft).reduce(
-			(count, { cells: other }) =>
-				count +
-				Object.values(other).filter((text) => readValue(text) === undefined)
-					.length,
-			0,
-		) - problems.length;
+	const elsewhere = invalidCells(draft) - problems.length;
 
 	return (
 		<>
@@ -575,6 +676,7 @@ function SeriesEditor({
 				labels={saved.timesteps}
 				values={shown}
 				label={`${field.name} of ${component} over time`}
+				highlight={highlight}
 			/>
 			{!readOnly && (
 				<RangeTools
@@ -597,6 +699,7 @@ function SeriesEditor({
 			<div className="flex min-h-48 flex-1 flex-col">
 				<SeriesEditContext value={editScope}>
 					<DataGrid
+						aria-label="Timesteps"
 						key={`${network.name}/${component}/${field.name}`}
 						columns={columns}
 						rows={rows}
@@ -632,14 +735,31 @@ function SeriesEditor({
 }
 
 function DownloadMenu({
+	type,
 	component,
 	field,
 	series,
 }: {
+	type: string;
 	component: string;
 	field: FieldDescription;
 	series: NetworkSeriesItem | undefined;
 }) {
+	const downloadCsv = (held: NetworkSeriesItem) => {
+		saveCsv(
+			`${component}-${field.name}.csv`,
+			writeSeriesCsv(
+				seriesHeader(field.name, field.unit),
+				held.timesteps,
+				held.values,
+			),
+		);
+		if (field.is_output) {
+			track("results_downloaded", {
+				table: outputTable(type, field.name),
+			});
+		}
+	};
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -650,17 +770,7 @@ function DownloadMenu({
 			<DropdownMenuContent align="end">
 				<DropdownMenuItem
 					disabled={series === undefined}
-					onClick={() =>
-						series &&
-						saveCsv(
-							`${component}-${field.name}.csv`,
-							writeSeriesCsv(
-								seriesHeader(field.name, field.unit),
-								series.timesteps,
-								series.values,
-							),
-						)
-					}
+					onClick={() => series && downloadCsv(series)}
 				>
 					<DownloadSimpleIcon />
 					Download CSV
@@ -696,7 +806,6 @@ function PanelHeader({
 			</div>
 			<SheetDescription>
 				{[
-					field.description,
 					field.unit === null ? undefined : `Unit: ${field.unit}.`,
 					`One value per timestep of ${network.name}.`,
 				]
@@ -768,6 +877,7 @@ function RemoveSeries({
 			toast.error(problem?.detail ?? "Could not remove the series.");
 			return;
 		}
+		trackSeriesWritten("series_edited", [type]);
 		await settle(queryClient, { project, name: network });
 		setAsking(false);
 		toast.success(`Removed the ${attribute} series of ${component}.`);

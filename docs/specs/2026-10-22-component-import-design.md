@@ -52,6 +52,8 @@ Paths are under `frontend/src/` unless given in full. `HTTP` is `backend/libs/tz
 
 **Revised 2026-10-23 by @jdunkerley:** JSON may also hold columnar objects, whose `name` is a list and whose other values are each one value or one per name, and a file that opens with `{` is parsed whole before it is read as JSON lines (epic #1100, `docs/specs/2026-10-23-columnar-component-input-design.md`).
 
+**Revised 2026-11-06 by @jdunkerley:** JSON import and export of components were removed, from the component import and from every data grid's Export menu, so both now take and write CSV only. A CSV cannot carry per-component series or curves, which the owner accepted, and an old JSON export no longer re-imports. The text below describes the first design.
+
 ### B. Where the import lands — **Decided**
 
 - **B1: Into the draft, as one `updateDraft`.** Rows then show as created or changed in the grid, and the existing save, rebase and refusal paths apply.

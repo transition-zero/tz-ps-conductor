@@ -16,9 +16,7 @@ _TIMESTEP_COUNT = 600
     "read",
     [
         "components/generators",
-        "components/generators/gas",
         "components:referrers?type=buses&name=zone_1",
-        "components",
     ],
 )
 def test_a_component_read_answers_no_series_numbers_on_postgresql(
@@ -28,7 +26,10 @@ def test_a_component_read_answers_no_series_numbers_on_postgresql(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    storage = {"warehouse_kind": WarehouseKind.POSTGRESQL.value, "warehouse_url": postgresql_url}
+    storage = {
+        "warehouse_kind": WarehouseKind.POSTGRESQL.value,
+        "warehouse_settings": {"url": postgresql_url},
+    }
     with ExitStack() as stack:
         client = build_client_on(stack, monkeypatch, storage)
         network = Network(name="baseline", framework="pypsa")

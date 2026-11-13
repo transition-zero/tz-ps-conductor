@@ -1,11 +1,11 @@
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 
 export interface ChartSeries {
 	// Seconds since the epoch when every label is a date, else the position.
 	xs: Float64Array;
 	// NaN where the value is "NaN" or an infinity.
 	ys: Float64Array;
-	dated: boolean;
+	isDated: boolean;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}/;
@@ -26,30 +26,30 @@ export function chartSeries(
 	labels: readonly string[],
 	values: readonly ExtendedFloat[],
 ): ChartSeries {
-	const { xs, dated } = chartAxis(
+	const { xs, isDated } = chartAxis(
 		labels.slice(0, values.length),
 		values.length,
 	);
-	return { xs, ys: chartValues(values, values.length), dated };
+	return { xs, ys: chartValues(values, values.length), isDated };
 }
 
 export interface ChartLines {
 	xs: Float64Array;
 	// One per line, each as long as `xs`, NaN where a line holds no number.
 	ys: Float64Array[];
-	dated: boolean;
+	isDated: boolean;
 }
 
 export function chartLines(
 	labels: readonly string[],
 	lines: readonly (readonly ExtendedFloat[])[],
-	positions = false,
+	isPositional = false,
 ): ChartLines {
-	const { xs, dated } = chartAxis(labels, labels.length, positions);
+	const { xs, isDated } = chartAxis(labels, labels.length, isPositional);
 	return {
 		xs,
 		ys: lines.map((values) => chartValues(values, labels.length)),
-		dated,
+		isDated,
 	};
 }
 
@@ -68,18 +68,18 @@ function chartValues(
 function chartAxis(
 	labels: readonly string[],
 	length: number,
-	positions = false,
-): { xs: Float64Array; dated: boolean } {
-	if (positions) {
+	isPositional = false,
+): { xs: Float64Array; isDated: boolean } {
+	if (isPositional) {
 		return {
 			xs: Float64Array.from({ length }, (_, index) => index),
-			dated: false,
+			isDated: false,
 		};
 	}
 	const times = Float64Array.from({ length }, (_, index) =>
 		seconds(labels[index] ?? ""),
 	);
-	const dated =
+	const isDated =
 		times.length > 0 &&
 		times.every(
 			(time, index) =>
@@ -87,19 +87,20 @@ function chartAxis(
 				(index === 0 || time > (times[index - 1] ?? 0)),
 		);
 	return {
-		xs: dated ? times : Float64Array.from({ length }, (_, index) => index),
-		dated,
+		xs: isDated ? times : Float64Array.from({ length }, (_, index) => index),
+		isDated,
 	};
 }
 
-// The first index whose x is at least `x`, or whose x is above it when `above`.
-export function firstIndex(xs: Float64Array, x: number, above = false): number {
+function firstIndexWhere(
+	xs: Float64Array,
+	isBefore: (value: number) => boolean,
+): number {
 	let low = 0;
 	let high = xs.length;
 	while (low < high) {
 		const middle = (low + high) >> 1;
-		const value = xs[middle] as number;
-		if (above ? value <= x : value < x) {
+		if (isBefore(xs[middle] as number)) {
 			low = middle + 1;
 		} else {
 			high = middle;
@@ -107,3 +108,9 @@ export function firstIndex(xs: Float64Array, x: number, above = false): number {
 	}
 	return low;
 }
+
+export const firstIndexAtLeast = (xs: Float64Array, x: number): number =>
+	firstIndexWhere(xs, (value) => value < x);
+
+export const firstIndexAbove = (xs: Float64Array, x: number): number =>
+	firstIndexWhere(xs, (value) => value <= x);

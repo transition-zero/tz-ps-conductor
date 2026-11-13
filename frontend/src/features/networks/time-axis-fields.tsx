@@ -1,4 +1,5 @@
 import { CheckCircleIcon } from "@phosphor-icons/react";
+import { useId } from "react";
 import { withFieldGroup } from "#/features/forms/app-form";
 import { FieldControl } from "#/features/forms/field-message";
 import { shownError } from "#/features/forms/refusal";
@@ -10,12 +11,7 @@ import {
 	readLabels,
 } from "#/features/series/csv";
 import { formatCount, plural } from "#/lib/format-number";
-import {
-	Field,
-	FieldLabel,
-	FieldLegend,
-	FieldSet,
-} from "#/ui/components/field";
+import { Field, FieldLabel, FieldSet } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
 import { SectionLabel } from "#/ui/components/page-header";
 import {
@@ -26,22 +22,31 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Tabs, TabsList, TabsTrigger } from "#/ui/components/tabs";
-import { ToggleGroup, ToggleGroupItem } from "#/ui/components/toggle-group";
 import {
 	type AxisSpan,
+	type Connector,
 	defaultSpan,
 	everyProblem,
 	generateTimesteps,
+	isUnderADay,
+	type LengthUnit,
 	labelsProblem,
+	lengthProblem,
+	lengthUnitsFor,
+	limitProblem,
 	MAX_TIMESTEPS,
+	MINUTE_STEPS,
+	monthEndDay,
 	PRESETS,
 	planAxis,
 	STEP_CHOICES,
 	type StepChoice,
+	startProblem,
 	stepChoiceOf,
-	stepWords,
+	timestepLabel,
 	UNITS,
 	type Unit,
+	untilProblem,
 } from "./timesteps";
 
 export type AxisMode = "none" | "define" | "csv";
@@ -83,24 +88,6 @@ export function timeAxisTimesteps(
 	return undefined;
 }
 
-function startProblem(values: TimeAxisValues): string | undefined {
-	const plan = planAxis(values);
-	return "problem" in plan && plan.problem === "Enter the start."
-		? plan.problem
-		: undefined;
-}
-
-function endProblem(values: TimeAxisValues): string | undefined {
-	if (startProblem(values) !== undefined) {
-		return undefined;
-	}
-	if (everyProblem(values.every, values.unit) !== undefined) {
-		return undefined;
-	}
-	const plan = planAxis(values);
-	return "problem" in plan ? plan.problem : undefined;
-}
-
 function labelsFileProblem(
 	file: File | undefined,
 	labels: LabelsRead | undefined,
@@ -114,7 +101,66 @@ function labelsFileProblem(
 	return "problem" in labels ? labels.problem : labelsProblem(labels.labels);
 }
 
+const CONNECTOR_ITEMS: { value: Connector; label: string }[] = [
+	{ value: "for", label: "for" },
+	{ value: "until", label: "until" },
+];
+
+const STEP_ITEMS = STEP_CHOICES.map((choice) => ({
+	value: choice,
+	label: choice,
+}));
+
 const UNIT_ITEMS = UNITS.map((unit) => ({ value: unit, label: unit }));
+
+const MINUTE_ITEMS = MINUTE_STEPS.map((step) => ({ value: step, label: step }));
+
+function lengthItems(length: string, step: Unit) {
+	return lengthUnitsFor(step).map((unit) => ({
+		value: unit,
+		label: length === "1" ? unit.replace(/s$/, "") : unit,
+	}));
+}
+
+function Choice<T extends string>({
+	value,
+	items,
+	onChange,
+	className,
+	...trigger
+}: {
+	value: T;
+	items: readonly { value: T; label: string }[];
+	onChange: (next: T) => void;
+	className: string;
+	id?: string;
+	"aria-label"?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
+}) {
+	return (
+		<Select
+			value={value}
+			onValueChange={(next: T | null) => {
+				if (next !== null) {
+					onChange(next);
+				}
+			}}
+			items={items}
+		>
+			<SelectTrigger className={`bg-background ${className}`} {...trigger}>
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				{items.map((item) => (
+					<SelectItem key={item.value} value={item.value}>
+						{item.label}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
+}
 
 const PREVIEWED = 3;
 
@@ -161,7 +207,7 @@ function LabelsPreview({
 									<span className="w-12 shrink-0 text-end text-muted-foreground">
 										{formatCount(from + index + 1)}
 									</span>
-									<span className="truncate">{label}</span>
+									<span className="truncate">{timestepLabel(label)}</span>
 								</li>
 							))}
 						</ol>
@@ -171,6 +217,9 @@ function LabelsPreview({
 		</div>
 	);
 }
+
+const ROW = "flex flex-wrap items-center gap-2";
+const ROW_LABEL = "w-11 shrink-0 font-normal text-muted-foreground";
 
 export const TimeAxisFields = withFieldGroup({
 	defaultValues: defaultTimeAxis("none"),
@@ -187,36 +236,78 @@ export const TimeAxisFields = withFieldGroup({
 		refusal,
 		onEdit,
 	}) {
+		const titleId = useId();
 		const inMode = (mode: AxisMode) => group.getFieldValue("mode") === mode;
 		const values = () => group.state.values;
+		// A date end covers its whole day, so it gains 23:59, not 00:00, to keep that day.
+		const fitTimesOfDay = (next: Unit) => {
+			const { start, until, unit } = values();
+			if (isUnderADay(unit) === isUnderADay(next)) {
+				return;
+			}
+			if (isUnderADay(next)) {
+				if (until !== "") {
+					group.setFieldValue("until", `${until}T23:59`);
+				}
+				return;
+			}
+			if (start !== "") {
+				group.setFieldValue("start", `${start.slice(0, 10)}T00:00`);
+			}
+			if (until !== "") {
+				group.setFieldValue("until", until.slice(0, 10));
+			}
+		};
+		const fitLengthUnit = (step: Unit) => {
+			if (!lengthUnitsFor(step).includes(values().lengthUnit)) {
+				group.setFieldValue("lengthUnit", "days");
+			}
+		};
+		const touch = (name: "length" | "until" | "every") =>
+			group.setFieldMeta(name, (meta) => ({ ...meta, isTouched: true }));
 
 		return (
-			<FieldSet className="gap-3">
-				<FieldLegend variant="label" className="mb-0">
-					Time axis
-				</FieldLegend>
-				<group.Field name="mode">
-					{(field) => (
-						<Tabs
-							value={field.state.value}
-							onValueChange={(next: AxisMode) => {
-								onEdit();
-								field.handleChange(next);
-							}}
-						>
-							<TabsList>
-								{offerNone && <TabsTrigger value="none">None</TabsTrigger>}
-								<TabsTrigger value="define">Define</TabsTrigger>
-								<TabsTrigger value="csv">Upload CSV</TabsTrigger>
-							</TabsList>
-						</Tabs>
-					)}
-				</group.Field>
+			<FieldSet
+				aria-labelledby={titleId}
+				className="min-w-0 gap-3 rounded-xl bg-muted p-4"
+			>
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<span id={titleId} className="font-medium text-sm">
+						Time axis
+					</span>
+					<group.Field name="mode">
+						{(field) => (
+							<Tabs
+								value={field.state.value}
+								onValueChange={(next: AxisMode) => {
+									onEdit();
+									field.handleChange(next);
+								}}
+							>
+								<TabsList className="bg-foreground/5">
+									{offerNone && <TabsTrigger value="none">None</TabsTrigger>}
+									<TabsTrigger value="define">Define</TabsTrigger>
+									<TabsTrigger value="csv">Upload CSV</TabsTrigger>
+								</TabsList>
+							</Tabs>
+						)}
+					</group.Field>
+				</div>
 				<group.Subscribe selector={(state) => state.values.mode}>
 					{(mode) =>
-						mode === "define" ? (
+						mode === "none" ? (
+							<p className="text-muted-foreground text-sm">
+								No time axis for now. You can add one later.
+							</p>
+						) : mode === "define" ? (
 							<>
-								<div className="grid grid-cols-2 gap-4">
+								<div className={ROW}>
+									<FieldLabel
+										htmlFor={`${idPrefix}-start`}
+										className={ROW_LABEL}
+									>
+										Starts
+									</FieldLabel>
 									<group.Field
 										name="start"
 										validators={{
@@ -224,121 +315,89 @@ export const TimeAxisFields = withFieldGroup({
 												inMode("define") ? startProblem(values()) : undefined,
 										}}
 									>
-										{(field) => {
-											const message = shownError(undefined, field.state.meta);
-											return (
-												<Field data-invalid={message !== undefined}>
-													<FieldLabel htmlFor={`${idPrefix}-start`}>
-														Start
-													</FieldLabel>
-													<FieldControl error={message}>
-														<Input
-															id={`${idPrefix}-start`}
-															type="datetime-local"
-															value={field.state.value}
-															onBlur={field.handleBlur}
-															onChange={(event) => {
-																onEdit();
-																field.handleChange(event.target.value);
-															}}
-														/>
-													</FieldControl>
-												</Field>
-											);
-										}}
-									</group.Field>
-									<group.Field
-										name="end"
-										validators={{
-											onChangeListenTo: ["start", "every", "unit"],
-											onChange: () =>
-												inMode("define") ? endProblem(values()) : undefined,
-										}}
-									>
-										{(field) => {
-											const message = shownError(refusal, field.state.meta);
-											return (
-												<Field data-invalid={message !== undefined}>
-													<FieldLabel htmlFor={`${idPrefix}-end`}>
-														End (inclusive)
-													</FieldLabel>
-													<FieldControl error={message}>
-														<Input
-															id={`${idPrefix}-end`}
-															type="datetime-local"
-															value={field.state.value}
-															onBlur={field.handleBlur}
-															onChange={(event) => {
-																onEdit();
-																field.handleChange(event.target.value);
-															}}
-														/>
-													</FieldControl>
-												</Field>
-											);
-										}}
-									</group.Field>
-								</div>
-								<group.Subscribe selector={(state) => state.values.preset}>
-									{(selected) => (
-										<Field>
-											<ToggleGroup
-												aria-label="Step"
-												className="h-8 w-full gap-0 bg-muted p-[3px] text-muted-foreground"
-												value={[selected]}
-												onValueChange={(next) => {
-													const choice = STEP_CHOICES.find(
-														(item) => item === next[0],
-													);
-													if (choice === undefined) {
-														return;
-													}
-													onEdit();
-													if (choice !== "Custom") {
-														group.setFieldValue("unit", PRESETS[choice].unit);
-														group.setFieldValue("every", PRESETS[choice].every);
-													}
-													group.setFieldValue("preset", choice);
-												}}
-											>
-												{STEP_CHOICES.map((choice) => (
-													<ToggleGroupItem
-														key={choice}
-														value={choice}
-														className="h-full flex-1 rounded-md border border-transparent px-1.5 text-foreground/60 hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:text-muted-foreground dark:aria-pressed:border-input dark:aria-pressed:bg-input/30 dark:aria-pressed:text-foreground"
+										{(field) => (
+											<group.Subscribe selector={(state) => state.values.unit}>
+												{(unit) => (
+													<FieldControl
+														error={shownError(refusal, field.state.meta)}
 													>
-														{choice}
-													</ToggleGroupItem>
-												))}
-											</ToggleGroup>
-											<FieldLabel htmlFor={`${idPrefix}-every`}>
-												Every
-											</FieldLabel>
-											<div className="grid grid-cols-2 gap-4">
-												<group.Field
-													name="every"
-													validators={{
-														onChangeListenTo: ["unit"],
-														onChange: ({ value }) =>
-															inMode("define")
-																? everyProblem(
-																		value,
-																		group.getFieldValue("unit"),
-																	)
-																: undefined,
-													}}
-												>
-													{(field) => {
-														const message = shownError(
-															undefined,
-															field.state.meta,
-														);
-														return (
-															<FieldControl error={message}>
+														{isUnderADay(unit) ? (
+															<Input
+																id={`${idPrefix}-start`}
+																type="datetime-local"
+																className="w-46 bg-background"
+																value={field.state.value}
+																onBlur={field.handleBlur}
+																onChange={(event) => {
+																	onEdit();
+																	field.handleChange(event.target.value);
+																}}
+															/>
+														) : (
+															<Input
+																id={`${idPrefix}-start`}
+																type="date"
+																className="w-40 bg-background"
+																value={field.state.value.slice(0, 10)}
+																onBlur={field.handleBlur}
+																onChange={(event) => {
+																	onEdit();
+																	field.handleChange(
+																		event.target.value === ""
+																			? ""
+																			: `${event.target.value}T00:00`,
+																	);
+																}}
+															/>
+														)}
+													</FieldControl>
+												)}
+											</group.Subscribe>
+										)}
+									</group.Field>
+									<group.Field name="connector">
+										{(field) => (
+											<Choice<Connector>
+												aria-label="A length or an end date"
+												className="w-19"
+												value={field.state.value}
+												items={CONNECTOR_ITEMS}
+												onChange={(next) => {
+													onEdit();
+													field.handleChange(next);
+												}}
+											/>
+										)}
+									</group.Field>
+									<group.Subscribe selector={(state) => state.values.connector}>
+										{(connector) =>
+											connector === "for" ? (
+												<>
+													<group.Field
+														name="length"
+														validators={{
+															onChangeListenTo: [
+																"start",
+																"every",
+																"unit",
+																"lengthUnit",
+																"connector",
+															],
+															onChange: () =>
+																inMode("define")
+																	? (lengthProblem(values()) ??
+																		limitProblem(values()))
+																	: undefined,
+														}}
+													>
+														{(field) => (
+															<FieldControl
+																error={shownError(undefined, field.state.meta)}
+															>
 																<Input
-																	id={`${idPrefix}-every`}
+																	aria-label="Length"
 																	inputMode="numeric"
-																	disabled={selected !== "Custom"}
+																	className="w-14 bg-background text-center"
 																	value={field.state.value}
 																	onBlur={field.handleBlur}
 																	onChange={(event) => {
@@ -349,52 +408,213 @@ export const TimeAxisFields = withFieldGroup({
 																	}}
 																/>
 															</FieldControl>
-														);
-													}}
-												</group.Field>
-												<group.Field name="unit">
-													{(field) => (
-														<Select
-															value={field.state.value}
-															disabled={selected !== "Custom"}
-															onValueChange={(next: Unit | null) => {
-																onEdit();
-																group.setFieldMeta("every", (meta) => ({
-																	...meta,
-																	isTouched: true,
-																}));
-																field.handleChange(next ?? "hours");
-															}}
-															items={UNIT_ITEMS}
-														>
-															<SelectTrigger
-																aria-label="Unit"
-																className="w-full"
+														)}
+													</group.Field>
+													<group.Field name="lengthUnit">
+														{(field) => (
+															<group.Subscribe
+																selector={(state) =>
+																	[
+																		state.values.length,
+																		state.values.unit,
+																	] as const
+																}
 															>
-																<SelectValue />
-															</SelectTrigger>
-															<SelectContent>
-																{UNIT_ITEMS.map((item) => (
-																	<SelectItem
-																		key={item.value}
-																		value={item.value}
-																	>
-																		{item.label}
-																	</SelectItem>
-																))}
-															</SelectContent>
-														</Select>
+																{([length, unit]) => (
+																	// Keyed so the select remounts: it resets to its first
+																	// item when its value leaves the list.
+																	<Choice<LengthUnit>
+																		key={unit}
+																		aria-label="Length unit"
+																		className="w-24"
+																		value={field.state.value}
+																		items={lengthItems(length, unit)}
+																		onChange={(next) => {
+																			onEdit();
+																			touch("length");
+																			field.handleChange(next);
+																		}}
+																	/>
+																)}
+															</group.Subscribe>
+														)}
+													</group.Field>
+												</>
+											) : (
+												<group.Field
+													name="until"
+													validators={{
+														onChangeListenTo: [
+															"start",
+															"every",
+															"unit",
+															"connector",
+														],
+														onChange: () =>
+															inMode("define")
+																? (untilProblem(values()) ??
+																	limitProblem(values()))
+																: undefined,
+													}}
+												>
+													{(field) => (
+														<group.Subscribe
+															selector={(state) => state.values.unit}
+														>
+															{(unit) => (
+																<FieldControl
+																	error={shownError(
+																		undefined,
+																		field.state.meta,
+																	)}
+																>
+																	<Input
+																		aria-label="End date"
+																		type={
+																			isUnderADay(unit)
+																				? "datetime-local"
+																				: "date"
+																		}
+																		className={
+																			isUnderADay(unit)
+																				? "w-46 bg-background"
+																				: "w-40 bg-background"
+																		}
+																		value={field.state.value}
+																		onBlur={field.handleBlur}
+																		onChange={(event) => {
+																			onEdit();
+																			field.handleChange(event.target.value);
+																		}}
+																	/>
+																</FieldControl>
+															)}
+														</group.Subscribe>
 													)}
 												</group.Field>
-											</div>
-										</Field>
+											)
+										}
+									</group.Subscribe>
+								</div>
+								<group.Subscribe
+									selector={(state) =>
+										[state.values.preset, state.values.unit] as const
+									}
+								>
+									{([preset, unit]) => (
+										<div className={ROW}>
+											<FieldLabel
+												htmlFor={`${idPrefix}-step`}
+												className={ROW_LABEL}
+											>
+												Step
+											</FieldLabel>
+											<Choice<StepChoice>
+												id={`${idPrefix}-step`}
+												className="w-38"
+												value={preset}
+												items={STEP_ITEMS}
+												onChange={(choice) => {
+													onEdit();
+													if (choice !== "Custom") {
+														fitTimesOfDay(PRESETS[choice].unit);
+														fitLengthUnit(PRESETS[choice].unit);
+														group.setFieldValue("unit", PRESETS[choice].unit);
+														group.setFieldValue("every", PRESETS[choice].every);
+													}
+													group.setFieldValue("preset", choice);
+												}}
+											/>
+											{preset === "Custom" && (
+												<>
+													<span className="text-muted-foreground text-sm">
+														every
+													</span>
+													<group.Field
+														name="every"
+														validators={{
+															onChangeListenTo: ["unit"],
+															onChange: ({ value }) =>
+																inMode("define")
+																	? everyProblem(
+																			value,
+																			group.getFieldValue("unit"),
+																		)
+																	: undefined,
+														}}
+													>
+														{(field) =>
+															unit === "minutes" ? (
+																<Choice
+																	aria-label="Every"
+																	className="w-18"
+																	value={field.state.value}
+																	items={MINUTE_ITEMS}
+																	onChange={(next) => {
+																		onEdit();
+																		field.handleChange(next);
+																	}}
+																/>
+															) : (
+																<FieldControl
+																	error={shownError(
+																		undefined,
+																		field.state.meta,
+																	)}
+																>
+																	<Input
+																		aria-label="Every"
+																		inputMode="numeric"
+																		className="w-14 bg-background text-center"
+																		value={field.state.value}
+																		onBlur={field.handleBlur}
+																		onChange={(event) => {
+																			onEdit();
+																			field.handleChange(
+																				event.target.value.trim(),
+																			);
+																		}}
+																	/>
+																</FieldControl>
+															)
+														}
+													</group.Field>
+													<group.Field name="unit">
+														{(field) => (
+															<Choice<Unit>
+																aria-label="Every unit"
+																className="w-28"
+																value={field.state.value}
+																items={UNIT_ITEMS}
+																onChange={(next) => {
+																	onEdit();
+																	touch("every");
+																	fitTimesOfDay(next);
+																	if (
+																		next === "minutes" &&
+																		everyProblem(
+																			group.getFieldValue("every"),
+																			next,
+																		) !== undefined
+																	) {
+																		group.setFieldValue("every", "15");
+																	}
+																	fitLengthUnit(next);
+																	field.handleChange(next);
+																}}
+															/>
+														)}
+													</group.Field>
+												</>
+											)}
+										</div>
 									)}
 								</group.Subscribe>
 								<group.Subscribe selector={(state) => state.values}>
 									{(current) => <AxisSummary span={current} />}
 								</group.Subscribe>
 							</>
-						) : mode === "csv" ? (
+						) : (
 							<group.Field
 								name="file"
 								validators={{
@@ -441,6 +661,7 @@ export const TimeAxisFields = withFieldGroup({
 																id={`${idPrefix}-labels`}
 																type="file"
 																accept=".csv,text/csv"
+																className="bg-background"
 																onBlur={fileField.handleBlur}
 																onChange={(event) => {
 																	onEdit();
@@ -504,7 +725,7 @@ export const TimeAxisFields = withFieldGroup({
 									</group.Field>
 								)}
 							</group.Field>
-						) : null
+						)
 					}
 				</group.Subscribe>
 			</FieldSet>
@@ -514,30 +735,29 @@ export const TimeAxisFields = withFieldGroup({
 
 function AxisSummary({ span }: { span: AxisSpan }) {
 	const plan = planAxis(span);
+	const day = monthEndDay(span);
+	if (plan === undefined) {
+		return null;
+	}
 	return (
-		<div
-			role="status"
-			className="flex flex-col gap-0.5 rounded-lg bg-muted/60 px-3 py-2 text-sm"
-		>
-			{"problem" in plan ? (
-				<span className="text-muted-foreground">
-					Fill in the start, end and step to see the timesteps.
+		<div role="status" className="flex flex-col gap-0.5 text-sm tabular-nums">
+			{plan.isOverLimit ? (
+				<span className="text-destructive">
+					<span className="font-medium">{plural(plan.count, "step")}</span> ·
+					over the {formatCount(MAX_TIMESTEPS)} limit
 				</span>
 			) : (
 				<>
 					<span>
-						<span className="font-medium tabular-nums">
-							{plural(plan.count, "timestep")}
-						</span>{" "}
+						<span className="font-medium">{plural(plan.count, "step")}</span>{" "}
 						<span className="text-muted-foreground">
-							{stepWords(span.every, span.unit)}, <Mono>{plan.first}</Mono> to{" "}
-							<Mono>{plan.last}</Mono>
+							·{" "}
+							{plan.count === 1 ? plan.first : `${plan.first} to ${plan.last}`}
 						</span>
 					</span>
-					{!plan.endOnStep && (
+					{day !== undefined && (
 						<span className="text-muted-foreground text-xs">
-							The end, {span.end}, is not on a step, so the last timestep is{" "}
-							{plan.last}.
+							Months without day {day} use their last day.
 						</span>
 					)}
 				</>

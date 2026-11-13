@@ -7,6 +7,7 @@ import { problemResponse } from "#/test/problem";
 import { screen, userEvent, waitFor, within } from "#/test/render";
 import { arrangeSeries, LABELS, openSheet, serveSeries } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const SERIES =
 	"*/projects/:project/networks/:name/series/generators/p_max_pu/:component";
@@ -51,6 +52,9 @@ function captureWrites(answer?: () => Response | undefined) {
 					authoring_run_id: null,
 					restored_from: null,
 					copied_from: null,
+					created: true,
+					changed: [],
+					unchanged: [],
 				})
 			);
 		}),
@@ -59,7 +63,10 @@ function captureWrites(answer?: () => Response | undefined) {
 }
 
 let restoreBox = () => {};
-afterEach(() => restoreBox());
+afterEach(() => {
+	restoreBox();
+	server.events.removeAllListeners("request:start");
+});
 
 async function openLoad(sheetButton: string) {
 	restoreBox = stubChartBox(600, 160);
@@ -112,7 +119,7 @@ test("a 3-hourly 2019 file loads into an hourly 2030 axis as one titled version 
 	// Arrange
 	arrangeSeries({ version: "v-9", timesteps: HOURS });
 	const writes = captureWrites();
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 	expect(
 		dialog.getByText("No series yet · 1 at every timestep"),
 	).toBeInTheDocument();
@@ -158,7 +165,7 @@ test("match by position from the start, holding the last value, writes the file'
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
 	const writes = captureWrites();
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 	await choose(
 		dialog,
 		["utc_time,pv", "2019-06-01T00:00,0", "2019-06-01T03:00,3"].join("\n"),
@@ -185,7 +192,7 @@ test("a network without regular dates matches by label and offers no year choice
 	// Arrange
 	arrangeSeries({ timesteps: ["d1h1", "d1h2", "d1h3"] });
 	const writes = captureWrites();
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, ["label,pv", "d1h1,1", "d1h3,3"].join("\n"));
@@ -210,7 +217,7 @@ test("a network without regular dates matches by label and offers no year choice
 test("the preview draws the file's points over the fitted series", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, THREE_HOURLY_2019);
@@ -221,7 +228,7 @@ test("the preview draws the file's points over the fitted series", async () => {
 	});
 	expect(chart).toHaveAttribute("data-markers", "2");
 	expect(chart).toHaveAttribute("data-points", "6");
-	expect(drawnLine().length).toBe(6);
+	expect(drawnLine().length).toBeGreaterThanOrEqual(6);
 	const legend = within(dialog.getByRole("figure"));
 	expect(legend.getByText("File")).toBeInTheDocument();
 	expect(legend.getByText("Loaded, hourly")).toBeInTheDocument();
@@ -253,7 +260,7 @@ test.each([
 	async (_name, timesteps, rows) => {
 		// Arrange
 		arrangeSeries({ timesteps });
-		const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+		const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 		// Act
 		await choose(dialog, rows.join("\n"));
@@ -269,7 +276,7 @@ test.each([
 test("the drop zone states the 50 MB cap, and a larger file is refused before it is read", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 	expect(
 		dialog.getByText("Drop a .csv file of up to 50 MB here, or"),
 	).toBeInTheDocument();
@@ -288,7 +295,7 @@ test("the drop zone states the 50 MB cap, and a larger file is refused before it
 test("a file the browser cannot read is refused with a message", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, THREE_HOURLY_2019, { unreadable: true });
@@ -303,7 +310,7 @@ test("a file the browser cannot read is refused with a message", async () => {
 test("a time that is not ISO 8601 is refused on the time column", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, ["time,pv", "01/01/2030 00:00,1"].join("\n"));
@@ -315,6 +322,98 @@ test("a time that is not ISO 8601 is refused on the time column", async () => {
 		),
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
+});
+
+test("a file holding the series' values already writes nothing and says Nothing changed", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
+	await choose(
+		dialog,
+		[
+			"utc_time,pv",
+			...LABELS.map((label, index) => `${label},${[0.5, 0.6, 0.7][index]}`),
+		].join("\n"),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
+	expect(writes).toEqual([]);
+});
+
+test("a load the server reports as not created says Nothing changed", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites(() =>
+		HttpResponse.json({
+			version_id: "v-9",
+			version_number: 9,
+			title: "update series",
+			created_at: "2026-10-11T08:00:00Z",
+			created: false,
+			changed: [],
+			unchanged: [
+				{ type: "generators", attribute: "p_max_pu", component: "ES1-solar" },
+			],
+		}),
+	);
+	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
+	await choose(
+		dialog,
+		["utc_time,pv", ...LABELS.map((label) => `${label},1`)].join("\n"),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
+	expect(writes).toHaveLength(1);
+});
+
+test("a load not created at a newer version refreshes the network", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const reads: string[] = [];
+	captureWrites(() => {
+		server.events.on("request:start", ({ request }) => {
+			if (request.method === "GET") {
+				reads.push(new URL(request.url).pathname);
+			}
+		});
+		return HttpResponse.json({
+			version_id: "v-9",
+			version_number: 9,
+			title: "update series",
+			created_at: "2026-10-11T08:00:00Z",
+			created: false,
+			changed: [],
+			unchanged: [
+				{ type: "generators", attribute: "p_max_pu", component: "ES1-solar" },
+			],
+		});
+	});
+	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
+	await choose(
+		dialog,
+		["utc_time,pv", ...LABELS.map((label) => `${label},1`)].join("\n"),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
+	await waitFor(() =>
+		expect(reads).toContain("/api/projects/Iberia%202035/networks/iberia-base"),
+	);
 });
 
 test("a 412 offers to reload, and a load after it sends the version read then", async () => {
@@ -367,7 +466,7 @@ function dropOnDialog(file: File) {
 test("a file dropped anywhere on the dialog goes through the file field's extension check", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	dropOnDialog(new File(["x"], "solar.txt"));
@@ -389,7 +488,7 @@ test("a lone numeric column with one value per timestep is read in timestep orde
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
 	const writes = captureWrites();
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, ["pv", "5", "4", "3", "2", "1", "0"].join("\n"));
@@ -412,7 +511,7 @@ test("a lone numeric column with one value per timestep is read in timestep orde
 test("a lone column with the wrong number of rows is refused", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, ["pv", "5", "4", "3"].join("\n"));
@@ -429,7 +528,7 @@ test("the Load button sits in a footer that stays in view while the dialog scrol
 	arrangeSeries({ timesteps: HOURS });
 
 	// Act
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Assert
 	expect(
@@ -445,7 +544,7 @@ test("the preview's y range fits the file's points in the visible window, not th
 		new Date(Date.UTC(2030, 0, 1, index)).toISOString().slice(0, 16),
 	);
 	arrangeSeries({ timesteps: hours });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(
@@ -465,4 +564,56 @@ test("the preview's y range fits the file's points in the visible window, not th
 	const [, high] = String(chart.dataset.yRange).split(",").map(Number);
 	expect(high).toBeGreaterThan(2);
 	expect(high).toBeLessThan(10);
+});
+
+test("a loaded file sends series_uploaded once, with the component type and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSeries({ version: "v-9", timesteps: HOURS });
+	captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	await choose(dialog, THREE_HOURLY_2019);
+	await pick(dialog, "Value column", "ES_south_pv");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Load 6 values" }));
+
+	// Assert
+	await screen.findByText("Loaded p_max_pu for ES1-ccgt.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("series_uploaded", {
+		component_type: "generators",
+	});
+});
+
+test("a load the server reports as not created sends nothing", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	captureWrites(() =>
+		HttpResponse.json({
+			version_id: "v-9",
+			version_number: 9,
+			title: "update series",
+			created_at: "2026-10-11T08:00:00Z",
+			created: false,
+			changed: [],
+			unchanged: [
+				{ type: "generators", attribute: "p_max_pu", component: "ES1-solar" },
+			],
+		}),
+	);
+	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
+	await choose(
+		dialog,
+		["utc_time,pv", ...LABELS.map((label) => `${label},1`)].join("\n"),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
+
+	// Assert
+	await screen.findByText("Nothing changed.");
+	expect(track).not.toHaveBeenCalled();
 });

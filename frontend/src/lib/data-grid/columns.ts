@@ -45,6 +45,7 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	numeric?: boolean;
 	cellClass?: string | ((row: TRow | undefined) => string | undefined);
 	headerSubtitle?: string;
+	headerHint?: string;
 	// Shown at the far end of the header, and does not sort the column when clicked.
 	headerEnd?: ReactNode;
 	editable?: boolean | ((row: TRow) => boolean);
@@ -79,6 +80,7 @@ export function toColDef<TRow>(
 		numeric,
 		cellClass,
 		headerSubtitle,
+		headerHint,
 		headerEnd,
 		editable,
 		editor,
@@ -141,13 +143,16 @@ export function toColDef<TRow>(
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),
 		...(groupBy && edition === "enterprise" ? { rowGroup: true } : {}),
-		...(headerSubtitle === undefined && headerEnd === undefined
+		...(headerSubtitle === undefined &&
+		headerHint === undefined &&
+		headerEnd === undefined
 			? {}
 			: {
 					headerComponentParams: {
 						innerHeaderComponent: SubtitledHeader,
 						innerHeaderComponentParams: {
 							subtitle: headerSubtitle,
+							hint: headerHint,
 							end: headerEnd,
 						},
 					},
@@ -161,17 +166,17 @@ export function toColDef<TRow>(
 						if (!(target instanceof Element)) {
 							return false;
 						}
-						const inControl = target.closest("a, button") !== null;
-						if (!inControl && target.querySelector("a, button") === null) {
+						const isInControl = target.closest("a, button") !== null;
+						if (!isInControl && target.querySelector("a, button") === null) {
 							return false;
 						}
 						if (event.key === "Enter") {
-							return inControl;
+							return isInControl;
 						}
-						if (event.key !== "Tab" || inControl !== event.shiftKey) {
+						if (event.key !== "Tab" || isInControl !== event.shiftKey) {
 							return false;
 						}
-						if (inControl) {
+						if (isInControl) {
 							target.closest<HTMLElement>(".ag-header-cell")?.focus();
 							event.preventDefault();
 						}

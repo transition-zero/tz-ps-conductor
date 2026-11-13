@@ -45,9 +45,10 @@ def _list_unlisted_members(pyproject: dict[str, Any]) -> list[str]:
         "mypy_path": (set(tool["mypy"]["mypy_path"]), {"src"} | {f"libs/{m}/src" for m in members}),
         # tz_ps_testing is the test fixtures themselves.
         "coverage source": (set(tool["coverage"]["run"]["source"]), packages - {"tz_ps_testing"}),
+        # The fixtures may name a storage adapter.
         "only the warehouse library names a storage adapter": (
             set(contracts["only the warehouse library names a storage adapter"]["source_modules"]),
-            _list_packages_above(config, "tz_ps_datawarehouse"),
+            _list_packages_above(config, "tz_ps_datawarehouse") - {"tz_ps_testing"},
         ),
         # The composition root is the one package that may name an object store adapter.
         "only the composition root names an object store adapter": (
@@ -293,8 +294,12 @@ def _imports_module(path: Path, module: str) -> bool:
 # linopy loggers by name and reads the HiGHS log file linopy writes. _optimize_call.py
 # builds the optimize arguments from tz_ps_pypsa.solve_options, which names the options
 # without importing pypsa. solver.py is the entry point, which must load where pypsa is
-# not installed; the solve that imports pypsa is in _solve.py.
-_PYPSA_ONLY_WITHOUT_THE_IMPORT = frozenset({"_solve_log.py", "_optimize_call.py", "solver.py"})
+# not installed; the solve that imports pypsa is in _solve.py. _limits_as_bounds.py reads
+# PyPSA's row names off the linopy model it is given. errors.py holds the PyPSA solver's
+# own errors, which name no pypsa type.
+_PYPSA_ONLY_WITHOUT_THE_IMPORT = frozenset(
+    {"_limits_as_bounds.py", "_solve_log.py", "_optimize_call.py", "errors.py", "solver.py"}
+)
 
 
 def test_every_pypsa_solver_module_imports_pypsa() -> None:
@@ -436,7 +441,7 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
     assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == [
         "numpy",
         "pydantic",
-        "tz-ps-constraints",
+        "tz-ps-expressions",
     ]
     for module in (models / "src").rglob("*.py"):
         for node in ast.walk(ast.parse(module.read_text())):

@@ -31,17 +31,35 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import JOBS
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,
+    HandoverInput,
+    HandoverKeys,
     JobAttempt,
     JobStatus,
     LogLine,
     LogSource,
     NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
     Outcome,
     RecordResult,
+    StoredVersionInput,
     VersionId,
 )
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+REQUEST = RunRequest(
+    method="optimize", input=StoredVersionInput(network=BASELINE), target=NewVersionTarget()
+)
+HANDOVER_REQUEST = RunRequest(
+    method="optimize",
+    input=HandoverInput(
+        framework="pypsa",
+        keys=HandoverKeys(
+            topology=ObjectKey("load/topology.json"), series=ObjectKey("load/series.parquet")
+        ),
+    ),
+    target=NewVersionTarget(),
+)
 RUN = "run-1"
 
 _CONCURRENT_DISPATCHES = 8
@@ -49,7 +67,7 @@ _CONCURRENT_DISPATCHES = 8
 
 def test_a_finished_stamp_survives_reopening(database_url: str) -> None:
     store = SqliteRunStore(database_url)
-    submission = store.submit(RunRequest())
+    submission = store.submit(REQUEST)
     store.record_outcome(submission.job_id, Outcome.build_success())
 
     assert SqliteRunStore(database_url).get(submission.run_id).finished_at is not None
@@ -60,11 +78,11 @@ def test_a_replayed_idempotency_key_logs_one_info_naming_its_run(
 ) -> None:
     # Arrange
     store = SqliteRunStore(database_url)
-    first = store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
+    first = store.submit(REQUEST, idempotency_key="retry-me")
 
     # Act
     with caplog.at_level(logging.INFO, logger=sqlite_run_store.__name__):
-        store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
+        store.submit(REQUEST, idempotency_key="retry-me")
 
     # Assert
     records = [record for record in caplog.records if record.name == sqlite_run_store.__name__]
@@ -73,20 +91,19 @@ def test_a_replayed_idempotency_key_logs_one_info_naming_its_run(
     ]
 
 
-def test_a_submission_of_an_unsaved_network_logs_that_it_names_none(
+def test_a_submission_of_a_handover_logs_that_it_reads_one(
     database_url: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Act
     with caplog.at_level(logging.INFO, logger=sqlite_run_store.__name__):
-        submission = SqliteRunStore(database_url).submit(RunRequest())
+        submission = SqliteRunStore(database_url).submit(HANDOVER_REQUEST)
 
     # Assert
     records = [record for record in caplog.records if record.name == sqlite_run_store.__name__]
     assert [(record.levelno, record.getMessage()) for record in records] == [
         (
             logging.INFO,
-            f"submitted run {submission.run_id!r} as job {submission.job_id!r} "
-            "for a network never saved",
+            f"submitted run {submission.run_id!r} as job {submission.job_id!r} for a handover",
         )
     ]
 
@@ -104,7 +121,7 @@ def failing_job_insert(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_submission_that_fails_partway_records_no_run(database_url: str) -> None:
     """A run with no job is work no executor can discover, so the two are one write."""
     with pytest.raises(OSError):
-        SqliteRunStore(database_url).submit(RunRequest(), idempotency_key="retry-me")
+        SqliteRunStore(database_url).submit(REQUEST, idempotency_key="retry-me")
 
     store = SqliteRunStore(database_url)
     assert store.list() == []
@@ -120,9 +137,9 @@ def test_a_submission_retried_after_a_failed_one_is_dispatchable(
     with monkeypatch.context() as failing:
         failing.setattr(sqlite_run_store, "_create_job_row", _explode)
         with pytest.raises(OSError):
-            store.submit(RunRequest(), idempotency_key="retry-me")
+            store.submit(REQUEST, idempotency_key="retry-me")
 
-    submission = store.submit(RunRequest(), idempotency_key="retry-me")
+    submission = store.submit(REQUEST, idempotency_key="retry-me")
 
     assert submission.is_new is True
     assert [job.job_id for job in store.list_jobs(submission.run_id)] == [submission.job_id]
@@ -426,7 +443,7 @@ def test_a_restart_between_reading_the_lines_and_the_count_is_not_mixed_into_one
 ) -> None:
     # Arrange
     store = SqliteRunStore(database_url)
-    submission = store.submit(RunRequest())
+    submission = store.submit(REQUEST)
     store.append_log(
         submission.job_id,
         1,

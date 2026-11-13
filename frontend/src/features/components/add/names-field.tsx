@@ -31,10 +31,13 @@ function pastedNames(event: ClipboardEvent<HTMLInputElement>) {
 		return undefined;
 	}
 	event.preventDefault();
-	return text
-		.split(/[\r\n\t]+/)
-		.map((line) => line.trim())
-		.filter((line) => line !== "");
+	return {
+		text,
+		lines: text
+			.split(/[\r\n\t]+/)
+			.map((line) => line.trim())
+			.filter((line) => line !== ""),
+	};
 }
 
 export function NamesField({
@@ -56,7 +59,7 @@ export function NamesField({
 	onChange: (index: number, text: string) => void;
 	onAdd: (after: number) => void;
 	onRemove: (index: number) => void;
-	onPaste: (index: number, lines: readonly string[]) => void;
+	onPaste: (index: number, lines: readonly string[], text: string) => void;
 }) {
 	const prefix = useId();
 	const single = names.length === 1;
@@ -76,9 +79,9 @@ export function NamesField({
 
 	const paste =
 		(index: number) => (event: ClipboardEvent<HTMLInputElement>) => {
-			const lines = several ? pastedNames(event) : undefined;
-			if (lines !== undefined && lines.length > 0) {
-				onPaste(index, lines);
+			const pasted = several ? pastedNames(event) : undefined;
+			if (pasted !== undefined && pasted.lines.length > 0) {
+				onPaste(index, pasted.lines, pasted.text);
 			}
 		};
 
@@ -106,21 +109,19 @@ export function NamesField({
 			<SheetRow
 				label="Name"
 				htmlFor={inputId(first)}
-				hint="required"
+				required
 				invalid={error !== undefined}
 				after={after}
 			>
-				{(describedBy) => (
-					<MessageInput
-						id={inputId(first)}
-						error={error}
-						value={first.text}
-						onChange={(event) => onChange(0, event.target.value)}
-						onPaste={paste(0)}
-						aria-describedby={describedBy}
-						className="h-7"
-					/>
-				)}
+				<MessageInput
+					id={inputId(first)}
+					error={error}
+					value={first.text}
+					onChange={(event) => onChange(0, event.target.value)}
+					onPaste={paste(0)}
+					aria-required
+					className="h-7"
+				/>
 			</SheetRow>
 		);
 	}
@@ -129,39 +130,38 @@ export function NamesField({
 		<SheetRow
 			label="Names"
 			htmlFor={first === undefined ? "" : inputId(first)}
-			hint="required"
+			required
 			// An invalid row reddens every name; each name marks only itself.
 			invalid={false}
 			after={after}
 		>
-			{() =>
-				names.map((entry, index) => {
-					const error = errors[index];
-					const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-						if (event.key !== "Enter") {
-							return;
-						}
-						event.preventDefault();
-						if (names.length < MOST_NAMES) {
-							onAdd(index);
-						}
-					};
-					return (
-						<FieldControl key={entry.id} error={error} value={entry.text}>
-							<RemovableInput
-								id={inputId(entry)}
-								aria-label={`Name ${index + 1}`}
-								value={entry.text}
-								onChange={(event) => onChange(index, event.target.value)}
-								onKeyDown={onKeyDown}
-								onPaste={paste(index)}
-								removeLabel={`Remove name ${index + 1}`}
-								onRemove={() => onRemove(index)}
-							/>
-						</FieldControl>
-					);
-				})
-			}
+			{names.map((entry, index) => {
+				const error = errors[index];
+				const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+					if (event.key !== "Enter") {
+						return;
+					}
+					event.preventDefault();
+					if (names.length < MOST_NAMES) {
+						onAdd(index);
+					}
+				};
+				return (
+					<FieldControl key={entry.id} error={error} value={entry.text}>
+						<RemovableInput
+							id={inputId(entry)}
+							aria-label={`Name ${index + 1}`}
+							aria-required
+							value={entry.text}
+							onChange={(event) => onChange(index, event.target.value)}
+							onKeyDown={onKeyDown}
+							onPaste={paste(index)}
+							removeLabel={`Remove name ${index + 1}`}
+							onRemove={() => onRemove(index)}
+						/>
+					</FieldControl>
+				);
+			})}
 		</SheetRow>
 	);
 }

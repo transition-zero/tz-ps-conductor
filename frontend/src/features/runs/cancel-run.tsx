@@ -1,5 +1,11 @@
 import { StopIcon } from "@phosphor-icons/react";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import {
+	getGetRunQueryKey,
+	getListRunsQueryKey,
+	useCancelRun,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -7,12 +13,6 @@ import {
 	readProblem,
 	toastProblem,
 } from "#/features/forms/problem";
-import type { Run } from "#/sdk/generated/model/run";
-import {
-	getGetRunQueryKey,
-	getListRunsQueryKey,
-	useCancelRun,
-} from "#/sdk/generated/runs/runs";
 import {
 	AlertDialog,
 	AlertDialogAction,

@@ -4,10 +4,11 @@ import {
 	useSuspenseQueries,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, useLocation, useParams } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
+import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { cn } from "cn";
-import { useState } from "react";
-import { FrameworksTree } from "#/features/explorer/frameworks-tree";
+import { useRef, useState } from "react";
 import { NetworkNode } from "#/features/explorer/network-node";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import {
@@ -15,7 +16,9 @@ import {
 	TreeMessage,
 	TreeToggle,
 	useOpenWhen,
+	useScrollIntoViewWhenCurrent,
 } from "#/features/explorer/tree";
+import { WorkflowNodes } from "#/features/explorer/workflow-nodes";
 import {
 	NewNetworkDialog,
 	type NewNetworkMode,
@@ -33,9 +36,6 @@ import {
 	reservedNetworksQueryOptions,
 	shownProjectNames,
 } from "#/features/projects/reserved-project";
-import { sectionOf } from "#/features/shell/section";
-import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
-import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -55,21 +55,13 @@ import {
 } from "#/ui/components/sidebar";
 
 export function Explorer() {
-	const section = sectionOf(useLocation({ select: (l) => l.pathname }));
-
 	return (
 		<ScrollArea className="min-h-0 flex-1">
-			{section === "frameworks" ? (
-				<nav aria-label="Frameworks" className="px-1 py-2">
-					<FrameworksTree />
-				</nav>
-			) : (
-				<nav aria-label="Projects" className="px-1 py-2">
-					<ProjectsBoundary fallback={<ExplorerSkeleton />}>
-						<ExplorerTree />
-					</ProjectsBoundary>
-				</nav>
-			)}
+			<nav aria-label="Projects" className="px-1 py-2">
+				<ProjectsBoundary fallback={<ExplorerSkeleton />}>
+					<ExplorerTree />
+				</ProjectsBoundary>
+			</nav>
 		</ScrollArea>
 	);
 }
@@ -150,6 +142,8 @@ function ProjectNode({
 	currentType,
 }: ProjectNodeProps) {
 	const [open, setOpen] = useOpenWhen(current);
+	const row = useRef<HTMLDivElement>(null);
+	useScrollIntoViewWhenCurrent(row, current && currentNetwork === undefined);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [creating, setCreating] = useState(false);
 	const [creatingMode, setCreatingMode] = useState<NewNetworkMode>("empty");
@@ -163,7 +157,7 @@ function ProjectNode({
 
 	return (
 		<SidebarMenuItem>
-			<div className="flex items-center gap-0.5">
+			<div ref={row} className="flex items-center gap-0.5">
 				<TreeToggle open={open} onOpenChange={setOpen} label={label} />
 				<SidebarMenuButton
 					isActive={current && currentNetwork === undefined}
@@ -271,6 +265,7 @@ function ProjectNode({
 							currentType={currentType}
 						/>
 					))}
+					<WorkflowNodes project={name} />
 				</SidebarMenuSub>
 			)}
 		</SidebarMenuItem>

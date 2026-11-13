@@ -19,13 +19,15 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
-    NetworkRef,
     Outcome,
     RecordResult,
     Run,
+    RunInput,
     RunLog,
     RunMeasurements,
+    RunTarget,
     RunView,
+    StorableText,
     VersionId,
 )
 
@@ -36,8 +38,10 @@ class RunRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    network: NetworkRef | None = None
+    input: RunInput
+    target: RunTarget
     solve_params: Mapping[str, JsonValue] = {}
+    method: StorableText
 
 
 class RunNameSpan(BaseModel):
@@ -56,7 +60,7 @@ class RunFilter(BaseModel):
     """Each field given narrows the runs to those whose network matches it; a field left
     None narrows nothing, so a filter naming a network but no project matches that name in
     every project. ``spans`` keeps the runs inside any one of them, so an empty tuple
-    keeps none."""
+    keeps none. ``is_in_flight`` keeps the runs whose latest job has not ended."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -64,6 +68,7 @@ class RunFilter(BaseModel):
     network: str | None = None
     version_id: VersionId | None = None
     spans: tuple[RunNameSpan, ...] | None = None
+    is_in_flight: bool = False
 
 
 class RunSubmission(NamedTuple):
@@ -78,9 +83,9 @@ class RunStore(Protocol):
     def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
         """Record a solve, claim its idempotency key and create its first job, atomically.
 
-        Raises UnpinnedNetworkError if ``request.network`` names no ``version_id``: a
-        run's results answer for one stored version, and which one cannot be worked out
-        after the fact.
+        Raises UnpinnedNetworkError if ``request.input`` is a ``StoredVersionInput`` whose
+        network names no ``version_id``: a run's results answer for one stored version,
+        and which one cannot be worked out after the fact.
 
         ``idempotency_key`` lets a client retry a submission it never got an answer for
         without solving twice. An implementer must guarantee:
@@ -106,6 +111,13 @@ class RunStore(Protocol):
 
     def get(self, run_id: str) -> Run:
         """Load a run by id. Raises RunNotFoundError if absent."""
+        ...
+
+    def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        """The run that ``submit`` recorded under ``idempotency_key``, however it ended,
+        or None when no submission claimed the key. Compares no request, so it never
+        raises IdempotencyConflictError. Raises NulCharacterError for a key holding NUL,
+        as ``submit`` does."""
         ...
 
     def get_view(self, run_id: str) -> RunView:
@@ -194,7 +206,7 @@ class RunStore(Protocol):
         ``output_version_id`` is the network version the caller wrote the results
         onto, recorded whether the outcome succeeded or failed: a failed run still
         authors a version, carrying its status and no outputs. It stays None for a
-        solve of a model that was never saved, which has no network to author.
+        run whose target is not a ``NewVersionTarget``, which authors no version.
 
         APPLIED when written; DUPLICATE if the same terminal status was already
         recorded (first write stands); CANCELLED if the job was cancelled first, which
@@ -302,6 +314,8 @@ class AsyncRunStore(Protocol):
     ) -> RunSubmission: ...
 
     async def get(self, run_id: str) -> Run: ...
+
+    async def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None: ...
 
     async def get_view(self, run_id: str) -> RunView: ...
 

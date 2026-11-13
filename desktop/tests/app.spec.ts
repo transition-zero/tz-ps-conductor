@@ -1,6 +1,7 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
 	chmodSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -21,6 +22,7 @@ import {
 	test,
 } from "@playwright/test";
 import { calculateSolveMemory } from "../src/config-document.ts";
+import { NO_USERPILOT_VARIABLE } from "../src/product-tips.ts";
 import {
 	BACKEND_VARIABLE,
 	CONFIG_VARIABLE,
@@ -66,10 +68,15 @@ interface Launched {
 	root: string;
 	userData: string;
 	backendPids(): number[];
+	/** The app's stdout and stderr as they came, which carry the backend's own. */
+	output(): string;
 }
+
+type Evidence = Pick<Launched, "backendPids" | "output">;
 
 let scratch: string;
 let github: FakeGitHub | undefined;
+const launched = new Map<ElectronApplication, Evidence>();
 const running = new Set<ElectronApplication>();
 
 test.beforeAll(() => {
@@ -90,7 +97,14 @@ test.beforeEach(() => {
 // A test that fails before its own close leaves the app running, and its backend holding
 // the root's log open, which Windows will not delete.
 test.afterEach(async () => {
+	const testInfo = test.info();
+	if (testInfo.status !== testInfo.expectedStatus) {
+		[...launched.values()].forEach((evidence, index) => {
+			keepEvidence(evidence, testInfo.outputPath(`app-${index}`));
+		});
+	}
 	await Promise.all([...running].map((app) => app.close()));
+	launched.clear();
 	await github?.close();
 	github = undefined;
 	rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
@@ -128,23 +142,65 @@ function environment(
 async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
 	const root = path.join(scratch, "root");
 	const userData = path.join(scratch, "user-data");
+	if (packaged !== undefined) {
+		mkdirSync(userData, { recursive: true });
+		writeFileSync(
+			path.join(userData, "preferences.json"),
+			JSON.stringify({ productTipsNoticeShown: true }),
+		);
+	}
 	const { executablePath, args } = commandLine(userData);
-	const { app, stdout } = await launchReadingStdout({
+	const { app, stdout, output } = await launchReadingStdout({
 		executablePath,
 		args,
 		env: environment(root, extra) as Record<string, string>,
 	});
+	const backendPids = () =>
+		[...stdout().matchAll(LISTENING)].map((match) => Number(match[1]));
+	launched.set(app, { backendPids, output });
 	running.add(app);
 	app.on("close", () => running.delete(app));
 	const page = await app.firstWindow();
-	return {
-		app,
-		page,
-		root,
-		userData,
-		backendPids: () =>
-			[...stdout().matchAll(LISTENING)].map((match) => Number(match[1])),
-	};
+	return { app, page, root, userData, backendPids, output };
+}
+
+/** Runs while a failed test's app is still up, so a hung backend can still be read, and
+ * before `afterEach` deletes the root and its `logs/`. Where py-spy is on the PATH, as
+ * desktop.yml puts it on Windows, it dumps each backend's Python stacks. */
+function keepEvidence(evidence: Evidence, folder: string) {
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(path.join(folder, "output.txt"), evidence.output());
+	copyLogs(scratch, path.join(folder, "scratch"));
+	for (const pid of evidence.backendPids()) {
+		const dump = spawnSync(
+			"py-spy",
+			["dump", "--locals", "--pid", String(pid)],
+			{ encoding: "utf8", timeout: 60_000 },
+		);
+		writeFileSync(
+			path.join(folder, `py-spy-${pid}.txt`),
+			dump.error === undefined
+				? `${dump.stdout}${dump.stderr}`
+				: String(dump.error),
+		);
+	}
+}
+
+/** Every `logs/` folder and `.log` file under `from`, since a test can move the storage
+ * folder or point the log file elsewhere. */
+function copyLogs(from: string, to: string) {
+	for (const entry of readdirSync(from, { withFileTypes: true })) {
+		const source = path.join(from, entry.name);
+		const target = path.join(to, entry.name);
+		if (entry.isDirectory() && entry.name === "logs") {
+			cpSync(source, target, { recursive: true });
+		} else if (entry.isDirectory()) {
+			copyLogs(source, target);
+		} else if (entry.name.endsWith(".log")) {
+			mkdirSync(to, { recursive: true });
+			cpSync(source, target);
+		}
+	}
 }
 
 /** The backend can be listening before `_electron.launch` returns, and Playwright reads
@@ -153,15 +209,24 @@ async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
  * `child_process` module Playwright looks `spawn` up on at each call. */
 async function launchReadingStdout(
 	options: Parameters<typeof _electron.launch>[0],
-): Promise<{ app: ElectronApplication; stdout(): string }> {
+): Promise<{ app: ElectronApplication; stdout(): string; output(): string }> {
+	const stdouts = new Map<ChildProcess, string>();
 	const outputs = new Map<ChildProcess, string>();
+	const append =
+		(into: Map<ChildProcess, string>, child: ChildProcess) =>
+		(chunk: string) => {
+			into.set(child, (into.get(child) ?? "") + chunk);
+		};
 	const original = childProcess.spawn;
 	childProcess.spawn = ((...args: Parameters<typeof original>) => {
 		const child = original(...args);
+		stdouts.set(child, "");
 		outputs.set(child, "");
-		child.stdout?.on("data", (chunk: Buffer) => {
-			outputs.set(child, (outputs.get(child) ?? "") + chunk.toString("utf8"));
-		});
+		child.stdout?.setEncoding("utf8");
+		child.stderr?.setEncoding("utf8");
+		child.stdout?.on("data", append(stdouts, child));
+		child.stdout?.on("data", append(outputs, child));
+		child.stderr?.on("data", append(outputs, child));
 		return child;
 	}) as typeof original;
 	let app: ElectronApplication;
@@ -170,13 +235,17 @@ async function launchReadingStdout(
 	} finally {
 		childProcess.spawn = original;
 	}
-	if (!outputs.has(app.process())) {
+	if (!stdouts.has(app.process())) {
 		await app.close();
 		throw new Error(
 			"Playwright no longer spawns the app through child_process",
 		);
 	}
-	return { app, stdout: () => outputs.get(app.process()) ?? "" };
+	return {
+		app,
+		stdout: () => stdouts.get(app.process()) ?? "",
+		output: () => outputs.get(app.process()) ?? "",
+	};
 }
 
 async function expectProjectsPage(page: Page) {
@@ -260,6 +329,10 @@ test("gives the page the desktop bridge and no Node", async () => {
 			updates: Object.keys(
 				(window as { desktop?: { updates?: object } }).desktop?.updates ?? {},
 			).sort(),
+			productTips: Object.keys(
+				(window as { desktop?: { productTips?: object } }).desktop
+					?.productTips ?? {},
+			).sort(),
 		},
 		require: typeof (window as { require?: unknown }).require,
 		process: typeof (window as { process?: unknown }).process,
@@ -276,6 +349,7 @@ test("gives the page the desktop bridge and no Node", async () => {
 				"restartToInstall",
 				"setChannel",
 			],
+			productTips: ["onTokenChange", "stop", "token"],
 		},
 		require: "undefined",
 		process: "undefined",
@@ -984,6 +1058,77 @@ test("a hand-set limit shows as fixed, and Use a share of memory brings the shar
 	await app.close();
 });
 
+test("No limit warns that a solve may use swap, runs one solve at a time, and saves the choice", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeVisible();
+
+	// Act
+	await settings.getByRole("button", { name: "No limit" }).click();
+
+	// Assert
+	await expect(settings.getByLabel("Memory for all solves")).toBeHidden();
+	await expect(settings.locator("#unlimited")).toHaveText("No limit");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"A large solve may use swap and take a long time.",
+	);
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeHidden();
+	await expect(settings.getByLabel("Solves at once")).toHaveValue("1");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await expect.poll(readSettingsFile).toEqual({
+		compute: { solve_memory_unlimited: true },
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
+test("a file whose no limit is not a boolean shows the refusal, and Use a share of memory removes it", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_unlimited: "true" },
+		durable: { worker_concurrency: 1 },
+	});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"Use true or false",
+	);
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(readSettingsFile).toEqual({
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
+test("a file with no limit shows it, and Use a share of memory brings the share back", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_unlimited: true },
+	});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.locator("#unlimited")).toHaveText("No limit");
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+
+	// Assert
+	await expect(settings.getByLabel("Memory for all solves")).toHaveValue("80");
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeVisible();
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeEnabled();
+	await app.close();
+});
+
 test("Save is disabled until something changes, and a share out of range is refused on its control", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({});
@@ -1073,7 +1218,7 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 	await warning.getByRole("button", { name: "Apply when they finish" }).click();
 
 	// Assert
-	await expect(settings.getByRole("status")).toHaveText(
+	await expect(settings.locator("#pending")).toHaveText(
 		"Settings are waiting to apply. 2 solves are running.",
 		{ timeout: 5_000 },
 	);
@@ -1084,7 +1229,7 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 	expect(backendPids()).toHaveLength(1);
 	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
 	await expect.poll(() => backendPids().length).toBe(2);
-	await expect(settings.getByRole("status")).toBeHidden();
+	await expect(settings.locator("#pending")).toBeHidden();
 	await expect(page.getByText("fake backend")).toBeVisible();
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(documentsStarted().at(-1)).toMatchObject({
@@ -1140,7 +1285,7 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 		.getByRole("alertdialog")
 		.getByRole("button", { name: "Apply when they finish" })
 		.click();
-	await expect(settings.getByRole("status")).toContainText("waiting to apply", {
+	await expect(settings.locator("#pending")).toContainText("waiting to apply", {
 		timeout: 5_000,
 	});
 	await settings.close();
@@ -1285,8 +1430,9 @@ function openedPaths(app: ElectronApplication) {
 	return app.evaluate(() => (globalThis as { opened?: string[] }).opened);
 }
 
-// Locks, and SQLite's -wal and -shm files, come and go with the backend that holds them.
-const TRANSIENT_FILE = /(?:\.lock|-wal|-shm)$/;
+// Locks, and SQLite's -journal, -wal and -shm files, come and go with the backend that
+// holds them.
+const TRANSIENT_FILE = /(?:\.lock|-journal|-wal|-shm)$/;
 
 function listFiles(folder: string): string[] {
 	return readdirSync(folder, { recursive: true, encoding: "utf8" })
@@ -1427,10 +1573,13 @@ test("a folder another Composer holds rolls back, and the window says it is in u
 	await app.close();
 });
 
-test("version history On shows the git path, and turning it Off removes the git path", async () => {
+test("version history On shows the git path, and turning it Off removes the warehouse settings", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({
-		storage: { warehouse_kind: "GIT", git_path: "/opt/git/bin/git" },
+		storage: {
+			warehouse_kind: "GIT",
+			warehouse_settings: { git_path: "/opt/git/bin/git" },
+		},
 	});
 	const settings = await openSettings(app);
 	const history = settings.getByRole("checkbox", { name: "Version history" });
@@ -1536,6 +1685,67 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 	expect(readSettingsFile()).toEqual({
 		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
 	});
+	await app.close();
+});
+
+test("Product tips and surveys is on until turned off, which saves at once and restarts nothing", async () => {
+	// Arrange
+	const { app, userData, backendPids } = await launchOnFakeBackend({});
+	const pids = backendPids();
+	const settings = await openSettings(app, "Diagnostics");
+	const tips = settings.getByRole("checkbox", {
+		name: "Product tips and surveys",
+	});
+	await expect(tips).toBeChecked();
+
+	// Act
+	await tips.uncheck();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(
+		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
+	).toMatchObject({ productTips: false, productTipsNoticeShown: true });
+	expect(readSettingsFile()).toEqual({});
+	expect(backendPids()).toEqual(pids);
+	await app.close();
+});
+
+test("a build told to carry no Userpilot token gives the page none, and no request reaches Userpilot", async () => {
+	// Arrange
+	const userData = path.join(scratch, "user-data");
+	mkdirSync(userData, { recursive: true });
+	writeFileSync(
+		path.join(userData, "preferences.json"),
+		JSON.stringify({ productTipsNoticeShown: true }),
+	);
+	const { app, page } = await launchOnFakeBackend(
+		{},
+		{ [NO_USERPILOT_VARIABLE]: "1" },
+	);
+	const failed = page.waitForEvent("requestfailed", (request) =>
+		request.url().includes("userpilot.io"),
+	);
+
+	// Act
+	const token = await page.evaluate(() =>
+		(
+			window as unknown as {
+				desktop: { productTips: { token(): Promise<string | undefined> } };
+			}
+		).desktop.productTips.token(),
+	);
+	await page.evaluate(() => {
+		const script = document.createElement("script");
+		script.src = "https://js.userpilot.io/sdk/latest.js";
+		document.head.append(script);
+	});
+
+	// Assert
+	expect(token).toBeUndefined();
+	expect((await failed).failure()?.errorText).toBe(
+		"net::ERR_BLOCKED_BY_CLIENT",
+	);
 	await app.close();
 });
 

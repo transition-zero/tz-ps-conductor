@@ -1,13 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import { getListFrameworkMethodsQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useEffect, useRef } from "react";
 import { useDraft } from "#/features/components/use-draft";
-import { frameworkName } from "#/features/frameworks/framework-name";
 import { isInFlight } from "#/features/runs/run-format";
-import type { Network } from "#/sdk/generated/model/network";
-import type { Run } from "#/sdk/generated/model/run";
-import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
-import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { Skeleton } from "#/ui/components/skeleton";
 import {
@@ -25,9 +23,14 @@ export function NetworkButtons({ network }: { network: Network }) {
 	const queryClient = useQueryClient();
 	const { project, name } = network;
 	const latestRuns = useQuery(latestRunQueryOptions(project, name));
-	const frameworks = useQuery(getListFrameworksQueryOptions());
 	const draft = useDraft(project, name);
 	const latest = latestRuns.data?.items[0];
+	const methods = useQuery(
+		getListFrameworkMethodsQueryOptions(network.framework),
+	);
+	const latestMethod = methods.data?.items.find(
+		({ name }) => name === latest?.method,
+	);
 	const navigate = useNavigate();
 	// A toast is for a landing seen happen here, not for a run that had already
 	// finished when the page opened.
@@ -47,22 +50,12 @@ export function NetworkButtons({ network }: { network: Network }) {
 				project,
 				name,
 				latest,
+				latestMethod,
 			);
 		}
-	}, [latest, queryClient, navigate, project, name]);
+	}, [latest, latestMethod, queryClient, navigate, project, name]);
 	return (
 		<>
-			<Badge
-				variant="outline"
-				render={
-					<Link
-						to="/frameworks/$framework"
-						params={{ framework: network.framework }}
-					/>
-				}
-			>
-				{frameworkName(frameworks.data?.items, network.framework)}
-			</Badge>
 			{latestRuns.isPending ? (
 				<Skeleton className="h-6 w-24 rounded-full" />
 			) : latestRuns.isError ? (
@@ -70,11 +63,7 @@ export function NetworkButtons({ network }: { network: Network }) {
 			) : (
 				<LatestRunPill
 					run={latest}
-					changed={changedSinceRun(
-						latest,
-						network.version_id,
-						draft !== undefined,
-					)}
+					changed={changedSinceRun(latest, network, draft !== undefined)}
 				/>
 			)}
 			<RunNetworkButton

@@ -1,5 +1,5 @@
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
 import { shortId } from "#/lib/short-id";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 
 export interface HistoryRow {
 	version: NetworkVersion;

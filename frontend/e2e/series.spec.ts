@@ -3,7 +3,7 @@ import type {
 	NetworkSeriesIndex,
 	NetworkSeriesItem,
 	NetworkVersionPage,
-} from "#/sdk/generated/model";
+} from "@tz-ps-composer/sdk/generated/model";
 import { expect, test } from "./support/fixtures";
 import { componentsUrl, revealCell } from "./support/grid";
 import {
@@ -126,9 +126,7 @@ test.describe("the series sheet", () => {
 			.click();
 
 		// Assert
-		await expect(guard).toContainText(
-			"1 cell of p_max_pu is in the series draft",
-		);
+		await expect(guard).toContainText("1 cell of p_max_pu is in the draft.");
 
 		// Act
 		await guard.getByRole("button", { name: "Cancel" }).click();
@@ -152,9 +150,7 @@ test.describe("the series sheet", () => {
 		await expect(copy).toBeVisible();
 		await copy.getByRole("button", { name: "Cancel" }).click();
 		await expect(sheetCell(sheet, 0, "pt-wind")).toHaveText("0.3");
-		await expect(
-			page.getByRole("region", { name: "Series draft" }),
-		).toBeHidden();
+		await expect(page.getByRole("region", { name: "Draft" })).toBeHidden();
 		expect(await versionCount(request, project, network)).toBe(before);
 		expect((await heldSeries(request, project, network, "pt-wind"))?.[0]).toBe(
 			0.3,
@@ -166,8 +162,8 @@ test.describe("the series sheet", () => {
 			.getByRole("button", { name: "Copy from another series" })
 			.click();
 		await guard.getByRole("button", { name: "Save draft…" }).click();
-		const save = page.getByRole("dialog", { name: "Save the series draft" });
-		await save.getByRole("button", { name: "Save as a new version" }).click();
+		const save = page.getByRole("dialog", { name: "Save the draft" });
+		await save.getByRole("button", { name: "Save version" }).click();
 
 		// Assert
 		await expect(save).toBeHidden();
@@ -307,7 +303,7 @@ test.describe("the series sheet", () => {
 		).toBeVisible();
 		await expect(sheet).toBeHidden();
 		await expect(
-			page.getByRole("button", { name: "Add a p_max_pu series for es-wind" }),
+			page.getByRole("button", { name: "Add series for p_max_pu of es-wind" }),
 		).toBeVisible();
 		expect(await heldSeries(request, project, network, "es-wind")).toBe(
 			undefined,
@@ -318,7 +314,7 @@ test.describe("the series sheet", () => {
 
 		// Act
 		await page
-			.getByRole("button", { name: "Add a p_max_pu series for es-wind" })
+			.getByRole("button", { name: "Add series for p_max_pu of es-wind" })
 			.click();
 
 		// Assert

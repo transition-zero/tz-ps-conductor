@@ -22,6 +22,11 @@ Feature: Every API error is an RFC 9457 problem document
       | an unknown network                      | 404    | network-not-found      |
       | an unknown run                          | 404    | run-not-found          |
       | the log of an unknown run               | 404    | run-not-found          |
+      | an unknown workflow run                 | 404    | workflow-run-not-found |
+      | the steps of an unknown workflow run    | 404    | workflow-run-not-found |
+      | the graph of an unknown workflow run    | 404    | workflow-run-not-found |
+      | the nodes of an unknown workflow run    | 404    | workflow-run-not-found |
+      | the graph of a run whose code is gone   | 409    | workflow-run-unreadable |
       | a framework this deployment lacks       | 422    | unknown-framework      |
       | a component type nothing declares       | 404    | component-type-not-found |
       | a body naming a different type          | 422    | component-type-mismatch |
@@ -35,6 +40,7 @@ Feature: Every API error is an RFC 9457 problem document
       | a project name already in the warehouse | 409    | project-exists         |
       | results asked for before the run ends   | 409    | run-unfinished         |
       | results that cannot be read             | 409    | results-expired        |
+      | results of a run that writes a handover | 409    | result-not-stored      |
       | an objective no number can hold         | 409    | objective-unreportable |
       | a body that does not parse              | 422    | validation-failed      |
       | a project name of only spaces           | 422    | validation-failed      |
@@ -43,6 +49,10 @@ Feature: Every API error is an RFC 9457 problem document
       | a framework name of only spaces         | 422    | validation-failed      |
       | a path with no route                    | 404    | not-found              |
       | a method the path does not serve        | 405    | method-not-allowed     |
+      | a read of one component                 | 405    | method-not-allowed     |
+      | a merge patch of one component          | 405    | method-not-allowed     |
+      | a read of every component               | 404    | not-found              |
+      | a delete of one version                 | 405    | method-not-allowed     |
 
   # The record lock is the JSON adapter's, and a versioned warehouse opens no lock file,
   # so this case names the unversioned one.
@@ -132,33 +142,6 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure type reads "/problems/invalid-component-attributes"
     And the failure lists "body.carrier" as the field that failed
     And the network still has its earlier number of versions
-
-  # An unversioned warehouse keeps one version, so the only refusal it can give is the
-  # last version.
-  Scenario Outline: A version delete refused for <case> is <status> <slug> on a <backend> warehouse
-    Given an API whose warehouse is <backend>
-    When the request that provokes <case> is sent
-    Then the failure is <status>
-    And the failure is served as application/problem+json
-    And the failure carries a type, title, status and detail
-    And the failure type reads "/problems/<slug>"
-    And the failure status in the body is <status>
-    And the failure instance is a urn:uuid
-
-    Examples:
-      | case                                  | backend     | status | slug                         |
-      | a delete of the only version          | versioned   | 409    | last-version                 |
-      | a delete of the only version          | unversioned | 409    | last-version                 |
-      | a delete of the current version       | versioned   | 409    | current-version              |
-      | a delete of a version others derive from | versioned  | 409  | version-has-derived-versions |
-
-  # The warehouse's message tells a Python caller to call update(), which a client over
-  # HTTP has no equivalent of.
-  Scenario: The current-version refusal names no Python call
-    Given an API whose warehouse is versioned
-    When the request that provokes a delete of the current version is sent
-    Then the failure is 409
-    And the failure detail does not mention "update()"
 
   # An HTTP client cannot call Framework.register_unsupported.
   Scenario: The HTTP refusal of an unknown framework does not name the Python opt-in
