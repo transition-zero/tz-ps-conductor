@@ -618,12 +618,14 @@ export function pypsaMeasures(): FrameworkMeasures {
 				"MWh",
 				each,
 				"The energy capacity the solve chose for each store and storage unit.",
+				["StorageUnit", "Store"],
 			),
 			measureDescription(
 				"installed_energy_capacity",
 				"MWh",
 				each,
 				"The energy capacity each store and storage unit had before the solve.",
+				["StorageUnit", "Store"],
 			),
 			measureDescription(
 				"supply",

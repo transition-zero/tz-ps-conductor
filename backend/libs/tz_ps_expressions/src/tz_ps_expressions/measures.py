@@ -83,6 +83,7 @@ MEASURES = (
         MEGAWATT_HOUR,
         False,
         frozenset({PYPSA}),
+        component_types=frozenset({"Store", "StorageUnit"}),
     ),
     Measure(
         "installed_energy_capacity",
@@ -90,6 +91,7 @@ MEASURES = (
         MEGAWATT_HOUR,
         False,
         frozenset({PYPSA}),
+        component_types=frozenset({"Store", "StorageUnit"}),
     ),
     Measure(
         "supply",

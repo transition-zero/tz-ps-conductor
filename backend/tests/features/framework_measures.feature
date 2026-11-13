@@ -32,17 +32,17 @@ Feature: Publishing the measures and built-ins a derived value may call
     When the measures of framework "pypsa" are read
     Then the API answers 200
     And the framework's measures have rows for
-      | name                      | component types |
-      | optimal_capacity          | any             |
-      | installed_capacity        | any             |
-      | optimal_energy_capacity   | any             |
-      | installed_energy_capacity | any             |
-      | supply                    | any             |
-      | withdrawal                | any             |
-      | capex                     | any             |
-      | opex                      | any             |
-      | revenue                   | any             |
-      | load_weighted_price       | Bus             |
+      | name                      | component types    |
+      | optimal_capacity          | any                |
+      | installed_capacity        | any                |
+      | optimal_energy_capacity   | StorageUnit, Store |
+      | installed_energy_capacity | StorageUnit, Store |
+      | supply                    | any                |
+      | withdrawal                | any                |
+      | capex                     | any                |
+      | opex                      | any                |
+      | revenue                   | any                |
+      | load_weighted_price       | Bus                |
     And the framework's built-ins have rows for
       | name                  | component types |
       | capacity_factor       | any             |

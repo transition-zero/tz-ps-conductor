@@ -18,14 +18,10 @@ const ENERGY_CAPACITIES = [
 	"installed_energy_capacity",
 ];
 
-// A Store has no capacity in MW, and the energy capacities hold a row for these two
-// types alone.
 const STORAGE_TYPES = ["Store", "StorageUnit"];
 
+// A Store's capacity is its energy capacity, in MWh, so it has no row of these.
 function isOffered(measure: string, componentType: string) {
-	if (ENERGY_CAPACITIES.includes(measure)) {
-		return STORAGE_TYPES.includes(componentType);
-	}
 	return !(
 		componentType === "Store" &&
 		(measure === "optimal_capacity" || measure === "installed_capacity")
