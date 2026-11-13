@@ -1,0 +1,118 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	getListNetworksQueryKey,
+	getListNetworksQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { useSaveWorkflowRunStepOutput } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import { useState } from "react";
+import { toast } from "sonner";
+import { MessageInput } from "#/features/forms/field-message";
+import { nameRefusal } from "#/features/forms/names";
+import { mapProblem } from "#/features/forms/problem";
+import { ProjectField } from "#/features/networks/project-field";
+import { Button } from "#/ui/components/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "#/ui/components/dialog";
+import {
+	Field,
+	FieldError,
+	FieldGroup,
+	FieldLabel,
+} from "#/ui/components/field";
+
+export function SaveStepOutputDialog({
+	runId,
+	stepKey,
+	open,
+	onOpenChange,
+}: {
+	runId: string;
+	stepKey: string;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
+	const queryClient = useQueryClient();
+	const save = useSaveWorkflowRunStepOutput();
+	const [project, setProject] = useState("");
+	const [name, setName] = useState("");
+	const [refusal, setRefusal] = useState<string | undefined>(undefined);
+	const networks = useQuery({
+		...getListNetworksQueryOptions(project),
+		enabled: project !== "",
+	});
+	const taken = (networks.data?.items ?? []).map((each) => each.name);
+	const problem = refusal ?? nameRefusal(name, taken, "A network");
+
+	const submit = async () => {
+		if (project === "") {
+			return;
+		}
+		try {
+			const saved = await save.mutateAsync({
+				id: runId,
+				data: { step_key: stepKey, as_new_network: { project, name } },
+			});
+			await queryClient.invalidateQueries({
+				queryKey: getListNetworksQueryKey(project),
+			});
+			toast.success(`Saved ${saved.name}.`);
+			onOpenChange(false);
+		} catch (error) {
+			const { fields, form } = mapProblem(error, ["name"]);
+			setRefusal(fields.name ?? form);
+		}
+	};
+
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent className="sm:max-w-lg">
+				<DialogHeader>
+					<DialogTitle>Save output as new network</DialogTitle>
+				</DialogHeader>
+				<FieldGroup>
+					<ProjectField
+						id="save-step-output-project"
+						label="Project"
+						project={project === "" ? undefined : project}
+						disabled={save.isPending}
+						onChange={setProject}
+					/>
+					<Field data-invalid={problem !== undefined}>
+						<FieldLabel htmlFor="save-step-output-name">Name</FieldLabel>
+						<MessageInput
+							id="save-step-output-name"
+							value={name}
+							error={problem}
+							disabled={save.isPending}
+							onChange={(event) => {
+								setRefusal(undefined);
+								setName(event.target.value);
+							}}
+						/>
+						{problem !== undefined && <FieldError>{problem}</FieldError>}
+					</Field>
+				</FieldGroup>
+				<DialogFooter>
+					<Button
+						variant="outline"
+						onClick={() => onOpenChange(false)}
+						disabled={save.isPending}
+					>
+						Cancel
+					</Button>
+					<Button
+						onClick={submit}
+						disabled={save.isPending || project === "" || problem !== undefined}
+					>
+						{save.isPending ? "Saving…" : "Save network"}
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	);
+}

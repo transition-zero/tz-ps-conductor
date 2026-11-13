@@ -29,9 +29,20 @@ const HOVERABLE = { pointerEvents: "auto" } as const;
 
 function BoxNode({ data }: NodeProps<FlowBoxNode>) {
 	return (
-		<div className="flex h-full flex-col rounded-md border bg-card text-card-foreground shadow-xs">
+		<div
+			className={cn(
+				"flex h-full flex-col rounded-md border bg-card text-card-foreground shadow-xs",
+				data.isOpen && "ring-2 ring-ring",
+			)}
+		>
 			<Header
-				title={<Title title={data.title} description={data.description} />}
+				title={
+					<OpenableTitle
+						title={data.title}
+						description={data.description}
+						onOpen={data.onOpen}
+					/>
+				}
 				aside={data.aside}
 				status={data.status}
 				toggle={<ExpandToggle label={data.label} expansion={data.expansion} />}
@@ -45,6 +56,31 @@ function BoxNode({ data }: NodeProps<FlowBoxNode>) {
 			/>
 			<Handles />
 		</div>
+	);
+}
+
+function OpenableTitle({
+	title,
+	description,
+	onOpen,
+}: {
+	title: string;
+	description?: string;
+	onOpen?: () => void;
+}) {
+	const shown = <Title title={title} description={description} />;
+	if (onOpen === undefined) {
+		return shown;
+	}
+	return (
+		<button
+			type="button"
+			onClick={onOpen}
+			className="nopan min-w-0 cursor-pointer text-left"
+			style={HOVERABLE}
+		>
+			{shown}
+		</button>
 	);
 }
 

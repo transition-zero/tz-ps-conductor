@@ -17,6 +17,7 @@ import type {
 import {
 	enterLoop,
 	findRunNode,
+	markOpenable,
 	markStatus,
 	type RunPlace,
 	type WorkflowStatuses,
@@ -110,7 +111,8 @@ function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
 			description: description.description,
 		}),
 	};
-	return markStatus(box, findRunNode(scope.run, node.id));
+	const found = findRunNode(scope.run, node.id);
+	return markOpenable(markStatus(box, found), scope.run, found);
 }
 
 function buildLoop(

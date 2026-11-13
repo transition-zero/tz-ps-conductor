@@ -1,0 +1,159 @@
+import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import {
+	getGetWorkflowRunGraphMockHandler,
+	getGetWorkflowRunMockHandler,
+	getGetWorkflowRunStepPreviewMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getSaveWorkflowRunStepOutputMockHandler,
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { http } from "msw";
+import { expect, test } from "vitest";
+import {
+	networkPage,
+	project,
+	projectPage,
+	workflowRun,
+	workflowRunGraph,
+	workflowRunNodes,
+} from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import { server } from "#/test/server";
+
+const ID = "3f2a9c0d5e";
+
+const PAGE = `/workflow-runs/${ID}`;
+
+const PREVIEW = {
+	step_key: "load",
+	value: { is_feasible: true, objective: "NaN" },
+	is_cut: false,
+	tables: [
+		{
+			name: "Generator",
+			columns: ["name", "p_nom"],
+			rows: [
+				["gas", 110],
+				["solar", 0],
+			],
+			row_count: 25,
+		},
+	],
+};
+
+function answerRun() {
+	server.use(
+		getGetWorkflowRunMockHandler(workflowRun(ID)),
+		getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)),
+		getListWorkflowRunNodesMockHandler(workflowRunNodes()),
+	);
+}
+
+async function openStep(title: string) {
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("application", { name: "Workflow raise-gas" });
+	await userEvent.click(await screen.findByRole("button", { name: title }));
+	return screen.findByRole("region", { name: "Output" });
+}
+
+function panel() {
+	return screen.getByRole("region", { name: "Output" });
+}
+
+test("the output panel asks for a step until one is opened", async () => {
+	// Arrange
+	answerRun();
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("application", { name: "Workflow raise-gas" });
+	expect(panel()).toHaveTextContent(
+		"Select a step to read the first rows of its output.",
+	);
+});
+
+test("an opened step shows the first rows of its output and the whole count", async () => {
+	// Arrange
+	answerRun();
+	server.use(getGetWorkflowRunStepPreviewMockHandler(PREVIEW));
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	const table = within(panel()).getByRole("region", { name: "Generator" });
+	expect(table).toHaveTextContent("2 of 25 rows");
+	expect(within(table).getByRole("cell", { name: "gas" })).toBeInTheDocument();
+	expect(panel()).toHaveTextContent("objective");
+});
+
+test("a step whose outputs the cache deleted says they are gone", async () => {
+	// Arrange
+	answerRun();
+	server.use(
+		http.get("*/workflow-runs/:id/preview", () =>
+			problemResponse(410, "step-output-expired", "gone"),
+		),
+	);
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	expect(panel()).toHaveTextContent("The outputs of this run are gone.");
+});
+
+test("a step that answered nothing says why", async () => {
+	// Arrange
+	answerRun();
+	server.use(
+		http.get("*/workflow-runs/:id/preview", () =>
+			problemResponse(404, "step-preview-not-found", "absent"),
+		),
+	);
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	expect(panel()).toHaveTextContent("This step answered nothing");
+});
+
+test("the panel saves the output as a new network", async () => {
+	// Arrange
+	answerRun();
+	let sent: unknown;
+	server.use(
+		getGetWorkflowRunStepPreviewMockHandler(PREVIEW),
+		getListProjectsMockHandler(projectPage([project("Demo")])),
+		getListNetworksMockHandler(networkPage([])),
+		getSaveWorkflowRunStepOutputMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return { project: "Demo", name: "data-centre-160", version_id: "v-1" };
+		}),
+	);
+	await openStep("Load");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Save output…" }));
+	const dialog = await screen.findByRole("dialog");
+	await userEvent.click(within(dialog).getByLabelText("Project"));
+	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+	await userEvent.type(
+		within(dialog).getByLabelText("Name"),
+		"data-centre-160",
+	);
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Save network" }),
+	);
+
+	// Assert
+	await screen.findByText("Saved data-centre-160.");
+	expect(sent).toEqual({
+		step_key: "load",
+		as_new_network: { project: "Demo", name: "data-centre-160" },
+	});
+});
