@@ -105,6 +105,9 @@ class Run(BaseModel):
     solve_seconds: float | None = None
     # A success's outcome's warnings, kept as its measurements are.
     warnings: tuple[RunWarning, ...] = ()
+    # The workflow run whose step this solve is. None for a network run, and for a run
+    # stored before the column existed.
+    workflow_run_id: str | None = None
 
 
 class RunMeasurements(BaseModel):

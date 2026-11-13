@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import RunRequest, StorageConfig
+from tz_ps_datawarehouse import RunFilter, RunRequest, StorageConfig
 from tz_ps_models import (
     FailureReason,
     HandoverInput,
@@ -138,6 +138,23 @@ def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path:
         f"{prefix}/output/series.parquet",
         f"{prefix}/output/topology.json",
     ]
+
+
+def test_the_solve_of_a_workflow_run_names_that_run(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    listed = get_runner().runs.list(RunFilter(workflow_run_id=run.run_id))
+    assert [view.run.workflow_run_id for view in listed] == [run.run_id]
+
+
+def test_a_network_solve_names_no_workflow_run(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+
+    Project.get("Demo").get_network("one-bus").solve()
+
+    assert [view.run.workflow_run_id for view in get_runner().runs.list()] == [None]
 
 
 def test_an_infeasible_solve_with_continue_is_a_result_that_keeps_its_reason(

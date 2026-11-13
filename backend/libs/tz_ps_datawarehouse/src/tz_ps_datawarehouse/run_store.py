@@ -42,6 +42,9 @@ class RunRequest(BaseModel):
     target: RunTarget
     solve_params: Mapping[str, JsonValue] = {}
     method: StorableText
+    workflow_run_id: StorableText | None = None
+    """The workflow run whose step this solve is, which no client can set: only the
+    workflow engine submits a solve that names one."""
 
 
 class RunNameSpan(BaseModel):
@@ -60,7 +63,8 @@ class RunFilter(BaseModel):
     """Each field given narrows the runs to those whose network matches it; a field left
     None narrows nothing, so a filter naming a network but no project matches that name in
     every project. ``spans`` keeps the runs inside any one of them, so an empty tuple
-    keeps none. ``is_in_flight`` keeps the runs whose latest job has not ended."""
+    keeps none. ``is_in_flight`` keeps the runs whose latest job has not ended.
+    ``workflow_run_id`` keeps the solves of one workflow run."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -69,6 +73,7 @@ class RunFilter(BaseModel):
     version_id: VersionId | None = None
     spans: tuple[RunNameSpan, ...] | None = None
     is_in_flight: bool = False
+    workflow_run_id: str | None = None
 
 
 class RunSubmission(NamedTuple):

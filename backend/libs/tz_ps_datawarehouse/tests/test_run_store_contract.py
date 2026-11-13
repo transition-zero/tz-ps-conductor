@@ -1291,3 +1291,64 @@ def test_mark_publishing_on_an_unknown_job_raises(run_store: RunStore) -> None:
 def test_mark_cancelled_on_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
         run_store.mark_cancelled("no-such-job")
+
+
+def test_a_solve_of_a_workflow_run_records_the_run_it_belongs_to(run_store: RunStore) -> None:
+    request = RunRequest(
+        method="optimize",
+        input=HANDOVER_INPUT,
+        target=HANDOVER_TARGET,
+        workflow_run_id="wf-1",
+    )
+
+    run = run_store.get(run_store.submit(request).run_id)
+
+    assert run.workflow_run_id == "wf-1"
+
+
+def test_a_network_run_names_no_workflow_run(run_store: RunStore) -> None:
+    run = run_store.get(run_store.submit(REQUEST).run_id)
+
+    assert run.workflow_run_id is None
+
+
+def test_listing_by_workflow_run_keeps_only_the_solves_of_that_run(run_store: RunStore) -> None:
+    wanted = run_store.submit(
+        RunRequest(
+            method="optimize", input=HANDOVER_INPUT, target=HANDOVER_TARGET, workflow_run_id="wf-1"
+        )
+    ).run_id
+    run_store.submit(
+        RunRequest(
+            method="optimize", input=HANDOVER_INPUT, target=HANDOVER_TARGET, workflow_run_id="wf-2"
+        )
+    )
+    run_store.submit(REQUEST)
+
+    listed = run_store.list(RunFilter(workflow_run_id="wf-1"))
+
+    assert [view.run.run_id for view in listed] == [wanted]
+
+
+def test_the_count_by_workflow_run_counts_only_the_solves_of_that_run(
+    run_store: RunStore,
+) -> None:
+    for _ in range(3):
+        run_store.submit(
+            RunRequest(
+                method="optimize",
+                input=HANDOVER_INPUT,
+                target=HANDOVER_TARGET,
+                workflow_run_id="wf-1",
+            )
+        )
+    run_store.submit(REQUEST)
+
+    assert run_store.read_count(RunFilter(workflow_run_id="wf-1")) == 3
+
+
+def test_a_filter_naming_no_workflow_run_keeps_a_network_run(run_store: RunStore) -> None:
+    """A field left None narrows nothing, so a network run is still listed."""
+    wanted = run_store.submit(REQUEST).run_id
+
+    assert [view.run.run_id for view in run_store.list(RunFilter())] == [wanted]

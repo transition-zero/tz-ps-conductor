@@ -65,7 +65,10 @@ RUNS = Table(
     # Unique, so two concurrent claims on one key are settled by the database rather
     # than by a lock only one process holds.
     Column("idempotency_key", String, nullable=True, unique=True),
+    # The workflow run whose step this solve is; null for a network run.
+    Column("workflow_run_id", String, nullable=True),
     Index("ix_runs_network", "network_project", "network_name"),
+    Index("ix_runs_workflow_run", "workflow_run_id"),
 )
 
 JOBS = Table(

@@ -332,7 +332,10 @@ RUNS = Table(
     # A JSON array of a success's warnings; null for none.
     Column("warnings", Text, nullable=True),
     Column("idempotency_key", Text, nullable=True, unique=True),
+    # The workflow run whose step this solve is; null for a network run.
+    Column("workflow_run_id", Text, nullable=True),
     Index(None, "network_project", "network_name"),
+    Index(None, "workflow_run_id"),
 )
 
 JOBS = Table(

@@ -1225,6 +1225,7 @@ class Network:
         target: HandoverKeys,
         params: Mapping[str, JsonValue] | None = None,
         idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
     ) -> SolveRun:
         """Writes the network to ``input``, solves it into ``target`` with the shared runner,
         and saves no version. It checks the network and ``params`` as ``solve`` does, before
@@ -1243,6 +1244,7 @@ class Network:
             target=HandoverTarget(keys=target),
             solve_params=params or {},
             method=method,
+            workflow_run_id=workflow_run_id,
         )
         return SolveRun(runner.solve(request, idempotency_key=idempotency_key), runner)
 

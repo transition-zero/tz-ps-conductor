@@ -173,6 +173,7 @@ async def solve(
         target=handovers.target,
         params=solve_params,
         idempotency_key=handovers.idempotency_key,
+        workflow_run_id=current.workflow_run_id,
     )
     outcome = (await run).find_outcome()
     # Awaiting a run returns once it has an outcome.

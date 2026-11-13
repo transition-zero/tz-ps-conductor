@@ -71,6 +71,7 @@ class RunStatements:
             created_at=self._build_now(),
             finished_at=None,
             idempotency_key=run.idempotency_key,
+            workflow_run_id=run.request.workflow_run_id,
         )
 
     def build_job_insert(self, run_id: str, job_id: str) -> Insert:
@@ -243,6 +244,7 @@ class RunStatements:
             runs.c.network_project: filter.project,
             runs.c.network_name: filter.network,
             runs.c.network_version_id: filter.version_id,
+            runs.c.workflow_run_id: filter.workflow_run_id,
         }
         columns = [column == value for column, value in named.items() if value is not None]
         if filter.spans is not None:
