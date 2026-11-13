@@ -199,7 +199,7 @@ Output queries are keyed under the results key today (`frontend/src/features/ser
 | An output read and an output index of a solved version hold exactly its output series; an input read still holds none; a version with no results answers none | Warehouse contract suite, on git, JSON and PostgreSQL, plain and through both wrappers |
 | A page of outputs extracts only the partitions it names on git | `test_git_warehouse_handover.py`, which deletes the partitions a read must not touch, as #1344's tests do |
 | Paged output reads of a solved network give the values results gives (with decision 6's non-finite values); the version and problems follow decisions 2 and 3 | BDD scenarios at the HTTP routes, versioned and unversioned, with a `@calliope` scenario |
-| The output read and the output CSV hold no Python object for each value | Output cases in `test_series_read_memory.py` and `test_series_csv_memory.py` |
+| The output read and the output CSV hold no Python object for each value | Output cases in `tests/contract/test_series_read_memory.py` and `test_series_csv_memory.py` |
 | The item read's not-found check does not load the network | A test that refuses `get_network` on that path |
 | Opening an output in the set view or the sheet makes no `…/results` request; holder counts match the index; the download names its version and is the server's file | Frontend `renderWithRouter` tests with MSW |
 | The version grid and the run page fetch no output series, with their constants unchanged | Frontend tests, and a memory bound on slim results |
