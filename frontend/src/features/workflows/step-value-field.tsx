@@ -1,0 +1,228 @@
+import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
+import { useId } from "react";
+import { Checkbox } from "#/ui/components/checkbox";
+import { Input } from "#/ui/components/input";
+import { Label } from "#/ui/components/label";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/ui/components/select";
+import { AttributeChangesField, ChangeField } from "./step-change-fields";
+import { ExpressionField } from "./step-expression-field";
+import { JsonField } from "./step-json-field";
+
+const NO_CONTROL =
+	"This server describes the parameter with a type the editor cannot build a control for.";
+const READS_A_NETWORK =
+	"A step reads its network from the step before it, or from a network variable.";
+
+export interface StepValueFieldProps {
+	name: string;
+	label: string;
+	type: WorkflowStepValueType;
+	value: unknown;
+	onChange: (value: unknown) => void;
+}
+
+export function StepValueField(props: StepValueFieldProps) {
+	const id = useId();
+	const note = noteFor(props.type.kind);
+	if (note !== undefined) {
+		return (
+			<FieldRow id={id} label={props.label} isLabelled={false}>
+				<p className="text-muted-foreground text-sm">{note}</p>
+			</FieldRow>
+		);
+	}
+	return (
+		<FieldRow id={id} label={props.label} isLabelled={isLabelled(props.type)}>
+			<StepValueControl {...props} id={id} />
+		</FieldRow>
+	);
+}
+
+function StepValueControl({
+	id,
+	label,
+	type,
+	value,
+	onChange,
+}: StepValueFieldProps & { id: string }) {
+	switch (type.kind) {
+		case "boolean":
+			return (
+				<Checkbox
+					id={id}
+					checked={value === true}
+					onCheckedChange={(checked) => onChange(checked === true)}
+				/>
+			);
+		case "integer":
+		case "number":
+			return (
+				<Input
+					id={id}
+					type="number"
+					step={type.kind === "integer" ? 1 : "any"}
+					value={typeof value === "number" ? value : ""}
+					onChange={(event) =>
+						onChange(readNumber(event.target.value, type.kind))
+					}
+				/>
+			);
+		case "enum":
+			return (
+				<EnumControl
+					id={id}
+					label={label}
+					values={type.allowed_values ?? []}
+					value={value}
+					onChange={onChange}
+				/>
+			);
+		case "expression":
+			return <ExpressionField id={id} value={value} onChange={onChange} />;
+		case "mapping":
+		case "tuple":
+		case "list":
+			return <JsonField id={id} value={value} onChange={onChange} />;
+		case "model":
+			return (
+				<ModelControl
+					label={label}
+					fields={type.fields ?? []}
+					value={value}
+					onChange={onChange}
+				/>
+			);
+		case "bound_change":
+			return (
+				<ChangeField id={id} label={label} value={value} onChange={onChange} />
+			);
+		case "attribute_changes":
+			return (
+				<AttributeChangesField
+					label={label}
+					value={value}
+					onChange={onChange}
+				/>
+			);
+		default:
+			return (
+				<Input
+					id={id}
+					value={typeof value === "string" ? value : ""}
+					onChange={(event) => onChange(event.target.value)}
+				/>
+			);
+	}
+}
+
+function FieldRow({
+	id,
+	label,
+	isLabelled,
+	children,
+}: {
+	id: string;
+	label: string;
+	// A group of controls is named by its own `aria-label`, so a `for` would name the wrong one.
+	isLabelled: boolean;
+	children: React.ReactNode;
+}) {
+	return (
+		<div className="flex flex-col gap-1">
+			{isLabelled ? (
+				<Label htmlFor={id}>{label}</Label>
+			) : (
+				<p className="font-medium text-sm">{label}</p>
+			)}
+			{children}
+		</div>
+	);
+}
+
+function EnumControl({
+	id,
+	label,
+	values,
+	value,
+	onChange,
+}: {
+	id: string;
+	label: string;
+	values: readonly string[];
+	value: unknown;
+	onChange: (value: unknown) => void;
+}) {
+	return (
+		<Select
+			value={typeof value === "string" ? value : null}
+			onValueChange={(next) => next !== null && onChange(next)}
+		>
+			<SelectTrigger aria-label={label} id={id}>
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				{values.map((held) => (
+					<SelectItem key={held} value={held}>
+						{held}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
+}
+
+function ModelControl({
+	label,
+	fields,
+	value,
+	onChange,
+}: {
+	label: string;
+	fields: readonly { name: string; type: WorkflowStepValueType }[];
+	value: unknown;
+	onChange: (value: unknown) => void;
+}) {
+	const held = (
+		typeof value === "object" && value !== null ? value : {}
+	) as Record<string, unknown>;
+	return (
+		<fieldset aria-label={label} className="flex flex-col gap-2">
+			{fields.map((field) => (
+				<StepValueField
+					key={field.name}
+					name={field.name}
+					label={field.name}
+					type={field.type}
+					value={held[field.name] ?? null}
+					onChange={(next) => onChange({ ...held, [field.name]: next })}
+				/>
+			))}
+		</fieldset>
+	);
+}
+
+function noteFor(kind: WorkflowStepValueType["kind"]): string | undefined {
+	if (kind === "network" || kind === "network_ref") {
+		return READS_A_NETWORK;
+	}
+	return kind === "unknown" ? NO_CONTROL : undefined;
+}
+
+// Only a single control takes the label through `for`; a group names itself.
+function isLabelled(type: WorkflowStepValueType): boolean {
+	return !["model", "attribute_changes"].includes(type.kind);
+}
+
+function readNumber(text: string, kind: string): number | null {
+	if (text === "") {
+		return null;
+	}
+	const held = Number(text);
+	return kind === "integer" ? Math.trunc(held) : held;
+}

@@ -186,9 +186,15 @@ workflow. The editor makes ids that obey both rules.
 
 ### An expression
 
-An expression field uses the syntax check and the completion of `src/lib/expressions`, as
-`ConstraintEditor` does on the network page. The modeller sees a syntax error as they type,
-and the check confirms the shape.
+An expression field uses the syntax check of `src/lib/expressions`, in `derived` mode, and
+shows its refusal on the control through `FieldControl`. The modeller sees a syntax error as
+they type, and the check of the whole workflow confirms the shape.
+
+**The field offers no completion.** `ConstraintEditor` on the network page completes a
+component type, a component name and an attribute by reading the network it edits. A
+workflow names a network variable, which a run pins to a network when it starts, so the
+editor has no network to read. A completion over a network therefore needs the modeller to
+choose one, which no milestone asks for.
 
 ### A run
 
