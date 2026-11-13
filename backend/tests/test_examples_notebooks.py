@@ -31,7 +31,7 @@ def _notebooks() -> list[Path]:
 def _list_notebook_params() -> list[Any]:
     """Each notebook as a test case. A Calliope notebook solves through Calliope, so it is
     a Calliope test. A PyPSA notebook is not marked for pypsa, so a host without pypsa
-    still fails it. A PyPSA coverage port is marked, and tests/conftest.py skips it unless
+    still fails it. A PyPSA coverage notebook is marked, and tests/conftest.py skips it unless
     --pypsa-coverage is given."""
     return [
         pytest.param(

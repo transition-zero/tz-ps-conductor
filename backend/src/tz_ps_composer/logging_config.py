@@ -1,9 +1,8 @@
 """Owns handler attachment for the packages that log: each calls
 logging.getLogger(__name__) and adds no handler beyond the NullHandler in its __init__.
 
-Every package that logs needs naming here. A package left out still logs, but to
-Python's lastResort handler - bare stderr, no timestamp or level, and unaffected
-by the configured levels - which reads as if it logged nothing.
+Every package that logs needs naming here. A package left out reaches the handlers only
+through the root, at WARNING and above.
 """
 
 from __future__ import annotations
@@ -119,6 +118,7 @@ class LoggingConfig(Config):
 
 _last_applied: LoggingConfig | None = None
 _export_handler: logging.Handler | None = None
+_root_handlers: list[logging.Handler] = []
 _lock = threading.Lock()
 
 
@@ -167,6 +167,7 @@ def configure_logging(config: LoggingConfig) -> None:
             _set_handlers(logging.getLogger(name), handlers, lowest_level)
         for name in _list_warning_only_logger_names():
             _set_handlers(logging.getLogger(name), handlers, logging.WARNING)
+        _set_root_handlers(handlers)
 
         _last_applied = effective
 
@@ -192,8 +193,10 @@ def configure_log_export(handler: logging.Handler | None) -> None:
             )
         ]
         _replace_handlers(
-            loggers, lambda handlers: [h for h in handlers if h is not previous] + added
+            [*loggers, logging.getLogger()],
+            lambda handlers: [h for h in handlers if h is not previous] + added,
         )
+        _root_handlers[:] = [h for h in _root_handlers if h is not previous] + added
 
 
 def _find_file(config: LoggingConfig) -> FileLoggingConfig | None:
@@ -220,6 +223,25 @@ def _remove_handlers(logger: logging.Logger) -> None:
         handler.close()
 
 
+def _set_root_handlers(handlers: list[logging.Handler]) -> None:
+    """The root takes every logger no package routes, and its handlers make the
+    ``logging.basicConfig`` that ``pypsa.Network()`` calls do nothing. A caller's own root
+    handlers stay. Its floor keeps a library nobody declared from filling the file."""
+    root = logging.getLogger()
+    _remove_root_handlers()
+    root.setLevel(logging.WARNING)
+    for handler in handlers:
+        root.addHandler(handler)
+    _root_handlers[:] = handlers
+
+
+def _remove_root_handlers() -> None:
+    root = logging.getLogger()
+    for handler in _root_handlers:
+        root.removeHandler(handler)
+    _root_handlers.clear()
+
+
 def configure_forwarded_logging(
     config: LoggingConfig, write_log_record: Callable[[logging.LogRecord], None]
 ) -> None:
@@ -235,6 +257,7 @@ def configure_forwarded_logging(
             logger.propagate = True
             logger.setLevel(_calculate_lowest_level(config))
         root = logging.getLogger()
+        _remove_root_handlers()
         _remove_forwarding_handlers(root)
         root.addHandler(_ForwardingHandler(write_log_record, _list_library_logger_names()))
         _last_applied = None
@@ -369,6 +392,7 @@ def clear_logging_handlers() -> None:
         logger.propagate = True
         logger.setLevel(logging.NOTSET)
         logger.addHandler(logging.NullHandler())
+    _remove_root_handlers()
     _remove_forwarding_handlers(logging.getLogger())
     for name in (*_THIRD_PARTY_LOGGER_NAMES, *_list_warning_only_logger_names()):
         logger = logging.getLogger(name)

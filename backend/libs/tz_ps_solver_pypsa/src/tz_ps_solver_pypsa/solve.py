@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_OPTIMAL_STATUS = "ok"
+_OPTIMAL_CONDITION = "optimal"
 
 
 def solve_handover(
@@ -167,7 +167,7 @@ def _optimize(
     finally:
         SPARSE_KIRCHHOFF_CHOSEN.reset(chosen)
         _clear_highs_log_file(pypsa_network.model, arguments.get("solver_name", HIGHS))
-    if status != _OPTIMAL_STATUS:
+    if condition != _OPTIMAL_CONDITION:
         raise SolveError(_as_failure_reason(condition), detail=f"pypsa solve {status}: {condition}")
     return time.monotonic() - started
 
