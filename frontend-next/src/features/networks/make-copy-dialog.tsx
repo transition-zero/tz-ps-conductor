@@ -65,6 +65,7 @@ export function MakeCopyDialog() {
 							<DialogDescription>{source.name}</DialogDescription>
 						</DialogHeader>
 						<MakeCopyLoader
+							key={`${source.project}/${source.name}`}
 							source={source}
 							onSubmittingChange={setSubmitting}
 							onDone={close}
@@ -150,13 +151,15 @@ function MakeCopyForm({
 			onSubmittingChange(true);
 			const name = value.name.trim();
 			try {
-				if (owned.length === 0)
+				if (owned.length === 0) {
 					await createProject
 						.mutateAsync({ data: { name: value.project } })
 						.catch((error) => {
 							if (!(error instanceof ApiError && error.status === 409))
 								throw error;
 						});
+					void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
+				}
 				const copy = await copyNetwork.mutateAsync({
 					project: source.project,
 					name: source.name,
@@ -172,11 +175,8 @@ function MakeCopyForm({
 					type: "success",
 				});
 				onDone();
-				for (const path of [
-					getListProjectsQueryKey()[0],
-					getListAllNetworksQueryKey()[0],
-				])
-					void invalidatePath(queryClient, path);
+				void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
+				void invalidatePath(queryClient, getListAllNetworksQueryKey()[0]);
 				void navigate({
 					to: "/projects/$project/networks/$name",
 					params: { project: copy.project, name: copy.name },

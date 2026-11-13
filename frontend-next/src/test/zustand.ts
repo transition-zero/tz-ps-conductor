@@ -16,6 +16,17 @@ const createUncurried = <T>(creator: Zustand.StateCreator<T>) => {
 export const create = (<T>(creator?: Zustand.StateCreator<T>) =>
 	creator ? createUncurried(creator) : createUncurried) as typeof actual.create;
 
+const createStoreUncurried = <T>(creator: Zustand.StateCreator<T>) => {
+	const store = actual.createStore(creator);
+	resets.add(() => store.setState(store.getInitialState(), true));
+	return store;
+};
+
+export const createStore = (<T>(creator?: Zustand.StateCreator<T>) =>
+	creator
+		? createStoreUncurried(creator)
+		: createStoreUncurried) as typeof actual.createStore;
+
 afterEach(() => {
 	act(() => {
 		for (const reset of resets) reset();

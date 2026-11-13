@@ -186,6 +186,77 @@ test("the store opens the same dialog from outside a row", async () => {
 	expect(await dialog.findByLabelText("Name")).toHaveValue("base · copy");
 });
 
+test("opening another network over the first shows the second one's form", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/projects" });
+	act(() => useMakeCopy.getState().open({ project: "vn", name: "peak" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	);
+	await dialog.findByLabelText("Name");
+	act(() => useMakeCopy.getState().open({ project: "gb", name: "base" }));
+	await userEvent.type(await dialog.findByLabelText("Name"), " edited");
+
+	// Act
+	act(() => useMakeCopy.getState().open({ project: "vn", name: "peak" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("peak · copy"),
+	);
+	expect(dialog.getByLabelText("Project")).toHaveTextContent("vn");
+});
+
+test("a new project made before a copy that fails is read by Home, and the retry copies into it", async () => {
+	// Arrange
+	home("_unassigned", ["_unassigned"]);
+	let projectReads = 0;
+	let fail = true;
+	server.use(
+		getListProjectsMockHandler(() => {
+			projectReads += 1;
+			return page([project("_unassigned", 0)]);
+		}),
+		http.post(
+			"*/projects/_unassigned/networks/base\\:copy",
+			async ({ request }) => {
+				if (fail)
+					return HttpResponse.json(
+						{ status: 500, detail: "The copy could not be written." },
+						{
+							status: 500,
+							headers: { "content-type": "application/problem+json" },
+						},
+					);
+				const data = (await request.json()) as NetworkCopy;
+				sent = { from: "_unassigned/base", data };
+				return HttpResponse.json(
+					getGetNetworkResponseMock({ project: data.project, name: data.name }),
+					{ status: 201 },
+				);
+			},
+		),
+	);
+	const { dialog } = await openFromRow();
+	const readsBefore = projectReads;
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"The copy could not be written.",
+	);
+	await waitFor(() => expect(projectReads).toBeGreaterThan(readsBefore));
+	fail = false;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
+
+	// Assert
+	await waitFor(() => expect(sent?.data.project).toBe("New Project 1"));
+	expect(created).toEqual([
+		{ name: "New Project 1" },
+		{ name: "New Project 1" },
+	]);
+});
+
 test("a copy of an Unassigned network with no other project proposes New Project 1 and creates it on submit", async () => {
 	// Arrange
 	home("_unassigned", ["_unassigned"]);
