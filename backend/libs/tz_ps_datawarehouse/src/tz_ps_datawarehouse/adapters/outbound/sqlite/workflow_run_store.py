@@ -147,6 +147,27 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         logger.info("workflow run %r ended %s", run_id, status.value)
         return RecordResult.APPLIED
 
+    def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        with self._engine.begin() as connection:
+            if not connection.execute(STATEMENTS.build_outputs_use(run_id, used_at)).rowcount:
+                _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        return RecordResult.APPLIED
+
+    def list_runs_with_unused_outputs(self, unused_since: datetime) -> list[WorkflowRunRecord]:
+        statement = STATEMENTS.build_unused_outputs_query(unused_since)
+        with self._engine.connect() as connection:
+            runs = [parse_workflow_run_or_none(row) for row in connection.execute(statement)]
+        return [run for run in runs if run is not None]
+
+    def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        with self._engine.begin() as connection:
+            if not connection.execute(STATEMENTS.build_outputs_deletion(run_id, used_at)).rowcount:
+                _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        logger.info("deleted the step outputs of workflow run %r", run_id)
+        return RecordResult.APPLIED
+
     def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:

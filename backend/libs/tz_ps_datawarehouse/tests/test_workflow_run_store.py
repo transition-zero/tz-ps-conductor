@@ -567,3 +567,83 @@ def test_of_two_runs_of_a_workflow_created_at_one_time_the_one_listed_first_is_i
 
     # Assert
     assert [run.run_id for run in listed] == [store.list(_DEMO)[0].run_id] == ["b"]
+
+
+def _end_run(store: WorkflowRunStore, run_id: str = _RUN) -> None:
+    store.create(run_id, _REQUEST, executor_id="executor-1")
+    store.record_outcome(run_id, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+
+def test_the_end_of_a_run_is_the_first_use_of_its_outputs(store: WorkflowRunStore) -> None:
+    _end_run(store)
+
+    record = store.get(_RUN)
+
+    assert record.outputs_used_at is not None
+    assert record.outputs_deleted_at is None
+
+
+def test_a_recorded_use_moves_the_time_of_the_last_use(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    first = store.get(_RUN).outputs_used_at
+    assert first is not None
+
+    assert store.record_outputs_used(_RUN, first + timedelta(days=1)) is RecordResult.APPLIED
+
+    assert store.get(_RUN).outputs_used_at == first + timedelta(days=1)
+
+
+def test_a_run_whose_outputs_nobody_used_since_the_limit_is_listed(
+    store: WorkflowRunStore,
+) -> None:
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    assert used_at is not None
+
+    listed = store.list_runs_with_unused_outputs(used_at + timedelta(seconds=1))
+
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_live_run_is_never_listed_as_unused_whatever_its_age(store: WorkflowRunStore) -> None:
+    """A run can wait any time for a process with its step package, and a read of its
+    preview while it waits must not make it a candidate."""
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outputs_used(_RUN, _STARTED)
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert listed == []
+
+
+def test_a_run_whose_outputs_are_deleted_is_not_listed_again(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    unused_since = datetime(2099, 1, 1, tzinfo=UTC)
+
+    assert store.mark_outputs_deleted(_RUN, used_at) is RecordResult.APPLIED
+
+    assert store.list_runs_with_unused_outputs(unused_since) == []
+    assert store.get(_RUN).outputs_deleted_at is not None
+
+
+def test_a_use_the_sweep_did_not_read_refuses_the_deletion(store: WorkflowRunStore) -> None:
+    """The read wins, or it raises; never half a run."""
+    _end_run(store)
+    read_by_the_sweep = store.get(_RUN).outputs_used_at
+    assert read_by_the_sweep is not None
+    store.record_outputs_used(_RUN, read_by_the_sweep + timedelta(days=1))
+
+    assert store.mark_outputs_deleted(_RUN, read_by_the_sweep) is RecordResult.CONFLICT
+
+    assert store.get(_RUN).outputs_deleted_at is None
+
+
+def test_a_recorded_use_after_the_deletion_conflicts(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    store.mark_outputs_deleted(_RUN, used_at)
+
+    result = store.record_outputs_used(_RUN, datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert result is RecordResult.CONFLICT

@@ -5,11 +5,18 @@ import copy
 from collections.abc import Callable, Generator, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Final
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import StepPreview, StepRecord, WorkflowRunState, WorkflowRunStatus
+from tz_ps_models import (
+    RecordResult,
+    StepPreview,
+    StepRecord,
+    WorkflowRunState,
+    WorkflowRunStatus,
+)
 
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
@@ -17,6 +24,7 @@ from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._step_previews import StepPreviews
+from tz_ps_workflow.errors import StepOutputExpiredError
 
 DEFAULT_POLL_SECONDS: Final = 1.0
 
@@ -94,12 +102,30 @@ class WorkflowRun:
     def get_step_output(self, step_key: str) -> object:
         """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
         keeps none, so it raises StepOutputNotRecordedError."""
+        self._record_outputs_used()
         return self._get_contents().outputs.read_output(step_key)
 
     def get_step_preview(self, step_key: str) -> StepPreview:
         """The first rows of the step's output, which every step that answered has, a
-        RECOMPUTE step included. Raises StepPreviewNotFoundError."""
+        RECOMPUTE step included. Raises StepPreviewNotFoundError, or StepOutputExpiredError
+        once the sweep has deleted the run's outputs."""
+        self._record_outputs_used()
         return self._get_contents().previews.read_preview(step_key)
+
+    def _record_outputs_used(self) -> None:
+        """A read keeps the run's outputs another cache time, or learns that they are
+        gone."""
+        if self._store.record_outputs_used(self._run_id, datetime.now(UTC)) is (
+            RecordResult.CONFLICT
+        ):
+            raise self._build_expired_error()
+
+    def _build_expired_error(self) -> StepOutputExpiredError:
+        deleted_at = self._store.get(self._run_id).outputs_deleted_at
+        return StepOutputExpiredError(
+            f"the outputs of the run {self._run_id!r} were deleted on {deleted_at}, a cache "
+            "time after their last use; save an output to keep it"
+        )
 
     def _read_status_inputs(
         self,

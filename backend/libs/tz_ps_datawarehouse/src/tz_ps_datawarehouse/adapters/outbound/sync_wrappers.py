@@ -531,6 +531,21 @@ class SyncWorkflowRunStore:
             self._store.record_outcome(run_id, held_by, status, note)
         )
 
+    def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_outputs_used(run_id, used_at)
+        )
+
+    def list_runs_with_unused_outputs(self, unused_since: datetime) -> list[WorkflowRunRecord]:
+        return self._loop_thread.run_until_complete(
+            self._store.list_runs_with_unused_outputs(unused_since)
+        )
+
+    def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.mark_outputs_deleted(run_id, used_at)
+        )
+
     def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:

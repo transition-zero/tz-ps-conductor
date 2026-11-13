@@ -55,6 +55,12 @@ class DurableConfig(Config):
     heartbeat_seconds: float = Field(default=10.0, gt=0.0)
     takeover_seconds: float = Field(default=300.0, gt=0.0)
 
+    # The least-recently-used cache of a run's step outputs. The take-over loop sweeps every
+    # output_sweep_seconds, and deletes the outputs of each ended run that nobody used for
+    # step_output_days.
+    step_output_days: float = Field(default=7.0, gt=0.0)
+    output_sweep_seconds: float = Field(default=3600.0, gt=0.0)
+
     @model_validator(mode="after")
     def _validate_takeover_after_heartbeats(self) -> Self:
         if self.takeover_seconds <= self.heartbeat_seconds:

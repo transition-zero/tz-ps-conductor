@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
@@ -88,6 +89,23 @@ class WorkflowRunStore(Protocol):
         when ``note`` holds the NUL character, writing nothing either way."""
         ...
 
+    def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        """Moves the time of the last use of the run's step outputs. CONFLICT once the sweep
+        has deleted them, so a read either keeps the run another cache time or learns that it
+        is gone."""
+        ...
+
+    def list_runs_with_unused_outputs(self, unused_since: datetime) -> list[WorkflowRunRecord]:
+        """Each ended run whose step outputs are still there and whose last use is before
+        ``unused_since``, the least recently used first. A live run is never listed, whatever
+        its age, so no deletion by a clock can reach a run that a replay continues."""
+        ...
+
+    def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        """Marks the run's step outputs deleted, guarded on ``used_at`` still being the last
+        use. CONFLICT when a read moved it, or when they are already marked."""
+        ...
+
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
     def list(
@@ -132,6 +150,14 @@ class AsyncWorkflowRunStore(Protocol):
     async def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
     ) -> RecordResult: ...
+
+    async def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult: ...
+
+    async def list_runs_with_unused_outputs(
+        self, unused_since: datetime
+    ) -> list[WorkflowRunRecord]: ...
+
+    async def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult: ...
 
     async def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None

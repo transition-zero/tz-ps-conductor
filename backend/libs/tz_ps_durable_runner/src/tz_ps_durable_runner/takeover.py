@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from dbos import DBOS, WorkflowStatusString
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
@@ -21,6 +22,22 @@ logger = logging.getLogger(__name__)
 _STOP_SECONDS = 10.0
 
 _ENDED_WITHOUT_ITS_END = "its durable workflow ended before the run recorded its end"
+
+
+@dataclass
+class OutputSweep:
+    """When the sweep of unused step outputs last ran, held across cycles because a cycle
+    runs far more often than the sweep. ``swept_at`` of 0 makes the first cycle sweep."""
+
+    interval_seconds: float
+    step_output_seconds: float
+    swept_at: float = 0.0
+
+    def is_due(self, now: float) -> bool:
+        return now - self.swept_at >= self.interval_seconds
+
+    def build_limit(self) -> datetime:
+        return datetime.now(UTC) - timedelta(seconds=self.step_output_seconds)
 
 
 @dataclass(frozen=True)
@@ -39,6 +56,7 @@ class TakeOver:
     submit_taken_over_run: Callable[[str], bool]
     holds_run_workflow: Callable[[str], bool]
     stranded_run_ids: set[str]
+    output_sweep: OutputSweep
 
     def run_cycle(self) -> None:
         now = time.time()
@@ -47,7 +65,22 @@ class TakeOver:
         self._submit_workflows_of_stopped_executors(since)
         self._submit_unowned_runs(since)
         self._submit_stranded_runs()
+        self._discard_unused_outputs(now)
         self.heartbeats.discard_beats_before(since)
+
+    def _discard_unused_outputs(self, now: float) -> None:
+        """A step output is deleted by a clock, once its run has ended. A handover is not:
+        ``tz_ps_runner.handover.discard_orphan_handovers`` says why."""
+        if self.workflow_runs is None or not self.output_sweep.is_due(now):
+            return
+        self.output_sweep.swept_at = now
+        try:
+            deleted = self.workflow_runs.discard_unused_outputs(self.output_sweep.build_limit())
+        except Exception:
+            logger.exception("the sweep of unused step outputs failed")
+            return
+        if deleted:
+            logger.info("deleted the step outputs of %d unused workflow runs", len(deleted))
 
     def _list_live_executor_ids(self, since: float) -> set[str]:
         """Read after the work it is checked against: an executor beats before it starts any
@@ -139,11 +172,15 @@ class TakeOverLoop:
     ``stop``. A cycle that raises is logged, and the next one runs."""
 
     def __init__(
-        self, build_take_over: Callable[[set[str]], TakeOver], interval_seconds: float
+        self,
+        build_take_over: Callable[[set[str], OutputSweep], TakeOver],
+        interval_seconds: float,
+        output_sweep: OutputSweep,
     ) -> None:
         self._build_take_over = build_take_over
         self._stranded_run_ids: set[str] = set()
         self._interval_seconds = interval_seconds
+        self._output_sweep = output_sweep
         self._stopped = threading.Event()
         self._thread = threading.Thread(target=self._run, name="durable-take-over", daemon=True)
 
@@ -157,7 +194,7 @@ class TakeOverLoop:
     def _run(self) -> None:
         while not self._stopped.is_set():
             try:
-                self._build_take_over(self._stranded_run_ids).run_cycle()
+                self._build_take_over(self._stranded_run_ids, self._output_sweep).run_cycle()
             except Exception:
                 logger.exception("a take-over cycle failed")
             self._stopped.wait(self._interval_seconds)
