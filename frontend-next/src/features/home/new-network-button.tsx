@@ -49,10 +49,12 @@ export function NewNetworkButton({
 						<PlusIcon />
 						{t`Blank network`}
 					</DropdownMenuItem>
-					<DropdownMenuItem disabled={!onCopy} onClick={onCopy}>
-						<CopyIcon />
-						{t`Copy a network…`}
-					</DropdownMenuItem>
+					{onCopy && (
+						<DropdownMenuItem onClick={onCopy}>
+							<CopyIcon />
+							{t`Copy a network…`}
+						</DropdownMenuItem>
+					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
 		</span>

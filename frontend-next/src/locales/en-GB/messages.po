@@ -223,6 +223,7 @@ msgstr "Buses"
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
+#: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
@@ -282,6 +283,10 @@ msgstr "Contains"
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
 msgstr "Copies that version's inputs. Drafts, results and History stay with the original."
 
+#: src/features/networks/copy-network-picker.tsx
+msgid "Copy a network"
+msgstr "Copy a network"
+
 #: src/features/home/new-network-button.tsx
 msgid "Copy a network…"
 msgstr "Copy a network…"
@@ -310,6 +315,10 @@ msgstr "Could not delete the network. Try again."
 #: src/features/projects/project-card.tsx
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
+
+#: src/features/networks/copy-network-picker.tsx
+msgid "Could not load the networks. Try again."
+msgstr "Could not load the networks. Try again."
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Could not load this network. Try again."
@@ -770,6 +779,7 @@ msgid "Network menu"
 msgstr "Network menu"
 
 #: src/features/home/recent-networks.tsx
+#: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/networks-table.tsx
 msgid "Networks"
 msgstr "Networks"
@@ -792,10 +802,18 @@ msgstr "New network"
 msgid "New project"
 msgstr "New project"
 
+#: src/features/networks/copy-network-picker.tsx
+msgid "Next"
+msgstr "Next"
+
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
 msgid "No networks match “{0}”"
 msgstr "No networks match “{0}”"
+
+#: src/features/networks/copy-network-picker.tsx
+msgid "No networks match “{query}”"
+msgstr "No networks match “{query}”"
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
@@ -997,6 +1015,7 @@ msgstr "Running"
 msgid "Saved v{0}"
 msgstr "Saved v{0}"
 
+#: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
 msgstr "Search networks"
