@@ -1413,7 +1413,7 @@ test("closing a sheet whose expression was changed asks to discard, and Keep edi
 	const box = within(sheet).getByLabelText("Expression");
 	await userEvent.click(box);
 	await userEvent.paste("1");
-	await userEvent.keyboard("{Escape}");
+	await userEvent.tab();
 
 	// Act
 	await userEvent.keyboard("{Escape}");
@@ -1460,7 +1460,8 @@ test("typing and then undoing closes the sheet without asking", async () => {
 	});
 	const box = within(sheet).getByLabelText("Expression");
 	await userEvent.click(box);
-	await userEvent.keyboard("{End}1{Backspace}{Escape}");
+	await userEvent.keyboard("{End}1{Backspace}");
+	await userEvent.tab();
 
 	// Act
 	await userEvent.keyboard("{Escape}");
