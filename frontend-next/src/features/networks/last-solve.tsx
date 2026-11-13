@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
 import { getListAllNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect } from "react";
 import { RUN_POLL_MS, RUN_STATUS_DOT } from "@/features/runs/constants";
@@ -37,10 +38,11 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 		run !== undefined && !isFetching && !isUnfinished(run) ? dataUpdatedAt : 0;
 	useEffect(() => {
 		if (endedAt)
-			void queryClient.invalidateQueries(
-				{ queryKey: [getListAllNetworksQueryKey()[0]] },
-				{ cancelRefetch: false },
-			);
+			for (const key of [getListAllNetworksQueryKey, getListProjectsQueryKey])
+				void queryClient.invalidateQueries(
+					{ queryKey: [key()[0]] },
+					{ cancelRefetch: false },
+				);
 	}, [endedAt, queryClient]);
 
 	const shown =

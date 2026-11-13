@@ -504,6 +504,7 @@ test("a network the list reports queued reads Running from its own run, and its 
 	await waitFor(() => expect(served.runReads).toHaveLength(1));
 	served.networks = [network("solving", { status: "failed" }), settledNetwork];
 	served.latest = run("first", "failed", 1);
+	const projectReads = listProjectsUrls.length;
 
 	// Act
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
@@ -513,6 +514,7 @@ test("a network the list reports queued reads Running from its own run, and its 
 		expect(await lastSolves()).toEqual(["Failed", "Succeeded"]),
 	);
 	expect(served.networkReads).toBe(2);
+	expect(listProjectsUrls).toHaveLength(projectReads + 1);
 	const settled = served.runReads.length;
 	await act(() => vi.advanceTimersByTimeAsync(20_000));
 	expect(served.runReads).toHaveLength(settled);
