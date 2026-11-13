@@ -197,7 +197,7 @@ Under any option, the durable workflow splits `_import_staged_file` into a read 
 
 ### Frontend (`frontend-next/`)
 
-- **Overlays:** `src/features/networks/new-network-store.ts` (Zustand, per #1672's overlay rule) holds `{dialog: "blank" | "import" | "copy" | null, project?, open(dialog, project?), close()}`. The three dialogs are mounted once in `src/routes/_shell.tsx`. The project page and the Networks page call `open` with their project when those epics build them.
+- **Overlays:** `src/features/networks/use-new-network.ts` (a Zustand store, per #1672's overlay rule, named `use-*.ts` as lint requires of a hook) holds `{dialog: "blank" | "import" | "copy" | null, project?, open(dialog, project?), close()}`. The three dialogs are mounted once in `src/routes/_shell.tsx`. The project page and the Networks page call `open` with their project when those epics build them.
 - **Time axis:** `src/features/networks/time-axis/`, holding `timesteps.ts` ported from `frontend/` as-is with its tests, `TimeAxisFields` in variant G's layout, and a segmented control added to `src/ui` (`toggle-group` from shadcn, restyled).
 - **Blank:** `new-blank-network-dialog.tsx`, holding Name, "+ Add description", Framework when needed, Project and Project name, and the time axis. It uses TanStack Form, calls `create_project` when New project is chosen, then `create_network`, then goes to the network's Overview. On success it invalidates `list_all_networks`, `list_projects` and the project's networks.
 - **Import:** `import-network-dialog.tsx` uploads with `import_network`, polls `get_import` every 1,000 ms until the import settles, and calls `cancel_import`.
