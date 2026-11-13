@@ -86,12 +86,12 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 			<div className="relative">
 				<SearchIcon className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-foreground-secondary" />
 				<Input
-					type="search"
+					type="text"
 					autoFocus
 					value={search}
 					placeholder={t`Search networks`}
 					aria-label={t`Search networks`}
-					className="h-10 rounded-lg border-transparent bg-muted ps-9"
+					className="h-10 rounded-lg border-transparent bg-background ps-9 focus-visible:border-transparent focus-visible:ring-0"
 					onChange={(event) => setSearch(event.target.value)}
 				/>
 			</div>
@@ -101,7 +101,7 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 						t`Could not load the networks. Try again.`}
 				</p>
 			) : (
-				<ScrollArea className="max-h-70">
+				<ScrollArea className="-mt-2 max-h-70">
 					<fieldset
 						aria-label={t`Networks`}
 						aria-busy={!loaded}
@@ -110,7 +110,7 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 						{networks.data === undefined &&
 							PLACEHOLDERS.map((key) => (
 								<div key={key} className="flex h-10 items-center px-3">
-									<Skeleton className="h-4 w-full" />
+									<Skeleton className="h-4 w-full bg-secondary" />
 								</div>
 							))}
 						{loaded && rows.length === 0 && (
@@ -127,8 +127,8 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 									type="button"
 									aria-pressed={selected}
 									className={cn(
-										"flex min-h-10 w-full items-center gap-3 rounded-md px-3 py-2 text-start transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
-										selected && "bg-muted",
+										"flex min-h-10 w-full items-center gap-3 rounded-md px-3 py-2 text-start transition-colors outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50",
+										selected && "bg-accent",
 									)}
 									onClick={() =>
 										setChosen({ project: row.project, name: row.name })
@@ -137,7 +137,7 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 									<span className="min-w-0 flex-1 truncate font-medium">
 										{row.name}
 									</span>
-									<span className="max-w-2/5 shrink-0 truncate text-foreground-secondary">
+									<span className="max-w-9/20 shrink-0 truncate text-foreground-secondary">
 										{row.project}
 									</span>
 									{selected && <CheckIcon className="size-4 shrink-0" />}

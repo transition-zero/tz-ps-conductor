@@ -40,7 +40,7 @@ export function NewNetworkButton({
 				>
 					<ChevronDownIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
+				<DropdownMenuContent align="end" className="w-70">
 					<DropdownMenuItem disabled={!onImport} onClick={onImport}>
 						<FileUpIcon />
 						{t`Import a network…`}

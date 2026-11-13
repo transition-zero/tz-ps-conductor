@@ -150,7 +150,10 @@ test("typing filters the rows by name, ignoring case", async () => {
 	await dialog.findByRole("button", { name: /Peak demand/ });
 
 	// Act
-	await userEvent.type(dialog.getByRole("searchbox"), "ZONAL");
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Search networks" }),
+		"ZONAL",
+	);
 
 	// Assert
 	expect(rowNames(dialog)).toEqual(["Zonal 2030"]);
@@ -162,7 +165,10 @@ test("a search that matches nothing says so", async () => {
 	await dialog.findByRole("button", { name: /Peak demand/ });
 
 	// Act
-	await userEvent.type(dialog.getByRole("searchbox"), "  nope ");
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Search networks" }),
+		"  nope ",
+	);
 
 	// Assert
 	expect(dialog.getByText("No networks match “nope”")).toBeVisible();
@@ -178,7 +184,10 @@ test("a network on a later page is found", async () => {
 	const { dialog } = await openPicker();
 
 	// Act
-	await userEvent.type(dialog.getByRole("searchbox"), "Network 249");
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Search networks" }),
+		"Network 249",
+	);
 
 	// Assert
 	expect(
