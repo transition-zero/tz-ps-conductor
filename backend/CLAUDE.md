@@ -192,7 +192,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tz_ps_datawarehouse.warehouses`.
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_composer.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
-  library's records never reach the file, even at `WARNING`.
+  library reaches the file through the root, so when a solver lowers its logger for the
+  run log, its detail fills the process log too.
 - **A network is strict when it is built or imported, and lenient when it is loaded.**
   `Network(name, framework)`, its `framework_name` and `framework` setters, and
   `import_network` and `load_network_file` given a name refuse a framework nothing
@@ -210,9 +211,6 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   handlers stop receiving their records. In the test process the autouse
   `registry_without_discovery` turns discovery off, so a test of discovery on a registry
   read runs in a child process, as `tests/test_framework_discovery.py` does.
-- **The first `pypsa.Network()` in a process calls `logging.basicConfig(level=INFO)`.** A
-  logger the composer does not route then prints its INFO records bare on stderr; that is
-  not a routing fault in ours, which stop propagating.
 
 ### Package boundaries
 
