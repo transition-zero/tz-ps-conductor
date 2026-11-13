@@ -25,11 +25,14 @@ export interface StepValueFieldProps {
 	type: WorkflowStepValueType;
 	value: unknown;
 	onChange: (value: unknown) => void;
+	// The names of the variables a reference may name. Without them a reference kind
+	// shows a note alone, because a workflow with no variable has nothing to point at.
+	references?: readonly string[];
 }
 
 export function StepValueField(props: StepValueFieldProps) {
 	const id = useId();
-	const note = noteFor(props.type.kind);
+	const note = noteFor(props.type.kind, props.references);
 	if (note !== undefined) {
 		return (
 			<FieldRow id={id} label={props.label} isLabelled={false}>
@@ -50,6 +53,7 @@ function StepValueControl({
 	type,
 	value,
 	onChange,
+	references,
 }: StepValueFieldProps & { id: string }) {
 	switch (type.kind) {
 		case "boolean":
@@ -79,6 +83,16 @@ function StepValueControl({
 					id={id}
 					label={label}
 					values={type.allowed_values ?? []}
+					value={value}
+					onChange={onChange}
+				/>
+			);
+		case "network_ref":
+			return (
+				<ReferenceControl
+					id={id}
+					label={label}
+					names={references ?? []}
 					value={value}
 					onChange={onChange}
 				/>
@@ -207,11 +221,52 @@ function ModelControl({
 	);
 }
 
-function noteFor(kind: WorkflowStepValueType["kind"]): string | undefined {
-	if (kind === "network" || kind === "network_ref") {
+function noteFor(
+	kind: WorkflowStepValueType["kind"],
+	references: readonly string[] | undefined,
+): string | undefined {
+	if (kind === "network") {
 		return READS_A_NETWORK;
 	}
+	if (kind === "network_ref") {
+		return references === undefined || references.length === 0
+			? READS_A_NETWORK
+			: undefined;
+	}
 	return kind === "unknown" ? NO_CONTROL : undefined;
+}
+
+function ReferenceControl({
+	id,
+	label,
+	names,
+	value,
+	onChange,
+}: {
+	id: string;
+	label: string;
+	names: readonly string[];
+	value: unknown;
+	onChange: (value: unknown) => void;
+}) {
+	const held = (value as { $var?: string } | null)?.$var ?? null;
+	return (
+		<Select
+			value={held}
+			onValueChange={(next) => next !== null && onChange({ $var: next })}
+		>
+			<SelectTrigger aria-label={label} id={id}>
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				{names.map((name) => (
+					<SelectItem key={name} value={name}>
+						{name}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
 }
 
 // Only a single control takes the label through `for`; a group names itself.
