@@ -83,8 +83,10 @@ from tz_ps_composer import (
     get_runner,
     get_warehouse,
     start_root_lock,
+    start_run_history_sweep,
     stop_persistence,
     stop_root_lock,
+    stop_run_history_sweep,
     stop_runner,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
@@ -766,6 +768,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # framework package, so a create-component request cannot arrive before the
         # vocabulary exists.
         await asyncio.to_thread(get_runner)
+        # After the runner, which is what the sweep deletes a run's durable records through.
+        start_run_history_sweep()
         yield
     except BaseException:
         await _stop_dependencies_after_a_failure()
@@ -777,6 +781,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
 async def _stop_dependencies() -> None:
     # A worker thread for each: the final flush is network I/O, and DBOS refuses a running loop.
     try:
+        # Before the runner, which the sweep deletes a run's durable records through.
+        stop_run_history_sweep()
         await asyncio.to_thread(stop_runner)
     finally:
         try:
@@ -792,7 +798,13 @@ async def _stop_dependencies_after_a_failure() -> None:
     """Logs a failed stop rather than raising it, so it cannot replace the error that is
     the reason the lifespan is ending. The runner stops before the warehouse, because
     get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse."""
-    for stop in (stop_runner, stop_persistence, stop_telemetry, stop_root_lock):
+    for stop in (
+        stop_run_history_sweep,
+        stop_runner,
+        stop_persistence,
+        stop_telemetry,
+        stop_root_lock,
+    ):
         try:
             await asyncio.to_thread(stop)
         except Exception:

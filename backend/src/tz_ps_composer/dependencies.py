@@ -73,7 +73,7 @@ from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_composer.root_lock import RootLock
-from tz_ps_composer.run_history import RETENTION_BY_PLAN, RunHistoryConfig
+from tz_ps_composer.run_history import RETENTION_BY_PLAN, RunHistoryConfig, RunHistorySweep
 from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
 from tz_ps_composer.visible_memory import read_visible_memory_bytes
@@ -100,6 +100,7 @@ _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
 _root_lock: RootLock | None = None
 _workflow_runs: WorkflowRuns | None = None
+_run_history_sweep: RunHistorySweep | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
@@ -378,6 +379,7 @@ def clear_dependencies() -> None:
     global _sections, _object_store, _frameworks_discovered, _workflow_runs
     with _lock:
         try:
+            stop_run_history_sweep()
             stop_runner()
         finally:
             try:
@@ -389,6 +391,7 @@ def clear_dependencies() -> None:
                 _sections = None
                 _object_store = None
                 _workflow_runs = None
+                _run_history_sweep = None
 
 
 def build_logging_config() -> LoggingConfig:
@@ -567,6 +570,39 @@ def build_capabilities() -> Capabilities:
 
 def get_run_retention() -> RunRetention:
     return RETENTION_BY_PLAN[get_config(RunHistoryConfig).plan]
+
+
+def start_run_history_sweep() -> None:
+    """Only the process that holds the storage root sweeps: a notebook must not delete a
+    run record with the plan of its own config. The engine is built here and not in the
+    first sweep, so opening the storage cannot outlast a shutdown that waits on the
+    thread. Nothing starts where no package announces an engine."""
+    global _run_history_sweep
+    with _lock:
+        if _root_lock is None or is_run_history_sweep_running():
+            return
+        runs = get_workflow_runs()
+        if runs is None:
+            return
+        retention = get_run_retention()
+        _run_history_sweep = RunHistorySweep(
+            lambda now: runs.discard_expired_runs(retention, now),
+            get_config(RunHistoryConfig).sweep_seconds,
+        )
+        _run_history_sweep.start()
+
+
+def stop_run_history_sweep() -> None:
+    """The stopped sweep is kept, not cleared, so ``is_run_history_sweep_running`` answers
+    for the thread itself: a cleared handle would read as stopped while the thread ran on."""
+    with _lock:
+        if _run_history_sweep is not None:
+            _run_history_sweep.stop()
+
+
+def is_run_history_sweep_running() -> bool:
+    with _lock:
+        return _run_history_sweep is not None and _run_history_sweep.is_running
 
 
 def _read_raw_sections() -> dict[str, object]:

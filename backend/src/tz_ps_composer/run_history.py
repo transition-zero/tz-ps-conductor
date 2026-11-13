@@ -1,12 +1,16 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-from datetime import timedelta
+import logging
+import threading
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import ClassVar, Final
 
 from pydantic import Field
 from tz_ps_models import Config, RunRetention
+
+logger = logging.getLogger(__name__)
 
 _KEPT_DAYS: Final = 30
 
@@ -32,3 +36,37 @@ RETENTION_BY_PLAN: Final[Mapping[Plan, RunRetention]] = {
     Plan.FREE: RunRetention(kept_for=timedelta(days=_KEPT_DAYS), keeps_earlier_runs=False),
     Plan.PAID: RunRetention(kept_for=timedelta(days=_KEPT_DAYS), keeps_earlier_runs=True),
 }
+
+
+_STOP_SECONDS: Final = 5.0
+
+
+class RunHistorySweep:
+    """Sweeps at once and then every ``interval_seconds``, on a daemon thread, until
+    ``stop``. A sweep that raises is logged, and the next one runs: the record of each run
+    it did not reach is still there, so the next sweep finishes the work."""
+
+    def __init__(self, discard: Callable[[datetime], object], interval_seconds: float) -> None:
+        self._discard = discard
+        self._interval_seconds = interval_seconds
+        self._stopped = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="run-history-sweep", daemon=True)
+
+    @property
+    def is_running(self) -> bool:
+        return self._thread.is_alive()
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stopped.set()
+        self._thread.join(timeout=_STOP_SECONDS)
+
+    def _run(self) -> None:
+        while not self._stopped.is_set():
+            try:
+                self._discard(datetime.now(UTC))
+            except Exception:
+                logger.exception("a run history sweep failed")
+            self._stopped.wait(self._interval_seconds)
