@@ -88,7 +88,7 @@ _NETWORK_READS = (
     "get_output_series_index",
     "get_version",
     "list_versions",
-    "list_records",
+    "list_summaries",
     "read_run_values",
 )
 
