@@ -5,7 +5,15 @@ import hashlib
 import itertools
 import json
 import math
-from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Coroutine,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
@@ -1887,15 +1895,21 @@ def _find_curve_failures(
     return ()
 
 
-@router.post(
-    "/projects/{project}/networks/{name}/components/{type}",
-    operation_id="create_component",
-    status_code=status.HTTP_201_CREATED,
-    response_model=schemas.ComponentWrite,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
-    tags=["components"],
-    description="Append one component to the network and save a new version.",
-)
+class _JsonBodyRoute(APIRoute):
+    """Refuses a body that is not JSON before FastAPI decodes it, which it does ahead of
+    any dependency."""
+
+    @override
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def run_validated_handler(request: Request) -> Response:
+            _validate_media_type(request)
+            return await handler(request)
+
+        return run_validated_handler
+
+
 def create_component(
     project: ProjectSegment,
     name: NetworkNameSegment,
@@ -1936,6 +1950,20 @@ def create_component(
         warnings=[*_list_reference_warnings(network), *_list_capacity_warnings([component])],
         removed=[],
     )
+
+
+router.add_api_route(
+    "/projects/{project}/networks/{name}/components/{type}",
+    create_component,
+    methods=["POST"],
+    operation_id="create_component",
+    status_code=status.HTTP_201_CREATED,
+    response_model=schemas.ComponentWrite,
+    responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 503),
+    tags=["components"],
+    description="Append one component to the network and save a new version.",
+    route_class_override=_JsonBodyRoute,
+)
 
 
 @router.delete(
@@ -3520,6 +3548,7 @@ def _build_import_resource(
             )
             for warning in (outcome.warnings if outcome else ())
         ],
+        dropped_warnings=outcome.dropped_warnings if outcome else 0,
     )
 
 

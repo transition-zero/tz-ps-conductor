@@ -141,6 +141,7 @@ IMPORTS = Table(
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", String, nullable=True),
     Column("warnings", Text, nullable=True),
+    Column("dropped_warnings", Integer, nullable=False, server_default="0"),
 )
 
 WORKFLOW_RUNS = Table(

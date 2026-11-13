@@ -618,6 +618,7 @@ def _(lifecycle_context: LifecycleContext, file_name: str) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     body = _body(lifecycle_context)
     assert body["warnings"] == [], body
+    assert body["dropped_warnings"] == 0, body
 
 
 @then(
