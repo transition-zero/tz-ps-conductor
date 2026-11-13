@@ -54,7 +54,7 @@ test("typing a name and pressing Create project creates it, says so and opens it
 	const create = dialog.getByRole("button", { name: "Create project" });
 	expect(create).toBeDisabled();
 	await userEvent.type(dialog.getByLabelText("Name"), " Vietnam ");
-	await userEvent.type(dialog.getByLabelText("Description"), "Coal exit");
+	await userEvent.type(dialog.getByLabelText("Description"), " Coal exit ");
 	const readsBefore = projectReads;
 
 	// Act
@@ -86,6 +86,100 @@ test("Enter in the name field submits", async () => {
 	);
 });
 
+test("Enter in the description submits, and Shift+Enter starts a new line", async () => {
+	// Arrange
+	let sent: ProjectCreate | undefined;
+	server.use(
+		getCreateProjectMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return getGetProjectResponseMock({ name: "Vietnam" });
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	await userEvent.type(dialog.getByLabelText("Name"), "Vietnam");
+
+	// Act
+	await userEvent.type(
+		dialog.getByLabelText("Description"),
+		"Coal{Shift>}{Enter}{/Shift}exit{Enter}",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Vietnam"),
+	);
+	expect(sent?.description).toBe("Coal\nexit");
+});
+
+test("the dialog stays open while the project is being created, and one request is sent", async () => {
+	// Arrange
+	let posts = 0;
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getCreateProjectMockHandler(async () => {
+			posts += 1;
+			await answered;
+			return getGetProjectResponseMock({ name: "Vietnam" });
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await userEvent.type(name, "Vietnam{Enter}");
+	await waitFor(() => expect(posts).toBe(1));
+
+	// Act
+	await userEvent.type(name, "{Enter}");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "New project" })).toBeVisible();
+	expect(dialog.queryByRole("button", { name: "Close" })).toBeNull();
+	answer();
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Vietnam"),
+	);
+	expect(posts).toBe(1);
+});
+
+test("a taken name answered after the name changed does not mark the new name", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.post("*/projects", async () => {
+			await answered;
+			return HttpResponse.json(
+				{ type: "/problems/project-exists", status: 409, detail: "taken" },
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	const { dialog } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await userEvent.type(name, "Vietnam{Enter}");
+	await userEvent.clear(name);
+	await userEvent.type(name, "Thailand");
+
+	// Act
+	answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: "Create project" }),
+		).toBeEnabled(),
+	);
+	expect(name).toBeValid();
+});
+
 test("a taken name shows its error on the name field and keeps what was typed", async () => {
 	// Arrange
 	server.use(
@@ -108,10 +202,11 @@ test("a taken name shows its error on the name field and keeps what was typed", 
 	await userEvent.click(dialog.getByRole("button", { name: "Create project" }));
 
 	// Assert
-	expect(
-		await dialog.findByText("A project of that name already exists."),
-	).toBeVisible();
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A project of that name already exists.",
+	);
 	expect(name).toBeInvalid();
+	expect(name).toBeRequired();
 	expect(name).toHaveAccessibleDescription(
 		"A project of that name already exists.",
 	);

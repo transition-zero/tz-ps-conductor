@@ -30,16 +30,33 @@ export function NewProjectDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const [submitting, setSubmitting] = useState(false);
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-130">
-				{open && <NewProjectForm onDone={() => onOpenChange(false)} />}
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next || !submitting) onOpenChange(next);
+			}}
+		>
+			<DialogContent className="sm:max-w-130" showCloseButton={!submitting}>
+				{open && (
+					<NewProjectForm
+						onSubmittingChange={setSubmitting}
+						onDone={() => onOpenChange(false)}
+					/>
+				)}
 			</DialogContent>
 		</Dialog>
 	);
 }
 
-function NewProjectForm({ onDone }: { onDone: () => void }) {
+function NewProjectForm({
+	onSubmittingChange,
+	onDone,
+}: {
+	onSubmittingChange: (submitting: boolean) => void;
+	onDone: () => void;
+}) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -51,10 +68,12 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 		defaultValues: { name: "", description: "" },
 		onSubmit: async ({ value }) => {
 			setProblem(undefined);
+			onSubmittingChange(true);
+			const name = value.name.trim();
 			try {
 				const created = await createProject.mutateAsync({
 					data: {
-						name: value.name.trim(),
+						name,
 						description: value.description.trim(),
 					},
 				});
@@ -66,22 +85,29 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 					params: { project: created.name },
 				});
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 409) setTaken(true);
+				if (error instanceof ApiError && error.status === 409)
+					setTaken(form.state.values.name.trim() === name);
 				else
 					setProblem(
 						problemOf(error)?.detail ??
 							t`Could not create the project. Try again.`,
 					);
+			} finally {
+				onSubmittingChange(false);
 			}
 		},
 	});
+
+	const submit = () => {
+		if (!form.state.isSubmitting) void form.handleSubmit();
+	};
 
 	return (
 		<form
 			noValidate
 			onSubmit={(event) => {
 				event.preventDefault();
-				void form.handleSubmit();
+				submit();
 			}}
 			className="grid gap-4"
 		>
@@ -102,6 +128,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 						<Label htmlFor="new-project-name">{t`Name`}</Label>
 						<Input
 							id="new-project-name"
+							required
 							value={field.state.value}
 							placeholder={t`Vietnam power transition`}
 							aria-invalid={taken}
@@ -115,6 +142,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 						{taken && (
 							<p
 								id="new-project-name-error"
+								role="alert"
 								className="text-xs text-destructive"
 							>
 								{t`A project of that name already exists.`}
@@ -134,6 +162,16 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 							placeholder={t`What question this project answers.`}
 							onBlur={field.handleBlur}
 							onChange={(event) => field.handleChange(event.target.value)}
+							onKeyDown={(event) => {
+								if (
+									event.key === "Enter" &&
+									!event.shiftKey &&
+									!event.nativeEvent.isComposing
+								) {
+									event.preventDefault();
+									submit();
+								}
+							}}
 						/>
 					</div>
 				)}
