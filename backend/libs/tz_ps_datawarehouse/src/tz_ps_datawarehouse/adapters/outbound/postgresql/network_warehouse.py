@@ -27,8 +27,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
     RunValueName,
@@ -43,6 +45,7 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
@@ -72,6 +75,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
     build_model_change,
     build_series_change,
     build_sliced_change,
+    build_snapshot_weightings_change,
     build_solved_change,
     write_staged_content,
 )
@@ -109,7 +113,6 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
     build_network_record,
     build_network_record_query,
-    build_network_records_query,
     build_version_info,
     share_project_row,
 )
@@ -133,6 +136,11 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._statistics import (
     list_tables_to_analyze,
     read_inserted_row_counts,
     update_statistics,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import (
+    build_network_summary,
+    build_summary_page_query,
+    build_summary_total_query,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
@@ -160,6 +168,7 @@ from tz_ps_datawarehouse.warehouse import (
     InputsChange,
     SeriesChange,
     SeriesWriteResult,
+    SnapshotWeightingsChange,
     SolveResult,
     StepSave,
     TimestepsChange,
@@ -339,11 +348,21 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
         validate_version_text(title, description)
-        request = UpdateRequest(key, change, title, None, description, expected_version_id, None)
+        request = UpdateRequest(
+            key,
+            change,
+            title,
+            None,
+            description,
+            expected_version_id,
+            None,
+            components_change if holds_changes(components_change) else None,
+        )
         staged = await asyncio.to_thread(write_staged_content, self._attachment, key, change)
         try:
             written = await self._write_series_in_one_transaction(request, staged)
@@ -375,7 +394,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         network = await _lock_network(connection, request.key)
         parent = await _get_version_at(connection, request.key, network, VersionId.LATEST)
         against = await build_series_change(connection, parent, request, staged)
-        if not against.changed:
+        if not against.changed and request.components_change is None:
             return SeriesWriteResult(
                 build_version_info(parent.row), False, against.changed, against.unchanged
             )
@@ -766,16 +785,16 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def list_aliases(self) -> list[NetworkAlias]:
         return []
 
-    async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        statement = build_network_records_query()
-        if project is not None:
-            statement = statement.where(PROJECT.c.name == get_project_name(project))
+    async def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        page_query = build_summary_page_query(order, limit=limit, offset=offset)
         async with self._engine.connect() as connection:
-            rows = (await connection.execute(statement)).all()
-        return [
-            build_network_record(NetworkKey(row._mapping[PROJECT_NAME], row.name), row)
-            for row in rows
-        ]
+            # The page and the total are two statements, so they agree only in one snapshot.
+            await connection.execution_options(isolation_level="REPEATABLE READ")
+            rows = (await connection.execute(page_query)).all()
+            total = (await connection.execute(build_summary_total_query())).scalar_one()
+        return NetworkSummaryPage(items=tuple(map(build_network_summary, rows)), total=total)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         statement = _select_keys()
@@ -888,6 +907,8 @@ async def _build_person_change(
         return await build_sliced_change(connection, parent, request, content)
     if isinstance(content, ConstraintsChange):
         return await build_constraints_change(connection, parent, request, content)
+    if isinstance(content, SnapshotWeightingsChange):
+        return await build_snapshot_weightings_change(connection, parent, request, content)
     if isinstance(content, DerivedValuesChange):
         return build_derived_values_change(parent, request, content)
     if isinstance(content, ComponentsChange):
@@ -1091,6 +1112,7 @@ async def _create_network(
         insert_or_ignore(NETWORK)
         .values(project_id=project_id, name=network.name, created_at=created_at)
         .values(current_version_number=FIRST_VERSION, last_version_number=FIRST_VERSION)
+        .values(current_created_at=created_at)
         .on_conflict_do_nothing(index_elements=[NETWORK.c.project_id, NETWORK.c.name])
         .returning(NETWORK.c.network_id)
     )

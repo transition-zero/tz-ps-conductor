@@ -1,11 +1,11 @@
 import { I18nProvider } from "@lingui/react";
 import { RouterProvider } from "@tanstack/react-router";
 import ReactDOM from "react-dom/client";
-import { registerGridModules } from "./components/data-grid";
-import { DevTools } from "./devtools";
-import { i18n } from "./i18n";
-import { createQueryClient } from "./lib/query-client";
-import { getRouter } from "./router";
+import { registerGridModules } from "@/components/data-grid";
+import { DevTools } from "@/devtools";
+import { i18n } from "@/i18n";
+import { createQueryClient } from "@/lib/query-client";
+import { getRouter } from "@/router";
 
 await registerGridModules();
 

@@ -203,6 +203,15 @@ class StorageUnwritableError(RuntimeError):
         self.path = path
 
 
+class DamagedIndexFileError(RuntimeError):
+    def __init__(self, path: Path) -> None:
+        super().__init__(
+            f"the network index file {path} is damaged and cannot be moved aside; it is a cache"
+            " that git can build again, so it is safe to delete"
+        )
+        self.path = path
+
+
 class StorageTimeoutError(TimeoutError):
     def __init__(self) -> None:
         super().__init__("a warehouse call did not finish within its time limit")

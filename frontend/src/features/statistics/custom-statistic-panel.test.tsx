@@ -8,6 +8,7 @@ import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/n
 import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
+	getListNetworkVersionsMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
@@ -19,6 +20,7 @@ import { network, run, runPage, version } from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { problemResponse } from "#/test/problem";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -84,7 +86,7 @@ function arrange({
 	answer?: (
 		sent: NetworkDerivedValues,
 	) => DerivedValueResult | Promise<DerivedValueResult> | Response;
-} = {}): Arranged {
+} = {}): Arranged & { network: Network } {
 	search = solved ? `?run=${ID}` : "";
 	const state: Arranged & { network: Network } = {
 		calculated: [],
@@ -482,11 +484,68 @@ test("Save writes the list, closes the panel and shows the new row", async () =>
 	expect(await screen.findByRole("region", { name: "Total" })).toBeVisible();
 });
 
+test("a saved statistic's version heads the History of the network page the save returns to", async () => {
+	// Arrange
+	const state = arrange();
+	server.use(
+		getListNetworkVersionsMockHandler(async () => {
+			if (state.network.version_id !== "v-8") {
+				return { items: [version(7, "Earlier edit", { version_id: "v-7" })] };
+			}
+			await delay(500);
+			return {
+				items: [
+					version(8, "Saved custom statistics", { version_id: "v-8" }),
+					version(7, "Earlier edit", { version_id: "v-7" }),
+				],
+			};
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	expect(
+		await within(
+			await screen.findByRole("region", { name: "History" }),
+		).findByText("Earlier edit"),
+	).toBeInTheDocument();
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/statistics",
+			params: { project: "Iberia 2035", name: "iberia-base" },
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add custom statistic" }),
+	);
+	const panel = within(
+		await screen.findByRole("dialog", { name: "Add custom statistic" }),
+	);
+
+	// Act
+	await enter(panel, "Name", "Total");
+	await enter(panel, "Expression", "sum(Generator.p_nom_opt)");
+	await userEvent.click(panel.getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved custom statistic Total.");
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "Iberia 2035", name: "iberia-base" },
+		}),
+	);
+
+	// Assert
+	const history = within(
+		await screen.findByRole("region", { name: "History" }),
+	);
+	expect(history.getByText("Saved custom statistics")).toBeVisible();
+	expect(screen.queryByText("Unknown version")).not.toBeInTheDocument();
+});
+
 test("Cancel closes the panel and writes nothing", async () => {
 	// Arrange
 	const state = arrange();
 	const panel = await openEdit("Mean price");
-	await enter(panel, "Expression", "1");
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));

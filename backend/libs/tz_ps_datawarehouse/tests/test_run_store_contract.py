@@ -374,6 +374,30 @@ def test_a_replayed_idempotency_key_does_not_create_a_second_run(run_store: RunS
     assert len(run_store.list()) == 1
 
 
+def test_an_idempotency_key_finds_the_run_that_claimed_it(run_store: RunStore) -> None:
+    # Arrange
+    submitted = run_store.submit(REQUEST, idempotency_key="retry-me")
+    run_store.submit(REQUEST, idempotency_key="another")
+
+    # Act
+    found = run_store.find_run_by_idempotency_key("retry-me")
+
+    # Assert
+    assert found is not None
+    assert found.run_id == submitted.run_id
+
+
+def test_an_unclaimed_idempotency_key_finds_no_run(run_store: RunStore) -> None:
+    run_store.submit(REQUEST)
+
+    assert run_store.find_run_by_idempotency_key("never-claimed") is None
+
+
+def test_a_nul_character_in_a_found_idempotency_key_is_refused(run_store: RunStore) -> None:
+    with pytest.raises(NulCharacterError):
+        run_store.find_run_by_idempotency_key("retry\x00me")
+
+
 def test_a_first_claim_on_an_idempotency_key_is_new(run_store: RunStore) -> None:
     assert run_store.submit(REQUEST, idempotency_key="fresh").is_new is True
 

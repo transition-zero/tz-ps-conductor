@@ -911,7 +911,7 @@ describe("column choice", () => {
 				await screen.findByRole("button", { name: "Columns 6 / 8" }),
 			).toBeVisible();
 			expect(
-				screen.getByTestId(gridTestId.headerCell("location")),
+				await screen.findByTestId(gridTestId.headerCell("location")),
 			).toBeVisible();
 		},
 	);

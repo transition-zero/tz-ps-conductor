@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
+    ComponentsChangeRefusedError,
     CorruptRecordError,
     IdempotencyConflictError,
     ImportNotFoundError,
@@ -39,6 +40,7 @@ from tz_ps_models import (
     InvalidConstraintsError,
     InvalidDerivedValuesError,
     InvalidNetworkValuesError,
+    InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
     MethodNotApplicableError,
     UnknownComponentTypeError,
@@ -110,7 +112,7 @@ from tz_ps_http.schemas import (
     LocatedError,
     PositionedError,
     build_problem_schemas,
-    build_series_patch_schemas,
+    build_streamed_body_schemas,
 )
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
@@ -352,6 +354,14 @@ def _build_constraint_error(
     )
 
 
+def _build_snapshot_weighting_problems(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(location=problem.location, message=problem.message)
+        for problem in cast(InvalidSnapshotWeightingsError, exc).problems
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 def _build_refused_solve_params_detail(exc: Exception) -> str:
     count = len(cast(InvalidSolveParamsError, exc).failures)
     return f"the solve params hold {count} problem{'' if count == 1 else 's'}"
@@ -476,6 +486,11 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         409, "version-has-derived-versions", "Other versions derive from this version"
     ),
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
+    # A change built against the version a route read fits it, so a refusal means another
+    # writer moved the network on before a write that takes no parent.
+    ComponentsChangeRefusedError: Problem(
+        409, "version-conflict", "Network changed during the write"
+    ),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(
         409, "run-unfinished", "Run has no results", _build_run_has_no_results_detail
@@ -572,6 +587,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         _build_invalid_derived_values_detail,
         _build_derived_value_problems,
         log_detail=str,
+    ),
+    InvalidSnapshotWeightingsError: Problem(
+        422,
+        "invalid-snapshot-weightings",
+        "Invalid snapshot weightings",
+        members=_build_snapshot_weighting_problems,
     ),
     InvalidSolveParamsError: Problem(
         422,
@@ -826,8 +847,8 @@ def _set_openapi_description(app: FastAPI) -> None:
         # `model`, which would file it under the route's own media type; problem
         # documents are served as problem+json.
         schemas.update(build_problem_schemas())
-        # A route reading its body as bytes names its schema by hand, so none files it.
-        schemas.update(build_series_patch_schemas())
+        # A route reading its body as it streams names its schema by hand, so none files it.
+        schemas.update(build_streamed_body_schemas())
         _remove_validation_responses(document, silent_about_validation)
         return document
 

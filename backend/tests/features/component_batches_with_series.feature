@@ -1,0 +1,191 @@
+# Bound to steps in component_batches_with_series.py, component_batches.py,
+# component_items.py, series_patch.py, network_versions.py and write_preconditions.py, and
+# run by tests/test_features.py.
+#
+# `POST …/components:batch` also takes a multipart form: a `batch` part, the JSON a batch
+# takes alone, then an optional `series` part, the body `PATCH …/series` takes. Both are
+# written as one version. The series part names each component as the batch leaves it.
+#
+# The network is the dispatch network of series_patch.feature: bus "zone_1", load "demand"
+# and generator "gas", over the two timesteps "t0" and "t1".
+
+Feature: Components and their series in one request
+
+  Scenario Outline: Components the batch creates, renames and deletes, and their series, land as one write on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network writes the warehouse takes are counted
+    When the network's versions are counted
+    And {"operations": [{"op": "create", "type": "generators", "name": "solar", "body": {"bus": "zone_1", "p_nom": 50.0}}, {"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}, {"op": "delete", "type": "generators", "name": "gas"}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"solar": [0.25, 0.75]}}, "loads": {"p_set": {"city": [30.0, 20.0]}}}
+    Then the API answers 200
+    And the batch answers "Generator solar", "Load city", nothing
+    And the ETag names the version the body reports
+    And the version the body reports is the current version of network "baseline" of "acme"
+    And the warehouse took 1 network write
+    And the network holds <versions>
+    And the generators series p_max_pu of "solar" reads 0.25 then 0.75
+    And the loads series p_set of "city" reads 30.0 then 20.0
+
+    Examples:
+      | backend     | versions                             |
+      | versioned   | one version more than were counted   |
+      | unversioned | as many versions as were counted     |
+
+  Scenario Outline: A series of a component the batch deletes is refused, and nothing is written, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When {"operations": [{"op": "delete", "type": "generators", "name": "gas"}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}}
+    Then the API answers 422
+    And the problem is a "invalid-uploaded-series"
+    And the refusal names the series "Generator.gas.p_max_pu"
+    And the network is still at the version that was remembered
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "marginal_cost" as 50.0
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: A series named by the name the batch renames away from is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": [30.0, 20.0]}}}
+    Then the API answers 422
+    And the problem is a "invalid-uploaded-series"
+    And the refusal names the series "Load.demand.p_set"
+    And the network is still at the version that was remembered
+
+  Scenario: A series carried by a renamed component is replaced under its new name
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"city": [10.0, 5.0]}}}
+    Then the API answers 200
+    And the loads series p_set of "city" reads 10.0 then 5.0
+
+  Scenario: A stale If-Match refuses the whole request
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the network's current version is remembered
+    And {"operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": [10.0, 5.0]}}}, if it is still at version "before"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+    And the network is still at the version that was remembered
+
+  Scenario: A series refused under a stale If-Match is answered 412, so the client reads first
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"ghost": [10.0, 5.0]}}}, if it is still at version "before"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+
+  Scenario Outline: A request that changes nothing writes no version on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the network's current version is remembered
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 50.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": [30.0, 20.0]}}}
+    Then the API answers 200
+    And the body reports the version that was remembered
+    And the network is still at the version that was remembered
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: A form without a series part is a batch alone
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a form batch to "acme"/"baseline"
+    Then the API answers 200
+    And the batch answers "Bus b"
+    And the version the body reports is the current version of network "baseline" of "acme"
+
+  Scenario: Parts sent as files are read as parts sent as fields are
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "create", "type": "generators", "name": "solar", "body": {"bus": "zone_1"}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"solar": [0.25, 0.75]}}} as files
+    Then the API answers 200
+    And the generators series p_max_pu of "solar" reads 0.25 then 0.75
+
+  Scenario: A batch titled and described in its part titles and describes the version
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"title": "Add solar", "description": "With its profile", "operations": [{"op": "create", "type": "generators", "name": "solar", "body": {"bus": "zone_1"}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"solar": [0.25, 0.75]}}}
+    And the version the body reports is remembered as "written"
+    And version "written" of network "baseline" of "acme" is read
+    Then the version body is titled "Add solar"
+    And the version body is described as "With its profile"
+
+  Scenario: A refused operation is located as the batch locates it, and no series is written
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "update", "type": "buses", "name": "nowhere", "body": {}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": [10.0, 5.0]}}}
+    Then the API answers 404
+    And the problem is a "component-not-found"
+    And the refusal locates "operations[1].name"
+    And the problem detail starts with "operations[1]"
+    And the network is still at the version that was remembered
+
+  Scenario: A series part that is not a series change is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When {"operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline" with the series [1.0, 2.0]
+    Then the API answers 422
+    And the problem is a "malformed-series-change"
+    And the network is still at the version that was remembered
+
+  Scenario Outline: A form the route cannot read is refused at the part that fails: <form>
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When a form <form> is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "<location>"
+    And the network is still at the version that was remembered
+
+    Examples:
+      | form                                         | location                  |
+      | with no batch part                            | body.batch                |
+      | whose series part comes before its batch part | body.series              |
+      | whose batch part is not JSON                 | body.batch                |
+      | whose batch part holds no operations         | body.batch.operations     |
+      | whose batch part has a blank title           | body.batch.title          |
+
+  Scenario Outline: A components change the network no longer fits is 409 version-conflict on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And another writer deletes generator "gas" of "acme"/"baseline" just before each series write
+    When {"operations": [{"op": "delete", "type": "generators", "name": "gas"}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": [10.0, 5.0]}}}
+    Then the API answers 409
+    And the problem is a "version-conflict"
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario Outline: A request under an If-Match that loses to another writer is answered 412, as the JSON batch is: <refusal>
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And another writer deletes generator "gas" of "acme"/"baseline" just before each series write
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And <batch> is sent as a batch to "acme"/"baseline" with the series <series>, if it is still at version "before"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+
+    Examples:
+      | refusal                    | batch                                                                   | series                                             |
+      | a components change refused | {"operations": [{"op": "delete", "type": "generators", "name": "gas"}]} | {"loads": {"p_set": {"demand": [10.0, 5.0]}}}       |
+      | a series refused            | {"operations": [{"op": "create", "type": "buses", "name": "b"}]}        | {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}}  |

@@ -3,6 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
 import { TabLink } from "@/components/tab-link";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { RestoreVersion } from "@/features/shell/restore-version";
+import { tabLinks } from "@/features/shell/tab-links";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import {
 	CustomGauge,
 	CustomMap,
@@ -10,10 +14,6 @@ import {
 	CustomTable,
 	History,
 } from "@/ui/icons";
-import { keepsNetworkHistory } from "./keeps-history";
-import { useReadOnlyVersion } from "./read-only-version";
-import { RestoreVersion } from "./restore-version";
-import { tabLinks } from "./tab-links";
 
 export function NetworkTabs() {
 	const { t } = useLingui();

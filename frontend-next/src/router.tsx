@@ -4,7 +4,7 @@ import {
 	type RouterHistory,
 } from "@tanstack/react-router";
 import { createQueryClient } from "@/lib/query-client";
-import { routeTree } from "./routeTree.gen";
+import { routeTree } from "@/routeTree.gen";
 
 export function getRouter(
 	queryClient: QueryClient = createQueryClient(),

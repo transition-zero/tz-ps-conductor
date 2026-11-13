@@ -507,6 +507,18 @@ class TestSlicingTheTimesteps:
         np.testing.assert_array_equal(load.p_set, [30.0, 10.0])
         network.model.validate_values()
 
+    def test_each_snapshot_weighting_keeps_the_values_at_the_kept_labels(self) -> None:
+        # Arrange
+        network = self._with_series()
+        network.snapshot_weightings = {"objective": [1.0, 2.0, 3.0]}
+
+        # Act
+        network.slice_timesteps(["t0", "t2"])
+
+        # Assert
+        assert network.snapshot_weightings["objective"] == (1.0, 3.0)
+        network.validate()
+
     def test_a_slice_drops_the_results(self) -> None:
         # Arrange
         document = self._with_series().model.model_dump()

@@ -67,4 +67,9 @@ export interface MeasureDescription {
   unit: string;
   /** Empty for one number for the whole run. */
   dimensions: MeasureDescriptionDimensionsItem[];
+  /**
+     * The component types the measure has rows for, by the singular name a component body carries, e.g. `Bus`; null when it has rows for every type.
+     * @nullable
+     */
+  component_types: string[] | null;
 }

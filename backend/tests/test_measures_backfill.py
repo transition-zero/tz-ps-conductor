@@ -61,6 +61,7 @@ EVERY_MEASURE = (
     "capex",
     "opex",
     "revenue",
+    "load_weighted_price",
 )
 
 

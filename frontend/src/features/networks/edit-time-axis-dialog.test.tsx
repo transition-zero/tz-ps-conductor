@@ -8,7 +8,9 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
+import { act } from "react";
 import { expect, test } from "vitest";
+import { readDraft, writeDraft } from "#/features/components/draft/store";
 import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
@@ -72,7 +74,9 @@ function serveAxis(timesteps: string[], series: NetworkSeriesIndexSeries = {}) {
 				version_id: "v-8",
 				timesteps: body.timesteps,
 			};
-			return version(8, "Replaced the time axis");
+			return version(8, "Replaced the time axis", {
+				parent_version_id: "v-7",
+			});
 		}),
 		getSliceNetworkTimestepsMockHandler(async ({ request }) => {
 			const body = (await request.json()) as { keep: string[] };
@@ -82,7 +86,7 @@ function serveAxis(timesteps: string[], series: NetworkSeriesIndexSeries = {}) {
 				version_id: "v-8",
 				timesteps: body.keep,
 			};
-			return version(8, "Sliced the time axis");
+			return { ...version(8, "Sliced the time axis"), warnings: [] };
 		}),
 	);
 	return state;
@@ -813,4 +817,39 @@ test("slicing the time axis sends timesteps_changed once, with the count kept", 
 	await screen.findByText("Sliced iberia-base to 3 timesteps.");
 	expect(track).toHaveBeenCalledTimes(1);
 	expect(track).toHaveBeenCalledWith("timesteps_changed", { count: 3 });
+});
+
+test("a time axis edit leaves a pending draft stale, still based on the version it was made on", async () => {
+	// Arrange
+	serveAxis(DAY);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "ES1-ccgt",
+					patch: { p_nom: 3600 },
+					before: { p_nom: 3300 },
+				},
+			],
+		}),
+	);
+	const dialog = await openEditor();
+	await within(dialog).findByText(
+		"No input series use the axis, so it can be replaced.",
+	);
+	await typeInto(dialog, "Length", "2");
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Replace time axis" }),
+	);
+	await screen.findByText("Replaced the time axis of iberia-base.");
+
+	// Assert
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(await within(bar).findByText("STALE")).toBeInTheDocument();
+	expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-7");
 });

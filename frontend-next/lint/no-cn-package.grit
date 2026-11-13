@@ -1,0 +1,18 @@
+// What: no import from the npm package cn.
+// Why: the project's cn in @/lib/utils knows the theme tokens; the package does not.
+// Fails: import { cn } from "cn"; or import("cn")
+// Passes: import { cn } from "@/lib/utils";
+// Scope: every linted file, set in biome.json
+
+language js
+
+or {
+	JsModuleSource() as $source,
+	JsImportCallExpression() as $call where {
+		$call <: `import($source, $...)`,
+		$source <: JsStringLiteralExpression()
+	}
+} where {
+	$source <: r"[\"']cn[\"']",
+	register_diagnostic(span=$source, message="Import cn from @/lib/utils, which knows the tokens.")
+}

@@ -1,7 +1,7 @@
 import { useParams } from "@tanstack/react-router";
 import type { CSSProperties, ReactNode } from "react";
-import { TopBar } from "./top-bar";
-import { WorkspaceTabs } from "./workspace-tabs";
+import { TopBar } from "@/features/shell/top-bar";
+import { WorkspaceTabs } from "@/features/shell/workspace-tabs";
 
 export function ShellFrame({ children }: { children: ReactNode }) {
 	const { name } = useParams({ strict: false });

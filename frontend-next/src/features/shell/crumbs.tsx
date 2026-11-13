@@ -12,6 +12,10 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { placeLink } from "@/features/shell/place-link";
+import { useCurrentPlace } from "@/features/shell/use-current-place";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -34,9 +38,6 @@ import {
 	SearchIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
-import { keepsNetworkHistory } from "./keeps-history";
-import { useReadOnlyVersion } from "./read-only-version";
-import { placeLink, useCurrentPlace } from "./tab-links";
 
 type FooterItem = {
 	label: string;

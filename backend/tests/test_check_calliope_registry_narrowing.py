@@ -114,6 +114,21 @@ def test_a_parameter_losing_series_capability_is_refused(tmp_path: Path) -> None
     assert "cost_flow_out" in blocking[0]
 
 
+def test_a_parameter_whose_recorded_dtype_changes_is_refused(tmp_path: Path) -> None:
+    def record_a_dtype(document: dict[str, Any]) -> None:
+        document["entries"]["flow_cap_max"]["dtype"] = "float"
+
+    def change_the_dtype(document: dict[str, Any]) -> None:
+        document["entries"]["flow_cap_max"]["dtype"] = "string"
+
+    exit_code, blocking = _compare(tmp_path, change_the_dtype, prepare=record_a_dtype)
+
+    assert exit_code == 1
+    assert len(blocking) == 1
+    assert "DTYPE" in blocking[0]
+    assert "flow_cap_max" in blocking[0]
+
+
 def test_an_output_losing_series_does_not_block(tmp_path: Path) -> None:
     def give_series(document: dict[str, Any]) -> None:
         document["entries"]["flow_cap"]["series"] = True

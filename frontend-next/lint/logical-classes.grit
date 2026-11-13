@@ -1,0 +1,25 @@
+// What: no physical Tailwind class in a className, cn() or cva(): ml-, mr-, pl-,
+//   pr-, left-, right-, border-l/r, rounded-l/r/tl/tr/bl/br, scroll-ml/mr/pl/pr,
+//   text-left/right, float-, clear-. Reports only the first in each className, cn() or
+//   cva().
+// Why: the app is translated, and logical classes (ms-, me-, ps-, pe-, start-, end-,
+//   text-start, rounded-s) flip for a right-to-left language.
+// Fails: className="text-sm ml-2", cn({ "ml-2": open })
+// Passes: className="text-sm ms-2", className={side === "left" ? "ms-2" : "me-2"},
+//   cva("ms-2", { defaultVariants: { side: "left" } })
+// Scope: src/, except src/ui/ (shadcn output, whose sides are physical), set in biome.json
+
+language js
+
+or { JsxAttribute(name=r"className"), `cn($_)`, `cva($_)` } as $owner where {
+	$owner <: contains or {
+		JsxString(),
+		JsStringLiteralExpression(),
+		JsTemplateChunkElement(),
+		JsLiteralMemberName() as $key where { $key <: within `cn($_)` }
+	} as $classes where {
+		$classes <: not within or { `$_ === $_`, `$_ !== $_`, `$_ == $_`, `$_ != $_` },
+		$classes <: r"(?s)(?:.*[\s\"'`:!])?-?(?:(?:ml|mr|pl|pr|left|right|scroll-ml|scroll-mr|scroll-pl|scroll-pr)-[^\s\"'`]*|(?:border-l|border-r|rounded-l|rounded-r|rounded-tl|rounded-tr|rounded-bl|rounded-br)(?:-[^\s\"'`]*)?|text-left|text-right|float-left|float-right|clear-left|clear-right)(?:[\s\"'`].*)?"
+	},
+	register_diagnostic(span=$classes, message="Use logical classes: ms-, me-, ps-, pe-, start-, end-, text-start, rounded-s.")
+}
