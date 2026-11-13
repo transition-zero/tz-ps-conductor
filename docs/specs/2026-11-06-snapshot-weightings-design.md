@@ -40,6 +40,7 @@ Left out:
 - Time-series aggregation that computes weightings (the `time-series-aggregation` example is a workflow).
 - Calliope (decision 4). Its reader already keeps `timestep_weights` on `Global`.
 - Sienna and GenX mappings. The store is framework-neutral (decision 1), so each can map to it later.
+- A cheaper `GET …/snapshot-weightings`. It builds a whole `NetworkWithoutSeriesValues`; a `Project` read from the stored document, as `version_comparison._build_full_weightings` does, would keep it cheap on a large network.
 
 ## Why this is not trivial
 
@@ -275,13 +276,13 @@ An import of a file whose snapshot weightings are all 1 stores nothing different
 
 Decision 10 says the server works the slice warning out, so the UI and the Python API both get it. Over HTTP, the slice response gains `warnings` (`WriteWarning`). The Python API has no way to return a warning from a write today: `Project.slice_timesteps` returns `VersionInfo`, and `WriteWarning` is an HTTP schema in `tz_ps_http`. Found while building sub-issue 2 (#1554).
 
-- **Option A: the slice returns a result that holds the version and the warnings.** The warning is a value the caller can test. Every caller of `Project.slice_timesteps` changes, and other writes would then differ from the slice.
+- **Option A: the slice returns a result that holds the version and the warning.** `Project.slice_timesteps` returns `TimestepsSliceSummary`, which holds the `VersionInfo` and the `PartYearInvestment` it found, and still raises `PartYearInvestmentWarning` for a notebook. The route builds `WriteWarning` from the result. Every caller of `Project.slice_timesteps` changes, and the slice then differs from writes that return `VersionInfo`.
 - **Option B: the slice raises a Python warning with `warnings.warn`, and the route catches it.** This is how `UndeclaredComponentWarning` reaches a notebook today. The route must catch it with `warnings.catch_warnings`, which changes process-wide state and is not safe when two requests run at the same time.
-- **Option C: a domain query works the warning out; the route maps it to `WriteWarning`, and the Python API raises it with `warnings.warn`.** The route already builds component write warnings this way, from `list_negative_capacities` and `list_unresolved_references`. A notebook sees the warning as it sees `UndeclaredComponentWarning`. Nothing catches warnings in the server, and no return type changes.
+- **Option C: a domain query works the warning out; the route maps it to `WriteWarning`, and the Python API raises it with `warnings.warn`.** The route builds component write warnings this way, from `list_negative_capacities` and `list_unresolved_references`, but those routes already hold the network they check. The slice route does not: it must read the new version back after the write, or run the query before the write and read the parent twice. A read after the write that fails answers an error although the version was written.
 
-**Recommendation:** C. It follows both existing precedents, and one query is the single place the rule lives.
+**Recommendation:** A. The slice decides the warning before its write, so the route gets it with no further read and catches no warnings.
 
-Decided: C, as recommended. Decided by @jed72 on 2026-11-06.
+Decided: A. Decided by @jed72 on 2026-11-12, after the review of #1554 found the read after the write.
 
 ### 14. How a solve refuses an objective weighting of 0 - Decided
 

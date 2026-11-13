@@ -92,7 +92,7 @@ def test_an_own_server_scenario_reaches_only_the_server_it_starts(
     # Assert
     url = dsl.drivers.network.base_url  # type: ignore[attr-defined]
     assert httpx.get(f"{url}api/projects").status_code == httpx.codes.OK
-    assert "acceptance_server" not in request.fixturenames
+    assert "composer_server" not in request.fixturenames
 
 
 @pytest.mark.parametrize("line", ['{"event": "listening"}', '{"event": "listening", "url": null}'])

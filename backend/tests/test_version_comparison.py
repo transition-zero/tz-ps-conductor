@@ -200,7 +200,7 @@ def test_a_slice_changes_no_weighting_of_a_kept_snapshot(objective: list[float] 
     # Arrange
     created = Project.create("sliced")
     before = created.save_network(_build_weighted_network(objective), title="create").version_id
-    after = created.slice_timesteps("weighted", ["t1", "t3"], title="slice").version_id
+    after = created.slice_timesteps("weighted", ["t1", "t3"], title="slice").version.version_id
 
     # Act
     comparison = created.compare_versions("weighted", before, after)
