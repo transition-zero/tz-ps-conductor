@@ -27,6 +27,7 @@ from tz_ps_models import (
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
+    ImportPhase,
     ImportStatus,
     MethodPrecondition,
     MethodWrites,
@@ -904,6 +905,7 @@ class RunLogPage(BaseModel):
 class NetworkImport(BaseModel):
     id: str
     status: ImportStatus
+    phase: ImportPhase | None = None
     project: str
     name: str
     framework: str

@@ -1,0 +1,272 @@
+"""The steps here share ``lifecycle_context`` with api_lifecycle.py and its upload steps
+with network_file_uploads.py."""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from dbos import DBOS, WorkflowStatusString
+from httpx import Response
+from pytest_bdd import given, parsers, then, when
+
+import tz_ps_composer.network as network_module
+from tests.steps.api_client import build_client, build_config, get, post
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tests.steps.network_file_uploads import read_upload
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
+from tz_ps_composer import Project
+from tz_ps_composer.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
+    get_file_loader,
+    get_import_staging_space,
+    get_import_store,
+)
+
+_ENDED_WORKFLOW_STATUSES = frozenset(
+    {
+        WorkflowStatusString.SUCCESS.value,
+        WorkflowStatusString.ERROR.value,
+        WorkflowStatusString.CANCELLED.value,
+    }
+)
+
+
+@dataclass
+class ImportGates:
+    """Holds the first import to reach each phase until a step lets it go; once let go, a
+    phase holds no later import."""
+
+    reading: threading.Event = field(default_factory=threading.Event)
+    saved: threading.Event = field(default_factory=threading.Event)
+    let_read: threading.Event = field(default_factory=threading.Event)
+    let_finish: threading.Event = field(default_factory=threading.Event)
+
+    def let_everything_go(self) -> None:
+        self.let_read.set()
+        self.let_finish.set()
+
+
+@pytest.fixture
+def import_gates() -> Iterator[ImportGates]:
+    gates = ImportGates()
+    yield gates
+    # Before the app stops, so no held import keeps a worker waiting out its deadline.
+    gates.let_everything_go()
+
+
+def _hold_imports(gates: ImportGates, monkeypatch: pytest.MonkeyPatch) -> None:
+    def get_held_file_loader(framework: str) -> Callable[[Path], Any]:
+        read_file = get_file_loader(framework)
+
+        def read_when_let(path: Path) -> Any:
+            gates.reading.set()
+            assert gates.let_read.wait(TIMEOUT_SECONDS), "the import was never let read"
+            return read_file(path)
+
+        return read_when_let
+
+    add_imported_network = Project.add_imported_network
+
+    def add_then_hold(project: Project, *args: Any, **kwargs: Any) -> Any:
+        added = add_imported_network(project, *args, **kwargs)
+        gates.saved.set()
+        assert gates.let_finish.wait(TIMEOUT_SECONDS), "the import was never let finish"
+        return added
+
+    monkeypatch.setattr(network_module, "get_file_loader", get_held_file_loader)
+    monkeypatch.setattr(Project, "add_imported_network", add_then_hold)
+
+
+def _get_import_id(context: LifecycleContext, index: int = 0) -> str:
+    uploads: list[str] = [
+        response.json()["id"]
+        for response in context.recorded
+        if response.request.method == "POST"
+        and response.request.url.path.endswith("networks:import")
+        and response.status_code == 202
+    ]
+    return uploads[index]
+
+
+def _read_import(context: LifecycleContext, import_id: str) -> Any:
+    context.response = get(_client(context), f"/api/imports/{import_id}")
+    assert context.response.status_code == 200, context.response.text
+    return _body(context)
+
+
+def _cancel(context: LifecycleContext, import_id: str) -> None:
+    response: Response = post(_client(context), f"/api/imports/{import_id}:cancel")
+    context.response = response
+
+
+def _assert_cancelled_and_never_started(body: Any) -> None:
+    assert (body["status"], body["phase"], body["started_at"]) == ("cancelled", None, None), body
+
+
+@given("a running API whose imports stop in each phase until let go")
+def _(
+    lifecycle_context: LifecycleContext,
+    import_gates: ImportGates,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _hold_imports(import_gates, monkeypatch)
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
+@given(
+    "a running API that imports one file at a time, whose imports stop in each phase until let go"
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    import_gates: ImportGates,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, object],
+) -> None:
+    config = build_config(default_storage, {"durable": {"import_concurrency": 1}})
+    monkeypatch.setenv(ENV_VAR, json.dumps(config))
+    clear_dependencies()
+    _hold_imports(import_gates, monkeypatch)
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
+@when("the import has begun reading its file")
+def _(import_gates: ImportGates) -> None:
+    assert import_gates.reading.wait(TIMEOUT_SECONDS), "the import never began reading"
+
+
+@when("the import is let read its file")
+def _(import_gates: ImportGates) -> None:
+    import_gates.let_read.set()
+
+
+@when("the import has saved its network")
+def _(import_gates: ImportGates) -> None:
+    assert import_gates.saved.wait(TIMEOUT_SECONDS), "the import never saved its network"
+
+
+@when("the import is let finish")
+def _(import_gates: ImportGates) -> None:
+    import_gates.let_finish.set()
+
+
+@when("the import is cancelled")
+def _(lifecycle_context: LifecycleContext) -> None:
+    _cancel(lifecycle_context, _get_import_id(lifecycle_context))
+
+
+@when("the second import is cancelled")
+def _(lifecycle_context: LifecycleContext) -> None:
+    _cancel(lifecycle_context, _get_import_id(lifecycle_context, 1))
+
+
+@when(parsers.parse('import "{import_id}" is cancelled'))
+def _(lifecycle_context: LifecycleContext, import_id: str) -> None:
+    _cancel(lifecycle_context, import_id)
+
+
+@when("the import is read")
+def _(lifecycle_context: LifecycleContext) -> None:
+    _read_import(lifecycle_context, _get_import_id(lifecycle_context))
+
+
+@when("the import's workflow has ended")
+def _(lifecycle_context: LifecycleContext) -> None:
+    import_id = _get_import_id(lifecycle_context)
+
+    def has_ended() -> bool:
+        workflow_id = get_import_store().get(import_id).workflow_id
+        if workflow_id is None:
+            return False
+        status = DBOS.get_workflow_status(workflow_id)
+        return status is not None and status.status in _ENDED_WORKFLOW_STATUSES
+
+    wait_until(has_ended, "the import's workflow to end")
+
+
+@then(parsers.parse('the import reads "{status}" in phase "{phase}"'))
+def _(lifecycle_context: LifecycleContext, status: str, phase: str) -> None:
+    body = _read_import(lifecycle_context, _get_import_id(lifecycle_context))
+    assert (body["status"], body["phase"]) == (status, phase), body
+
+
+@then("the import has no phase")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["phase"] is None, _body(lifecycle_context)
+
+
+@then("the answer reads as a cancelled import with no phase")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert (body["status"], body["phase"], body["finished_at"] is None) == (
+        "cancelled",
+        None,
+        False,
+    ), body
+
+
+@then("the import reads as cancelled")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _read_import(lifecycle_context, _get_import_id(lifecycle_context))
+    assert (body["status"], body["phase"], body["network"]) == ("cancelled", None, None), body
+
+
+@then("the import reads as cancelled, and never started")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _read_import(lifecycle_context, _get_import_id(lifecycle_context))
+    _assert_cancelled_and_never_started(body)
+
+
+@then("the second import reads as cancelled, and never started")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _read_import(lifecycle_context, _get_import_id(lifecycle_context, 1))
+    _assert_cancelled_and_never_started(body)
+
+
+@then("the second import's workflow is cancelled")
+def _(lifecycle_context: LifecycleContext) -> None:
+    second = get_import_store().get(_get_import_id(lifecycle_context, 1))
+    assert second.workflow_id is not None
+    status = DBOS.get_workflow_status(second.workflow_id)
+    assert status is not None
+    assert status.status == WorkflowStatusString.CANCELLED.value, status.status
+
+
+@then("no file is staged for the second import")
+def _(lifecycle_context: LifecycleContext) -> None:
+    second = get_import_store().get(_get_import_id(lifecycle_context, 1))
+    staged = get_import_staging_space().build_path(second.request.staged_file)
+    wait_until(lambda: not staged.exists(), "the second import's staged file to be discarded")
+
+
+@then(parsers.parse('a new import of "{file_name}" as network "{network}" of "{project}" succeeds'))
+def _(
+    lifecycle_context: LifecycleContext,
+    import_gates: ImportGates,
+    file_name: str,
+    network: str,
+    project: str,
+) -> None:
+    import_gates.let_everything_go()
+    response: Response = _client(lifecycle_context).post(
+        f"/api/projects/{project}/networks:import",
+        params={"name": network, "framework": "pypsa"},
+        files={"file": (file_name, read_upload(file_name), "application/x-netcdf")},
+    )
+    assert response.status_code == 202, response.text
+    location = f"/api/imports/{response.json()['id']}"
+
+    def read_new_import() -> Any:
+        return get(_client(lifecycle_context), location).json()
+
+    wait_until(
+        lambda: read_new_import()["status"] not in ("queued", "running"), "the new import to end"
+    )
+    body = read_new_import()
+    assert (body["status"], body["network"]["name"]) == ("succeeded", network), body

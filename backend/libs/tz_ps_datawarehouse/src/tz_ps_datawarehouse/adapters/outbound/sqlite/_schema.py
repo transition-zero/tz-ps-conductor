@@ -132,6 +132,7 @@ IMPORTS = Table(
     Column("title", String, nullable=True),
     Column("description", Text, nullable=True),
     Column("status", String, nullable=False),
+    Column("phase", String, nullable=True),
     Column("created_at", String, nullable=False),
     Column("workflow_id", String, nullable=True),
     Column("started_at", String, nullable=True),

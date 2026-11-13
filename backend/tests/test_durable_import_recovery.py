@@ -57,13 +57,19 @@ class RecordingImportSteps:
         self._imports = imports
         self._state_dir = state_dir
 
-    def mark_running(self, import_id: str) -> None:
-        self._imports.mark_running(import_id)
+    def mark_running(self, import_id: str) -> ImportStatus:
+        return self._imports.mark_running(import_id)
 
-    def import_staged_file(self, import_id: str) -> ImportOutcome:
+    def read_staged_file(self, import_id: str) -> ImportOutcome | None:
+        return self._imports.read_staged_file(import_id)
+
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        return self._imports.mark_saving(import_id)
+
+    def save_read_network(self, import_id: str) -> ImportOutcome:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("recovered\n")
-        return self._imports.import_staged_file(import_id)
+        return self._imports.save_read_network(import_id)
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         self._imports.record_outcome(import_id, outcome)
@@ -130,7 +136,7 @@ def test_an_import_killed_mid_flight_completes_from_its_staged_file(
     assert imported.outcome is not None
     assert network.version.version_id == imported.outcome.version_id
     wait_until(lambda: not staged.exists(), "the staged file to be discarded")
-    # Two entries means the import step itself ran again, not that a record was re-read.
+    # Two entries means the save step itself ran again, not that a record was re-read.
     assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
 
 

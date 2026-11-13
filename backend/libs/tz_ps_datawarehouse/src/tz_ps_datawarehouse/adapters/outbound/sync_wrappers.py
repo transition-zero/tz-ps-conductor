@@ -482,6 +482,12 @@ class SyncImportStore:
     def mark_running(self, import_id: str) -> ImportStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(import_id))
 
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_saving(import_id))
+
+    def mark_cancelled(self, import_id: str) -> ImportStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_cancelled(import_id))
+
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return self._loop_thread.run_until_complete(self._store.record_outcome(import_id, outcome))
 

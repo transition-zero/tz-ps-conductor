@@ -73,6 +73,14 @@ class DbosImportExecutor(ImportExecutor):
             return
         submit_import_workflow(import_id, workflow_id)
 
+    def cancel_import(self, import_id: str) -> None:
+        workflow_id = self._dispatches.get(import_id).workflow_id
+        if workflow_id is None:
+            return
+        # cancel_workflow refuses to run on a thread with a running event loop.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(_cancel_waiting_workflow, workflow_id).result()
+
 
 class DbosWorkflowRunExecutor(WorkflowRunExecutor):
     @property
@@ -81,6 +89,14 @@ class DbosWorkflowRunExecutor(WorkflowRunExecutor):
 
     def submit_workflow_run(self, run_id: str) -> None:
         submit_workflow_run(run_id)
+
+
+def _cancel_waiting_workflow(workflow_id: str) -> None:
+    """A workflow that left the queue reads the cancel itself, before its next step. One
+    that runs must not be cancelled: only its outcome step deletes a network it saved."""
+    status = DBOS.get_workflow_status(workflow_id)
+    if status is not None and status.status == WorkflowStatusString.ENQUEUED.value:
+        DBOS.cancel_workflow(workflow_id)
 
 
 def submit_import_workflow(import_id: str, workflow_id: str) -> None:

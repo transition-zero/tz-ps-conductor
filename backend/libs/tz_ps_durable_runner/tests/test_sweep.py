@@ -112,7 +112,7 @@ def test_nothing_pending_means_nothing_failed(store: SqliteRunStore) -> None:
 
 
 class ImportSteps:
-    """Blocks in the import step until released, so a test can look at a live workflow."""
+    """Blocks in the save step until released, so a test can look at a live workflow."""
 
     def __init__(self, store: ImportStore) -> None:
         self._store = store
@@ -122,10 +122,16 @@ class ImportSteps:
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def mark_running(self, import_id: str) -> None:
-        self._store.mark_running(import_id)
+    def mark_running(self, import_id: str) -> ImportStatus:
+        return self._store.mark_running(import_id)
 
-    def import_staged_file(self, import_id: str) -> ImportOutcome:
+    def read_staged_file(self, import_id: str) -> ImportOutcome | None:
+        return None
+
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        return self._store.mark_saving(import_id)
+
+    def save_read_network(self, import_id: str) -> ImportOutcome:
         self.imported.append(import_id)
         self.started.set()
         self.release.wait(timeout=_TIMEOUT_SECONDS)

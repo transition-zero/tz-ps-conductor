@@ -112,6 +112,20 @@ class PostgresqlImportStore(AsyncImportStore):
         logger.info("import %r is running", import_id)
         return ImportStatus.RUNNING
 
+    async def mark_saving(self, import_id: str) -> ImportStatus:
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(_STATEMENTS.build_saving(import_id))).rowcount:
+                return (await _get_import(connection, import_id)).status
+        logger.info("import %r is saving its network", import_id)
+        return ImportStatus.RUNNING
+
+    async def mark_cancelled(self, import_id: str) -> ImportStatus:
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(_STATEMENTS.build_cancel(import_id))).rowcount:
+                return (await _get_import(connection, import_id)).status
+        logger.info("import %r is cancelled", import_id)
+        return ImportStatus.CANCELLED
+
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         advance = _STATEMENTS.build_outcome(import_id, outcome)
         async with self._engine.begin() as connection:

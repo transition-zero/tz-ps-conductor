@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Insert, Select, Table, Update, func, select
-from tz_ps_models import ImportOutcome, ImportStatus, NetworkImport
+from tz_ps_models import ImportOutcome, ImportPhase, ImportStatus, NetworkImport
 
 from tz_ps_datawarehouse.adapters.outbound._import_records import serialize_warnings
 
@@ -69,7 +69,33 @@ class ImportStatements:
         # A redelivered start must not move the time the import first started.
         started_at = func.coalesce(self._imports.c.started_at, self._build_now())
         return self._build_advance(
-            import_id, {"status": ImportStatus.RUNNING.value, "started_at": started_at}
+            import_id,
+            {
+                "status": ImportStatus.RUNNING.value,
+                "phase": ImportPhase.READING.value,
+                "started_at": started_at,
+            },
+        )
+
+    def build_saving(self, import_id: str) -> Update:
+        imports = self._imports
+        return (
+            imports.update()
+            .where(
+                imports.c.import_id == import_id,
+                imports.c.status == ImportStatus.RUNNING.value,
+            )
+            .values(phase=ImportPhase.SAVING.value)
+        )
+
+    def build_cancel(self, import_id: str) -> Update:
+        return self._build_advance(
+            import_id,
+            {
+                "status": ImportStatus.CANCELLED.value,
+                "phase": None,
+                "finished_at": self._build_now(),
+            },
         )
 
     def build_outcome(self, import_id: str, outcome: ImportOutcome) -> Update:
@@ -78,6 +104,7 @@ class ImportStatements:
             import_id,
             {
                 "status": outcome.status.value,
+                "phase": None,
                 "finished_at": self._build_now(),
                 "version_id": outcome.version_id,
                 "failure_reason": None if failure_reason is None else failure_reason.value,

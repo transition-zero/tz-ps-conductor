@@ -51,7 +51,7 @@ NETWORK_NAME_BY_FILE = {"unnamed-network.nc": "", "named-network.nc": "elsewhere
 INVALID_VALUE_TYPE = "network-file-value-left-out"
 IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
-_TERMINAL_IMPORT_STATUSES = ("succeeded", "failed")
+_TERMINAL_IMPORT_STATUSES = ("succeeded", "failed", "cancelled")
 
 
 def read_upload(file_name: str) -> bytes:
@@ -224,6 +224,9 @@ class HeldImports:
 
     def submit_import(self, import_id: str) -> None:
         self.import_ids.append(import_id)
+
+    def cancel_import(self, import_id: str) -> None:
+        return None
 
 
 @pytest.fixture
@@ -451,7 +454,8 @@ def _(held_imports: HeldImports) -> None:
         staging=get_import_staging_space(),
         executor=held_imports,
     )
-    imports.import_staged_file(import_id)
+    assert imports.read_staged_file(import_id) is None
+    imports.save_read_network(import_id)
 
 
 @when("the waiting imports are run")

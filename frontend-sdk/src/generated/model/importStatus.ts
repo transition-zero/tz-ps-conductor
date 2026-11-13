@@ -53,6 +53,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * `cancelled` is an import `cancel_import` stopped; it saved no network, and any network it had saved is deleted.
+ */
 export type ImportStatus = typeof ImportStatus[keyof typeof ImportStatus];
 
 
@@ -61,4 +64,5 @@ export const ImportStatus = {
   running: 'running',
   succeeded: 'succeeded',
   failed: 'failed',
+  cancelled: 'cancelled',
 } as const;

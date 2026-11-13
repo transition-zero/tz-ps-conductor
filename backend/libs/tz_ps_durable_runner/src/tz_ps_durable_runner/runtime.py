@@ -20,6 +20,7 @@ from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
     FailureReason,
     ImportOutcome,
+    ImportStatus,
     Outcome,
     RecordResult,
     RunInput,
@@ -85,7 +86,8 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 15: solve_durably's params name HiGHS's algorithm `algorithm`, which was `method`.
 # 16: run_scheduled_job joins, which a process on 15 has not registered.
 # 17: ImportOutcome, the recorded result of import_durably's import step, gains dropped_warnings.
-APPLICATION_VERSION = "17"
+# 18: import_durably reads the file and saves the network in two steps, marking each phase.
+APPLICATION_VERSION = "18"
 
 _SUFFIX_LENGTH = 8
 
@@ -492,20 +494,36 @@ def _wait_or_record_exhausted(
 
 @DBOS.workflow()
 def import_durably(import_id: str) -> None:
-    """Takes the id alone: a replay reads the request and the staged file again."""
-    _mark_import_running(import_id)
-    outcome = _import_staged_file(import_id)
+    """Takes the id alone: a replay reads the request and the staged file again. A cancel
+    is read from the record at each phase, and stops the import there."""
+    if _mark_import_running(import_id) is not ImportStatus.RUNNING:
+        return
+    outcome = _read_staged_file(import_id)
+    if outcome is None:
+        if _mark_import_saving(import_id) is not ImportStatus.RUNNING:
+            return
+        outcome = _save_read_network(import_id)
     _record_import_outcome(import_id, outcome)
 
 
 @DBOS.step()
-def _mark_import_running(import_id: str) -> None:
-    _get_import_steps().mark_running(import_id)
+def _mark_import_running(import_id: str) -> ImportStatus:
+    return _get_import_steps().mark_running(import_id)
 
 
 @DBOS.step()
-def _import_staged_file(import_id: str) -> ImportOutcome:
-    return _get_import_steps().import_staged_file(import_id)
+def _read_staged_file(import_id: str) -> ImportOutcome | None:
+    return _get_import_steps().read_staged_file(import_id)
+
+
+@DBOS.step()
+def _mark_import_saving(import_id: str) -> ImportStatus:
+    return _get_import_steps().mark_saving(import_id)
+
+
+@DBOS.step()
+def _save_read_network(import_id: str) -> ImportOutcome:
+    return _get_import_steps().save_read_network(import_id)
 
 
 @DBOS.step()

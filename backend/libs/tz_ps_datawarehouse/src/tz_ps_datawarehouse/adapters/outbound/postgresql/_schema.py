@@ -390,6 +390,7 @@ IMPORTS = Table(
     Column("title", Text, nullable=True),
     Column("description", Text, nullable=True),
     Column("status", Text, nullable=False),
+    Column("phase", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("workflow_id", Text, nullable=True),
     Column("started_at", DateTime(timezone=True), nullable=True),

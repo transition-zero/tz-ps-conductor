@@ -439,5 +439,11 @@ class ThreadedImportStore:
     async def mark_running(self, import_id: str) -> ImportStatus:
         return await to_thread(self._store.mark_running, import_id)
 
+    async def mark_saving(self, import_id: str) -> ImportStatus:
+        return await to_thread(self._store.mark_saving, import_id)
+
+    async def mark_cancelled(self, import_id: str) -> ImportStatus:
+        return await to_thread(self._store.mark_cancelled, import_id)
+
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return await to_thread(self._store.record_outcome, import_id, outcome)

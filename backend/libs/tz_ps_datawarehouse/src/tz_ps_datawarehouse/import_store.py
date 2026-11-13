@@ -37,12 +37,24 @@ class ImportStore(Protocol):
         ...
 
     def mark_running(self, import_id: str) -> ImportStatus:
-        """Answers the status the import holds after the write. A finished import stays
-        finished, and a repeated start keeps the first ``started_at``."""
+        """Answers the status the import holds after the write, in phase ``reading`` when
+        it runs. A finished import stays finished, and a repeated start keeps the first
+        ``started_at``."""
+        ...
+
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        """Moves a running import to phase ``saving``, and answers the status it holds
+        after the call. An import that is not running is left as it is."""
+        ...
+
+    def mark_cancelled(self, import_id: str) -> ImportStatus:
+        """Ends a queued or running import as cancelled, with no outcome, and answers the
+        status it holds after the call. A finished import is left as it is."""
         ...
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
-        """No recorded outcome is ever replaced."""
+        """No recorded outcome is ever replaced. ``CANCELLED`` means a cancel ended the
+        import first, which is no fault."""
         ...
 
 
@@ -62,5 +74,9 @@ class AsyncImportStore(Protocol):
     async def list_pending_dispatches(self) -> list[NetworkImport]: ...
 
     async def mark_running(self, import_id: str) -> ImportStatus: ...
+
+    async def mark_saving(self, import_id: str) -> ImportStatus: ...
+
+    async def mark_cancelled(self, import_id: str) -> ImportStatus: ...
 
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult: ...

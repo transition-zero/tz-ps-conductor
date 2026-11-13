@@ -88,6 +88,20 @@ class SqliteImportStore(ImportStore):
         logger.info("import %r is running", import_id)
         return ImportStatus.RUNNING
 
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        with self._engine.begin() as connection:
+            if not connection.execute(_STATEMENTS.build_saving(import_id)).rowcount:
+                return _get_import(connection, import_id).status
+        logger.info("import %r is saving its network", import_id)
+        return ImportStatus.RUNNING
+
+    def mark_cancelled(self, import_id: str) -> ImportStatus:
+        with self._engine.begin() as connection:
+            if not connection.execute(_STATEMENTS.build_cancel(import_id)).rowcount:
+                return _get_import(connection, import_id).status
+        logger.info("import %r is cancelled", import_id)
+        return ImportStatus.CANCELLED
+
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         with self._engine.begin() as connection:
             if not connection.execute(_STATEMENTS.build_outcome(import_id, outcome)).rowcount:
