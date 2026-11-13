@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
-from typing import Annotated, Any, Final, Literal, assert_never
+from typing import Annotated, Any, Final, Literal, assert_never, cast
 
 from pydantic import MISSING, BaseModel, Field, JsonValue
 from tz_ps_workflow import (
@@ -15,6 +15,10 @@ from tz_ps_workflow import (
     PassNumber,
     Previous,
     StepDescription,
+    StepField,
+    StepParameter,
+    StepValueKind,
+    StepValueType,
     UnknownArgumentError,
     Var,
     list_steps,
@@ -94,11 +98,37 @@ class WorkflowForm(BaseModel):
     steps: list[WorkflowNode]
 
 
+class WorkflowStepValueType(BaseModel):
+    kind: StepValueKind
+    is_optional: bool
+    allowed_values: list[str] | MISSING = MISSING
+    items: list[WorkflowStepValueType] | MISSING = MISSING
+    fields: list[WorkflowStepField] | MISSING = MISSING
+
+
+class WorkflowStepField(BaseModel):
+    name: str
+    type: WorkflowStepValueType
+
+
+class WorkflowStepParameter(BaseModel):
+    name: str
+    type: WorkflowStepValueType
+    is_required: bool
+    is_keyword_only: bool
+    default: JsonValue | MISSING = MISSING
+
+
 class WorkflowStepDescription(BaseModel):
+    name: str
     version: int
     label: str | None
     group: str | None
     description: str | None
+    package: str
+    is_editable: bool
+    parameters: list[WorkflowStepParameter]
+    output: WorkflowStepValueType
 
 
 def build_workflow_form(graph: WorkflowGraph) -> WorkflowForm:
@@ -116,7 +146,7 @@ def build_step_descriptions(graph: WorkflowGraph) -> dict[str, WorkflowStepDescr
     installs it."""
     catalog = _build_step_catalog()
     steps = (catalog.get_step(call) for call in list_step_calls(graph))
-    return {step.name: _build_step_description(step) for step in steps}
+    return {step.name: build_step_description(step) for step in steps}
 
 
 @dataclass(frozen=True)
@@ -252,10 +282,52 @@ def _build_variable(variable: Variable) -> WorkflowVariable:
     )
 
 
-def _build_step_description(step: StepDescription) -> WorkflowStepDescription:
+def build_step_description(step: StepDescription) -> WorkflowStepDescription:
     return WorkflowStepDescription(
-        version=step.version, label=step.label, group=step.group, description=step.description
+        name=step.name,
+        version=step.version,
+        label=step.label,
+        group=step.group,
+        description=step.description,
+        package=step.package,
+        is_editable=step.is_editable,
+        parameters=[_build_step_parameter(held) for held in step.parameters],
+        output=_build_step_value_type(step.output),
     )
+
+
+def _build_step_parameter(parameter: StepParameter) -> WorkflowStepParameter:
+    return WorkflowStepParameter(
+        name=parameter.name,
+        type=_build_step_value_type(parameter.type),
+        is_required=parameter.is_required,
+        is_keyword_only=parameter.is_keyword_only,
+        default=cast(JsonValue, parameter.default) if parameter.has_default else MISSING,
+    )
+
+
+def _build_step_value_type(value_type: StepValueType) -> WorkflowStepValueType:
+    return WorkflowStepValueType(
+        kind=value_type.kind,
+        is_optional=value_type.is_optional,
+        allowed_values=_or_missing(value_type.allowed_values, list),
+        items=_or_missing(value_type.items, _build_step_value_types),
+        fields=_or_missing(value_type.fields, _build_step_fields),
+    )
+
+
+def _build_step_value_types(items: tuple[StepValueType, ...]) -> list[WorkflowStepValueType]:
+    return [_build_step_value_type(held) for held in items]
+
+
+def _build_step_fields(fields: tuple[StepField, ...]) -> list[WorkflowStepField]:
+    return [
+        WorkflowStepField(name=held.name, type=_build_step_value_type(held.type)) for held in fields
+    ]
+
+
+def _or_missing[Held, Built](held: Held | None, build: Callable[[Held], Built]) -> Built | MISSING:
+    return MISSING if held is None else build(held)
 
 
 def _build_form_value(value: object, place: str) -> JsonValue:

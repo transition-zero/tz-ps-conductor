@@ -33,6 +33,9 @@ import type { WorkflowRunPage } from "@tz-ps-composer/sdk/generated/model/workfl
 import type { WorkflowRunPass } from "@tz-ps-composer/sdk/generated/model/workflowRunPass";
 import type { WorkflowRunStep } from "@tz-ps-composer/sdk/generated/model/workflowRunStep";
 import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
+import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
+import type { WorkflowStepPage } from "@tz-ps-composer/sdk/generated/model/workflowStepPage";
+import type { WorkflowStepParameter } from "@tz-ps-composer/sdk/generated/model/workflowStepParameter";
 
 export function project(
 	name: string,
@@ -290,6 +293,48 @@ export function workflowRunPage(
 	return { items, total, limit: 10, offset };
 }
 
+export function workflowStepDescription(
+	name: string,
+	overrides: Partial<WorkflowStepDescription> = {},
+): WorkflowStepDescription {
+	return {
+		name,
+		version: 1,
+		label: null,
+		group: null,
+		description: null,
+		package: "tz-ps-workflow",
+		is_editable: true,
+		parameters: [networkParameter("net")],
+		output: { kind: "network", is_optional: false },
+		...overrides,
+	};
+}
+
+export function workflowStepPage(
+	items: WorkflowStepDescription[],
+): WorkflowStepPage {
+	return { items };
+}
+
+export function networkParameter(name: string): WorkflowStepParameter {
+	return {
+		name,
+		type: { kind: "network", is_optional: false },
+		is_required: true,
+		is_keyword_only: false,
+	};
+}
+
+export function networkRefParameter(name: string): WorkflowStepParameter {
+	return {
+		name,
+		type: { kind: "network_ref", is_optional: false },
+		is_required: true,
+		is_keyword_only: false,
+	};
+}
+
 // The workflow of milestone 1, as the design's sample of GET /workflow-runs/{id}/graph.
 export function workflowRunGraph(
 	id: string,
@@ -361,36 +406,32 @@ export function workflowRunGraph(
 			],
 		},
 		step_descriptions: {
-			"workflow.load": {
-				version: 1,
+			"workflow.load": workflowStepDescription("workflow.load", {
 				label: "Load",
 				group: "Storage",
 				description: "Reads a network at a version.",
-			},
-			"workflow.check": {
-				version: 1,
+				parameters: [networkRefParameter("version")],
+			}),
+			"workflow.check": workflowStepDescription("workflow.check", {
 				label: "Check",
 				group: "Model",
 				description: "Stops the run when the network fails a test.",
-			},
-			"workflow.solve": {
-				version: 1,
+			}),
+			"workflow.solve": workflowStepDescription("workflow.solve", {
 				label: "Solve",
 				group: "Model",
 				description: "Solves the network.",
-			},
-			"workflow.change": {
-				version: 1,
+			}),
+			"workflow.change": workflowStepDescription("workflow.change", {
 				label: "Change",
 				group: "Model",
 				description: "Changes one value of one component.",
-			},
-			"workflow.save": {
-				version: 1,
+			}),
+			"workflow.save": workflowStepDescription("workflow.save", {
 				label: "Save",
 				group: "Storage",
 				description: "Saves the network as a new version.",
-			},
+			}),
 		},
 		values: {
 			base: { project: "Demo", name: "short-of-supply", version_id: "9a3f11" },

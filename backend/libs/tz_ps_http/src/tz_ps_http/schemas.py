@@ -900,6 +900,10 @@ class WorkflowRunStepPage(BaseModel):
     offset: int
 
 
+class WorkflowStepPage(BaseModel):
+    items: list[WorkflowStepDescription]
+
+
 class WorkflowRunGraph(BaseModel):
     id: str
     name: str | None

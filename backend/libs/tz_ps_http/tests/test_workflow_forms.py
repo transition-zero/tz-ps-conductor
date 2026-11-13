@@ -51,6 +51,7 @@ from tz_ps_workflow import (
     Not,
     OnLimit,
     Output,
+    StepValueKind,
     Var,
     Workflow,
     list_steps,
@@ -499,24 +500,33 @@ def test_the_step_descriptions_give_the_version_label_group_and_description_of_e
     descriptions = build_step_descriptions(graph)
 
     # Assert
-    assert descriptions == {
-        "workflow.load": WorkflowStepDescription(
-            version=1, label="Load", group="Storage", description=described["workflow.load"]
-        ),
-        "workflow.check": WorkflowStepDescription(
-            version=1, label="Check", group="Model", description=described["workflow.check"]
-        ),
-        "workflow.solve": WorkflowStepDescription(
-            version=1, label="Solve", group="Model", description=described["workflow.solve"]
-        ),
-        "workflow.change": WorkflowStepDescription(
-            version=1, label="Change", group="Model", description=described["workflow.change"]
-        ),
-        "workflow.save": WorkflowStepDescription(
-            version=1, label="Save", group="Storage", description=described["workflow.save"]
-        ),
+    assert {name: _read_names(held) for name, held in descriptions.items()} == {
+        "workflow.load": (1, "Load", "Storage", described["workflow.load"]),
+        "workflow.check": (1, "Check", "Model", described["workflow.check"]),
+        "workflow.solve": (1, "Solve", "Model", described["workflow.solve"]),
+        "workflow.change": (1, "Change", "Model", described["workflow.change"]),
+        "workflow.save": (1, "Save", "Storage", described["workflow.save"]),
     }
     assert all(description.description for description in descriptions.values())
+
+
+def test_the_step_descriptions_give_the_parameters_and_the_output_of_each_step(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    graph = _read_graph(build_raise_gas_workflow(), tmp_path)
+
+    # Act
+    solve = build_step_descriptions(graph)["workflow.solve"]
+
+    # Assert
+    assert [(held.name, held.type.kind) for held in solve.parameters] == [
+        ("net", StepValueKind.NETWORK),
+        ("on_infeasible", StepValueKind.ENUM),
+        ("params", StepValueKind.MAPPING),
+    ]
+    assert (solve.package, solve.is_editable) == ("tz-ps-workflow", True)
+    assert solve.output.kind is StepValueKind.MODEL
 
 
 def test_the_step_descriptions_hold_each_step_that_a_path_of_a_condition_calls(
@@ -559,8 +569,8 @@ def test_a_step_with_no_label_group_or_description_gives_none_for_each(tmp_path:
     descriptions = build_step_descriptions(_read_graph(workflow, tmp_path))
 
     # Assert
-    assert descriptions == {
-        "testing.load": WorkflowStepDescription(version=1, label=None, group=None, description=None)
+    assert {name: _read_names(held) for name, held in descriptions.items()} == {
+        "testing.load": (1, None, None, None)
     }
 
 
@@ -601,3 +611,9 @@ def test_a_value_that_the_json_form_cannot_hold_is_refused_with_its_place() -> N
     # Act and assert
     with pytest.raises(UnconvertibleGraphError, match=f"^{re.escape(message)}"):
         build_workflow_form(graph)
+
+
+def _read_names(
+    description: WorkflowStepDescription,
+) -> tuple[int, str | None, str | None, str | None]:
+    return description.version, description.label, description.group, description.description
