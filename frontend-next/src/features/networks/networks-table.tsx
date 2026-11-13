@@ -62,7 +62,7 @@ function CountCell({ data, value, column }: Cell<number>) {
 			to="/projects/$project/networks/$name/components/$type"
 			params={{ project: data.project, name: data.name, type }}
 			title={titles[type]}
-			className="-mx-2 inline-block rounded-md px-2 underline-offset-2 hover:underline"
+			className="-mx-2 inline-block rounded-md px-2 py-1 underline-offset-2 hover:bg-accent hover:underline"
 		>
 			{i18n.number(value ?? 0)}
 		</Link>
