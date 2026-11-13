@@ -16,13 +16,14 @@ export const Route = createFileRoute(
 			[network] = await Promise.all([
 				// A fresh network: a landed run moves the current version, and a cached one
 				// would redirect away from the version asked for.
-				context.queryClient.fetchQuery({
+				context.queryClient.query({
 					...getGetNetworkQueryOptions(project, name),
 					staleTime: 0,
 				}),
-				context.queryClient.ensureQueryData(
-					getGetNetworkVersionQueryOptions(project, name, version),
-				),
+				context.queryClient.query({
+					...getGetNetworkVersionQueryOptions(project, name, version),
+					staleTime: "static",
+				}),
 			]);
 		} catch (error) {
 			if (isApiNotFound(error)) throw notFound();

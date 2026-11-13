@@ -18,7 +18,7 @@ import {
 	calculateRunDerivedValues,
 	getCalculateRunDerivedValuesMutationKey,
 } from "@tz-ps-composer/sdk/generated/runs/runs";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { followVersion } from "#/features/components/draft/store";
 import { useAppForm } from "#/features/forms/app-form";
@@ -48,6 +48,15 @@ import {
 	AlertDescription,
 	AlertTitle,
 } from "#/ui/components/alert";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
 import { Field, FieldError, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
@@ -90,13 +99,25 @@ export function CustomStatisticPanel({
 }) {
 	const [submitting, setSubmitting] = useState(false);
 	const [confirming, setConfirming] = useState(false);
+	const [changed, setChanged] = useState(false);
+	const [discarding, setDiscarding] = useState(false);
+
+	const requestClose = () => {
+		if (changed) {
+			setDiscarding(true);
+		} else {
+			onOpenChange(false);
+		}
+	};
 
 	return (
 		<Sheet
 			open={open}
 			onOpenChange={(next) => {
-				if (next || !submitting) {
+				if (next) {
 					onOpenChange(next);
+				} else if (!submitting) {
+					requestClose();
 				}
 			}}
 		>
@@ -117,6 +138,8 @@ export function CustomStatisticPanel({
 						runId={runId}
 						isLive={isLive}
 						onSubmittingChange={setSubmitting}
+						onChangedChange={setChanged}
+						onCancel={requestClose}
 						onDone={() => onOpenChange(false)}
 						onDelete={
 							editing === undefined ? undefined : () => setConfirming(true)
@@ -133,6 +156,22 @@ export function CustomStatisticPanel({
 					}}
 					onClose={() => setConfirming(false)}
 				/>
+				<AlertDialog open={discarding} onOpenChange={setDiscarding}>
+					<AlertDialogContent>
+						<AlertDialogHeader>
+							<AlertDialogTitle>Discard changes?</AlertDialogTitle>
+						</AlertDialogHeader>
+						<AlertDialogFooter>
+							<AlertDialogCancel>Keep editing</AlertDialogCancel>
+							<AlertDialogAction
+								variant="destructive"
+								onClick={() => onOpenChange(false)}
+							>
+								Discard
+							</AlertDialogAction>
+						</AlertDialogFooter>
+					</AlertDialogContent>
+				</AlertDialog>
 			</SheetContent>
 		</Sheet>
 	);
@@ -144,12 +183,16 @@ function CustomStatisticForm({
 	runId,
 	isLive,
 	onSubmittingChange,
+	onChangedChange,
+	onCancel,
 	onDone,
 	onDelete,
 }: PanelContext & {
 	network: Network;
 	editing: DerivedValue | undefined;
 	onSubmittingChange: (submitting: boolean) => void;
+	onChangedChange: (changed: boolean) => void;
+	onCancel: () => void;
 	onDone: () => void;
 	onDelete: (() => void) | undefined;
 }) {
@@ -305,6 +348,8 @@ function CustomStatisticForm({
 	const name = useStore(form.store, (state) => state.values.name);
 	const expression = useStore(form.store, (state) => state.values.expression);
 	const unit = useStore(form.store, (state) => state.values.unit);
+	const changed = expression !== (editing?.expression ?? "");
+	useEffect(() => onChangedChange(changed), [changed, onChangedChange]);
 	const at =
 		editing === undefined
 			? base.derivedValues.length
@@ -548,7 +593,7 @@ function CustomStatisticForm({
 							type="button"
 							variant="outline"
 							disabled={submitting}
-							onClick={onDone}
+							onClick={onCancel}
 						>
 							Cancel
 						</Button>

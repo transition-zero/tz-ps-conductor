@@ -1,5 +1,8 @@
 import { ModuleRegistry } from "ag-grid-community";
-import { type GridEditionName, loadGridEdition } from "./edition";
+import {
+	type GridEditionName,
+	loadGridEdition,
+} from "@/components/data-grid/edition";
 
 let edition: GridEditionName | undefined;
 
