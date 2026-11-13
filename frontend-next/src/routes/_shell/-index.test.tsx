@@ -488,16 +488,19 @@ test("a network's bus count opens its buses, and the rest of its row opens the n
 	);
 });
 
-test("a solving network reads Running from its own run, and its outcome once that run ends", async () => {
+test("a network the list reports queued reads Running from its own run, and its outcome once that run ends", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const settledNetwork = network("settled", { status: "succeeded" });
 	const served = serveSolving([
-		network("solving", { unfinished_run_status: "running" }),
+		network("solving", { unfinished_run_status: "queued" }),
 		settledNetwork,
 	]);
 	await renderWithRouter({ initialLocation: "/" });
-	expect(await lastSolves()).toEqual(["Running", "Succeeded"]);
+	await waitFor(async () =>
+		expect(await lastSolves()).toEqual(["Running", "Succeeded"]),
+	);
+	expect(served.networkReads).toBe(1);
 	await waitFor(() => expect(served.runReads).toHaveLength(1));
 	served.networks = [network("solving", { status: "failed" }), settledNetwork];
 	served.latest = run("first", "failed", 1);
