@@ -414,6 +414,12 @@ test.each([
 		`export const x = () =>\n\timport(\n\t\t// lazy\n\t\t"lucide-react"\n\t);`,
 		PLUGIN.lucide,
 	],
+	[
+		"a re-export of lucide-react",
+		"src/features/x.ts",
+		`export * from "lucide-react";`,
+		PLUGIN.lucide,
+	],
 ])("%s fails", (_, file, content, message) => {
 	// Act
 	const categories = lint(file, content);
@@ -532,6 +538,11 @@ test.each([
 		"an object key in a className outside cn",
 		"src/features/x.tsx",
 		`export const X = () => <div className={Object.values({ "left-panel": "ms-2" }).join(" ")} />;`,
+	],
+	[
+		"a lookup key in a dynamic import",
+		"src/features/x.ts",
+		`const paths: Record<string, string> = {};\nexport const x = () => import(paths["../a"]);`,
 	],
 ])("%s passes", (_, file, content) => {
 	// Act

@@ -9,7 +9,8 @@ language js
 or {
 	JsModuleSource() as $source,
 	JsImportCallExpression() as $call where {
-		$call <: contains JsStringLiteralExpression() as $source
+		$call <: `import($source, $...)`,
+		$source <: JsStringLiteralExpression()
 	}
 } where {
 	$source <: r"[\"']cn[\"']",
