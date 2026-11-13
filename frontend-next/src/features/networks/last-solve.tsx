@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
-import type { NetworkSummaryStatus } from "@tz-ps-composer/sdk/generated/model/networkSummaryStatus";
 import { getListAllNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect } from "react";
@@ -10,14 +9,8 @@ import { isUnfinished } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
-const DOT: Record<
-	Exclude<NetworkSummaryStatus, "not_run"> | "queued" | "running",
-	string
-> = {
-	queued: RUN_STATUS_DOT.queued,
-	running: RUN_STATUS_DOT.running,
-	succeeded: "bg-success",
-	failed: "bg-destructive",
+const DOT = {
+	...RUN_STATUS_DOT,
 	invalid: "bg-destructive",
 	infeasible: "bg-warning",
 };
