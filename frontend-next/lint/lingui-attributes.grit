@@ -2,9 +2,11 @@
 //   aria-roledescription, aria-valuetext, title, placeholder, alt or label.
 // Why: that text reaches users, so it goes through Lingui. noJsxLiterals catches JSX text
 //   but not attributes.
-// Fails: <button aria-label="Close" />, <input placeholder={`Search ${x}`} />
-// Passes: <button aria-label={t`Close`} />, <img alt="" />, a string inside a Lingui call:
-//   aria-label={t({ message: "Run", context: "verb" })}
+// Fails: <button aria-label="Close" />, <input placeholder={`Search ${x}`} />,
+//   title={name ?? "Untitled"}
+// Passes: <button aria-label={t`Close`} />, <img alt="" />, a call's argument or a key,
+//   whose text is not what the user sees: aria-label={t({ message: "Run" })},
+//   title={d.toLocaleDateString("en-GB")}, aria-label={labels["close"]}
 // Scope: src/, except tests and src/test/, set in biome.json
 
 language js
@@ -15,8 +17,9 @@ JsxAttribute(name=$name, initializer=$value) where {
 	$text <: not r"[\"'`]{2}",
 	$text <: not within or { `$_ === $_`, `$_ !== $_`, `$_ == $_`, `$_ != $_` },
 	$text <: not within or {
-		JsCallExpression(callee=r"(?:t|plural|select|selectOrdinal|msg|defineMessage)"),
+		JsCallArguments(),
+		JsComputedMemberExpression(),
 		JsTemplateExpression(tag=r"(?:t|msg|defineMessage)")
-	},
+	} as $inner where { $inner <: within $value },
 	register_diagnostic(span=$text, message="Pass this text through Lingui: t`…` from useLingui().")
 }

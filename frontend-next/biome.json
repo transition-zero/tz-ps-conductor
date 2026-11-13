@@ -40,6 +40,10 @@
 			"includes": ["**", "!**/src/ui/icons.tsx"]
 		},
 		{
+			"path": "./lint/no-intl.grit",
+			"includes": ["**/src/**"]
+		},
+		{
 			"path": "./lint/no-devtools.grit",
 			"includes": ["**/src/**", "!**/src/devtools.tsx"]
 		},
@@ -81,6 +85,7 @@
 		"rules": {
 			"preset": "recommended",
 			"nursery": {
+				"noTailwindArbitraryValue": "error",
 				"noTailwindRawColors": "error"
 			},
 			"style": {
@@ -101,8 +106,7 @@
 					"options": {
 						"deniedGlobals": {
 							"fetch": "Call the API through the SDK's generated hooks and query options.",
-							"XMLHttpRequest": "Call the API through the SDK's generated hooks and query options.",
-							"Intl": "Format through i18n.number() and i18n.date() from useLingui(), which use the active locale."
+							"XMLHttpRequest": "Call the API through the SDK's generated hooks and query options."
 						}
 					}
 				}
@@ -123,6 +127,7 @@
 			"linter": {
 				"rules": {
 					"nursery": {
+						"noTailwindArbitraryValue": "off",
 						"noTailwindRawColors": "off"
 					},
 					"style": {
@@ -701,6 +706,16 @@
 				"rules": {
 					"style": {
 						"noJsxLiterals": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/e2e/**", "**/scripts/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": "off"
 					}
 				}
 			}

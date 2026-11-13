@@ -13,7 +13,7 @@ import {
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
-import { placeLink } from "@/features/shell/tab-links";
+import { placeLink } from "@/features/shell/place-link";
 import { useCurrentPlace } from "@/features/shell/use-current-place";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { cn } from "@/lib/utils";

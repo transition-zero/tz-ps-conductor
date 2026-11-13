@@ -53,8 +53,8 @@ person's approval first,** and states its reason.
 - **A file under `src/features` exports one thing, named for the file:**
   `project-card.tsx` exports `ProjectCard`. A helper only it uses stays unexported; one
   another file needs gets its own file. Exceptions: shadcn-style parts prefixed with the
-  file's name (`HomeSection`, `HomeSectionTitle`), and a constant or query options the
-  export is built on, when its route needs them too.
+  file's name (`HomeSection`, `HomeSectionTitle`), a type the export's signature uses,
+  and a constant or query options the export is built on, when its route needs them too.
 - **A piece used a second time moves to `src/components`.**
 - A form's state is TanStack Form's (`@tanstack/react-form`).
 
@@ -63,12 +63,11 @@ person's approval first,** and states its reason.
 - **A route and its component read a query through one query-options call,** the SDK's
   or a feature's wrapper that fixes its parameters, so both use the same query key and
   the component reads what the route loaded.
-- **`beforeLoad` awaits `ensureQueryData` for what the page cannot render without,** and
-  holds any redirect that depends on data. `loader` starts the rest with
-  `void queryClient.prefetchQuery(...)`.
+- **`beforeLoad` awaits `queryClient.query(...)` for what the page cannot render
+  without,** and holds any redirect that depends on data. The rest loads in `loader`,
+  with a `pendingComponent` drawn while it does.
 - **A write invalidates what it changed where it lands** (`onSuccess`, a poll that sees
-  a run settle) with `invalidatePath(queryClient, "/projects")` from
-  `@/lib/query-client`, or the SDK's `get…QueryKey`. No per-resource invalidation files.
+  a run settle) with the SDK's `get…QueryKey`. No per-resource invalidation files.
 - **An API 404 is `isApiNotFound` from `@/lib/errors`:**
   `if (isApiNotFound(error)) throw notFound(); throw error;`. The router's `isNotFound`
   tests its own not-found. `_shell`'s one `notFoundComponent` draws it, and an
@@ -87,9 +86,8 @@ person's approval first,** and states its reason.
 
 - Add components with `pnpm dlx shadcn@latest add <component>`; they land flat in
   `src/ui/`. One composed from them goes flat in `src/components/`.
-- **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR
-  to `main` with nothing else in it.** Another epic waits for that PR or merges it in,
-  and never adds its own copy.
+- **The first epic to need a shadcn primitive adds it, restyled to the tokens.** Another
+  epic waits for it or merges it in, and never adds its own copy.
 - **`src/styles.css` stays lean:** shadcn's variables, plus a token only for a themed
   value or one used across features. A one-off takes the nearest Tailwind step
   (`text-xl`, `top-23.5`), and an arbitrary value only when none fits. Corners step
