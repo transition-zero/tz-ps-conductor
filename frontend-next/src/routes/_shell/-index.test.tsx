@@ -590,6 +590,35 @@ test("a network solved again reads Running, not its earlier run's end, and the l
 	expect(networkReads).toBe(3);
 });
 
+test("a run that starts as the last one ends keeps its row polled until it too ends", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let networks = [network("solving", { unfinished_run_status: "running" })];
+	let latest = run("first", "running", 1);
+	server.use(
+		getListAllNetworksMockHandler(() => page(networks)),
+		getListRunsMockHandler(({ request }) =>
+			page(new URL(request.url).searchParams.has("network") ? [latest] : []),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await networkRows();
+	latest = run("first", "succeeded", 1);
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	latest = run("second", "running", 0);
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	networks = [network("solving", { status: "failed" })];
+	latest = run("second", "failed", 0);
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await waitFor(async () =>
+		expect((await networkRows()).map((cells) => cells[6])).toEqual(["Failed"]),
+	);
+});
+
 test("a queued network reads Queued before its run is read", async () => {
 	// Arrange
 	server.use(

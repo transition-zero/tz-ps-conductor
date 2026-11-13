@@ -106,6 +106,6 @@ test("a solved network lists under Networks with its project and last solve, and
 	);
 
 	await page.goto("/");
-	await row.getByText("just now").click();
+	await row.getByText(project, { exact: true }).click();
 	await expect(page).toHaveURL(`/projects/${project}/networks/${network}`);
 });
