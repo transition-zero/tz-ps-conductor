@@ -9,7 +9,7 @@ TanStack Router.
 | Routing | TanStack Router, file-based |
 | Server state | TanStack Query |
 | Forms | TanStack Form |
-| API client | Orval, generated from `contracts/openapi` |
+| API client | `@tz-ps-composer/sdk`, in `../frontend-sdk/` |
 | Components | shadcn/ui on Base UI |
 | Styling | Tailwind |
 | Tests | Vitest + Testing Library + MSW |
@@ -18,12 +18,12 @@ TanStack Router.
 ## Getting started
 
 ```bash
-make install    # pnpm install, then generate the API client
+make -C ../frontend-sdk install
+make install    # pnpm install
 make dev        # http://localhost:3000
 ```
 
-`src/sdk/generated/` is committed, so it is there on clone; `make install` regenerates
-it anyway, which keeps it honest if the contract moved under you.
+The SDK is installed from `../frontend-sdk/` as a copy, which `pnpm install` refreshes.
 
 `make dev` starts this side only, and the API calls it proxies will fail until a
 backend is listening. To run both, use `make dev` at the repo root.
@@ -44,7 +44,6 @@ Every target is a thin wrapper over a `pnpm` script, so use whichever you prefer
 | `make test` | Vitest, once. |
 | `make test-watch` | Vitest, watching. |
 | `make coverage` | Vitest with v8 coverage. |
-| `make api` | Regenerate the API client from `contracts/openapi`. |
 | `make routes` | Regenerate `src/routeTree.gen.ts` by hand. |
 
 ## Routes
@@ -56,14 +55,14 @@ for when neither has run.
 
 ## Talking to the API
 
-Requests are not hand-written. Orval reads `contracts/openapi` and emits a typed
-client, TanStack Query hooks, and MSW handlers into `src/sdk/generated/`. Every
-generated call goes through the `customFetch` mutator in `src/sdk/client.ts`,
-which is the one place the base URL, headers, and error shape are decided; a
-non-2xx response throws `ApiError`.
+Requests are not hand-written. The SDK package in `../frontend-sdk/`, which this app
+shares with `frontend-next/`, holds the typed client, TanStack Query hooks and MSW
+handlers that Orval generates from `contracts/openapi`. Every generated call goes
+through its `customFetch` mutator, which is the one place the base URL, headers, and
+error shape are decided; a non-2xx response throws `ApiError`.
 
-To add an endpoint, change the contract and run `make api` — don't write a fetch
-call or restate a response type by hand.
+To add an endpoint, change the contract and run `make -C ../frontend-sdk api` — don't
+write a fetch call or restate a response type by hand.
 
 Calls go to the app's own origin, under `/api`. In dev the Vite server proxies
 `/api` through to the backend on :8080. `VITE_API_PROXY_TARGET` points the proxy

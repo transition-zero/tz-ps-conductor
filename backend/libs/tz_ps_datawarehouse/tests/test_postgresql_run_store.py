@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_datawarehouse import (
     DurableRunStore,
+    InputsChange,
     RunNotFoundError,
     RunRequest,
     SolveResult,
@@ -20,6 +21,7 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql import run_store as postgresql_run_store
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import (
     JobAttempt,
     LogLine,
@@ -29,15 +31,20 @@ from tz_ps_models import (
     NetworkRef,
     NetworkStatus,
     NewVersionTarget,
+    ObjectKey,
     ProjectModel,
     RunAttempt,
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_ports import NetworkHandover
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.solved_handover import write_solved_handover
 
 KEY = NetworkKey(project="acme", name="baseline")
 
 REQUEST = RunRequest(
+    method="optimize",
     input=StoredVersionInput(
         network=NetworkRef(project=KEY.project, name=KEY.name, version_id=VersionId("1"))
     ),
@@ -47,7 +54,10 @@ REQUEST = RunRequest(
 
 @pytest.fixture()
 def storage(postgresql_url: str) -> StorageConfig:
-    return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+    return StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
+    )
 
 
 @pytest.fixture()
@@ -102,6 +112,30 @@ def test_a_run_s_save_naming_a_run_the_store_does_not_hold_is_refused(
     # Act
     with pytest.raises(RunNotFoundError) as refused:
         _save_a_run(warehouse, RunAttempt(run_id="run-nobody-submitted", attempt_id="job-1"))
+
+    # Assert
+    assert refused.value.run_id == "run-nobody-submitted"
+    assert [version.version_id for version in warehouse.networks.list_versions(KEY)] == ["1"]
+
+
+def test_a_run_s_inputs_change_naming_a_run_the_store_does_not_hold_is_refused(
+    warehouse: Warehouse, runs: DurableRunStore
+) -> None:
+    # Arrange
+    handover = write_solved_handover(
+        NetworkHandover(
+            InMemoryObjectStore(),
+            topology=ObjectKey("output/topology.json"),
+            series=ObjectKey("output/series.parquet"),
+        )
+    )
+    attempt = RunAttempt(run_id="run-nobody-submitted", attempt_id="job-1")
+
+    # Act
+    with pytest.raises(RunNotFoundError) as refused:
+        warehouse.networks.update(
+            KEY, InputsChange(attempt, handover), "fixed", parent_version_id=VersionId("1")
+        )
 
     # Assert
     assert refused.value.run_id == "run-nobody-submitted"

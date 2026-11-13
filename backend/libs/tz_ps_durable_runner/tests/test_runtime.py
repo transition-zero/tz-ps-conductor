@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
@@ -30,6 +32,8 @@ from tz_ps_durable_runner.runtime import (
     import_durably,
 )
 from tz_ps_models import NewVersionTarget, RecordResult, StoredVersionInput
+
+IMPORT_QUEUE_POLL_SECONDS = 0.1
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -88,7 +92,7 @@ def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
     storage = StorageConfig(
         root_path=str(tmp_path),
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=postgresql_url,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
     )
     work = recording_work()
     start_durable_runtime(runtime_for(work, url=build_workflows_url(storage)))
@@ -249,5 +253,58 @@ def test_a_failed_queue_registration_leaves_nothing_launched(
     start_durable_runtime(runtime_for(recording_work()))
     try:
         assert find_solve_queue() is not None
+    finally:
+        stop_durable_runtime()
+
+
+def test_each_launch_has_an_executor_id_of_its_own(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Act
+    start_durable_runtime(runtime_for(recording_work()))
+    first = DBOS.executor_id
+    stop_durable_runtime()
+    start_durable_runtime(runtime_for(recording_work()))
+    second = DBOS.executor_id
+    stop_durable_runtime()
+
+    # Assert
+    assert len({first, second, "local"}) == 3
+
+
+def test_a_launched_runtime_beats_in_the_jobs_database(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    quick = DurableConfig(heartbeat_seconds=0.05, takeover_seconds=1.0)
+    runtime = runtime_for(recording_work(), config=quick)
+    start_durable_runtime(runtime)
+    try:
+        launched = time.time()
+
+        # Act
+        deadline = launched + _TIMEOUT_SECONDS
+        while runtime.heartbeats.list_live_executor_ids(since=launched + 0.2) == []:
+            assert time.time() < deadline, "no beat after the launch"
+            time.sleep(0.05)
+
+        # Assert
+        assert runtime.heartbeats.list_live_executor_ids(since=launched) == [DBOS.executor_id]
+    finally:
+        stop_durable_runtime()
+
+
+def test_the_import_queue_is_checked_ten_times_a_second(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    start_durable_runtime(runtime_for(recording_work()))
+    try:
+        # Act
+        queue = DBOS.retrieve_queue(IMPORT_QUEUE_NAME)
+
+        # Assert
+        assert queue is not None
+        assert queue.polling_interval_sec == IMPORT_QUEUE_POLL_SECONDS
     finally:
         stop_durable_runtime()

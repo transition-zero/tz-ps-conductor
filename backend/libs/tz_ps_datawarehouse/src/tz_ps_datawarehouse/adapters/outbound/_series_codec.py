@@ -24,6 +24,7 @@ from tz_ps_models import (
     list_component_keys,
 )
 from tz_ps_models.float_array import build_float_array, serialize_json_numbers
+from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
@@ -31,7 +32,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
     MisindexedSeriesError,
     read_series_arrays,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_view import SERIES_VIEW, create_series_view
+from tz_ps_datawarehouse.adapters.outbound._series_view import (
+    SERIES_VIEW,
+    create_series_view,
+    write_partitions,
+)
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -66,6 +71,7 @@ _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 """Two copies can be live in one statement, so each names its own table."""
 
 _KEPT_TIMESTEPS = "kept_timesteps"
+_SNAPSHOT_WEIGHTINGS = "snapshot_weightings"
 
 _SOURCE_NAME = "source_component_name"
 
@@ -177,7 +183,7 @@ def _build_parameter_without_values(parameter: dict[str, Any]) -> dict[str, Any]
     return {key: value for key, value in parameter.items() if key not in _SPLIT_KEYS}
 
 
-def is_a_series(parameter: dict[str, Any]) -> bool:
+def is_a_series(parameter: Mapping[str, Any]) -> bool:
     """A constant is one number whatever its length says, so the limit never applies.
 
     A curve is excluded for a different reason. The parquet table is indexed by
@@ -203,7 +209,7 @@ def build_parameter_identity(parameter: dict[str, Any]) -> SeriesIdentity:
     return _build_identity(parameter)
 
 
-def read_series_length(parameter: dict[str, Any]) -> int:
+def read_series_length(parameter: Mapping[str, Any]) -> int:
     if parameter.get(_FORM) == _PARQUET:
         return int(parameter[_LENGTH])
     return len(parameter.get(_VALUES) or [])
@@ -220,9 +226,9 @@ def _build_identity(parameter: dict[str, Any]) -> SeriesIdentity:
 def build_document_with_kept_timesteps(
     document: dict[str, Any], kept: Sequence[int]
 ) -> dict[str, Any]:
-    """``document`` cut to the timesteps at ``kept``: the axis, each inline series' values,
-    and each parquet series' length. The parquet itself is cut by the copy that
-    ``SeriesToCopy.kept_timesteps`` names.
+    """``document`` cut to the timesteps at ``kept``: the axis, the snapshot weightings,
+    each inline series' values, and each parquet series' length. The parquet itself is cut
+    by the copy that ``SeriesToCopy.kept_timesteps`` names.
 
     Raises ValueError when ``kept`` is empty, not strictly increasing, or runs past the
     axis: the caller maps labels to indexes, so none of these reaches a person.
@@ -231,6 +237,9 @@ def build_document_with_kept_timesteps(
     _validate_kept_timesteps(kept, len(timesteps))
     cut = deepcopy(document)
     cut["timesteps"] = [timesteps[index] for index in kept]
+    weightings = build_kept_snapshot_weightings(cut.pop(_SNAPSHOT_WEIGHTINGS, None) or {}, kept)
+    if weightings:
+        cut[_SNAPSHOT_WEIGHTINGS] = {name: list(values) for name, values in weightings.items()}
     for parameter in cut.get(_PARAMETERS, []) or []:
         if not is_a_series(parameter):
             continue
@@ -272,6 +281,15 @@ def parse_partition_pairs(document: dict[str, Any]) -> set[tuple[str, str]]:
         (str(parameter.get("component_type", "")), str(parameter.get("attribute", "")))
         for parameter in document.get(_PARAMETERS) or []
     }
+
+
+def list_parquet_series(document: dict[str, Any]) -> list[SeriesIdentity]:
+    """The series a document sent to parquet, so it holds none of their numbers."""
+    return [
+        _build_identity(parameter)
+        for parameter in document.get(_PARAMETERS, []) or []
+        if parameter.get(_FORM) == _PARQUET
+    ]
 
 
 def holds_a_partition(document: dict[str, Any]) -> bool:
@@ -367,6 +385,10 @@ class StoredSeries:
         copied = [*_list_series(copy_from_update), *_list_series(copy_from_previous_version)]
         if not series_values and not copied:
             return
+        if not copied:
+            with _open_connection(self.limits) as connection:
+                write_partitions(connection, series_values, self.location)
+            return
         update_parquet = copy_from_update.parquet if copy_from_update else None
         with open_series_connection(self.limits, series_values, update_parquet) as connection:
             _create_wanted_tables(connection, copy_from_update, copy_from_previous_version)
@@ -422,6 +444,7 @@ def open_series_connection(
     limits: DuckdbLimits,
     series_values: Mapping[SeriesIdentity, FloatArray],
     parquet: StoredObject | None = None,
+    named: Mapping[str, StoredObject] | None = None,
 ) -> Iterator[duckdb.DuckDBPyConnection]:
     """A connection whose ``SERIES_VIEW`` holds ``series_values``. Its scratch folder is
     removed after the connection closes, because Windows cannot remove a file that is
@@ -429,17 +452,19 @@ def open_series_connection(
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
     with (
         TemporaryDirectory(dir=limits.temp_directory) as scratch,
-        _open_connection(limits, parquet) as connection,
+        _open_connection(limits, parquet, named) as connection,
     ):
         create_series_view(connection, series_values, Path(scratch))
         yield connection
 
 
 def _open_connection(
-    limits: DuckdbLimits, parquet: StoredObject | None = None
+    limits: DuckdbLimits,
+    parquet: StoredObject | None = None,
+    named: Mapping[str, StoredObject] | None = None,
 ) -> duckdb.DuckDBPyConnection:
-    """``parquet`` registers the filesystem that resolves ``SERIES_URL``, so a statement
-    can name it without holding its key."""
+    """``parquet`` registers the filesystem that resolves ``SERIES_URL``, and each of
+    ``named`` beside it, so a statement can name an object without holding its key."""
     import duckdb
 
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
@@ -447,7 +472,7 @@ def _open_connection(
     for setting, value in limits.settings:
         connection.execute(f"SET {setting}={encode_sql_literal(value)}")
     if parquet is not None:
-        connection.register_filesystem(StoredObjectFileSystem(series=parquet))
+        connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
     return connection
 
 
@@ -532,10 +557,10 @@ def _create_wanted_sources_table(
     )
 
 
-def _build_update_rows_query(table: str) -> str:
+def _build_update_rows_query(table: str, url: str = SERIES_URL) -> str:
     return (
         f"SELECT {', '.join(SERIES_COLUMNS)} "
-        f"FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
+        f"FROM read_parquet({encode_sql_literal(url)}) "
         f"SEMI JOIN {table} USING ({', '.join(_IDENTITY_COLUMNS)})"
     )
 
@@ -618,17 +643,19 @@ def read_unchanged_series(
     incoming: StoredObject,
     identities: Sequence[SeriesIdentity],
     limits: DuckdbLimits,
+    sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
 ) -> set[SeriesIdentity]:
     """Those of ``identities`` whose every value in ``incoming`` equals the held one as a
-    float64. DuckDB's ``=`` takes a NaN as equal to a NaN. Only the named series are read,
-    and no number leaves DuckDB."""
+    float64, ``held_apart`` holding a series of ``sources`` under the series it names.
+    DuckDB's ``=`` takes a NaN as equal to a NaN. Only the named series are read, and no
+    number leaves DuckDB."""
     if not identities or not held_apart.list_files():
         return set()
     with _open_connection(limits, incoming) as connection:
         _create_wanted_table(connection, identities, _WANTED_FROM_THE_UPDATE)
         _create_wanted_sources_table(
             connection,
-            SeriesToCopy(held_apart, list(identities)),
+            SeriesToCopy(held_apart, list(identities), sources=dict(sources or {})),
             _WANTED_FROM_THE_PREVIOUS_VERSION,
         )
         held = _build_previous_version_rows_query(held_apart, _WANTED_FROM_THE_PREVIOUS_VERSION)

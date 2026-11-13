@@ -1,9 +1,21 @@
+import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
+import { act } from "react";
 import { expect, test } from "vitest";
-import type { Constraint } from "#/sdk/generated/model/constraint";
-import type { Network } from "#/sdk/generated/model/network";
-import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
+import {
+	draftsSettled,
+	loadDraft,
+	readDraft,
+	readDraftRecord,
+	writeDraft,
+	writeDraftRecord,
+} from "#/features/components/draft/store";
+import { storeDraft } from "#/test/draft";
+import { colouredText, expressionOf } from "#/test/expression";
 import { network, version } from "#/test/fixtures";
+import { holdIndexedDbReads, storedInIndexedDb } from "#/test/indexed-db";
 import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
@@ -13,6 +25,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const CONSTRAINTS = "*/projects/:project/networks/:name/constraints";
 
@@ -32,7 +45,10 @@ interface Sent {
 	body: unknown;
 }
 
-function serveConstraints(constraints: Constraint[] | undefined) {
+function serveConstraints(
+	constraints: Constraint[] | undefined,
+	parent: string | null = "v-7",
+) {
 	const state = {
 		network: network("Iberia 2035", "iberia-base", {
 			version_id: "v-7",
@@ -50,7 +66,9 @@ function serveConstraints(constraints: Constraint[] | undefined) {
 				version_id: "v-8",
 				constraints: body.constraints,
 			};
-			return HttpResponse.json(version(8, "Saved constraints"));
+			return HttpResponse.json(
+				version(8, "Saved constraints", { parent_version_id: parent }),
+			);
 		}),
 	);
 	return state;
@@ -91,12 +109,30 @@ test("the Constraints section lists each constraint's name, expression and descr
 
 	// Assert
 	expect(section.getByText("Battery balance")).toBeInTheDocument();
-	expect(section.getByText(CHARGE.expression)).toHaveClass("font-mono");
+	expect(section.getByText(expressionOf(CHARGE.expression))).toHaveClass(
+		"font-mono",
+	);
 	expect(
 		section.getByText("Charger and discharger sized together"),
 	).toBeVisible();
 	expect(section.getByText("Gas cap")).toBeInTheDocument();
-	expect(section.getByText(CAP.expression)).toBeInTheDocument();
+	expect(section.getByText(expressionOf(CAP.expression))).toBeInTheDocument();
+});
+
+test("a constraint's expression has the card's whole width, with its figures and buttons on the line above", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	const card = section.getByRole("listitem");
+	const expression = section.getByText(expressionOf(CHARGE.expression));
+	expect(expression.parentElement).toBe(card);
+	expect(
+		within(card).getByRole("button", { name: "Edit Battery balance" }),
+	).toBeInTheDocument();
 });
 
 test("a network with no constraints says so and offers Add constraint", async () => {
@@ -140,7 +176,9 @@ test("Add constraint writes the whole list with the version's If-Match", async (
 		},
 	]);
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(await section.findByText(CAP.expression)).toBeInTheDocument();
+	expect(
+		await section.findByText(expressionOf(CAP.expression)),
+	).toBeInTheDocument();
 });
 
 test("Editing a constraint replaces it in place", async () => {
@@ -403,4 +441,381 @@ test("A stale save offers to reload, and the next save names the version reloade
 			state.written[1]?.body as { constraints: Constraint[] } | undefined
 		)?.constraints.map((constraint) => constraint.name),
 	).toEqual(["Battery balance", "Gas cap", "Wind floor"]);
+});
+
+test("a saved constraint sends constraints_saved once, with the count and no name or text", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveConstraints([CHARGE]);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Gas cap",
+		expression: CAP.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	await screen.findByText("Saved constraint Gas cap.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("constraints_saved", { count: 2 });
+});
+
+test("a deleted constraint sends constraints_saved with the count left", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveConstraints([CHARGE, CAP]);
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Gas cap" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Delete constraint" }),
+	);
+
+	// Assert
+	await screen.findByText("Deleted constraint Gas cap.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("constraints_saved", { count: 1 });
+});
+
+test("a refused constraint save sends save_refused with the problem's slug and no text", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () =>
+			problemResponse(422, "invalid-constraints", "A constraint is invalid.", {
+				errors: [
+					{
+						location: "body.constraints.1.expression",
+						message: "Unknown quantity Generator.pp.",
+						position: 4,
+					},
+				],
+			}),
+		),
+	);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Gas cap",
+		expression: "sum(Generator.pp) <= 1",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	await within(dialog).findByText("Unknown quantity Generator.pp.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("save_refused", {
+		what: "constraints",
+		reason: "invalid-constraints",
+	});
+});
+
+test("each constraint's expression is coloured by class", async () => {
+	// Arrange
+	serveConstraints([CAP]);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	const expression = section.getByText(expressionOf(CAP.expression));
+	expect(colouredText(expression)).toEqual([
+		["function", "sum"],
+		["type", "Generator"],
+		["attribute", "carrier"],
+		["value", '"gas"'],
+		["attribute", "p"],
+		["value", "4000"],
+	]);
+});
+
+const EDIT = {
+	op: "update",
+	type: "generators",
+	name: "ES1-ccgt",
+	patch: { p_nom: 3600 },
+	before: { p_nom: 3300 },
+} as const;
+
+async function saveCap() {
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+	await fillDialog(dialog, { name: "Gas cap", expression: CAP.expression });
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved constraint Gas cap.");
+}
+
+test("a constraint save leaves a pending draft not stale, based on the new version", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+		}),
+	);
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
+	expect(within(bar).queryByText("STALE")).not.toBeInTheDocument();
+});
+
+test("a constraint save whose version has another parent than the draft's base leaves the draft stale", async () => {
+	// Arrange
+	serveConstraints([CHARGE], "v-6");
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+		}),
+	);
+
+	// Act
+	await saveCap();
+
+	// Assert
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(await within(bar).findByText("STALE")).toBeInTheDocument();
+	expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-7");
+});
+
+test("on storage that keeps no history, a constraint save moves a pending draft on the version it replaced", async () => {
+	// Arrange
+	serveConstraints([CHARGE], null);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+		}),
+	);
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(within(bar).queryByText("STALE")).not.toBeInTheDocument();
+});
+
+test("on storage that keeps no history, a constraint delete moves a pending draft on the version it replaced", async () => {
+	// Arrange
+	serveConstraints([CHARGE, CAP], null);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+		}),
+	);
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Gas cap" }),
+	);
+	const confirm = await screen.findByRole("alertdialog", {
+		name: "Delete Gas cap?",
+	});
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Delete constraint" }),
+	);
+	await screen.findByText("Deleted constraint Gas cap.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("a constraint delete leaves a pending draft not stale, based on the new version", async () => {
+	// Arrange
+	serveConstraints([CHARGE, CAP]);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+		}),
+	);
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Gas cap" }),
+	);
+	const confirm = await screen.findByRole("alertdialog", {
+		name: "Delete Gas cap?",
+	});
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Delete constraint" }),
+	);
+	await screen.findByText("Deleted constraint Gas cap.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(within(bar).queryByText("STALE")).not.toBeInTheDocument();
+});
+
+test("a constraint save moves a draft's series part resting on the parent and leaves its components on another base", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	act(() =>
+		writeDraftRecord("Iberia 2035", "iberia-base", {
+			baseVersion: "v-6",
+			entries: [EDIT],
+			series: { generators: { p_set: { "ES1-solar": { 1: "9" } } } },
+			seriesBaseVersion: "v-7",
+		}),
+	);
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			readDraftRecord("Iberia 2035", "iberia-base")?.seriesBaseVersion,
+		).toBe("v-8"),
+	);
+	expect(readDraftRecord("Iberia 2035", "iberia-base")?.baseVersion).toBe(
+		"v-6",
+	);
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(await within(bar).findByText("STALE")).toBeInTheDocument();
+});
+
+test("a draft another tab stores before a constraint save lands, while this tab holds none, moves onto the new version", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () => {
+			storeDraft([EDIT], { baseVersion: "v-7", stamp: crypto.randomUUID() });
+		}),
+	);
+	await loadDraft("Iberia 2035", "iberia-base");
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("a draft another tab stores on the replaced version before a constraint save lands, over this tab's draft on another base, moves onto the new version", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () => {
+			storeDraft([EDIT], { baseVersion: "v-7", stamp: crypto.randomUUID() });
+		}),
+	);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-3",
+			entries: [EDIT],
+		}),
+	);
+	await draftsSettled();
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("a constraint save reports success only once the moved draft is stored", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () => {
+			storeDraft([EDIT], { baseVersion: "v-7", stamp: crypto.randomUUID() });
+			setTimeout(holdIndexedDbReads(), 100);
+		}),
+	);
+	await loadDraft("Iberia 2035", "iberia-base");
+
+	// Act
+	await saveCap();
+
+	// Assert
+	expect(
+		storedInIndexedDb("composer", "drafts", "Iberia 2035/iberia-base"),
+	).toMatchObject({ baseVersion: "v-8" });
+});
+
+test("what another tab drafts before a constraint save lands is kept, its parts moved or left by their bases", async () => {
+	// Arrange
+	const series = { generators: { p_max_pu: { "ES1-ccgt": { "0": "0.5" } } } };
+	const wind = {
+		op: "update",
+		type: "generators",
+		name: "ES2-wind",
+		patch: { p_nom: 900 },
+		before: { p_nom: 800 },
+	} as const;
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () => {
+			storeDraft([EDIT, wind], {
+				baseVersion: "v-7",
+				series,
+				seriesBaseVersion: "v-6",
+				stamp: crypto.randomUUID(),
+			});
+		}),
+	);
+	act(() =>
+		writeDraftRecord("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+			series: {},
+		}),
+	);
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraftRecord("Iberia 2035", "iberia-base")).toEqual({
+			baseVersion: "v-8",
+			entries: [EDIT, wind],
+			series,
+			seriesBaseVersion: "v-6",
+		}),
+	);
 });

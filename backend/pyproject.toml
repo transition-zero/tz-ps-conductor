@@ -18,9 +18,9 @@ dependencies = [
     # which changed twice within 1.x (emit -> on_emit by 1.36; its argument became
     # ReadWriteLogRecord by 1.39). A wider range would claim compatibility with a
     # release that has moved the interface again.
-    "opentelemetry-api>=1.44,<1.45",
-    "opentelemetry-sdk>=1.44,<1.45",
-    "opentelemetry-exporter-otlp-proto-http>=1.44,<1.45",
+    "opentelemetry-api>=1.45.1,<1.46",
+    "opentelemetry-sdk>=1.45.1,<1.46",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.1,<1.46",
     "numpy>=2",
     "pandas>=3.0.5",
 ]
@@ -77,7 +77,7 @@ dev = [
     "mutmut>=3.8.0",
     "pyyaml>=6",
     "types-pyyaml>=6.0.12.20260724",
-    "pandas-stubs~=3.0.5",
+    "pandas-stubs>=3.1.0",
     "import-linter>=2",
     "httpx>=0.27",
     # Validates response bodies against contracts/openapi/core-api.yaml in the scenarios.
@@ -90,7 +90,7 @@ dev = [
     "tz-ps-app",
     # Decodes the OTLP export requests the test receiver in tests/support/otlp_receiver.py
     # accepts; nothing shipped talks protobuf directly, so this is dev-only.
-    "opentelemetry-proto>=1.44,<1.45",
+    "opentelemetry-proto>=1.45.1,<1.46",
 ]
 
 [build-system]
@@ -112,9 +112,15 @@ addopts = ["--import-mode=importlib"]
 norecursedirs = ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}", "mutants"]
 markers = [
     "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
-    "pypsa_coverage: runs a PyPSA coverage port; skipped unless --pypsa-coverage is given",
+    "pypsa_coverage: runs a PyPSA coverage notebook; skipped unless --pypsa-coverage is given",
+    "pypsa_weightings: a PyPSA coverage notebook that CI's pypsa-weightings job runs (see tests/test_examples_notebooks.py)",
     "calliope: a Calliope test, run by CI's Calliope shard alone (see conftest.py)",
     "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
+    "memory: bounds what an operation holds in memory; CI runs it nightly, not on a pull request",
+    "mutation_kit: tests the mutation kit; CI runs it weekly in mutation-tests.yml",
+    "python_only: an acceptance scenario for the Python API only; skipped under ACCEPTANCE_PROTOCOL=http",
+    "http_only: an acceptance scenario for the HTTP API only; skipped under ACCEPTANCE_PROTOCOL=python",
+    "own_server: an acceptance scenario that starts its own server on a warehouse it names",
 ]
 
 [tool.ruff]
@@ -171,6 +177,7 @@ mypy_path = [
     "libs/tz_ps_expressions/src",
     "libs/tz_ps_sienna/src",
     "libs/tz_ps_reader_sienna/src",
+    "libs/tz_ps_workflow/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so requires-python
 # stays the only place that names a version.
@@ -188,6 +195,12 @@ follow_imports = "skip"
 # The notebook-execution libs used only by the e2e notebook test ship no types.
 [[tool.mypy.overrides]]
 module = ["nbclient.*", "nbformat.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+# croniter ships no py.typed marker; only the PostgreSQL settings import it.
+[[tool.mypy.overrides]]
+module = ["croniter.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
@@ -245,12 +258,14 @@ root_packages = [
     "tz_ps_expressions",
     "tz_ps_sienna",
     "tz_ps_reader_sienna",
+    "tz_ps_workflow",
 ]
 
 # The adapters are the library's own business: a consumer naming one binds a
 # deployment to a backend, and the branch that picks one lives in
 # tz_ps_datawarehouse.factories. import-linter reads imports statically, so this also
-# catches the function-body import that would otherwise slip past review.
+# catches the function-body import that would otherwise slip past review. tz_ps_testing is
+# absent: its fixtures build an adapter's inputs from the adapter's own constants.
 [[tool.importlinter.contracts]]
 name = "only the warehouse library names a storage adapter"
 type = "forbidden"
@@ -258,9 +273,9 @@ source_modules = [
     "tz_ps_composer",
     "tz_ps_http",
     "tz_ps_app",
+    "tz_ps_workflow",
     "tz_ps_runner",
     "tz_ps_durable_runner",
-    "tz_ps_testing",
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
     "tz_ps_reader_calliope",
@@ -283,6 +298,7 @@ type = "forbidden"
 source_modules = [
     "tz_ps_http",
     "tz_ps_app",
+    "tz_ps_workflow",
     "tz_ps_runner",
     "tz_ps_durable_runner",
     "tz_ps_testing",
@@ -309,6 +325,7 @@ layers = [
     "tz_ps_testing",
     "tz_ps_app",
     "tz_ps_http",
+    "tz_ps_workflow",
     "tz_ps_composer",
     "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_solver_calliope | tz_ps_reader_calliope | tz_ps_reader_sienna | tz_ps_runner | tz_ps_durable_runner",
     "tz_ps_pypsa | tz_ps_calliope | tz_ps_sienna | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
@@ -490,8 +507,10 @@ source = [
     "tz_ps_expressions",
     "tz_ps_sienna",
     "tz_ps_reader_sienna",
+    "tz_ps_workflow",
 ]
 branch = true
+parallel = true
 # On Python 3.14 coverage.py defaults to sys.monitoring, whose Python callbacks analyse
 # each new code object as it first runs. tracemalloc counts that, so a memory test's
 # bound (tests/test_solve_memory.py) measured coverage.py, not the code under test.
@@ -525,3 +544,4 @@ tz-ps-solver-calliope = { workspace = true }
 tz-ps-expressions = { workspace = true }
 tz-ps-sienna = { workspace = true }
 tz-ps-reader-sienna = { workspace = true }
+tz-ps-workflow = { workspace = true }

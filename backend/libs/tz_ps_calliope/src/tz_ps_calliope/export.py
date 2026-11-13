@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final
 
 import numpy as np
@@ -20,6 +20,7 @@ from tz_ps_models import ComponentModel, NetworkModel, ValueKind
 from tz_ps_models.values import normalise_series
 
 from tz_ps_calliope.attribute_names import parse_attribute_name
+from tz_ps_calliope.capacities import CAPACITY_FAMILIES
 from tz_ps_calliope.component_types import FREE_TEXT, GLOBAL, NODE, TECH, TECH_NODE
 from tz_ps_calliope.import_network import SETTINGS
 from tz_ps_calliope.maths import build_math_export
@@ -33,6 +34,7 @@ SeriesKey = tuple[str, str]
 _DEFINITION_INPUTS: Final = frozenset({"base_tech", "link_from", "link_to"})
 _CARRIER_FLAGS: Final = ("carrier_in", "carrier_out", "carrier_export")
 _NOT_INPUTS: Final = frozenset({"tech", "node", *SETTINGS, "math"})
+_OPERATE: Final = "operate"
 
 _Coordinates = tuple[tuple[str, str], ...]
 
@@ -59,15 +61,22 @@ def build_model_definition(
     series: Mapping[SeriesKey, pd.DataFrame],
     appended_math: Mapping[str, Mapping[str, Any]] | None = None,
     appended_data: Mapping[str, Mapping[str, Any]] | None = None,
+    mode: str | None = None,
 ) -> CalliopeModelDefinition:
     """Series come from ``series`` alone, as frames with a column per component and a
     row per timestep; a series the model holds is ignored. ``appended_math`` is applied
-    after the network's own maths, and ``appended_data`` becomes ``data_definitions``."""
+    after the network's own maths, and ``appended_data`` becomes ``data_definitions``.
+    ``mode`` is the run's, in place of the stored setting. In operate each capacity is
+    exported under its own name too, at its maximum, as operate reads it."""
     by_type = _group_by_type(model)
     held = _collect_inputs(model, by_type, series)
     settings = _find_global(by_type)
+    if mode is not None:
+        settings["mode"] = mode
     math = build_math_export(settings.get("math"), str(settings.get("mode", "base")), appended_math)
     rows = _build_rows(by_type, held)
+    if settings.get("mode") == _OPERATE:
+        rows += _build_capacity_rows(rows)
     tables, entries = _build_tables(rows, pd.DatetimeIndex(model.timesteps))
     definition: dict[str, Any] = {
         "config": _build_config(model, settings, math.extra_math, math.math_paths),
@@ -188,6 +197,11 @@ def _build_rows(
     for tech in by_type.get(TECH, []):
         rows += _build_tech_rows(tech, by_type.get(TECH_NODE, []), held)
     return rows
+
+
+def _build_capacity_rows(rows: Sequence[_Row]) -> list[_Row]:
+    maxima = {f"{family}_max": family for family in CAPACITY_FAMILIES}
+    return [replace(row, family=maxima[row.family]) for row in rows if row.family in maxima]
 
 
 def _build_tech_rows(

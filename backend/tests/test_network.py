@@ -12,6 +12,7 @@ import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import ProjectNotFoundError
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     AttachedComponentRenameError,
     ComponentModel,
@@ -119,6 +120,7 @@ def _build_reference_field(name: str, target: str, strength: ReferenceStrength) 
         value_type=ValueType.STRING,
         display_name=name,
         is_output_field=False,
+        kind=AttributeKind.INPUT,
         references=FieldReference(
             kind=ReferenceKind.COMPONENT, component_types=(target,), strength=strength
         ),
@@ -505,6 +507,18 @@ class TestSlicingTheTimesteps:
         np.testing.assert_array_equal(load.p_set, [30.0, 10.0])
         network.model.validate_values()
 
+    def test_each_snapshot_weighting_keeps_the_values_at_the_kept_labels(self) -> None:
+        # Arrange
+        network = self._with_series()
+        network.snapshot_weightings = {"objective": [1.0, 2.0, 3.0]}
+
+        # Act
+        network.slice_timesteps(["t0", "t2"])
+
+        # Assert
+        assert network.snapshot_weightings["objective"] == (1.0, 3.0)
+        network.validate()
+
     def test_a_slice_drops_the_results(self) -> None:
         # Arrange
         document = self._with_series().model.model_dump()
@@ -673,6 +687,32 @@ class TestSave:
         n.save(title="v1")
         info = n.save(title="v2")
         assert info.version_number == 2
+
+
+@pytest.mark.usefixtures("acme_framework")
+class TestUnsavedChanges:
+    def test_a_network_never_saved_has_unsaved_changes(self) -> None:
+        assert Network(name="n", framework="acme-fw").has_unsaved_changes is True
+
+    def test_a_network_just_saved_has_none(self) -> None:
+        network = Network(name="n", framework="acme-fw")
+
+        network.save(title="v1")
+
+        assert network.has_unsaved_changes is False
+
+    def test_a_network_just_loaded_has_none(self) -> None:
+        Network(name="n", framework="acme-fw").save(title="v1")
+
+        assert Project.get("").get_network("n").has_unsaved_changes is False
+
+    def test_an_edit_after_a_save_is_an_unsaved_change(self) -> None:
+        network = Network(name="n", framework="acme-fw")
+        network.save(title="v1")
+
+        network.description = "2030 pathways"
+
+        assert network.has_unsaved_changes is True
 
 
 @pytest.mark.usefixtures("acme_framework")

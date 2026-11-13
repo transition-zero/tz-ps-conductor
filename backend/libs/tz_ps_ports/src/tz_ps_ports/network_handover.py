@@ -1,5 +1,6 @@
 """A handover is one network in the object store, as two objects: a JSON document that
-holds the topology, and a parquet table that holds the series.
+holds the topology, and a parquet table that holds the series. A solve's output handover
+holds a third, the parquet table of its run values in ``RUN_VALUES_COLUMNS``.
 """
 
 from __future__ import annotations
@@ -17,23 +18,33 @@ from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
 class NetworkHandover:
     """The live form, which crosses the Solver port.
 
-    The format is fixed: the topology is JSON and the series are parquet, whatever the
-    size of the network. A caller never sees a key, so the warehouse and the solver
-    cannot disagree about where a handover's objects sit.
+    The format is fixed: the topology is JSON and the series and the run values are
+    parquet, whatever the size of the network. A caller never sees a key, so the
+    warehouse and the solver cannot disagree about where a handover's objects sit.
     """
 
     def __init__(
-        self, object_store: ObjectStore, *, topology: ObjectKey, series: ObjectKey
+        self,
+        object_store: ObjectStore,
+        *,
+        topology: ObjectKey,
+        series: ObjectKey,
+        run_values: ObjectKey | None = None,
     ) -> None:
-        if topology == series:
-            raise DuplicateHandoverKeyError(topology)
-        self._record = HandoverKeys(topology=topology, series=series)
+        _validate_distinct_keys(topology, series, run_values)
+        self._record = HandoverKeys(topology=topology, series=series, run_values=run_values)
         self._topology = StoredObject(object_store, topology)
         self._series = StoredObject(object_store, series)
+        self._run_values = None if run_values is None else StoredObject(object_store, run_values)
 
     @classmethod
     def build_from_record(cls, record: HandoverKeys, object_store: ObjectStore) -> NetworkHandover:
-        return cls(object_store, topology=record.topology, series=record.series)
+        return cls(
+            object_store,
+            topology=record.topology,
+            series=record.series,
+            run_values=record.run_values,
+        )
 
     def as_record(self) -> HandoverKeys:
         return self._record
@@ -45,6 +56,11 @@ class NetworkHandover:
     @property
     def series(self) -> StoredObject:
         return self._series
+
+    @property
+    def run_values(self) -> StoredObject | None:
+        """None for an input handover: only a solve writes run values."""
+        return self._run_values
 
     def open_topology_for_read(self) -> SeekableBinaryStream:
         return self._topology.open_for_read()
@@ -59,7 +75,7 @@ class NetworkHandover:
         return self._series.open_for_write()
 
     def discard(self) -> None:
-        """Remove both objects, and raise nothing when either is already absent.
+        """Remove every object, and raise nothing when any is already absent.
 
         A write that goes through DuckDB commits when its stream closes, whether or not
         the caller's work succeeded, so a caller whose write raises has to take the
@@ -68,3 +84,17 @@ class NetworkHandover:
         """
         self._topology.discard()
         self._series.discard()
+        if self._run_values is not None:
+            self._run_values.discard()
+
+
+def _validate_distinct_keys(
+    topology: ObjectKey, series: ObjectKey, run_values: ObjectKey | None
+) -> None:
+    seen: set[ObjectKey] = set()
+    for key in (topology, series, run_values):
+        if key is None:
+            continue
+        if key in seen:
+            raise DuplicateHandoverKeyError(key)
+        seen.add(key)

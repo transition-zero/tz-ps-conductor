@@ -62,6 +62,18 @@ def _write_rows(dataset: StoredSeries, rows: list[tuple[int, float | None]]) -> 
         )
 
 
+def _write_rows_by_duckdb(location: Path, identity: SeriesIdentity) -> None:
+    """One row of ``identity``, written by DuckDB's own ``PARTITION_BY``."""
+    with duckdb.connect() as connection:
+        connection.execute(
+            "COPY (SELECT ? AS component_type, ? AS component_name, ? AS attribute, "
+            "0 AS timestep_index, 1.0 AS value) "
+            f"TO '{location.as_posix()}' "
+            "(FORMAT PARQUET, PARTITION_BY (component_type, attribute))",
+            list(identity),
+        )
+
+
 def _list_held_values(network: NetworkModel, component_name: str, attribute: str) -> list[float]:
     component = network.find_component(
         ComponentKey(name=component_name, component_type="Generator")
@@ -204,6 +216,43 @@ class TestPartitions:
 
         assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
             "component_type=Generator/attribute=p_max_pu/data_0.parquet"
+        ]
+
+    def test_each_part_of_a_partition_is_a_file_of_its_own(
+        self, dataset: StoredSeries, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(
+            "tz_ps_datawarehouse.adapters.outbound._series_view.PART_VALUE_COUNT", 7
+        )
+        series_values = {
+            SeriesIdentity("Generator", name, "p"): np.arange(9, dtype=np.float64)
+            for name in ("gas", "wind")
+        }
+
+        # Act
+        written = _write_then_read(dataset, series_values)
+
+        # Assert
+        assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
+            f"component_type=Generator/attribute=p/data_{number}.parquet" for number in range(3)
+        ]
+        assert _list_values(written) == _list_values(series_values)
+
+    def test_a_partition_is_named_as_duckdb_names_it(
+        self, dataset: StoredSeries, tmp_path: Path
+    ) -> None:
+        # Arrange
+        identity = SeriesIdentity("Odd/Type é", "gas", "p max=pu%+~")
+        _write_rows_by_duckdb(tmp_path / "by_duckdb", identity)
+
+        # Act
+        dataset.write({identity: np.array(_long())})
+
+        # Assert
+        (by_duckdb,) = (tmp_path / "by_duckdb").rglob("*.parquet")
+        assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
+            by_duckdb.relative_to(tmp_path / "by_duckdb").as_posix()
         ]
 
     def test_no_partitions_when_nothing_is_long(self, dataset: StoredSeries) -> None:

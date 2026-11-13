@@ -1,3 +1,4 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { createContext, useContext } from "react";
 import { TextEditor } from "#/features/components/grid/editors";
 import {
@@ -7,7 +8,7 @@ import {
 	type DataGridEditorProps,
 	type PastedCell,
 } from "#/lib/data-grid";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import { formatNumber } from "#/lib/format-number";
 import { readValue } from "./csv";
 import type { SeriesCells } from "./series-draft";
 
@@ -76,12 +77,19 @@ export function timestepRows(
 	}));
 }
 
+function shownText({ text, state }: Cell): string {
+	const value = Number(text);
+	return state !== "invalid" && text !== "" && Number.isFinite(value)
+		? formatNumber(value)
+		: text;
+}
+
 export function ValueCell({ data, colDef }: DataGridCellProps<TimestepRow>) {
 	const cell =
 		colDef?.colId === undefined ? undefined : data?.cells[colDef.colId];
 	return (
 		<span aria-invalid={cell?.state === "invalid" || undefined}>
-			{cell?.text}
+			{cell === undefined ? undefined : shownText(cell)}
 		</span>
 	);
 }
@@ -99,6 +107,7 @@ export function SeriesCellEditor({
 	close,
 	cell,
 	range,
+	typed,
 }: DataGridEditorProps<TimestepRow>) {
 	const scope = useContext(SeriesEditContext);
 	if (scope === undefined) {
@@ -111,6 +120,7 @@ export function SeriesCellEditor({
 		<TextEditor
 			label={`${colId} at ${row.label}`}
 			initial={row.cells[colId]?.text ?? ""}
+			typed={typed}
 			numeric
 			cell={cell}
 			check={(text) => ({ value: text })}

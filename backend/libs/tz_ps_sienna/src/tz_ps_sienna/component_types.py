@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from typing import Any, Final, NamedTuple
 
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentType, PortFamily
 from tz_ps_models.parameter import (
     FieldReference,
@@ -53,6 +54,7 @@ SERIES_BASE: Final = ParameterType(
         "fixed attribute, such as a load's max_active_power."
     ),
     is_output_field=False,
+    kind=AttributeKind.INPUT,
 )
 SERIES_FAMILY: Final = PortFamily(
     name=SERIES,
@@ -92,6 +94,7 @@ SERIES_INFO_BASES: Final = tuple(
             + ("; a map of features as canonical JSON." if field == "features" else ".")
         ),
         is_output_field=False,
+        kind=AttributeKind.INPUT,
     )
     for field, value_type in SERIES_INFO_FIELDS.items()
 )
@@ -168,6 +171,7 @@ def _build_output(attribute: str, body: Mapping[str, Any]) -> ParameterType:
         display_name=attribute,
         description=body["description"],
         is_output_field=True,
+        kind=AttributeKind.RESULT,
         unit=body["unit"],
     )
 
@@ -221,6 +225,7 @@ def _build_input(
         display_name=held.attribute,
         description=prefix + _build_description(held.body) + suffix,
         is_output_field=False,
+        kind=AttributeKind.INPUT,
         unit=held.body.get("x-unit"),
         default=default if isinstance(default, (bool, int, float, str)) else None,
         required=held.required,

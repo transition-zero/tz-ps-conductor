@@ -1,13 +1,33 @@
 import { CodeCompletionCore } from "antlr4-c3";
 import type { Token } from "antlr4ng";
+import { listConstraintFunctions, listLanguageFunctions } from "./functions";
 import { ExpressionParser } from "./generated/ExpressionParser";
 import { tokenStream } from "./syntax";
 
-/** `from` and `typed` are in UTF-16 units, as a textarea counts. */
+/**
+ * `from` and `typed` are in UTF-16 units, as a textarea counts. `keywords` are the
+ * condition keywords the grammar takes at the cursor.
+ */
 export type Completion =
-	| { kind: "type"; from: number; typed: string }
-	| { kind: "attribute"; type: string; from: number; typed: string }
-	| { kind: "key"; type: string; from: number; typed: string }
+	| { kind: "type"; from: number; typed: string; keywords: string[] }
+	| { kind: "keyword"; from: number; typed: string; keywords: string[] }
+	| {
+			kind: "attribute";
+			type: string;
+			/** The reference attribute stepped through, whose target's attributes these are. */
+			step?: string;
+			from: number;
+			typed: string;
+	  }
+	| {
+			kind: "key";
+			type: string;
+			/** The reference key stepped through, whose target's attributes these are. */
+			step?: string;
+			from: number;
+			typed: string;
+	  }
+	| { kind: "over"; from: number; typed: string }
 	| {
 			kind: "value";
 			type: string;
@@ -19,14 +39,37 @@ export type Completion =
 
 const NAMES = new Set([
 	ExpressionParser.WORD,
-	ExpressionParser.SUM,
 	ExpressionParser.IN,
+	ExpressionParser.NOT,
+	ExpressionParser.LIKE,
+	ExpressionParser.AND,
+	ExpressionParser.OR,
+]);
+const KEYWORDS = new Map([
+	[ExpressionParser.AND, "and"],
+	[ExpressionParser.OR, "or"],
+	[ExpressionParser.NOT, "not"],
 ]);
 const VALUES = new Set([
 	...NAMES,
 	ExpressionParser.NUMBER,
 	ExpressionParser.OPEN_STRING,
 ]);
+const OPERATORS = new Set([
+	ExpressionParser.ASSIGN,
+	ExpressionParser.NE,
+	ExpressionParser.LIKE,
+	ExpressionParser.LT,
+	ExpressionParser.LE,
+	ExpressionParser.GT,
+	ExpressionParser.GE,
+]);
+
+/** The functions the language itself defines; a measure is its framework's. */
+export const LANGUAGE_FUNCTIONS = listLanguageFunctions();
+
+/** The functions a constraint may call. */
+export const CONSTRAINT_FUNCTIONS = listConstraintFunctions();
 
 export function completionAt(
 	text: string,
@@ -49,15 +92,19 @@ export function completionAt(
 	parser.removeErrorListeners();
 	const core = new CodeCompletionCore(parser);
 	core.preferredRules = new Set([
+		ExpressionParser.RULE_head,
 		ExpressionParser.RULE_name,
 		ExpressionParser.RULE_value,
 	]);
-	const { rules } = core.collectCandidates(caret);
+	const { rules, tokens: candidates } = core.collectCandidates(caret);
+	const keywords = [...KEYWORDS]
+		.filter(([token]) => candidates.has(token))
+		.map(([, word]) => word);
 
 	const raw = typing?.text ?? "";
 	const from = cursor - raw.length;
 	if (rules.has(ExpressionParser.RULE_value)) {
-		const type = typeBefore(tokens, caret);
+		const type = selectedType(tokens, caret);
 		const key = keyBefore(tokens, caret);
 		if (type === undefined || key === undefined) {
 			return undefined;
@@ -67,52 +114,141 @@ export function completionAt(
 		const typed = quote === undefined ? raw : raw.slice(1);
 		return { kind: "value", type, key, from, typed, quote };
 	}
-	const name = rules.get(ExpressionParser.RULE_name);
-	if (name === undefined || (typing !== undefined && !NAMES.has(typing.type))) {
+	if (typing !== undefined && !NAMES.has(typing.type)) {
 		return undefined;
 	}
-	if (name.ruleList.at(-1) === ExpressionParser.RULE_reference) {
-		if (tokens[caret - 1]?.type !== ExpressionParser.DOT) {
-			return { kind: "type", from, typed: raw };
-		}
-		const type = typeBefore(tokens, caret);
-		return type === undefined
-			? undefined
-			: { kind: "attribute", type, from, typed: raw };
+	if (rules.has(ExpressionParser.RULE_head)) {
+		return { kind: "type", from, typed: raw, keywords };
 	}
-	const type = typeBefore(tokens, caret);
-	return type === undefined
-		? undefined
-		: { kind: "key", type, from, typed: raw };
+	const name = rules.get(ExpressionParser.RULE_name);
+	if (name === undefined) {
+		// A keyword is offered only once typing starts, since one fits after any value.
+		return typing === undefined || keywords.length === 0
+			? undefined
+			: { kind: "keyword", from, typed: raw, keywords };
+	}
+	const afterDot = tokens[caret - 1]?.type === ExpressionParser.DOT;
+	switch (name.ruleList.at(-1)) {
+		case ExpressionParser.RULE_argument:
+			return { kind: "over", from, typed: raw };
+		case ExpressionParser.RULE_reference: {
+			const owner = afterDot ? ownerBeforeDot(tokens, caret - 1) : undefined;
+			return owner === undefined
+				? undefined
+				: { kind: "attribute", ...owner, from, typed: raw };
+		}
+		case ExpressionParser.RULE_filter: {
+			const type = selectedType(tokens, caret);
+			if (type === undefined) {
+				return undefined;
+			}
+			const step = afterDot ? tokens[caret - 2]?.text : undefined;
+			return step === undefined
+				? { kind: "key", type, from, typed: raw }
+				: { kind: "key", type, step, from, typed: raw };
+		}
+		default:
+			return undefined;
+	}
 }
 
-// The type of the `sum(` the caret is in.
-function typeBefore(tokens: Token[], caret: number): string | undefined {
-	for (let index = caret - 1; index >= 0; index -= 1) {
-		if (
-			tokens[index]?.type === ExpressionParser.SUM &&
-			tokens[index + 1]?.type === ExpressionParser.LPAR
-		) {
-			const type = tokens[index + 2];
-			return type !== undefined && index + 2 < caret && NAMES.has(type.type)
-				? (type.text ?? undefined)
-				: undefined;
+// The type whose attribute follows the `.` at `dot`: the name before it, or before the
+// selection that ends there. A name with a `.` before it is a step through a reference,
+// so the attribute is its target's; a step is never followed by another.
+function ownerBeforeDot(
+	tokens: Token[],
+	dot: number,
+): { type: string; step?: string } | undefined {
+	const type = typeBeforeDot(tokens, dot);
+	if (type !== undefined) {
+		return { type };
+	}
+	const step = tokens[dot - 1];
+	if (
+		step === undefined ||
+		!NAMES.has(step.type) ||
+		tokens[dot - 2]?.type !== ExpressionParser.DOT
+	) {
+		return undefined;
+	}
+	const owner = typeBeforeDot(tokens, dot - 2);
+	return owner === undefined || step.text == null
+		? undefined
+		: { type: owner, step: step.text };
+}
+
+function typeBeforeDot(tokens: Token[], dot: number): string | undefined {
+	let index = dot - 1;
+	if (tokens[index]?.type === ExpressionParser.RSQB) {
+		index = openingBracket(tokens, index) - 1;
+	}
+	const type = tokens[index];
+	if (
+		type === undefined ||
+		!NAMES.has(type.type) ||
+		tokens[index - 1]?.type === ExpressionParser.DOT
+	) {
+		return undefined;
+	}
+	return type.text ?? undefined;
+}
+
+// The index of the `[` that the `]` at `close` closes, or -1.
+function openingBracket(tokens: Token[], close: number): number {
+	let depth = 0;
+	for (let index = close; index >= 0; index -= 1) {
+		const type = tokens[index]?.type;
+		if (type === ExpressionParser.RSQB) {
+			depth += 1;
+		} else if (type === ExpressionParser.LSQB) {
+			depth -= 1;
+			if (depth === 0) {
+				return index;
+			}
+		}
+	}
+	return -1;
+}
+
+// The type of the selection the caret is in: the name before its unclosed `[`.
+function selectedType(tokens: Token[], caret: number): string | undefined {
+	let depth = 0;
+	for (let index = caret - 1; index > 0; index -= 1) {
+		const type = tokens[index]?.type;
+		if (type === ExpressionParser.RSQB) {
+			depth += 1;
+		} else if (type === ExpressionParser.LSQB) {
+			if (depth === 0) {
+				const named = tokens[index - 1];
+				return named !== undefined && NAMES.has(named.type)
+					? (named.text ?? undefined)
+					: undefined;
+			}
+			depth -= 1;
 		}
 	}
 	return undefined;
 }
 
-// The filter key before the `=` or the `in (` the caret's value follows.
+// The filter key before the operator, or the `in (` or `not in (`, that the caret's value
+// follows. A key read one step through a reference has no values to offer.
 function keyBefore(tokens: Token[], caret: number): string | undefined {
 	for (let index = caret - 1; index > 0; index -= 1) {
 		const type = tokens[index]?.type;
-		if (
-			type === ExpressionParser.ASSIGN ||
-			(type === ExpressionParser.IN &&
-				tokens[index + 1]?.type === ExpressionParser.LPAR)
-		) {
-			return tokens[index - 1]?.text ?? undefined;
+		const isList =
+			type === ExpressionParser.IN &&
+			tokens[index + 1]?.type === ExpressionParser.LPAR;
+		if (type === undefined || !(OPERATORS.has(type) || isList)) {
+			continue;
 		}
+		const keyAt =
+			isList && tokens[index - 1]?.type === ExpressionParser.NOT
+				? index - 2
+				: index - 1;
+		if (tokens[keyAt - 1]?.type === ExpressionParser.DOT) {
+			return undefined;
+		}
+		return tokens[keyAt]?.text ?? undefined;
 	}
 	return undefined;
 }

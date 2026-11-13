@@ -1,0 +1,7 @@
+allowBuilds:
+  esbuild: true
+  lightningcss: true
+  msw: false
+
+# A day, in minutes. pnpm 12 reads this here and not from .npmrc.
+minimumReleaseAge: 1440

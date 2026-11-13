@@ -5,10 +5,12 @@ requires-python = ">=3.13,<3.15"
 # FastAPI/uvicorn live only here, so the composer stays usable without a web dependency.
 dependencies = [
     "tz-ps-composer-backend",
+    "tz-ps-expressions",
     "tz-ps-models",
     "tz-ps-datawarehouse",
     "tz-ps-ports",
     "tz-ps-runner",
+    "tz-ps-workflow",
     "fastapi>=0.142.2",
     "uvicorn>=0.30",
     "python-multipart>=0.0.20",
@@ -42,10 +44,12 @@ packages = ["src/tz_ps_http"]
 [tool.uv.sources]
 tz-ps-datawarehouse = { workspace = true }
 tz-ps-composer-backend = { workspace = true }
+tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-runner = { workspace = true }
 tz-ps-testing = { workspace = true }
+tz-ps-workflow = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

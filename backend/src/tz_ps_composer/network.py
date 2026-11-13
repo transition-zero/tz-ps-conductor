@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import math
+import warnings
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path, PureWindowsPath
@@ -17,7 +18,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self, overload
 
 import numpy as np
 from pydantic import JsonValue, ValidationError
-from tz_ps_datawarehouse import RunRequest
+from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig
+from tz_ps_datawarehouse.solved_network import read_network_handover, write_network_handover
 from tz_ps_models import (
     OBJECTIVE,
     AttributeFailure,
@@ -27,15 +29,24 @@ from tz_ps_models import (
     ComponentModelType,
     ComponentType,
     CustomConstraint,
+    DerivedValue,
     Framework,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    MethodAvailability,
+    MethodNotApplicableError,
+    MethodPrecondition,
     NetworkFileWarning,
     NetworkModel,
     NetworkRef,
     NetworkStatus,
     NewVersionTarget,
     Parameter,
+    PartYearInvestmentWarning,
     ReferenceStrength,
     Referrer,
+    RunMethod,
     StoredVersionInput,
     UnknownFrameworkError,
     UnresolvedReference,
@@ -48,18 +59,27 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.constraints import normalise_constraints
+from tz_ps_models.derived_values import normalise_derived_values
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ValueKind
+from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
 from tz_ps_models.values import (
     Refusal,
     build_written_value,
+    find_unmatched_timestep,
     is_indexed_series,
     is_series_value,
 )
-from tz_ps_ports import SeriesFileLoader
+from tz_ps_ports import NetworkHandover, SeriesFileLoader
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
-from tz_ps_composer.dependencies import get_file_loader, get_runner
+from tz_ps_composer.dependencies import (
+    get_config,
+    get_file_loader,
+    get_object_store,
+    get_runner,
+)
 from tz_ps_composer.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
@@ -306,11 +326,15 @@ class Network:
         the counts and the one curve rule that needs no framework: that a curve does not
         start above 0.
 
-        Then the custom constraints, raising InvalidConstraintsError, or
-        ConstraintsNotSupportedError for a framework that takes none.
+        Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
+        custom constraints, raising InvalidConstraintsError, or
+        ConstraintsNotSupportedError for a framework that takes none, and then the derived
+        values, raising InvalidDerivedValuesError.
         """
         self._model.validate_values()
+        self._model.validate_snapshot_weightings()
         self._model.validate_constraints()
+        self._model.validate_derived_values()
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
@@ -403,6 +427,16 @@ class Network:
             return True
         return project.has_results(self.name, parent_version_id=info.version_id)
 
+    def list_method_availability(self) -> list[MethodAvailability]:
+        """Whether each method the framework declares can run on the version this network
+        holds, in the framework's order. A network with unsaved edits holds no results,
+        because a solve first saves a version that holds none."""
+        framework = get_framework_or_fallback(self.framework_name)
+        met: dict[MethodPrecondition, bool] = {}
+        return [
+            self._build_method_availability(framework, method, met) for method in framework.methods
+        ]
+
     @property
     def objective(self) -> float:
         """The objective the solve recorded: NaN when a succeeded solve recorded none.
@@ -450,6 +484,10 @@ class Network:
     def version_info(self) -> VersionInfo | None:
         """The version this network was read at, with its authoring run and status."""
         return self._version_info
+
+    @property
+    def has_unsaved_changes(self) -> bool:
+        return self._has_unsaved_edits()
 
     @property
     def model(self) -> NetworkModel:
@@ -517,6 +555,25 @@ class Network:
         self._model.constraints = normalise_constraints(constraints)
         if self._model.constraints != previous:
             self._model.clear_results()
+
+    @property
+    def snapshot_weightings(self) -> dict[str, tuple[float, ...]]:
+        """Every weighting the framework declares, each with one value per snapshot."""
+        return self._model.build_snapshot_weightings()
+
+    @snapshot_weightings.setter
+    def snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
+        self._model.set_snapshot_weightings(weightings)
+
+    @property
+    def derived_values(self) -> tuple[DerivedValue, ...]:
+        return self._model.derived_values
+
+    @derived_values.setter
+    def derived_values(self, derived_values: Sequence[DerivedValue | Mapping[str, Any]]) -> None:
+        """Not an edit of the inputs, so the results stay. A name held twice raises
+        ValueError; the expressions are checked by ``validate``."""
+        self._model.derived_values = normalise_derived_values(derived_values)
 
     @property
     def framework_name(self) -> str:
@@ -1134,32 +1191,37 @@ class Network:
     def timesteps(self, timesteps: Sequence[object]) -> None:
         """Set the network's ordered timesteps.
 
-        Labels are canonicalised by type (datetime-like via ``isoformat``, others
-        via ``str``), source order is preserved, and they must be unique after
-        canonicalisation. This is the entry point for adding a time index to a
-        network built manually; the PyPSA importer sets them from the network's
-        snapshots.
+        Labels are canonicalised by ``normalise_timestep``, source order is preserved,
+        and they must be unique after canonicalisation. This is the entry point for
+        adding a time index to a network built manually; the PyPSA importer sets them
+        from the network's snapshots. Labels that name the timesteps already held, by
+        ``find_unmatched_timestep``, change nothing: the held labels stay as written.
 
         While the network holds an input series, any change raises
         TimestepsHaveSeriesError, a subset included: every series is aligned to the axis
         by position. An output series does not hold it, and a change drops the results
-        and the resolution.
+        and the resolution. A change also weighs each new snapshot 1.
         """
         normalised = normalise_timesteps(timesteps)
-        if normalised == self._model.timesteps:
+        held_timesteps = self._model.timesteps
+        if len(normalised) == len(held_timesteps) and (
+            find_unmatched_timestep(normalised, held_timesteps) is None
+        ):
             return
         if held := self._model.list_input_series():
             raise TimestepsHaveSeriesError(tuple(held))
+        self._model.snapshot_weightings = {}
         self._model.timesteps = normalised
         self._model.resolution = None
         self._model.clear_results()
 
     def slice_timesteps(self, keep: Sequence[str]) -> None:
         """Keep only the timesteps labelled ``keep``, in axis order, and cut every series
-        to them. Drops the results, unless every label is kept.
+        and snapshot weighting to them. Drops the results, unless every label is kept.
 
         Raises TimestepsSliceRefusedError, changing nothing, when a label is not on the
-        axis, repeats, or is out of axis order, or when ``keep`` is empty.
+        axis, repeats, or is out of axis order, or when ``keep`` is empty. Warns
+        PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one.
 
         ``Project.slice_timesteps`` cuts a stored network without reading one.
         """
@@ -1175,8 +1237,13 @@ class Network:
                 component.set_parameter(
                     parameter.model_copy(update={"values": values}), check_capability=False
                 )
+        self._model.snapshot_weightings = build_kept_snapshot_weightings(
+            self._model.snapshot_weightings, kept
+        )
         self._model.timesteps = tuple(self._model.timesteps[index] for index in kept)
         self._model.clear_results()
+        if found := self._model.find_part_year_investment():
+            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
 
     def set_timesteps(self, index: Iterable[object]) -> Network:
         """Takes any iterable of labels, such as a pandas ``DatetimeIndex``."""
@@ -1210,6 +1277,8 @@ class Network:
             held := self._model.list_input_series()
         ):
             raise TimestepsHaveSeriesError(tuple(held))
+        if normalised != self._model.timesteps:
+            self._model.snapshot_weightings = {}
         self._model.timesteps = normalised
         self._model.resolution = resolution
         self._model.clear_results()
@@ -1218,6 +1287,7 @@ class Network:
     def solve(
         self,
         *,
+        method: str | None = None,
         params: Mapping[str, JsonValue] | None = None,
         runner: Runner | None = None,
         idempotency_key: str | None = None,
@@ -1231,22 +1301,103 @@ class Network:
         instead of solving again; unlike a solve failure it does raise,
         IdempotencyConflictError, when the key was used for another request. It also
         validates the network before anything is submitted, so a problem
-        ``validate`` reports raises InvalidNetworkValuesError, and checks ``params``
-        against the framework's solve options, raising InvalidSolveParamsError."""
-        self.validate()
-        if params:
-            options = (runner or get_runner()).build_solve_options(self.framework_name)
-            options.validate_params(params)
-        if self._has_unsaved_edits():
+        ``validate`` reports raises InvalidNetworkValuesError, checks ``method`` against
+        the framework's methods, raising UnknownMethodError, and checks ``params``
+        against that method's options, raising InvalidSolveParamsError, and checks that
+        the version it solves meets the method's preconditions, raising
+        MethodNotApplicableError. No ``method`` is the framework's default method. For a
+        method with an objective, an objective weighting of 0 at any snapshot raises
+        InvalidSnapshotWeightingsError."""
+        resolved_method = self._validate_solve(method, params, runner)
+        if self.has_unsaved_changes:
             self._save_before_solving()
         resolved = runner or get_runner()
         request = RunRequest(
             input=StoredVersionInput(network=self._build_network_ref()),
             target=NewVersionTarget(),
             solve_params=params or {},
+            method=resolved_method,
         )
         run_id = resolved.solve(request, idempotency_key=idempotency_key)
         return SolveRun(run_id, resolved)
+
+    def solve_into_handover(
+        self,
+        *,
+        input: HandoverKeys,
+        target: HandoverKeys,
+        params: Mapping[str, JsonValue] | None = None,
+        idempotency_key: str | None = None,
+    ) -> SolveRun:
+        """Writes the network to ``input``, solves it into ``target`` with the shared runner,
+        and saves no version. It checks the network and ``params`` as ``solve`` does, before
+        it writes anything. When ``idempotency_key`` already has a run, it writes nothing
+        and answers that run."""
+        method = self._validate_solve(None, params, None)
+        runner = get_runner()
+        if (
+            idempotency_key is None
+            or runner.runs.find_run_by_idempotency_key(idempotency_key) is None
+        ):
+            # The run may be reading the input: Windows refuses to replace an open file.
+            self.write_handover(input)
+        request = RunRequest(
+            input=HandoverInput(framework=self.framework_name, keys=input),
+            target=HandoverTarget(keys=target),
+            solve_params=params or {},
+            method=method,
+        )
+        return SolveRun(runner.solve(request, idempotency_key=idempotency_key), runner)
+
+    def write_handover(self, keys: HandoverKeys) -> None:
+        """At ``keys`` in the shared object store, in the format a solve reads."""
+        write_network_handover(self._model, _build_shared_handover(keys), _read_duckdb_limits())
+
+    @classmethod
+    def load_handover(cls, keys: HandoverKeys) -> Network:
+        """On whatever framework the handover names, as a stored network loads, and at no
+        version."""
+        handover = _build_shared_handover(keys)
+        return cls._build_around(read_network_handover(handover, _read_duckdb_limits()))
+
+    def _validate_solve(
+        self,
+        method: str | None,
+        params: Mapping[str, JsonValue] | None,
+        runner: Runner | None,
+    ) -> str:
+        """The method the solve runs."""
+        self.validate()
+        framework = get_framework_or_fallback(self.framework_name)
+        resolved = framework.default_method if method is None else method
+        found = framework.get_method(resolved)
+        if found.has_objective:
+            self._model.validate_objective_weighting()
+        if params:
+            options = (runner or get_runner()).build_method_options(self.framework_name, resolved)
+            options.validate_params(params)
+        availability = self._build_method_availability(framework, found, {})
+        if availability.reason is not None:
+            raise MethodNotApplicableError(resolved, availability.reason)
+        return resolved
+
+    def _build_method_availability(
+        self,
+        framework: Framework,
+        method: RunMethod,
+        met: dict[MethodPrecondition, bool],
+    ) -> MethodAvailability:
+        for precondition in method.preconditions:
+            if precondition not in met:
+                met[precondition] = self._is_precondition_met(framework, precondition)
+            if not met[precondition]:
+                return MethodAvailability(method=method.name, reason=precondition)
+        return MethodAvailability(method=method.name)
+
+    def _is_precondition_met(self, framework: Framework, precondition: MethodPrecondition) -> bool:
+        if precondition is MethodPrecondition.HAS_RESULTS:
+            return not self.has_unsaved_changes and self.has_results()
+        return framework.is_precondition_met(precondition, self._model)
 
     def _has_unsaved_edits(self) -> bool:
         return self.version is None or self._model.hash_content() != self._saved_digest
@@ -1272,3 +1423,11 @@ class Network:
         version = self.version
         assert version is not None
         return NetworkRef(project=self.project_name, name=self.name, version_id=version)
+
+
+def _build_shared_handover(keys: HandoverKeys) -> NetworkHandover:
+    return NetworkHandover.build_from_record(keys, get_object_store())
+
+
+def _read_duckdb_limits() -> DuckdbLimits:
+    return get_config(StorageConfig).duckdb_limits

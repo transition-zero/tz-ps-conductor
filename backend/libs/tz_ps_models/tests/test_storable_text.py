@@ -122,12 +122,21 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
         pytest.param(lambda: _build_required_step(module=f"m{NUL}"), id="a required step module"),
         pytest.param(lambda: _build_required_step(package=f"p{NUL}"), id="a required step package"),
         pytest.param(lambda: _build_request(code_hash=f"ab{NUL}"), id="a code hash"),
+        pytest.param(lambda: _build_request(project=f"Demo{NUL}"), id="a workflow run's project"),
+        pytest.param(lambda: _build_request(workflow_name=f"raise-gas{NUL}"), id="a workflow name"),
         pytest.param(lambda: _build_request(values={f"x{NUL}": 1}), id="a variable name"),
         pytest.param(lambda: _build_request(values={"x": f"a{NUL}"}), id="a variable value"),
         pytest.param(
             lambda: _build_request(values={"x": [{"label": f"a{NUL}"}]}), id="a nested value"
         ),
         pytest.param(lambda: _build_request(values={"x": {f"label{NUL}": 1}}), id="a nested key"),
+        pytest.param(
+            lambda: _build_request(solve_params={"PyPSA": {"solver": f"highs{NUL}"}}),
+            id="a solve param",
+        ),
+        pytest.param(
+            lambda: _build_request(solve_params={f"PyPSA{NUL}": {}}), id="a solve params framework"
+        ),
         pytest.param(lambda: _build_workflow_run(run_id=f"r{NUL}"), id="a workflow run id"),
         pytest.param(lambda: _build_workflow_run(note=f"a{NUL}"), id="a workflow run note"),
         pytest.param(lambda: _build_workflow_run(executor_id=f"e{NUL}"), id="an executor id"),

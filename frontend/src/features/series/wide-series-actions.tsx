@@ -1,74 +1,83 @@
 import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
-import { useState } from "react";
-import type { TypeNames } from "#/features/components/type-label";
-import { readProblem } from "#/features/forms/problem";
-import { formatCount, plural } from "#/lib/format-number";
-import { progressToast } from "#/lib/progress-toast";
-import { saveFile } from "#/lib/save-file";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import {
 	getNetworkOutputSeriesCsv,
 	getNetworkSeriesCsv,
-} from "#/sdk/generated/networks/networks";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { useState } from "react";
+import { savedName } from "#/features/components/draft/record";
+import { SaveDraftDialog } from "#/features/components/save/save-draft-dialog";
+import { readProblem } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
+import { formatCount, plural } from "#/lib/format-number";
+import { progressToast } from "#/lib/progress-toast";
+import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
 import { ImportSheetDialog } from "./import-sheet-dialog";
-import type { SeriesCells, SeriesDraft } from "./series-draft";
-import { SaveSeriesDraftDialog } from "./series-draft-bar";
+import type { SeriesCells } from "./series-draft";
+import { outputTable } from "./track-series";
 
 export function saveCsv(fileName: string, text: string) {
 	saveFile(fileName, new Blob([text], { type: "text/csv" }));
 }
 
 // The server writes the file from the version the board shows, so it holds only saved
-// values: with unsaved edits in an input's draft, the draft is saved first and the file
-// is written from the version that save leaves current.
+// values: with unsaved edits to the input in the draft, or a matched `drafted` component
+// that the draft creates with a series, the whole draft is saved first and the file is
+// written from the version that save leaves current, under the names it gave the
+// matched components.
+const NONE: readonly string[] = [];
+
 export function DownloadMatchedButton({
 	network,
 	type,
 	field,
 	matched,
+	drafted = NONE,
 	held,
 	edits,
-	draft,
-	typeNames,
 	version,
 }: {
 	network: Network;
 	type: string;
 	field: FieldDescription;
 	matched: readonly string[];
+	drafted?: readonly string[];
 	held: Readonly<Record<string, number>>;
 	edits: Readonly<Record<string, SeriesCells>>;
-	draft: SeriesDraft | undefined;
-	typeNames: TypeNames;
 	version: string;
 }) {
 	const [busy, setBusy] = useState(false);
 	const [saving, setSaving] = useState(false);
-	const unsaved = Object.values(edits).some(
-		(cells) => Object.keys(cells).length > 0,
-	);
+	const unsaved =
+		drafted.length > 0 ||
+		Object.values(edits).some((cells) => Object.keys(cells).length > 0);
 	const holders = matched.filter((name) => held[name] !== undefined);
 	const writeCsv = field.is_output
 		? getNetworkOutputSeriesCsv
 		: getNetworkSeriesCsv;
-	const download = async (at: string) => {
+	const download = async (at: string, components: readonly string[]) => {
 		setBusy(true);
 		const progress = progressToast();
 		progress.pending(
-			`Writing the CSV of ${plural(matched.length, "component")}…`,
+			`Writing the CSV of ${plural(components.length, "component")}…`,
 			{ dismissible: false },
 		);
 		try {
 			const file = await writeCsv(network.project, network.name, {
 				type,
 				attribute: field.name,
-				components: [...matched],
+				components: [...components],
 				version: at,
 			});
 			saveFile(`${type}-${field.name}.csv`, file);
+			if (field.is_output) {
+				track("results_downloaded", {
+					table: outputTable(type, field.name),
+				});
+			}
 			progress.succeed(`Downloaded the CSV of ${field.name}.`);
 		} catch (error) {
 			progress.fail(
@@ -85,25 +94,28 @@ export function DownloadMatchedButton({
 				size="sm"
 				disabled={busy || (holders.length === 0 && !unsaved)}
 				onClick={() =>
-					unsaved && draft !== undefined
-						? setSaving(true)
-						: void download(version)
+					unsaved ? setSaving(true) : void download(version, matched)
 				}
 			>
 				<DownloadSimpleIcon data-icon="inline-start" />
-				Download CSV of the {formatCount(matched.length)} matched
+				Download CSV of the {formatCount(matched.length + drafted.length)}{" "}
+				matched
 			</Button>
-			{draft !== undefined && (
-				<SaveSeriesDraftDialog
-					network={network}
-					draft={draft}
-					typeNames={typeNames}
-					open={saving}
-					onOpenChange={setSaving}
-					title="Save the series draft before downloading"
-					onSaved={(saved) => void download(saved)}
-				/>
-			)}
+			<SaveDraftDialog
+				project={network.project}
+				network={network.name}
+				heading="Save the draft before downloading"
+				open={saving}
+				onOpenChange={setSaving}
+				onSaved={(saved, draft) =>
+					void download(
+						saved,
+						[...matched, ...drafted].flatMap(
+							(name) => savedName(draft, { type, name }) ?? [],
+						),
+					)
+				}
+			/>
 		</>
 	);
 }
@@ -114,6 +126,7 @@ export function ImportSheetButton({
 	componentType,
 	field,
 	components,
+	unsaved,
 	held,
 	version,
 }: {
@@ -122,6 +135,7 @@ export function ImportSheetButton({
 	componentType: string;
 	field: FieldDescription;
 	components: readonly ComponentBody[];
+	unsaved?: readonly string[];
 	held: Readonly<Record<string, number>>;
 	version: string;
 }) {
@@ -143,6 +157,7 @@ export function ImportSheetButton({
 				componentType={componentType}
 				field={field}
 				components={components}
+				{...(unsaved !== undefined && { unsaved })}
 				held={held}
 				version={version}
 				open={open}

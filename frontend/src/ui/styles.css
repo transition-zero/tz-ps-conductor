@@ -50,6 +50,11 @@
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
   --grid-range: oklch(0.4877 0.2191 267.97 / 12%);
+  --syntax-type: oklch(0.47 0.12 150);
+  --syntax-function: oklch(0.47 0.21 268);
+  --syntax-attribute: oklch(0.47 0.1 215);
+  --syntax-value: oklch(0.47 0.11 100);
+  --syntax-keyword: oklch(0.47 0.17 330);
 
   --tz-yellow: #ffb405;
 }
@@ -97,6 +102,11 @@
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
   --grid-range: oklch(0.623 0.214 259.815 / 24%);
+  --syntax-type: oklch(0.8 0.14 150);
+  --syntax-function: oklch(0.78 0.12 268);
+  --syntax-attribute: oklch(0.8 0.1 215);
+  --syntax-value: oklch(0.82 0.12 70);
+  --syntax-keyword: oklch(0.78 0.14 330);
 }
 
 
@@ -119,6 +129,11 @@
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
+  --color-syntax-type: var(--syntax-type);
+  --color-syntax-function: var(--syntax-function);
+  --color-syntax-attribute: var(--syntax-attribute);
+  --color-syntax-value: var(--syntax-value);
+  --color-syntax-keyword: var(--syntax-keyword);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-warning-accent: var(--warning-accent);

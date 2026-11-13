@@ -75,9 +75,9 @@ def _build_network() -> NetworkModel:
     ids=lambda kind: kind.value,
 )
 def project(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Project:
-    storage: dict[str, str] = {"warehouse_kind": request.param.value}
+    storage: dict[str, object] = {"warehouse_kind": request.param.value}
     if request.param is WarehouseKind.POSTGRESQL:
-        storage["warehouse_url"] = request.getfixturevalue("postgresql_url")
+        storage["warehouse_settings"] = {"url": request.getfixturevalue("postgresql_url")}
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
     clear_dependencies()
     warehouse = get_warehouse()

@@ -164,8 +164,10 @@ the file. The kit refuses an unknown key.
 
 - `plan` writes the package list and the install command for `$GITHUB_OUTPUT`. It imports
   only the standard library.
-- `check` generates each package's mutants and runs its suite in mutmut's copy with no
-  mutant active. It lists every failing test, grouped by message.
+- `check` generates each package's mutants and runs its suite in mutmut's copy with
+  `MUTANT_UNDER_TEST=stats`, as mutmut's first run does. In that run each trampoline also
+  records the function it wraps, so a test that counts Python steps can fail only there.
+  It lists every failing test, grouped by message.
 - `coverage` runs the suite once with `pytest_args`, `--cov-context=test` and the kit's
   pytest plugin. It writes coverage.py's data file and each test's result and duration. A
   test that `pytest_args` leaves out is in neither.
@@ -188,14 +190,23 @@ For each killed or surviving mutant, the kit:
    only that line. A change to a `def` line, such as a default, maps to the body.
 2. Takes every test that ran one of those lines and passed with no mutant.
 3. Runs those tests in one fresh pytest process, without `-x`, with the package's mutated
-   source first on the path and `MUTANT_UNDER_TEST` set to the mutant.
-4. Records one row for each test.
+   source first on the path and `MUTANT_UNDER_TEST` set to the mutant. `--rootdir` and
+   `--confcutdir` name the tests' root, in this run and in the coverage run. Otherwise
+   pytest takes its root from the tests that it is given. A set of one member's tests
+   then takes that member's folder, and the tests get names that the coverage run did
+   not give them.
+4. Records one row for each test. When pytest stops before its tests, each test it did
+   not run gets the row `error`.
 
 The tests run where they are, not in mutmut's copy, so a library's mutant meets the BDD
-scenarios too. Before the first mutant, the kit runs one mutant's tests with
-`MUTANT_UNDER_TEST=fail`. The trampolines raise for that value. If no test fails, something
-earlier on the path hides the mutated copy, such as pytest's `pythonpath` setting, and the
-kit stops.
+scenarios too. Before the first mutant, the kit runs one mutant's tests with no mutant, and
+stops unless each of them passes. A test that fails with no mutant would count as a kill
+of every mutant. A test that pytest cannot find would count as killed when pytest stops
+early. Then the kit runs the same tests with `MUTANT_UNDER_TEST=fail`. The trampolines
+raise for that value. A package that calls its own function on import, such as
+`tz_ps_http` in a route's decorator, then stops pytest in its `conftest.py` before any
+test runs, which counts as a failure. If no test fails, something earlier on the path
+hides the mutated copy, such as pytest's `pythonpath` setting, and the kit stops.
 
 The rows are cached in `mutants/mutation_kit/kill-matrix.jsonl` under a stamp of the
 function's hash, the tests and the content of their files. A changed stamp runs the
@@ -283,6 +294,9 @@ first weeks can use up to 6,650 runner minutes a week. Later runs test only what
   because mutmut has no command for it. This binds the kit to the version the lock pins.
 - The matrix runs only killed and surviving mutants. A timeout or an invalid mutant gets
   no rows.
+- A mutant that stops pytest before its tests, such as one that breaks an import in a
+  `conftest.py`, gives each of its tests the row `error`. Each such test runs the mutant
+  and does not pass, so it kills it. The other choice was a new result for that case.
 - The two notebook tests are left out of the backend package's mutation run. They run the
   package, but they read the notebooks from the checkout by counting parents.
 

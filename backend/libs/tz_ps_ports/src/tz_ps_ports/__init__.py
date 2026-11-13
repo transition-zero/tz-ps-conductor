@@ -11,18 +11,25 @@ from tz_ps_ports.errors import (
     ObjectNotFoundError,
     SolveCancelledError,
     SolveError,
+    StepNotRecordedError,
     TransientSolveError,
+    UnknownScheduledJobError,
 )
 from tz_ps_ports.executor import Executor, ImportExecutor, WorkflowRunExecutor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader, SeriesFileLoader
 from tz_ps_ports.import_steps import ImportSteps
 from tz_ps_ports.library_loggers import LIBRARY_LOGGER_ENTRY_POINT_GROUP
 from tz_ps_ports.log_context import build_log_context, set_log_context
+from tz_ps_ports.measures_steps import MeasuresSteps, MeasuresWritten
 from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
+from tz_ps_ports.scheduled_jobs import ScheduledJob, ScheduledJobs
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
     DEFAULT_LOG_POLL_SECONDS,
+    MeasuresRequest,
+    MeasuresRequestRecord,
+    MeasuresWriter,
     ProvisioningGuide,
     SolveCancellation,
     SolvedResponse,
@@ -60,6 +67,9 @@ __all__ = [
     "SolverDependencies",
     "SolveRequest",
     "SolveRequestRecord",
+    "MeasuresRequest",
+    "MeasuresRequestRecord",
+    "MeasuresWriter",
     "SolveResponse",
     "SolvedResponse",
     "SolveErrorResponse",
@@ -76,8 +86,13 @@ __all__ = [
     "WorkflowRunExecutor",
     "WorkflowRuns",
     "ImportSteps",
+    "MeasuresSteps",
+    "MeasuresWritten",
+    "ScheduledJob",
+    "ScheduledJobs",
     "StepRecorder",
     "InProcessStepRecorder",
+    "StepNotRecordedError",
     "FileLoader",
     "SeriesFileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
@@ -90,6 +105,7 @@ __all__ = [
     "SolveCancelledError",
     "SolveError",
     "TransientSolveError",
+    "UnknownScheduledJobError",
     "set_log_context",
     "build_log_context",
 ]

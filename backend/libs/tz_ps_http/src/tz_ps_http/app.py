@@ -13,8 +13,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
+    ComponentsChangeRefusedError,
     CorruptRecordError,
     IdempotencyConflictError,
     ImportNotFoundError,
@@ -24,29 +26,37 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ReservedProjectError,
     RunNotFoundError,
+    RunValuesNotKeptError,
     SeriesChangeRefusedError,
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     ConstraintProblem,
     ConstraintsNotSupportedError,
     InvalidConstraintsError,
+    InvalidDerivedValuesError,
     InvalidNetworkValuesError,
+    InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
+    MethodNotApplicableError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    UnknownMethodError,
     ValueCountError,
     ValueShapeError,
 )
 from tz_ps_ports import set_log_context
 from tz_ps_runner import (
+    ResultNotStoredError,
     RunCancelledError,
     RunFinishedError,
     RunNotFinishedError,
     RunWritingResultsError,
+    RunWroteNoResultsError,
 )
 
 from tz_ps_composer import (
@@ -95,6 +105,7 @@ from tz_ps_http.errors import (
     PreconditionFailedError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
+    WorkflowRunUnreadableError,
 )
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
@@ -102,7 +113,7 @@ from tz_ps_http.schemas import (
     LocatedError,
     PositionedError,
     build_problem_schemas,
-    build_series_patch_schemas,
+    build_streamed_body_schemas,
 )
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
@@ -135,9 +146,10 @@ class _CarriesRunId(Protocol):
 
     An exception handler is only ever handed a plain ``Exception``, so the functions
     below cannot read ``run_id`` off it without help. ``RunNotFoundError``,
-    ``RunNotFinishedError``, ``RunCancelledError``, ``RunFinishedError`` and
-    ``RunWritingResultsError`` set ``run_id`` in their ``__init__`` and are the only errors
-    routed to those functions, so the cast below is always safe.
+    ``RunNotFinishedError``, ``RunCancelledError``, ``RunFinishedError``,
+    ``RunWritingResultsError`` and ``ResultNotStoredError`` set ``run_id`` in their
+    ``__init__`` and are the only errors routed to those functions, so the cast below is
+    always safe.
     """
 
     run_id: str
@@ -165,6 +177,10 @@ def _build_run_was_cancelled_detail(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} was cancelled, so it has no results"
 
 
+def _build_run_wrote_no_results_detail(exc: Exception) -> str:
+    return str(exc)
+
+
 def _build_run_has_finished_detail(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has finished, so it cannot be cancelled"
 
@@ -172,6 +188,12 @@ def _build_run_has_finished_detail(exc: Exception) -> str:
 def _build_run_is_writing_results_detail(exc: Exception) -> str:
     return (
         f"run {cast(_CarriesRunId, exc).run_id!r} is writing its results, so it cannot be cancelled"
+    )
+
+
+def _build_result_not_stored_detail(exc: Exception) -> str:
+    return (
+        f"run {cast(_CarriesRunId, exc).run_id!r} writes its result to a handover, not to a version"
     )
 
 
@@ -315,11 +337,36 @@ def _build_constraint_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [_build_constraint_error(problem).model_dump() for problem in problems]}
 
 
-def _build_constraint_error(problem: ConstraintProblem) -> LocatedError:
-    location = _build_location(("body", "constraints", problem.index, "expression"))
-    if problem.position is None:
+def _build_invalid_derived_values_detail(exc: Exception) -> str:
+    return cast(InvalidDerivedValuesError, exc).summary
+
+
+def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
+    problems = cast(InvalidDerivedValuesError, exc).problems
+    return {
+        "errors": [
+            _build_constraint_error(problem, "derived_values").model_dump() for problem in problems
+        ]
+    }
+
+
+def _build_constraint_error(
+    problem: ConstraintProblem, listed: str = "constraints"
+) -> LocatedError:
+    location = _build_location(("body", listed, problem.index, "expression"))
+    if problem.position is None or problem.end is None:
         return LocatedError(location=location, message=problem.message)
-    return PositionedError(location=location, message=problem.message, position=problem.position)
+    return PositionedError(
+        location=location, message=problem.message, position=problem.position, end=problem.end
+    )
+
+
+def _build_snapshot_weighting_problems(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(location=problem.location, message=problem.message)
+        for problem in cast(InvalidSnapshotWeightingsError, exc).problems
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
 
 
 def _build_refused_solve_params_detail(exc: Exception) -> str:
@@ -336,6 +383,15 @@ def _build_refused_solve_params(exc: Exception) -> dict[str, Any]:
         for failure in cast(InvalidSolveParamsError, exc).failures
     ]
     return {"errors": [error.model_dump() for error in errors]}
+
+
+def _build_method_not_applicable_detail(exc: Exception) -> str:
+    return cast(MethodNotApplicableError, exc).reason.unmet_detail
+
+
+def _build_method_not_applicable(exc: Exception) -> dict[str, Any]:
+    refused = cast(MethodNotApplicableError, exc)
+    return {"method": refused.method, "reason": refused.reason.value}
 
 
 @dataclass(frozen=True)
@@ -394,6 +450,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
+    WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
         404, "component-type-not-found", "Component type not found"
@@ -444,12 +501,20 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         409, "version-has-derived-versions", "Other versions derive from this version"
     ),
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
+    # A change built against the version a route read fits it, so a refusal means another
+    # writer moved the network on before a write that takes no parent.
+    ComponentsChangeRefusedError: Problem(
+        409, "version-conflict", "Network changed during the write"
+    ),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(
         409, "run-unfinished", "Run has no results", _build_run_has_no_results_detail
     ),
     RunCancelledError: Problem(
         409, "run-cancelled", "Run was cancelled", _build_run_was_cancelled_detail
+    ),
+    RunWroteNoResultsError: Problem(
+        409, "run-wrote-no-results", "Run wrote no results", _build_run_wrote_no_results_detail
     ),
     RunFinishedError: Problem(
         409, "run-finished", "Run has finished", _build_run_has_finished_detail
@@ -463,11 +528,24 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),
+    ResultNotStoredError: Problem(
+        409, "result-not-stored", "Run result is not stored", _build_result_not_stored_detail
+    ),
     NetworkNotSolvedError: Problem(
         409, "network-not-solved", "Network has no results", _network_not_solved
     ),
     UnreportableObjectiveError: Problem(
         409, "objective-unreportable", "Run objective cannot be reported"
+    ),
+    WorkflowRunUnreadableError: Problem(
+        409, "workflow-run-unreadable", "The server cannot read the code of this run"
+    ),
+    MethodNotApplicableError: Problem(
+        409,
+        "method-not-applicable",
+        "Method cannot run on this version",
+        _build_method_not_applicable_detail,
+        _build_method_not_applicable,
     ),
     InvalidComponentAttributesError: Problem(
         422,
@@ -517,6 +595,20 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ConstraintsNotSupportedError: Problem(
         422, "constraints-not-supported", "Framework takes no constraints"
     ),
+    InvalidDerivedValuesError: Problem(
+        422,
+        "invalid-derived-values",
+        "Invalid derived values",
+        _build_invalid_derived_values_detail,
+        _build_derived_value_problems,
+        log_detail=str,
+    ),
+    InvalidSnapshotWeightingsError: Problem(
+        422,
+        "invalid-snapshot-weightings",
+        "Invalid snapshot weightings",
+        members=_build_snapshot_weighting_problems,
+    ),
     InvalidSolveParamsError: Problem(
         422,
         "invalid-solve-params",
@@ -526,6 +618,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         log_detail=str,
     ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
+    UnknownMethodError: Problem(422, "unknown-method", "Unknown method"),
     CorruptRecordError: Problem(
         500,
         "stored-network-unreadable",
@@ -550,6 +643,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkRenameNotSupportedError: Problem(
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
+    RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")
@@ -717,6 +811,11 @@ async def _stop_dependencies_after_a_failure() -> None:
             logger.exception("%s failed after a failed startup", stop.__name__)
 
 
+_GZIP_LEVEL = 1
+"""A 7.5 MB component list measured 1.05 MB in 0.04 s at level 1, and 0.75 MB in 0.51 s at
+level 9."""
+
+
 def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
     is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
@@ -732,6 +831,7 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
         # whenever OTEL_EXPORTER_OTLP_ENDPOINT is set.
         telemetry={"auto_configure": False},
     )
+    app.add_middleware(GZipMiddleware, compresslevel=_GZIP_LEVEL)
     app.add_middleware(CorrelationIdMiddleware)
     if allowed_origins:
         app.add_middleware(
@@ -762,8 +862,8 @@ def _set_openapi_description(app: FastAPI) -> None:
         # `model`, which would file it under the route's own media type; problem
         # documents are served as problem+json.
         schemas.update(build_problem_schemas())
-        # A route reading its body as bytes names its schema by hand, so none files it.
-        schemas.update(build_series_patch_schemas())
+        # A route reading its body as it streams names its schema by hand, so none files it.
+        schemas.update(build_streamed_body_schemas())
         _remove_validation_responses(document, silent_about_validation)
         return document
 

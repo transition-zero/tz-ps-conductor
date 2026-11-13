@@ -1,7 +1,10 @@
 // jsdom has no canvas. uPlot draws every line through a `Path2D`, so a stand-in that
 // records the points a path visits lets a test read what was drawn.
+export const CHAR_WIDTH = 6;
+
 const paths: Array<{ x: number; y: number }[]> = [];
 const strokes: unknown[] = [];
+const labels: string[] = [];
 
 class RecordingPath2D {
 	points: { x: number; y: number }[] = [];
@@ -28,10 +31,12 @@ const context = new Proxy(
 	{
 		get: (_target, name) =>
 			name === "measureText"
-				? (text: string) => ({ width: text.length * 6 })
-				: name === "canvas"
-					? undefined
-					: () => {},
+				? (text: string) => ({ width: text.length * CHAR_WIDTH })
+				: name === "fillText"
+					? (text: string) => labels.push(text)
+					: name === "canvas"
+						? undefined
+						: () => {},
 		set: (_target, name, value) => {
 			if (name === "strokeStyle") {
 				strokes.push(value);
@@ -50,6 +55,11 @@ export function installCanvas() {
 export function forgetDrawnPaths() {
 	paths.length = 0;
 	strokes.length = 0;
+	labels.length = 0;
+}
+
+export function drawnLabels(): string[] {
+	return [...labels];
 }
 
 export function strokeColours(): unknown[] {
