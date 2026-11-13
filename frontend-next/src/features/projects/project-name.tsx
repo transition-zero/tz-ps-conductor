@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-
-export const UNASSIGNED = "_unassigned";
+import { UNASSIGNED } from "@/features/projects/constants";
 
 export function ProjectName({ name }: { name: string }) {
 	const { t } = useLingui();

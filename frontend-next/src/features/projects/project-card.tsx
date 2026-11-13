@@ -2,7 +2,8 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
-import { ProjectName, UNASSIGNED } from "@/features/projects/project-name";
+import { UNASSIGNED } from "@/features/projects/constants";
+import { ProjectName } from "@/features/projects/project-name";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Button } from "@/ui/button";
 import {

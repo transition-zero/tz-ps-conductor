@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
+import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
 import { isClientError } from "@/lib/errors";
@@ -80,7 +81,7 @@ function useInvalidateOnSettle(runs: Run[] | undefined) {
 		const now = new Set(runs.filter(inFlight).map((run) => run.id));
 		const landed = [...inFlightIds.current].some((id) => !now.has(id));
 		inFlightIds.current = now;
-		if (landed) void invalidatePath(queryClient, "/projects");
+		if (landed) void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
 	}, [runs, queryClient]);
 }
 
