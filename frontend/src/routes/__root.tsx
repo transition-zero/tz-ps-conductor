@@ -23,7 +23,7 @@ function RootComponent() {
 				<Outlet />
 				<ProductTips />
 				<RunEndTracking />
-				<Toaster position="bottom-center" />
+				<Toaster position="bottom-left" />
 			</TooltipProvider>
 		</ThemeProvider>
 	);

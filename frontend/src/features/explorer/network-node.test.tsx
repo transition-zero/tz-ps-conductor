@@ -25,6 +25,7 @@ import {
 	run,
 	runPage,
 } from "#/test/fixtures";
+import { holdIndexedDbReads } from "#/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -355,6 +356,33 @@ test("a network that has not run has a play button, which asks before running", 
 	expect(posted).toEqual(["iberia-base"]);
 });
 
+test("the unsaved-changes dot sits inside the name's text, so it takes no width from the name", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 1 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	const link = await tree().findByRole("link", { name: /^iberia-base/ });
+	expect(link.children).toHaveLength(1);
+	expect(link.firstElementChild).toHaveTextContent(
+		"iberia-base, unsaved changes",
+	);
+});
+
 test("a network with unsaved changes asks to save them before running", async () => {
 	// Arrange
 	arrange();
@@ -383,6 +411,38 @@ test("a network with unsaved changes asks to save them before running", async ()
 	// Assert
 	expect(
 		await screen.findByRole("dialog", { name: "Save and run" }),
+	).toBeVisible();
+});
+
+test("a network that has not run offers no run while its draft is still loading", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 1 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+	const release = holdIndexedDbReads();
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	await tree().findByRole("link", { name: "iberia-base" });
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(
+		tree().queryByRole("button", { name: "Run iberia-base" }),
+	).not.toBeInTheDocument();
+	release();
+	expect(
+		await tree().findByRole("button", { name: "Save and run iberia-base" }),
 	).toBeVisible();
 });
 

@@ -13,6 +13,9 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _git_rename, _json_rename
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import ProjectMirror
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index_sync import (
+    CurrentNetworkIndex,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     encode_segment,
@@ -452,8 +455,10 @@ class TestACascadeMeetingARenameStoppedAfterItLooked:
         real_finish = _git_rename.finish_the_pending_renames_naming
         stopped: list[str] = []
 
-        def finishing_then_a_rename_stops(root: Path, mirror: ProjectMirror, *names: str) -> None:
-            real_finish(root, mirror, *names)
+        def finishing_then_a_rename_stops(
+            root: Path, mirror: ProjectMirror, *names: str, index: CurrentNetworkIndex
+        ) -> None:
+            real_finish(root, mirror, *names, index=index)
             if not stopped:
                 stopped.append(str(request.param))
                 _interrupt_a_rename(other_process, str(request.param))

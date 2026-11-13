@@ -53,6 +53,8 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { NetworkSummaryComponentCounts } from './networkSummaryComponentCounts.ts';
+import type { NetworkSummaryStatus } from './networkSummaryStatus.ts';
+import type { NetworkSummaryUnfinishedRunStatus } from './networkSummaryUnfinishedRunStatus.ts';
 
 /**
  * A network as `Network` reports its current version, without its time axis, metadata, constraints or derived values.
@@ -64,6 +66,13 @@ export interface NetworkSummary {
   created_at: string;
   updated_at: string;
   version_id: string;
+  /** What the last solve made of the current version, as `Network.status`. A network saved after a solve reads `not_run`. */
+  status: NetworkSummaryStatus;
+  /**
+     * The status of the network's latest run while it is unfinished, the run `list_runs` with `project`, `network` and `limit=1` answers; null once it ends, or when the network has no run. A client polls that query only for a network where this is not null.
+     * @nullable
+     */
+  unfinished_run_status: NetworkSummaryUnfinishedRunStatus;
   /** How many components the network holds of each type, keyed by the type's url token. A type it holds none of is absent, as is one the framework does not declare. */
   component_counts: NetworkSummaryComponentCounts;
   /**

@@ -68,7 +68,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
 | `make calliope-registry` | Regenerate the Calliope registry artefact from the pinned Calliope maths. |
 | `make calliope-registry-check` | Check that the committed Calliope registry matches its pinned source and the runtime pin (CI drift check). |
-| `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype, or takes series capability away (CI gate). |
+| `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype (or a parameter's, when it records one), or takes series capability away (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
@@ -194,7 +194,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   arrives as its own `tz_ps_s3_objectstore` or `tz_ps_gcs_objectstore`, never as an extra
   of `tz_ps_local_objectstore`.
 - **A framework package advertises itself under the `tz_ps_composer.frameworks` entry
-  point,** and nothing imports it by name.
+  point,** and nothing imports it by name. A kind of warehouse does the same under
+  `tz_ps_datawarehouse.warehouses`.
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_composer.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
   library's records never reach the file, even at `WARNING`.
@@ -252,7 +253,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
   `get_warehouse()`, `get_import_store()`, `get_workflow_run_store()` and the runner's run
   store read their part of it. For a `POSTGRESQL` warehouse every part shares one engine, so
-  `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
+  `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
   lifespan take it; `seed` and a notebook do not.
@@ -492,8 +493,9 @@ section keeps only what none of them states.
 - **Choosing a backend:** `StorageConfig.warehouse_kind` defaults to `GIT`. The library
   never infers it from the machine: without git, construction fails with
   `GitNotInstalledError`. Only the composition root falls back to `NON_VERSIONED`, when
-  the document names no kind and no `git_path` and `is_git_installed()` is False; that is
-  the predicate the git adapter's own check uses, so the two cannot disagree.
+  the document names no `warehouse_kind`, its `warehouse_settings` set nothing but their
+  defaults, and `is_git_installed()` is False; that is the predicate the git adapter's own check uses, so the two cannot
+  disagree.
 - **`GIT` keeps the current version of every record in the layout `NON_VERSIONED`
   reads,** so switching back is a setting, not a conversion.
 
@@ -527,8 +529,9 @@ The run and job contracts are the `RunStore` docstrings
   do.
 - **On a `POSTGRESQL` warehouse, DBOS keeps its checkpoints in the warehouse's database,**
   in its own `dbos` schema, so a deployment has one database and no `state` directory.
-  `build_workflows_url` answers `StorageConfig.warehouse_libpq_url`, the warehouse URL
-  without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
+  `build_workflows_url`, which the durable runner calls, takes `find_workflows_url`
+  and falls back to SQLite. `find_workflows_url` answers `PostgresqlSettings.libpq_url`,
+  the warehouse URL without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
   that schema itself at launch, so the database role needs `CREATE` on the database.
 - **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in
@@ -705,7 +708,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
   does, before it writes the input. The input and the target are under
   `workflow-run/<run_id>/<step key>/input/` and `.../output/`, and the idempotency key is
-  `workflow:<run_id>:<step key>`, so a replay writes the same objects and gets the same run.
+  `workflow:<run_id>:<step key>`, so a replay gets the same run.
   It answers a `SolveResult`: `is_feasible`, `detail`, `objective`, `run_id` and `network`.
   With `OnInfeasible.CONTINUE`, an `INFEASIBLE` outcome is a result whose `network` is the
   input network with the status `infeasible`. Every other failed solve raises
@@ -924,7 +927,7 @@ test skips it (owner, 2026-10-23).
 
 | Verb | Means | When absent | Do not use for |
 | --- | --- | --- | --- |
-| `list_` | Every known member, as a `list` | empty list | a scalar; one member |
+| `list_` | Every known member, as a `list`. A `list_` that pages answers a page with `items` and `total` | empty list | a scalar; one member |
 | `iterate_` | Every known member, one at a time, as an `Iterator` | yields nothing | a set a caller always holds whole, which is `list_` |
 | `get_` | Fetch one existing thing by key | **raises** | a read that can answer nothing, which is `find_` |
 | `find_` | Fetch one thing by key | **returns `None`** | a lookup whose absence is a fault |
@@ -1044,8 +1047,8 @@ the object holds after the action, such as `Project.record`, and does not read a
 `Network` holds no record, so `create_network` reads `get_network_record` after its save.
 
 The rule stops at the composer. The warehouse ports keep one set of methods under plain
-names that answer records (`ProjectWarehouse.get`, `.list`, `NetworkWarehouse.get_record`,
-`.list_records`), and must not gain object/record pairs.
+names that answer records or summaries (`ProjectWarehouse.get`, `.list`,
+`NetworkWarehouse.get_record`, `.list_summaries`), and must not gain object/record pairs.
 
 ### One word for a guard
 

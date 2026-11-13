@@ -329,7 +329,7 @@ class TestProjectActivityLogging:
     def test_list_network_records_logs_debug(
         self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        # JsonProjectWarehouse logs nothing itself here: JsonNetworkWarehouse.list_records
+        # JsonProjectWarehouse logs nothing itself here: the network warehouse's record read
         # does, so this asserts on the delegated network logger rather than
         # _PROJECT_LOGGER.
         project_warehouse.create(_project())
