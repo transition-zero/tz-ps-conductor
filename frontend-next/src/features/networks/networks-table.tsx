@@ -62,7 +62,7 @@ function CountCell({ data, value, column }: Cell<number>) {
 			to="/projects/$project/networks/$name/components/$type"
 			params={{ project: data.project, name: data.name, type }}
 			title={titles[type]}
-			className="-mx-2 inline-block rounded-md px-2 py-1 underline-offset-2 hover:bg-accent hover:underline"
+			className="-mx-2 inline-block rounded-md px-2 py-1 leading-5 underline-offset-2 hover:bg-accent hover:underline"
 		>
 			{i18n.number(value ?? 0)}
 		</Link>
@@ -76,7 +76,7 @@ function LastSolveCell({ data }: Cell) {
 function UpdatedCell({ value }: Cell<string>) {
 	const relative = useRelativeTime();
 	return value ? (
-		<span className="text-xs text-muted-foreground">{relative(value)}</span>
+		<span className="text-muted-foreground">{relative(value)}</span>
 	) : null;
 }
 
