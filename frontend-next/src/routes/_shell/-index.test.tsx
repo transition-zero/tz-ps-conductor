@@ -740,6 +740,11 @@ test("a first visit shows how to build a first network, with the header's button
 });
 
 test("a project with no networks shows Projects, not the first visit", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(page([project("gb", { network_count: 0 })])),
+	);
+
 	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
