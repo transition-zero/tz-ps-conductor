@@ -11,6 +11,8 @@ vi.hoisted(() => {
 	Object.defineProperty(document, "fonts", { value: { forEach() {} } });
 });
 
+vi.mock("zustand", () => import("@/test/zustand"));
+
 beforeAll(() => {
 	server.listen({ onUnhandledFrame: "error" });
 });
