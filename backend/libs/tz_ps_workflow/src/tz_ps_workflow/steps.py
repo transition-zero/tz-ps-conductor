@@ -21,6 +21,7 @@ from tz_ps_models import (
 from tz_ps_models.values import is_series_value
 
 from tz_ps_composer import ComponentHandle, Network, Project
+from tz_ps_composer.dependencies import get_workflow_run_store
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._feasibility import FeasibilityReport
@@ -28,12 +29,12 @@ from tz_ps_workflow._run_solve_params import build_step_solve_params
 from tz_ps_workflow._solve_handovers import build_solve_handovers, discard_solve_input
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
+from tz_ps_workflow._step_saves import SaveTarget, save_step_network
 from tz_ps_workflow.errors import (
     AttributeHasSeriesError,
     CheckFailedError,
     InvalidOperandError,
     MissingArgumentError,
-    SaveTargetError,
     SolveFailedError,
     UnsetAttributeError,
 )
@@ -202,11 +203,8 @@ def save(
     only while the version it names is still current. Answers the version it saved."""
     current = get_current_step()
     authored_by = AuthoringStep(workflow_run_id=current.workflow_run_id, step_key=current.step_key)
-    if as_new_version_of is not None and as_new_network is None:
-        return _save_as_new_version(net, as_new_version_of, title, authored_by)
-    if as_new_network is not None and as_new_version_of is None:
-        return _save_as_new_network(net, as_new_network, title, authored_by)
-    raise SaveTargetError("save takes exactly one of as_new_version_of and as_new_network")
+    target = SaveTarget(as_new_version_of, as_new_network, title)
+    return save_step_network(net, target, authored_by, get_workflow_run_store())
 
 
 def _build_solve_result(
@@ -269,30 +267,3 @@ def _get_operand(changed: AttributeChange) -> float:
     ):
         raise InvalidOperandError(f"{changed!r} holds no finite number")
     return float(operand)
-
-
-def _save_as_new_version(
-    net: Network, base: NetworkRef, title: str, authored_by: AuthoringStep
-) -> NetworkRef:
-    if base.version_id is None:
-        raise UnpinnedNetworkError(
-            f"as_new_version_of names {base.name!r} with no version, so the save has no version "
-            "to build on"
-        )
-    info = Project.get(base.project).save_step_version(
-        net, base.name, parent_version_id=base.version_id, title=title, authored_by=authored_by
-    )
-    return base.model_copy(update={"version_id": info.version_id})
-
-
-def _save_as_new_network(
-    net: Network, target: NetworkRef, title: str, authored_by: AuthoringStep
-) -> NetworkRef:
-    if target.version_id is not None:
-        raise SaveTargetError(
-            f"as_new_network names the version {target.version_id!r}, and a new network has none"
-        )
-    info = Project.get(target.project).save_network_as(
-        net, target.name, title=title, authored_by=authored_by
-    )
-    return target.model_copy(update={"version_id": info.version_id})

@@ -168,6 +168,20 @@ WORKFLOW_RUNS = Table(
     Column("outputs_deleted_at", String, nullable=True),
 )
 
+WORKFLOW_RUN_SAVES = Table(
+    "workflow_run_saves",
+    METADATA,
+    Column("run_id", String, primary_key=True),
+    Column("step_key", String, primary_key=True),
+    Column("network_project", String, primary_key=True),
+    Column("network_name", String, primary_key=True),
+    Column("version_id", String, nullable=False),
+    Column("saved_at", String, nullable=False),
+    # The workflow the run ran, kept here so the row outlives the run record.
+    Column("project", String, nullable=True),
+    Column("workflow_name", String, nullable=True),
+)
+
 EXECUTOR_HEARTBEATS = Table(
     "executor_heartbeats",
     METADATA,
