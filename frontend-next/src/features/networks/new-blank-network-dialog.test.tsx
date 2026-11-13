@@ -4,19 +4,21 @@ import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getCreateProjectMockHandler,
 	getGetProjectResponseMock,
+	getListProjectsMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
 	getListFrameworksMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { HttpResponse } from "msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
 	act,
@@ -48,26 +50,28 @@ function listProjects(
 	projects: { name: string; updatedMinutesAgo: number }[],
 	onRead: () => void = () => {},
 ) {
-	return http.get("*/projects", ({ request }) => {
+	return getListProjectsMockHandler(({ request }) => {
 		onRead();
 		const page = projectsPage(projects);
 		if (new URL(request.url).searchParams.get("sort") === "-last_updated_at")
 			page.items.sort((a, b) =>
 				b.last_updated_at.localeCompare(a.last_updated_at),
 			);
-		return HttpResponse.json(page);
+		return page;
 	});
 }
 
 function listAllNetworks(onRead: () => void = () => {}) {
-	return http.get("*/networks", ({ request }) => {
-		if (new URL(request.url).pathname.includes("/projects/")) return;
+	return getListAllNetworksMockHandler(() => {
 		onRead();
-		return HttpResponse.json(empty);
+		return empty;
 	});
 }
 
-function listNetworksOf(held: Record<string, string[]>) {
+const HELD = { vn: ["Network 1", "network 3", "Network 2b"] };
+
+// Ahead of listAllNetworks in every server.use: its "*/networks" also matches a project's networks.
+function listNetworksOf(held: Record<string, string[]> = HELD) {
 	return getListNetworksMockHandler(({ params }) => ({
 		items: (held[String(params.project)] ?? []).map((name) =>
 			getGetNetworkResponseMock({ name, project: String(params.project) }),
@@ -94,13 +98,17 @@ const PROJECTS = [
 	{ name: "_unassigned", updatedMinutesAgo: 1 },
 ];
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 beforeEach(() => {
 	server.use(
 		getListRunsMockHandler(empty),
+		listNetworksOf(),
 		listAllNetworks(),
 		listProjects(PROJECTS),
 		frameworks("pypsa"),
-		listNetworksOf({ vn: ["Network 1", "network 3", "Network 2b"] }),
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
 				project: String(params.project),
@@ -174,6 +182,7 @@ test("Create sends the network, opens its Overview with no toast, and refreshes 
 		listProjects(PROJECTS, () => {
 			projectReads += 1;
 		}),
+		listNetworksOf(),
 		listAllNetworks(() => {
 			networkReads += 1;
 		}),
@@ -240,6 +249,8 @@ test("a description is added from the link and sent trimmed", async () => {
 
 test("Define sends the time axis as simplified ISO labels", async () => {
 	// Arrange
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date("2026-06-15T12:00:00Z"));
 	let sent: NetworkCreate | undefined;
 	server.use(
 		getCreateNetworkMockHandler(async ({ request }) => {
@@ -258,8 +269,8 @@ test("Define sends the time axis as simplified ISO labels", async () => {
 		expect(pathOf(router)).toContain("/projects/vn/networks/"),
 	);
 	expect(sent?.timesteps).toHaveLength(8760);
-	expect(sent?.timesteps?.[0]).toMatch(/^\d{4}-01-01 00:00$/);
-	expect(sent?.timesteps?.at(-1)).toMatch(/^\d{4}-12-31 23:00$/);
+	expect(sent?.timesteps?.[0]).toBe("2027-01-01 00:00");
+	expect(sent?.timesteps?.at(-1)).toBe("2027-12-31 23:00");
 });
 
 test("an invalid time axis keeps Create disabled", async () => {
@@ -326,17 +337,14 @@ test("a retry after the network failed reuses the project it created", async () 
 			created.push(data.name);
 			return getGetProjectResponseMock({ name: data.name });
 		}),
-		http.post("*/projects/:project/networks", async ({ params, request }) => {
-			const data = (await request.json()) as NetworkCreate;
+		getCreateNetworkMockHandler(async ({ params, request }) => {
+			const data = await request.json();
 			networkPosts.push(String(params.project));
-			if (fail) return problem(500, "internal", "The warehouse is down.");
-			return HttpResponse.json(
-				getGetNetworkResponseMock({
-					project: String(params.project),
-					name: data.name,
-				}),
-				{ status: 201 },
-			);
+			if (fail) throw problem(500, "internal", "The warehouse is down.");
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: data.name,
+			});
 		}),
 	);
 	const { dialog, router } = await openDialog();
@@ -404,9 +412,9 @@ test("a blank name disables Create without a message", async () => {
 test("a 409 on Create shows under Name and keeps what was typed", async () => {
 	// Arrange
 	server.use(
-		http.post("*/projects/:project/networks", () =>
-			problem(409, "network-exists", "taken"),
-		),
+		getCreateNetworkMockHandler(() => {
+			throw problem(409, "network-exists", "taken");
+		}),
 	);
 	const { dialog, router } = await openDialog();
 	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
@@ -431,12 +439,34 @@ test("a 409 on Create shows under Name and keeps what was typed", async () => {
 	expect(router.history.location.pathname).toBe("/");
 });
 
+test("a 409 in one project does not block the same name in another", async () => {
+	// Arrange
+	server.use(
+		getCreateNetworkMockHandler(({ params }) => {
+			if (params.project === "vn")
+				throw problem(409, "network-exists", "taken");
+			return getGetNetworkResponseMock({ project: String(params.project) });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+	expect(await dialog.findByRole("alert")).toBeVisible();
+
+	// Act
+	await chooseProject(dialog, "gb");
+
+	// Assert
+	expect(dialog.queryByRole("alert")).toBeNull();
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeEnabled();
+});
+
 test("another refusal shows the server's detail and keeps the dialog open", async () => {
 	// Arrange
 	server.use(
-		http.post("*/projects/:project/networks", () =>
-			problem(422, "invalid-timesteps", "Timesteps must be distinct."),
-		),
+		getCreateNetworkMockHandler(() => {
+			throw problem(422, "invalid-timesteps", "Timesteps must be distinct.");
+		}),
 	);
 	const { dialog } = await openDialog();
 
@@ -532,7 +562,9 @@ test("a project name taken on Create shows under Project name", async () => {
 	// Arrange
 	server.use(
 		listProjects([]),
-		http.post("*/projects", () => problem(409, "project-exists", "taken")),
+		getCreateProjectMockHandler(() => {
+			throw problem(409, "project-exists", "taken");
+		}),
 	);
 	const { dialog } = await openDialog();
 
@@ -607,10 +639,10 @@ test("Project is disabled while the projects load", async () => {
 		release = resolve;
 	});
 	server.use(
-		http.get("*/projects", async ({ request }) => {
+		getListProjectsMockHandler(async ({ request }) => {
 			if (new URL(request.url).searchParams.get("limit") === "200")
 				await released;
-			return HttpResponse.json(projectsPage(PROJECTS));
+			return projectsPage(PROJECTS);
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/" });
@@ -642,17 +674,14 @@ test("while Create is in flight the dialog stays open and one request is sent", 
 		release = resolve;
 	});
 	server.use(
-		http.post("*/projects/:project/networks", async ({ params, request }) => {
+		getCreateNetworkMockHandler(async ({ params, request }) => {
 			posts += 1;
 			await released;
-			const data = (await request.json()) as NetworkCreate;
-			return HttpResponse.json(
-				getGetNetworkResponseMock({
-					project: String(params.project),
-					name: data.name,
-				}),
-				{ status: 201 },
-			);
+			const data = await request.json();
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: data.name,
+			});
 		}),
 	);
 	const { dialog, router } = await openDialog();

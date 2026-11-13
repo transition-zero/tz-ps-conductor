@@ -100,6 +100,9 @@ person's approval first,** and states its reason.
 - **Content that scrolls inside a container goes in `ScrollArea`** from
   `@/ui/scroll-area`. A strip that hides its scrollbar takes `scroll-fade-x` or `-y`.
   Never put a fade on an element with a shadow: its mask clips it.
+- **A `src/ui` component takes `className` as a string,** merged with `cn`/`cva`. Style
+  its state with Tailwind's `data-*` variants, never a `className` function of the
+  primitive's state.
 - An icon's hover animation goes in `src/ui/icons.css`, under
   `prefers-reduced-motion: no-preference`.
 - **`DataGrid<TRow>` in `src/components/data-grid/` wraps AG Grid,** ported from
