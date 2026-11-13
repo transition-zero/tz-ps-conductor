@@ -6,6 +6,7 @@ import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useEffect, useRef, useState } from "react";
 import { countsWithDraft, typeCounts } from "#/features/components/draft/draft";
+import { useSeriesDraft } from "#/features/components/draft/store";
 import { DraftDot } from "#/features/components/draft-dot";
 import {
 	useShownOlderVersion,
@@ -84,8 +85,12 @@ export function NetworkNode({
 						/>
 					}
 				>
-					<span className="min-w-0 break-words">{name}</span>
-					{draft !== undefined && <DraftDot />}
+					<span className="min-w-0 break-words">
+						{name}
+						{draft !== undefined && (
+							<DraftDot className="ms-1.5 inline-block align-middle" />
+						)}
+					</span>
 				</SidebarMenuSubButton>
 				<TreeCount count={total} one="component" className="shrink-0 ps-1" />
 				<span className="grid size-6 shrink-0 place-items-center">
@@ -145,6 +150,7 @@ function NetworkRunState({
 }) {
 	const queryClient = useQueryClient();
 	const draft = useDraft(project, network.name);
+	const draftLoading = useSeriesDraft(project, network.name) === undefined;
 	const [started, setStarted] = useState(false);
 	const latest = useQuery({
 		...latestRunQueryOptions(project, network.name),
@@ -160,8 +166,7 @@ function NetworkRunState({
 	}, [latest, queryClient, project, network.name]);
 
 	if (
-		network.status !== "not_run" &&
-		draft === undefined &&
+		(draftLoading || (network.status !== "not_run" && draft === undefined)) &&
 		!isInFlight(latest)
 	) {
 		return <NetworkStatusDot status={network.status} />;

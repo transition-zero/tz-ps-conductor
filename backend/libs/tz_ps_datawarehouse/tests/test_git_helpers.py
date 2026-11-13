@@ -56,6 +56,10 @@ class TestEnsureRepo:
         _git.create_repository_if_absent(tmp_path)
         assert _git._find_config_value(tmp_path, "core.longpaths") == "true"
 
+    def test_sets_a_packed_refs_lock_timeout(self, tmp_path: Path) -> None:
+        _git.create_repository_if_absent(tmp_path)
+        assert _git._find_config_value(tmp_path, "core.packedrefstimeout") == "10000"
+
 
 class TestNoRaiseHelpersLogAtDebug:
     """_find_config_value() bypasses run_git()'s raise-on-nonzero-exit

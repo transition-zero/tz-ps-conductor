@@ -335,7 +335,7 @@ def test_a_project_that_does_not_exist_is_refused_before_anything_runs(
 
     # Assert
     assert _list_stored_modules() == []
-    assert get_workflow_run_store().list_unowned_runs(()) == []
+    assert get_workflow_run_store().list_unowned_runs(since=math.inf) == []
 
 
 def test_the_unassigned_project_is_refused_before_anything_runs(
@@ -350,7 +350,7 @@ def test_the_unassigned_project_is_refused_before_anything_runs(
 
     # Assert
     assert _list_stored_modules() == []
-    assert get_workflow_run_store().list_unowned_runs(()) == []
+    assert get_workflow_run_store().list_unowned_runs(since=math.inf) == []
 
 
 def test_a_value_of_another_type_is_refused(steps: types.ModuleType) -> None:

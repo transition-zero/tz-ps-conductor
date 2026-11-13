@@ -187,6 +187,31 @@ class TestMigratesUnderTheOriginalNames:
         assert found.created_at == datetime(2024, 1, 1, tzinfo=UTC)
         assert found.updated_at == datetime(2024, 3, 1, tzinfo=UTC)
 
+    def test_an_update_outside_git_that_changes_only_the_stamp_is_imported(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _seed_a_stamped_project(
+            tmp_path,
+            created_at="2024-01-01T00:00:00+00:00",
+            updated_at="2024-01-02T00:00:00+00:00",
+        )
+        GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+        JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).update(
+            ProjectModel(name=PROJECT)
+        )
+        path = build_project_record_path(tmp_path, PROJECT)
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(
+            json.dumps({**stored, "updated_at": "2024-03-01T00:00:00+00:00"}), encoding="utf-8"
+        )
+
+        # Act
+        projects = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        assert projects.get(PROJECT).updated_at == datetime(2024, 3, 1, tzinfo=UTC)
+
     def test_a_naive_updated_at_is_read_as_utc(self, tmp_path: Path, east_of_utc: None) -> None:
         # Arrange
         _seed_a_stamped_project(

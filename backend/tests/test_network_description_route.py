@@ -19,7 +19,7 @@ from tz_ps_composer.project import Project
 
 @pytest.mark.parametrize("backend", ["versioned", "unversioned"])
 def test_a_description_another_write_set_first_writes_nothing(
-    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, str]], backend: str
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]], backend: str
 ) -> None:
     # Arrange
     with ExitStack() as stack:

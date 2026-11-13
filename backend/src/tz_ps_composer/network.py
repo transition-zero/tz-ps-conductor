@@ -1226,10 +1226,16 @@ class Network:
     ) -> SolveRun:
         """Writes the network to ``input``, solves it into ``target`` with the shared runner,
         and saves no version. It checks the network and ``params`` as ``solve`` does, before
-        it writes anything."""
+        it writes anything. When ``idempotency_key`` already has a run, it writes nothing
+        and answers that run."""
         method = self._validate_solve(None, params, None)
-        self.write_handover(input)
         runner = get_runner()
+        if (
+            idempotency_key is None
+            or runner.runs.find_run_by_idempotency_key(idempotency_key) is None
+        ):
+            # The run may be reading the input: Windows refuses to replace an open file.
+            self.write_handover(input)
         request = RunRequest(
             input=HandoverInput(framework=self.framework_name, keys=input),
             target=HandoverTarget(keys=target),

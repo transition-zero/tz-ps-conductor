@@ -234,7 +234,7 @@ test("Add puts a create in the draft, shown first in the grid, which the tree co
 	).toBeInTheDocument();
 });
 
-test("a field's unit shows its full text on hover, since a long one is cut short", async () => {
+test("a field's unit is written out in full beside its input, never cut short", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -244,7 +244,8 @@ test("a field's unit shows its full text on hover, since a long one is cut short
 
 	// Assert
 	const unit = sheet.getByText("MW", { exact: true });
-	expect(unit).toHaveAttribute("title", "MW");
+	expect(unit.className).not.toMatch(/truncate|max-w-/);
+	expect(unit).not.toHaveAttribute("title");
 });
 
 test("a type with no saved components stays in the tree while the draft creates one", async () => {
@@ -585,6 +586,42 @@ test("a required reference with two names to take is left empty", async () => {
 	expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent(
 		"Choose a bus",
 	);
+});
+
+test("the sheet tells assistive technology which fields are required", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toBeRequired();
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).not.toBeRequired();
+});
+
+test("each name's own value of a required field is required", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Add another name" }),
+	);
+	await typeInto(sheet, "Name 1", "a");
+	await typeInto(sheet, "Name 2", "b");
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Separate values for Bus" }),
+	);
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name 1" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus for a" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus for b" })).toBeRequired();
 });
 
 test("saving sends the create with only the fields set", async () => {
@@ -2030,4 +2067,108 @@ describe("separate values", () => {
 			sheet.queryByRole("button", { name: /^(Separate|Single) value/ }),
 		).toBeNull();
 	});
+});
+
+function useCommitmentGenerator() {
+	server.use(
+		http.get("*/frameworks/:framework/component-types/generators", () =>
+			HttpResponse.json(
+				componentTypeDescription("Generator", "generators", {
+					fields: [
+						field("bus", {
+							display_name: "Bus",
+							value_type: "string",
+							required: true,
+							references: fieldReference("Bus"),
+						}),
+						field("p_nom", { display_name: "P Nom", default_rank: 1 }),
+						field("committable", {
+							display_name: "Committable",
+							value_type: "bool",
+							default: false,
+							group: "unit_commitment",
+						}),
+						field("start_up_cost", {
+							display_name: "Start Up Cost",
+							default: 0,
+							group: "unit_commitment",
+						}),
+						field("ramp_limit_up", {
+							display_name: "Ramp Limit Up",
+							group: "operation",
+						}),
+						field("ramp_limit_down", {
+							display_name: "Ramp Limit Down",
+							group: "operation",
+						}),
+					],
+				}),
+			),
+		),
+	);
+}
+
+test("a separate Committable ticked for one name reveals the unit commitment section", async () => {
+	// Arrange
+	arrange();
+	useCommitmentGenerator();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await typeInto(sheet, "Name", "G1");
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Add another name" }),
+	);
+	await typeInto(sheet, "Name 2", "G2");
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Separate values for Committable" }),
+	);
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("checkbox", { name: "Committable for G2, default" }),
+	);
+
+	// Assert
+	const section = within(
+		await sheet.findByRole("region", { name: "Unit commitment" }),
+	);
+	expect(section.getByRole("textbox", { name: "Start Up Cost" })).toBeVisible();
+});
+
+test("Committable is a common field, and ticking it reveals the unit commitment section, while the ramp limits stay under Show all fields", async () => {
+	// Arrange
+	arrange();
+	useCommitmentGenerator();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	const common = within(sheet.getByRole("region", { name: "Common fields" }));
+	const committable = common.getByRole("checkbox", { name: /^Committable/ });
+	expect(sheet.queryByRole("region", { name: "Unit commitment" })).toBeNull();
+
+	// Act
+	await userEvent.click(committable);
+
+	// Assert
+	const section = within(
+		await sheet.findByRole("region", { name: "Unit commitment" }),
+	);
+	expect(section.getByRole("textbox", { name: "Start Up Cost" })).toBeVisible();
+	expect(section.queryAllByRole("textbox", { name: /^Ramp Limit/ })).toEqual(
+		[],
+	);
+
+	// Act
+	await userEvent.click(committable);
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+
+	// Assert
+	expect(sheet.queryByRole("region", { name: "Unit commitment" })).toBeNull();
+	const other = within(sheet.getByRole("region", { name: "Other fields" }));
+	for (const name of ["Ramp Limit Up", "Ramp Limit Down"]) {
+		expect(other.getByRole("textbox", { name })).toBeVisible();
+	}
 });
