@@ -60,7 +60,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
-| `make pypsa-coverage` | Run the PyPSA coverage ports, which CI leaves out. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
+| `make pypsa-coverage` | Run the PyPSA coverage ports. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make mutation-check` | Every test that fails only under mutmut, by package (`PACKAGE=<name>` for one). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
@@ -68,7 +68,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
 | `make calliope-registry` | Regenerate the Calliope registry artefact from the pinned Calliope maths. |
 | `make calliope-registry-check` | Check that the committed Calliope registry matches its pinned source and the runtime pin (CI drift check). |
-| `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype, or takes series capability away (CI gate). |
+| `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype (or a parameter's, when it records one), or takes series capability away (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
@@ -114,8 +114,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   a feature file the `@calliope` tag. One that misses its mark fails on every other
   shard. Do not guard one with a `skipif` on `find_spec("calliope")` in `tests/`: the
   mark skips it where Calliope is absent.
-- **The PyPSA coverage ports run on demand, not in CI** (owner, 2026-10-21). The notebooks
-  under `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
+- **The PyPSA coverage ports run on demand, not in CI, except those marked
+  `pypsa_weightings`** (owner, 2026-10-21 and 2026-11-06). The notebooks under
+  `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
   `tests/test_examples_notebooks.py` marks them `pypsa_coverage`, and `tests/conftest.py`
   skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. Update
   `COVERAGE.md` only when a run shows that a gap closed or changed. Do not record the date
@@ -133,6 +134,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A fixture more than one workspace member needs goes in `libs/tz_ps_testing`,** never
   in another member's `conftest.py`. A suite's own shared fixtures go in its
   `tests/conftest.py`, not in a test module.
+- **A wrong test-suite setting raises `pytest.UsageError`** (owner, 2026-11-06): an
+  option, an environment variable or a list file such as
+  `tests/postgresql_expected_failures.txt`. The run then stops before any test, with the
+  message and no traceback. Do not add an error type of its own.
 - **The test process never resets or replaces an OpenTelemetry global provider.**
   `ProxyTracer` caches the first real tracer it resolves, so a reset leaves a module-level
   tracer bound to the old provider. A scenario that needs a process with no backend-owned
@@ -148,9 +153,11 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   feature-specific names (`series_context`), and define shared wording once.
 
   Unit tests, including those under `libs/*/tests/`, stay plain pytest. BDD is for
-  app-level acceptance behaviour, except the HTTP surface, which is covered by scenarios
-  only. HTTP and library scenarios share no driver: an HTTP scenario names the status
-  code, media type and problem slug it expects.
+  app-level acceptance behaviour: a scenario describes behaviour. A check that names a
+  route, status code, media type, JSON body or problem slug is plain pytest under
+  `tests/contract/`, and a scenario in `tests/acceptance/` names none of them. In
+  `tests/features/`, HTTP and library scenarios share no driver: an HTTP scenario there
+  names the status code, media type and problem slug it expects.
 
   **A scenario names its warehouse by what it keeps, never by its adapter:** `versioned`
   or `unversioned`, through the `storage_by_backend` fixture. A step that writes its own
@@ -337,6 +344,13 @@ section keeps only what none of them states.
   network's content, or when it writes no version: `POST …/runs` is safe that way because
   the run's `NetworkRef` names the version it loaded. A project or network `DELETE` takes
   no `If-Match`, because its storage takes no guard.
+- **A `Project` write that decides a warning returns it in its result,** as
+  `Project.slice_timesteps` returns `TimestepsSliceSummary.part_year_investment`, and its
+  route builds the `WriteWarning` from that result. Never catch the Python warning with
+  `warnings.catch_warnings`: on Python 3.13 it changes process-wide state, so two requests
+  at once swap their warnings and can leave every later warning silenced. Never read the
+  version back after the write either: a failed read answers an error for a version that
+  was written.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
   and `offset` beside `items`.** `list_components` takes `ComponentPageLimit`
   instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the
@@ -453,8 +467,8 @@ section keeps only what none of them states.
   the model alone uses a private helper. Versions are listed through `list_versions` and
   its filters, on `NetworkWarehouse`, `Project` and `Network`; there is no `list_solves`.
 - **`update` takes its content as one union,** `VersionContent` (`NetworkModel |
-  SolveResult | StepSave | TimestepsChange | ConstraintsChange | DerivedValuesChange |
-  ComponentsChange | None`), so each form carries its own facts and no call can pass a
+  SolveResult | StepSave | TimestepsChange | ConstraintsChange | SnapshotWeightingsChange |
+  DerivedValuesChange | ComponentsChange | None`), so each form carries its own facts and no call can pass a
   wrong combination. A series change goes through `write_series` instead. The
   `NetworkWarehouse.update` docstring is the contract.
 - **Each port has an async form with the same methods as coroutines,** and a rule is
@@ -695,7 +709,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
   does, before it writes the input. The input and the target are under
   `workflow-run/<run_id>/<step key>/input/` and `.../output/`, and the idempotency key is
-  `workflow:<run_id>:<step key>`, so a replay writes the same objects and gets the same run.
+  `workflow:<run_id>:<step key>`, so a replay gets the same run.
   It answers a `SolveResult`: `is_feasible`, `detail`, `objective`, `run_id` and `network`.
   With `OnInfeasible.CONTINUE`, an `INFEASIBLE` outcome is a result whose `network` is the
   input network with the status `infeasible`. Every other failed solve raises
@@ -914,7 +928,7 @@ test skips it (owner, 2026-10-23).
 
 | Verb | Means | When absent | Do not use for |
 | --- | --- | --- | --- |
-| `list_` | Every known member, as a `list` | empty list | a scalar; one member |
+| `list_` | Every known member, as a `list`. A `list_` that pages answers a page with `items` and `total` | empty list | a scalar; one member |
 | `iterate_` | Every known member, one at a time, as an `Iterator` | yields nothing | a set a caller always holds whole, which is `list_` |
 | `get_` | Fetch one existing thing by key | **raises** | a read that can answer nothing, which is `find_` |
 | `find_` | Fetch one thing by key | **returns `None`** | a lookup whose absence is a fault |
@@ -1034,8 +1048,8 @@ the object holds after the action, such as `Project.record`, and does not read a
 `Network` holds no record, so `create_network` reads `get_network_record` after its save.
 
 The rule stops at the composer. The warehouse ports keep one set of methods under plain
-names that answer records (`ProjectWarehouse.get`, `.list`, `NetworkWarehouse.get_record`,
-`.list_records`), and must not gain object/record pairs.
+names that answer records or summaries (`ProjectWarehouse.get`, `.list`,
+`NetworkWarehouse.get_record`, `.list_summaries`), and must not gain object/record pairs.
 
 ### One word for a guard
 

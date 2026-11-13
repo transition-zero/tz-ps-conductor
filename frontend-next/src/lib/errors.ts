@@ -14,8 +14,3 @@ export function problemOf(error: unknown) {
 		? (error.body as Partial<Problem> | null)
 		: null;
 }
-
-export function problemDetail(error: unknown): string | undefined {
-	const detail = problemOf(error)?.detail;
-	return typeof detail === "string" ? detail : undefined;
-}

@@ -136,6 +136,28 @@ test("a run that lands reads the projects again", async () => {
 	await waitFor(() => expect(listProjectsUrls.length).toBe(before + 1));
 });
 
+test("a run that lands and leaves the latest four reads the projects again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let answer = [run("r1", "running", 1)];
+	server.use(getListRunsMockHandler(() => page(answer)));
+	await renderWithRouter({ initialLocation: "/" });
+	await (await section("Recent runs")).findByRole("link", {
+		name: /^r1Running/,
+	});
+	const before = listProjectsUrls.length;
+	answer = ["r2", "r3", "r4", "r5"].map((id) => run(id, "succeeded", 0));
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await (await section("Recent runs")).findByRole("link", {
+		name: /^r5Succeeded/,
+	});
+	await waitFor(() => expect(listProjectsUrls.length).toBe(before + 1));
+});
+
 test("a poll answered 4xx keeps the cards and stops polling", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });

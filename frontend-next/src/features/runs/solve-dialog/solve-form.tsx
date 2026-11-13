@@ -12,6 +12,7 @@ import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListFrameworkMethodsQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import {
 	createRun,
@@ -19,12 +20,12 @@ import {
 	getListNetworkMethodsQueryOptions,
 } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { type ReactNode, useState } from "react";
-import { isInFlight } from "@/features/runs/is-in-flight";
-import { latestRunQueryOptions } from "@/features/runs/latest-run-query-options";
 import { HelpTooltip } from "@/features/runs/solve-dialog/help-tooltip";
 import { ItemsSelect } from "@/features/runs/solve-dialog/items-select";
 import { OptionControl } from "@/features/runs/solve-dialog/option-control";
 import { OptionRows } from "@/features/runs/solve-dialog/option-rows";
+import { useOptionLabel } from "@/features/runs/solve-dialog/use-option-label";
+import { useOptionValueLabel } from "@/features/runs/solve-dialog/use-option-value-label";
 import {
 	blockingCondition,
 	choiceFor,
@@ -33,10 +34,9 @@ import {
 	problemOfChoice,
 	solveParams,
 	solveRefusal,
-} from "@/features/runs/solve-dialog/solve-options";
-import { useOptionLabel } from "@/features/runs/solve-dialog/use-option-label";
-import { useOptionValueLabel } from "@/features/runs/solve-dialog/use-option-value-label";
-import { problemDetail, problemOf } from "@/lib/errors";
+} from "@/features/runs/solve-dialog/utils";
+import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
+import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -227,7 +227,8 @@ function OptionsForm({
 						offset: 0,
 					},
 				);
-				if (!isInFlight(run)) void invalidatePath(queryClient, "/projects");
+				if (!isInFlight(run))
+					void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
 				onDone();
 			} catch (error) {
 				void queryClient.invalidateQueries({
@@ -250,7 +251,7 @@ function OptionsForm({
 						);
 					} catch (reading) {
 						setAlert(
-							problemDetail(reading) ??
+							problemOf(reading)?.detail ??
 								t`${name} changed since you opened this, and could not be read again.`,
 						);
 					}

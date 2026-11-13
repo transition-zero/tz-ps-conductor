@@ -64,12 +64,15 @@ class _Source:
         return ["gas", "wind"]
 
     @property
-    def timestep_weights(self) -> npt.NDArray[np.float64]:
-        return np.ones(2)
-
-    @property
     def objective(self) -> float | None:
         return 1234.5
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return "generators"
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        return np.ones(2)
 
     def read_values(
         self,
@@ -107,9 +110,91 @@ class _Source:
 
 
 class _WeightedSource(_Source):
-    @property
-    def timestep_weights(self) -> npt.NDArray[np.float64]:
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
         return np.full(2, 3.0)
+
+
+class _GeneratorsWeightedSource(_Source):
+    """The generators weighting is 3 and 1, the objective weighting 1 and 3, and the
+    measures are already weighted."""
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name == "generators":
+            return np.array([3.0, 1.0])
+        return np.array([1.0, 3.0]) if name == "objective" else np.ones(2)
+
+
+class _MoneySource(_GeneratorsWeightedSource):
+    """The generators weighting is 3 and 3, the objective weighting 1 and 3, so the two add
+    up to 6 and 4 hours. Gas starts at the first timestep and stops at the second, so 0.5
+    and 0.25 of its opex fall once, unweighted."""
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return _ONCE_FACTS.get(f"{component_type}.{attribute}") or super().find_attribute(
+            component_type, attribute
+        )
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name == "generators":
+            return np.array([3.0, 3.0])
+        return np.array([1.0, 3.0]) if name == "objective" else np.ones(2)
+
+    def read_values(
+        self,
+        component_type: str,
+        attribute: str,
+        names: Sequence[str | None],
+        is_over_time: bool,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+        width = 2 if is_over_time else 1
+        values = np.zeros((len(names), width))
+        is_held = np.zeros((len(names), width), dtype=np.bool_)
+        for row, name in enumerate(names):
+            found = _ONCE_VALUES.get((component_type, name or "", attribute))
+            if found is not None:
+                values[row], is_held[row] = found, True
+        if is_held.any():
+            return values, is_held
+        return super().read_values(component_type, attribute, names, is_over_time)
+
+
+_ONCE_FACTS = {
+    "Generator.start_up": AttributeFacts(AttributeKind.RESULT, True),
+    "Generator.shut_down": AttributeFacts(AttributeKind.RESULT, True),
+    "Generator.start_up_cost": AttributeFacts(AttributeKind.INPUT, False),
+    "Generator.shut_down_cost": AttributeFacts(AttributeKind.INPUT, False),
+}
+
+_ONCE_VALUES: dict[tuple[str, str, str], list[float]] = {
+    ("Generator", "gas", "start_up"): [1.0, 0.0],
+    ("Generator", "gas", "shut_down"): [0.0, 1.0],
+    ("Generator", "gas", "start_up_cost"): [0.5],
+    ("Generator", "gas", "shut_down_cost"): [0.25],
+}
+
+
+class _ZeroGeneratorsWeightedSource(_Source):
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        return np.zeros(2) if name == "generators" else np.ones(2)
+
+
+class _OtherEnergyWeightingSource(_GeneratorsWeightedSource):
+    """A framework that counts energy by a weighting it names ``energy``, 2 and 5."""
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return "energy"
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name == "energy":
+            return np.array([2.0, 5.0])
+        return super().build_snapshot_weighting(name)
+
+
+class _NoEnergyWeightingSource(_GeneratorsWeightedSource):
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return None
 
 
 def _calculate(
@@ -154,7 +239,7 @@ def test_a_function_collapses_what_over_names(
         ("sum(Generator.p)", (None, [[180.0]])),
     ],
 )
-def test_timestep_weights_apply_only_where_time_collapses(
+def test_a_weighting_applies_only_where_time_collapses(
     text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
 ) -> None:
     # Act
@@ -375,3 +460,366 @@ def test_where_s_two_values_align_by_name_with_each_other() -> None:
 
     # Assert
     assert found == (("wind",), [[0.0, 20.0]])
+
+
+def test_a_capacity_factor_divides_by_the_hours_of_the_generators_weighting() -> None:
+    # Act
+    found = _calculate("capacity_factor(Generator)", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[None], [0.175]])
+
+
+def test_a_capacity_factor_over_a_generators_weighting_of_zero_is_a_gap() -> None:
+    # Act
+    found = _calculate("capacity_factor(Generator)", _ZeroGeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[None], [None]])
+
+
+def test_the_total_timestep_weight_sums_the_generators_weighting() -> None:
+    # Act
+    found = _calculate("total_timestep_weight()", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (None, [[4.0]])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("total_timestep_weight()", (None, [[7.0]])),
+        ("capacity_factor(Generator)", (("gas", "wind"), [[None], [0.1]])),
+        (
+            "curtailment()",
+            (("gas", "wind", "line"), [[60.0, 50.0], [20.0, 0.0], [6.0, 30.0]]),
+        ),
+        ("sum(Generator.p, over=time)", (("gas", "wind"), [[170.0], [100.0]])),
+        ("count(supply(Generator), over=time)", (("gas", "wind"), [[7.0], [7.0]])),
+    ],
+)
+def test_energy_counts_the_weighting_the_framework_names_for_it(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _OtherEnergyWeightingSource())
+
+    # Assert
+    assert found == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("total_timestep_weight()", (None, [[2.0]])),
+        ("capacity_factor(Generator)", (("gas", "wind"), [[None], [0.35]])),
+        ("curtailment()", (("gas", "wind", "line"), [[30.0, 10.0], [10.0, 0.0], [3.0, 6.0]])),
+        ("sum(Generator.p, over=time)", (("gas", "wind"), [[40.0], [20.0]])),
+        ("count(supply(Generator), over=time)", (("gas", "wind"), [[2.0], [2.0]])),
+    ],
+)
+def test_energy_counts_each_timestep_1_where_the_framework_names_no_weighting_for_it(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _NoEnergyWeightingSource())
+
+    # Assert
+    assert found == expected
+
+
+def test_curtailment_counts_each_snapshot_by_the_generators_weighting() -> None:
+    # Act
+    found = _calculate("curtailment()", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind", "line"), [[90.0, 10.0], [30.0, 0.0], [9.0, 6.0]])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("sum(supply(Generator), over=time)", (("gas", "wind"), [[3.0], [7.0]])),
+        ("mean(supply(Generator), over=time)", (("gas", "wind"), [[0.75], [1.75]])),
+        ("count(supply(Generator), over=time)", (("gas", "wind"), [[4.0], [4.0]])),
+        ("sum(curtailment(Generator), over=time)", (("gas", "wind"), [[100.0], [30.0]])),
+    ],
+)
+def test_a_function_over_time_of_an_energy_does_not_weight_it_again(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("sum(Generator.p, over=time)", (("gas", "wind"), [[60.0], [20.0]])),
+        ("mean(Generator.p, over=time)", (("gas", "wind"), [[15.0], [5.0]])),
+        ("count(Generator.p, over=time)", (("gas", "wind"), [[4.0], [4.0]])),
+        ("sum(Generator.p / Generator.p_max_pu, over=time)", (("gas", "wind"), [[60.0], [20.0]])),
+        ("max(Generator.p, over=time)", (("gas", "wind"), [[30.0], [20.0]])),
+        ("min(Generator.p, over=time)", (("gas", "wind"), [[10.0], [0.0]])),
+    ],
+)
+def test_a_function_over_time_of_a_power_counts_the_generators_weighting(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("count(Generator.p > 5, over=time)", (("gas", "wind"), [[4.0], [1.0]])),
+        ("mean(Generator.p > 5, over=time)", (("gas", "wind"), [[1.0], [0.25]])),
+    ],
+)
+def test_a_condition_over_time_counts_the_hours_it_holds_for(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == expected
+
+
+def test_where_keeps_the_hours_of_the_value_it_chooses() -> None:
+    # Act
+    found = _calculate(
+        "sum(where(Generator.p > 15, supply(Generator)), over=time)", _GeneratorsWeightedSource()
+    )
+
+    # Assert
+    assert found == (("gas", "wind"), [[2.0], [4.0]])
+
+
+def test_where_keeps_the_weighting_of_the_value_it_chooses() -> None:
+    # Act
+    found = _calculate(
+        "mean(where(Generator.p > 5, Generator.p), over=time)", _GeneratorsWeightedSource()
+    )
+
+    # Assert
+    assert found == (("gas", "wind"), [[15.0], [20.0]])
+
+
+def test_where_over_values_with_no_time_counts_the_hours_its_condition_holds_for() -> None:
+    # Act
+    found = _calculate("sum(where(Generator.p > 5, 1), over=time)", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[4.0], [1.0]])
+
+
+def test_a_where_row_s_total_counts_the_hours_its_condition_holds_for() -> None:
+    # Arrange
+    cells = calculate_derived_value(
+        parse_derived_value('where(Generator["gas"].p > 5, Generator["gas"].p_nom_opt)'),
+        _GeneratorsWeightedSource(),
+        "pypsa",
+    )
+
+    # Act
+    found = cells.calculate_totals()
+
+    # Assert
+    assert found == [160.0]
+
+
+def test_where_over_values_with_no_time_counts_the_condition_s_weighting() -> None:
+    # Act
+    chosen = _calculate(
+        "mean(where(Generator.bus.marginal_price > 8, 1, 0), over=time)",
+        _GeneratorsWeightedSource(),
+    )
+    condition = _calculate(
+        "mean(Generator.bus.marginal_price > 8, over=time)", _GeneratorsWeightedSource()
+    )
+
+    # Assert
+    assert chosen == condition == (("gas", "wind"), [[None], [0.75]])
+
+
+def test_a_product_of_an_energy_and_a_power_is_weighted_once() -> None:
+    # Act
+    found = _calculate(
+        "sum(supply(Generator) * Generator.p, over=time)", _GeneratorsWeightedSource()
+    )
+
+    # Assert
+    assert found == (("gas", "wind"), [[70.0], [80.0]])
+
+
+def test_a_mean_bus_price_over_time_counts_the_objective_weighting() -> None:
+    # Act
+    found = _calculate('mean(Generator["wind"].bus.marginal_price)', _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (None, [[8.5]])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("mean(revenue(Generator), over=time)", (("gas", "wind"), [[0.75], [1.75]])),
+        ("count(revenue(Generator), over=time)", (("gas", "wind"), [[4.0], [4.0]])),
+        ("count(opex(Generator), over=time)", (("gas", "wind"), [[4.0], [4.0]])),
+        ("mean(supply(Generator), over=time)", (("gas", "wind"), [[0.5], [7 / 6]])),
+        ("count(supply(Generator), over=time)", (("gas", "wind"), [[6.0], [6.0]])),
+    ],
+)
+def test_a_function_over_time_of_money_counts_the_objective_weighting(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _MoneySource())
+
+    # Assert
+    assert found == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # gas: (2.25 weighted / 4 hours) + (0.75 once / 2 timesteps)
+        ("mean(opex(Generator), over=time)", (("gas", "wind"), [[0.9375], [1.75]])),
+        ("mean(2 * opex(Generator), over=time)", (("gas", "wind"), [[1.875], [3.5]])),
+        ("mean(-opex(Generator), over=time)", (("gas", "wind"), [[-0.9375], [-1.75]])),
+        (
+            "mean(opex(Generator) - revenue(Generator), over=time)",
+            (("gas", "wind"), [[0.1875], [0.0]]),
+        ),
+        (
+            "mean(revenue(Generator) - opex(Generator), over=time)",
+            (("gas", "wind"), [[-0.1875], [0.0]]),
+        ),
+        (
+            "mean(opex(Generator) * Generator[carrier=gas].p_max_pu, over=time)",
+            (("gas",), [[0.9375]]),
+        ),
+        (
+            "mean(revenue(Generator) + opex(Generator), over=time)",
+            (("gas", "wind"), [[1.6875], [3.5]]),
+        ),
+        ("mean(opex(Generator) / 2, over=time)", (("gas", "wind"), [[0.46875], [0.875]])),
+        ("mean(abs(-opex(Generator)), over=time)", (("gas", "wind"), [[0.9375], [1.75]])),
+        ("mean(sum(opex(Generator), over=components))", (None, [[2.6875]])),
+        ("mean(mean(opex(Generator), over=components))", (None, [[1.34375]])),
+        ("sum(opex(Generator), over=time)", (("gas", "wind"), [[3.0], [7.0]])),
+        (
+            "mean(where(Generator.p >= 0, opex(Generator)), over=time)",
+            (("gas", "wind"), [[0.9375], [1.75]]),
+        ),
+    ],
+)
+def test_a_mean_over_time_of_opex_divides_a_start_up_or_shut_down_by_the_timesteps(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _MoneySource())
+
+    # Assert
+    assert found == expected
+
+
+class _CountingMoneySource(_MoneySource):
+    def __init__(self) -> None:
+        self.read: list[str] = []
+
+    def read_values(
+        self,
+        component_type: str,
+        attribute: str,
+        names: Sequence[str | None],
+        is_over_time: bool,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+        self.read.append(attribute)
+        return super().read_values(component_type, attribute, names, is_over_time)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "opex(Generator)",
+        "sum(opex(Generator))",
+        "count(opex(Generator), over=time)",
+        "mean(opex(Generator), over=components)",
+    ],
+)
+def test_opex_reads_no_start_up_or_shut_down_outside_a_mean_over_time(text: str) -> None:
+    # Arrange
+    source = _CountingMoneySource()
+
+    # Act
+    _calculate(text, source)
+
+    # Assert
+    assert source.read == []
+
+
+def test_a_mean_over_time_of_opex_reads_each_start_up_and_shut_down() -> None:
+    # Arrange
+    source = _CountingMoneySource()
+
+    # Act
+    _calculate("mean(sum(opex(Generator), over=components))", source)
+
+    # Assert
+    assert source.read == ["start_up", "start_up_cost", "shut_down", "shut_down_cost"]
+
+
+def test_a_product_with_a_bus_price_keeps_the_price_s_weighting() -> None:
+    # Act
+    found = _calculate(
+        'sum(Generator["wind"].p * Generator["wind"].bus.marginal_price)',
+        _GeneratorsWeightedSource(),
+    )
+
+    # Assert
+    assert found == (None, [[540.0]])
+
+
+@pytest.mark.parametrize(
+    ("text", "totals"),
+    [
+        ("Generator.p", [60.0, 20.0]),
+        ("supply(Generator)", [3.0, 7.0]),
+        ("Generator.p_nom_opt", [40.0, 20.0]),
+        ('Generator["wind"].bus.marginal_price', [34.0]),
+    ],
+)
+def test_a_row_s_total_adds_it_up_over_time_as_a_sum_does(
+    text: str, totals: list[float | None]
+) -> None:
+    # Arrange
+    cells = calculate_derived_value(parse_derived_value(text), _GeneratorsWeightedSource(), "pypsa")
+
+    # Act
+    found = cells.calculate_totals()
+
+    # Assert
+    assert found == totals
+
+
+def test_a_row_holding_no_cell_has_no_total() -> None:
+    # Arrange
+    cells = calculate_derived_value(
+        parse_derived_value("Generator.bus.marginal_price"), _Source(), "pypsa"
+    )
+
+    # Act
+    found = cells.calculate_totals()
+
+    # Assert
+    assert found == [None, 16.0]

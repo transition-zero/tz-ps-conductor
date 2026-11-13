@@ -5,11 +5,10 @@ import type { Run } from "@tz-ps-composer/sdk/generated/model";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useCancelRun } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { type Ref, useRef, useState, useSyncExternalStore } from "react";
-import { isInFlight } from "@/features/runs/is-in-flight";
-import { latestRunQueryOptions } from "@/features/runs/latest-run-query-options";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { SolveButton } from "@/features/runs/solve-dialog/solve-button";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
+import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { Button, buttonVariants } from "@/ui/button";
 import {

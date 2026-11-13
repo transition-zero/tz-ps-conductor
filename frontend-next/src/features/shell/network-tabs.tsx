@@ -6,9 +6,9 @@ import { TabLink } from "@/components/tab-link";
 import { RunControls } from "@/features/runs/run-controls";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { NetworkMenu } from "@/features/shell/network-menu";
-import { useReadOnlyVersion } from "@/features/shell/read-only-version";
 import { RestoreVersion } from "@/features/shell/restore-version";
 import { tabLinks } from "@/features/shell/tab-links";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import {
 	CustomGauge,
 	CustomMap,

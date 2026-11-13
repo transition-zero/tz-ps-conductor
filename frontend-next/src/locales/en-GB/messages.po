@@ -100,7 +100,7 @@ msgstr "Applies only when {name} is {allowed}."
 msgid "Assign all duals"
 msgstr "Assign all duals"
 
-#: src/features/runs/solve-dialog/solve-options.ts
+#: src/features/runs/solve-dialog/utils.ts
 msgid "At least {minimum}."
 msgstr "At least {minimum}."
 
@@ -259,11 +259,11 @@ msgstr "Does not equal"
 msgid "Ends with"
 msgstr "Ends with"
 
-#: src/features/runs/solve-dialog/solve-options.ts
+#: src/features/runs/solve-dialog/utils.ts
 msgid "Enter a number."
 msgstr "Enter a number."
 
-#: src/features/runs/solve-dialog/solve-options.ts
+#: src/features/runs/solve-dialog/utils.ts
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
 
@@ -423,7 +423,7 @@ msgstr "Move to project…"
 msgid "Name"
 msgstr "Name"
 
-#: src/features/runs/solve-dialog/solve-options.ts
+#: src/features/runs/solve-dialog/utils.ts
 msgid "Name each option."
 msgstr "Name each option."
 

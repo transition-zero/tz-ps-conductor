@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { ItemsSelect } from "@/features/runs/solve-dialog/items-select";
-import type { RawRow } from "@/features/runs/solve-dialog/solve-options";
+import type { RawRow } from "@/features/runs/solve-dialog/utils";
 import { Button } from "@/ui/button";
 import { XIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";

@@ -1,6 +1,7 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { skipToken, useQuery } from "@tanstack/react-query";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
 import {
@@ -67,6 +68,8 @@ interface CopySeriesDialogProps {
 	unit: string | null;
 	// The series as held, or undefined where the field has none.
 	held: NetworkSeriesItem | undefined;
+	// Where given, the copy goes into the draft instead of a new version.
+	intoDraft?: (values: ExtendedFloat[]) => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -132,6 +135,7 @@ function CopySeries({
 	address,
 	unit,
 	held,
+	intoDraft,
 	onSubmittingChange,
 	onDone,
 }: Omit<CopySeriesDialogProps, "open" | "onOpenChange"> & {
@@ -160,6 +164,14 @@ function CopySeries({
 		defaultValues,
 		onSubmit: async ({ value }) => {
 			if (source === undefined || values === undefined) {
+				return;
+			}
+			if (intoDraft !== undefined) {
+				intoDraft(values);
+				toast.success(
+					`Copied ${source.attribute} of ${source.component} into ${attribute} of ${component} in the draft.`,
+				);
+				onDone();
 				return;
 			}
 			onSubmittingChange(true);
@@ -346,8 +358,10 @@ function CopySeries({
 			<DialogHeader>
 				<DialogTitle>Copy from another series</DialogTitle>
 				<DialogDescription>
-					Into <Mono>{attribute}</Mono> of <Mono>{component}</Mono>, as a new
-					version of {name}.
+					Into <Mono>{attribute}</Mono> of <Mono>{component}</Mono>,{" "}
+					{intoDraft === undefined
+						? `as a new version of ${name}.`
+						: "in the draft."}
 				</DialogDescription>
 			</DialogHeader>
 			<SaveProblems
@@ -501,20 +515,23 @@ function CopySeries({
 					onBetweenChange={setBetween}
 				/>
 			)}
-			<VersionTextFields
-				form={form}
-				fields="version"
-				idPrefix="copy-series"
-				auto={auto}
-				refusal={refusal}
-				onEdit={clear}
-			/>
+			{intoDraft === undefined && (
+				<VersionTextFields
+					form={form}
+					fields="version"
+					idPrefix="copy-series"
+					auto={auto}
+					refusal={refusal}
+					onEdit={clear}
+				/>
+			)}
 			<form.Subscribe selector={(state) => state.isSubmitting}>
 				{(submitting) => (
 					<SaveFooter
 						submitting={submitting}
 						ready={values !== undefined}
 						onCancel={onDone}
+						{...(intoDraft !== undefined && { label: "Copy into the draft" })}
 					/>
 				)}
 			</form.Subscribe>

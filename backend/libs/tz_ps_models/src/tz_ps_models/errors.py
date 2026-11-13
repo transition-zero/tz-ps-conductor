@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     from tz_ps_models.constraints import ConstraintProblem
     from tz_ps_models.references import UnresolvedReference
     from tz_ps_models.run_method import MethodPrecondition
+    from tz_ps_models.snapshot_weightings import WeightingProblem
 
 
 class ModelsError(ValueError): ...
@@ -35,6 +36,9 @@ class UnsupportedFrameworkWarning(UserWarning): ...
 
 
 class UndeclaredComponentWarning(UserWarning): ...
+
+
+class PartYearInvestmentWarning(UserWarning): ...
 
 
 class ValueCountError(ModelsError):
@@ -210,6 +214,28 @@ class InvalidDerivedValuesError(ModelsError):
         self,
     ) -> tuple[type[InvalidDerivedValuesError], tuple[tuple[ConstraintProblem, ...]]]:
         return (type(self), (self.problems,))
+
+
+class InvalidSnapshotWeightingsError(ModelsError):
+    """``unlisted`` counts the problems left out of ``problems``, which the message names
+    so that a caller does not fix the listed ones only to be refused again."""
+
+    def __init__(self, problems: Iterable[WeightingProblem], unlisted: int = 0) -> None:
+        self.problems = tuple(problems)
+        self.unlisted = unlisted
+        if not self.problems:
+            raise ValueError("an InvalidSnapshotWeightingsError needs at least one problem")
+        listed = "; ".join(f"{problem.location}: {problem.message}" for problem in self.problems)
+        if unlisted > 0:
+            listed += f"; and {unlisted} more"
+        super().__init__(f"snapshot weightings refused: {listed}")
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidSnapshotWeightingsError], tuple[tuple[WeightingProblem, ...], int]]:
+        return (type(self), (self.problems, self.unlisted))
 
 
 def _describe_constraint_problem(problem: ConstraintProblem) -> str:

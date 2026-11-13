@@ -285,10 +285,27 @@ class NetworkUpdate(BaseModel):
         return self
 
 
+WeightingValuesByName = dict[str, list[ExtendedFloat]]
+"""A JSON body cannot hold a NaN or an infinity as a number, so it spells them as
+``ExtendedFloat`` strings, which reach the model's check and are refused there."""
+
+
 class NetworkTimesteps(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     timesteps: Timesteps
+    snapshot_weightings: WeightingValuesByName | None = None
+
+
+class SnapshotWeightings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    weightings: WeightingValuesByName
+
+
+class NetworkSnapshotWeightings(BaseModel):
+    version_id: str
+    weightings: dict[str, list[float]]
 
 
 class NetworkConstraints(BaseModel):
@@ -619,6 +636,10 @@ class WriteWarning(BaseModel):
     message: str
 
 
+class TimestepsSliceWrite(NetworkVersion):
+    warnings: list[WriteWarning]
+
+
 class RemovedComponent(BaseModel):
     type: str
     """The url token, as in an item route's path."""
@@ -690,6 +711,7 @@ class MeasureDescription(BaseModel):
     description: str
     unit: str
     dimensions: list[Dimension]
+    component_types: list[str] | None
 
 
 class FrameworkMeasures(BaseModel):
@@ -1093,6 +1115,28 @@ class DerivedValueComparison(BaseModel):
     changed: list[ChangedDerivedValue]
 
 
+class WeightingValue(BaseModel):
+    value: float
+    snapshots: int
+
+
+class WeightingSummary(BaseModel):
+    values: Annotated[list[WeightingValue], Field(max_length=5)]
+    other_snapshots: int
+
+
+class ComparedWeighting(BaseModel):
+    name: str
+    changed: bool
+    from_summary: WeightingSummary = Field(serialization_alias="from")
+    to_summary: WeightingSummary = Field(serialization_alias="to")
+
+
+class SnapshotWeightingsComparison(BaseModel):
+    changed: bool
+    weightings: list[ComparedWeighting]
+
+
 class ComparisonSummary(BaseModel):
     added: int
     removed: int
@@ -1108,6 +1152,7 @@ class NetworkVersionComparison(BaseModel):
     series: SeriesComparison
     constraints: ConstraintComparison
     derived_values: DerivedValueComparison
+    snapshot_weightings: SnapshotWeightingsComparison
     summary: ComparisonSummary
     """Components only, across every type."""
 
@@ -1125,10 +1170,23 @@ class SeriesValues(BaseModel):
     values: list[ExtendedFloat] = Field(min_length=1)
 
 
-def build_series_patch_schemas() -> dict[str, Any]:
+# `edit_components` reads its form as it streams, so no model describes it. A part other
+# than these two is skipped, so the schema admits extra members.
+_COMPONENT_BATCH_WITH_SERIES = {
+    "type": "object",
+    "required": ["batch"],
+    "properties": {
+        "batch": {"$ref": _COMPONENT_REF.format(model="ComponentBatch")},
+        "series": {"$ref": _COMPONENT_REF.format(model="SeriesPatch")},
+    },
+}
+
+
+def build_streamed_body_schemas() -> dict[str, Any]:
     return {
         "SeriesPatch": SeriesPatch.model_json_schema(ref_template=_COMPONENT_REF),
         "SeriesValues": SeriesValues.model_json_schema(ref_template=_COMPONENT_REF),
+        "ComponentBatchWithSeries": _COMPONENT_BATCH_WITH_SERIES,
     }
 
 

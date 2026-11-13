@@ -9,6 +9,7 @@ import {
 	getListNetworkVersionsQueryKey,
 	useRestoreNetworkVersion,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useState } from "react";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -89,7 +90,10 @@ export function RestoreVersion({
 				to: "/projects/$project/networks/$name",
 				params: { project, name },
 			});
-			void invalidatePath(queryClient, "/projects");
+			void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+			void queryClient.invalidateQueries({
+				queryKey: getListProjectsQueryKey(),
+			});
 		} catch (error) {
 			const refusal = problemOf(error);
 			const stale =

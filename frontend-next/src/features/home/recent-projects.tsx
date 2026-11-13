@@ -2,8 +2,8 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
+import { UNASSIGNED } from "@/features/projects/constants";
 import { ProjectCard } from "@/features/projects/project-card";
-import { UNASSIGNED } from "@/features/projects/project-name";
 import { ArrowRightIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import {
@@ -18,10 +18,10 @@ const MAX_PROJECTS = 6;
 const PLACEHOLDERS = Array.from({ length: 3 }, (_, i) => `project-${i}`);
 
 export const recentProjectsQueryOptions = () =>
-	getListProjectsQueryOptions({
-		sort: "-last_updated_at",
-		limit: MAX_PROJECTS + 1,
-	});
+	getListProjectsQueryOptions(
+		{ sort: "-last_updated_at", limit: MAX_PROJECTS + 1 },
+		{ query: { retryOnMount: false } },
+	);
 
 export function RecentProjects() {
 	const { t } = useLingui();

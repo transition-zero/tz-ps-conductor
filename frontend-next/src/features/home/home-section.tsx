@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { createContext, type ReactNode, useContext, useId } from "react";
-import { problemDetail } from "@/lib/errors";
+import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 const HeadingId = createContext<string | undefined>(undefined);
@@ -44,7 +44,7 @@ export function HomeSectionError({ error }: { error: unknown }) {
 	const { t } = useLingui();
 	return (
 		<p className="text-sm text-destructive">
-			{problemDetail(error) ?? t`Could not load this section.`}
+			{problemOf(error)?.detail ?? t`Could not load this section.`}
 		</p>
 	);
 }

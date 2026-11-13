@@ -38,6 +38,10 @@ def build_pypsa_network(model: NetworkModel) -> pypsa.Network:
         # Before the components: pypsa aligns a series input against the snapshots the
         # network holds when the component is added, and invents one when it has none.
         network.set_snapshots(list(model.timesteps))
+    model.validate_snapshot_weightings()
+    # The model holds only the weightings that are not 1, and PyPSA starts each at 1.
+    for name, values in model.snapshot_weightings.items():
+        network.snapshot_weightings[name] = list(values)
     for component in model.components:
         # metadata is a dynamic attribute bag; pypsa.add types each field individually.
         network.add(component.component_type, component.name, **_build_pypsa_arguments(component))

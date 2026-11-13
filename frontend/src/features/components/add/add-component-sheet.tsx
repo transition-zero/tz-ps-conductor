@@ -1,4 +1,5 @@
 import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { parseCsv } from "#/features/series/csv";
@@ -119,6 +120,11 @@ function gatherMessage(
 // A series-only field takes no single value, so a form cannot set it.
 const offered = (field: FieldDescription) =>
 	field.series_support !== "required";
+
+const COMMITTABLE = "committable";
+
+const inUnitCommitment = (field: FieldDescription) =>
+	field.name !== COMMITTABLE && field.group === ParameterGroup.unit_commitment;
 
 const isCurve = (value: unknown) => typeof value === "object" && value !== null;
 
@@ -299,8 +305,13 @@ function AddComponentForm({
 		.filter(
 			(field) => !heldSeries.includes(field) && !heldCurves.includes(field),
 		);
+	const hasCommittable = inputs.some((field) => field.name === COMMITTABLE);
+	const isCommitment = (field: FieldDescription) =>
+		hasCommittable && inUnitCommitment(field);
 	const isUsual = (field: FieldDescription) =>
-		field.default_rank !== null || shownColumns.has(field.name);
+		field.default_rank !== null ||
+		shownColumns.has(field.name) ||
+		field.name === COMMITTABLE;
 	const [initial, setInitial] = useState<Texts>(() =>
 		sourceTexts(inputs, source),
 	);
@@ -309,7 +320,10 @@ function AddComponentForm({
 	const [showAll, setShowAll] = useState(() =>
 		fields.some(
 			(field) =>
-				field.required !== true && !isUsual(field) && field.name in texts,
+				field.required !== true &&
+				!isUsual(field) &&
+				!isCommitment(field) &&
+				field.name in texts,
 		),
 	);
 	const [attempted, setAttempted] = useState(false);
@@ -332,12 +346,25 @@ function AddComponentForm({
 	}, [unsaved, onUnsaved]);
 
 	const required = inputs.filter((field) => field.required === true);
+	const commitment = inputs.filter(
+		(field) => field.required !== true && isCommitment(field),
+	);
 	const usual = inputs.filter(
-		(field) => field.required !== true && isUsual(field),
+		(field) =>
+			field.required !== true && isUsual(field) && !commitment.includes(field),
 	);
 	const others = inputs.filter(
-		(field) => field.required !== true && !isUsual(field),
+		(field) =>
+			field.required !== true && !isUsual(field) && !commitment.includes(field),
 	);
+	const committing =
+		texts[COMMITTABLE] === "true" ||
+		Object.values(separate[COMMITTABLE] ?? {}).includes("true") ||
+		commitment.some(
+			(field) =>
+				(texts[field.name] ?? "") !== "" ||
+				Object.values(separate[field.name] ?? {}).some((text) => text !== ""),
+		);
 
 	const trimmedNames = names.map((entry) => entry.text.trim());
 	const trimmed = trimmedNames[0] ?? "";
@@ -791,6 +818,11 @@ function AddComponentForm({
 				{usual.length > 0 && (
 					<SheetSection title="Common fields">
 						{usual.map(renderField)}
+					</SheetSection>
+				)}
+				{committing && commitment.length > 0 && (
+					<SheetSection title="Unit commitment">
+						{commitment.map(renderField)}
 					</SheetSection>
 				)}
 				{others.length > 0 &&

@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { UNCHOSEN } from "@/features/runs/solve-dialog/solve-options";
+import { UNCHOSEN } from "@/features/runs/solve-dialog/utils";
 import { cn } from "@/lib/utils";
 import {
 	Select,

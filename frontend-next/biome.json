@@ -22,7 +22,53 @@
 			"!**/test-results"
 		]
 	},
-	"plugins": ["./lint/no-use-client.grit"],
+	"plugins": [
+		{
+			"path": "./lint/no-use-client.grit",
+			"includes": ["**/src/**"]
+		},
+		{
+			"path": "./lint/no-relative-imports.grit",
+			"includes": ["**/src/**"]
+		},
+		{
+			"path": "./lint/no-cn-package.grit",
+			"includes": ["**"]
+		},
+		{
+			"path": "./lint/no-lucide.grit",
+			"includes": ["**", "!**/src/ui/icons.tsx"]
+		},
+		{
+			"path": "./lint/no-intl.grit",
+			"includes": ["**/src/**"]
+		},
+		{
+			"path": "./lint/no-devtools.grit",
+			"includes": ["**/src/**", "!**/src/devtools.tsx"]
+		},
+		{
+			"path": "./lint/no-bare-render.grit",
+			"includes": ["**/src/**", "!**/src/test/**"]
+		},
+		{
+			"path": "./lint/hook-file-name.grit",
+			"includes": ["**/src/features/**", "!**/*.test.ts", "!**/*.test.tsx"]
+		},
+		{
+			"path": "./lint/lingui-attributes.grit",
+			"includes": [
+				"**/src/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			]
+		},
+		{
+			"path": "./lint/logical-classes.grit",
+			"includes": ["**/src/**", "!**/src/ui/**"]
+		}
+	],
 	"formatter": {
 		"enabled": true,
 		"indentStyle": "tab"
@@ -43,12 +89,24 @@
 				"noTailwindRawColors": "error"
 			},
 			"style": {
-				"noRestrictedImports": {
+				"noJsxLiterals": {
 					"level": "error",
 					"options": {
-						"paths": {
-							"cn": "Import cn from @/lib/utils, which knows the tokens.",
-							"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
+						"allowedStrings": ["·", "—", "–", "/", ":", "|", "(", ")", "…"]
+					}
+				},
+				"useFilenamingConvention": {
+					"level": "error",
+					"options": {
+						"filenameCases": ["kebab-case"]
+					}
+				},
+				"noRestrictedGlobals": {
+					"level": "error",
+					"options": {
+						"deniedGlobals": {
+							"fetch": "Call the API through the SDK's generated hooks and query options.",
+							"XMLHttpRequest": "Call the API through the SDK's generated hooks and query options."
 						}
 					}
 				}
@@ -80,10 +138,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -114,15 +168,6 @@
 									}
 								]
 							}
-						},
-						"noRestrictedGlobals": {
-							"level": "error",
-							"options": {
-								"deniedGlobals": {
-									"fetch": "src/ui fetches no data.",
-									"XMLHttpRequest": "src/ui fetches no data."
-								}
-							}
 						}
 					}
 				}
@@ -136,10 +181,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -166,15 +207,6 @@
 									}
 								]
 							}
-						},
-						"noRestrictedGlobals": {
-							"level": "error",
-							"options": {
-								"deniedGlobals": {
-									"fetch": "src/components fetches no data.",
-									"XMLHttpRequest": "src/components fetches no data."
-								}
-							}
 						}
 					}
 				}
@@ -188,10 +220,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -226,15 +254,6 @@
 									}
 								]
 							}
-						},
-						"noRestrictedGlobals": {
-							"level": "error",
-							"options": {
-								"deniedGlobals": {
-									"fetch": "src/hooks fetches no data.",
-									"XMLHttpRequest": "src/hooks fetches no data."
-								}
-							}
 						}
 					}
 				}
@@ -248,10 +267,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/features", "@/features/**"],
@@ -276,10 +291,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/**"],
@@ -300,10 +311,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/routes", "@/routes/**"],
@@ -329,10 +336,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -341,9 +344,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -365,10 +370,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -404,20 +405,13 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
-							}
-						},
-						"noRestrictedGlobals": {
-							"level": "error",
-							"options": {
-								"deniedGlobals": {
-									"fetch": "src/ui fetches no data.",
-									"XMLHttpRequest": "src/ui fetches no data."
-								}
 							}
 						}
 					}
@@ -437,10 +431,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -472,20 +462,13 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
-							}
-						},
-						"noRestrictedGlobals": {
-							"level": "error",
-							"options": {
-								"deniedGlobals": {
-									"fetch": "src/components fetches no data.",
-									"XMLHttpRequest": "src/components fetches no data."
-								}
 							}
 						}
 					}
@@ -505,10 +488,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -548,20 +527,13 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
-							}
-						},
-						"noRestrictedGlobals": {
-							"level": "error",
-							"options": {
-								"deniedGlobals": {
-									"fetch": "src/hooks fetches no data.",
-									"XMLHttpRequest": "src/hooks fetches no data."
-								}
 							}
 						}
 					}
@@ -581,10 +553,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/features", "@/features/**"],
@@ -601,9 +569,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -625,10 +595,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/**"],
@@ -641,9 +607,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -665,10 +633,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens.",
-									"lucide-react": "Import icons from @/ui/icons, the one place that imports lucide-react."
-								},
 								"patterns": [
 									{
 										"group": ["@/routes", "@/routes/**"],
@@ -681,9 +645,11 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
@@ -700,9 +666,6 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens."
-								},
 								"patterns": [
 									{
 										"group": [
@@ -738,22 +701,51 @@
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
-											"@faker-js/faker/**"
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
 										],
-										"message": "Only tests import the SDK's mocks, msw and faker."
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
 									}
 								]
 							}
-						},
-						"noRestrictedGlobals": {
-							"level": "error",
-							"options": {
-								"deniedGlobals": {
-									"fetch": "src/ui fetches no data.",
-									"XMLHttpRequest": "src/ui fetches no data."
-								}
-							}
 						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/*.test.ts",
+				"**/*.test.tsx",
+				"**/src/test/**",
+				"**/e2e/**",
+				"**/scripts/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noJsxLiterals": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/e2e/**", "**/scripts/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/routes/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"useFilenamingConvention": "off"
 					}
 				}
 			}
