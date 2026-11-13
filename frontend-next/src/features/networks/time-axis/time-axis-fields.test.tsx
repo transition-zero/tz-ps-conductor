@@ -68,15 +68,170 @@ test("starts on None and says a time axis can be added later", () => {
 	expect(timeAxisTimesteps(latest)).toBeUndefined();
 });
 
-test("Upload CSV is shown but cannot be chosen yet", () => {
+async function chooseFile(
+	user: ReturnType<typeof userEvent.setup>,
+	name: string,
+	text: string,
+) {
+	await user.click(screen.getByRole("button", { name: "Upload CSV" }));
+	await user.upload(
+		screen.getByLabelText("Timestep labels file", { selector: "input" }),
+		new File([text], name, { type: "text/csv" }),
+	);
+}
+
+test("Upload CSV starts with the file card and nothing to create from", async () => {
 	// Arrange
+	const user = userEvent.setup();
 	renderWithQuery(<Harness />);
 
 	// Act
-	const csv = screen.getByRole("button", { name: "Upload CSV" });
+	await user.click(screen.getByRole("button", { name: "Upload CSV" }));
 
 	// Assert
-	expect(csv).toBeDisabled();
+	expect(screen.getByText("Timestep labels")).toBeInTheDocument();
+	expect(screen.getByText("Up to 100,000 rows")).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Choose CSV" })).toBeEnabled();
+	expect(validity.at(-1)).toBe(false);
+	expect(timeAxisTimesteps(latest)).toBeUndefined();
+});
+
+test("a one-column file with a header gives its steps and says the header was skipped", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+
+	// Act
+	await chooseFile(
+		user,
+		"good.csv",
+		"step\n2027-01-01 00:00\n2027-01-01 01:00\n2027-01-01 02:00\n2027-01-01 03:00\n",
+	);
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"4 steps · header “step” skipped · no repeats",
+	);
+	expect(screen.getByText("good.csv")).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Change" })).toBeEnabled();
+	expect(screen.queryByRole("combobox", { name: "Column" })).toBeNull();
+	expect(validity.at(-1)).toBe(true);
+	expect(timeAxisTimesteps(latest)).toEqual([
+		"2027-01-01 00:00",
+		"2027-01-01 01:00",
+		"2027-01-01 02:00",
+		"2027-01-01 03:00",
+	]);
+});
+
+test("a file with no header says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+
+	// Act
+	await chooseFile(user, "plain.csv", "winter peak\nsummer night\n");
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"2 steps · no header · no repeats",
+	);
+});
+
+test("a repeated label is named by its rows and leaves nothing to create from", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+
+	// Act
+	await chooseFile(user, "dup.csv", "step\nt1\nt2\nt1\n");
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"Row 4 repeats t1 from row 2.",
+	);
+	expect(validity.at(-1)).toBe(false);
+	expect(timeAxisTimesteps(latest)).toBeUndefined();
+});
+
+test("a file of more than one column offers Column, and picking one reads its labels", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	await chooseFile(
+		user,
+		"two.csv",
+		"id,when\n1,2027-01-01 00:00\n2,2027-01-01 01:00\n",
+	);
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"3 steps · no header",
+	);
+
+	// Act
+	await pick(user, "Column", "when");
+
+	// Assert
+	expect(screen.getByRole("status")).toHaveTextContent(
+		"2 steps · header “when” skipped",
+	);
+	expect(timeAxisTimesteps(latest)).toEqual([
+		"2027-01-01 00:00",
+		"2027-01-01 01:00",
+	]);
+});
+
+test("the preview shows the file's first 8 rows", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const rows = Array.from({ length: 12 }, (_, index) => `t${index + 1}`);
+
+	// Act
+	await chooseFile(user, "long.csv", rows.join("\n"));
+
+	// Assert
+	await screen.findByRole("status");
+	expect(screen.getByText("t8")).toBeInTheDocument();
+	expect(screen.queryByText("t9")).toBeNull();
+	expect(screen.getByText("First 8 of 12 rows")).toBeInTheDocument();
+});
+
+test("a file still being read leaves nothing to create from", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const file = new File(["t1"], "slow.csv", { type: "text/csv" });
+	file.text = () => new Promise(() => {});
+	await user.click(screen.getByRole("button", { name: "Upload CSV" }));
+
+	// Act
+	await user.upload(
+		screen.getByLabelText("Timestep labels file", { selector: "input" }),
+		file,
+	);
+
+	// Assert
+	expect(screen.getByText("slow.csv")).toBeInTheDocument();
+	expect(validity.at(-1)).toBe(false);
+});
+
+test("a file that cannot be parsed shows its row's problem", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+
+	// Act
+	await chooseFile(
+		user,
+		"bad.csv",
+		'timestep\n2030-01-01T00:00\n"2030-01-01T01:00\n',
+	);
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"Row 3: Quoted field unterminated.",
+	);
+	expect(validity.at(-1)).toBe(false);
 });
 
 test("Define starts on next year for one year, hourly, and summarises it", async () => {

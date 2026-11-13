@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import {
 	everyProblem,
 	isUnderADay,
@@ -22,12 +22,15 @@ import {
 } from "@/features/networks/time-axis/timesteps";
 import {
 	type AxisMode,
+	labelsFileProblem,
 	type TimeAxisValue,
 	timeAxisProblem,
 } from "@/features/networks/time-axis/utils";
+import { type CsvTable, isDateLike, parseCsv, readLabels } from "@/lib/csv";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
+import { ScrollArea } from "@/ui/scroll-area";
 import {
 	Select,
 	SelectContent,
@@ -193,7 +196,7 @@ export function TimeAxisFields({
 				return t`Custom`;
 		}
 	};
-	const modes: { mode: AxisMode | "csv"; label: string }[] = [
+	const modes: { mode: AxisMode; label: string }[] = [
 		{ mode: "none", label: t`None` },
 		{ mode: "define", label: t`Define` },
 		{ mode: "csv", label: t`Upload CSV` },
@@ -213,11 +216,12 @@ export function TimeAxisFields({
 					value={[value.mode]}
 					onValueChange={(next) => {
 						const mode = next[0];
-						if (mode === "none" || mode === "define") set({ mode });
+						if (mode === "none" || mode === "define" || mode === "csv")
+							set({ mode });
 					}}
 				>
 					{modes.map(({ mode, label }) => (
-						<ToggleGroupItem key={mode} value={mode} disabled={mode === "csv"}>
+						<ToggleGroupItem key={mode} value={mode}>
 							{label}
 						</ToggleGroupItem>
 					))}
@@ -227,6 +231,8 @@ export function TimeAxisFields({
 				<p className="text-sm text-muted-foreground">
 					{t`No time axis for now. You can add one later.`}
 				</p>
+			) : value.mode === "csv" ? (
+				<CsvLabels value={value} onChange={onChange} errorId={errorId} />
 			) : (
 				<>
 					<div className={ROW}>
@@ -425,6 +431,169 @@ function AxisSummary({
 						)}
 					</>
 				)
+			)}
+		</div>
+	);
+}
+
+const PREVIEW_ROWS = 8;
+
+function columnName(table: CsvTable, index: number, fallback: string) {
+	const first = table.rows[0]?.cells[index]?.trim() ?? "";
+	return first === "" || isDateLike(first) ? fallback : first;
+}
+
+function CsvLabels({
+	value,
+	onChange,
+	errorId,
+}: {
+	value: TimeAxisValue;
+	onChange: (value: TimeAxisValue) => void;
+	errorId: string;
+}) {
+	const { t, i18n } = useLingui();
+	const id = useId();
+	const input = useRef<HTMLInputElement>(null);
+	const { file, table, column, labels } = value;
+	const problem = file !== undefined ? labelsFileProblem(value) : undefined;
+	const shownProblem = labels !== undefined ? problem : undefined;
+
+	const takeFile = (next: File | undefined) => {
+		const cleared = {
+			...value,
+			file: next,
+			table: undefined,
+			column: 0,
+			labels: undefined,
+		};
+		onChange(cleared);
+		void next?.text().then((text) => {
+			const read = parseCsv(text);
+			onChange({
+				...cleared,
+				table: "problem" in read ? undefined : read,
+				labels: "problem" in read ? read : readLabels(read, 0),
+			});
+		});
+	};
+
+	return (
+		<>
+			<div className="flex items-center justify-between gap-3 rounded-lg border bg-card px-3.5 py-2.5">
+				<span className="grid min-w-0">
+					<span
+						className={`truncate text-sm ${file ? "font-medium" : "text-muted-foreground"}`}
+					>
+						{file ? file.name : t`Timestep labels`}
+					</span>
+					<span className="text-xs text-muted-foreground">
+						{t`Up to ${i18n.number(MAX_TIMESTEPS)} rows`}
+					</span>
+				</span>
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					onClick={() => input.current?.click()}
+				>
+					{file ? t`Change` : t`Choose CSV`}
+				</Button>
+				<input
+					ref={input}
+					hidden
+					type="file"
+					accept=".csv,text/csv"
+					aria-label={t`Timestep labels file`}
+					aria-invalid={shownProblem !== undefined}
+					aria-describedby={shownProblem !== undefined ? errorId : undefined}
+					onChange={(event) => takeFile(event.target.files?.[0])}
+				/>
+			</div>
+			{table !== undefined && table.columns > 1 && (
+				<div className="grid gap-1.5">
+					<Label htmlFor={`${id}-column`}>{t`Column`}</Label>
+					<Choice<string>
+						id={`${id}-column`}
+						className="w-full"
+						value={String(column)}
+						items={Array.from({ length: table.columns }, (_, index) => ({
+							value: String(index),
+							label: columnName(table, index, t`Column ${index + 1}`),
+						}))}
+						onChange={(next) =>
+							onChange({
+								...value,
+								column: Number(next),
+								labels: readLabels(table, Number(next)),
+							})
+						}
+					/>
+				</div>
+			)}
+			<div role="status" className="text-sm tabular-nums">
+				{shownProblem !== undefined ? (
+					<span id={errorId} className="text-destructive">
+						{shownProblem}
+					</span>
+				) : (
+					labels !== undefined &&
+					"labels" in labels && (
+						<>
+							<span className="font-medium">
+								{plural(labels.labels.length, {
+									one: "# step",
+									other: "# steps",
+								})}
+							</span>{" "}
+							<span className="text-muted-foreground">
+								·{" "}
+								{labels.header === undefined
+									? t`no header`
+									: t`header “${labels.header}” skipped`}{" "}
+								· {t`no repeats`}
+							</span>
+						</>
+					)
+				)}
+			</div>
+			{table !== undefined && <RowsPreview table={table} column={column} />}
+		</>
+	);
+}
+
+function RowsPreview({ table, column }: { table: CsvTable; column: number }) {
+	const { t, i18n } = useLingui();
+	const shown = table.rows.slice(0, PREVIEW_ROWS);
+	const total = table.rows.length;
+	return (
+		<div className="overflow-hidden rounded-lg border bg-card">
+			<ScrollArea orientation="horizontal">
+				<table className="w-max min-w-full text-xs tabular-nums">
+					<tbody>
+						{shown.map(({ row, cells }) => (
+							<tr key={row} className="border-b last:border-b-0">
+								<td className="w-10 px-2.5 py-1 text-end text-muted-foreground">
+									{row}
+								</td>
+								{Array.from({ length: table.columns }, (_, index) => (
+									<td
+										// biome-ignore lint/suspicious/noArrayIndexKey: columns have no identity beyond their position
+										key={index}
+										className={`px-2.5 py-1 whitespace-nowrap ${index === column ? "font-medium" : "text-muted-foreground"}`}
+									>
+										{cells[index] ?? ""}
+									</td>
+								))}
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</ScrollArea>
+			{total > PREVIEW_ROWS && (
+				<p className="border-t px-2.5 py-1 text-xs text-muted-foreground">
+					{t`First ${PREVIEW_ROWS} of ${i18n.number(total)} rows`}
+				</p>
 			)}
 		</div>
 	);

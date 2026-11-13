@@ -11,6 +11,7 @@ msgstr ""
 msgid ".nc file"
 msgstr ".nc file"
 
+#. placeholder {0}: labels.labels.length
 #. placeholder {0}: plan.count
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{0, plural, one {# step} other {# steps}}"
@@ -241,6 +242,18 @@ msgstr "Cancel solve"
 msgid "Cancelled"
 msgstr "Cancelled"
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Change"
+msgstr "Change"
+
+#: src/features/networks/time-axis/utils.ts
+msgid "Choose a CSV file of timestep labels."
+msgstr "Choose a CSV file of timestep labels."
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Choose CSV"
+msgstr "Choose CSV"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Choose one"
 msgstr "Choose one"
@@ -252,6 +265,15 @@ msgstr "Close"
 #: src/ui/toast.tsx
 msgid "Close toast"
 msgstr "Close toast"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Column"
+msgstr "Column"
+
+#. placeholder {0}: index + 1
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Column {0}"
+msgstr "Column {0}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Column filter"
@@ -542,6 +564,11 @@ msgstr "Filter…"
 msgid "Filtering operator"
 msgstr "Filtering operator"
 
+#. placeholder {0}: i18n.number(total)
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "First {PREVIEW_ROWS} of {0} rows"
+msgstr "First {PREVIEW_ROWS} of {0} rows"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
@@ -581,6 +608,11 @@ msgstr "Greater than"
 #: src/components/data-grid/locale-text.ts
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
+
+#. placeholder {0}: labels.header
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "header “{0}” skipped"
+msgstr "header “{0}” skipped"
 
 #: src/features/shell/help-menu.tsx
 msgid "Help and feedback"
@@ -792,6 +824,10 @@ msgstr "New network"
 msgid "New project"
 msgstr "New project"
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "no header"
+msgstr "no header"
+
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
 msgid "No networks match “{0}”"
@@ -801,6 +837,10 @@ msgstr "No networks match “{0}”"
 #: src/features/shell/crumbs.tsx
 msgid "No projects match “{0}”"
 msgstr "No projects match “{0}”"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "no repeats"
+msgstr "no repeats"
 
 #: src/components/data-grid/locale-text.ts
 msgid "No rows to show"
@@ -935,6 +975,10 @@ msgstr "Quarterly"
 msgid "Queued"
 msgstr "Queued"
 
+#: src/features/networks/time-axis/utils.ts
+msgid "Reading the file."
+msgstr "Reading the file."
+
 #: src/features/shell/crumbs.tsx
 msgid "Recent"
 msgstr "Recent"
@@ -985,6 +1029,18 @@ msgstr "Restore this version…"
 #: src/features/shell/restore-version.tsx
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
+
+#: src/lib/csv.ts
+msgid "Row {row} has no label."
+msgstr "Row {row} has no label."
+
+#: src/lib/csv.ts
+msgid "Row {row} repeats {label} from row {earlier}."
+msgstr "Row {row} repeats {label} from row {earlier}."
+
+#: src/lib/csv.ts
+msgid "Row {row}: {message}."
+msgstr "Row {row}: {message}."
 
 #: src/features/networks/last-solve.tsx
 #: src/features/runs/run-status-label.tsx
@@ -1066,6 +1122,10 @@ msgstr "The axis would pass the year 9999."
 msgid "The end date is before the start."
 msgstr "The end date is before the start."
 
+#: src/lib/csv.ts
+msgid "The file holds no labels."
+msgstr "The file holds no labels."
+
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve had finished, so it was not cancelled."
 msgstr "The solve had finished, so it was not cancelled."
@@ -1103,6 +1163,14 @@ msgstr "This solves v{0}, the current version of {name}."
 msgid "Time axis"
 msgstr "Time axis"
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Timestep labels"
+msgstr "Timestep labels"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Timestep labels file"
+msgstr "Timestep labels file"
+
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
@@ -1122,6 +1190,11 @@ msgstr "Until"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "until a date"
 msgstr "until a date"
+
+#. placeholder {0}: i18n.number(MAX_TIMESTEPS)
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Up to {0} rows"
+msgstr "Up to {0} rows"
 
 #: src/features/networks/networks-table.tsx
 msgid "Updated"

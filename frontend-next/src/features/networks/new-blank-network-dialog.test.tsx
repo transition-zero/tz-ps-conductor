@@ -273,6 +273,55 @@ test("Define sends the time axis as simplified ISO labels", async () => {
 	expect(sent?.timesteps?.at(-1)).toBe("2027-12-31 23:00");
 });
 
+test("Upload CSV sends the file's labels as the time axis", async () => {
+	// Arrange
+	let sent: NetworkCreate | undefined;
+	server.use(
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return getGetNetworkResponseMock({ project: "vn", name: sent.name });
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Upload CSV" }));
+	await userEvent.upload(
+		dialog.getByLabelText("Timestep labels file", { selector: "input" }),
+		new File(["timestep\nt1\nt2\nt3\n"], "labels.csv", { type: "text/csv" }),
+	);
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: "Create network" }),
+		).toBeEnabled(),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toContain("/projects/vn/networks/"),
+	);
+	expect(sent?.timesteps).toEqual(["t1", "t2", "t3"]);
+});
+
+test("a repeated label in the CSV keeps Create disabled", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Upload CSV" }));
+
+	// Act
+	await userEvent.upload(
+		dialog.getByLabelText("Timestep labels file", { selector: "input" }),
+		new File(["step\nt1\nt2\nt1\n"], "dup.csv", { type: "text/csv" }),
+	);
+
+	// Assert
+	expect(
+		await dialog.findByText("Row 4 repeats t1 from row 2."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
 test("an invalid time axis keeps Create disabled", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
