@@ -3,7 +3,9 @@ what a WorkflowWarehouse answers."""
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -22,6 +24,9 @@ from tz_ps_models import (
     WorkflowSave,
 )
 
+_RACE_SECONDS = 30.0
+"""Upper bound on how long a saver waits at the barrier for the other."""
+
 _PROJECT = "Demo"
 _OTHER_PROJECT = "Other"
 _KEY = WorkflowKey(_PROJECT, "raise-gas")
@@ -36,9 +41,7 @@ def add_project(projects: ProjectWarehouse) -> Callable[[str], None]:
 
 
 @pytest.fixture(autouse=True)
-def _projects_exist(builds_workflows: bool, add_project: Callable[[str], None]) -> None:
-    if not builds_workflows:
-        pytest.skip("this backend has no WorkflowWarehouse yet; #1998 builds PostgreSQL's")
+def _projects_exist(add_project: Callable[[str], None]) -> None:
     add_project(_PROJECT)
     add_project(_OTHER_PROJECT)
 
@@ -282,3 +285,30 @@ def test_created_at_belongs_to_the_record_and_does_not_move(
     )
 
     assert second.created_at == first.created_at
+
+
+def test_only_one_of_two_savers_that_read_the_same_version_wins(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """The guard and the write are one step, so the loser writes nothing."""
+    first = workflows.add(_build_save())
+    barrier = threading.Barrier(2)
+
+    def save(code_hash: str) -> BaseException | None:
+        barrier.wait(timeout=_RACE_SECONDS)
+        try:
+            workflows.save(
+                _build_save(code_hash=code_hash, title=code_hash[0]),
+                expected_version_id=first.version.version_id,
+            )
+        except BaseException as refusal:  # noqa: BLE001
+            return refusal
+        return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        refusals = [
+            found.result() for found in [pool.submit(save, "b" * 64), pool.submit(save, "c" * 64)]
+        ]
+
+    assert [type(found) for found in refusals].count(WorkflowChangedError) == 1
+    assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2]

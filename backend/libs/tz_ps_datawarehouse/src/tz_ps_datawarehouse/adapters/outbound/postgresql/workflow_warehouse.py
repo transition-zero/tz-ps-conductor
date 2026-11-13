@@ -1,12 +1,23 @@
-"""The PostgreSQL WorkflowWarehouse. #1998 builds it; until then every call raises, so a
-`POSTGRESQL` warehouse still constructs and its networks and projects still work.
+"""The PostgreSQL WorkflowWarehouse: a ``workflow`` row holds the current version, and a
+``workflow_version`` row each version.
+
+A write moves the workflow's current version with one UPDATE whose WHERE clause carries
+the guard, as ``tz_ps_datawarehouse/CLAUDE.md`` asks of a SQL adapter, so no lock is
+needed and a save that lost the race changes no row. The version row is inserted after
+that UPDATE and in its transaction: only the writer that moved current can have taken the
+next version number.
 """
 
 from __future__ import annotations
 
+import logging
+import uuid
 from collections.abc import Sequence
-from typing import NoReturn
+from datetime import UTC, datetime
+from typing import Any, NoReturn
 
+from sqlalchemy import Row, Select, insert, select, update
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     VersionId,
     WorkflowCopiedFrom,
@@ -16,70 +27,144 @@ from tz_ps_models import (
     WorkflowVersionInfo,
 )
 
-from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, WorkflowWarehouse
+from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound.postgresql._records import find_project_id
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
+    PROJECT,
+    WORKFLOW,
+    WORKFLOW_VERSION,
+)
+from tz_ps_datawarehouse.errors import (
+    ProjectNotFoundError,
+    VersionNotFoundError,
+    WorkflowAlreadyExistsError,
+    WorkflowChangedError,
+    WorkflowNotFoundError,
+)
+from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse
+
+logger = logging.getLogger(__name__)
+
+_VERSION_COLUMNS = (
+    WORKFLOW_VERSION.c.version_id,
+    WORKFLOW_VERSION.c.version_number,
+    WORKFLOW_VERSION.c.title,
+    WORKFLOW_VERSION.c.description,
+    WORKFLOW_VERSION.c.created_at,
+    WORKFLOW_VERSION.c.code_hash,
+    WORKFLOW_VERSION.c.parent_version_id,
+    WORKFLOW_VERSION.c.author,
+    WORKFLOW_VERSION.c.restored_from,
+    WORKFLOW_VERSION.c.copied_from_project,
+    WORKFLOW_VERSION.c.copied_from_workflow,
+    WORKFLOW_VERSION.c.copied_from_version_id,
+)
 
 
-class PostgresqlWorkflowsNotBuiltError(RuntimeError):
-    def __init__(self) -> None:
-        super().__init__(
-            "this PostgreSQL warehouse does not store workflows yet; issue #1998 builds it"
-        )
-
-
-class PostgresqlWorkflowWarehouse(WorkflowWarehouse):
-    def add(
-        self, workflow: WorkflowSave, *, copied_from: WorkflowCopiedFrom | None = None
-    ) -> NoReturn:
-        raise PostgresqlWorkflowsNotBuiltError
-
-    def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> NoReturn:
-        raise PostgresqlWorkflowsNotBuiltError
-
-    def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> NoReturn:
-        raise PostgresqlWorkflowsNotBuiltError
-
-    def exists(self, key: WorkflowKey) -> NoReturn:
-        raise PostgresqlWorkflowsNotBuiltError
-
-    def list(self, project: str | None = None) -> Sequence[WorkflowRecord]:
-        raise PostgresqlWorkflowsNotBuiltError
-
-    def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
-        raise PostgresqlWorkflowsNotBuiltError
-
-    def restore_version(
-        self,
-        key: WorkflowKey,
-        version_id: VersionId,
-        *,
-        expected_version_id: VersionId,
-        title: str | None = None,
-    ) -> NoReturn:
-        raise PostgresqlWorkflowsNotBuiltError
-
-
-class AsyncPostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
-    """The async form of ``PostgresqlWorkflowWarehouse``, and as unbuilt."""
+class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
 
     async def add(
         self, workflow: WorkflowSave, *, copied_from: WorkflowCopiedFrom | None = None
-    ) -> NoReturn:
-        raise PostgresqlWorkflowsNotBuiltError
+    ) -> WorkflowRecord:
+        key = workflow.key
+        now = datetime.now(UTC)
+        version = _build_version(workflow, number=1, created_at=now, copied_from=copied_from)
+        async with self._engine.begin() as connection:
+            project_id = await find_project_id(connection, key.project)
+            if project_id is None:
+                raise_logged(logger, ProjectNotFoundError(key.project))
+            if await _find_workflow_id(connection, project_id, key.name) is not None:
+                raise_logged(logger, WorkflowAlreadyExistsError(key))
+            workflow_id = (
+                await connection.execute(
+                    insert(WORKFLOW)
+                    .values(
+                        project_id=project_id,
+                        name=key.name,
+                        created_at=now,
+                        current_version_number=1,
+                        current_version_id=version.version_id,
+                    )
+                    .returning(WORKFLOW.c.workflow_id)
+                )
+            ).scalar_one()
+            await _insert_version(connection, workflow_id, version)
+            return WorkflowRecord(key=key, created_at=now, version=version, version_count=1)
 
-    async def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> NoReturn:
-        raise PostgresqlWorkflowsNotBuiltError
+    async def save(
+        self, workflow: WorkflowSave, *, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        async with self._engine.begin() as connection:
+            held = await _read(connection, workflow.key)
+            version = _build_version(
+                workflow,
+                number=held.current_version_number + 1,
+                created_at=datetime.now(UTC),
+                parent_version_id=VersionId(held.current_version_id),
+            )
+            return await _append(connection, held, version, expected_version_id)
 
-    async def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> NoReturn:
-        raise PostgresqlWorkflowsNotBuiltError
+    async def get(
+        self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST
+    ) -> WorkflowRecord:
+        async with self._engine.connect() as connection:
+            held = await _read(connection, key)
+            wanted = held.current_version_id if version_id == VersionId.LATEST else version_id
+            row = (
+                await connection.execute(
+                    select(*_VERSION_COLUMNS).where(
+                        WORKFLOW_VERSION.c.workflow_id == held.workflow_id,
+                        WORKFLOW_VERSION.c.version_id == wanted,
+                    )
+                )
+            ).first()
+            if row is None:
+                raise_logged(logger, VersionNotFoundError(key, VersionId(wanted)))
+            return _build_record(key, held, _build_version_info(row))
 
-    async def exists(self, key: WorkflowKey) -> NoReturn:
-        raise PostgresqlWorkflowsNotBuiltError
+    async def exists(self, key: WorkflowKey) -> bool:
+        async with self._engine.connect() as connection:
+            project_id = await find_project_id(connection, key.project)
+            if project_id is None:
+                return False
+            return await _find_workflow_id(connection, project_id, key.name) is not None
 
     async def list(self, project: str | None = None) -> Sequence[WorkflowRecord]:
-        raise PostgresqlWorkflowsNotBuiltError
+        statement = (
+            select(
+                PROJECT.c.name.label("project_name"),
+                WORKFLOW.c.name.label("workflow_name"),
+                WORKFLOW.c.created_at,
+                *_VERSION_COLUMNS,
+            )
+            .select_from(
+                WORKFLOW.join(PROJECT, PROJECT.c.project_id == WORKFLOW.c.project_id).join(
+                    WORKFLOW_VERSION,
+                    (WORKFLOW_VERSION.c.workflow_id == WORKFLOW.c.workflow_id)
+                    & (WORKFLOW_VERSION.c.version_id == WORKFLOW.c.current_version_id),
+                )
+            )
+            .order_by(PROJECT.c.project_id, WORKFLOW.c.workflow_id)
+        )
+        if project is not None:
+            statement = statement.where(PROJECT.c.name == project)
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).all()
+        return tuple(_build_listed_record(row) for row in rows)
 
     async def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
-        raise PostgresqlWorkflowsNotBuiltError
+        async with self._engine.connect() as connection:
+            held = await _read(connection, key)
+            rows = (
+                await connection.execute(
+                    select(*_VERSION_COLUMNS)
+                    .where(WORKFLOW_VERSION.c.workflow_id == held.workflow_id)
+                    .order_by(WORKFLOW_VERSION.c.version_number)
+                )
+            ).all()
+        return tuple(_build_version_info(row) for row in rows)
 
     async def restore_version(
         self,
@@ -88,5 +173,206 @@ class AsyncPostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
         *,
         expected_version_id: VersionId,
         title: str | None = None,
-    ) -> NoReturn:
-        raise PostgresqlWorkflowsNotBuiltError
+    ) -> WorkflowRecord:
+        async with self._engine.begin() as connection:
+            held = await _read(connection, key)
+            row = (
+                await connection.execute(
+                    select(*_VERSION_COLUMNS).where(
+                        WORKFLOW_VERSION.c.workflow_id == held.workflow_id,
+                        WORKFLOW_VERSION.c.version_id == version_id,
+                    )
+                )
+            ).first()
+            if row is None:
+                raise_logged(logger, VersionNotFoundError(key, version_id))
+            restored = _build_version_info(row)
+            if restored.version_id == held.current_version_id:
+                _validate_current(key, held, expected_version_id)
+                return _build_record(key, held, restored)
+            version = WorkflowVersionInfo(
+                version_id=_build_version_id(),
+                version_number=held.current_version_number + 1,
+                title=restored.title if title is None else title,
+                description=restored.description,
+                created_at=datetime.now(UTC),
+                code_hash=restored.code_hash,
+                parent_version_id=VersionId(held.current_version_id),
+                restored_from=restored.version_id,
+            )
+            return await _append(connection, held, version, expected_version_id)
+
+
+async def _append(
+    connection: AsyncConnection,
+    held: Row[Any],
+    version: WorkflowVersionInfo,
+    expected: VersionId,
+) -> WorkflowRecord:
+    """Moves current first, guarded. Only the writer whose UPDATE matched can go on to take
+    the next version number, so the insert below cannot collide."""
+    key = WorkflowKey(held.project_name, held.name)
+    moved = await connection.execute(
+        update(WORKFLOW)
+        .where(
+            WORKFLOW.c.workflow_id == held.workflow_id,
+            WORKFLOW.c.current_version_id == expected,
+        )
+        .values(
+            current_version_number=version.version_number,
+            current_version_id=version.version_id,
+        )
+    )
+    if moved.rowcount == 0:
+        await _refuse_a_stale_save(connection, key, held.workflow_id, expected)
+    await _insert_version(connection, held.workflow_id, version)
+    return WorkflowRecord(
+        key=key,
+        created_at=held.created_at,
+        version=version,
+        version_count=version.version_number,
+    )
+
+
+async def _refuse_a_stale_save(
+    connection: AsyncConnection, key: WorkflowKey, workflow_id: int, expected: VersionId
+) -> NoReturn:
+    """The UPDATE matched no row, so the workflow moved on, or it was deleted meanwhile."""
+    found = (
+        await connection.execute(
+            select(WORKFLOW.c.current_version_id).where(WORKFLOW.c.workflow_id == workflow_id)
+        )
+    ).scalar()
+    if found is None:
+        raise_logged(logger, WorkflowNotFoundError(key))
+    raise_logged(logger, WorkflowChangedError(key, expected, VersionId(found)))
+
+
+async def _insert_version(
+    connection: AsyncConnection, workflow_id: int, version: WorkflowVersionInfo
+) -> None:
+    copied = version.copied_from
+    await connection.execute(
+        insert(WORKFLOW_VERSION).values(
+            workflow_id=workflow_id,
+            version_number=version.version_number,
+            version_id=version.version_id,
+            title=version.title,
+            description=version.description,
+            created_at=version.created_at,
+            code_hash=version.code_hash,
+            parent_version_id=version.parent_version_id,
+            author=version.author,
+            restored_from=version.restored_from,
+            copied_from_project=None if copied is None else copied.project,
+            copied_from_workflow=None if copied is None else copied.workflow,
+            copied_from_version_id=None if copied is None else copied.version_id,
+        )
+    )
+
+
+def _build_held_query(key: WorkflowKey) -> Select[Any]:
+    return (
+        select(
+            WORKFLOW.c.workflow_id,
+            WORKFLOW.c.name,
+            WORKFLOW.c.created_at,
+            WORKFLOW.c.current_version_number,
+            WORKFLOW.c.current_version_id,
+            PROJECT.c.name.label("project_name"),
+        )
+        .select_from(WORKFLOW.join(PROJECT, PROJECT.c.project_id == WORKFLOW.c.project_id))
+        .where(PROJECT.c.name == key.project, WORKFLOW.c.name == key.name)
+    )
+
+
+async def _read(connection: AsyncConnection, key: WorkflowKey) -> Row[Any]:
+    row: Row[Any] | None = (await connection.execute(_build_held_query(key))).first()
+    if row is None:
+        raise_logged(logger, WorkflowNotFoundError(key))
+    return row
+
+
+async def _find_workflow_id(connection: AsyncConnection, project_id: int, name: str) -> int | None:
+    statement = select(WORKFLOW.c.workflow_id).where(
+        WORKFLOW.c.project_id == project_id, WORKFLOW.c.name == name
+    )
+    return (await connection.execute(statement)).scalar()
+
+
+def _validate_current(key: WorkflowKey, held: Row[Any], expected: VersionId) -> None:
+    current = VersionId(held.current_version_id)
+    if expected != current:
+        raise_logged(logger, WorkflowChangedError(key, expected, current))
+
+
+def _build_record(key: WorkflowKey, held: Row[Any], version: WorkflowVersionInfo) -> WorkflowRecord:
+    return WorkflowRecord(
+        key=key,
+        created_at=held.created_at,
+        version=version,
+        version_count=held.current_version_number,
+    )
+
+
+def _build_listed_record(row: Any) -> WorkflowRecord:
+    """``version_count`` is the current version's number, because a workflow's history is
+    one straight line and the current version is always its last."""
+    version = _build_version_info(row)
+    return WorkflowRecord(
+        key=WorkflowKey(row.project_name, row.workflow_name),
+        created_at=row.created_at,
+        version=version,
+        version_count=version.version_number,
+    )
+
+
+def _build_version_info(row: Any) -> WorkflowVersionInfo:
+    """``row`` holds the columns of ``_VERSION_COLUMNS``, whatever else it also holds."""
+    copied = (
+        None
+        if row.copied_from_version_id is None
+        else WorkflowCopiedFrom(
+            project=row.copied_from_project,
+            workflow=row.copied_from_workflow,
+            version_id=VersionId(row.copied_from_version_id),
+        )
+    )
+    return WorkflowVersionInfo(
+        version_id=VersionId(row.version_id),
+        version_number=row.version_number,
+        title=row.title,
+        description=row.description,
+        created_at=row.created_at,
+        code_hash=row.code_hash,
+        parent_version_id=(
+            None if row.parent_version_id is None else VersionId(row.parent_version_id)
+        ),
+        author=row.author,
+        restored_from=None if row.restored_from is None else VersionId(row.restored_from),
+        copied_from=copied,
+    )
+
+
+def _build_version(
+    workflow: WorkflowSave,
+    *,
+    number: int,
+    created_at: datetime,
+    parent_version_id: VersionId | None = None,
+    copied_from: WorkflowCopiedFrom | None = None,
+) -> WorkflowVersionInfo:
+    return WorkflowVersionInfo(
+        version_id=_build_version_id(),
+        version_number=number,
+        title=workflow.title,
+        description=workflow.description,
+        created_at=created_at,
+        code_hash=workflow.code_hash,
+        parent_version_id=parent_version_id,
+        copied_from=copied_from,
+    )
+
+
+def _build_version_id() -> VersionId:
+    return VersionId(uuid.uuid4().hex)
