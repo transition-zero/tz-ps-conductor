@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -8,6 +9,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -38,6 +40,7 @@ from tz_ps_composer.dependencies import (
 )
 
 _STARTUP_TIMEOUT_SECONDS = 60.0
+_REQUEST_TIMEOUT_SECONDS = 10.0
 _SHUTDOWN_TIMEOUT_SECONDS = 30.0
 
 
@@ -231,16 +234,67 @@ def _interrupt(process: subprocess.Popen[bytes]) -> None:
         process.send_signal(signal.SIGINT)
 
 
-def _read_when_up(url: str, process: subprocess.Popen[bytes]) -> int:
+def _read_when_up(
+    url: str,
+    process: subprocess.Popen[bytes],
+    request_timeout: float = _REQUEST_TIMEOUT_SECONDS,
+) -> int:
     deadline = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
     while time.monotonic() < deadline and process.poll() is None:
         try:
-            with urllib.request.urlopen(url, timeout=1) as response:
+            with urllib.request.urlopen(url, timeout=request_timeout) as response:
                 status: int = response.status
                 return status
-        except (urllib.error.URLError, ConnectionError):
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
             time.sleep(0.2)
     raise AssertionError(f"nothing answered {url}")
+
+
+def test_read_when_up_retries_an_answer_slower_than_the_request_timeout() -> None:
+    # Arrange
+    response = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    listener = socket.create_server(("127.0.0.1", 0))
+    # Closing a socket from another thread does not wake a blocked accept on Linux, so
+    # the loop polls a stop event instead.
+    listener.settimeout(0.1)
+    port: int = listener.getsockname()[1]
+    stop = threading.Event()
+
+    def answer() -> None:
+        first = True
+        while not stop.is_set():
+            try:
+                connection, _ = listener.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            connection.settimeout(None)
+            with connection:
+                connection.recv(4096)
+                if first:
+                    time.sleep(1.5)
+                    first = False
+                with contextlib.suppress(OSError):
+                    connection.sendall(response)
+
+    server = threading.Thread(target=answer, daemon=True)
+    server.start()
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+
+    # Act
+    try:
+        status = _read_when_up(f"http://127.0.0.1:{port}/", process, request_timeout=0.5)
+    finally:
+        process.kill()
+        process.wait()
+        stop.set()
+        server.join(timeout=5)
+        listener.close()
+
+    # Assert
+    assert status == 200
+    assert not server.is_alive()
 
 
 class _Served(NamedTuple):
@@ -542,7 +596,10 @@ def test_a_wrong_git_path_is_reported_as_a_startup_failed_event(
     # Arrange
     missing = tmp_path / "no-such-git"
     config = {
-        "storage": {"root_path": str(tmp_path / "root"), "git_path": str(missing)},
+        "storage": {
+            "root_path": str(tmp_path / "root"),
+            "warehouse_settings": {"git_path": str(missing)},
+        },
         "http_server": {"port": 0},
     }
 

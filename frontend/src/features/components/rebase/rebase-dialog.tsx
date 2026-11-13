@@ -23,28 +23,37 @@ import {
 } from "#/ui/components/dialog";
 import { changeDetails } from "../change-details";
 import { ChangeList, ChangeRow, referrersLabel } from "../change-list";
-import { type Draft, entryId, type IncomingField } from "../draft/draft";
+import { entryId, type IncomingField } from "../draft/draft";
 import {
-	applyRebase,
+	applyRecordRebase,
 	type Choice,
 	type Rebase,
 	type RebaseItem,
 	unresolved,
 } from "../draft/rebase";
-import { readDraft, writeDraft } from "../draft/store";
+import type { DraftRecord } from "../draft/record";
+import { readDraftRecord, writeDraftRecord } from "../draft/store";
 import { readIncomingFields } from "../incoming";
 import { type TypeMaps, typeNameOf } from "../type-label";
 import { readRebase } from "./read-rebase";
 import { RebaseFlags } from "./rebase-flags";
+import { RebaseSeries } from "./rebase-series";
 
 function summary(rebase: Rebase): string {
 	const count = (outcome: RebaseItem["outcome"]) =>
-		rebase.items.filter((item) => item.outcome === outcome).length;
+		[...rebase.items, ...rebase.series].filter(
+			(item) => item.outcome === outcome,
+		).length;
+	const uncarried = rebase.series.filter(
+		(item) => item.dropped === "axis-changed",
+	).length;
 	const parts = [
 		count("carried") > 0 &&
 			`${plural(count("carried"), "change carries", "changes carry")} over`,
-		count("dropped") > 0 &&
-			`${plural(count("dropped"), "is", "are")} no longer needed`,
+		count("dropped") - uncarried > 0 &&
+			`${plural(count("dropped") - uncarried, "is", "are")} no longer needed`,
+		uncarried > 0 &&
+			`${plural(uncarried, "series edit", "series edits")} could not be carried over`,
 		count("flagged") > 0 && `${plural(count("flagged"), "needs", "need")} you`,
 	].filter((part): part is string => part !== false);
 	const last = parts.pop();
@@ -87,7 +96,7 @@ export function RebaseDialog({
 	project: string;
 	network: string;
 	framework: string;
-	draft: Draft;
+	draft: DraftRecord;
 	types: TypeMaps;
 	onClose: () => void;
 	onRebased: () => void;
@@ -97,7 +106,7 @@ export function RebaseDialog({
 	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	// `draft` is the one the rebase was planned on; a newer live draft is re-planned.
 	const [read, setRead] = useState<
-		{ draft: Draft } & (
+		{ draft: DraftRecord } & (
 			| { rebase: Rebase; version: NetworkVersion | undefined }
 			| { error: string }
 		)
@@ -123,6 +132,7 @@ export function RebaseDialog({
 					})
 					.catch(() => undefined);
 				if (!cancelled) {
+					setChoices(new Map());
 					setRead({
 						draft,
 						rebase,
@@ -186,13 +196,19 @@ export function RebaseDialog({
 		} finally {
 			setApplying(false);
 		}
-		if (readDraft(project, network) !== ready.draft) {
+		const current = readDraftRecord(project, network);
+		if (current !== ready.draft) {
 			toast.error("Your draft changed in another tab, so check it again.");
 			return;
 		}
-		const next = applyRebase(ready.draft, ready.rebase, choices, incoming);
-		writeDraft(project, network, next);
-		if (next.entries.length === 0) {
+		const next = applyRecordRebase(
+			ready.draft,
+			ready.rebase,
+			choices,
+			incoming,
+		);
+		writeDraftRecord(project, network, next);
+		if (next === undefined) {
 			toast.success("Nothing is left to save.");
 			onClose();
 			return;
@@ -209,7 +225,10 @@ export function RebaseDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-2xl" showCloseButton={!applying}>
+			<DialogContent
+				className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+				showCloseButton={!applying}
+			>
 				<DialogHeader>
 					<DialogTitle>Re-apply your changes on {version}</DialogTitle>
 					<DialogDescription>
@@ -231,7 +250,7 @@ export function RebaseDialog({
 						<p>{read.error}</p>
 					</Alert>
 				)}
-				{rebase !== undefined && (
+				{rebase !== undefined && rebase.items.length > 0 && (
 					<ChangeList aria-label="Changes" className="max-h-96">
 						{rebase.items.map((item) => {
 							const id = entryId(item.entry);
@@ -268,6 +287,15 @@ export function RebaseDialog({
 							);
 						})}
 					</ChangeList>
+				)}
+				{rebase !== undefined && rebase.series.length > 0 && (
+					<RebaseSeries
+						items={rebase.series}
+						choices={choices}
+						version={version}
+						typeNames={typeNames}
+						onChoose={(id, next) => setChoices(new Map(choices).set(id, next))}
+					/>
 				)}
 				<DialogFooter>
 					<Button variant="outline" disabled={applying} onClick={onDiscard}>

@@ -45,9 +45,9 @@ def warehouse_kind(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> WarehouseKind:
     kind: WarehouseKind = request.param
-    storage: dict[str, str] = {"warehouse_kind": kind.value}
+    storage: dict[str, object] = {"warehouse_kind": kind.value}
     if kind is WarehouseKind.POSTGRESQL:
-        storage["warehouse_url"] = request.getfixturevalue("postgresql_url")
+        storage["warehouse_settings"] = {"url": request.getfixturevalue("postgresql_url")}
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
     clear_dependencies()
     return kind

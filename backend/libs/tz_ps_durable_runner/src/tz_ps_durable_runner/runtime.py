@@ -12,6 +12,7 @@ import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Final, NoReturn, Protocol, override
 
 from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
@@ -29,10 +30,12 @@ from tz_ps_ports import (
     MeasuresSteps,
     MeasuresWritten,
     Published,
+    ScheduledJobs,
     SolveAttempt,
     SolveSteps,
     SolveTask,
     TransientSolveError,
+    UnknownScheduledJobError,
     WorkflowRuns,
     set_log_context,
 )
@@ -61,6 +64,10 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 _RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
 # One worker: the backfill works out one run's measures at a time, beside the solves.
 MEASURES_QUEUE_NAME = "tz-ps-measures"
+SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
+# About a minute of PostgreSQL deletes; the schedule's next run takes what is left, so one job
+# cannot hold the queue's only slot.
+MAX_PARTS_PER_SCHEDULED_RUN = 100
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded
@@ -76,7 +83,8 @@ MEASURES_QUEUE_NAME = "tz-ps-measures"
 # 13: write_missing_measures_durably joins, which a process on 12 has not registered.
 # 14: Outcome, held in SolveAttempt and Published, gains warnings.
 # 15: solve_durably's params name HiGHS's algorithm `algorithm`, which was `method`.
-APPLICATION_VERSION = "15"
+# 16: run_scheduled_job joins, which a process on 15 has not registered.
+APPLICATION_VERSION = "16"
 
 _SUFFIX_LENGTH = 8
 
@@ -114,6 +122,9 @@ class DurableRuntime:
     measures: MeasuresSteps | None = None
     """``None`` for a runtime that backfills no measures; a backfill recovered into it
     fails."""
+    scheduled_jobs: ScheduledJobs | None = None
+    """``None`` for a runtime that runs no scheduled job, which then takes none from their
+    queue. Read at launch only: a later start that rebinds the runtime changes neither."""
 
 
 _lock = threading.Lock()
@@ -194,16 +205,23 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # read the run's owner as stopped.
     runtime.heartbeats.record_beat(executor_id, time.time())
     DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
-    DBOS.listen_queues(
-        [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME, build_run_queue_name(executor_id)]
-    )
+    DBOS.listen_queues(_list_listened_queues(runtime, executor_id))
     DBOS.launch()
     _remove_the_dbos_console_handler()
     # register_queue refuses to run on a thread with a running event loop.
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         pool.submit(_register_queues, runtime.config, executor_id).result()
+        pool.submit(_save_schedules, runtime.scheduled_jobs).result()
     _take_over_loop = TakeOverLoop(_build_take_over, runtime.config.heartbeat_seconds)
     _take_over_loop.start()
+
+
+def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:
+    # A new queue goes here too, or no process takes its work.
+    queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME, build_run_queue_name(executor_id)]
+    if runtime.scheduled_jobs is not None:
+        queues.append(SCHEDULED_JOB_QUEUE_NAME)
+    return queues
 
 
 def stop_durable_runtime() -> None:
@@ -250,6 +268,25 @@ def _register_queues(config: DurableConfig, executor_id: str) -> None:
         build_run_queue_name(executor_id), worker_concurrency=config.worker_concurrency
     )
     DBOS.register_queue(MEASURES_QUEUE_NAME, worker_concurrency=1)
+    # One run at a time across every process, so a long run never overlaps the next.
+    DBOS.register_queue(SCHEDULED_JOB_QUEUE_NAME, global_concurrency=1)
+
+
+def _save_schedules(scheduled_jobs: ScheduledJobs | None) -> None:
+    if scheduled_jobs is None:
+        return
+    DBOS.apply_schedules(
+        [
+            {
+                "schedule_name": job.name,
+                "workflow_fn": run_scheduled_job,
+                "schedule": job.cron,
+                "context": job.name,
+                "queue_name": SCHEDULED_JOB_QUEUE_NAME,
+            }
+            for job in scheduled_jobs.list_scheduled_jobs()
+        ]
+    )
 
 
 def build_run_queue_name(executor_id: str) -> str:
@@ -497,3 +534,28 @@ def _list_runs_missing_measures() -> list[str]:
 @DBOS.step()
 def _write_missing_measures(run_id: str) -> MeasuresWritten:
     return _get_measures_steps().write_missing_measures(run_id)
+
+
+@DBOS.workflow()
+def run_scheduled_job(scheduled_at: datetime, job_name: str) -> None:
+    """DBOS passes the time the schedule fired first and the schedule's context second."""
+    for _ in range(MAX_PARTS_PER_SCHEDULED_RUN):
+        if not _run_part_of_scheduled_job(job_name):
+            return
+
+
+@DBOS.step()
+def _run_part_of_scheduled_job(job_name: str) -> bool:
+    try:
+        return _get_scheduled_jobs(job_name).run_scheduled_job(job_name)
+    except UnknownScheduledJobError:
+        # A schedule stays in the system database after its job is gone.
+        logger.warning("no scheduled job is named %r, so its run does nothing", job_name)
+        return False
+
+
+def _get_scheduled_jobs(job_name: str) -> ScheduledJobs:
+    scheduled_jobs = _get_runtime().scheduled_jobs
+    if scheduled_jobs is None:
+        raise UnknownScheduledJobError(job_name)
+    return scheduled_jobs

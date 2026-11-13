@@ -173,6 +173,13 @@ class NetworkWithoutSeriesValues(Network):
         self._set_saved_version(info)
         return info
 
+    def build_components_change(self) -> ComponentsChange:
+        """What a save would write onto the version this network read or last saved, for
+        ``Project.write_series`` to write with a series change. Checks the network as a save
+        does."""
+        self.validate()
+        return self._build_components_change()
+
     def model_dump(self) -> dict[str, Any]:
         raise SeriesValuesNotReadError(f"network {self.name!r} holds no series value to dump")
 

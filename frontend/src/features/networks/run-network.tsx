@@ -25,12 +25,13 @@ import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
+import { restsOn } from "#/features/components/draft/record";
+import { useDraftRecord } from "#/features/components/draft/store";
 import {
 	type DraftDialog,
 	DraftDialogs,
 } from "#/features/components/draft-dialogs";
 import { typeMaps } from "#/features/components/type-label";
-import { useDraft } from "#/features/components/use-draft";
 import { useAppForm } from "#/features/forms/app-form";
 import {
 	type ProblemMapping,
@@ -94,7 +95,7 @@ export function RunNetworkButton({
 }) {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const draft = useDraft(project, network.name);
+	const draft = useDraftRecord(project, network.name);
 	const [open, setOpen] = useState<"confirm" | DraftDialog>();
 	// One post per confirmation: a second click can land before the dialog closes,
 	// even after the first post has returned. The key outlives a post that got no
@@ -408,7 +409,7 @@ export function RunNetworkButton({
 	const next =
 		draft === undefined
 			? "confirm"
-			: draft.baseVersion === network.version_id
+			: network.version_id != null && restsOn(draft, network.version_id)
 				? "save"
 				: "rebase";
 	const current = isHistoryKept

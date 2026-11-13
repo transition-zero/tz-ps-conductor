@@ -40,12 +40,18 @@ dependencies = [
 postgresql = [
     "alembic>=1.19.1",
     "asyncpg>=0.30",
+    "croniter>=6.2.4,<7",
     "sqlalchemy[asyncio]>=2",
 ]
 
 [project.scripts]
 tz-ps-composer = "tz_ps_app.__main__:main"
 tz-ps-http = "tz_ps_http.__main__:main"
+
+[project.entry-points."tz_ps_datawarehouse.warehouses"]
+GIT = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBackend"
+NON_VERSIONED = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:NonVersionedBackend"
+POSTGRESQL = "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
 
 [project.entry-points."tz_ps_composer.frameworks"]
 tz-ps-pypsa = "tz_ps_pypsa:PyPSAFramework"

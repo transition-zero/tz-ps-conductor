@@ -365,6 +365,8 @@ async def update_current_version(
             NETWORK.c.network_id == network.network_id,
             NETWORK.c.current_version_number == expected,
         )
-        .values(current_version_number=written.version_number)
+        .values(
+            current_version_number=written.version_number, current_created_at=written.created_at
+        )
     )
     return bool((await connection.execute(statement)).rowcount)
