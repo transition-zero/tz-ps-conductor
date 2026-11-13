@@ -180,8 +180,8 @@ def _build_enum(annotation: type[Enum]) -> StepValueType | None:
 def _build_collection(annotation: object, seen: frozenset[type]) -> StepValueType | None:
     origin, arguments = get_origin(annotation), get_args(annotation)
     if origin is tuple:
-        members = tuple(held for held in arguments if held is not Ellipsis)
-        return _build_items(StepValueKind.TUPLE, members, seen)
+        # A tuple of any length, tuple[float, ...], has no one control: its members are a list.
+        return None if Ellipsis in arguments else _build_items(StepValueKind.TUPLE, arguments, seen)
     if origin is list:
         return _build_items(StepValueKind.LIST, arguments, seen)
     if origin is dict and arguments[:1] == (str,):
@@ -250,12 +250,15 @@ def _build_default(value: object) -> tuple[bool, object]:
         # Before str and int, which a StrEnum or an IntEnum member also is.
         case Enum():
             return _build_default(value.value)
-        case None | bool() | str():
+        case None | bool() | int() | str():
+            # An int of any size is finite, and math.isfinite raises OverflowError on a big one.
             return True, value
-        case int() | float():
-            return math.isfinite(value), value if math.isfinite(value) else None
+        case float():
+            return (True, value) if math.isfinite(value) else (False, None)
         case list() | tuple():
             return _build_default_members(value)
+        case dict():
+            return _build_default_entries(value)
         case _:
             return False, None
 
@@ -265,6 +268,16 @@ def _build_default_members(values: list[object] | tuple[object, ...]) -> tuple[b
     if not all(is_readable for is_readable, _ in built):
         return False, None
     return True, [member for _, member in built]
+
+
+def _build_default_entries(entries: dict[object, object]) -> tuple[bool, object]:
+    """A key that is not a str would write as one, so such a dict is not readable."""
+    if not all(type(key) is str for key in entries):
+        return False, None
+    built = {key: _build_default(entry) for key, entry in entries.items()}
+    if not all(is_readable for is_readable, _ in built.values()):
+        return False, None
+    return True, {key: entry for key, (_, entry) in built.items()}
 
 
 _SCALAR_KINDS: Final[tuple[tuple[object, StepValueKind], ...]] = (

@@ -12,6 +12,28 @@ from tz_ps_workflow import step
 @step(name="odd.shift", version=1)
 def shift(value: complex) -> float:
     return abs(value)
+
+
+@step(name="odd.add_many", version=1)
+def add_many(values: tuple[float, ...]) -> float:
+    return sum(values)
+"""
+
+_ODD_DEFAULT_STEPS = """\
+from tz_ps_workflow import step
+
+FACTORS = {"gas": 1.0}
+BEYOND_A_FLOAT = 10**1000
+
+
+@step(name="defaults.scale_all", version=1)
+def scale_all(value: float, factors: dict[str, float] = FACTORS) -> float:
+    return value * sum(factors.values())
+
+
+@step(name="defaults.count_up", version=1)
+def count_up(value: float, limit: int = BEYOND_A_FLOAT) -> float:
+    return min(value, float(limit))
 """
 
 
@@ -155,3 +177,47 @@ def test_a_step_with_a_parameter_outside_the_vocabulary_cannot_be_edited(
 
     assert shift.is_editable is False
     assert shift.parameters[0].type == StepValueType(kind=StepValueKind.UNKNOWN)
+
+
+def test_a_tuple_of_any_length_cannot_be_edited(
+    install_step_package: Callable[..., None],
+) -> None:
+    install_step_package(
+        "odd-steps", {"odd_steps.steps": _UNEDITABLE_STEPS}, {"odd": "odd_steps.steps"}
+    )
+
+    add_many = _find_step("odd.add_many")
+
+    assert add_many.parameters[0].type == StepValueType(kind=StepValueKind.UNKNOWN)
+    assert add_many.is_editable is False
+
+
+def test_an_integer_default_beyond_a_float_is_listed_as_it_is(
+    install_step_package: Callable[..., None],
+) -> None:
+    install_step_package(
+        "default-steps",
+        {"default_steps.steps": _ODD_DEFAULT_STEPS},
+        {"defaults": "default_steps.steps"},
+    )
+
+    limit = _find_parameter("defaults.count_up", "limit")
+
+    assert limit.type == StepValueType(kind=StepValueKind.INTEGER)
+    assert (limit.has_default, limit.default) == (True, 10**1000)
+
+
+def test_a_mapping_default_is_kept_and_its_parameter_stays_a_mapping(
+    install_step_package: Callable[..., None],
+) -> None:
+    install_step_package(
+        "default-steps",
+        {"default_steps.steps": _ODD_DEFAULT_STEPS},
+        {"defaults": "default_steps.steps"},
+    )
+
+    factors = _find_parameter("defaults.scale_all", "factors")
+
+    assert factors.type == StepValueType(kind=StepValueKind.MAPPING)
+    assert (factors.has_default, factors.default) == (True, {"gas": 1.0})
+    assert _find_step("defaults.scale_all").is_editable is True

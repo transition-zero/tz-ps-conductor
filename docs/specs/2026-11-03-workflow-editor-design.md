@@ -136,10 +136,27 @@ header.
 ### The draft
 
 The draft lives in `localStorage` by project and workflow, as the component draft of a
-network does, and it has Undo, as a network draft does. Save makes one version with the
-`If-Match` of the version that the editor opened. A save from an out-of-date copy tells the
-modeller to reload. Run is not available while the draft holds a change, because a run uses
-the current version.
+network does, and it has Undo, as a network draft does. Run is not available while the draft
+holds a change, because a run uses the current version.
+
+**The draft keeps the version it was built on, and Save sends that version.** A draft
+survives a reload, so another client can save a version while the draft waits in the
+browser. The draft therefore records the `version_id` of the version the editor opened when
+the draft began, and Save sends that id as `If-Match`, never the id of whatever is current
+when the editor reopens. Without that rule the guard would accept the older draft and
+overwrite the newer version.
+
+When the editor opens a workflow whose current version is not the draft's version, it shows
+a banner: the workflow changed since the draft began. The banner offers two ways out, and
+makes neither choice for the modeller:
+
+- **Keep my draft.** The draft becomes the open graph, and its version becomes the current
+  one, so the next Save overwrites the newer version. A workflow draft is the whole graph,
+  so there is nothing to merge.
+- **Discard my draft.** The draft goes, and the editor shows the current version.
+
+A save that is refused because the version moved under it shows the same banner, so the
+modeller never loses the draft to a refusal.
 
 ### The graph
 
