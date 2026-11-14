@@ -126,6 +126,9 @@ def _(lifecycle_context: LifecycleContext, project: str, name: str) -> None:
     body = _body(lifecycle_context)
     assert (body["project"], body["name"]) == (project, name)
     assert body["version_id"]
+    assert lifecycle_context.response is not None
+    location = lifecycle_context.response.headers["Location"]
+    assert location == f"/api/projects/{project}/networks/{name}", location
 
 
 @then(parsers.parse('the versions of "{name}" name the run\'s step "{step_key}"'))

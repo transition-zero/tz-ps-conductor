@@ -8061,7 +8061,12 @@ paths:
             schema: {$ref: '#/components/schemas/SaveStepOutputRequest'}
       responses:
         '201':
-          description: The version that the save wrote.
+          description: |
+            Created. The Location header points at the network that the save wrote, and the
+            body names the version it wrote.
+          headers:
+            Location:
+              schema: {type: string}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkReference'}

@@ -4182,13 +4182,14 @@ def get_workflow_run_step_preview(
         "output that holds no network, or more than one, answers 422 "
         "(`network-not-in-output`); an output that the run did not keep answers 409 "
         "(`step-output-not-kept`); a run whose outputs the cache has deleted answers 410 "
-        "(`step-output-expired`)."
+        "(`step-output-expired`). The Location header points at the network it saved."
     ),
 )
 def save_workflow_run_step_output(
     run_id: WorkflowRunIdSegment,
     store: WorkflowRunStoreDep,
     object_store: ObjectStoreDep,
+    response: Response,
     body: schemas.SaveStepOutputRequest,
 ) -> schemas.NetworkReference:
     run = build_run_handle(store.get(run_id), store, object_store)
@@ -4198,7 +4199,11 @@ def save_workflow_run_step_output(
         as_new_network=_build_network_ref(body.as_new_network),
         title=body.title,
     )
-    return _build_network_reference(saved)
+    reference = _build_network_reference(saved)
+    response.headers["Location"] = _build_path(
+        "projects", reference.project, "networks", reference.name
+    )
+    return reference
 
 
 @router.get(
