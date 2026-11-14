@@ -8,6 +8,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     ProjectWarehouse,
     VersionNotFoundError,
@@ -351,3 +352,11 @@ def test_list_and_get_agree_on_the_current_version(workflows: WorkflowWarehouse)
     listed = next(record for record in workflows.list(_PROJECT) if record.key == _KEY)
 
     assert listed.version == workflows.get(_KEY).version
+
+
+def test_a_title_holding_the_nul_character_is_refused(workflows: WorkflowWarehouse) -> None:
+    """No stored text holds the NUL character, and the model is the one check."""
+    del workflows
+
+    with pytest.raises(ValidationError):
+        WorkflowSave(key=_KEY, code_hash="a" * 64, title="bad\x00title")
