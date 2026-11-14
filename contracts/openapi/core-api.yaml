@@ -637,7 +637,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures]
+      required: [network_history, run_measures, workflow_runs]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -657,6 +657,12 @@ components:
             component's supply or capex. When it does not, a solve still
             succeeds, and its measures and per-cell constraint duals cannot be
             read.
+        workflow_runs:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server installs a workflow engine. When it does not, it neither
+            shows a workflow run nor starts one, and every workflow-run route answers for
+            a server that holds none.
 
     AppVersion:
       type: object
@@ -715,7 +721,9 @@ components:
         is_available: {type: boolean}
         reason:
           type: string
-          enum: [configured, git-not-installed, storage-keeps-no-measures]
+          enum:
+            [configured, git-not-installed, storage-keeps-no-measures,
+             workflow-engine-not-installed]
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
@@ -723,6 +731,9 @@ components:
             is not on the path, so the server keeps one version of each network.
             `storage-keeps-no-measures`: the storage the server runs on has
             nowhere to keep a run's measures yet.
+            `workflow-engine-not-installed`: no installed package announces a
+            workflow engine, so the server neither shows a workflow run nor
+            starts one.
         detail:
           type: string
           description: >-
