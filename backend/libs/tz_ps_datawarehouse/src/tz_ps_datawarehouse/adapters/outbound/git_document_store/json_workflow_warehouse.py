@@ -8,11 +8,13 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from tz_ps_models import (
     VersionId,
     WorkflowCopiedFrom,
@@ -53,7 +55,9 @@ class StoredWorkflowDocument(BaseModel):
     project: str
     name: str
     created_at: datetime
-    versions: tuple[WorkflowVersionInfo, ...]
+    versions: Annotated[tuple[WorkflowVersionInfo, ...], Field(min_length=1)]
+    """At least one: a document with none would raise an IndexError from ``current``
+    rather than reading as the corrupt record it is."""
 
     @property
     def key(self) -> WorkflowKey:
@@ -107,7 +111,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             return document.build_record(version)
 
     def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
-        with record_lock(self._build_path(workflow.key)):
+        with self._hold(workflow.key):
             document = self._read(workflow.key)
             self._validate_current(document, expected_version_id)
             version = _build_version(
@@ -119,7 +123,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             return self._append(document, version)
 
     def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
-        with record_lock(self._build_path(key)):
+        with self._hold(key):
             document = self._read(key)
             version = document.find_version(version_id)
             if version is None:
@@ -143,7 +147,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         return tuple(sorted(records, key=lambda record: record.key))
 
     def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
-        with record_lock(self._build_path(key)):
+        with self._hold(key):
             return self._read(key).versions
 
     def restore_version(
@@ -154,7 +158,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         expected_version_id: VersionId,
         title: str | None = None,
     ) -> WorkflowRecord:
-        with record_lock(self._build_path(key)):
+        with self._hold(key):
             document = self._read(key)
             restored = document.find_version(version_id)
             if restored is None:
@@ -193,6 +197,19 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         current = document.current.version_id
         if expected != current:
             raise_logged(logger, WorkflowChangedError(document.key, expected, current))
+
+    @contextmanager
+    def _hold(self, key: WorkflowKey) -> Iterator[None]:
+        """The record lock, or nothing at all when the key was never stored.
+
+        ``record_lock`` creates the lock file and its parent directory, so holding it for
+        a key nobody stored leaves a directory, a lock file and a permanent cache entry
+        behind for every name a caller asks about.
+        """
+        with record_lock_if_present(self._build_path(key)) as present:
+            if not present:
+                raise_logged(logger, WorkflowNotFoundError(key))
+            yield
 
     def _read(self, key: WorkflowKey) -> StoredWorkflowDocument:
         path = self._build_path(key)
