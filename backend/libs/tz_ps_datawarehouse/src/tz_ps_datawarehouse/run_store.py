@@ -92,7 +92,8 @@ class RunStore(Protocol):
         """Record a solve, claim its idempotency key and create its first job, atomically.
 
         ``workflow_run_id`` names the workflow run whose step this solve is, and only the
-        workflow engine sends one. It is not part of ``request``, so a replayed key whose
+        workflow engine sends one. One holding the NUL character raises NulCharacterError,
+        as no stored text may hold it. It is not part of ``request``, so a replayed key whose
         run was claimed before the engine recorded it still matches, and a replay never
         changes the workflow run of the run it answers.
 

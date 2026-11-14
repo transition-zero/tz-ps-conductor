@@ -63,7 +63,20 @@ RETENTION_BY_PLAN: Final[Mapping[Plan, RunRetention]] = {
 
 **A missing key gives the free plan, so the first sweep after an upgrade deletes every
 earlier run of each workflow, and each run older than 30 days.** That covers the desktop
-app and every source checkout. Each sweep that deletes a run logs how many it deleted.
+app and every source checkout.
+
+This is the cost of the default, and it is deliberate: the product sells plans, so a key
+an operator forgets must not give the paid plan away. Two things soften it, and neither
+delays the first sweep:
+
+- each sweep that deletes a run logs how many it deleted, so an operator sees it in the
+  service log;
+- `GET /api/capabilities` answers `run_history` from the moment the server starts, and the
+  runs page shows its `detail`, so a modeller who opens the page before the first sweep
+  reads the rule.
+
+An operator who wants the earlier runs kept sets `run_history.plan` to `paid` before the
+upgrade. A release note is the place to say so; this document does not hold one.
 
 ## Which runs a plan does not keep
 
@@ -77,6 +90,12 @@ retention does not keep, oldest first.
   so it never ages.
 - A run that names no workflow name belongs to no workflow, so the age rule alone applies
   to it.
+
+**An ended run whose solve is still running is kept until that solve ends.** A cancelled
+run is the case: "A step that runs when the cancel comes, such as a solve, runs to its
+end" (`backend/CLAUDE.md`), so the run records its end while its solve runs on. Deleting
+the run then would delete the rows that the running solve records its outcome into. The
+deletion skips such a run, and the next sweep takes it.
 
 The sweep takes `now` as an argument. The composition root passes `datetime.now(UTC)`, and
 a test passes a later time and patches nothing. The store writes `finished_at` from the

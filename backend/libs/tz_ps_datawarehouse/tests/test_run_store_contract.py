@@ -1357,3 +1357,8 @@ def test_a_replayed_key_never_changes_the_workflow_run_of_the_first_run(
     run_store.submit(handover, idempotency_key="workflow:wf-1:solve", workflow_run_id="wf-1")
 
     assert run_store.get(first.run_id).workflow_run_id is None
+
+
+def test_a_workflow_run_id_that_holds_the_nul_character_is_refused(run_store: RunStore) -> None:
+    with pytest.raises(NulCharacterError):
+        run_store.submit(EVERY_KIND["handover into a handover"], workflow_run_id="wf\x001")

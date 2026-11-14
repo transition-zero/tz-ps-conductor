@@ -107,6 +107,8 @@ class SqliteRunStore(DurableRunStore):
             raise_logged(logger, EmptyIdempotencyKeyError())
         if idempotency_key is not None:
             validate_storable_text(idempotency_key)
+        if workflow_run_id is not None:
+            validate_storable_text(workflow_run_id)
         new = NewRun(uuid.uuid4().hex, request, idempotency_key, workflow_run_id)
         if idempotency_key is None:
             return self._create_run(new)

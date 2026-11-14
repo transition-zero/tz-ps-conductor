@@ -22,17 +22,22 @@ depends_on = None
 
 _INDEX = "ix_runs_workflow_run_id"
 
+_PREFIX = "workflow:"
+
+# strpos, not split_part alone: the key must hold a colon after the run id, as the SQLite
+# revision requires, or "workflow:<run id>" with no step key would link on one database
+# and not the other.
 _BACKFILL = sa.text(
     "UPDATE runs SET workflow_run_id = split_part(idempotency_key, ':', 2) "
-    "WHERE idempotency_key LIKE 'workflow:%' "
-    "AND split_part(idempotency_key, ':', 2) <> '' "
+    "WHERE idempotency_key LIKE :pattern "
+    "AND strpos(substr(idempotency_key, :start), ':') > 1 "
     "AND input_kind = 'handover' AND target_kind = 'handover'"
 )
 
 
 def upgrade() -> None:
     op.add_column("runs", sa.Column("workflow_run_id", sa.Text(), nullable=True))
-    op.get_bind().execute(_BACKFILL)
+    op.get_bind().execute(_BACKFILL, {"start": len(_PREFIX) + 1, "pattern": f"{_PREFIX}%"})
     op.create_index(_INDEX, "runs", ["workflow_run_id"])
 
 
