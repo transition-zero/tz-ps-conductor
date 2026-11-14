@@ -1,8 +1,17 @@
 from __future__ import annotations
 
+import importlib
+from collections.abc import Callable
+
 import pytest
-from tz_ps_workflow import Var, Workflow, WorkflowError
-from tz_ps_workflow.steps import calculate, check_predicate, load, update_component
+from tz_ps_workflow import LoopBody, Output, Var, Workflow, WorkflowError
+from tz_ps_workflow.steps import (
+    calculate,
+    check_predicate,
+    load,
+    solve,
+    update_component,
+)
 
 
 def _build_loaded_workflow() -> Workflow:
@@ -96,3 +105,55 @@ def test_the_message_of_a_refusal_is_unchanged() -> None:
     assert str(refusal.value) == (
         "step 'raise', argument 'component_type', holds 7, which is not str"
     )
+
+
+_NET_MAKING_STEPS = """\
+from tz_ps_composer import Network
+
+from tz_ps_workflow import step
+
+
+@step(name="odd.make_net", version=1)
+def make_net(name: str) -> Network:
+    raise NotImplementedError
+"""
+
+
+def test_a_step_whose_network_names_no_framework_names_its_step(
+    install_step_package: Callable[..., None],
+) -> None:
+    install_step_package(
+        "odd-steps", {"odd_steps.steps": _NET_MAKING_STEPS}, {"odd": "odd_steps.steps"}
+    )
+    # The package is written at run time, so the step is reached by name.
+    make_net = importlib.import_module("odd_steps.steps").make_net
+
+    with pytest.raises(WorkflowError) as refusal:
+        Workflow("raise-gas").add_step("make", make_net, "a")
+
+    assert _find_place(refusal) == ("make", None)
+
+
+def test_a_pass_limit_of_the_wrong_type_names_the_loop_and_its_parameter() -> None:
+    workflow = _build_loaded_workflow().add_variable("step_mw", float, default=20.0)
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+    )
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_loop_until("raise-loop", max_passes=Var("step_mw"), body=body)
+
+    assert _find_place(refusal) == ("raise-loop", "max_passes")
+
+
+def test_a_loop_with_no_stop_condition_names_the_loop() -> None:
+    workflow = _build_loaded_workflow()
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_loop_until(
+            "raise-loop", max_passes=3, body=LoopBody().add_step("solve", solve)
+        )
+
+    assert _find_place(refusal) == ("raise-loop", None)

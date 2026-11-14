@@ -16,6 +16,7 @@ from tz_ps_workflow.errors import (
     InvalidPassLimitError,
     MissingArgumentError,
     MissingStopConditionError,
+    set_refusal_place,
 )
 
 
@@ -33,6 +34,16 @@ def build_loop_step(
 ) -> LoopStep:
     """``start`` is the input of the first pass. A reference's type is checked when the loop
     joins its workflow."""
+    with set_refusal_place(loop_id):
+        return _build_checked_loop_step(loop_id, start, body, limit)
+
+
+def _build_checked_loop_step(
+    loop_id: str,
+    start: Reference | None,
+    body: tuple[Step | FinishCheck, ...],
+    limit: LoopLimit,
+) -> LoopStep:
     validate_step_id(loop_id)
     if start is None:
         raise MissingArgumentError(

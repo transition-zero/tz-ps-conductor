@@ -85,8 +85,10 @@ class _GraphCheck:
             _validate_reference_arguments(scope, call)
             received = _list_received_frameworks(scope, call)
             validate_call_expressions(call, dict(received))
+            # The output's framework is the call's, so its refusal belongs to the call.
+            output = _build_call_output(call, received)
         self.received_frameworks[call.step_id] = received
-        return _build_call_output(call, received)
+        return output
 
     def _validate_condition_step(self, scope: Scope, step: ConditionStep) -> TypedValue:
         with set_refusal_place(step.step_id):
@@ -115,7 +117,8 @@ class _GraphCheck:
         place = f"the loop {step.step_id!r}"
         start = scope.get_reference_value(step.start, place)
         validate_writable_type(start.value_type, place)
-        _validate_max_passes(scope, step)
+        with set_refusal_place(step.step_id, "max_passes"):
+            _validate_max_passes(scope, step)
         self.loop_types[step.step_id] = start.value_type
         loop_check = _LoopCheck(step.step_id, start, _list_recorded_step_ids(step))
         last = self._validate_body(scope.build_body_scope(start), step, loop_check)
