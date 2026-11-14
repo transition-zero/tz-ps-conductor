@@ -6,7 +6,12 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import NetworkRef, PreviewTable, StepPreview
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
-from tz_ps_testing.workflow_steps import build_estimate, list_component_names, list_limits
+from tz_ps_testing.workflow_steps import (
+    add_unmapped_name,
+    build_estimate,
+    list_component_names,
+    list_limits,
+)
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.errors import StepPreviewNotFoundError
 from tz_ps_workflow.steps import load
@@ -124,3 +129,23 @@ def test_a_step_that_did_not_run_has_no_preview() -> None:
 
     with pytest.raises(StepPreviewNotFoundError, match="absent"):
         run.get_step_preview("never-ran")
+
+
+def test_a_component_row_is_named_for_the_component_not_for_an_unmapped_column() -> None:
+    # Arrange
+    base = _save_wide_network()
+    workflow = (
+        Workflow("previews")
+        .add_variable("base", NetworkRef)
+        .add_step("load", load, Var("base"))
+        .add_step("relabel", add_unmapped_name, Output("load"), "Generator", "gas-00")
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, base=base))
+
+    # Act
+    preview = run.get_step_preview("relabel")
+
+    # Assert
+    generators = _find_table(preview, "Generator")
+    named = generators.columns.index("name")
+    assert generators.rows[0][named] == "gas-00", generators.rows[0]
