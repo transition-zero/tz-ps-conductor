@@ -8,6 +8,7 @@ import {
 } from "#/test/fixtures";
 import {
 	fireEvent,
+	renderWithQuery,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -15,7 +16,9 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { ThemeProvider } from "#/ui/components/theme-provider";
 import { draftKey } from "./workflow-draft-store";
+import { WorkflowEditorPage } from "./workflow-editor-page";
 
 const EDITOR = "/projects/Demo/workflows/new";
 
@@ -366,4 +369,65 @@ test("a moved node keeps its place, and removing it drops the place", async () =
 
 	// Assert
 	await waitFor(() => expect(readDraft().layout).toEqual({}));
+});
+
+test("the editor tells the modeller when the workflow changed since their draft", async () => {
+	// Arrange
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+	);
+	localStorage.setItem(
+		draftKey("Demo", "new"),
+		JSON.stringify({
+			workflow: { name: "new", variables: [], steps: [] },
+			layout: {},
+			baseVersionId: "v1",
+		}),
+	);
+
+	// Act
+	renderWithQuery(
+		<ThemeProvider>
+			<WorkflowEditorPage project="Demo" currentVersionId="v2" />
+		</ThemeProvider>,
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(/changed since your draft began/),
+	).toBeVisible();
+});
+
+test("discarding the draft from the banner empties it", async () => {
+	// Arrange
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+	);
+	localStorage.setItem(
+		draftKey("Demo", "new"),
+		JSON.stringify({
+			workflow: {
+				name: "new",
+				variables: [],
+				steps: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+			},
+			layout: {},
+			baseVersionId: "v1",
+		}),
+	);
+	renderWithQuery(
+		<ThemeProvider>
+			<WorkflowEditorPage project="Demo" currentVersionId="v2" />
+		</ThemeProvider>,
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard my draft" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(readDraft()).toBeUndefined());
 });
