@@ -752,6 +752,36 @@ def test_a_report_reads_back_by_its_step_key(store: WorkflowRunStore) -> None:
     assert (found.run_id, found.step_key, found.report_json) == (_RUN, "table", _REPORT)
 
 
+def test_a_report_of_an_executor_that_lost_the_run_is_dropped(store: WorkflowRunStore) -> None:
+    """An executor whose beat lapsed can still be running its collect step. The run belongs to
+    the executor that took it over, and so does its report."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_report(_RUN, "table", _REPORT, held_by="executor-1")
+    store.record_takeover(_RUN, "executor-1", "executor-2")
+    stale = _REPORT.replace("cost_eur", "stale_eur")
+
+    # Act
+    store.record_report(_RUN, "table", stale, held_by="executor-1")
+
+    # Assert
+    found = store.find_report(_RUN, "table")
+    assert found is not None and found.report_json == _REPORT
+
+
+def test_a_report_of_the_executor_that_holds_the_run_is_written(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_takeover(_RUN, "executor-1", "executor-2")
+
+    # Act
+    store.record_report(_RUN, "table", _REPORT, held_by="executor-2")
+
+    # Assert
+    found = store.find_report(_RUN, "table")
+    assert found is not None and found.report_json == _REPORT
+
+
 def test_a_step_with_no_report_finds_none(store: WorkflowRunStore) -> None:
     store.create(_RUN, _REQUEST, executor_id="executor-1")
 

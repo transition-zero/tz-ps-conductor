@@ -126,8 +126,9 @@ class RunReport:
 
     def record_report(self, step_key: str, report_json: str) -> None:
         """Written straight to the store, not batched, because a report is the result that a
-        person reads and no later batch must be able to lose it."""
-        self._store.record_report(self._run_id, step_key, report_json)
+        person reads and no later batch must be able to lose it. Fenced on the executor, so a
+        run that another process took over keeps that process's report."""
+        self._store.record_report(self._run_id, step_key, report_json, held_by=self._held_by)
 
     def record_branches_ended(self, branches_key: str, ended: StepStatus) -> None:
         """A failed branch raises nothing, so the row of its branches step is what tells the

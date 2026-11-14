@@ -16,6 +16,10 @@ if TYPE_CHECKING:
 ROW_KEY_COLUMN = "row"
 STATUS_COLUMN = "status"
 REASON_COLUMN = "reason"
+# A branch value and a collected value can share a name, and either can be called "row",
+# "status" or "reason", so each source keeps a namespace of its own in the frame.
+GIVEN_PREFIX = "given."
+VALUE_PREFIX = "value."
 
 
 class ReportRow(BaseModel):
@@ -78,13 +82,16 @@ class Report(BaseModel):
             )
 
     def _build_frame_row(self, row: ReportRow) -> dict[str, object]:
-        given: dict[str, object] = {
+        """Every field of the row reaches the frame, because the frame is a view of the stored
+        table. The three sources cannot overwrite each other, so a branch value named
+        ``status`` and a collected value named ``status`` both show."""
+        return {
             ROW_KEY_COLUMN: row.row_key,
-            **row.given,
             STATUS_COLUMN: row.status,
             REASON_COLUMN: row.reason,
+            **{f"{GIVEN_PREFIX}{name}": value for name, value in row.given.items()},
+            **{f"{VALUE_PREFIX}{column}": row.values.get(column) for column in self.columns},
         }
-        return {**given, **{column: row.values.get(column) for column in self.columns}}
 
 
 def build_report(step_key: str, results: BranchResults[dict[str, float]]) -> Report:
