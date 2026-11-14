@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import tz_ps_pypsa
 from tz_ps_models import NetworkRef, ObjectKey
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
-from tz_ps_testing.workflow_steps import Readings, load, read_each_label
+from tz_ps_testing.workflow_steps import (
+    Readings,
+    build_label_groups,
+    find_each_label,
+    load,
+    read_each_label,
+)
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 
 from tz_ps_composer.dependencies import get_object_store
@@ -70,3 +77,38 @@ def test_each_member_of_a_recorded_tuple_keeps_its_network_under_its_own_key() -
         f"{prefix}/0/net/topology.json",
         f"{prefix}/1/net/topology.json",
     ]
+
+
+def _run_one_step(step_id: str, step_function: Callable[..., object], *labels: str) -> WorkflowRun:
+    _save_short_of_supply()
+    workflow = (
+        Workflow(step_id)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_step("load", load, Var("base"))
+        .add_step(step_id, step_function, Output("load"), *labels)
+    )
+    base = NetworkRef(project=RUN_PROJECT, name=_NETWORK)
+    return get_finished_run(workflow.run(project=RUN_PROJECT, base=base))
+
+
+def test_a_recorded_tuple_of_tuples_reads_back_with_the_network_of_each_member() -> None:
+    # Arrange / Act
+    run = _run_one_step("groups", build_label_groups, *_LABELS)
+
+    # Assert
+    output = run.get_step_output("groups")
+    assert isinstance(output, tuple)
+    groups = [group for group in output if isinstance(group, tuple)]
+    assert [[net.name for net in group] for group in groups] == [[label] for label in _LABELS]
+
+
+def test_a_recorded_tuple_declared_beside_none_reads_back_as_a_tuple_of_networks() -> None:
+    """One member, because the union holds two arguments: the tuple and None. A member type
+    read from the union itself would pair that one member with two types."""
+    # Arrange / Act
+    run = _run_one_step("found", find_each_label, _LABELS[0])
+
+    # Assert
+    output = run.get_step_output("found")
+    assert isinstance(output, tuple)
+    assert [net.name for net in output] == [_LABELS[0]]

@@ -543,7 +543,9 @@ restart has the same branches.
 branch starts, so the modeller sees the whole list at once. Option B was recommended in the
 draft only because decision 3's option B needed the start network recorded; decision 3 took
 option A, where the start network comes back from the record of the RECORD step before the
-branches. `over=` reads a literal tuple (decision 2), so there is no list for option B's
+branches. The step before a branches step must therefore be a RECORD step: a RECOMPUTE step
+keeps no record, and a restart would give an unfinished branch a network that the finished
+branches never saw. `over=` reads a literal tuple (decision 2), so there is no list for option B's
 record to pin that the code hash does not already pin, and an extra DBOS position with no
 reader is a cost with no benefit. By Claude, on the owner's instruction.
 
@@ -643,7 +645,10 @@ step output after the cache time.
   so it answers 409 `workflow-run-unreadable` for every run whose code this server cannot
   read; and milestone 7's deletion rule must know to keep it.
 - **Option B: a `reports` table in the workflow run store.** The engine writes the report
-  there when the collect step ends, in the same SQLite and PostgreSQL stores as the run.
+  there when the collect step ends, in the same SQLite and PostgreSQL stores as the run. The
+  write is inside the collect step's own recorded step, and the store replaces the row of
+  that step key, so a replay that answers the record writes nothing, and a replay after a
+  stop before the record completes writes the same row again.
   `run.get_report(step_key)` and `run.list_reports()` read it. The HTTP read of decision 14
   reads it with no object store and no parse. Cost: the next SQLite revision and the next
   PostgreSQL revision, each of which adds the `reports` table.
@@ -846,7 +851,7 @@ By Claude, on the owner's instruction.
 | Generated code with branches parses back and generates the same file again | round-trip test for the proving workflow |
 | `load_module` reads a hand edit of a branches step inside the grammar | parser tests |
 | The branches run in parallel | engine test through `Workflow.run`, with a stand-in solver that answers only when two solves run at the same time |
-| No more than `max_parallel` branches run at the same time | the same, with a stand-in solver that counts the solves that run |
+| No more than `max_parallel` branches run at the same time | engine test with a step that waits for no solve slot and counts the branches active at once, because `durable.worker_concurrency` bounds the solves separately |
 | Each branch step has the key `<id>/<n>/<step id>`, and each branch has its own row | engine tests through `run.list_step_statuses()` |
 | Every branch shows "not started" before its first step | the same |
 | When one branch fails, the other three finish, and the run ends "partially succeeded". The table keeps four rows, and the failed row shows "failed" with its reason | BDD: branches, with the stand-in solver of decision 13 |

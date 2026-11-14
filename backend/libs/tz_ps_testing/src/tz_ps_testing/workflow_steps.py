@@ -173,6 +173,18 @@ def _build_reading(net: Network, label: str) -> Reading:
     return Reading(label=label, net=copy)
 
 
+@step(name="testing.group_each_label", version=1)
+def build_label_groups(net: Network, *labels: str) -> tuple[tuple[Network, ...], ...]:
+    """A tuple of tuples of networks, which the output check accepts."""
+    return tuple((_build_reading(net, label).net,) for label in labels)
+
+
+@step(name="testing.find_each_label", version=1)
+def find_each_label(net: Network, *labels: str) -> tuple[Network, ...] | None:
+    """Declares the union of a tuple of networks and None, which the output check accepts."""
+    return tuple(_build_reading(net, label).net for label in labels) or None
+
+
 @step(name="testing.keep_solve_result", version=1)
 def append_solve_result(result: SolveResult, path: str) -> None:
     """Appends one JSON line of every field, the network as its status and objective, because

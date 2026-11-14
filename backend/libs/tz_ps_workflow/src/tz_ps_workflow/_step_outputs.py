@@ -197,8 +197,13 @@ def _write_value(value: object, declared_type: Any, prefix: str) -> JsonValue:
 
 def _holds_a_network_or_a_model(value: tuple[object, ...]) -> bool:
     """A tuple of plain values stays a plain node, so a record written before a tuple could
-    hold a network still reads back."""
-    return any(isinstance(member, Network | BaseModel) for member in value)
+    hold a network still reads back. A tuple of tuples is read to its deepest member."""
+    return any(
+        _holds_a_network_or_a_model(member)
+        if isinstance(member, tuple)
+        else isinstance(member, Network | BaseModel)
+        for member in value
+    )
 
 
 def _write_tuple(value: tuple[object, ...], declared_type: Any, prefix: str) -> JsonValue:
@@ -211,10 +216,19 @@ def _write_tuple(value: tuple[object, ...], declared_type: Any, prefix: str) -> 
 
 def _list_member_types(declared_type: Any, count: int) -> list[Any]:
     """``tuple[X, ...]`` declares one type for every member, and ``tuple[X, Y]`` one each."""
-    arguments = get_args(declared_type)
+    arguments = get_args(_find_tuple_type(declared_type))
     if arguments[-1:] == (Ellipsis,):
         return [arguments[0]] * count
     return list(arguments)
+
+
+def _find_tuple_type(declared_type: Any) -> Any:
+    """``tuple[X, ...] | None`` declares the members of its tuple alternative, not of the
+    union, whose arguments are the tuple itself and NoneType."""
+    if get_origin(declared_type) not in _UNION_ORIGINS:
+        return declared_type
+    tuples = [member for member in get_args(declared_type) if get_origin(member) is tuple]
+    return tuples[0] if len(tuples) == 1 else declared_type
 
 
 def _write_loop_result(result: LoopResult[object], declared_type: Any, prefix: str) -> JsonValue:
