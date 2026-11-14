@@ -1,6 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { type RefObject, useEffect, useId, useRef } from "react";
+import {
+	type RefObject,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+} from "react";
 import {
 	everyProblem,
 	isUnderADay,
@@ -129,7 +135,9 @@ export function TimeAxisFields({
 	const { t } = useLingui();
 	const id = useId();
 	const latest = useRef(value);
-	latest.current = value;
+	useLayoutEffect(() => {
+		latest.current = value;
+	}, [value]);
 	const isValid = timeAxisProblem(value) === undefined;
 	useEffect(() => {
 		onValidityChange?.(isValid);
@@ -538,7 +546,11 @@ function CsvLabels({
 						value={String(column)}
 						items={Array.from({ length: table.columns }, (_, index) => ({
 							value: String(index),
-							label: columnName(table, index, t`Column ${index + 1}`),
+							label: columnName(
+								table,
+								index,
+								t`Column ${i18n.number(index + 1)}`,
+							),
 						}))}
 						onChange={(next) =>
 							onChange({
@@ -594,7 +606,7 @@ function RowsPreview({ table, column }: { table: CsvTable; column: number }) {
 						{shown.map(({ row, cells }) => (
 							<tr key={row} className="border-b last:border-b-0">
 								<td className="w-10 px-2.5 py-1 text-end text-muted-foreground">
-									{row}
+									{i18n.number(row)}
 								</td>
 								{columnNumbers.map((number) => (
 									<td

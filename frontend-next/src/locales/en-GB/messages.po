@@ -270,7 +270,7 @@ msgstr "Close toast"
 msgid "Column"
 msgstr "Column"
 
-#. placeholder {0}: index + 1
+#. placeholder {0}: i18n.number(index + 1)
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Column {0}"
 msgstr "Column {0}"
@@ -1030,17 +1030,34 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
+#. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts
-msgid "Row {row} has no label."
-msgstr "Row {row} has no label."
+msgid "Row {0} has no label."
+msgstr "Row {0} has no label."
 
 #: src/lib/csv.ts
-msgid "Row {row} repeats {label} from row {earlier}."
-msgstr "Row {row} repeats {label} from row {earlier}."
+msgid "Row {now} repeats {label} from row {before}."
+msgstr "Row {now} repeats {label} from row {before}."
 
 #: src/lib/csv.ts
-msgid "Row {row}: {message}."
-msgstr "Row {row}: {message}."
+msgid "Row {number} could not be read."
+msgstr "Row {number} could not be read."
+
+#: src/lib/csv.ts
+msgid "Row {number} has too few columns."
+msgstr "Row {number} has too few columns."
+
+#: src/lib/csv.ts
+msgid "Row {number} has too many columns."
+msgstr "Row {number} has too many columns."
+
+#: src/lib/csv.ts
+msgid "Row {number}: a quoted value has text after its closing quote."
+msgstr "Row {number}: a quoted value has text after its closing quote."
+
+#: src/lib/csv.ts
+msgid "Row {number}: a quoted value is not closed."
+msgstr "Row {number}: a quoted value is not closed."
 
 #: src/features/networks/last-solve.tsx
 #: src/features/runs/run-status-label.tsx

@@ -66,6 +66,17 @@ test.each([
 	});
 });
 
+test("a text-only comma file keeps a semicolon inside its labels", () => {
+	// Act
+	const read = labelsOf("winter;peak,red,low\nsummer;night,blue,high");
+
+	// Assert
+	expect(read).toEqual({
+		labels: ["winter;peak", "summer;night"],
+		header: undefined,
+	});
+});
+
 test("a quoted label keeps its comma", () => {
 	// Act
 	const read = labelsOf('"week 1, Monday"\n"week 1, Tuesday"');
@@ -86,6 +97,27 @@ test("a repeated label is refused, naming both rows", () => {
 	// Assert
 	expect(read).toEqual({
 		problem: "Row 4 repeats 2030-01-01T00:00 from row 2.",
+	});
+});
+
+test("a row number past a thousand is shown with its separator", () => {
+	// Arrange
+	const rows = Array.from({ length: 999 }, (_, index) => `t${index + 1}`);
+
+	// Act
+	const read = labelsOf([...rows, "", "last"].join("\n"));
+
+	// Assert
+	expect(read).toEqual({ problem: "Row 1,000 has no label." });
+});
+
+test("text after a closing quote is refused in the file's own words", () => {
+	// Act
+	const read = labelsOf('timestep\n"2030-01-01T00:00"x\n2030-01-01T01:00');
+
+	// Assert
+	expect(read).toEqual({
+		problem: "Row 2: a quoted value has text after its closing quote.",
 	});
 });
 
@@ -124,7 +156,7 @@ test("an unterminated quote is refused, naming its row", () => {
 	const read = labelsOf('timestep\n2030-01-01T00:00\n"2030-01-01T01:00\n');
 
 	// Assert
-	expect(read).toEqual({ problem: "Row 3: Quoted field unterminated." });
+	expect(read).toEqual({ problem: "Row 3: a quoted value is not closed." });
 });
 
 test.each([

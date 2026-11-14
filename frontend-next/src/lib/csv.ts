@@ -43,33 +43,21 @@ function holdsValue(rows: readonly string[][], delimiter: string): boolean {
 // Papaparse guesses `,` for a file whose every cell holds a decimal comma, such as
 // `2030-01-01T00:00;1,5`, or whose labels hold commas, such as `Jan, week 1;5`, so a
 // file whose every row splits into the same number of cells, two or more, on `;` is
-// read as `;` when one of them reads as a value there, or, at two cells a row, when
-// no cell read on `,` is a value. A comma file whose text cells hold semicolons splits
-// evenly on `;` too, but its values are read on `,`. A detected tab or pipe is kept.
+// read as `;` only when one of them reads as a value there. A text-only file stays
+// on `,`, since a semicolon inside a label is as likely as a comma. A detected tab
+// or pipe is kept.
 function isEvenOnSemicolon(text: string): boolean {
 	const { data, errors } = Papa.parse<string[]>(text, {
 		delimiter: ";",
 		skipEmptyLines: "greedy",
 	});
 	const count = data[0]?.length ?? 0;
-	if (
-		count < 2 ||
-		errors.length > 0 ||
-		data.some((cells) => cells.length !== count)
-	) {
-		return false;
-	}
-	if (holdsValue(data, ";")) {
-		return true;
-	}
-	if (count !== 2) {
-		return false;
-	}
-	const onComma = Papa.parse<string[]>(text, {
-		delimiter: ",",
-		skipEmptyLines: "greedy",
-	}).data;
-	return !holdsValue(onComma, ",");
+	return (
+		count >= 2 &&
+		errors.length === 0 &&
+		data.every((cells) => cells.length === count) &&
+		holdsValue(data, ";")
+	);
 }
 
 /**
@@ -89,9 +77,7 @@ export function parseCsv(text: string): CsvRead {
 	});
 	const broken = parsed.errors.find((error) => error.type !== "Delimiter");
 	if (broken !== undefined) {
-		const row = (broken.row ?? 0) + 1;
-		const { message } = broken;
-		return { problem: t(i18n)`Row ${row}: ${message}.` };
+		return { problem: parseProblem(broken) };
 	}
 	const rows = parsed.data.map((cells, index) => ({ row: index + 1, cells }));
 	while (rows.length > 0 && isBlank(rows[rows.length - 1]?.cells ?? [])) {
@@ -102,6 +88,24 @@ export function parseCsv(text: string): CsvRead {
 		0,
 	);
 	return { rows, delimiter, columns };
+}
+
+function parseProblem({ code, row }: Papa.ParseError): string {
+	const number = i18n.number((row ?? 0) + 1);
+	switch (code) {
+		case "MissingQuotes":
+			return t(i18n)`Row ${number}: a quoted value is not closed.`;
+		case "InvalidQuotes":
+			return t(
+				i18n,
+			)`Row ${number}: a quoted value has text after its closing quote.`;
+		case "TooFewFields":
+			return t(i18n)`Row ${number} has too few columns.`;
+		case "TooManyFields":
+			return t(i18n)`Row ${number} has too many columns.`;
+		default:
+			return t(i18n)`Row ${number} could not be read.`;
+	}
 }
 
 function isLabelsHeader(first: string, second: string | undefined): boolean {
@@ -128,12 +132,13 @@ export function readLabels(table: CsvTable, column: number): LabelsRead {
 	const seen = new Map<string, number>();
 	for (const { row, label } of body) {
 		if (label === "") {
-			return { problem: t(i18n)`Row ${row} has no label.` };
+			return { problem: t(i18n)`Row ${i18n.number(row)} has no label.` };
 		}
 		const earlier = seen.get(label);
 		if (earlier !== undefined) {
+			const [now, before] = [i18n.number(row), i18n.number(earlier)];
 			return {
-				problem: t(i18n)`Row ${row} repeats ${label} from row ${earlier}.`,
+				problem: t(i18n)`Row ${now} repeats ${label} from row ${before}.`,
 			};
 		}
 		seen.set(label, row);

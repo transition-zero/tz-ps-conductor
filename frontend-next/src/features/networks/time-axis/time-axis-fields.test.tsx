@@ -301,7 +301,7 @@ test("a file that cannot be parsed shows its row's problem", async () => {
 
 	// Assert
 	expect(await screen.findByRole("status")).toHaveTextContent(
-		"Row 3: Quoted field unterminated.",
+		"Row 3: a quoted value is not closed.",
 	);
 	expect(validity.at(-1)).toBe(false);
 });
