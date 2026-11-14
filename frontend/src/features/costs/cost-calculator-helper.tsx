@@ -38,6 +38,7 @@ function CostCalculatorHelperPanel({
 		getGetNetworkSuspenseQueryOptions(project, network),
 	);
 	const length = fields.find((other) => other.name === "length");
+	const maxHours = fields.find((other) => other.name === "max_hours");
 	return (
 		<CostCalculatorPanel
 			framework={framework}
@@ -52,6 +53,16 @@ function CostCalculatorHelperPanel({
 							label: length.display_name,
 							km:
 								finiteIn(values, length.name) ?? (Number(length.default) || 0),
+						},
+					})}
+			{...(maxHours === undefined
+				? {}
+				: {
+						maxHours: {
+							label: maxHours.display_name,
+							hours:
+								finiteIn(values, maxHours.name) ??
+								(Number(maxHours.default) || 0),
 						},
 					})}
 			timesteps={networkRead.timesteps ?? NONE}

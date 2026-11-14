@@ -1,7 +1,14 @@
-import { CalculatorIcon } from "@phosphor-icons/react";
+import { CalculatorIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { cn } from "cn";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import {
+	Fragment,
+	type ReactNode,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { withoutGrouping } from "#/features/components/grid/values";
 import { FieldControl } from "#/features/forms/field-message";
 import { axisStep, stepWords } from "#/features/networks/timesteps";
@@ -27,6 +34,7 @@ import {
 	calculateCost,
 	significant,
 	snapshotCount,
+	type UnitChoice,
 	unitChoices,
 } from "./cost-calculation";
 import {
@@ -50,6 +58,8 @@ export interface CostCalculatorProps extends SharedProps {
 	overnightCostSet: boolean;
 	// Present when the type has a length field; `km` is its value, typed or default.
 	length?: { label: string; km: number };
+	// Present when the type has a Max Hours field; `hours` is its value, typed or default.
+	maxHours?: { label: string; hours: number };
 	onUse: (value: number) => void;
 }
 
@@ -58,6 +68,8 @@ export interface BulkRow {
 	key: string;
 	lengthKm: number;
 	lengthSet: boolean;
+	maxHours: number;
+	maxHoursSet: boolean;
 	overnightCostSet: boolean;
 	skip?: string;
 }
@@ -71,6 +83,7 @@ export interface BulkWrite {
 export interface BulkCostCalculatorProps extends SharedProps {
 	rows: readonly BulkRow[];
 	lengthLabel?: string;
+	maxHoursLabel?: string;
 	onApply: (writes: readonly BulkWrite[]) => void;
 }
 
@@ -257,6 +270,138 @@ export function BulkCostCalculatorPanel({
 	);
 }
 
+interface PartState {
+	key: number;
+	overnight: string;
+	scale: Scale;
+	per: string;
+	lifetime: string;
+	fomKind: FomKind;
+	fom: string;
+}
+
+function PartFields({
+	id,
+	part,
+	choices,
+	currency,
+	title,
+	onChange,
+	onRemove,
+}: {
+	id: string;
+	part: PartState;
+	choices: readonly UnitChoice[];
+	currency: string;
+	title?: string;
+	onChange: (change: Partial<PartState>) => void;
+	onRemove?: () => void;
+}) {
+	const choice = choices.find((option) => option.label === part.per);
+	const enteredUnit =
+		choice === undefined
+			? ""
+			: `${SCALE_WORDS[part.scale]}${currency}/${choice.unit}`;
+	const invalid = {
+		overnight: Number.isNaN(readNumber(part.overnight)),
+		lifetime: Number.isNaN(readNumber(part.lifetime, true)),
+		fom: Number.isNaN(readNumber(part.fom)),
+	};
+	const fields = (
+		<>
+			<Row label="Overnight cost" htmlFor={`${id}-overnight`}>
+				<NumberInput
+					id={`${id}-overnight`}
+					value={part.overnight}
+					unit={choice === undefined ? "" : `${currency}/${choice.unit}`}
+					invalid={invalid.overnight}
+					onChange={(overnight) => onChange({ overnight })}
+				/>
+			</Row>
+			<Row label="Amount in">
+				<Choice
+					label="Amount in"
+					value={part.scale}
+					options={SCALES.map((value) => ({
+						value,
+						label: SCALE_LABELS[value],
+					}))}
+					onChange={(scale) => onChange({ scale })}
+				/>
+			</Row>
+			{choices.length > 1 && (
+				<Row label="Per">
+					<Choice
+						label="Per"
+						value={part.per}
+						options={choices.map((option) => ({
+							value: option.label,
+							label: option.label,
+						}))}
+						onChange={(per) => onChange({ per })}
+					/>
+				</Row>
+			)}
+			<Row label="Lifetime" htmlFor={`${id}-lifetime`}>
+				<NumberInput
+					id={`${id}-lifetime`}
+					value={part.lifetime}
+					unit="years"
+					invalid={invalid.lifetime}
+					onChange={(lifetime) => onChange({ lifetime })}
+				/>
+			</Row>
+			<Row label="FOM" htmlFor={`${id}-fom`}>
+				<div className="flex min-w-0 flex-col gap-1">
+					<NumberInput
+						id={`${id}-fom`}
+						value={part.fom}
+						unit={
+							part.fomKind === "percent" ? "% a year" : `${enteredUnit} a year`
+						}
+						invalid={invalid.fom}
+						onChange={(fom) => onChange({ fom })}
+					/>
+					<Choice
+						label="FOM as"
+						value={part.fomKind}
+						options={[
+							{ value: "percent", label: "% of overnight" },
+							{ value: "amount", label: "Amount" },
+						]}
+						onChange={(fomKind) => onChange({ fomKind })}
+					/>
+				</div>
+			</Row>
+		</>
+	);
+	if (title === undefined) {
+		return fields;
+	}
+	return (
+		<fieldset
+			aria-label={title}
+			className="flex min-w-0 flex-col gap-2 rounded-md border p-2"
+		>
+			<div className="flex items-center justify-between gap-2">
+				<span className="font-medium text-xs">{title}</span>
+				{onRemove !== undefined && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						aria-label={`Remove ${title.toLowerCase()}`}
+						onClick={onRemove}
+					>
+						<XIcon />
+					</Button>
+				)}
+			</div>
+			{fields}
+		</fieldset>
+	);
+}
+
 function Calculator({
 	shared: { framework, type, field, timesteps },
 	target,
@@ -269,79 +414,125 @@ function Calculator({
 	const many = target.kind === "many" ? target.props : undefined;
 	const length = one?.length;
 	const lengthLabel = one?.length?.label ?? many?.lengthLabel;
-	const choices = unitChoices(field.unit);
+	const maxHoursLabel = one?.maxHours?.label ?? many?.maxHoursLabel;
+	const choices = unitChoices(field.unit, {
+		maxHours: maxHoursLabel !== undefined,
+	});
 	const fieldPer = field.unit?.slice(field.unit.lastIndexOf("/") + 1) ?? "";
 	const currency =
 		field.unit?.includes("/") === true
 			? field.unit.slice(0, field.unit.lastIndexOf("/"))
 			: "";
 	const [remembered] = useState(() => readRemembered(framework, type));
-	const [overnight, setOvernight] = useState("");
-	const [scale, setScale] = useState<Scale>(remembered?.scale ?? "units");
-	const [per, setPer] = useState(
-		() =>
-			choices.find((choice) => choice.label === remembered?.per)?.label ??
-			choices[0]?.label ??
-			"",
-	);
+	const nextKey = useRef(1);
+	const [parts, setParts] = useState<PartState[]>(() => [
+		{
+			key: 0,
+			overnight: "",
+			scale: remembered?.scale ?? "units",
+			per:
+				choices.find((choice) => choice.label === remembered?.per)?.label ??
+				choices[0]?.label ??
+				"",
+			lifetime: remembered?.lifetime ?? "",
+			fomKind: remembered?.fomKind ?? "percent",
+			fom: remembered?.fom ?? "",
+		},
+	]);
 	const [rate, setRate] = useState(remembered?.rate ?? "");
-	const [lifetime, setLifetime] = useState(remembered?.lifetime ?? "");
-	const [fomKind, setFomKind] = useState<FomKind>(
-		remembered?.fomKind ?? "percent",
-	);
-	const [fom, setFom] = useState(remembered?.fom ?? "");
 	const [perKm, setPerKm] = useState(false);
 	const [horizonOn, setHorizonOn] = useState(true);
 	const note = useMemo(() => stepNote(timesteps), [timesteps]);
+	const multi = parts.length > 1;
 
-	const perFactor = choices.find((choice) => choice.label === per)?.factor ?? 1;
-	const unitFactor = SCALE_FACTORS[scale] * perFactor;
-	const enteredUnit =
-		per === "" ? "" : `${SCALE_WORDS[scale]}${currency}/${per}`;
+	const addPart = () => {
+		setParts((previous) => [
+			...previous,
+			{
+				key: nextKey.current++,
+				overnight: "",
+				scale: "units",
+				per: choices[0]?.label ?? "",
+				lifetime: "",
+				fomKind: "percent",
+				fom: "",
+			},
+		]);
+	};
+	const changePart = (key: number, change: Partial<PartState>) => {
+		setParts((previous) =>
+			previous.map((part) =>
+				part.key === key ? { ...part, ...change } : part,
+			),
+		);
+	};
+	const removePart = (key: number) => {
+		setParts((previous) => previous.filter((part) => part.key !== key));
+	};
+
 	const count = snapshotCount(timesteps);
-
-	const values = {
-		overnight: readNumber(overnight),
-		rate: readNumber(rate),
-		lifetime: readNumber(lifetime, true),
-		fom: readNumber(fom) ?? 0,
-	};
-	const invalid = {
-		overnight: Number.isNaN(values.overnight),
-		rate: Number.isNaN(values.rate),
-		lifetime: Number.isNaN(values.lifetime),
-		fom: Number.isNaN(values.fom),
-	};
-	const firstInvalid = (
-		[
-			["overnight", "the overnight cost"],
-			["rate", "the discount rate"],
-			["lifetime", "the lifetime"],
-			["fom", "FOM"],
-		] as const
-	).find(([key]) => invalid[key]);
+	const rateValue = readNumber(rate);
+	const read = parts.map((part) => {
+		const choice = choices.find((option) => option.label === part.per);
+		return {
+			part,
+			choice,
+			overnight: readNumber(part.overnight),
+			lifetime: readNumber(part.lifetime, true),
+			fom: readNumber(part.fom) ?? 0,
+			unitFactor: SCALE_FACTORS[part.scale] * (choice?.factor ?? 1),
+			enteredUnit:
+				choice === undefined
+					? ""
+					: `${SCALE_WORDS[part.scale]}${currency}/${choice.unit}`,
+		};
+	});
+	const of = (index: number, what: string) =>
+		multi ? `${what} of part ${index + 1}` : what;
+	const firstInvalid = Number.isNaN(rateValue)
+		? "the discount rate"
+		: read
+				.flatMap((entry, index) => [
+					...(Number.isNaN(entry.overnight)
+						? [of(index, "the overnight cost")]
+						: []),
+					...(Number.isNaN(entry.lifetime) ? [of(index, "the lifetime")] : []),
+					...(Number.isNaN(entry.fom) ? [of(index, "FOM")] : []),
+				])
+				.at(0);
+	const usesMaxHours = read.some((entry) => entry.choice?.byMaxHours === true);
+	const rowDependent = (perKm && lengthLabel !== undefined) || usesMaxHours;
 	const inputs: CostInputs | undefined =
 		firstInvalid === undefined &&
-		values.overnight !== undefined &&
-		values.rate !== undefined &&
-		values.lifetime !== undefined
+		rateValue !== undefined &&
+		read.every(
+			(entry) => entry.overnight !== undefined && entry.lifetime !== undefined,
+		)
 			? {
-					overnight: values.overnight,
-					unitFactor,
-					rate: values.rate,
-					lifetime: values.lifetime,
-					fom:
-						fomKind === "percent"
-							? { percent: values.fom }
-							: { amount: values.fom },
+					rate: rateValue,
+					parts: read.map((entry) => ({
+						overnight: entry.overnight ?? 0,
+						unitFactor: entry.unitFactor,
+						...(entry.choice?.byMaxHours === true ? { byMaxHours: true } : {}),
+						lifetime: entry.lifetime ?? 0,
+						fom:
+							entry.part.fomKind === "percent"
+								? { percent: entry.fom }
+								: { amount: entry.fom },
+					})),
 					...(perKm && length !== undefined ? { lengthKm: length.km } : {}),
+					...(one?.maxHours !== undefined
+						? { maxHours: one.maxHours.hours }
+						: many !== undefined
+							? { maxHours: 1 }
+							: {}),
 					...(horizonOn ? { timesteps: count } : {}),
 				}
 			: undefined;
 	const result = inputs === undefined ? undefined : calculateCost(inputs);
 	const problem =
 		firstInvalid !== undefined
-			? `Enter a number for ${firstInvalid[1]}.`
+			? `Enter a number for ${firstInvalid}.`
 			: result !== undefined && "error" in result
 				? result.error
 				: perKm && length !== undefined && !(length.km > 0)
@@ -357,8 +548,10 @@ function Calculator({
 			? undefined
 			: planBulk(many.rows, usable === undefined ? undefined : inputs, {
 					perKm: perKm && lengthLabel !== undefined,
+					maxHours: usesMaxHours,
 					value: usable?.value,
 					lengthLabel: lengthLabel ?? "",
+					maxHoursLabel: maxHoursLabel ?? "",
 				});
 	const overnightSetCount =
 		many?.rows.filter((row) => row.overnightCostSet).length ?? 0;
@@ -371,7 +564,17 @@ function Calculator({
 		if (!canUse) {
 			return;
 		}
-		remember(framework, type, { scale, per, rate, lifetime, fomKind, fom });
+		const first = parts[0];
+		if (first !== undefined) {
+			remember(framework, type, {
+				scale: first.scale,
+				per: first.per,
+				rate,
+				lifetime: first.lifetime,
+				fomKind: first.fomKind,
+				fom: first.fom,
+			});
+		}
 		if (one !== undefined && usable !== undefined) {
 			one.onUse(usable.value);
 		} else if (many !== undefined && plan !== undefined) {
@@ -387,55 +590,14 @@ function Calculator({
 			: currentValue === undefined || Number.isNaN(currentValue)
 				? current
 				: formatNumber(currentValue);
-	const lifetimeWords =
-		values.lifetime === Number.POSITIVE_INFINITY
-			? "an infinite lifetime"
-			: `${formatNumber(values.lifetime ?? 0)} years`;
-	const unitLine = [
-		...(scale === "units" ? [] : [SCALE_LABELS[scale]]),
-		...(perFactor === 1 ? [] : [`${per} to ${fieldPer}`]),
-	].join(", ");
 
 	return (
 		<div className="flex flex-col gap-2 text-sm">
-			<Row label="Overnight cost" htmlFor={`${id}-overnight`}>
-				<NumberInput
-					id={`${id}-overnight`}
-					value={overnight}
-					unit={per === "" ? "" : `${currency}/${per}`}
-					invalid={invalid.overnight}
-					onChange={setOvernight}
-				/>
-			</Row>
-			<Row label="Amount in">
-				<Choice
-					label="Amount in"
-					value={scale}
-					options={SCALES.map((value) => ({
-						value,
-						label: SCALE_LABELS[value],
-					}))}
-					onChange={setScale}
-				/>
-			</Row>
-			{choices.length > 1 && (
-				<Row label="Per">
-					<Choice
-						label="Per"
-						value={per}
-						options={choices.map((choice) => ({
-							value: choice.label,
-							label: choice.label,
-						}))}
-						onChange={setPer}
-					/>
-				</Row>
-			)}
 			<Row label="Discount rate" htmlFor={`${id}-rate`}>
 				<FieldControl
 					warning={
-						values.rate !== undefined && values.rate > 1
-							? `${formatNumber(values.rate)} is ${formatNumber(values.rate * 100)} %. For 5 %, enter 0.05.`
+						rateValue !== undefined && rateValue > 1
+							? `${formatNumber(rateValue)} is ${formatNumber(rateValue * 100)} %. For 5 %, enter 0.05.`
 							: undefined
 					}
 				>
@@ -444,40 +606,37 @@ function Calculator({
 						value={rate}
 						unit="per unit"
 						label="Discount rate (per unit)"
-						invalid={invalid.rate}
+						invalid={Number.isNaN(rateValue)}
 						onChange={setRate}
 					/>
 				</FieldControl>
 			</Row>
-			<Row label="Lifetime" htmlFor={`${id}-lifetime`}>
-				<NumberInput
-					id={`${id}-lifetime`}
-					value={lifetime}
-					unit="years"
-					invalid={invalid.lifetime}
-					onChange={setLifetime}
+			{parts.map((part, index) => (
+				<PartFields
+					key={part.key}
+					id={`${id}-${part.key}`}
+					part={part}
+					choices={choices}
+					currency={currency}
+					{...(multi
+						? {
+								title: `Part ${index + 1}`,
+								onRemove: () => removePart(part.key),
+							}
+						: {})}
+					onChange={(change) => changePart(part.key, change)}
 				/>
-			</Row>
-			<Row label="FOM" htmlFor={`${id}-fom`}>
-				<div className="flex min-w-0 flex-col gap-1">
-					<NumberInput
-						id={`${id}-fom`}
-						value={fom}
-						unit={fomKind === "percent" ? "% a year" : `${enteredUnit} a year`}
-						invalid={invalid.fom}
-						onChange={setFom}
-					/>
-					<Choice
-						label="FOM as"
-						value={fomKind}
-						options={[
-							{ value: "percent", label: "% of overnight" },
-							{ value: "amount", label: "Amount" },
-						]}
-						onChange={setFomKind}
-					/>
-				</div>
-			</Row>
+			))}
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				className="self-start"
+				onClick={addPart}
+			>
+				<PlusIcon data-icon="inline-start" />
+				Add a part
+			</Button>
 			{lengthLabel !== undefined && (
 				<div className="flex items-center gap-2">
 					<Checkbox
@@ -490,32 +649,77 @@ function Calculator({
 					</Label>
 				</div>
 			)}
-			{usable !== undefined && values.overnight !== undefined && (
+			{usable !== undefined && (
 				<ul
 					aria-label="Breakdown"
 					className="flex flex-col gap-0.5 border-t pt-2 text-xs tabular-nums"
 				>
-					<Line label="Overnight cost">
-						{withUnit(formatNumber(values.overnight), enteredUnit)}
-					</Line>
-					{unitFactor !== 1 && (
-						<Line label={unitLine}>× {formatNumber(unitFactor)}</Line>
-					)}
-					<Line
-						label={`Annuity, ${formatNumber(values.rate ?? 0)} over ${lifetimeWords}`}
-					>
-						× {shown(usable.annuity)}
-					</Line>
-					{values.fom !== 0 && (
-						<Line label="FOM">
-							{fomKind === "percent"
-								? `${formatNumber(values.fom)} % a year`
-								: `${withUnit(formatNumber(values.fom), enteredUnit)} a year`}
+					{read.map((entry, index) => {
+						const partResult = usable.parts[index];
+						if (partResult === undefined) {
+							return null;
+						}
+						const prefix = multi ? `Part ${index + 1}: ` : "";
+						const lifetimeWords =
+							entry.lifetime === Number.POSITIVE_INFINITY
+								? "an infinite lifetime"
+								: `${formatNumber(entry.lifetime ?? 0)} years`;
+						const unitLine = [
+							...(entry.part.scale === "units"
+								? []
+								: [SCALE_LABELS[entry.part.scale]]),
+							...(entry.unitFactor === 1 && entry.choice?.byMaxHours !== true
+								? []
+								: [`${entry.part.per} to ${fieldPer}`]),
+						].join(", ");
+						const shownFactor =
+							entry.unitFactor *
+							(entry.choice?.byMaxHours === true && one?.maxHours !== undefined
+								? one.maxHours.hours
+								: 1);
+						return (
+							<Fragment key={entry.part.key}>
+								<Line label={`${prefix}Overnight cost`}>
+									{withUnit(
+										formatNumber(entry.overnight ?? 0),
+										entry.enteredUnit,
+									)}
+								</Line>
+								{shownFactor !== 1 && (
+									<Line label={`${prefix}${unitLine}`}>
+										× {formatNumber(shownFactor)}
+									</Line>
+								)}
+								{entry.choice?.byMaxHours === true &&
+									many !== undefined &&
+									maxHoursLabel !== undefined && (
+										<Line label={`${prefix}${maxHoursLabel}`}>
+											× each row's
+										</Line>
+									)}
+								<Line
+									label={`${prefix}Annuity, ${formatNumber(rateValue ?? 0)} over ${lifetimeWords}`}
+								>
+									× {shown(partResult.annuity)}
+								</Line>
+								{entry.fom !== 0 && (
+									<Line label={`${prefix}FOM`}>
+										{entry.part.fomKind === "percent"
+											? `${formatNumber(entry.fom)} % a year`
+											: `${withUnit(formatNumber(entry.fom), entry.enteredUnit)} a year`}
+									</Line>
+								)}
+								<Line label={`${prefix}Annual cost`}>
+									{withUnit(shown(partResult.annual), field.unit ?? "")}
+								</Line>
+							</Fragment>
+						);
+					})}
+					{multi && (
+						<Line label="Annual cost">
+							{withUnit(shown(usable.annual), field.unit ?? "")}
 						</Line>
 					)}
-					<Line label="Annual cost">
-						{withUnit(shown(usable.annual), field.unit ?? "")}
-					</Line>
 					{perKm && length !== undefined && (
 						<Line label="Length">× {formatNumber(length.km)} km</Line>
 					)}
@@ -539,8 +743,8 @@ function Calculator({
 					</li>
 					<Line
 						label={
-							perKm && many !== undefined
-								? `${field.display_name} per km`
+							many !== undefined && rowDependent
+								? `${field.display_name}${perKm && lengthLabel !== undefined ? " per km" : ""}${usesMaxHours ? ` at ${maxHoursLabel ?? "Max Hours"} 1` : ""}`
 								: field.display_name
 						}
 						strong
@@ -612,28 +816,47 @@ function planBulk(
 	inputs: CostInputs | undefined,
 	{
 		perKm,
+		maxHours,
 		value,
 		lengthLabel,
-	}: { perKm: boolean; value: number | undefined; lengthLabel: string },
+		maxHoursLabel,
+	}: {
+		perKm: boolean;
+		maxHours: boolean;
+		value: number | undefined;
+		lengthLabel: string;
+		maxHoursLabel: string;
+	},
 ) {
 	const writes: BulkWrite[] = [];
 	const skipped: { key: string; reason: string }[] = [];
 	for (const row of rows) {
 		if (row.skip !== undefined) {
 			skipped.push({ key: row.key, reason: row.skip });
-		} else if (!perKm) {
+		} else if (!perKm && !maxHours) {
 			if (value !== undefined) {
 				writes.push({ key: row.key, value });
 			}
-		} else if (!(row.lengthKm > 0)) {
+		} else if (perKm && !(row.lengthKm > 0)) {
 			skipped.push({
 				key: row.key,
 				reason: row.lengthSet
 					? `${lengthLabel} is ${formatNumber(row.lengthKm)} km`
 					: `${lengthLabel} is not set`,
 			});
+		} else if (maxHours && !(row.maxHours > 0)) {
+			skipped.push({
+				key: row.key,
+				reason: row.maxHoursSet
+					? `${maxHoursLabel} is ${formatNumber(row.maxHours)}`
+					: `${maxHoursLabel} is not set`,
+			});
 		} else if (inputs !== undefined) {
-			const cost = calculateCost({ ...inputs, lengthKm: row.lengthKm });
+			const cost = calculateCost({
+				...inputs,
+				...(perKm ? { lengthKm: row.lengthKm } : {}),
+				maxHours: row.maxHours,
+			});
 			if ("error" in cost) {
 				skipped.push({ key: row.key, reason: cost.error });
 			} else {
