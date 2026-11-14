@@ -40,6 +40,9 @@ export function SaveStepOutputDialog({
 	const save = useSaveWorkflowRunStepOutput();
 	const [project, setProject] = useState("");
 	const [name, setName] = useState("");
+	// A pristine field shows no refusal: "Enter a name" before the modeller has typed is
+	// noise, not help.
+	const [isNameTyped, setIsNameTyped] = useState(false);
 	const [refusal, setRefusal] = useState<string | undefined>(undefined);
 	const networks = useQuery({
 		...getListNetworksQueryOptions(project),
@@ -47,6 +50,7 @@ export function SaveStepOutputDialog({
 	});
 	const taken = (networks.data?.items ?? []).map((each) => each.name);
 	const problem = refusal ?? nameRefusal(name, taken, "A network");
+	const shownProblem = isNameTyped ? problem : undefined;
 
 	const submit = async () => {
 		if (project === "") {
@@ -82,19 +86,22 @@ export function SaveStepOutputDialog({
 						disabled={save.isPending}
 						onChange={setProject}
 					/>
-					<Field data-invalid={problem !== undefined}>
+					<Field data-invalid={shownProblem !== undefined}>
 						<FieldLabel htmlFor="save-step-output-name">Name</FieldLabel>
 						<MessageInput
 							id="save-step-output-name"
 							value={name}
-							error={problem}
+							error={shownProblem}
 							disabled={save.isPending}
 							onChange={(event) => {
 								setRefusal(undefined);
+								setIsNameTyped(true);
 								setName(event.target.value);
 							}}
 						/>
-						{problem !== undefined && <FieldError>{problem}</FieldError>}
+						{shownProblem !== undefined && (
+							<FieldError>{shownProblem}</FieldError>
+						)}
 					</Field>
 				</FieldGroup>
 				<DialogFooter>
