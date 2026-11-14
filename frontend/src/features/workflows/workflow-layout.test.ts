@@ -78,3 +78,54 @@ test("a step with no place is left to the automatic layout", () => {
 	// Assert
 	expect(kept).toEqual({});
 });
+
+test("a place of a node the graph draws for a node the form holds stays", () => {
+	// Arrange
+	const loop = buildLoopNode(EMPTY);
+	const form = addNode(EMPTY, loop);
+
+	// Act
+	// The graph draws a loop's input and its finished-when test as nodes of their own,
+	// named after the loop, and a modeller can move either.
+	const kept = reconcileLayout(form, {
+		[`${loop.id}:input`]: PLACE,
+		[`${loop.id}:finished-when`]: PLACE,
+	});
+
+	// Assert
+	expect(kept).toEqual({
+		[`${loop.id}:input`]: PLACE,
+		[`${loop.id}:finished-when`]: PLACE,
+	});
+});
+
+test("a place of a node the graph draws for a node that is gone is dropped", () => {
+	// Arrange and act
+	const kept = reconcileLayout(EMPTY, { "raise-loop:input": PLACE });
+
+	// Assert
+	expect(kept).toEqual({});
+});
+
+test("a place of a step inside a branch stays", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...EMPTY,
+		steps: [
+			{
+				kind: "condition",
+				id: "is-cheap",
+				condition: true,
+				// biome-ignore lint/suspicious/noThenProperty: the contract names a condition's first branch `then`.
+				then: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+				otherwise: [],
+			},
+		],
+	};
+
+	// Act
+	const kept = reconcileLayout(form, { solve: PLACE });
+
+	// Assert
+	expect(kept).toEqual({ solve: PLACE });
+});
