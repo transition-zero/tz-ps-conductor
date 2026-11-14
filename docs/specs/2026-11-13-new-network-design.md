@@ -176,11 +176,11 @@ The time axis defaults to None rather than Define. There is no toast after creat
 
 ### 11. How the API reports an import's phase and takes a cancel — **Decided**
 
-- **Option A: a `phase` field.** `NetworkImport.phase` is `reading`, `saving` or null, set only while `status` is `running`. `ImportStatus` gains `cancelled`. `POST /imports/{import_id}:cancel` (`cancel_import`) answers the `NetworkImport`, 404 for an unknown id, and 409 `import-finished` once it has settled. `status` keeps its outcome meaning, so a client that matches on it today is untouched; the cost is a second field to read.
+- **Option A: a `phase` field.** `NetworkImport.phase` is `reading`, `saving` or null, set only while `status` is `running`. `ImportStatus` gains `cancelled`. `POST /imports/{import_id}:cancel` (`cancel_import`) answers the `NetworkImport`, 404 for an unknown id, and 409 `import-finished` once it has settled, or once the network it saved holds a version another write added. `status` keeps its outcome meaning, so a client that matches on it today is untouched; the cost is a second field to read.
 - **Option B: more statuses.** `ImportStatus` becomes `queued`, `reading`, `saving`, `succeeded`, `failed` or `cancelled`. One field to read, but every client that tests for `running` (`frontend/src/features/networks/network-import.ts`, the SDK's poll) changes, and `running` leaves the contract.
 - **Option C: `DELETE /imports/{import_id}` cancels,** with either A or B for the phase. This is REST's usual verb, but a delete that keeps the record (`get_import` still answers `cancelled`) reads oddly. Option A's custom method matches the `:import` and `:copy` verbs the contract already uses (`core-api.yaml:4206`).
 
-Under any option, the durable workflow splits `_import_staged_file` into a read step and a save step (`backend/libs/tz_ps_durable_runner/src/tz_ps_durable_runner/runtime.py:494-508`), and a cancel follows `cancel_solve`'s order (`backend/libs/tz_ps_ports/src/tz_ps_ports/executor.py:28-34`): record the outcome, then tell the executor. A running import stops at its next step boundary, and anything it wrote is deleted.
+Under any option, the durable workflow splits `_import_staged_file` into a read step and a save step (`backend/libs/tz_ps_durable_runner/src/tz_ps_durable_runner/runtime.py:494-508`), and a cancel follows `cancel_solve`'s order (`backend/libs/tz_ps_ports/src/tz_ps_ports/executor.py:28-34`): record the outcome, then tell the executor. A running import stops at its next step boundary, and anything it wrote is deleted. A cancel is refused with 409 `import-finished`, and changes nothing, when the network the import saved holds a version another write added; that network is never deleted (owner, 14 Nov 2026).
 
 **Recommendation:** A. `status` keeps meaning the outcome, as `Network.status` does, and the custom method matches the contract's other verbs.
 
@@ -192,7 +192,7 @@ Under any option, the durable workflow splits `_import_staged_file` into a read 
 
 - Per decision 11 (A): `NetworkImport.phase`, `ImportStatus.cancelled`, `cancel_import`, and `ImportExecutor.cancel_import(import_id)`.
 - The durable workflow splits the read and the save into two steps, recording the phase before each. A replay re-reads the staged file, as it does today.
-- A cancel records the outcome, then tells the executor. A queued import never starts. A running import stops at its next step boundary, and anything it wrote is deleted, freeing the name. The staged file is deleted.
+- A cancel records the outcome, then tells the executor. A queued import never starts. A running import stops at its next step boundary, and anything it wrote is deleted, freeing the name, unless the network it saved holds a version another write added: then the cancel is refused with 409 `import-finished`, and a cancel that came first keeps the network. The staged file is deleted.
 - The Gherkin features run on every warehouse.
 
 ### Frontend (`frontend-next/`)

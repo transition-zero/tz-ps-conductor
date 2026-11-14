@@ -16,7 +16,7 @@ from httpx import Response
 from pytest_bdd import given, parsers, then, when
 
 import tz_ps_composer.network as network_module
-from tests.steps.api_client import build_client, build_config, get, post
+from tests.steps.api_client import build_client, build_config, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tests.steps.network_file_uploads import read_upload
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
@@ -270,3 +270,10 @@ def _(
     )
     body = read_new_import()
     assert (body["status"], body["network"]["name"]) == ("succeeded", network), body
+
+
+@then(parsers.parse('network "{network}" of "{project}" holds {count:d} versions'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str, count: int) -> None:
+    response = get(_client(lifecycle_context), f"{network_url(project, network)}/versions")
+    assert response.status_code == 200, response.text
+    assert len(response.json()["items"]) == count, response.json()

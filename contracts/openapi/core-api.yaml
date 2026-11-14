@@ -3094,7 +3094,8 @@ components:
       type: string
       description: >-
         `cancelled` is an import `cancel_import` stopped; it saved no network, and any
-        network it had saved is deleted.
+        network it had saved is deleted, unless another write added a version to that
+        network after the cancel, which keeps it.
       enum: [queued, running, succeeded, failed, cancelled]
 
     ImportPhase:
@@ -4365,7 +4366,9 @@ paths:
         '409':
           description: >-
             The import succeeded or failed, so its outcome stands and nothing was
-            cancelled (`import-finished`).
+            cancelled (`import-finished`). Or the import saved its network and another
+            write has since added a version to it, so nothing was cancelled, the network
+            stays and the import runs on (`import-finished`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

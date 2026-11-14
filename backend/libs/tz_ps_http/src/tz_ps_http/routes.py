@@ -3526,7 +3526,8 @@ def get_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schema
         "Cancel a queued or running import. The import reads as `cancelled` at once; a "
         "running one stops before its next step and deletes any network it saved, which is "
         "why the answer is 202. Cancelling a cancelled import changes nothing. An import "
-        "that succeeded or failed is refused with 409 `import-finished`."
+        "that succeeded or failed, or whose saved network holds a version another write "
+        "added, is refused with 409 `import-finished`."
     ),
 )
 def cancel_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schemas.NetworkImport:

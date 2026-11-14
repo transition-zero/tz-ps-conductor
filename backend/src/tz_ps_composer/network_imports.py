@@ -129,11 +129,21 @@ class NetworkImports:
 
     def cancel(self, import_id: str) -> NetworkImport:
         """A cancelled import is answered as it is. Raises ImportNotFoundError for an
-        unknown import, and ImportFinishedError for one that succeeded or failed. A running
-        import stops before its next step, and deletes a network it saved."""
+        unknown import, and ImportFinishedError for one that succeeded or failed, or whose
+        saved network holds a version another write added. A running import stops before
+        its next step, and deletes a network it saved."""
+        current = self.store.get(import_id)
+        if current.status is ImportStatus.RUNNING and self._has_foreign_version(
+            import_id, current.request
+        ):
+            raise ImportFinishedError(
+                import_id,
+                f"network {current.request.name!r} holds a version written since the import "
+                "saved it",
+            )
         status = self.store.mark_cancelled(import_id)
         if status is not ImportStatus.CANCELLED:
-            raise ImportFinishedError(import_id, status.value)
+            raise ImportFinishedError(import_id, f"it has {status.value}")
         cancelled = self.store.get(import_id)
         try:
             self.executor.cancel_import(import_id)
@@ -237,12 +247,33 @@ class NetworkImports:
         except OSError:
             logger.warning("could not yet delete staged file %r", staged_file, exc_info=True)
 
-    def _delete_saved_network(self, import_id: str, request: ImportRequest) -> None:
+    def _read_version_writers(self, import_id: str, request: ImportRequest) -> tuple[bool, bool]:
+        """Whether the network holds a version this import wrote, and whether it holds one
+        any other write added."""
+        versions = self.projects.get(request.project).list_versions(request.name)
+        written = [version.authoring_import_id == import_id for version in versions]
+        return any(written), not all(written)
+
+    def _has_foreign_version(self, import_id: str, request: ImportRequest) -> bool:
         try:
-            project = self.projects.get(request.project)
-            versions = project.list_versions(request.name)
-            if any(version.authoring_import_id == import_id for version in versions):
-                project.delete_network(request.name)
+            saved, foreign = self._read_version_writers(import_id, request)
+        except (ProjectNotFoundError, NetworkNotFoundError):
+            return False
+        return saved and foreign
+
+    def _delete_saved_network(self, import_id: str, request: ImportRequest) -> None:
+        """No storage guard spans the check and the delete, so a write between the two is
+        still lost."""
+        try:
+            saved, foreign = self._read_version_writers(import_id, request)
+            if saved and foreign:
+                logger.warning(
+                    "cancelled import %r kept the network it saved, which holds a version "
+                    "written since",
+                    import_id,
+                )
+            elif saved:
+                self.projects.get(request.project).delete_network(request.name)
                 logger.info("cancelled import %r deleted the network it saved", import_id)
         except (ProjectNotFoundError, NetworkNotFoundError):
             logger.info("the network cancelled import %r saved is already gone", import_id)

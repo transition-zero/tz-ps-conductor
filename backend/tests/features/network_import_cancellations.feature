@@ -75,6 +75,41 @@ Feature: Following an import's phase, and cancelling an import
     And no file is staged
     And a new import of "example_3.nc" as network "iberia" of "acme" succeeds
 
+  Scenario: An import is not cancelled once its network holds a version it did not write
+    Given a running API whose imports stop in each phase until let go
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is let read its file
+    And the import has saved its network
+    And network "iberia" of "acme" is described as "Edited by hand"
+    Then the API answers 200
+    When the import is cancelled
+    Then the API answers 409
+    And the response is served as application/problem+json
+    And the problem is a "import-finished"
+    And network "iberia" of "acme" holds 2 versions
+    When the import is let finish
+    And the import is read
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "example_3.nc"
+    And network "iberia" of "acme" holds 2 versions
+
+  Scenario: A cancelled import keeps its network when a version it did not write lands first
+    Given a running API whose imports stop in each phase until let go
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is let read its file
+    And the import has saved its network
+    And the import is cancelled
+    Then the API answers 202
+    When network "iberia" of "acme" is described as "Edited by hand"
+    Then the API answers 200
+    When the import is let finish
+    And the import's workflow has ended
+    Then the import reads as cancelled
+    And network "iberia" of "acme" holds 2 versions
+    And no file is staged
+
   Scenario: Cancelling a cancelled import changes nothing
     Given a running API whose imports wait to be run
     And project "acme" exists for uploads

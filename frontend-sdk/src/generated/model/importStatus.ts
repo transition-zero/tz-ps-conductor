@@ -54,7 +54,7 @@
  */
 
 /**
- * `cancelled` is an import `cancel_import` stopped; it saved no network, and any network it had saved is deleted.
+ * `cancelled` is an import `cancel_import` stopped; it saved no network, and any network it had saved is deleted, unless another write added a version to that network after the cancel, which keeps it.
  */
 export type ImportStatus = typeof ImportStatus[keyof typeof ImportStatus];
 

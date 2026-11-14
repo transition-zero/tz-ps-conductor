@@ -137,12 +137,10 @@ class FileTooLargeError(ComposerError):
 
 
 class ImportFinishedError(ComposerError):
-    def __init__(self, import_id: str, status: str) -> None:
-        super().__init__(
-            f"import {import_id!r} has finished (status {status}), so it cannot be cancelled"
-        )
+    def __init__(self, import_id: str, reason: str) -> None:
+        super().__init__(f"import {import_id!r} cannot be cancelled: {reason}")
         self.import_id = import_id
-        self.status = status
+        self.reason = reason
 
 
 class StorageRootInUseError(ComposerError):
