@@ -16,10 +16,13 @@ from tz_ps_models import (
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
+    validate_storable_text,
 )
 
 from tz_ps_datawarehouse.adapters.outbound._run_records import parse_time, parse_timestamp
 from tz_ps_datawarehouse.errors import (
+    EmptyIdempotencyKeyError,
+    IdempotencyConflictError,
     WorkflowRunAlreadyExistsError,
     WorkflowRunInProgressError,
 )
@@ -86,6 +89,26 @@ def find_refused_create(
     project, name = request.project, request.workflow_name
     assert project is not None and name is not None  # the request model refuses any other
     return WorkflowRunInProgressError(WorkflowKey(project, name), live_run_id)
+
+
+def validate_idempotency_key(idempotency_key: str | None) -> None:
+    """An unset or defaulted config value looks like the empty string, and claiming it would
+    collapse unrelated runs onto one; a caller wanting no deduplication passes None."""
+    if idempotency_key is None:
+        return
+    if not idempotency_key:
+        raise EmptyIdempotencyKeyError
+    validate_storable_text(idempotency_key)
+
+
+def validate_claimed_run(
+    claimed: WorkflowRunRecord, request: WorkflowRunRequest, idempotency_key: str
+) -> WorkflowRunRecord:
+    """The run the key already holds, when it ran the same request. Answering the first run
+    for another request would answer for something other than what was asked for."""
+    if claimed.request != request:
+        raise IdempotencyConflictError(idempotency_key)
+    return claimed
 
 
 def parse_workflow_run_or_none(row: Row[Any]) -> WorkflowRunRecord | None:
