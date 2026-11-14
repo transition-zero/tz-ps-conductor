@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
+    EmptyIdempotencyKeyError,
+    IdempotencyConflictError,
     WorkflowRunAlreadyExistsError,
     WorkflowRunFilter,
     WorkflowRunInProgressError,
@@ -791,3 +793,105 @@ def test_a_run_that_names_no_version_needs_neither_a_project_nor_a_workflow_name
         None,
         None,
     )
+
+
+_KEY = "0b7e2f4a-run-1"
+
+
+def test_a_run_created_under_a_key_is_answered_again_by_a_retry(store: WorkflowRunStore) -> None:
+    # Arrange
+    created = store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act
+    retried = store.create("another", _REQUEST, executor_id="executor-2", idempotency_key=_KEY)
+
+    # Assert
+    assert retried == created
+    assert [run.run_id for run in store.list()] == [_RUN]
+
+
+def test_a_retry_under_a_key_answers_the_first_run_however_it_ended(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.FAILED)
+
+    # Act
+    retried = store.create("another", _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Assert
+    assert (retried.run_id, retried.status) == (_RUN, WorkflowRunStatus.FAILED)
+
+
+def test_a_key_used_for_another_request_is_refused(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        store.create(
+            "another",
+            _REQUEST.model_copy(update={"code_hash": "other"}),
+            executor_id="executor-1",
+            idempotency_key=_KEY,
+        )
+
+
+def test_an_empty_idempotency_key_is_refused_and_writes_nothing(store: WorkflowRunStore) -> None:
+    # Act, Assert
+    with pytest.raises(EmptyIdempotencyKeyError):
+        store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key="")
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get(_RUN)
+
+
+def test_an_idempotency_key_that_holds_the_nul_character_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Act, Assert
+    with pytest.raises(NulCharacterError):
+        store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key="a\x00b")
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get(_RUN)
+
+
+def test_a_run_created_under_no_key_is_never_answered_again(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    store.create("another", _REQUEST, executor_id="executor-1")
+
+    # Assert
+    assert {run.run_id for run in store.list()} == {_RUN, "another"}
+
+
+def test_two_creates_at_one_time_under_one_key_make_one_run(store: WorkflowRunStore) -> None:
+    # Arrange
+    started = threading.Barrier(2)
+
+    def create(run_id: str) -> str:
+        started.wait()
+        return store.create(run_id, _REQUEST, executor_id="executor-1", idempotency_key=_KEY).run_id
+
+    # Act
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        answered = set(pool.map(create, ("first", "second")))
+
+    # Assert
+    assert len(answered) == 1
+    assert [run.run_id for run in store.list()] == list(answered)
+
+
+def test_a_retry_of_a_stored_workflow_run_answers_the_first_run_rather_than_the_guard(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    created = store.create(_RUN, _STORED, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act
+    retried = store.create("another", _STORED, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Assert
+    assert retried == created
