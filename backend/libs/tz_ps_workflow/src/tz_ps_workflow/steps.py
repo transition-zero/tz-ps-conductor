@@ -448,9 +448,16 @@ def _read_quantity(result: SolveResult, quantity: ComponentResult | Objective) -
 
 
 def _get_objective(result: SolveResult) -> float:
+    """A report is stored as JSON, which writes a non-finite number as null and then cannot
+    read it back, so the objective is refused here rather than when the report is read."""
     if result.objective is None:
         raise UnreadableResultError(
             f"the solve run {result.run_id!r} recorded no objective, so there is none to read"
+        )
+    if not math.isfinite(result.objective):
+        raise UnreadableResultError(
+            f"the solve run {result.run_id!r} recorded the objective {result.objective}, and a "
+            "result column reads one finite number"
         )
     return result.objective
 
@@ -458,10 +465,10 @@ def _get_objective(result: SolveResult) -> float:
 def _get_component_value(net: Network, quantity: ComponentResult) -> float:
     key = ComponentKey(component_type=quantity.component_type, name=quantity.name)
     value = net.model.find_value(key, quantity.attribute)
-    if not isinstance(value, float | int) or isinstance(value, bool):
+    if not isinstance(value, float | int) or isinstance(value, bool) or not math.isfinite(value):
         raise UnreadableResultError(
-            f"{quantity.component_type} {quantity.name!r} holds no one number in "
-            f"{quantity.attribute!r}; a result column reads one number"
+            f"{quantity.component_type} {quantity.name!r} holds no one finite number in "
+            f"{quantity.attribute!r}; a result column reads one finite number"
         )
     return float(value)
 

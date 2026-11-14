@@ -120,11 +120,24 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
                 await connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
 
-    async def record_report(self, run_id: str, step_key: str, report_json: str) -> None:
+    async def record_report(
+        self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None
+    ) -> None:
+        """A run that changed hands keeps the report of the executor that holds it now, so a
+        write from an executor that lost the run is dropped."""
         validate_storable_text(step_key)
         validate_storable_text(report_json)
         async with self._engine.begin() as connection:
-            await _get_run(connection, run_id)
+            record = await _get_run(connection, run_id)
+            if held_by is not None and record.executor_id != held_by:
+                logger.debug(
+                    "dropped the report of %r of workflow run %r: %r holds it, not %r",
+                    step_key,
+                    run_id,
+                    record.executor_id,
+                    held_by,
+                )
+                return
             await connection.execute(STATEMENTS.build_report_upsert(run_id, step_key, report_json))
         logger.debug("recorded the report of %r of workflow run %r", step_key, run_id)
 

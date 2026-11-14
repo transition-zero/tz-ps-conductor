@@ -9,6 +9,7 @@ from tz_ps_workflow._graph import BranchesStep, FinishCheck, Step, StepCall, ite
 from tz_ps_workflow._names import validate_step_id, validate_variable_name
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow._step_definition import is_save_step
+from tz_ps_workflow._step_outputs import serialize_plain_value
 from tz_ps_workflow._values import validate_plain_value, validate_value_type
 from tz_ps_workflow.errors import (
     EmptyBranchBodyError,
@@ -99,6 +100,19 @@ def _validate_values(branches_id: str, name: str, values: object) -> None:
         )
     for position, value in enumerate(values, start=1):
         validate_plain_value(value, f"{place}, branch {position},")
+        _validate_scalar_value(f"{place}, branch {position},", value)
+
+
+def _validate_scalar_value(place: str, value: object) -> None:
+    """A branch value becomes a column of the report and a field of the branch outcome, both
+    of which hold a scalar. The serialized form is what the outcome keeps, so an Enum member
+    passes on the scalar it writes as."""
+    if isinstance(serialize_plain_value(value, place), bool | int | float | str | None):
+        return
+    raise InvalidBranchValuesError(
+        f"{place} holds {value!r}, and a branch value is one bool, int, float, str or None: "
+        "it becomes a column of the report and a field of the branch outcome"
+    )
 
 
 def _validate_one_length(branches_id: str, over: Mapping[str, tuple[object, ...]]) -> None:

@@ -35,6 +35,19 @@ def _build_solved_network() -> Network:
     return Network.parse_model(document)
 
 
+def _build_non_finite_network(held: float) -> Network:
+    """The solve wrote a non-finite number into a result, as an unbounded limit does."""
+    network = Network(name="one-bus", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = ["t0", "t1"]
+    network.add_component("Bus", "bus")
+    network.add_component("Generator", "solar", bus="bus", p_nom_extendable=True)
+    document: dict[str, Any] = network.model_dump()
+    document["status"] = "succeeded"
+    document["metadata"] = {"OBJECTIVE": _OBJECTIVE}
+    document["parameters"] += [_build_output("Generator", "solar", "p_nom_opt", [held])]
+    return Network.parse_model(document)
+
+
 def _build_output(
     component_type: str, name: str, attribute: str, values: list[float], kind: str = "constant"
 ) -> dict[str, Any]:
@@ -92,7 +105,7 @@ def test_read_results_reads_one_number_for_each_keyword() -> None:
 
 
 def test_read_results_refuses_an_attribute_that_holds_more_than_one_number() -> None:
-    with pytest.raises(UnreadableResultError, match="holds no one number in 'p'"):
+    with pytest.raises(UnreadableResultError, match="holds no one finite number in 'p'"):
         read_results(_build_solve_result(), solar=ComponentResult("Generator", "solar", "p"))
 
 
@@ -198,8 +211,63 @@ def test_the_frame_holds_the_row_key_the_branch_values_the_status_and_each_colum
     frame = build_report_of("table", results).build_frame()
 
     # Assert
-    assert list(frame.columns) == ["row", "price", "status", "reason", "cost_eur"]
+    assert list(frame.columns) == ["row", "status", "reason", "given.price", "value.cost_eur"]
     assert list(frame["row"]) == ["sweep/1", "sweep/2"]
-    assert list(frame["price"]) == [80.0, 120.0]
+    assert list(frame["given.price"]) == [80.0, 120.0]
     assert list(frame["status"]) == ["succeeded", "failed"]
-    assert frame["cost_eur"][0] == 10.0
+    assert frame["value.cost_eur"][0] == 10.0
+
+
+def test_the_frame_keeps_a_branch_value_and_a_collected_value_that_share_a_name() -> None:
+    """Each source keeps a namespace of its own, so neither overwrites the other, and a
+    branch value named after a system column survives too."""
+    # Arrange
+    results = _build_results(
+        _build_outcome(1, 80.0, values={"price": 11.0, "status": 12.0, "row": 13.0}),
+    )
+
+    # Act
+    frame = build_report_of("table", results).build_frame()
+
+    # Assert
+    assert list(frame.columns) == [
+        "row",
+        "status",
+        "reason",
+        "given.price",
+        "value.price",
+        "value.status",
+        "value.row",
+    ]
+    assert (frame["row"][0], frame["status"][0]) == ("sweep/1", "succeeded")
+    assert (frame["given.price"][0], frame["value.price"][0]) == (80.0, 11.0)
+    assert (frame["value.status"][0], frame["value.row"][0]) == (12.0, 13.0)
+
+
+@pytest.mark.parametrize("held", [float("inf"), float("-inf"), float("nan")])
+def test_read_results_refuses_a_non_finite_value(held: float) -> None:
+    """A report is stored as JSON, which writes a non-finite number as null and cannot read it
+    back, so the whole run's reports would fail to load."""
+    solved = _build_non_finite_network(held)
+
+    with pytest.raises(UnreadableResultError, match="one finite number"):
+        read_results(
+            SolveResult(is_feasible=True, detail=None, objective=1.0, run_id="run", network=solved),
+            solar_mw=ComponentResult(
+                component_type="Generator", name="solar", attribute="p_nom_opt"
+            ),
+        )
+
+
+def test_read_results_refuses_a_non_finite_objective() -> None:
+    with pytest.raises(UnreadableResultError, match="one finite number"):
+        read_results(
+            SolveResult(
+                is_feasible=True,
+                detail=None,
+                objective=float("inf"),
+                run_id="run",
+                network=_build_solved_network(),
+            ),
+            cost_eur=Objective(),
+        )
