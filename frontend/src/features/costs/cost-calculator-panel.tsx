@@ -208,9 +208,11 @@ function Choice<T extends string>({
 	label,
 	value,
 	options,
+	wrap = false,
 	onChange,
 }: {
 	label: string;
+	wrap?: boolean;
 	value: T;
 	options: readonly { value: T; label: string }[];
 	onChange: (value: T) => void;
@@ -218,7 +220,10 @@ function Choice<T extends string>({
 	return (
 		<ToggleGroup
 			aria-label={label}
-			className="h-7 gap-0 bg-muted p-[3px] text-muted-foreground"
+			className={cn(
+				"h-7 gap-0 bg-muted p-[3px] text-muted-foreground",
+				wrap && "h-auto flex-wrap",
+			)}
 			value={[value]}
 			onValueChange={(next) => {
 				const picked = options.find((option) => option.value === next[0]);
@@ -231,7 +236,7 @@ function Choice<T extends string>({
 				<ToggleGroupItem
 					key={option.value}
 					value={option.value}
-					className="h-full rounded-md border border-transparent px-2 text-foreground/60 text-xs hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:text-muted-foreground dark:aria-pressed:border-input dark:aria-pressed:bg-input/30 dark:aria-pressed:text-foreground"
+					className="h-full min-h-[22px] rounded-md border border-transparent px-2 text-foreground/60 text-xs hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:text-muted-foreground dark:aria-pressed:border-input dark:aria-pressed:bg-input/30 dark:aria-pressed:text-foreground"
 				>
 					{option.label}
 				</ToggleGroupItem>
@@ -333,6 +338,7 @@ function PartFields({
 				<Row label="Per">
 					<Choice
 						label="Per"
+						wrap={choices.length > 2}
 						value={part.per}
 						options={choices.map((option) => ({
 							value: option.label,
@@ -592,211 +598,221 @@ function Calculator({
 				: formatNumber(currentValue);
 
 	return (
-		<div className="flex flex-col gap-2 text-sm">
-			<Row label="Discount rate" htmlFor={`${id}-rate`}>
-				<FieldControl
-					warning={
-						rateValue !== undefined && rateValue > 1
-							? `${formatNumber(rateValue)} is ${formatNumber(rateValue * 100)} %. For 5 %, enter 0.05.`
-							: undefined
-					}
-				>
-					<NumberInput
-						id={`${id}-rate`}
-						value={rate}
-						unit="per unit"
-						label="Discount rate (per unit)"
-						invalid={Number.isNaN(rateValue)}
-						onChange={setRate}
-					/>
-				</FieldControl>
-			</Row>
-			{parts.map((part, index) => (
-				<PartFields
-					key={part.key}
-					id={`${id}-${part.key}`}
-					part={part}
-					choices={choices}
-					currency={currency}
-					{...(multi
-						? {
-								title: `Part ${index + 1}`,
-								onRemove: () => removePart(part.key),
-							}
-						: {})}
-					onChange={(change) => changePart(part.key, change)}
-				/>
-			))}
-			<Button
-				type="button"
-				variant="outline"
-				size="sm"
-				className="self-start"
-				onClick={addPart}
-			>
-				<PlusIcon data-icon="inline-start" />
-				Add a part
-			</Button>
-			{lengthLabel !== undefined && (
-				<div className="flex items-center gap-2">
-					<Checkbox
-						id={`${id}-per-km`}
-						checked={perKm}
-						onCheckedChange={(checked) => setPerKm(checked === true)}
-					/>
-					<Label htmlFor={`${id}-per-km`} className="font-normal text-xs">
-						Per km
-					</Label>
-				</div>
-			)}
-			{usable !== undefined && (
-				<ul
-					aria-label="Breakdown"
-					className="flex flex-col gap-0.5 border-t pt-2 text-xs tabular-nums"
-				>
-					{read.map((entry, index) => {
-						const partResult = usable.parts[index];
-						if (partResult === undefined) {
-							return null;
+		<div className="flex max-h-[calc(var(--available-height,100dvh)-4.5rem)] min-h-0 flex-col gap-2 text-sm">
+			<div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
+				<Row label="Discount rate" htmlFor={`${id}-rate`}>
+					<FieldControl
+						warning={
+							rateValue !== undefined && rateValue > 1
+								? `${formatNumber(rateValue)} is ${formatNumber(rateValue * 100)} %. For 5 %, enter 0.05.`
+								: undefined
 						}
-						const prefix = multi ? `Part ${index + 1}: ` : "";
-						const lifetimeWords =
-							entry.lifetime === Number.POSITIVE_INFINITY
-								? "an infinite lifetime"
-								: `${formatNumber(entry.lifetime ?? 0)} years`;
-						const unitLine = [
-							...(entry.part.scale === "units"
-								? []
-								: [SCALE_LABELS[entry.part.scale]]),
-							...(entry.unitFactor === 1 && entry.choice?.byMaxHours !== true
-								? []
-								: [`${entry.part.per} to ${fieldPer}`]),
-						].join(", ");
-						const shownFactor =
-							entry.unitFactor *
-							(entry.choice?.byMaxHours === true && one?.maxHours !== undefined
-								? one.maxHours.hours
-								: 1);
-						return (
-							<Fragment key={entry.part.key}>
-								<Line label={`${prefix}Overnight cost`}>
-									{withUnit(
-										formatNumber(entry.overnight ?? 0),
-										entry.enteredUnit,
-									)}
-								</Line>
-								{shownFactor !== 1 && (
-									<Line label={`${prefix}${unitLine}`}>
-										× {formatNumber(shownFactor)}
+					>
+						<NumberInput
+							id={`${id}-rate`}
+							value={rate}
+							unit="per unit"
+							label="Discount rate (per unit)"
+							invalid={Number.isNaN(rateValue)}
+							onChange={setRate}
+						/>
+					</FieldControl>
+				</Row>
+				{parts.map((part, index) => (
+					<PartFields
+						key={part.key}
+						id={`${id}-${part.key}`}
+						part={part}
+						choices={choices}
+						currency={currency}
+						{...(multi
+							? {
+									title: `Part ${index + 1}`,
+									onRemove: () => removePart(part.key),
+								}
+							: {})}
+						onChange={(change) => changePart(part.key, change)}
+					/>
+				))}
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					className="self-start"
+					onClick={addPart}
+				>
+					<PlusIcon data-icon="inline-start" />
+					Add a part
+				</Button>
+				{lengthLabel !== undefined && (
+					<div className="flex items-center gap-2">
+						<Checkbox
+							id={`${id}-per-km`}
+							checked={perKm}
+							onCheckedChange={(checked) => setPerKm(checked === true)}
+						/>
+						<Label htmlFor={`${id}-per-km`} className="font-normal text-xs">
+							Per km
+						</Label>
+					</div>
+				)}
+				{usable !== undefined && (
+					<ul
+						aria-label="Breakdown"
+						className="flex flex-col gap-0.5 border-t pt-2 text-xs tabular-nums"
+					>
+						{read.map((entry, index) => {
+							const partResult = usable.parts[index];
+							if (partResult === undefined) {
+								return null;
+							}
+							const prefix = multi ? `Part ${index + 1}: ` : "";
+							const lifetimeWords =
+								entry.lifetime === Number.POSITIVE_INFINITY
+									? "an infinite lifetime"
+									: `${formatNumber(entry.lifetime ?? 0)} years`;
+							const unitLine = [
+								...(entry.part.scale === "units"
+									? []
+									: [SCALE_LABELS[entry.part.scale]]),
+								...(entry.unitFactor === 1 && entry.choice?.byMaxHours !== true
+									? []
+									: [`${entry.part.per} to ${fieldPer}`]),
+							].join(", ");
+							const shownFactor =
+								entry.unitFactor *
+								(entry.choice?.byMaxHours === true &&
+								one?.maxHours !== undefined
+									? one.maxHours.hours
+									: 1);
+							return (
+								<Fragment key={entry.part.key}>
+									<Line label={`${prefix}Overnight cost`}>
+										{withUnit(
+											formatNumber(entry.overnight ?? 0),
+											entry.enteredUnit,
+										)}
 									</Line>
-								)}
-								{entry.choice?.byMaxHours === true &&
-									many !== undefined &&
-									maxHoursLabel !== undefined && (
-										<Line label={`${prefix}${maxHoursLabel}`}>
-											× each row's
+									{shownFactor !== 1 && (
+										<Line label={`${prefix}${unitLine}`}>
+											× {formatNumber(shownFactor)}
 										</Line>
 									)}
-								<Line
-									label={`${prefix}Annuity, ${formatNumber(rateValue ?? 0)} over ${lifetimeWords}`}
-								>
-									× {shown(partResult.annuity)}
-								</Line>
-								{entry.fom !== 0 && (
-									<Line label={`${prefix}FOM`}>
-										{entry.part.fomKind === "percent"
-											? `${formatNumber(entry.fom)} % a year`
-											: `${withUnit(formatNumber(entry.fom), entry.enteredUnit)} a year`}
+									{entry.choice?.byMaxHours === true &&
+										many !== undefined &&
+										maxHoursLabel !== undefined && (
+											<Line label={`${prefix}${maxHoursLabel}`}>
+												× each row's
+											</Line>
+										)}
+									<Line
+										label={`${prefix}Annuity, ${formatNumber(rateValue ?? 0)} over ${lifetimeWords}`}
+									>
+										× {shown(partResult.annuity)}
 									</Line>
-								)}
-								<Line label={`${prefix}Annual cost`}>
-									{withUnit(shown(partResult.annual), field.unit ?? "")}
-								</Line>
-							</Fragment>
-						);
-					})}
-					{multi && (
-						<Line label="Annual cost">
-							{withUnit(shown(usable.annual), field.unit ?? "")}
+									{entry.fom !== 0 && (
+										<Line label={`${prefix}FOM`}>
+											{entry.part.fomKind === "percent"
+												? `${formatNumber(entry.fom)} % a year`
+												: `${withUnit(formatNumber(entry.fom), entry.enteredUnit)} a year`}
+										</Line>
+									)}
+									<Line label={`${prefix}Annual cost`}>
+										{withUnit(shown(partResult.annual), field.unit ?? "")}
+									</Line>
+								</Fragment>
+							);
+						})}
+						{multi && (
+							<Line label="Annual cost">
+								{withUnit(shown(usable.annual), field.unit ?? "")}
+							</Line>
+						)}
+						{perKm && length !== undefined && (
+							<Line label="Length">× {formatNumber(length.km)} km</Line>
+						)}
+						{perKm && many !== undefined && lengthLabel !== undefined && (
+							<Line label={lengthLabel}>× each row's, in km</Line>
+						)}
+						<li className="flex items-center justify-between gap-2">
+							<span className="flex items-center gap-2">
+								<Checkbox
+									id={`${id}-horizon`}
+									checked={horizonOn}
+									onCheckedChange={(checked) => setHorizonOn(checked === true)}
+								/>
+								<Label
+									htmlFor={`${id}-horizon`}
+									className="font-normal text-xs"
+								>
+									Model horizon
+								</Label>
+							</span>
+							<span>
+								{horizonOn ? `× ${formatNumber(count)} / 8,760` : "Annual"}
+							</span>
+						</li>
+						<Line
+							label={
+								many !== undefined && rowDependent
+									? `${field.display_name}${perKm && lengthLabel !== undefined ? " per km" : ""}${usesMaxHours ? ` at ${maxHoursLabel ?? "Max Hours"} 1` : ""}`
+									: field.display_name
+							}
+							strong
+						>
+							{shown(usable.value)}
 						</Line>
-					)}
-					{perKm && length !== undefined && (
-						<Line label="Length">× {formatNumber(length.km)} km</Line>
-					)}
-					{perKm && many !== undefined && lengthLabel !== undefined && (
-						<Line label={lengthLabel}>× each row's, in km</Line>
-					)}
-					<li className="flex items-center justify-between gap-2">
-						<span className="flex items-center gap-2">
-							<Checkbox
-								id={`${id}-horizon`}
-								checked={horizonOn}
-								onCheckedChange={(checked) => setHorizonOn(checked === true)}
-							/>
-							<Label htmlFor={`${id}-horizon`} className="font-normal text-xs">
-								Model horizon
-							</Label>
-						</span>
-						<span>
-							{horizonOn ? `× ${formatNumber(count)} / 8,760` : "Annual"}
-						</span>
-					</li>
-					<Line
-						label={
-							many !== undefined && rowDependent
-								? `${field.display_name}${perKm && lengthLabel !== undefined ? " per km" : ""}${usesMaxHours ? ` at ${maxHoursLabel ?? "Max Hours"} 1` : ""}`
-								: field.display_name
-						}
-						strong
-					>
-						{shown(usable.value)}
-					</Line>
-				</ul>
-			)}
-			<div className="flex flex-col gap-1 text-xs">
-				{problem !== undefined && <p className="text-destructive">{problem}</p>}
-				{one?.overnightCostSet === true && (
-					<p className="text-warning">
-						Overnight Cost is set on this component, so PyPSA ignores the
-						capital cost written here.
-					</p>
-				)}
-				{many !== undefined && overnightSetCount > 0 && (
-					<p className="text-warning">
-						Overnight Cost is set on {overnightSetCount} of the{" "}
-						{many.rows.length} selected, so PyPSA ignores the capital cost
-						written to {overnightSetCount === 1 ? "it" : "them"}.
-					</p>
-				)}
-				{timesteps.length === 0 && (
-					<p className="text-warning">
-						The network has no time axis, so PyPSA solves one snapshot and the
-						horizon is 1 / 8,760.
-					</p>
-				)}
-				{horizonOn && note !== undefined && (
-					<p className="text-muted-foreground">{note}</p>
-				)}
-				<p className="text-muted-foreground">
-					Rate and lifetime aren't saved with the network, and the component's
-					Lifetime is left as it is.
-				</p>
-			</div>
-			{plan !== undefined && plan.skipped.length > 0 && (
-				<div className="flex flex-col gap-1 border-t pt-2 text-xs">
-					<p className="text-muted-foreground">
-						Not written ({plan.skipped.length})
-					</p>
-					<ul aria-label="Not written" className="flex flex-col gap-0.5">
-						{plan.skipped.map(({ key, reason }) => (
-							<li key={key} className="flex justify-between gap-2">
-								<span className="truncate font-mono">{key}</span>
-								<span className="text-end text-muted-foreground">{reason}</span>
-							</li>
-						))}
 					</ul>
+				)}
+				<div className="flex flex-col gap-1 text-xs">
+					{problem !== undefined && (
+						<p className="text-destructive">{problem}</p>
+					)}
+					{one?.overnightCostSet === true && (
+						<p className="text-warning">
+							Overnight Cost is set on this component, so PyPSA ignores the
+							capital cost written here.
+						</p>
+					)}
+					{many !== undefined && overnightSetCount > 0 && (
+						<p className="text-warning">
+							Overnight Cost is set on {overnightSetCount} of the{" "}
+							{many.rows.length} selected, so PyPSA ignores the capital cost
+							written to {overnightSetCount === 1 ? "it" : "them"}.
+						</p>
+					)}
+					{timesteps.length === 0 && (
+						<p className="text-warning">
+							The network has no time axis, so PyPSA solves one snapshot and the
+							horizon is 1 / 8,760.
+						</p>
+					)}
+					{horizonOn && note !== undefined && (
+						<p className="text-muted-foreground">{note}</p>
+					)}
+					<p className="text-muted-foreground">
+						Rate and lifetime aren't saved with the network, and the component's
+						Lifetime is left as it is.
+					</p>
 				</div>
-			)}
+				{plan !== undefined && plan.skipped.length > 0 && (
+					<div className="flex flex-col gap-1 border-t pt-2 text-xs">
+						<p className="text-muted-foreground">
+							Not written ({plan.skipped.length})
+						</p>
+						<ul aria-label="Not written" className="flex flex-col gap-0.5">
+							{plan.skipped.map(({ key, reason }) => (
+								<li key={key} className="flex justify-between gap-2">
+									<span className="truncate font-mono">{key}</span>
+									<span className="text-end text-muted-foreground">
+										{reason}
+									</span>
+								</li>
+							))}
+						</ul>
+					</div>
+				)}
+			</div>
 			<div className="flex items-center justify-end gap-2 border-t pt-2">
 				{replaces !== undefined && (
 					<span className="me-auto text-muted-foreground text-xs">
