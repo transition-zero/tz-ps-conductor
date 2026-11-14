@@ -144,6 +144,17 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         with record_lock(self._build_path(key)):
             return self._read(key).versions
 
+    def delete(self, key: WorkflowKey) -> None:
+        path = self._build_path(key)
+        with record_lock(path):
+            if not path.exists():
+                raise_logged(logger, WorkflowNotFoundError(key))
+            self._delete_record(key, path)
+
+    def _delete_record(self, key: WorkflowKey, path: Path) -> None:
+        """The git adapter overrides this to delete the ref as well as the file."""
+        path.unlink()
+
     def restore_version(
         self,
         key: WorkflowKey,
@@ -197,6 +208,19 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         if not path.exists():
             raise_logged(logger, WorkflowNotFoundError(key))
         return _parse(path)
+
+    def move_to_project(self, key: WorkflowKey, new_project: str) -> None:
+        """Move one workflow's record to ``new_project``, rewriting the project in it.
+
+        The project warehouse's rename calls this under both project locks, as it moves a
+        network. Not on the port: a caller outside that rename has no business moving one.
+        """
+        old_path = self._build_path(key)
+        with record_lock(old_path):
+            document = _parse(old_path)
+            moved = document.model_copy(update={"project": new_project})
+            self._write_document(moved)
+            self._delete_record(key, old_path)
 
     def _build_path(self, key: WorkflowKey) -> Path:
         return build_workflow_record_path(self._root, key.project, key.name)

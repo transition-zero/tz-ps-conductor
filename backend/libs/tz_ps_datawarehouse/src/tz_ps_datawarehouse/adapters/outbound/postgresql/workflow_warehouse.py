@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, NoReturn
 
-from sqlalchemy import Row, Select, insert, select, update
+from sqlalchemy import Row, Select, delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     VersionId,
@@ -165,6 +165,14 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
                 )
             ).all()
         return tuple(_build_version_info(row) for row in rows)
+
+    async def delete(self, key: WorkflowKey) -> None:
+        async with self._engine.begin() as connection:
+            held = await _read(connection, key)
+            # The version rows go with it, through the foreign key's ON DELETE CASCADE.
+            await connection.execute(
+                delete(WORKFLOW).where(WORKFLOW.c.workflow_id == held.workflow_id)
+            )
 
     async def restore_version(
         self,

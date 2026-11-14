@@ -150,6 +150,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+    JsonWorkflowWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     AUTHORING_STEP_KEY,
@@ -483,7 +486,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         lock held: finishing takes the project locks first."""
         intents = _json_rename.list_intents(self._root)
         if any(project in (intent.old, intent.new) for intent in intents):
-            JsonProjectWarehouse(self._root, self)
+            JsonProjectWarehouse(
+                self._root,
+                self,
+                JsonWorkflowWarehouse(self._root, partial(has_json_project, self._root)),
+            )
 
     def _create_the_first_version(
         self,

@@ -133,6 +133,18 @@ class ProjectHasNetworksError(RuntimeError):
         self.network_count = network_count
 
 
+class ProjectHasWorkflowsError(RuntimeError):
+    """Raised by delete() when a project still has workflows. A slug of its own, not
+    ``project-has-networks``: each must say what the client has to remove."""
+
+    def __init__(self, name: str, workflow_count: int) -> None:
+        super().__init__(
+            f"project {name!r} still has {workflow_count} workflow(s) and cannot be deleted"
+        )
+        self.name = name
+        self.workflow_count = workflow_count
+
+
 class ReservedProjectError(RuntimeError):
     """Raised by create(), update() and delete(), and by a workflow run, for the reserved
     unassigned project.

@@ -29,10 +29,12 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     NETWORK,
     PROJECT,
     PROJECT_ALIAS,
+    WORKFLOW,
 )
 from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectHasWorkflowsError,
     ProjectNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
@@ -122,7 +124,12 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
             if cascade:
                 hide = build_hide_statement().where(NETWORK.c.project_id == project_id)
                 await connection.execute(hide)
+                # The workflow rows go through the foreign key when the project row goes.
+                await connection.execute(
+                    delete(WORKFLOW).where(WORKFLOW.c.project_id == project_id)
+                )
             await _validate_holds_no_networks(connection, name, project_id)
+            await _validate_holds_no_workflows(connection, name, project_id)
             await connection.execute(delete(PROJECT).where(PROJECT.c.project_id == project_id))
         logger.info("deleted project %r", name)
 
@@ -206,3 +213,15 @@ async def _update_project(
         if not is_violation(taken, UNIQUE_VIOLATION):
             raise
         raise_logged(logger, ProjectAlreadyExistsError(str(moved["name"])), taken)
+
+
+async def _validate_holds_no_workflows(
+    connection: AsyncConnection, name: str, project_id: int
+) -> None:
+    held = (
+        await connection.execute(
+            select(func.count()).select_from(WORKFLOW).where(WORKFLOW.c.project_id == project_id)
+        )
+    ).scalar_one()
+    if held:
+        raise_logged(logger, ProjectHasWorkflowsError(name, held))

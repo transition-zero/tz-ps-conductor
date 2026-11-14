@@ -592,6 +592,9 @@ class SyncWorkflowWarehouse:
     def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
         return self._loop_thread.run_until_complete(self._workflows.list_versions(key))
 
+    def delete(self, key: WorkflowKey) -> None:
+        self._loop_thread.run_until_complete(self._workflows.delete(key))
+
     def restore_version(
         self,
         key: WorkflowKey,

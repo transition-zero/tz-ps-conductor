@@ -81,6 +81,15 @@ class WorkflowWarehouse(Protocol):
         absent."""
         ...
 
+    def delete(self, key: WorkflowKey) -> None:
+        """Remove the workflow and every version of it. The code objects stay, under the
+        rule of #956, decision 11.
+
+        #817 asks for no delete of one workflow, so no route reaches this: a project's
+        cascade delete is its one caller. Raises WorkflowNotFoundError if absent.
+        """
+        ...
+
     def restore_version(
         self,
         key: WorkflowKey,
@@ -123,6 +132,8 @@ class AsyncWorkflowWarehouse(Protocol):
     async def list(self, project: str | None = None) -> Sequence[WorkflowRecord]: ...
 
     async def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]: ...
+
+    async def delete(self, key: WorkflowKey) -> None: ...
 
     async def restore_version(
         self,

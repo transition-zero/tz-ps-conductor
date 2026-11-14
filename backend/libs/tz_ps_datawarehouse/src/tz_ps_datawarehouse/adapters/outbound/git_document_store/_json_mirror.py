@@ -24,6 +24,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -36,11 +37,17 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_record_path,
     record_lock,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    has_json_project,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+    JsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import StoredNetwork
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -172,7 +179,8 @@ class NetworkMirror:
 class ProjectMirror:
     def __init__(self, root: Path) -> None:
         self._root = root
-        self._warehouse = JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
+        workflows = JsonWorkflowWarehouse(root, partial(has_json_project, root))
+        self._warehouse = JsonProjectWarehouse(root, JsonNetworkWarehouse(root), workflows)
 
     @contextmanager
     def hold(self, name: str) -> Iterator[None]:

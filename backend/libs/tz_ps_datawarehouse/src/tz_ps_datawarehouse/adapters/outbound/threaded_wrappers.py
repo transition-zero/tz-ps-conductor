@@ -479,6 +479,9 @@ class ThreadedWorkflowWarehouse:
     async def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
         return await to_thread(self._workflows.list_versions, key)
 
+    async def delete(self, key: WorkflowKey) -> None:
+        await to_thread(self._workflows.delete, key)
+
     async def restore_version(
         self,
         key: WorkflowKey,

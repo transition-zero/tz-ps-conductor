@@ -16,6 +16,7 @@ see ``_reconcile_a_missing_mirror`` below, which runs after that adapter's own.
 from __future__ import annotations
 
 import logging
+from contextlib import suppress
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -48,11 +49,16 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_networks 
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (
+    GitJsonWorkflowWarehouse,
+)
 from tz_ps_datawarehouse.errors import (
     GitCommandError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectHasWorkflowsError,
     ProjectNotFoundError,
+    WorkflowNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
     RESERVED_PROJECT,
@@ -66,7 +72,14 @@ logger = logging.getLogger(__name__)
 
 
 class GitJsonProjectWarehouse(ProjectWarehouse):
-    def __init__(self, root: Path, networks: GitJsonNetworkWarehouse) -> None:
+    def __init__(
+        self,
+        root: Path,
+        networks: GitJsonNetworkWarehouse,
+        workflows: GitJsonWorkflowWarehouse | None = None,
+    ) -> None:
+        """``workflows`` defaults to one over the same root; see
+        ``JsonProjectWarehouse.__init__``."""
         _git.validate_git_installed()
         self._index = networks.index
         _git.create_repository_if_absent(
@@ -74,6 +87,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             before_the_scan=partial(_git_rename.finish_every_pending_rename, index=self._index),
         )
         self._root = root
+        self._workflows = workflows or _git_rename.build_git_workflows(root)
         self._reads = networks.reads if networks.reads.root == root else _git.CachedReads(root)
         self._networks = networks
         self._mirror = ProjectMirror(root)
@@ -306,7 +320,13 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
-            stored = _git_rename.rename(self._root, self._mirror, intent, moves, index=self._index)
+            stored = _git_rename.rename(
+                self._root,
+                self._mirror,
+                intent,
+                moves,
+                index=self._index,
+            )
         logger.info("renamed project %r to %r", old, new_name)
         return stored.build_record(self._read_tally(new_name))
 
@@ -377,6 +397,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             remaining = self._networks.list(name)
             if remaining:
                 raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
+            held = self._workflows.list(name)
+            if held:
+                raise_logged(logger, ProjectHasWorkflowsError(name, len(held)))
             # Removed before git's refs, not after: see GitJsonNetworkWarehouse.delete
             # - a failed removal here must not leave git with no ref for a file the
             # mirror never actually lost.
@@ -405,6 +428,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
                 # The mirror's own listing, as it can hold a network git does not.
                 for key in self._network_mirror.list(name):
                     self._network_mirror.discard_network(key)
+                for record in self._workflows.list(name):
+                    with suppress(WorkflowNotFoundError):
+                        self._workflows.delete(record.key)
                 self._mirror.discard_project(name)
                 _git.delete_refs(self._root, self._list_refs_naming(name))
                 self._index.delete_project(encode_project_segment(name))
