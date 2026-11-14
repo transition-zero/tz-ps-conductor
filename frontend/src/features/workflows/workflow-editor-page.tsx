@@ -33,6 +33,8 @@ import {
 	changeNode,
 	findNode,
 	removeNode,
+	setChanges,
+	setFinishedWhen,
 	setKeyword,
 } from "./workflow-edits";
 import { WorkflowNodePanel } from "./workflow-node-panel";
@@ -147,11 +149,28 @@ export function WorkflowEditorPage({ project }: { project: string }) {
 								selectedId !== undefined &&
 								changeForm(setKeyword(draft.workflow, selectedId, name, value))
 							}
+							onChanges={(declared, value) =>
+								selectedId !== undefined &&
+								changeForm(
+									setChanges(draft.workflow, selectedId, declared, value),
+								)
+							}
 							onInput={(value) =>
 								selectedId !== undefined &&
 								changeForm(
 									changeNode(draft.workflow, selectedId, (node) =>
 										node.kind === "step" ? { ...node, input: value } : node,
+									),
+								)
+							}
+							onFinishedWhen={(stepId) =>
+								selectedId !== undefined &&
+								changeForm(
+									setFinishedWhen(
+										draft.workflow,
+										selectedId,
+										{ $output: stepId, attributes: ["is_feasible"] },
+										{ $output: stepId, attributes: ["network"] },
 									),
 								)
 							}
