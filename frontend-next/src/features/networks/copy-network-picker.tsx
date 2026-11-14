@@ -7,6 +7,8 @@ import {
 import { useEffect, useState } from "react";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNewNetwork } from "@/features/networks/use-new-network";
+import { UNASSIGNED } from "@/features/projects/constants";
+import { ProjectName } from "@/features/projects/project-name";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -37,7 +39,7 @@ export function CopyNetworkPicker() {
 				if (!next) close();
 			}}
 		>
-			<DialogContent className="sm:max-w-130">
+			<DialogContent className="flex flex-col sm:max-w-130">
 				<CopyNetworkPickerBody onClose={close} />
 			</DialogContent>
 		</Dialog>
@@ -73,9 +75,16 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 	}, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
 	const query = search.trim();
+	const needle = query.toLowerCase();
 	const rows = (
 		networks.data?.pages.flatMap((page) => page.items) ?? []
-	).filter((row) => row.name.toLowerCase().includes(query.toLowerCase()));
+	).filter(
+		(row) =>
+			row.name.toLowerCase().includes(needle) ||
+			(row.project === UNASSIGNED ? t`Unassigned` : row.project)
+				.toLowerCase()
+				.includes(needle),
+	);
 	const loaded = networks.data !== undefined && !hasNextPage;
 
 	return (
@@ -95,16 +104,17 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 					onChange={(event) => setSearch(event.target.value)}
 				/>
 			</div>
-			{networks.error && !networks.data ? (
+			{networks.error && (
 				<p role="alert" className="text-destructive">
 					{problemOf(networks.error)?.detail ??
 						t`Could not load the networks. Try again.`}
 				</p>
-			) : (
-				<ScrollArea className="-mt-2 max-h-70">
+			)}
+			{networks.data !== undefined || !networks.error ? (
+				<ScrollArea className="-mt-2 flex max-h-70 min-h-0 flex-col">
 					<fieldset
 						aria-label={t`Networks`}
-						aria-busy={!loaded}
+						aria-busy={!loaded && !networks.error}
 						className="m-0 grid min-w-0 border-0 p-0"
 					>
 						{networks.data === undefined &&
@@ -138,7 +148,7 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 										{row.name}
 									</span>
 									<span className="max-w-9/20 shrink-0 truncate text-foreground-secondary">
-										{row.project}
+										<ProjectName name={row.project} />
 									</span>
 									{selected && <CheckIcon className="size-4 shrink-0" />}
 								</button>
@@ -146,7 +156,7 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 						})}
 					</fieldset>
 				</ScrollArea>
-			)}
+			) : null}
 			<DialogFooter>
 				<Button type="button" variant="ghost" size="lg" onClick={onClose}>
 					{t`Cancel`}

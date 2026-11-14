@@ -13,7 +13,7 @@ import {
 	getListProjectsMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { delay, HttpResponse, http } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
@@ -27,6 +27,13 @@ import {
 import { server } from "@/test/server";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
+
+function problem(status: number, slug: string, detail: string) {
+	return HttpResponse.json(
+		{ type: `/problems/${slug}`, status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+}
 
 function network(
 	project: string,
@@ -70,6 +77,7 @@ const NETWORKS = [
 	network("gb", "Base case", 30),
 	network("vn", "Peak demand", 10),
 	network("gb", "Zonal 2030", 20),
+	network("_unassigned", "Scratch", 40),
 ];
 
 beforeEach(() => {
@@ -138,10 +146,27 @@ test("the rows list every network, newest first, each with its project", async (
 	await dialog.findByRole("button", { name: /Peak demand/ });
 
 	// Assert
-	expect(rowNames(dialog)).toEqual(["Peak demand", "Zonal 2030", "Base case"]);
+	expect(rowNames(dialog)).toEqual([
+		"Peak demand",
+		"Zonal 2030",
+		"Base case",
+		"Scratch",
+	]);
 	expect(
 		within(dialog.getByRole("button", { name: /Peak demand/ })).getByText("vn"),
 	).toBeVisible();
+});
+
+test("a network in the Unassigned project shows the word, not the stored name", async () => {
+	// Arrange
+	const { dialog } = await openPicker();
+
+	// Act
+	const row = await dialog.findByRole("button", { name: /Scratch/ });
+
+	// Assert
+	expect(within(row).getByText("Unassigned")).toBeVisible();
+	expect(within(row).queryByText("_unassigned")).toBeNull();
 });
 
 test("typing filters the rows by name, ignoring case", async () => {
@@ -157,6 +182,36 @@ test("typing filters the rows by name, ignoring case", async () => {
 
 	// Assert
 	expect(rowNames(dialog)).toEqual(["Zonal 2030"]);
+});
+
+test("typing filters the rows by project, ignoring case", async () => {
+	// Arrange
+	const { dialog } = await openPicker();
+	await dialog.findByRole("button", { name: /Peak demand/ });
+
+	// Act
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Search networks" }),
+		"GB",
+	);
+
+	// Assert
+	expect(rowNames(dialog)).toEqual(["Zonal 2030", "Base case"]);
+});
+
+test("typing Unassigned finds the networks in the Unassigned project", async () => {
+	// Arrange
+	const { dialog } = await openPicker();
+	await dialog.findByRole("button", { name: /Peak demand/ });
+
+	// Act
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Search networks" }),
+		"unassigned",
+	);
+
+	// Assert
+	expect(rowNames(dialog)).toEqual(["Scratch"]);
 });
 
 test("a search that matches nothing says so", async () => {
@@ -259,9 +314,9 @@ test("the menu leaves out Copy a network when there are no networks", async () =
 test("while the networks load, the list is busy and holds no rows", async () => {
 	// Arrange
 	server.use(
-		http.get("*/networks", async () => {
+		getListAllNetworksMockHandler(async () => {
 			await delay("infinite");
-			return HttpResponse.json(empty);
+			return empty;
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
@@ -283,15 +338,9 @@ test("while the networks load, the list is busy and holds no rows", async () => 
 test("a failed read shows the problem's detail", async () => {
 	// Arrange
 	server.use(
-		http.get("*/networks", () =>
-			HttpResponse.json(
-				{ type: "/problems/boom", status: 500, detail: "The store is down." },
-				{
-					status: 500,
-					headers: { "content-type": "application/problem+json" },
-				},
-			),
-		),
+		getListAllNetworksMockHandler(() => {
+			throw problem(500, "boom", "The store is down.");
+		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
 
@@ -300,4 +349,27 @@ test("a failed read shows the problem's detail", async () => {
 
 	// Assert
 	expect(await screen.findByText("The store is down.")).toBeVisible();
+});
+
+test("a failed later page shows the problem's detail and keeps the rows already read", async () => {
+	// Arrange
+	const first = Array.from({ length: 200 }, (_, index) =>
+		network("gb", `Network ${index}`, index + 1),
+	);
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			const offset = Number(new URL(request.url).searchParams.get("offset"));
+			if (offset > 0) throw problem(500, "boom", "The store is down.");
+			return { items: first, total: 250, limit: 200, offset: 0 };
+		}),
+	);
+
+	// Act
+	const { dialog } = await openPicker();
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"The store is down.",
+	);
+	expect(dialog.getByRole("button", { name: /Network 199/ })).toBeVisible();
 });

@@ -1130,6 +1130,7 @@ msgstr "To"
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
 
+#: src/features/networks/copy-network-picker.tsx
 #: src/features/projects/project-name.tsx
 msgid "Unassigned"
 msgstr "Unassigned"
