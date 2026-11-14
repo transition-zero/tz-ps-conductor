@@ -732,6 +732,7 @@ class Capability(BaseModel):
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
+    workflow_runs: Capability
 
 
 class NewerRelease(BaseModel):
