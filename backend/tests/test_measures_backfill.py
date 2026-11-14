@@ -63,6 +63,7 @@ EVERY_MEASURE = (
     "capex",
     "opex",
     "revenue",
+    "congestion_rent",
     "load_weighted_price",
 )
 

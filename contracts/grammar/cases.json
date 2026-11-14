@@ -1345,6 +1345,12 @@
       "revenue": {
         "over_time": true
       },
+      "congestion_rent": {
+        "over_time": true,
+        "component_types": [
+          "Line"
+        ]
+      },
       "load_weighted_price": {
         "over_time": false,
         "component_types": [
@@ -1445,6 +1451,14 @@
           "position": 0,
           "end": 30,
           "message": "`load_weighted_price` takes only components of `Bus`."
+        }
+      },
+      {
+        "text": "congestion_rent(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 26,
+          "message": "`congestion_rent` takes only components of `Line`."
         }
       },
       {
