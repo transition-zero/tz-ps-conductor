@@ -18,7 +18,7 @@ import {
 	type DataGridColumn,
 	startEditing,
 } from "#/lib/data-grid";
-import { displayUnit } from "#/lib/display-unit";
+import { displayUnit, inDegrees, toDegrees } from "#/lib/display-unit";
 import { plural } from "#/lib/format-number";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
@@ -458,7 +458,18 @@ function FieldValue({
 			</span>
 		);
 	}
-	const value = displayValue(data[field.name]);
+	const stored = data[field.name];
+	if (inDegrees(field) && typeof stored === "number") {
+		return (
+			<Tooltip>
+				<TooltipTrigger render={<span />}>
+					{displayValue(toDegrees(stored))}
+				</TooltipTrigger>
+				<TooltipContent>{`${displayValue(stored)} radians`}</TooltipContent>
+			</Tooltip>
+		);
+	}
+	const value = displayValue(stored);
 	const target = targetToken(field.references, context.tokens);
 	if (target === undefined) {
 		return <span>{value}</span>;

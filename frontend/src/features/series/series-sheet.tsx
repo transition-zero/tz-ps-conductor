@@ -673,15 +673,19 @@ function SeriesEditor({
 		[component, field, readOnly],
 	);
 	const degrees = inDegrees(field);
+	const plotted = useMemo(
+		() => (degrees ? degreesOf(shown) : shown),
+		[degrees, shown],
+	);
 	const problems = badCells({ [component]: cells });
 	const elsewhere = invalidCells(draft) - problems.length;
 
 	return (
 		<>
-			<Statistics values={degrees ? degreesOf(shown) : shown} />
+			<Statistics values={plotted} />
 			<LineChart
 				labels={saved.timesteps}
-				values={degrees ? degreesOf(shown) : shown}
+				values={plotted}
 				label={`${field.name} of ${component} over time`}
 				highlight={highlight}
 			/>
