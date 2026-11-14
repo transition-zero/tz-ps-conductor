@@ -4,6 +4,8 @@ in an installed package."""
 from __future__ import annotations
 
 import json
+import os
+import time
 from enum import StrEnum
 from pathlib import Path
 
@@ -183,6 +185,45 @@ def build_label_groups(net: Network, *labels: str) -> tuple[tuple[Network, ...],
 def find_each_label(net: Network, *labels: str) -> tuple[Network, ...] | None:
     """Declares the union of a tuple of networks and None, which the output check accepts."""
     return tuple(_build_reading(net, label).net for label in labels) or None
+@step(name="testing.start_at_zero", version=1, recovery=Recovery.RECOMPUTE)
+def start_at_zero() -> float:
+    return 0.0
+
+
+@step(name="testing.tally_price", version=1)
+def tally_price(value: float, price: float, path: str) -> float:
+    """Appends one line for each call, with the process that ran it. The process is read from
+    the process itself and never from a value, because a run keeps the values it started
+    with, so the process that continues it would write the first process's name."""
+    _append_tally(path, f"{os.getpid()} tally {price}")
+    return value + price
+
+
+@step(name="testing.block_on_price", version=1)
+def block_on_price(
+    value: float,
+    price: float,
+    path: str,
+    sentinel: str,
+    release: str,
+    blocked_price: float,
+    seconds: float,
+) -> float:
+    """Blocks in the branch of ``blocked_price`` until the file ``release`` is there, so a
+    parent can kill this process there and then let the step through. The block is released by
+    a file and not by a value, because a run keeps the values it started with, so a value
+    would block the process that continues the run too. ``seconds`` bounds the wait."""
+    _append_tally(path, f"{os.getpid()} block {price}")
+    if price == blocked_price:
+        Path(sentinel).write_text("blocking", encoding="utf-8")
+        _wait_for_the_release(Path(release), seconds)
+    return value + price
+
+
+def _wait_for_the_release(release: Path, seconds: float) -> None:
+    deadline = time.monotonic() + seconds
+    while not release.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
 
 
 @step(name="testing.keep_solve_result", version=1)
