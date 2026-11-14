@@ -10,10 +10,27 @@ from tz_ps_models import NetworkRef
 
 from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._function_names import FunctionNames
-from tz_ps_workflow._import_parser import FINISHED, FOR_EACH, NEXT_PASS, ImportedName
+from tz_ps_workflow._import_parser import (
+    FINISHED,
+    FOR_EACH,
+    NEXT_PASS,
+    RUN_BRANCHES,
+    ImportedName,
+)
 from tz_ps_workflow._module_parts import ModuleParts, build_read_names
-from tz_ps_workflow._names import CURRENT_PASS_NAME, LOOP_INPUT_NAME, LOOP_ITEM_NAME
-from tz_ps_workflow._parsed import ParsedBody, ParsedPass, ParsedVariable, ParsedWorkflow
+from tz_ps_workflow._names import (
+    BRANCH_START_NAME,
+    CURRENT_PASS_NAME,
+    LOOP_INPUT_NAME,
+    LOOP_ITEM_NAME,
+)
+from tz_ps_workflow._parsed import (
+    ParsedBody,
+    ParsedBranchBody,
+    ParsedPass,
+    ParsedVariable,
+    ParsedWorkflow,
+)
 from tz_ps_workflow._pass_read_parser import find_previous_read, parse_previous_reads
 from tz_ps_workflow._source import Positioned, Source
 from tz_ps_workflow._statement_parser import (
@@ -82,10 +99,37 @@ class _BodyParse:
 
     def _parse_pass(self, function: ast.FunctionDef, passes: PassNames) -> None:
         passes.add_read(function, self.source)
-        if passes.get_loop(function.name) == FOR_EACH:
+        called = passes.get_loop(function.name)
+        if called == RUN_BRANCHES:
+            self._parse_branch_body(function, passes)
+        elif called == FOR_EACH:
             self._parse_for_each_pass(function, passes)
         else:
             self._parse_loop_until_pass(function, passes)
+
+    def _parse_branch_body(self, function: ast.FunctionDef, passes: PassNames) -> None:
+        """The return type of the body follows from the graph, so the comparison with the
+        generated module reads it."""
+        names = self._parse_branch_head(function)
+        *statements, last = function.body
+        parsed = tuple(
+            parse_statement(statement, BlockContext(names, passes)) for statement in statements
+        )
+        if not (isinstance(last, ast.Return) and isinstance(last.value, ast.Name)):
+            raise self.source.build_refusal(
+                last,
+                "the body function of run_branches ends with return <the output of its last step>",
+            )
+        self.parsed.branch_bodies[function.name] = ParsedBranchBody(function, parsed)
+
+    def _parse_branch_head(self, function: ast.FunctionDef) -> FunctionNames:
+        """Each parameter after ``branch_start`` is a branch value or a variable; which is
+        which follows from the graph, so the comparison with the generated module reads it."""
+        _validate_no_decorator(self.source, function)
+        _validate_no_type_parameter(self.source, function)
+        parameters = _list_branch_parameters(self.source, function)
+        names = self._build_names(function, parameters)
+        return replace(names, is_branch=True, branch_values=frozenset(parameters))
 
     def _parse_for_each_pass(self, function: ast.FunctionDef, passes: PassNames) -> None:
         """The return type of the pass function follows from the graph, so the comparison with
@@ -208,6 +252,16 @@ def _validate_pass_returns(function: ast.FunctionDef, names: FunctionNames) -> N
 
 def _is_subscript_of(node: ast.expr, called: ImportedName, names: FunctionNames) -> bool:
     return isinstance(node, ast.Subscript) and names.find_import(node.value) == called
+
+
+def _list_branch_parameters(source: Source, function: ast.FunctionDef) -> list[str]:
+    parameters = function.args.args
+    if not parameters or parameters[0].arg != BRANCH_START_NAME:
+        place: Positioned = parameters[0] if parameters else function
+        raise source.build_refusal(
+            place, f"the body function of run_branches takes {BRANCH_START_NAME} first"
+        )
+    return [parameter.arg for parameter in parameters[1:]]
 
 
 def _list_pass_variables(source: Source, function: ast.FunctionDef) -> list[str]:

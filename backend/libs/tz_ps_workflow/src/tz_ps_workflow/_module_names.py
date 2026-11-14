@@ -7,21 +7,24 @@ from tz_ps_workflow._comparisons import Absolute
 from tz_ps_workflow._condition_types import build_pass_read_text
 from tz_ps_workflow._conditions import iterate_condition_parts, list_previous_reads
 from tz_ps_workflow._graph import (
+    BodyStep,
+    BranchesStep,
     ConditionStep,
     ForEachStep,
-    Loop,
     LoopStep,
     Step,
     WorkflowGraph,
-    iterate_loops,
+    iterate_body_steps,
     iterate_steps,
 )
 from tz_ps_workflow._imports import iterate_imported_names
 from tz_ps_workflow._names import (
     ABS_NAME,
+    BRANCH_START_NAME,
     CURRENT_PASS_NAME,
     LOOP_INPUT_NAME,
     LOOP_ITEM_NAME,
+    build_branch_name,
     build_output_name,
     build_pass_name,
     build_previous_name,
@@ -34,6 +37,7 @@ from tz_ps_workflow.errors import ReservedNameError
 _LOOP_CALLS: Final[dict[type, tuple[str, frozenset[str]]]] = {
     LoopStep: ("loop_until", frozenset({"start", "max_passes", "on_limit", "id"})),
     ForEachStep: ("for_each", frozenset({"start", "items", "id"})),
+    BranchesStep: ("run_branches", frozenset({"start", "over", "max_parallel", "id"})),
 }
 
 
@@ -46,8 +50,8 @@ def validate_module_names(graph: WorkflowGraph) -> None:
             raise ReservedNameError(
                 f"{owner} would take the name {name!r} in the generated module, which {held} holds"
             )
-    for loop in iterate_loops(graph.steps):
-        _validate_loop_keywords(graph, loop)
+    for body in iterate_body_steps(graph.steps):
+        _validate_loop_keywords(graph, body)
 
 
 def _iterate_module_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
@@ -72,6 +76,15 @@ def _iterate_step_names(step: Step) -> Iterator[tuple[str, str]]:
         yield from _iterate_loop_test_names(step)
     elif isinstance(step, ForEachStep):
         yield LOOP_ITEM_NAME, "the item of a pass of a loop over a list"
+    elif isinstance(step, BranchesStep):
+        yield from _iterate_branch_names(step)
+
+
+def _iterate_branch_names(step: BranchesStep) -> Iterator[tuple[str, str]]:
+    yield build_branch_name(step.step_id), f"the body of the branches step {step.step_id!r}"
+    yield BRANCH_START_NAME, "the network that every branch starts from"
+    for name in step.over:
+        yield name, f"the branch value {name!r} of the branches step {step.step_id!r}"
 
 
 def _iterate_loop_test_names(loop: LoopStep) -> Iterator[tuple[str, str]]:
@@ -90,7 +103,7 @@ def _iterate_condition_parts(graph: WorkflowGraph) -> Iterator[object]:
                 yield from iterate_condition_parts(check.condition)
 
 
-def _validate_loop_keywords(graph: WorkflowGraph, loop: Loop) -> None:
+def _validate_loop_keywords(graph: WorkflowGraph, loop: BodyStep) -> None:
     called, keywords = _LOOP_CALLS[type(loop)]
     for variable in graph.list_loop_variables(loop):
         if variable.name in keywords:

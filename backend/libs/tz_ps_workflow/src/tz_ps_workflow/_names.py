@@ -10,6 +10,8 @@ LOOP_INPUT_NAME: Final = "loop_input"
 
 LOOP_ITEM_NAME: Final = "loop_item"
 
+BRANCH_START_NAME: Final = "branch_start"
+
 CURRENT_PASS_NAME: Final = "current_pass"
 
 # The method and the field of LoopPass that a loop test reads.
@@ -25,6 +27,7 @@ _RUN_KEYWORDS: Final = frozenset({"project", "solve_params", "up_to"})
 
 _OUTPUT_SUFFIX: Final = "_output"
 _PASS_SUFFIX: Final = "_pass"
+_BRANCH_SUFFIX: Final = "_branch"
 _HYPHENATED: Final = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 _UNDERSCORED: Final = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 
@@ -95,6 +98,15 @@ def build_previous_name(step_id: str, attributes: tuple[str, ...]) -> str:
 
 def build_pass_name(loop_id: str) -> str:
     return f"{build_python_name(loop_id)}{_PASS_SUFFIX}"
+
+
+def build_branch_name(branches_id: str) -> str:
+    return f"{build_python_name(branches_id)}{_BRANCH_SUFFIX}"
+
+
+def parse_branch_name(branch_name: str) -> str:
+    """The id of the branches step whose body function ``build_branch_name`` names."""
+    return parse_python_name(branch_name.removesuffix(_BRANCH_SUFFIX))
 
 
 def parse_pass_name(pass_name: str) -> str:

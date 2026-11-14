@@ -37,6 +37,21 @@ class LoopItem(Comparable):
 
 
 @dataclass(frozen=True)
+class BranchStart(Comparable):
+    """The network that every branch of a branches step starts from, which is the output of
+    the step before the branches. Every branch reads the same network, so this is not the
+    input of one branch in the way ``LoopInput()`` is the input of one pass."""
+
+
+@dataclass(frozen=True)
+class BranchValue(Comparable):
+    """One named value of one branch, as ``BranchValue("price")``. ``name`` must be a name of
+    the branches step's ``over``."""
+
+    name: str
+
+
+@dataclass(frozen=True)
 class PassNumber(Comparable):
     """Counts from 1."""
 
@@ -56,6 +71,6 @@ class Previous(Comparable):
             )
 
 
-Reference: TypeAlias = Var | Output | LoopInput | LoopItem
+Reference: TypeAlias = Var | Output | LoopInput | LoopItem | BranchStart | BranchValue
 
 PassRead: TypeAlias = PassNumber | Previous
