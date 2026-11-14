@@ -14,10 +14,10 @@ def list_saved_versions(project: str, workflow_name: str) -> list[SavedStepOutpu
     saves = store.list_saved_step_outputs(
         SavedStepOutputFilter(project=project, workflow_name=workflow_name)
     )
-    return _move_each_to_its_current_name(saves) if saves else []
+    return _build_saves_under_their_current_names(saves) if saves else []
 
 
-def _move_each_to_its_current_name(saves: list[SavedStepOutput]) -> list[SavedStepOutput]:
+def _build_saves_under_their_current_names(saves: list[SavedStepOutput]) -> list[SavedStepOutput]:
     """The row holds the name the save wrote, so a rename since then has moved it. The two
     alias lists are read once, because each read is the whole history of renames."""
     warehouse = get_warehouse()

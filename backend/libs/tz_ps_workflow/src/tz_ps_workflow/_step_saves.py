@@ -84,7 +84,7 @@ def _record_save(saved: NetworkRef, authored_by: AuthoringStep, store: WorkflowR
     )
 
 
-def pin_to_the_current_version(base: NetworkRef) -> NetworkRef:
+def build_pinned_reference(base: NetworkRef) -> NetworkRef:
     """A save from outside a run takes the version that is current when it starts, because
     no run pinned the reference."""
     if base.version_id is not None:
