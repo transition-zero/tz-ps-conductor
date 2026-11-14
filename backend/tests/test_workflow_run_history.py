@@ -8,9 +8,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import tz_ps_pypsa
 from dbos import DBOS
-from tz_ps_datawarehouse import RunFilter, WorkflowRunNotFoundError
+from tz_ps_datawarehouse import RunFilter, RunRequest, WorkflowRunNotFoundError
 from tz_ps_durable_runner.runtime import build_run_workflow_id
 from tz_ps_models import (
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
     NetworkRef,
     ObjectKey,
     RunRetention,
@@ -252,3 +255,73 @@ def test_a_discarded_run_leaves_no_durable_workflow_of_its_solves() -> None:
 
     # Assert
     assert DBOS.list_workflows(workflow_ids=solve_workflows) == []
+
+
+def test_a_run_whose_solve_is_still_running_is_kept_until_that_solve_ends() -> None:
+    """A cancelled run records its end while its solve runs on, so deleting it would
+    delete the rows that the running solve records its outcome into."""
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    store = get_workflow_run_store()
+    request = WorkflowRunRequest(
+        project="Demo", workflow_name="raise-gas", code_hash="abc", values={}
+    )
+    store.create("cancelled", request, executor_id="executor-1")
+    store.mark_running("cancelled")
+    store.record_outcome("cancelled", "executor-1", WorkflowRunStatus.CANCELLED)
+    solve = get_runner().runs.submit(_build_handover_request(), workflow_run_id="cancelled")
+
+    # Act
+    kept = _build_engine().discard_expired_runs(_EVERY_RUN, _at_the_end_of("cancelled", days=31))
+
+    # Assert
+    assert kept == []
+    assert store.get("cancelled").run_id == "cancelled"
+    assert get_runner().runs.exists(solve.run_id)
+
+
+def test_the_next_sweep_discards_the_run_once_its_solve_has_ended() -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    store = get_workflow_run_store()
+    request = WorkflowRunRequest(
+        project="Demo", workflow_name="raise-gas", code_hash="abc", values={}
+    )
+    store.create("cancelled", request, executor_id="executor-1")
+    store.mark_running("cancelled")
+    store.record_outcome("cancelled", "executor-1", WorkflowRunStatus.CANCELLED)
+    solve = get_runner().runs.submit(_build_handover_request(), workflow_run_id="cancelled")
+    engine = _build_engine()
+    assert engine.discard_expired_runs(_EVERY_RUN, _at_the_end_of("cancelled", days=31)) == []
+
+    # Act
+    get_runner().runs.mark_cancelled(get_runner().runs.get_latest_job(solve.run_id).job_id)
+
+    # Assert
+    assert engine.discard_expired_runs(_EVERY_RUN, _at_the_end_of("cancelled", days=31)) == [
+        "cancelled"
+    ]
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get("cancelled")
+
+
+def _build_handover_request() -> RunRequest:
+    keys = HandoverKeys(
+        topology=ObjectKey("workflow-run/cancelled/solve/input/topology.json"),
+        series=ObjectKey("workflow-run/cancelled/solve/input/series.parquet"),
+    )
+    target = HandoverKeys(
+        topology=ObjectKey("workflow-run/cancelled/solve/output/topology.json"),
+        series=ObjectKey("workflow-run/cancelled/solve/output/series.parquet"),
+    )
+    return RunRequest(
+        input=HandoverInput(framework="pypsa", keys=keys),
+        target=HandoverTarget(keys=target),
+        method="optimize",
+    )
+
+
+def _at_the_end_of(run_id: str, *, days: int) -> datetime:
+    finished = get_workflow_run_store().get(run_id).finished_at
+    assert finished is not None
+    return finished + timedelta(days=days)

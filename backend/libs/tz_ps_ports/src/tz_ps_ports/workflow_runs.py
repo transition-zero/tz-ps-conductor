@@ -22,6 +22,12 @@ class WorkflowRunDeletions(Protocol):
         """Deletes the durable workflow of the run itself, with its children."""
         ...
 
+    def has_live_solves(self, workflow_run_id: str) -> bool:
+        """True while a solve of the run has a job that has not ended. A cancelled run
+        records its end while its solve runs on, so a deletion then would delete the rows
+        that the solve records its outcome into."""
+        ...
+
 
 class WorkflowRuns(Protocol):
     """Satisfied by the engine of ``tz_ps_workflow``, which announces it in the

@@ -136,6 +136,10 @@ class Runner:
             self._dispatch(submission.job_id, request)
         return submission.run_id
 
+    def has_live_runs_of_workflow(self, workflow_run_id: str) -> bool:
+        """True while a solve run of the workflow run has a job that has not ended."""
+        return bool(self.runs.list(RunFilter(workflow_run_id=workflow_run_id, is_in_flight=True)))
+
     def delete_runs_of_workflow(self, workflow_run_id: str) -> None:
         """Deletes each solve run that the workflow run started."""
         for view in self.runs.list(RunFilter(workflow_run_id=workflow_run_id)):

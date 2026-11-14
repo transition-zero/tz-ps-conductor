@@ -143,5 +143,8 @@ class _NoDeletions:
     def discard_workflow_run(self, workflow_run_id: str) -> None:
         pass
 
+    def has_live_solves(self, workflow_run_id: str) -> bool:
+        return False
+
 
 NO_DELETIONS: Final[WorkflowRunDeletions] = _NoDeletions()

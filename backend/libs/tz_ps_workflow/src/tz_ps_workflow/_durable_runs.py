@@ -63,12 +63,23 @@ class WorkflowEngine:
             _record_fault(store, record, fault)
 
     def discard_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
-        expired = self._store.list_expired_runs(retention, now)
-        for run_id in expired:
-            self._discard_run(run_id)
-        if expired:
-            logger.info("deleted %d expired workflow runs", len(expired))
-        return expired
+        discarded = [
+            run_id
+            for run_id in self._store.list_expired_runs(retention, now)
+            if self._discard_unless_a_solve_runs(run_id)
+        ]
+        if discarded:
+            logger.info("deleted %d expired workflow runs", len(discarded))
+        return discarded
+
+    def _discard_unless_a_solve_runs(self, run_id: str) -> bool:
+        """Answers whether the run went. A run that a solve still writes to is left for
+        the next sweep."""
+        if self._deletions.has_live_solves(run_id):
+            logger.info("keeping expired workflow run %r while a solve of it runs", run_id)
+            return False
+        self._discard_run(run_id)
+        return True
 
     def _discard_run(self, run_id: str) -> None:
         """The record goes last, so a crash leaves the next sweep to finish the run."""

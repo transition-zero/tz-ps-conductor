@@ -21,3 +21,6 @@ class RunnerWorkflowRunDeletions:
 
     def discard_workflow_run(self, workflow_run_id: str) -> None:
         self.get_executor().discard_workflow_run(workflow_run_id)
+
+    def has_live_solves(self, workflow_run_id: str) -> bool:
+        return self.get_runner().has_live_runs_of_workflow(workflow_run_id)
