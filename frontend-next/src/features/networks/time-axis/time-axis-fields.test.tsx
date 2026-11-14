@@ -7,6 +7,7 @@ import {
 	timeAxisTimesteps,
 } from "@/features/networks/time-axis/utils";
 import {
+	act,
 	fireEvent,
 	renderWithQuery,
 	screen,
@@ -213,6 +214,77 @@ test("a file still being read leaves nothing to create from", async () => {
 	// Assert
 	expect(screen.getByText("slow.csv")).toBeInTheDocument();
 	expect(validity.at(-1)).toBe(false);
+});
+
+function heldFile(name: string, text: string) {
+	let release: () => void = () => {};
+	const file = new File([text], name, { type: "text/csv" });
+	file.text = () =>
+		new Promise<string>((resolve) => {
+			release = () => resolve(text);
+		});
+	return { file, release: () => release() };
+}
+
+async function upload(user: ReturnType<typeof userEvent.setup>, file: File) {
+	await user.upload(
+		screen.getByLabelText("Timestep labels file", { selector: "input" }),
+		file,
+	);
+}
+
+test("a read that finishes after a newer file was chosen leaves the newer file's labels", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const first = heldFile("a.csv", "a1\na2\n");
+	await user.click(screen.getByRole("button", { name: "Upload CSV" }));
+	await upload(user, first.file);
+	await upload(user, new File(["b1\nb2\nb3\n"], "b.csv", { type: "text/csv" }));
+	await screen.findByText(/3 steps/);
+
+	// Act
+	await act(async () => first.release());
+
+	// Assert
+	expect(latest.file?.name).toBe("b.csv");
+	expect(timeAxisTimesteps(latest)).toEqual(["b1", "b2", "b3"]);
+});
+
+test("a read that finishes after the mode changed keeps the mode", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const held = heldFile("a.csv", "a1\na2\n");
+	await user.click(screen.getByRole("button", { name: "Upload CSV" }));
+	await upload(user, held.file);
+	await user.click(screen.getByRole("button", { name: "None" }));
+
+	// Act
+	await act(async () => held.release());
+
+	// Assert
+	expect(latest.mode).toBe("none");
+});
+
+test("a file that cannot be read says so and leaves nothing to create from", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const file = new File(["t1"], "broken.csv", { type: "text/csv" });
+	file.text = () => Promise.reject(new Error("denied"));
+	await user.click(screen.getByRole("button", { name: "Upload CSV" }));
+
+	// Act
+	await upload(user, file);
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"The file could not be read.",
+	);
+	expect(screen.getByRole("button", { name: "Change" })).toBeEnabled();
+	expect(validity.at(-1)).toBe(false);
+	expect(timeAxisTimesteps(latest)).toBeUndefined();
 });
 
 test("a file that cannot be parsed shows its row's problem", async () => {

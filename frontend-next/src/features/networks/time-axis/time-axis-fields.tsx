@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useId, useRef } from "react";
+import { type RefObject, useEffect, useId, useRef } from "react";
 import {
 	everyProblem,
 	isUnderADay,
@@ -128,6 +128,8 @@ export function TimeAxisFields({
 }) {
 	const { t } = useLingui();
 	const id = useId();
+	const latest = useRef(value);
+	latest.current = value;
 	const isValid = timeAxisProblem(value) === undefined;
 	useEffect(() => {
 		onValidityChange?.(isValid);
@@ -232,7 +234,12 @@ export function TimeAxisFields({
 					{t`No time axis for now. You can add one later.`}
 				</p>
 			) : value.mode === "csv" ? (
-				<CsvLabels value={value} onChange={onChange} errorId={errorId} />
+				<CsvLabels
+					value={value}
+					latest={latest}
+					onChange={onChange}
+					errorId={errorId}
+				/>
 			) : (
 				<>
 					<div className={ROW}>
@@ -445,10 +452,12 @@ function columnName(table: CsvTable, index: number, fallback: string) {
 
 function CsvLabels({
 	value,
+	latest,
 	onChange,
 	errorId,
 }: {
 	value: TimeAxisValue;
+	latest: RefObject<TimeAxisValue>;
 	onChange: (value: TimeAxisValue) => void;
 	errorId: string;
 }) {
@@ -468,14 +477,24 @@ function CsvLabels({
 			labels: undefined,
 		};
 		onChange(cleared);
-		void next?.text().then((text) => {
-			const read = parseCsv(text);
-			onChange({
-				...cleared,
-				table: "problem" in read ? undefined : read,
-				labels: "problem" in read ? read : readLabels(read, 0),
-			});
-		});
+		const settle = (read: Pick<TimeAxisValue, "table" | "labels">) => {
+			if (latest.current.file === next)
+				onChange({ ...latest.current, ...read });
+		};
+		void next?.text().then(
+			(text) => {
+				const read = parseCsv(text);
+				settle({
+					table: "problem" in read ? undefined : read,
+					labels: "problem" in read ? read : readLabels(read, 0),
+				});
+			},
+			() =>
+				settle({
+					table: undefined,
+					labels: { problem: t`The file could not be read.` },
+				}),
+		);
 	};
 
 	return (
