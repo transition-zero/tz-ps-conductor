@@ -191,11 +191,15 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         validate_storable_text(note)
         return await self._write_held_run(run_id, STATEMENTS.build_note(run_id, held_by, note))
 
-    async def record_cancel_request(self, run_id: str) -> RecordResult:
-        result = await self._write_held_run(run_id, STATEMENTS.build_cancel_request(run_id))
-        if result is RecordResult.APPLIED:
-            logger.info("a cancel of workflow run %r is requested", run_id)
-        return result
+    async def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        async with self._engine.begin() as connection:
+            marking = await connection.execute(STATEMENTS.build_cancel_request(run_id))
+            if not marking.rowcount:
+                await _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+            ending = await connection.execute(STATEMENTS.build_unheld_cancel(run_id, since))
+        logger.info("workflow run %r was cancelled; ended here: %s", run_id, bool(ending.rowcount))
+        return RecordResult.APPLIED
 
     async def _write_held_run(self, run_id: str, write: Update) -> RecordResult:
         async with self._engine.begin() as connection:

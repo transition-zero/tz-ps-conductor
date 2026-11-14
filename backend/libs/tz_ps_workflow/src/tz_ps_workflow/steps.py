@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import operator
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Final
@@ -19,10 +20,11 @@ from tz_ps_models import (
     UnpinnedNetworkError,
 )
 from tz_ps_models.values import is_series_value
+from tz_ps_runner import RunWritingResultsError, SolveRun
 
 from tz_ps_composer import ComponentHandle, Network, Project
 from tz_ps_workflow._changes import AttributeChange
-from tz_ps_workflow._engine import get_current_step
+from tz_ps_workflow._engine import CurrentStep, RunCancelledError, get_current_step
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
 from tz_ps_workflow._solve_handovers import build_solve_handovers
@@ -38,7 +40,12 @@ from tz_ps_workflow.errors import (
     UnsetAttributeError,
 )
 
+logger = logging.getLogger(__name__)
+
 _SAVE_TITLE: Final = "workflow save"
+
+# How often a solve step looks for a cancel of its run while it waits.
+_CANCEL_POLL_SECONDS: Final = 1.0
 
 
 @dataclass(frozen=True)
@@ -174,7 +181,8 @@ async def solve(
         params=solve_params,
         idempotency_key=handovers.idempotency_key,
     )
-    outcome = (await run).find_outcome()
+    await _solve_unless_cancelled(run, current)
+    outcome = run.find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
     return await asyncio.to_thread(
@@ -205,6 +213,39 @@ def save(
     if as_new_network is not None and as_new_version_of is None:
         return _save_as_new_network(net, as_new_network, title, authored_by)
     raise SaveTargetError("save takes exactly one of as_new_version_of and as_new_network")
+
+
+async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
+    """Waits for the network run, and stops it when the workflow run is cancelled, so a
+    cancel does not wait out a long solve (decision 6 of #1439)."""
+    solving = asyncio.ensure_future(_run_to_its_end(run))
+    while True:
+        await asyncio.wait({solving}, timeout=_CANCEL_POLL_SECONDS)
+        if solving.done():
+            await solving
+            return
+        if await asyncio.to_thread(current.is_cancel_requested):
+            await _cancel_the_solve(solving, run, current.step_key)
+            return
+
+
+async def _cancel_the_solve(solving: Awaitable[None], run: SolveRun, step_key: str) -> None:
+    """Cancels the network run and raises, so the step reads cancelled and the run ends
+    cancelled. A solve that began to write its results refuses the cancel and runs to its
+    end, which decision 6 of #1439 keeps: its result stands, and the run stops before the
+    next step."""
+    try:
+        await asyncio.to_thread(run.cancel)
+    except RunWritingResultsError:
+        logger.info("run %r began to write its results, so the cancel lets it end", run.run_id)
+        await solving
+        return
+    await solving
+    raise RunCancelledError(f"the run was cancelled while the step {step_key!r} was solving")
+
+
+async def _run_to_its_end(run: SolveRun) -> None:
+    await run
 
 
 def _build_solve_result(
