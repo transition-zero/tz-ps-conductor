@@ -52,6 +52,20 @@ test("a byte order mark, CRLF line ends and spaces around a label are dropped", 
 	});
 });
 
+test.each([
+	["a tab", "winter;peak\t1\nsummer;night\t2"],
+	["a pipe", "winter;peak|1\nsummer;night|2"],
+])("%s file keeps a semicolon inside its labels", (_, text) => {
+	// Act
+	const read = labelsOf(text);
+
+	// Assert
+	expect(read).toEqual({
+		labels: ["winter;peak", "summer;night"],
+		header: undefined,
+	});
+});
+
 test("a quoted label keeps its comma", () => {
 	// Act
 	const read = labelsOf('"week 1, Monday"\n"week 1, Tuesday"');

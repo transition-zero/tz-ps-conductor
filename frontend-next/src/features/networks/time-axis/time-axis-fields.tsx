@@ -585,6 +585,7 @@ function RowsPreview({ table, column }: { table: CsvTable; column: number }) {
 	const { t, i18n } = useLingui();
 	const shown = table.rows.slice(0, PREVIEW_ROWS);
 	const total = table.rows.length;
+	const columnNumbers = Array.from({ length: table.columns }, (_, i) => i);
 	return (
 		<div className="overflow-hidden rounded-lg border bg-card">
 			<ScrollArea orientation="horizontal">
@@ -595,13 +596,12 @@ function RowsPreview({ table, column }: { table: CsvTable; column: number }) {
 								<td className="w-10 px-2.5 py-1 text-end text-muted-foreground">
 									{row}
 								</td>
-								{Array.from({ length: table.columns }, (_, index) => (
+								{columnNumbers.map((number) => (
 									<td
-										// biome-ignore lint/suspicious/noArrayIndexKey: columns have no identity beyond their position
-										key={index}
-										className={`px-2.5 py-1 whitespace-nowrap ${index === column ? "font-medium" : "text-muted-foreground"}`}
+										key={number}
+										className={`px-2.5 py-1 whitespace-nowrap ${number === column ? "font-medium" : "text-muted-foreground"}`}
 									>
-										{cells[index] ?? ""}
+										{cells[number] ?? ""}
 									</td>
 								))}
 							</tr>

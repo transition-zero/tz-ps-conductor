@@ -45,7 +45,7 @@ function holdsValue(rows: readonly string[][], delimiter: string): boolean {
 // file whose every row splits into the same number of cells, two or more, on `;` is
 // read as `;` when one of them reads as a value there, or, at two cells a row, when
 // no cell read on `,` is a value. A comma file whose text cells hold semicolons splits
-// evenly on `;` too, but its values are read on `,`.
+// evenly on `;` too, but its values are read on `,`. A detected tab or pipe is kept.
 function isEvenOnSemicolon(text: string): boolean {
 	const { data, errors } = Papa.parse<string[]>(text, {
 		delimiter: ";",
@@ -82,7 +82,7 @@ export function parseCsv(text: string): CsvRead {
 		skipEmptyLines: "greedy",
 		preview: 20,
 	}).meta.delimiter;
-	const delimiter = isEvenOnSemicolon(text) ? ";" : guess;
+	const delimiter = guess === "," && isEvenOnSemicolon(text) ? ";" : guess;
 	const parsed = Papa.parse<string[]>(text, {
 		delimiter,
 		skipEmptyLines: false,
