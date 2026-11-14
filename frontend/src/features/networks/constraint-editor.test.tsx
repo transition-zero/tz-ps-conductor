@@ -1856,3 +1856,28 @@ test("typing fast sends one check and reads each named type's fields once", asyn
 	expect(sent).toEqual(["sum(Generator.p) + sum(Link.p_nom) <= 4000"]);
 	expect([...read].sort()).toEqual(["generators", "links"]);
 });
+
+test.each(["Meta", "Control"])(
+	"%s+Enter in the expression submits the form instead of picking the offered completion",
+	async (modifier) => {
+		// Arrange
+		const written = serveNetwork();
+		const { dialog, box } = await openAddDialog();
+		await userEvent.type(within(dialog).getByLabelText("Name"), "Gas cap");
+		await userEvent.type(box, "sum(Li");
+		expect(optionTexts()).toEqual(["Line", "Link"]);
+
+		// Act
+		await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+		// Assert
+		await waitFor(() => expect(written).toHaveLength(1));
+		expect(written).toEqual([
+			{
+				constraints: [
+					{ name: "Gas cap", expression: "sum(Li)", description: "" },
+				],
+			},
+		]);
+	},
+);
