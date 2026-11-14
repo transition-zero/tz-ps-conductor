@@ -189,6 +189,19 @@ const ROWS: Row[] = [
 		offers: { years: false, between: false, finer: true },
 	},
 	{
+		name: "the value-at-the-timestep choice is ignored for a file that is not finer than the axis",
+		file: csv([
+			["2030-01-01T00:00", "0"],
+			["2030-01-01T03:00", "3"],
+			["2030-01-01T06:00", "6"],
+		]),
+		axis: hours("2030-01-01T01:00", 2, 3),
+		choices: { ...LINE, finer: "timestep" },
+		values: [3, 6],
+		notes: [],
+		offers: { years: false, between: false, finer: false },
+	},
+	{
 		name: "a timestep with no value of its own is filled from the file's values around it",
 		file: csv([
 			["2030-01-01T00:00", "0"],

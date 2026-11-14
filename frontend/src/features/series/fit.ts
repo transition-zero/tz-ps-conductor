@@ -691,6 +691,8 @@ export function fitTable(
 			problem: `No row of ${source === undefined ? "the file" : "the source network"} is on the network's timesteps.`,
 		};
 	}
+	const finer =
+		layout.file.kind === "dated" && layout.file.finer ? choices.finer : "mean";
 	const columns = values.map((column) =>
 		fitColumn(
 			layout,
@@ -698,7 +700,7 @@ export function fitTable(
 			headers?.[column] || undefined,
 			table.delimiter,
 			choices.between,
-			choices.finer,
+			finer,
 		),
 	);
 	return {
