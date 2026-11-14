@@ -72,6 +72,7 @@ import type {
 } from '../model';
 
 import {
+  getCancelWorkflowRunResponseMock,
   getCreateWorkflowRunResponseMock,
   getGetWorkflowRunGraphResponseMock,
   getGetWorkflowRunResponseMock,
@@ -81,7 +82,7 @@ import {
   getListWorkflowsResponseMock
 } from './workflow-runs.faker.ts';
 
-export { getListWorkflowRunsResponseMock, getListWorkflowsResponseMock, getCreateWorkflowRunResponseMock, getGetWorkflowRunResponseMock, getListWorkflowRunStepsResponseMock, getGetWorkflowRunGraphResponseMock, getListWorkflowRunNodesResponseMock } from './workflow-runs.faker.ts';
+export { getListWorkflowRunsResponseMock, getListWorkflowsResponseMock, getCreateWorkflowRunResponseMock, getGetWorkflowRunResponseMock, getCancelWorkflowRunResponseMock, getListWorkflowRunStepsResponseMock, getGetWorkflowRunGraphResponseMock, getListWorkflowRunNodesResponseMock } from './workflow-runs.faker.ts';
 
 
 export const getListWorkflowRunsMockHandler = (overrideResponse?: WorkflowRunPage | ((info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => Promise<WorkflowRunPage> | WorkflowRunPage), options?: RequestHandlerOptions) => {
@@ -132,6 +133,18 @@ export const getGetWorkflowRunMockHandler = (overrideResponse?: WorkflowRun | ((
   }, options)
 }
 
+export const getCancelWorkflowRunMockHandler = (overrideResponse?: WorkflowRun | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<WorkflowRun> | WorkflowRun), options?: RequestHandlerOptions) => {
+  return http.post<{ id: string }>('*/workflow-runs/:id/cancel', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCancelWorkflowRunResponseMock(),
+      { status: 202
+      })
+  }, options)
+}
+
 export const getListWorkflowRunStepsMockHandler = (overrideResponse?: WorkflowRunStepPage | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<WorkflowRunStepPage> | WorkflowRunStepPage), options?: RequestHandlerOptions) => {
   return http.get<{ id: string }>('*/workflow-runs/:id/steps', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
 
@@ -172,6 +185,7 @@ export const getWorkflowRunsMock = () => [
   getListWorkflowsMockHandler(),
   getCreateWorkflowRunMockHandler(),
   getGetWorkflowRunMockHandler(),
+  getCancelWorkflowRunMockHandler(),
   getListWorkflowRunStepsMockHandler(),
   getGetWorkflowRunGraphMockHandler(),
   getListWorkflowRunNodesMockHandler()

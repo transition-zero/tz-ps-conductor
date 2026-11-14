@@ -826,7 +826,96 @@ export function useGetWorkflowRunSuspense<TData = Awaited<ReturnType<typeof getW
 
 
 
-export const getListWorkflowRunStepsUrl = (id: string,
+export const getCancelWorkflowRunUrl = (id: string,) => {
+
+
+
+
+  return `/workflow-runs/${encodeURIComponent(String(id))}/cancel`
+}
+
+/**
+ * Cancels a queued or running workflow run. The run stops before its next step, and
+ * the solve it runs now, if any, stops within a second or so, which is why the
+ * answer is 202. A step that is not a solve runs to its end and keeps its output.
+ *
+ * A run that no live process holds reads `cancelled` at once, so a run waiting for a
+ * process with its step package does not hold its workflow for good.
+ *
+ * Cancelling a run that has ended changes nothing, and answers the run as it ended.
+ * @summary Cancel a workflow run.
+ */
+export const cancelWorkflowRun = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowRun> => {
+
+  return customFetch<WorkflowRun>(getCancelWorkflowRunUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCancelWorkflowRunMutationKey = () => ['cancelWorkflowRun'] as const;
+
+export const getCancelWorkflowRunMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelWorkflowRun>>, TError,CancelWorkflowRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelWorkflowRun>>, TError,CancelWorkflowRunMutationVariables, TContext> => {
+
+const mutationKey = getCancelWorkflowRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelWorkflowRun>>, CancelWorkflowRunMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelWorkflowRun(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelWorkflowRunMutationResult = NonNullable<Awaited<ReturnType<typeof cancelWorkflowRun>>>
+
+    export type CancelWorkflowRunMutationError = ErrorType<Error>
+    export type CancelWorkflowRunMutationVariables = {id: string}
+
+    /**
+ * Cancels a queued or running workflow run. The run stops before its next step, and
+ * the solve it runs now, if any, stops within a second or so, which is why the
+ * answer is 202. A step that is not a solve runs to its end and keeps its output.
+ *
+ * A run that no live process holds reads `cancelled` at once, so a run waiting for a
+ * process with its step package does not hold its workflow for good.
+ *
+ * Cancelling a run that has ended changes nothing, and answers the run as it ended.
+ * @summary Cancel a workflow run.
+ */
+export const useCancelWorkflowRun = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelWorkflowRun>>, TError,CancelWorkflowRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancelWorkflowRun>>,
+        TError,
+        CancelWorkflowRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelWorkflowRunMutationOptions(options), queryClient);
+    }
+    export const getListWorkflowRunStepsUrl = (id: string,
     params?: ListWorkflowRunStepsParams,) => {
   const normalizedParams = new URLSearchParams();
 
