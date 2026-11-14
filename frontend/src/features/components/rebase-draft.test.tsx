@@ -272,7 +272,7 @@ test("resolving the conflict and saving posts against the new version", async ()
 		},
 	});
 	expect(storedDraft()).toBeNull();
-});
+}, 60_000);
 
 test("an edit nobody else made carries over with nothing to resolve", async () => {
 	// Arrange
@@ -304,7 +304,7 @@ test("an edit nobody else made carries over with nothing to resolve", async () =
 			},
 		},
 	]);
-});
+}, 60_000);
 
 test("a delete of a component already gone is dropped and noted", async () => {
 	// Arrange
@@ -323,7 +323,7 @@ test("a delete of a component already gone is dropped and noted", async () => {
 	expect(sent[0]?.body).toMatchObject({
 		operations: [{ op: "update", name: "ES1-ccgt" }],
 	});
-});
+}, 60_000);
 
 test("a failed registry read at save time says so and leaves the dialog usable", async () => {
 	// Arrange

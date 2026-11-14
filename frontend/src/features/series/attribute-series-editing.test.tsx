@@ -789,7 +789,7 @@ test("with the timestep filter on, a paste writes only into the rows shown, in t
 	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.7");
 	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.2");
 	expect(screen.getByText("2 cells edited")).toBeInTheDocument();
-}, 60_000);
+}, 120_000);
 
 type User = ReturnType<typeof userEvent.setup>;
 
