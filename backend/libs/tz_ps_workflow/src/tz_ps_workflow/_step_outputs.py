@@ -117,7 +117,7 @@ class _Place:
     prefix: str
     run_prefix: str
 
-    def go_to(self, part: str) -> _Place:
+    def build_inside(self, part: str) -> _Place:
         return _Place(f"{self.prefix}/{part}", self.run_prefix)
 
     def holds(self, keys: HandoverKeys) -> bool:
@@ -192,7 +192,7 @@ def _build_class_name(model_class: type[BaseModel]) -> str:
 
 def _write_fields(model: BaseModel, place: _Place) -> JsonValue:
     return {
-        name: _write_value(getattr(model, name), field.annotation, place.go_to(name))
+        name: _write_value(getattr(model, name), field.annotation, place.build_inside(name))
         for name, field in type(model).model_fields.items()
     }
 
