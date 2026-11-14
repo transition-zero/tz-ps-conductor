@@ -54,8 +54,12 @@ def _kill_the_child_in_the_last_branch(state_dir: Path) -> Iterator[_KilledChild
     """Answers the run id and the child's process id once it blocks in the last branch."""
     child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir)])
     try:
+        # Both files: the workflow writes the sentinel on a thread of its own, so it can
+        # come before the child's main thread has written the run id.
+        run_id_path = state_dir / workflow_branch_child.RUN_ID
         wait_until((state_dir / workflow_branch_child.SENTINEL).exists)
-        run_id = (state_dir / workflow_branch_child.RUN_ID).read_text(encoding="utf-8")
+        wait_until(run_id_path.exists)
+        run_id = run_id_path.read_text(encoding="utf-8")
         yield _KilledChild(run_id, child.pid)
     finally:
         # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.

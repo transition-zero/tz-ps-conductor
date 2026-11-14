@@ -161,8 +161,9 @@ class _ActiveRun:
         self, run: BranchRun, branch: Branch, pool: ThreadPoolExecutor, record_began: asyncio.Event
     ) -> BranchOutcome[object]:
         self.report.record_pass_started(branch.row_key, dict(branch.stored_values))
+        attempt = _ThisAttempt()
         try:
-            output = await self._record_branch(run, branch, pool, record_began)
+            output = await self._record_branch(run, branch, pool, record_began, attempt)
         except StepNotRecordedError:
             raise
         except RunCancelledError as cancelled:
@@ -174,8 +175,16 @@ class _ActiveRun:
         except Exception as error:
             self.report.record_step_failed(branch.row_key, error)
             return _build_failed_outcome(branch, error)
-        self.report.record_pass_ended(branch.row_key, StepStatus.SUCCEEDED)
+        self._record_branch_ended(branch.row_key, attempt)
         return _build_ended_outcome(branch, self.report.get_step(branch.row_key), output)
+
+    def _record_branch_ended(self, row_key: str, attempt: _ThisAttempt) -> None:
+        """A branch that replayed ran no step, so the report holds none of its children and
+        its end comes from the row that the attempt which ran it wrote."""
+        if attempt.has_output:
+            self.report.record_pass_ended(row_key, StepStatus.SUCCEEDED)
+            return
+        self.report.record_pass_replayed(row_key)
 
     async def _record_branch(
         self,
@@ -183,9 +192,9 @@ class _ActiveRun:
         branch: Branch,
         pool: ThreadPoolExecutor,
         record_began: asyncio.Event,
+        attempt: _ThisAttempt,
     ) -> object:
         """The recorder keeps the JSON record of the branch's output, never the output."""
-        attempt = _ThisAttempt()
 
         async def run_and_write() -> str:
             # The recorder has taken this branch's place, so the next branch may take its own.
