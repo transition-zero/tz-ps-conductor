@@ -33,7 +33,7 @@ from tz_ps_workflow._constraints import (
     get_bound,
     get_constraint_index,
 )
-from tz_ps_workflow._engine import get_current_step
+from tz_ps_workflow._engine import get_active_report_recorder, get_current_step
 from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._reports import Report
@@ -383,8 +383,12 @@ def read_results(
     ),
 )
 def build_report(results: BranchResults[dict[str, float]]) -> Report:
-    """A row that did not succeed holds its status and its reason, and no value."""
-    return build_report_of(get_current_step().step_key, results)
+    """A row that did not succeed holds its status and its reason, and no value. The report
+    goes to the run's store, so it stays with the run and no cache rule can remove it."""
+    step_key = get_current_step().step_key
+    report = build_report_of(step_key, results)
+    get_active_report_recorder(f"the collect step {step_key!r}")(step_key, report.model_dump_json())
+    return report
 
 
 @step(

@@ -13,12 +13,14 @@ from tz_ps_workflow import (
     BranchStart,
     BranchValue,
     Output,
+    ReportNotFoundError,
     StepKeyInBranchError,
     Var,
     Workflow,
     WorkflowRun,
     get_workflow_run,
 )
+from tz_ps_workflow.steps import build_report
 
 _BRANCH_STEPS = '''\
 import threading
@@ -137,6 +139,19 @@ def cancel_the_run(value: float, price: float) -> float:
 @step(name="branches.add_prices", version=1)
 def add_prices(results: object) -> float:
     return float(sum(outcome.output or 0.0 for outcome in results.outcomes))
+
+
+@step(name="branches.read_price", version=1, recovery=Recovery.RECOMPUTE)
+def read_price(value: float, price: float) -> dict[str, float]:
+    if price >= 160.0:
+        raise PriceTooHighError(f"the price {price} is above the cap")
+    return {"total": value + price, "price_eur": price}
+
+
+@step(name="branches.sum_a_column", version=1)
+def sum_a_column(report: object, column: str) -> float:
+    """Calls get_values, so a row with no value fails this step."""
+    return float(sum(report.get_values(column)))
 '''
 
 _PRICES = (80.0, 120.0, 160.0, 200.0)
@@ -445,3 +460,73 @@ def test_a_run_up_to_a_step_inside_a_branch_is_refused(branch_steps: types.Modul
 
     with pytest.raises(StepKeyInBranchError, match="never inside one of its branches"):
         workflow.run(project=RUN_PROJECT, base=1.0, up_to="sweep/2")
+
+
+def _build_collecting_sweep(
+    branch_steps: types.ModuleType, step_name: str = "read_price", after: str | None = None
+) -> Workflow:
+    body = BranchBody().add_step(
+        "price-step", getattr(branch_steps, step_name), BranchStart(), price=BranchValue("price")
+    )
+    workflow = (
+        Workflow("sweep")
+        .add_variable("base", float, default=0.0)
+        .add_step("load", branch_steps.start_at, Var("base"))
+        .add_branches("sweep", over={"price": _PRICES}, max_parallel=4, body=body)
+        .add_step("table", build_report, Output("sweep"))
+    )
+    if after is not None:
+        workflow.add_step(
+            "total", getattr(branch_steps, after), Output("table"), column="price_eur"
+        )
+    return workflow
+
+
+def test_a_report_holds_one_row_for_each_branch_and_reads_back_from_the_store(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Act
+    run = _run(_build_collecting_sweep(branch_steps))
+
+    # Assert
+    report = run.get_report("table")
+    assert run.get_status().status is WorkflowRunStatus.PARTIALLY_SUCCEEDED
+    assert report.columns == ("total", "price_eur")
+    assert [row.row_key for row in report.rows] == ["sweep/1", "sweep/2", "sweep/3", "sweep/4"]
+    assert report.list_values("price_eur") == [80.0, 120.0, None, None]
+    assert [row.reason for row in report.rows][2] == "the price 160.0 is above the cap"
+
+
+def test_a_report_reads_back_through_a_handle_that_this_process_did_not_start(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Arrange
+    run = _run(_build_collecting_sweep(branch_steps))
+
+    # Act
+    reports = get_workflow_run(run.run_id).list_reports()
+
+    # Assert
+    assert [report.step_key for report in reports] == ["table"]
+
+
+def test_a_run_with_no_report_for_a_step_refuses_to_read_one(
+    branch_steps: types.ModuleType,
+) -> None:
+    run = _run(_build_collecting_sweep(branch_steps))
+
+    with pytest.raises(ReportNotFoundError, match="'no-such-step'"):
+        run.get_report("no-such-step")
+
+
+def test_a_step_that_needs_every_value_fails_on_a_row_with_none(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Act
+    run = _run(_build_collecting_sweep(branch_steps, after="sum_a_column"))
+
+    # Assert
+    failed = next(row for row in run.list_step_statuses() if row.step_key == "total")
+    assert run.get_status().status is WorkflowRunStatus.FAILED
+    assert (failed.status, failed.error_type) == (StepStatus.FAILED, "MissingReportValueError")
+    assert failed.error_message is not None and "'sweep/3', 'sweep/4'" in failed.error_message

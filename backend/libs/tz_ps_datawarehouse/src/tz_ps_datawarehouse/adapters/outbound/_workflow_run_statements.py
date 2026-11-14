@@ -55,6 +55,7 @@ class WorkflowRunTables(NamedTuple):
     runs: Table
     steps: Table
     heartbeats: Table
+    reports: Table
 
 
 class WorkflowRunStatements:
@@ -70,6 +71,7 @@ class WorkflowRunStatements:
         self._runs = tables.runs
         self._steps = tables.steps
         self._heartbeats = tables.heartbeats
+        self._reports = tables.reports
         self._serialize_time = serialize_time
         self._build_upsert = build_upsert
 
@@ -165,6 +167,30 @@ class WorkflowRunStatements:
             (self._steps.c.status == StepStatus.NOT_STARTED.value, statement.excluded.started_at),
             else_=self._steps.c.started_at,
         )
+
+    def build_report_upsert(self, run_id: str, step_key: str, report_json: str) -> Insert:
+        """A replay of the collect step writes the same report again."""
+        statement = self._build_upsert(self._reports).values(
+            run_id=run_id,
+            step_key=step_key,
+            report_json=report_json,
+            recorded_at=self._build_now(),
+        )
+        return statement.on_conflict_do_update(
+            index_elements=[self._reports.c.run_id, self._reports.c.step_key],
+            set_={
+                "report_json": statement.excluded.report_json,
+                "recorded_at": statement.excluded.recorded_at,
+            },
+        )
+
+    def build_report_query(self, run_id: str, step_key: str) -> Select[Any]:
+        reports = self._reports
+        return select(reports).where(reports.c.run_id == run_id, reports.c.step_key == step_key)
+
+    def build_reports_query(self, run_id: str) -> Select[Any]:
+        reports = self._reports
+        return select(reports).where(reports.c.run_id == run_id).order_by(reports.c.step_key)
 
     def build_beat_upsert(self, executor_id: str, beat_at: float) -> Insert:
         statement = self._build_upsert(self._heartbeats).values(

@@ -33,7 +33,12 @@ KEYFRAME_TABLES = {"keyframe", "keyframe_component", "keyframe_value"}
 STAGING_TABLES = {"staging_value"}
 RUN_STORE_TABLES = {"runs", "jobs", "run_log_lines", "run_log_restarts"}
 IMPORT_STORE_TABLES = {"imports"}
-WORKFLOW_RUN_STORE_TABLES = {"workflow_runs", "workflow_steps", "executor_heartbeats"}
+WORKFLOW_RUN_STORE_TABLES = {
+    "workflow_runs",
+    "workflow_steps",
+    "workflow_reports",
+    "executor_heartbeats",
+}
 ALEMBIC_VERSION = "alembic_version"
 EVERY_TABLE = (
     SPINE_TABLES
