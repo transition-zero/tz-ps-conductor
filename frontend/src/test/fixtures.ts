@@ -282,6 +282,7 @@ export function workflowRun(
 		submitted_at: "2026-11-20T09:00:00Z",
 		started_at: "2026-11-20T09:00:01Z",
 		finished_at: null,
+		expires_at: null,
 		...overrides,
 	};
 }
@@ -887,8 +888,23 @@ const NETWORK_HISTORY = {
 	},
 } as const satisfies Record<string, Capabilities["network_history"]>;
 
+const RUN_HISTORY = {
+	free: {
+		is_available: false,
+		reason: "free-plan",
+		detail:
+			"The free plan keeps only the latest run of each workflow, for 30 days.",
+	},
+	paid: {
+		is_available: true,
+		reason: "paid-plan",
+		detail: "This plan keeps every run of each workflow, for 30 days.",
+	},
+} as const satisfies Record<string, Capabilities["run_history"]>;
+
 export function capabilities(
 	history: keyof typeof NETWORK_HISTORY = "kept",
+	plan: keyof typeof RUN_HISTORY = "free",
 ): Capabilities {
 	return {
 		network_history: { ...NETWORK_HISTORY[history] },
@@ -897,11 +913,6 @@ export function capabilities(
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
 		},
-		run_history: {
-			is_available: false,
-			reason: "free-plan",
-			detail:
-				"The free plan keeps only the latest run of each workflow, for 30 days.",
-		},
+		run_history: { ...RUN_HISTORY[plan] },
 	};
 }

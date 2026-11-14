@@ -1,3 +1,4 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import {
 	getListNetworksMockHandler,
@@ -15,6 +16,7 @@ import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import {
+	capabilities,
 	network,
 	networkPage,
 	project,
@@ -411,4 +413,71 @@ test("a list that cannot be read says so, and the networks still show", async ()
 	expect(
 		await screen.findByTestId(gridTestId.rowNode("short-of-supply")),
 	).toBeInTheDocument();
+});
+
+function arrangePlan(plan: "free" | "paid") {
+	server.use(getGetCapabilitiesMockHandler(capabilities("kept", plan)));
+}
+
+test("on the free plan the runs say that only the latest run of each workflow is kept", async () => {
+	// Arrange
+	arrangeDemo();
+	arrangePlan("free");
+	arrangeRuns([workflowRun("run-1")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+
+	// Assert
+	expect(await runsSection()).toHaveTextContent(
+		"The free plan keeps only the latest run of each workflow, for 30 days.",
+	);
+});
+
+test("on a paid plan the runs say nothing about the plan", async () => {
+	// Arrange
+	arrangeDemo();
+	arrangePlan("paid");
+	arrangeRuns([workflowRun("run-1")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+
+	// Assert
+	await shownRuns();
+	expect(await runsSection()).not.toHaveTextContent(
+		"keeps only the latest run",
+	);
+});
+
+test("an ended run says the day it is kept until", async () => {
+	// Arrange
+	arrangeDemo();
+	arrangeRuns([
+		workflowRun("run-1", {
+			status: "succeeded",
+			finished_at: "2026-11-20T09:05:00Z",
+			expires_at: "2026-12-20T09:05:00Z",
+		}),
+	]);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+
+	// Assert
+	const [row] = await shownRuns();
+	expect(row).toHaveTextContent("kept until 20 Dec 2026");
+});
+
+test("a run that has not ended says nothing about being kept", async () => {
+	// Arrange
+	arrangeDemo();
+	arrangeRuns([workflowRun("run-1", { status: "running" })]);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+
+	// Assert
+	const [row] = await shownRuns();
+	expect(row).not.toHaveTextContent("kept until");
 });

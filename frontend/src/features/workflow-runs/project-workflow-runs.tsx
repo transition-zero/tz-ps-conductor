@@ -10,11 +10,16 @@ import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRu
 import type { WorkflowRunPage } from "@tz-ps-composer/sdk/generated/model/workflowRunPage";
 import { getListWorkflowRunsQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import { useState } from "react";
+import {
+	capabilitiesQueryOptions,
+	keepsRunHistory,
+} from "#/features/capabilities/capabilities";
 import { formatMoment, formatSolveTime } from "#/features/runs/run-format";
 import { formatCount } from "#/lib/format-number";
 import { PageSection } from "#/ui/components/page-header";
 import { Pager } from "#/ui/components/pager";
 import { Skeleton } from "#/ui/components/skeleton";
+import { KeptUntil } from "./kept-until";
 import {
 	secondsTaken,
 	WorkflowRunPill,
@@ -47,8 +52,17 @@ export function ProjectWorkflowRuns({ project }: { project: string }) {
 			{hasPages(page, runs.data) && (
 				<RunPager page={page} runs={runs.data} onPage={setPage} />
 			)}
+			<PlanNote />
 		</PageSection>
 	);
+}
+
+function PlanNote() {
+	const capabilities = useQuery(capabilitiesQueryOptions()).data;
+	if (keepsRunHistory(capabilities)) {
+		return null;
+	}
+	return <Remark>{capabilities?.run_history.detail ?? ""}</Remark>;
 }
 
 function hasPages(page: number, runs: WorkflowRunPage | undefined): boolean {
@@ -107,6 +121,7 @@ function RunTimes({ run }: { run: WorkflowRun }) {
 		<span className="text-muted-foreground tabular-nums">
 			<time dateTime={start}>{formatMoment(start)}</time>
 			{seconds !== undefined && ` · took ${formatSolveTime(seconds)}`}
+			<KeptUntil run={run} separator=" · " />
 		</span>
 	);
 }

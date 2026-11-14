@@ -3136,7 +3136,16 @@ components:
         A run of a workflow, which a notebook started. A run that the server held before
         runs recorded their project and their workflow name has neither, and answers
         `null` for each.
-      required: [id, name, project, status, note, submitted_at, started_at, finished_at]
+      required:
+        - id
+        - name
+        - project
+        - status
+        - note
+        - submitted_at
+        - started_at
+        - finished_at
+        - expires_at
       properties:
         id: {type: string}
         name:
@@ -3165,6 +3174,14 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the run ended, whatever its status. Null until it does.
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When this server deletes the run for its age. Null until the run ends,
+            because a run that has not ended never ages. On the free plan, which
+            `GET /capabilities` reports as `run_history`, a later run of the same
+            workflow deletes this one before then.
 
     WorkflowRunStatus:
       type: string
