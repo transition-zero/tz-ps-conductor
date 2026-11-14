@@ -433,6 +433,21 @@ def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     assert read == [[cell.strip() for cell in line] for line in datatable[1:]]
 
 
+@then("the report is served as application/json")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None, "no request has been sent"
+    content_type = lifecycle_context.response.headers["content-type"]
+    assert content_type.startswith("application/json"), content_type
+
+
+@then(parsers.parse('the row of branch "{row_key}" collected no value'))
+def _(lifecycle_context: LifecycleContext, row_key: str) -> None:
+    """The whole mapping, not one absent name: a row that did not succeed holds no value at
+    all, so a stray value would otherwise pass."""
+    row = next(held for held in _body(lifecycle_context)["rows"] if held["row_key"] == row_key)
+    assert row["values"] == {}, row["values"]
+
+
 @then(parsers.parse('the report names the columns "{columns}"'))
 def _(lifecycle_context: LifecycleContext, columns: str) -> None:
     assert _body(lifecycle_context)["columns"] == columns.split(", ")

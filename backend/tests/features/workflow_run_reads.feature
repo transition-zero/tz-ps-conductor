@@ -227,19 +227,23 @@ Feature: Reading the workflow runs of a project, and one run with its steps
     And workflow run "sweep" records the report of "table"
     When the report of "table" of workflow run "sweep" is read
     Then the API answers 200
+    And the report is served as application/json
     And the report reads
       | row     | status    | reason                   | price | cost_eur |
       | sweep/1 | succeeded |                          | 80.0  | 10.0     |
       | sweep/2 | failed    | the solve was infeasible | 120.0 |          |
     And the report names the columns "cost_eur"
+    And the row of branch "sweep/2" collected no value
 
   Scenario: A step of a run that holds no report answers 404
     Given workflow run "sweep" of "grid-price-sweep" in project "Demo" is queued
     When the report of "no-such-step" of workflow run "sweep" is read
     Then the API answers 404
+    And the problem is served as application/problem+json
     And the problem is a "workflow-report-not-found"
 
   Scenario: A report of a run that nobody started answers 404
     When the report of "table" of workflow run "no-such-run" is read
     Then the API answers 404
+    And the problem is served as application/problem+json
     And the problem is a "workflow-run-not-found"
