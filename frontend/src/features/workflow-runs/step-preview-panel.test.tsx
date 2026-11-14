@@ -181,3 +181,21 @@ test("the panel saves the output as a new network", async () => {
 		as_new_network: { project: "Demo", name: "data-centre-160" },
 	});
 });
+
+test("the save dialog shows no error before the modeller types a name", async () => {
+	// Arrange
+	answerRun();
+	server.use(
+		getGetWorkflowRunStepPreviewMockHandler(PREVIEW),
+		getListProjectsMockHandler(projectPage([project("Demo")])),
+		getListNetworksMockHandler(networkPage([])),
+	);
+	await openStep("Load");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Save output…" }));
+	const dialog = await screen.findByRole("dialog");
+
+	// Assert
+	expect(dialog).not.toHaveTextContent("Enter a name");
+});
