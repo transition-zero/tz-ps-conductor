@@ -62,6 +62,8 @@ EVERY_MEASURE = (
     "withdrawal",
     "capex",
     "opex",
+    "start_up_cost",
+    "shut_down_cost",
     "revenue",
     "load_weighted_price",
 )

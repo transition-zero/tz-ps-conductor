@@ -31,7 +31,16 @@ _GROUPS = [_NAME, _BUS]
 """PyPSA attributes a branch's flow to the bus of each port, so a branch can have a row
 per port, which sum to its value with ``groupby=False``."""
 
-_WEIGHTING_BY_MEASURE = {"supply": "generators", "withdrawal": "generators", "revenue": "objective"}
+_WEIGHTING_BY_MEASURE: dict[str, str | None] = {
+    "supply": "generators",
+    "withdrawal": "generators",
+    "revenue": "objective",
+    "start_up_cost": None,
+    "shut_down_cost": None,
+}
+
+_OPEX_PARTS = frozenset({"start_up_cost", "shut_down_cost"})
+"""Measures that are one cost type of ``opex``, read from PyPSA with ``cost_types``."""
 
 _OPEX_COST_TYPES_BY_WEIGHTING: dict[str | None, list[str]] = {
     "objective": [
@@ -116,6 +125,8 @@ def _build_measure_frames(
         statistic = partial(
             getattr(network.statistics, _STORAGE_STATISTICS[measure.name]), storage=True
         )
+    elif measure.name in _OPEX_PARTS:
+        statistic = partial(network.statistics.opex, cost_types=[measure.name])
     else:
         statistic = getattr(network.statistics, measure.name)
     if measure.name in _LEFT_OUT:

@@ -653,6 +653,18 @@ export function pypsaMeasures(): FrameworkMeasures {
 				"The operating cost of each component in each timestep.",
 			),
 			measureDescription(
+				"start_up_cost",
+				"currency",
+				overTime,
+				"The start-up cost each component paid in each timestep, which opex includes.",
+			),
+			measureDescription(
+				"shut_down_cost",
+				"currency",
+				overTime,
+				"The shut-down cost each component paid in each timestep, which opex includes.",
+			),
+			measureDescription(
 				"revenue",
 				"currency",
 				overTime,

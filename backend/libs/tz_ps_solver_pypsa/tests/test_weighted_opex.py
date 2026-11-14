@@ -273,3 +273,35 @@ def test_an_over_time_measure_with_no_weighting_is_refused_by_name() -> None:
     # Assert
     assert refused.value.measure == "curtailment"
     assert "'curtailment'" in str(refused.value)
+
+
+@requires_pypsa
+def test_start_up_and_shut_down_costs_are_stored_apart_and_opex_still_holds_them(
+    solve_in_memory: Callable[[NetworkModel], NetworkHandover],
+) -> None:
+    # Arrange
+    model = _build_network({**_COMMITTABLE, "shut_down_cost": 200.0}, "start_up_cost", 300.0)
+
+    # Act
+    solved = solve_in_memory(model)
+
+    # Assert
+    with open_connection(solved, None) as connection:
+        totals = dict(
+            connection.execute(
+                "SELECT name, sum(value) FROM read_parquet('handover://run_values') "
+                "WHERE name IN ('opex', 'start_up_cost', 'shut_down_cost') "
+                "AND component_name = 'unit' AND timestep_index IS NULL GROUP BY name"
+            ).fetchall()
+        )
+        per_timestep = connection.execute(
+            "SELECT timestep_index, sum(value) FROM read_parquet('handover://run_values') "
+            "WHERE name = 'start_up_cost' AND component_name = 'unit' "
+            "AND timestep_index IS NOT NULL GROUP BY ALL ORDER BY timestep_index"
+        ).fetchall()
+    assert totals["start_up_cost"] == pytest.approx(600.0, abs=SOLVE_NOISE)
+    assert totals["shut_down_cost"] == pytest.approx(400.0, abs=SOLVE_NOISE)
+    assert totals["opex"] == pytest.approx(1000.0, abs=SOLVE_NOISE)
+    assert [value for _, value in per_timestep] == pytest.approx(
+        [0.0, 300.0, 0.0, 300.0], abs=SOLVE_NOISE
+    )
