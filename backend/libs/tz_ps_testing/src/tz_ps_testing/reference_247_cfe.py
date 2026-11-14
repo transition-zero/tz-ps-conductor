@@ -73,7 +73,7 @@ def add_ci(network: pypsa.Network, buyer: BuyerInput) -> None:
         carrier="electricity",
         p_set=np.full(hours, buyer.load_mw),
     )
-    _take_the_buyer_out_of_the_node(network, buyer)
+    _set_the_node_load_without_the_buyer(network, buyer)
     for carrier in buyer.clean_carriers:
         _add_clean_generator(network, buyer, carrier)
     if buyer.has_battery:
@@ -157,7 +157,7 @@ def _build_storage_terms(network: pypsa.Network, buyer: BuyerInput, weights: pd.
     return discharge + charge
 
 
-def _take_the_buyer_out_of_the_node(network: pypsa.Network, buyer: BuyerInput) -> None:
+def _set_the_node_load_without_the_buyer(network: pypsa.Network, buyer: BuyerInput) -> None:
     """`solve_network.py:674-675`: the buyer's load is a share of the node's own load."""
     node_load = _get_node_load_name(network, buyer.node)
     held = network.get_switchable_as_dense("Load", "p_set")[node_load]

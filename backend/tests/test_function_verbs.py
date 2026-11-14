@@ -28,8 +28,15 @@ _MIGRATION_HOOKS = frozenset({"upgrade", "downgrade"})
 _STEP_DECORATOR = "step"
 _STEP_MODULES = frozenset({"tz_ps_workflow", "tz_ps_workflow._step"})
 # Each is recorded under 'The exceptions to every rule above' in backend/CLAUDE.md.
+# The three names of `247-cfe` are the upstream spellings of code this repository copies
+# under its MIT licence, and `extra_functionality` is PyPSA's own hook name. A rename
+# would hide which upstream function each one is.
+_REFERENCE = "tz_ps_testing.reference_247_cfe"
 _EXCEPTIONS = frozenset(
     {
+        f"{_REFERENCE}:cfe_constraints",
+        f"{_REFERENCE}:excess_constraints",
+        f"{_REFERENCE}:build_extra_functionality.extra_functionality",
         "tz_ps_workflow._step:step",
         "tz_ps_workflow._loop_until:loop_until",
         "tz_ps_workflow._arguments:bind_arguments",
