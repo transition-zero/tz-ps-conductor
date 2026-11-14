@@ -1,0 +1,312 @@
+from __future__ import annotations
+
+import importlib
+import types
+from collections.abc import Callable
+
+import pytest
+from tz_ps_models import StepStatus, WorkflowRunStatus
+from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
+from tz_ps_workflow import (
+    BranchBody,
+    BranchResults,
+    BranchStart,
+    BranchValue,
+    Output,
+    Var,
+    Workflow,
+    WorkflowRun,
+    get_workflow_run,
+)
+
+_BRANCH_STEPS = '''\
+import threading
+import time
+
+from tz_ps_workflow import Recovery, get_workflow_run, step
+from tz_ps_workflow._engine import get_current_step
+
+# Every branch waits here, so a run that ends proves that they overlapped.
+started = threading.Barrier(4, timeout=30.0)
+
+_LIVE_LOCK = threading.Lock()
+# How many branches hold tally_at_once now, and the highest that ever did.
+_LIVE = [0, 0]
+
+
+class PriceTooHighError(Exception):
+    pass
+
+
+def read_highest_at_once() -> int:
+    return _LIVE[1]
+
+
+def restart_the_tally() -> None:
+    with _LIVE_LOCK:
+        _LIVE[0] = 0
+        _LIVE[1] = 0
+
+
+@step(name="branches.start", version=1, recovery=Recovery.RECOMPUTE)
+def start_at(value: float) -> float:
+    return value
+
+
+@step(name="branches.wait_for_each_other", version=1, recovery=Recovery.RECOMPUTE)
+def wait_for_each_other(value: float, price: float) -> float:
+    started.wait()
+    return value + price
+
+
+@step(name="branches.tally_at_once", version=1, recovery=Recovery.RECOMPUTE)
+def tally_at_once(value: float, price: float) -> float:
+    with _LIVE_LOCK:
+        _LIVE[0] += 1
+        _LIVE[1] = max(_LIVE[1], _LIVE[0])
+    time.sleep(0.05)
+    with _LIVE_LOCK:
+        _LIVE[0] -= 1
+    return value + price
+
+
+@step(name="branches.refuse_a_high_price", version=1, recovery=Recovery.RECOMPUTE)
+def refuse_a_high_price(value: float, price: float) -> float:
+    if price >= 160.0:
+        raise PriceTooHighError(f"the price {price} is above the cap")
+    return value + price
+
+
+@step(name="branches.refuse_every_price", version=1, recovery=Recovery.RECOMPUTE)
+def refuse_every_price(value: float, price: float) -> float:
+    raise PriceTooHighError(f"the price {price} is refused")
+
+
+_CANCELS = [0]
+
+
+def read_cancel_count() -> int:
+    return _CANCELS[0]
+
+
+@step(name="branches.cancel_the_run", version=1, recovery=Recovery.RECOMPUTE)
+def cancel_the_run(value: float, price: float) -> float:
+    """Cancels the run from inside the branch that runs first, so every branch after it stops
+    before its step."""
+    with _LIVE_LOCK:
+        _CANCELS[0] += 1
+    get_workflow_run(get_current_step().workflow_run_id).cancel()
+    return value + price
+
+
+@step(name="branches.add_prices", version=1)
+def add_prices(results: object) -> float:
+    return float(sum(outcome.output or 0.0 for outcome in results.outcomes))
+'''
+
+_PRICES = (80.0, 120.0, 160.0, 200.0)
+
+
+@pytest.fixture
+def branch_steps(install_step_package: Callable[..., None]) -> types.ModuleType:
+    install_step_package(
+        "branch-steps", {"branch_steps.steps": _BRANCH_STEPS}, {"branches": "branch_steps.steps"}
+    )
+    module = importlib.import_module("branch_steps.steps")
+    module.restart_the_tally()
+    return module
+
+
+def _build_sweep(
+    branch_steps: types.ModuleType,
+    step_name: str,
+    *,
+    max_parallel: int = 4,
+    prices: tuple[float, ...] = _PRICES,
+    after: str | None = None,
+) -> Workflow:
+    body = BranchBody().add_step(
+        "price-step", getattr(branch_steps, step_name), BranchStart(), price=BranchValue("price")
+    )
+    workflow = (
+        Workflow("sweep")
+        .add_variable("base", float, default=0.0)
+        .add_step("load", branch_steps.start_at, Var("base"))
+        .add_branches("sweep", over={"price": prices}, max_parallel=max_parallel, body=body)
+    )
+    if after is not None:
+        workflow.add_step("total", getattr(branch_steps, after), Output("sweep"))
+    return workflow
+
+
+def _run(workflow: Workflow) -> WorkflowRun:
+    return get_finished_run(workflow.run(project=RUN_PROJECT, base=1.0))
+
+
+def _list_branch_rows(run: WorkflowRun) -> list[tuple[str, StepStatus]]:
+    rows = list_step_keys_and_statuses(run)
+    return [(key, status) for key, status in rows if key.count("/") == 1]
+
+
+def test_the_branches_of_one_run_run_at_the_same_time(branch_steps: types.ModuleType) -> None:
+    """Every branch waits on a barrier of four, so a run that ends proves they overlapped."""
+    # Act
+    run = _run(_build_sweep(branch_steps, "wait_for_each_other"))
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert _list_branch_rows(run) == [
+        ("sweep/1", StepStatus.SUCCEEDED),
+        ("sweep/2", StepStatus.SUCCEEDED),
+        ("sweep/3", StepStatus.SUCCEEDED),
+        ("sweep/4", StepStatus.SUCCEEDED),
+    ]
+
+
+def test_no_more_branches_run_at_once_than_the_parallel_limit(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Act
+    run = _run(_build_sweep(branch_steps, "tally_at_once", max_parallel=2))
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert branch_steps.read_highest_at_once() == 2
+
+
+def test_each_step_of_a_branch_takes_the_branch_number_in_its_key(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Act
+    run = _run(_build_sweep(branch_steps, "tally_at_once"))
+
+    # Assert
+    keys = [key for key, _ in list_step_keys_and_statuses(run)]
+    assert sorted(key for key in keys if key.endswith("price-step")) == [
+        "sweep/1/price-step",
+        "sweep/2/price-step",
+        "sweep/3/price-step",
+        "sweep/4/price-step",
+    ]
+
+
+def test_a_failed_branch_leaves_the_others_to_finish_and_the_run_partially_succeeds(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Act
+    run = _run(_build_sweep(branch_steps, "refuse_a_high_price"))
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.PARTIALLY_SUCCEEDED
+    assert _list_branch_rows(run) == [
+        ("sweep/1", StepStatus.SUCCEEDED),
+        ("sweep/2", StepStatus.SUCCEEDED),
+        ("sweep/3", StepStatus.FAILED),
+        ("sweep/4", StepStatus.FAILED),
+    ]
+
+
+def test_a_failed_branch_keeps_the_error_of_its_step_as_its_reason(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Act
+    run = _run(_build_sweep(branch_steps, "refuse_a_high_price"))
+
+    # Assert
+    failed = next(row for row in run.list_step_statuses() if row.step_key == "sweep/3")
+    assert (failed.error_type, failed.error_message) == (
+        "PriceTooHighError",
+        "the price 160.0 is above the cap",
+    )
+
+
+def test_the_branches_step_is_partially_succeeded_when_one_branch_fails(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Act
+    run = _run(_build_sweep(branch_steps, "refuse_a_high_price"))
+
+    # Assert
+    row = next(held for held in run.list_step_statuses() if held.step_key == "sweep")
+    assert row.status is StepStatus.PARTIALLY_SUCCEEDED
+
+
+def test_a_run_whose_branches_all_fail_ends_failed_after_the_steps_after_them(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Act
+    run = _run(_build_sweep(branch_steps, "refuse_every_price", after="add_prices"))
+
+    # Assert
+    rows = dict(list_step_keys_and_statuses(run))
+    assert run.get_status().status is WorkflowRunStatus.FAILED
+    assert rows["sweep"] is StepStatus.FAILED
+    assert rows["total"] is StepStatus.SUCCEEDED
+
+
+def test_a_step_after_the_branches_reads_the_output_of_each_branch(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Act
+    run = _run(_build_sweep(branch_steps, "tally_at_once", after="add_prices"))
+
+    # Assert
+    assert run.get_step_output("total") == sum(1.0 + price for price in _PRICES)
+
+
+def test_the_branches_step_keeps_one_outcome_for_each_branch_with_its_values(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Act
+    run = _run(_build_sweep(branch_steps, "refuse_a_high_price"))
+
+    # Assert
+    results = run.get_step_output("sweep")
+    assert isinstance(results, BranchResults)
+    assert [outcome.branch_key for outcome in results.outcomes] == [
+        "sweep/1",
+        "sweep/2",
+        "sweep/3",
+        "sweep/4",
+    ]
+    assert [outcome.values for outcome in results.outcomes] == [
+        {"price": price} for price in _PRICES
+    ]
+    assert [outcome.output for outcome in results.outcomes] == [81.0, 121.0, None, None]
+
+
+def test_every_branch_holds_a_not_started_row_before_its_first_step(
+    branch_steps: types.ModuleType,
+) -> None:
+    """The row is written and flushed before the first branch starts, so a reader of a
+    running run sees the whole list."""
+    # Arrange
+    started = _build_sweep(branch_steps, "wait_for_each_other").run(project=RUN_PROJECT, base=1.0)
+
+    # Act
+    rows = get_workflow_run(started.run_id).list_step_statuses()
+
+    # Assert
+    get_finished_run(started)
+    assert {row.step_key for row in rows if row.status is StepStatus.NOT_STARTED} <= {
+        "sweep/1",
+        "sweep/2",
+        "sweep/3",
+        "sweep/4",
+    }
+
+
+def test_a_cancel_inside_a_branch_starts_no_later_branch_and_ends_the_run_cancelled(
+    branch_steps: types.ModuleType,
+) -> None:
+    """With a limit of one, one branch runs at a time. The first to run cancels the run, so
+    every branch after it stops before its step, whichever branch ran first."""
+    # Act
+    run = _run(_build_sweep(branch_steps, "cancel_the_run", max_parallel=1))
+
+    # Assert
+    statuses = [status for _, status in _list_branch_rows(run)]
+    assert run.get_status().status is WorkflowRunStatus.CANCELLED
+    assert statuses.count(StepStatus.SUCCEEDED) == 1
+    assert statuses.count(StepStatus.CANCELLED) == 3
+    assert branch_steps.read_cancel_count() == 1

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import functools
 import logging
 from collections.abc import Awaitable, Callable, Iterator, Mapping
@@ -10,9 +11,11 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Final, cast
 
-from tz_ps_models import WorkflowRunState, WorkflowRunStatus
+from tz_ps_models import StepRecord, StepStatus, WorkflowRunState, WorkflowRunStatus
 from tz_ps_ports import StepNotRecordedError, StepRecorder, set_log_context
 
+from tz_ps_workflow._branch_results import BranchOutcome
+from tz_ps_workflow._branch_runs import Branch, BranchRun
 from tz_ps_workflow._condition_names import ConditionNames
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._progress_logs import build_failure_place, log_row_reused, log_step_ended
@@ -101,6 +104,81 @@ class _ActiveRun:
                 self._run_step(invocation, step_key), self.loop
             )
             return running.result()
+
+    def run_branches_from_module(self, run: BranchRun) -> tuple[BranchOutcome[object], ...]:
+        """Called on the thread that runs the generated module. Each branch body runs on a
+        thread of a pool of this branches step's own, so a branch that blocks cannot take the
+        loop's own workers, which its steps need."""
+        running = asyncio.run_coroutine_threadsafe(self._run_branches(run), self.loop)
+        return running.result()
+
+    async def _run_branches(self, run: BranchRun) -> tuple[BranchOutcome[object], ...]:
+        with ThreadPoolExecutor(
+            max_workers=run.max_parallel, thread_name_prefix=f"branch-{run.branches_key}"
+        ) as pool:
+            # Created in list order, so each branch reaches the recorder in that order.
+            started = [
+                asyncio.ensure_future(self._run_one_branch(run, branch, pool))
+                for branch in run.branches
+            ]
+            return tuple(await asyncio.gather(*started))
+
+    async def _run_one_branch(
+        self, run: BranchRun, branch: Branch, pool: ThreadPoolExecutor
+    ) -> BranchOutcome[object]:
+        """A branch that fails stops only itself, so its error becomes its outcome."""
+        with set_log_context(step=branch.row_key):
+            self.report.record_pass_started(branch.row_key, dict(branch.stored_values))
+            try:
+                output = await self._record_branch(run, branch, pool)
+            except StepNotRecordedError:
+                raise
+            except RunCancelledError as cancelled:
+                self.report.record_pass_ended(branch.row_key, StepStatus.CANCELLED)
+                return _build_stopped_outcome(branch, StepStatus.CANCELLED, str(cancelled))
+            except RunStoppedError:
+                self.report.record_pass_ended(branch.row_key, StepStatus.STOPPED)
+                return _build_stopped_outcome(branch, StepStatus.STOPPED, None)
+            except Exception as error:
+                self.report.record_step_failed(branch.row_key, error)
+                return _build_failed_outcome(branch, error)
+            self.report.record_pass_ended(branch.row_key, StepStatus.SUCCEEDED)
+            return _build_ended_outcome(branch, self.report.get_step(branch.row_key), output)
+
+    async def _record_branch(
+        self, run: BranchRun, branch: Branch, pool: ThreadPoolExecutor
+    ) -> object:
+        """The recorder keeps the JSON record of the branch's output, never the output."""
+        attempt = _ThisAttempt()
+
+        async def run_and_write() -> str:
+            output = await self._run_branch_body(run, branch, pool)
+            return await asyncio.to_thread(self._write_output, branch.row_key, output, attempt)
+
+        try:
+            record = await self.recorder.run_async_step(branch.row_key, run_and_write)
+        except StepNotRecordedError:
+            raise
+        except Exception as recorded:
+            raise attempt.error or recorded from None
+        if attempt.has_output:
+            return attempt.output
+        return await asyncio.to_thread(self.outputs.load_output, branch.row_key, record)
+
+    async def _run_branch_body(
+        self, run: BranchRun, branch: Branch, pool: ThreadPoolExecutor
+    ) -> object:
+        """``run_in_executor`` copies no context, so the branch takes a copy of its own, in
+        which ``set_pass_key`` names this branch alone."""
+        context = contextvars.copy_context()
+        call = functools.partial(self._call_branch_body, run, branch)
+        return await self.loop.run_in_executor(pool, context.run, call)
+
+    def _call_branch_body(self, run: BranchRun, branch: Branch) -> object:
+        with set_pass_key(run.branches_key, branch.number):
+            return run_module_function(
+                run.body_function, run.start, **branch.values, **run.variables
+            )
 
     def record_output_from_module(self, row_key: str, output: object) -> None:
         """Called on the thread that runs the generated module, as each pass and each loop ends,
@@ -250,6 +328,36 @@ def record_reused_read_error_end(report: RunReport, row_key: str) -> Iterator[No
         raise _build_step_exited_error(row_key, error) from error
 
 
+def _build_stopped_outcome(
+    branch: Branch, status: StepStatus, reason: str | None
+) -> BranchOutcome[object]:
+    return BranchOutcome(
+        branch_key=branch.row_key, values=branch.stored_values, status=status, reason=reason
+    )
+
+
+def _build_failed_outcome(branch: Branch, error: Exception) -> BranchOutcome[object]:
+    return BranchOutcome(
+        branch_key=branch.row_key,
+        values=branch.stored_values,
+        status=StepStatus.FAILED,
+        reason=str(error),
+    )
+
+
+def _build_ended_outcome(
+    branch: Branch, record: StepRecord, output: object
+) -> BranchOutcome[object]:
+    """A branch whose solve was not feasible ends infeasible, as its pass row does."""
+    return BranchOutcome(
+        branch_key=branch.row_key,
+        values=branch.stored_values,
+        status=record.status,
+        reason=record.reason,
+        output=output if record.status is StepStatus.SUCCEEDED else None,
+    )
+
+
 def _build_step_exited_error(step_key: str, error: BaseException) -> StepExitedError:
     return StepExitedError(f"the step {step_key!r} raised {type(error).__name__}: {error}")
 
@@ -342,6 +450,12 @@ def get_active_stop(caller: str) -> RunStop:
 
 def get_active_output_recorder(caller: str) -> Callable[[str, object], None]:
     return _get_active_run(caller).record_output_from_module
+
+
+def get_active_branch_runner(
+    caller: str,
+) -> Callable[[BranchRun], tuple[BranchOutcome[object], ...]]:
+    return _get_active_run(caller).run_branches_from_module
 
 
 def get_active_start(caller: str) -> RunStart:
@@ -462,7 +576,13 @@ async def _run_module(run: EngineRun) -> WorkflowRunState:
     except Exception as error:
         _log_failure(run, error)
         return WorkflowRunState(status=WorkflowRunStatus.FAILED)
-    return WorkflowRunState(status=WorkflowRunStatus.SUCCEEDED)
+    return WorkflowRunState(status=_build_end_status(run.report))
+
+
+def _build_end_status(report: RunReport) -> WorkflowRunStatus:
+    """A branches step whose branches did not all succeed ends the run itself, because a
+    failed branch raises nothing (decision 7 of #1437)."""
+    return report.find_partial_end() or WorkflowRunStatus.SUCCEEDED
 
 
 def _log_failure(run: EngineRun, error: BaseException) -> None:

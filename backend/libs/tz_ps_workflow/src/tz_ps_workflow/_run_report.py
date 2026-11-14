@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Sequence
 from concurrent.futures import Future
 from datetime import UTC, datetime
 
@@ -30,6 +31,7 @@ class RunReport:
         self._write_lock = threading.Lock()
         self._steps: dict[str, StepRecord] = {}
         self._unwritten: dict[str, StepRecord] = {}
+        self._branches_keys: set[str] = set()
         self.ended: Future[None] = Future()
 
     def is_cancel_requested(self) -> bool:
@@ -101,6 +103,42 @@ class RunReport:
         record = StepRecord(step_key=step_key, status=StepStatus.RUNNING, started_at=_build_now())
         with self._lock:
             self._set_step(record)
+
+    def record_rows_not_started(self, row_keys: Sequence[str], items: Sequence[JsonValue]) -> None:
+        """A branch holds a row before it starts, so the modeller sees the whole list at once.
+        ``record_steps`` replaces a not started row when the branch begins."""
+        started_at = _build_now()
+        with self._lock:
+            for row_key, item in zip(row_keys, items, strict=True):
+                self._set_step(
+                    StepRecord(
+                        step_key=row_key,
+                        status=StepStatus.NOT_STARTED,
+                        started_at=started_at,
+                        item=item,
+                    )
+                )
+
+    def record_branches_ended(self, branches_key: str, ended: StepStatus) -> None:
+        """A failed branch raises nothing, so the row of its branches step is what tells the
+        run how to end."""
+        with self._lock:
+            self._branches_keys.add(branches_key)
+        self.record_step_ended(branches_key, ended)
+
+    def find_partial_end(self) -> WorkflowRunStatus | None:
+        """The end that a branches step gives the run: ``failed`` when one of them had no
+        branch succeed, and ``partially_succeeded`` when one of them had a branch that did not.
+        None for a run with no branches step, or whose every branch succeeded, which ends as
+        its module ended. A branch's own row is left out: a failed branch is not a failed
+        step, because it stops only itself."""
+        with self._lock:
+            statuses = {self._steps[key].status for key in self._branches_keys}
+        if StepStatus.FAILED in statuses:
+            return WorkflowRunStatus.FAILED
+        if StepStatus.PARTIALLY_SUCCEEDED in statuses:
+            return WorkflowRunStatus.PARTIALLY_SUCCEEDED
+        return None
 
     def record_pass_started(self, pass_row_key: str, item: JsonValue) -> None:
         record = StepRecord(
