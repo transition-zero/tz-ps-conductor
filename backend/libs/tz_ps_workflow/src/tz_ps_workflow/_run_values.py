@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import JsonValue, TypeAdapter
+from tz_ps_datawarehouse import NetworkNotFoundError, ProjectNotFoundError
 from tz_ps_models import NetworkRef
 
 from tz_ps_composer import Network, Project
@@ -30,8 +31,9 @@ def build_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -> dict[
 
 def build_stored_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -> dict[str, object]:
     """The values of a run of a stored workflow, with every refused variable in one
-    ``InvalidRunValuesError``. A ``NetworkRef`` that names a version that is not current is
-    refused, so the run runs the version the modeller saw: decision 1 of #1439."""
+    ``InvalidRunValuesError``. A ``NetworkRef`` that names a version that is not current, or
+    a network no project holds, is refused, so the run runs the version the modeller saw:
+    decision 1 of #1439."""
     values: dict[str, object] = {}
     failures = [
         RunValueFailure(name, f"the workflow {graph.name!r} has no variable {name!r}")
@@ -41,8 +43,8 @@ def build_stored_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -
     for variable in graph.variables:
         try:
             values[variable.name] = _build_current_value(variable, given)
-        except WorkflowError as refused:
-            failures.append(RunValueFailure(variable.name, str(refused)))
+        except (WorkflowError, NetworkNotFoundError, ProjectNotFoundError) as refused:
+            failures.append(RunValueFailure(variable.name, _read_message(refused)))
     if failures:
         raise InvalidRunValuesError(failures)
     return values
@@ -138,3 +140,10 @@ def _get_current_network(variable: Variable, network: NetworkRef) -> NetworkRef:
 
 def _read_current_version(network: NetworkRef) -> str:
     return Project.get(network.project).get_network_record(network.name).version.version_id
+
+
+def _read_message(refused: Exception) -> str:
+    """A KeyError's ``str`` is the repr of its argument, so it would carry quotes."""
+    if isinstance(refused, KeyError):
+        return str(refused.args[0])
+    return str(refused)

@@ -98,6 +98,41 @@ def test_a_run_of_a_stored_workflow_runs_the_code_that_the_version_stores(
     assert get_workflow_run_store().get(run.run_id).request.code_hash == stored.version.code_hash
 
 
+def test_a_run_started_after_the_builder_is_edited_runs_the_stored_version(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """``workflow`` is the builder a modeller edits before a save. A run started after such
+    an edit still runs the version it records, never the unsaved graph."""
+    # Arrange
+    stored = _store(workflows)
+    stored.workflow.add_variable("fuel_cost", float, default=3.0)
+
+    # Act
+    run = stored.run(base=base)
+
+    # Assert
+    request = get_workflow_run_store().get(run.run_id).request
+    assert request.code_hash == stored.version.code_hash
+    assert "fuel_cost" not in request.values
+
+
+def test_a_network_variable_that_names_a_network_no_project_holds_is_one_failure(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A missing network is a refused value of its variable, so it is listed beside every
+    other refused value rather than ending the check on its own."""
+    # Arrange
+    stored = _store(workflows)
+    absent = NetworkRef(project=RUN_PROJECT, name="no-such-network")
+
+    # Act
+    with pytest.raises(InvalidRunValuesError) as refused:
+        stored.run(base=absent, step_mw="twenty")
+
+    # Assert
+    assert [failure.variable for failure in refused.value.failures] == ["base", "step_mw"]
+
+
 def test_a_run_of_a_stored_workflow_runs_to_its_end(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:
