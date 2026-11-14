@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import NamedTuple
+
 
 class WorkflowError(ValueError): ...
 
@@ -86,6 +89,30 @@ class UnknownStepError(WorkflowError): ...
 
 
 class UnsavedNetworkError(WorkflowError): ...
+
+
+class RunValueFailure(NamedTuple):
+    variable: str
+    """The name of the variable, carrying no transport prefix."""
+
+    message: str
+
+
+class InvalidRunValuesError(WorkflowError):
+    """Every value a run of a stored workflow refuses, so a form shows each refused field at
+    once. ``Workflow.run`` raises the first typed error instead, which decision 2 of #1439
+    records."""
+
+    def __init__(self, failures: Iterable[RunValueFailure]) -> None:
+        self.failures = tuple(failures)
+        listed = "; ".join(failure.message for failure in self.failures)
+        super().__init__(f"the run values hold {len(self.failures)} problem(s): {listed}")
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the failures.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidRunValuesError], tuple[tuple[RunValueFailure, ...]]]:
+        return (type(self), (self.failures,))
 
 
 class StepOutsideRunError(WorkflowError): ...
