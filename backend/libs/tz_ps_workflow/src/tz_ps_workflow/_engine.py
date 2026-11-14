@@ -173,10 +173,10 @@ class _ActiveRun:
         """``run_in_executor`` copies no context, so the branch takes a copy of its own, in
         which ``set_pass_key`` names this branch alone."""
         context = contextvars.copy_context()
-        call = functools.partial(self._call_branch_body, run, branch)
+        call = functools.partial(self._run_branch_body_on_this_thread, run, branch)
         return await self.loop.run_in_executor(pool, context.run, call)
 
-    def _call_branch_body(self, run: BranchRun, branch: Branch) -> object:
+    def _run_branch_body_on_this_thread(self, run: BranchRun, branch: Branch) -> object:
         """Each branch starts from a copy of the start, because the branches run at the same
         time and a step such as ``update_component`` changes its network in place."""
         with set_pass_key(run.branches_key, branch.number):
