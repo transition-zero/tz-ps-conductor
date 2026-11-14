@@ -95,7 +95,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         with record_lock(path):
             if path.exists():
                 raise_logged(logger, WorkflowAlreadyExistsError(workflow.key))
-            now = _now()
+            now = datetime.now(UTC)
             version = _build_version(workflow, number=1, created_at=now, copied_from=copied_from)
             document = StoredWorkflowDocument(
                 project=workflow.key.project,
@@ -113,7 +113,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             version = _build_version(
                 workflow,
                 number=document.current.version_number + 1,
-                created_at=_now(),
+                created_at=datetime.now(UTC),
                 parent_version_id=document.current.version_id,
             )
             return self._append(document, version)
@@ -178,7 +178,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
                 version_number=document.current.version_number + 1,
                 title=restored.title if title is None else title,
                 description=restored.description,
-                created_at=_now(),
+                created_at=datetime.now(UTC),
                 code_hash=restored.code_hash,
                 parent_version_id=document.current.version_id,
                 restored_from=restored.version_id,
@@ -211,7 +211,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             raise_logged(logger, WorkflowNotFoundError(key))
         return _parse(path)
 
-    def move_to_project(self, key: WorkflowKey, new_project: str) -> None:
+    def update_project(self, key: WorkflowKey, new_project: str) -> None:
         """Move one workflow's record to ``new_project``, rewriting the project in it.
 
         The project warehouse's rename calls this under both project locks, as it moves a
@@ -250,10 +250,6 @@ def _build_version(
 
 def _build_version_id() -> VersionId:
     return VersionId(uuid.uuid4().hex)
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _write(path: Path, document: StoredWorkflowDocument) -> None:
