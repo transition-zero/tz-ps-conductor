@@ -58,7 +58,7 @@ class StepPreviews:
 
 
 def build_step_preview(step_key: str, output: object) -> StepPreview:
-    cut = _cut_value(output)
+    cut = _build_cut_value(output)
     found = list(_iterate_networks(output, ""))
     tables = tuple(
         table
@@ -90,18 +90,18 @@ class _Cut:
     is_cut: bool
 
 
-def _cut_value(value: object) -> _Cut:
+def _build_cut_value(value: object) -> _Cut:
     if isinstance(value, Network):
         return _Cut(None, False)
     if isinstance(value, BaseModel):
-        return _cut_fields(value)
-    return _cut_plain(value)
+        return _build_cut_fields(value)
+    return _build_cut_plain(value)
 
 
-def _cut_fields(model: BaseModel) -> _Cut:
+def _build_cut_fields(model: BaseModel) -> _Cut:
     """A ``Network`` field is in ``tables`` instead, so it is left out here."""
     cuts = {
-        name: _cut_value(getattr(model, name))
+        name: _build_cut_value(getattr(model, name))
         for name in type(model).model_fields
         if not isinstance(getattr(model, name), Network)
     }
@@ -109,29 +109,29 @@ def _cut_fields(model: BaseModel) -> _Cut:
     return _Cut(values, any(cut.is_cut for cut in cuts.values()))
 
 
-def _cut_plain(value: object) -> _Cut:
+def _build_cut_plain(value: object) -> _Cut:
     if isinstance(value, Mapping):
-        return _cut_entries({str(key): held for key, held in value.items()})
+        return _build_cut_entries({str(key): held for key, held in value.items()})
     if isinstance(value, tuple | list):
-        return _cut_sequence(value)
-    return _Cut(_spell(value), False)
+        return _build_cut_sequence(value)
+    return _Cut(_serialize_cell(value), False)
 
 
-def _cut_entries(entries: Mapping[str, object]) -> _Cut:
-    kept = {key: _cut_plain(held) for key, held in list(entries.items())[:PREVIEW_ROW_LIMIT]}
+def _build_cut_entries(entries: Mapping[str, object]) -> _Cut:
+    kept = {key: _build_cut_plain(held) for key, held in list(entries.items())[:PREVIEW_ROW_LIMIT]}
     values: JsonValue = {key: cut.value for key, cut in kept.items()}
     is_cut = len(entries) > PREVIEW_ROW_LIMIT or any(cut.is_cut for cut in kept.values())
     return _Cut(values, is_cut)
 
 
-def _cut_sequence(held: Sequence[object]) -> _Cut:
-    kept = [_cut_plain(item) for item in held[:PREVIEW_ROW_LIMIT]]
+def _build_cut_sequence(held: Sequence[object]) -> _Cut:
+    kept = [_build_cut_plain(item) for item in held[:PREVIEW_ROW_LIMIT]]
     values: JsonValue = [cut.value for cut in kept]
     is_cut = len(held) > PREVIEW_ROW_LIMIT or any(cut.is_cut for cut in kept)
     return _Cut(values, is_cut)
 
 
-def _spell(value: object) -> JsonValue:
+def _serialize_cell(value: object) -> JsonValue:
     """A ``bool`` goes first, because it is also an ``int``, and a float before the dump,
     because pydantic writes a number that is not finite as ``null``."""
     if isinstance(value, bool):
@@ -145,14 +145,14 @@ def _spell(value: object) -> JsonValue:
 
 def _build_network_tables(network: Network, prefix: str) -> Iterator[PreviewTable]:
     timesteps = network.model.timesteps
-    for component_type, held in _group_by_type(network).items():
+    for component_type, held in _build_components_by_type(network).items():
         kept = held[:PREVIEW_ROW_LIMIT]
         yield _build_component_table(f"{prefix}{component_type}", kept, len(held))
         for attribute in _list_series_attributes(kept):
             yield _build_series_table(f"{prefix}{component_type}", attribute, kept, timesteps)
 
 
-def _group_by_type(network: Network) -> dict[str, list[ComponentModel]]:
+def _build_components_by_type(network: Network) -> dict[str, list[ComponentModel]]:
     """By the type's first appearance, and each type's components by name, as
     ``GET …/components`` lists them."""
     grouped: dict[str, list[ComponentModel]] = {}
@@ -189,7 +189,7 @@ def _build_static_cells(component: ComponentModel) -> dict[str, JsonValue]:
     """A series is in a table of its own, so it is not a cell here."""
     held: dict[str, JsonValue] = {_NAME_COLUMN: component.name}
     for name, value in {**component.unmapped, **component.metadata}.items():
-        held[name] = _spell(value)
+        held[name] = _serialize_cell(value)
     for parameter in component.parameters:
         if parameter.value_kind is not ValueKind.SERIES:
             held[parameter.attribute] = _build_static_cell(parameter)
