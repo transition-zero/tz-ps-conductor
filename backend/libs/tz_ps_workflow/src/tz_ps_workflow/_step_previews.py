@@ -186,14 +186,16 @@ def _list_column_names(cells: Sequence[Mapping[str, JsonValue]]) -> list[str]:
 
 
 def _build_static_cells(component: ComponentModel) -> dict[str, JsonValue]:
-    """A series is in a table of its own, so it is not a cell here."""
-    held: dict[str, JsonValue] = {_NAME_COLUMN: component.name}
+    """A series is in a table of its own, so it is not a cell here. The name goes in last,
+    because a file may carry an unmapped column called ``name`` and the row is named for
+    the component, not for that column."""
+    held: dict[str, JsonValue] = {}
     for name, value in {**component.unmapped, **component.metadata}.items():
         held[name] = _serialize_cell(value)
     for parameter in component.parameters:
         if parameter.value_kind is not ValueKind.SERIES:
             held[parameter.attribute] = _build_static_cell(parameter)
-    return held
+    return {**held, _NAME_COLUMN: component.name}
 
 
 def _build_static_cell(parameter: Parameter) -> JsonValue:
