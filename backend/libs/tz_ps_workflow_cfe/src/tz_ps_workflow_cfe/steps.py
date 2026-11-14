@@ -10,7 +10,9 @@ from tz_ps_workflow import HourlySeries, step
 
 from tz_ps_composer import ComponentHandle, Network
 from tz_ps_workflow_cfe._buyer import BuyerPlan, BuyerSettings, NewComponent
+from tz_ps_workflow_cfe._grid_share import CarrierSets, GridShare
 from tz_ps_workflow_cfe._names import BuyerNames
+from tz_ps_workflow_cfe._results import build_buyer_results
 from tz_ps_workflow_cfe._templates import (
     BatteryTemplate,
     get_node_load,
@@ -71,6 +73,47 @@ def add_buyer(
     _add_components(net, components)
     net.constraints = [*net.constraints, *constraints]
     return net
+
+
+@step(
+    name="cfe.calculate_grid_cfe_share",
+    version=1,
+    label="Grid CFE share",
+    group="Calculate",
+    description=(
+        "Works out the hourly clean share of the electricity that the buyer's node "
+        "imports from the rest of the grid."
+    ),
+)
+def calculate_grid_cfe_share(
+    solved: Network,
+    node: str,
+    buyer: str,
+    clean_carriers: list[str],
+    emitting_carriers: list[str],
+) -> HourlySeries:
+    """``clean_carriers`` and ``emitting_carriers`` name the carriers of the grid that
+    count as clean and as emitting, as `247-cfe` reads them from its config."""
+    share = GridShare(solved, node, buyer, CarrierSets.build(clean_carriers, emitting_carriers))
+    return HourlySeries(
+        timesteps=solved.timesteps, values=tuple(float(value) for value in share.calculate_share())
+    )
+
+
+@step(
+    name="cfe.calculate_buyer_results",
+    version=1,
+    label="Buyer results",
+    group="Calculate",
+    description=(
+        "Works out the capacity the buyer built of each technology, and the cost premium "
+        "it pays for its clean energy, in EUR for each MWh it takes."
+    ),
+)
+def calculate_buyer_results(
+    solved: Network, base_objective: float | None, buyer: str
+) -> dict[str, float]:
+    return build_buyer_results(solved, base_objective, buyer)
 
 
 @step(

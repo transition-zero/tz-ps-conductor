@@ -220,3 +220,100 @@ def _add_battery(network: pypsa.Network, buyer: BuyerInput) -> None:
         marginal_cost=network.links.at[discharger, "marginal_cost"],
         p_nom_extendable=True,
     )
+
+
+def calculate_grid_cfe(
+    n: pypsa.Network,
+    name: str,
+    node: str,
+    clean_techs: Sequence[str],
+    emitters: Sequence[str],
+) -> pd.Series:
+    """`solve_network.py:1030-1145`, with the config's two carrier lists given directly.
+
+    The print of the describe() is left out; everything else is the upstream body.
+    """
+    grid_buses = n.buses.index[
+        ~n.buses.index.str.contains(name) & ~n.buses.index.str.contains(node)
+    ]
+    country_buses = n.buses.index[n.buses.index.str.contains(node)]
+
+    clean = pd.Index(list(clean_techs))
+    emitting = pd.Index(list(emitters))
+
+    clean_grid_generators = n.generators.index[
+        n.generators.bus.isin(grid_buses) & n.generators.carrier.isin(clean)
+    ]
+    clean_grid_links = n.links.index[n.links.bus1.isin(grid_buses) & n.links.carrier.isin(clean)]
+    clean_grid_storage_units = n.storage_units.index[
+        n.storage_units.bus.isin(grid_buses) & n.storage_units.carrier.isin(clean)
+    ]
+    dirty_grid_links = n.links.index[n.links.bus1.isin(grid_buses) & n.links.carrier.isin(emitting)]
+
+    clean_country_generators = n.generators.index[
+        n.generators.bus.isin(country_buses) & n.generators.carrier.isin(clean)
+    ]
+    clean_country_links = n.links.index[
+        n.links.bus1.isin(country_buses) & n.links.carrier.isin(clean)
+    ]
+    clean_country_storage_units = n.storage_units.index[
+        n.storage_units.bus.isin(country_buses) & n.storage_units.carrier.isin(clean)
+    ]
+    dirty_country_links = n.links.index[
+        n.links.bus1.isin(country_buses) & n.links.carrier.isin(emitting)
+    ]
+
+    clean_grid_gens = n.generators_t.p[clean_grid_generators].sum(axis=1)
+    clean_grid_ls = -n.links_t.p1[clean_grid_links].sum(axis=1)
+    clean_grid_sus = n.storage_units_t.p[clean_grid_storage_units].sum(axis=1)
+    clean_grid_resources = clean_grid_gens + clean_grid_ls + clean_grid_sus
+
+    dirty_grid_resources = -n.links_t.p1[dirty_grid_links].sum(axis=1)
+
+    import_cfe = clean_grid_resources / (clean_grid_resources + dirty_grid_resources)
+    import_cfe = np.nan_to_num(import_cfe, nan=0.0)
+
+    clean_country_gens = n.generators_t.p[clean_country_generators].sum(axis=1)
+    clean_country_ls = -n.links_t.p1[clean_country_links].sum(axis=1)
+    clean_country_sus = n.storage_units_t.p[clean_country_storage_units].sum(axis=1)
+    clean_country_resources = clean_country_gens + clean_country_ls + clean_country_sus
+
+    dirty_country_resources = -n.links_t.p1[dirty_country_links].sum(axis=1)
+
+    line_imp_subsetA = n.lines_t.p1.loc[:, n.lines.bus0.str.contains(node)].sum(axis=1)
+    line_imp_subsetB = n.lines_t.p0.loc[:, n.lines.bus1.str.contains(node)].sum(axis=1)
+    line_imp_subsetA[line_imp_subsetA < 0] = 0.0
+    line_imp_subsetB[line_imp_subsetB < 0] = 0.0
+
+    links_imp_subsetA = (
+        n.links_t.p1.loc[
+            :,
+            (
+                n.links.bus0.str.contains(node)
+                & (n.links.carrier == "DC")
+                & ~(n.links.index.str.contains(name))
+            ),
+        ]
+        .clip(lower=0)
+        .sum(axis=1)
+    )
+    links_imp_subsetB = (
+        n.links_t.p0.loc[
+            :,
+            (
+                n.links.bus1.str.contains(node)
+                & (n.links.carrier == "DC")
+                & ~(n.links.index.str.contains(name))
+            ),
+        ]
+        .clip(lower=0)
+        .sum(axis=1)
+    )
+
+    country_import = line_imp_subsetA + line_imp_subsetB + links_imp_subsetA + links_imp_subsetB
+
+    grid_supply_cfe: pd.Series = (clean_country_resources + country_import * import_cfe) / (
+        clean_country_resources + dirty_country_resources + country_import
+    )
+
+    return grid_supply_cfe

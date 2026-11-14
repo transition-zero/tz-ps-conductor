@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING, Final
+
+import numpy as np
+from tz_ps_models import ComponentModel
+
+from tz_ps_workflow_cfe._names import BuyerNames
+from tz_ps_workflow_cfe.errors import BuyerNotFoundError, UnreportablePremiumError
+
+if TYPE_CHECKING:
+    from tz_ps_composer import Network
+
+BUILT_CAPACITY: Final = "p_nom_opt"
+BUILT_ENERGY: Final = "e_nom_opt"
+PREMIUM_KEY: Final = "premium_eur_per_mwh"
+BATTERY_KEY: Final = "battery_mwh"
+
+
+def build_buyer_results(
+    solved: Network, base_objective: float | None, buyer: str
+) -> dict[str, float]:
+    names = BuyerNames(buyer)
+    _validate_buyer_is_held(solved, names)
+    results = {
+        f"{_read_carrier(generator)}_mw": _read_number(solved, generator, BUILT_CAPACITY)
+        for generator in _list_ppa_generators(solved, names)
+    }
+    battery = solved.find_component("Store", names.battery_store)
+    if battery is not None:
+        results[BATTERY_KEY] = _read_number(solved, battery, BUILT_ENERGY)
+    results[PREMIUM_KEY] = _calculate_premium(solved, base_objective, names)
+    return results
+
+
+def _validate_buyer_is_held(solved: Network, names: BuyerNames) -> None:
+    if solved.find_component("Bus", names.bus) is None:
+        raise BuyerNotFoundError(
+            f"the network {solved.name!r} has no Bus {names.bus!r}, so it holds no buyer "
+            f"{names.buyer!r}"
+        )
+
+
+def _list_ppa_generators(solved: Network, names: BuyerNames) -> list[ComponentModel]:
+    return sorted(
+        (
+            generator
+            for generator in solved.list_components("Generator")
+            if getattr(generator, "bus", None) == names.ppa_bus
+        ),
+        key=lambda generator: generator.name,
+    )
+
+
+def _calculate_premium(solved: Network, base_objective: float | None, names: BuyerNames) -> float:
+    """The system cost the buyer adds, over the energy it takes: the branch's objective
+    less the base solve's, over the buyer's demand. ``add_buyer`` takes the buyer's load
+    out of the node's, so both solves carry the same total load."""
+    if base_objective is None:
+        raise UnreportablePremiumError(
+            "the base solve answered no objective, so the cost premium of "
+            f"{names.buyer!r} cannot be worked out"
+        )
+    objective = float(solved.objective)
+    demand = _calculate_demand(solved, names)
+    if not math.isfinite(objective) or demand <= 0.0:
+        raise UnreportablePremiumError(
+            f"the solved network answers the objective {objective!r} and the demand "
+            f"{demand!r} for {names.buyer!r}, and a premium needs a finite objective over "
+            "a demand above zero"
+        )
+    return (objective - base_objective) / demand
+
+
+def _calculate_demand(solved: Network, names: BuyerNames) -> float:
+    load = solved.find_component("Load", names.load)
+    if load is None:
+        raise BuyerNotFoundError(
+            f"the network {solved.name!r} has no Load {names.load!r}, so the buyer's "
+            "demand cannot be read"
+        )
+    held = solved.get_component_handle("Load", load.name).find_value("p_set")
+    if held is None:
+        return 0.0
+    hours = len(solved.timesteps)
+    return float(np.broadcast_to(np.asarray(held, dtype=float), (hours,)).sum())
+
+
+def _read_carrier(generator: ComponentModel) -> str:
+    carrier = getattr(generator, "carrier", None)
+    return str(carrier) if carrier else generator.name
+
+
+def _read_number(solved: Network, component: ComponentModel, attribute: str) -> float:
+    held = solved.get_component_handle(component.component_type, component.name).find_value(
+        attribute
+    )
+    if held is None:
+        raise UnreportablePremiumError(
+            f"{component.component_type} {component.name!r} holds no {attribute!r}, so the "
+            "solve built nothing that can be reported"
+        )
+    return float(np.asarray(held, dtype=float).reshape(-1)[0])

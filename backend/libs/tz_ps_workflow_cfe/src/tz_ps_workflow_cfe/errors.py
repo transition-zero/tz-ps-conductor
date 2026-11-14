@@ -27,3 +27,8 @@ class BuyerNotFoundError(CfeError): ...
 
 class NoCleanGeneratorError(CfeError):
     """A cap over the buyer's clean generators, where the buyer builds none."""
+
+
+class UnreportablePremiumError(CfeError):
+    """The numbers a cost premium needs are not all there: the base solve answered no
+    objective, or the solved network answers none, or the buyer takes no energy."""
