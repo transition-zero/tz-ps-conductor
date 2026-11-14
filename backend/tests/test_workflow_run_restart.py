@@ -1,0 +1,174 @@
+"""A workflow run continues after the service restarts, and repeats no step that ended.
+
+Three "Done when" lines of milestone 5 of #817 need a real restart, so this test runs
+`tz-ps-composer serve` in a child process, stops it while pass 3 solves, and starts it
+again on the same storage. Decision 10 of #1439 chose it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Final
+
+import httpx
+import pytest
+import tz_ps_pypsa
+from tz_ps_http.workflow_forms import build_workflow_form
+from tz_ps_testing.workflow_runs import build_raise_gas_workflow
+
+from tests.acceptance.support.server import ComposerServer, start_server
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
+
+pytestmark = pytest.mark.slow
+
+_PROJECT: Final = "Demo"
+
+_NETWORK: Final = "short-of-supply"
+
+_WORKFLOW: Final = "raise-gas"
+
+_HOURS: Final = 24
+
+_PEAK_HOUR: Final = 18
+
+_PASS_THAT_IS_STOPPED: Final = 3
+
+_EARLIER_PASSES: Final = (1, 2)
+
+
+@pytest.fixture
+def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, str]:
+    """A versioned warehouse, so the one version the save writes can be counted."""
+    return {"root_path": str(tmp_path), **{k: str(v) for k, v in versioned_storage.items()}}
+
+
+@contextmanager
+def _build_client(server: ComposerServer) -> Iterator[httpx.Client]:
+    with httpx.Client(base_url=f"{server.url}api", timeout=TIMEOUT_SECONDS) as client:
+        yield client
+
+
+def _post(client: httpx.Client, path: str, body: Mapping[str, Any]) -> Any:
+    answered = client.post(path, json=dict(body))
+    assert answered.status_code in (200, 201, 202), answered.text
+    return answered.json()
+
+
+def _create_the_proving_network(client: httpx.Client) -> None:
+    """The network of the milestone 1 workflow: gas short of the peak load, so the loop
+    raises it over several passes."""
+    _post(client, "/projects", {"name": _PROJECT})
+    networks = f"/projects/{_PROJECT}/networks"
+    timesteps = [f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS)]
+    _post(
+        client,
+        networks,
+        {"name": _NETWORK, "framework": tz_ps_pypsa.FRAMEWORK_NAME, "timesteps": timesteps},
+    )
+    components = f"{networks}/{_NETWORK}/components"
+    _post(client, f"{components}/buses", {"component_type": "Bus", "name": "bus"})
+    _post(client, f"{components}/loads", {"component_type": "Load", "name": "demand", "bus": "bus"})
+    _patch_the_load_series(client, networks)
+    _post(
+        client,
+        f"{components}/generators",
+        {
+            "component_type": "Generator",
+            "name": "gas",
+            "bus": "bus",
+            "p_nom": 30.0,
+            "marginal_cost": 50.0,
+        },
+    )
+
+
+def _patch_the_load_series(client: httpx.Client, networks: str) -> None:
+    """A component body carries no series; a series travels in the network's series PATCH."""
+    load = [60.0 + 40.0 * (hour == _PEAK_HOUR) for hour in range(_HOURS)]
+    answered = client.patch(
+        f"{networks}/{_NETWORK}/series", json={"loads": {"p_set": {"demand": load}}}
+    )
+    assert answered.status_code in (200, 201), answered.text
+
+
+def _store_the_workflow(client: httpx.Client) -> None:
+    form = build_workflow_form(build_raise_gas_workflow()._graph).model_dump(mode="json")
+    _post(client, f"/projects/{_PROJECT}/workflows", {"title": "Raise gas", "workflow": form})
+
+
+def _start_the_run(client: httpx.Client) -> str:
+    started = _post(
+        client,
+        f"/projects/{_PROJECT}/workflows/{_WORKFLOW}/runs",
+        {"values": {"base": {"project": _PROJECT, "name": _NETWORK}}},
+    )
+    run_id: str = started["id"]
+    return run_id
+
+
+def _read_steps(client: httpx.Client, run_id: str) -> dict[str, dict[str, Any]]:
+    answered = client.get(f"/workflow-runs/{run_id}/steps", params={"limit": 200})
+    assert answered.status_code == 200, answered.text
+    return {step["step_key"]: step for step in answered.json()["items"]}
+
+
+def _read_status(client: httpx.Client, run_id: str) -> str:
+    answered = client.get(f"/workflow-runs/{run_id}")
+    assert answered.status_code == 200, answered.text
+    status: str = answered.json()["status"]
+    return status
+
+
+def _build_solve_key(number: int) -> str:
+    return f"raise-loop/{number}/solve"
+
+
+def _count_versions(client: httpx.Client) -> int:
+    answered = client.get(f"/projects/{_PROJECT}/networks/{_NETWORK}/versions")
+    assert answered.status_code == 200, answered.text
+    return len(answered.json()["items"])
+
+
+def _count_runs(client: httpx.Client) -> int:
+    answered = client.get("/runs", params={"limit": 200})
+    assert answered.status_code == 200, answered.text
+    return int(answered.json()["total"])
+
+
+def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass(
+    storage: Mapping[str, str],
+) -> None:
+    # Arrange
+    with start_server(storage) as first, _build_client(first) as client:
+        _create_the_proving_network(client)
+        _store_the_workflow(client)
+        run_id = _start_the_run(client)
+        wait_until(
+            lambda: _build_solve_key(_PASS_THAT_IS_STOPPED) in _read_steps(client, run_id),
+            f"pass {_PASS_THAT_IS_STOPPED} to start solving",
+        )
+        before = _read_steps(client, run_id)
+        versions_before = _count_versions(client)
+
+    # Act: the server stopped cleanly above, and a second one starts on the same storage.
+    with start_server(storage) as second, _build_client(second) as client:
+        wait_until(
+            lambda: _read_status(client, run_id) not in ("queued", "running"),
+            "the run to end after the restart",
+        )
+
+        # Assert
+        assert _read_status(client, run_id) == "succeeded"
+        after = _read_steps(client, run_id)
+        # Whole entries: the earlier passes ran before the stop and are untouched by
+        # the restart, down to when each started and how it ended.
+        for number in _EARLIER_PASSES:
+            key = _build_solve_key(number)
+            assert after[key] == before[key], key
+        solves = [key for key in after if key.endswith("/solve")]
+        # One network run for each solve step: a replayed solve sends the idempotency
+        # key `workflow:<run id>:<step key>`, so it gets the first run again.
+        assert _count_runs(client) == len(solves)
+        assert _count_versions(client) == versions_before + 1
