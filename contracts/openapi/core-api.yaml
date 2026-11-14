@@ -3074,12 +3074,13 @@ components:
 
     WorkflowNode:
       description: >-
-        One node of a workflow. `kind` tells the five kinds apart.
+        One node of a workflow. `kind` tells the six kinds apart.
       oneOf:
         - $ref: '#/components/schemas/WorkflowStepNode'
         - $ref: '#/components/schemas/WorkflowConditionNode'
         - $ref: '#/components/schemas/WorkflowLoopUntilNode'
         - $ref: '#/components/schemas/WorkflowForEachNode'
+        - $ref: '#/components/schemas/WorkflowBranchesNode'
         - $ref: '#/components/schemas/WorkflowFinishedWhenNode'
       discriminator:
         propertyName: kind
@@ -3088,6 +3089,7 @@ components:
           condition: '#/components/schemas/WorkflowConditionNode'
           loop_until: '#/components/schemas/WorkflowLoopUntilNode'
           for_each: '#/components/schemas/WorkflowForEachNode'
+          branches: '#/components/schemas/WorkflowBranchesNode'
           finished_when: '#/components/schemas/WorkflowFinishedWhenNode'
 
     WorkflowStepNode:
@@ -3182,6 +3184,40 @@ components:
             The nodes of one pass. A `$loop_item` in it reads the item of the pass.
           items: {$ref: '#/components/schemas/WorkflowNode'}
 
+    WorkflowBranchesNode:
+      type: object
+      description: >-
+        A branches step, which runs its body once for each set of values in `over`, up to
+        `max_parallel` at a time. Every branch starts from `start`. A branch that fails
+        stops only itself, and the run then ends `partially_succeeded`.
+      required: [kind, id, over, max_parallel, body]
+      properties:
+        kind: {type: string, const: branches}
+        id: {type: string}
+        over:
+          type: object
+          description: >-
+            One tuple of values for each branch value, by name, so branch n takes the nth
+            value of each. Every tuple holds the same number of values.
+          additionalProperties:
+            type: array
+            items: {$ref: '#/components/schemas/WorkflowValue'}
+        max_parallel:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            How many branches run at a time, as an integer or a `$var`.
+        start:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to the network that every branch starts from. Absent when that is
+            what the step reads by default: the output of the node before it.
+        body:
+          type: array
+          description: >-
+            The nodes of one branch. A `$branch_start` in it reads the network that every
+            branch starts from, and a `$branch_value` one of that branch's values.
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+
     WorkflowFinishedWhenNode:
       type: object
       description: >-
@@ -3213,6 +3249,12 @@ components:
             step, or a field of it.
           * `{"$loop_input": {}}`: the input of the current pass of a loop.
           * `{"$loop_item": {}}`: the item of the current pass of a loop over a list.
+          * `{"$branch_start": {}}`: the network that every branch of a branches step
+            starts from.
+          * `{"$branch_value": <name>}`: one named value of the current branch.
+          * `{"$component_result": {"component_type": <type>, "name": <name>,
+            "attribute": <attribute>}}` and `{"$objective": {}}`: one number that a
+            `workflow.read_results` step reads from a solve.
           * `{"$pass_number": {}}`: the number of the current pass of a loop, from 1.
           * `{"$previous": <output>}`: what an `$output` gave in the pass before. In
             pass 1 it gives no value, and a comparison with it does not hold.

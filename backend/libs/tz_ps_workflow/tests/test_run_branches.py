@@ -556,3 +556,59 @@ def test_a_step_that_needs_every_value_fails_on_a_row_with_none(
     assert run.get_status().status is WorkflowRunStatus.FAILED
     assert (failed.status, failed.error_type) == (StepStatus.FAILED, "MissingReportValueError")
     assert failed.error_message is not None and "'sweep/3', 'sweep/4'" in failed.error_message
+
+
+def test_each_branch_has_a_node_state_for_each_step_of_its_body(
+    branch_steps: types.ModuleType,
+) -> None:
+    """The run page draws the body once for each branch, so every branch has its own node."""
+    # Act
+    run = _run(_build_sweep(branch_steps, "refuse_a_high_price"))
+
+    # Assert
+    body = [state for state in run.list_node_statuses() if state.step_id == "price-step"]
+    assert [state.step_key for state in body] == [
+        "sweep/1/price-step",
+        "sweep/2/price-step",
+        "sweep/3/price-step",
+        "sweep/4/price-step",
+    ]
+    assert [state.passes for state in body] == [(1,), (2,), (3,), (4,)]
+
+
+def test_each_branch_has_a_pass_state_with_its_values_and_its_status(
+    branch_steps: types.ModuleType,
+) -> None:
+    """The strip of branches on the run page reads one dot for each pass state."""
+    # Act
+    run = _run(_build_sweep(branch_steps, "refuse_a_high_price"))
+
+    # Assert
+    states = [state for state in run.list_pass_statuses() if state.loop_key == "sweep"]
+    assert [state.passes for state in states] == [(1,), (2,), (3,), (4,)]
+    assert [state.status.value for state in states] == [
+        "succeeded",
+        "succeeded",
+        "failed",
+        "failed",
+    ]
+    assert [state.item for state in states] == [{"price": price} for price in _PRICES]
+    assert states[2].detail == "the price 160.0 is above the cap"
+
+
+def test_a_branches_step_that_has_not_started_still_gives_a_node_for_each_branch(
+    branch_steps: types.ModuleType,
+) -> None:
+    """A branches step reads its branches from its own values, so the page draws them all
+    before the run reaches it."""
+    # Arrange
+    workflow = _build_sweep(branch_steps, "tally_at_once")
+    started = workflow.run(project=RUN_PROJECT, base=1.0)
+
+    # Act
+    states = get_workflow_run(started.run_id).list_node_statuses()
+
+    # Assert
+    get_finished_run(started)
+    body = [state for state in states if state.step_id == "price-step"]
+    assert len(body) == 4
