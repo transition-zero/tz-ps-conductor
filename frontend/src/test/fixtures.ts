@@ -899,5 +899,11 @@ export function capabilities(
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
 		},
+		workflow_runs: {
+			is_available: true,
+			reason: "configured",
+			detail:
+				"This server shows workflow runs, and starts them with the steps that it installs.",
+		},
 	};
 }
