@@ -30,7 +30,7 @@ from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow._step_saves import (
     SAVE_TITLE,
     SaveTarget,
-    pin_to_the_current_version,
+    build_pinned_reference,
     save_step_network,
 )
 from tz_ps_workflow.errors import NetworkNotInOutputError, StepOutputExpiredError
@@ -68,8 +68,8 @@ def _iterate_networks(value: object) -> Iterator[Network]:
             yield from _iterate_networks(getattr(value, name))
 
 
-def _pin_if_named(base: NetworkRef | None) -> NetworkRef | None:
-    return None if base is None else pin_to_the_current_version(base)
+def _as_pinned_reference(base: NetworkRef | None) -> NetworkRef | None:
+    return None if base is None else build_pinned_reference(base)
 
 
 class WorkflowRun:
@@ -158,7 +158,7 @@ class WorkflowRun:
         SaveTargetError, NetworkNotInOutputError, StepOutputExpiredError or
         StepOutputNotKeptError."""
         network = _find_the_one_network(self.get_step_output(step_key), step_key)
-        target = SaveTarget(_pin_if_named(as_new_version_of), as_new_network, title)
+        target = SaveTarget(_as_pinned_reference(as_new_version_of), as_new_network, title)
         authored_by = AuthoringStep(workflow_run_id=self._run_id, step_key=step_key)
         return save_step_network(network, target, authored_by, self._store)
 
