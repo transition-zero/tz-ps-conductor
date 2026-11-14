@@ -333,8 +333,10 @@ class SyncNetworkWarehouse:
             self._networks.rename(key, new_name, expected_version_id=expected_version_id)
         )
 
-    def delete(self, key: NetworkKey) -> None:
-        self._loop_thread.run_until_complete(self._networks.delete(key))
+    def delete(self, key: NetworkKey, *, expected_version_id: VersionId | None = None) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.delete(key, expected_version_id=expected_version_id)
+        )
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         self._loop_thread.run_until_complete(self._networks.delete_version(key, version_id))

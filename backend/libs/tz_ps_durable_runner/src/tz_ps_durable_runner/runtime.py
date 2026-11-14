@@ -19,6 +19,7 @@ from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
     FailureReason,
+    ImportFailureReason,
     ImportOutcome,
     ImportStatus,
     Outcome,
@@ -87,10 +88,15 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 16: run_scheduled_job joins, which a process on 15 has not registered.
 # 17: ImportOutcome, the recorded result of import_durably's import step, gains dropped_warnings.
 # 18: PyPSA provides optimal_energy_capacity and installed_energy_capacity.
-# 19: import_durably reads the file and saves the network in two steps, marking each phase.
+# 19: import_durably reads the file and saves the network in two steps, marking each phase, and
+# records a failure when one of them raises.
 APPLICATION_VERSION = "19"
 
 _SUFFIX_LENGTH = 8
+
+_STEP_RAISED: Final = ImportOutcome.build_failure(
+    ImportFailureReason.UNKNOWN, "the import failed unexpectedly; the server log holds the cause"
+)
 
 # DBOS's default is 1.0. Its listener thread sleeps this long between polls, and
 # DBOS.destroy() joins it, so every stop waits up to one interval.
@@ -499,12 +505,24 @@ def import_durably(import_id: str) -> None:
     is read from the record at each phase, and stops the import there."""
     if _mark_import_running(import_id) is not ImportStatus.RUNNING:
         return
+    try:
+        outcome = _read_and_save(import_id)
+    except Exception:
+        # A replay raises the step's recorded error again, so it records this same outcome.
+        logger.exception("import %r stopped on a step that raised", import_id)
+        outcome = _STEP_RAISED
+    if outcome is not None:
+        _record_import_outcome(import_id, outcome)
+
+
+def _read_and_save(import_id: str) -> ImportOutcome | None:
+    """None when the import stopped running before its save."""
     outcome = _read_staged_file(import_id)
-    if outcome is None:
-        if _mark_import_saving(import_id) is not ImportStatus.RUNNING:
-            return
-        outcome = _save_read_network(import_id)
-    _record_import_outcome(import_id, outcome)
+    if outcome is not None:
+        return outcome
+    if _mark_import_saving(import_id) is not ImportStatus.RUNNING:
+        return None
+    return _save_read_network(import_id)
 
 
 @DBOS.step()

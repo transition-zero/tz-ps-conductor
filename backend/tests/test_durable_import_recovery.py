@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from dbos import DBOS, WorkflowStatusString
 from tz_ps_datawarehouse import (
+    ExecutorHeartbeatStore,
     StorageConfig,
     WarehouseKind,
     build_heartbeat_store,
@@ -61,6 +62,25 @@ class StartGate:
     let_go: threading.Event = field(default_factory=threading.Event)
 
 
+class HeldTakeOver:
+    """Until ``let_go``, every executor that ever beat counts as live, so no take-over
+    recovers the killed child's import."""
+
+    def __init__(self, beats: ExecutorHeartbeatStore, let_go: threading.Event) -> None:
+        self._beats = beats
+        self._let_go = let_go
+
+    def record_beat(self, executor_id: str, beat_at: float) -> None:
+        self._beats.record_beat(executor_id, beat_at)
+
+    def list_live_executor_ids(self, since: float) -> list[str]:
+        return self._beats.list_live_executor_ids(since if self._let_go.is_set() else 0.0)
+
+    def discard_beats_before(self, before: float) -> None:
+        if self._let_go.is_set():
+            self._beats.discard_beats_before(before)
+
+
 class RecordingImportSteps:
     """A gate holds each import at its start; a recovered import replays its start, so
     the gate does not hold it."""
@@ -96,19 +116,24 @@ class RecordingImportSteps:
 @pytest.fixture
 def relaunch(tmp_path: Path) -> Iterator[Callable[..., NetworkImports]]:
     def _relaunch(
-        gate: StartGate | None = None, import_concurrency: int = 2, takeover_seconds: float = 1.0
+        gate: StartGate | None = None,
+        import_concurrency: int = 2,
+        let_take_over: threading.Event | None = None,
     ) -> NetworkImports:
         storage = StorageConfig(root_path=str(tmp_path))
         imports = build_network_imports(storage)
+        beats: ExecutorHeartbeatStore = build_heartbeat_store(storage)
+        if let_take_over is not None:
+            beats = HeldTakeOver(beats, let_take_over)
         start_durable_runtime(
             DurableRuntime(
                 system_database_url=build_workflows_url(storage),
-                heartbeats=build_heartbeat_store(storage),
+                heartbeats=beats,
                 workflow_run_store=build_workflow_run_store(storage),
                 work=build_runner(storage).worker,
                 config=DurableConfig(
                     heartbeat_seconds=0.1,
-                    takeover_seconds=takeover_seconds,
+                    takeover_seconds=1.0,
                     import_concurrency=import_concurrency,
                 ),
                 imports=RecordingImportSteps(imports, tmp_path, gate),
@@ -208,9 +233,10 @@ def test_an_import_killed_after_its_save_and_cancelled_while_requeued_deletes_it
     # Arrange
     import_id = _kill_child_mid_import(tmp_path, AFTER_SAVE)
     gate = StartGate()
-    # One import at a time, and a take-over slow enough that the blocker takes the slot
-    # first: the recovered workflow then waits in the queue.
-    imports = relaunch(gate, import_concurrency=1, takeover_seconds=5.0)
+    let_take_over = threading.Event()
+    # One import at a time, and the take-over held until the blocker has the slot: the
+    # recovered workflow then waits in the queue.
+    imports = relaunch(gate, import_concurrency=1, let_take_over=let_take_over)
     blocker = imports.submit(
         PROJECT,
         "blocker",
@@ -220,6 +246,7 @@ def test_an_import_killed_after_its_save_and_cancelled_while_requeued_deletes_it
         max_bytes=1 << 30,
     )
     assert gate.started.wait(TIMEOUT_SECONDS), "the blocking import never started"
+    let_take_over.set()
     _wait_for_the_workflow(imports, import_id, WorkflowStatusString.ENQUEUED.value)
 
     # Act

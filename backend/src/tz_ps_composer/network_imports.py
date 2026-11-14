@@ -11,6 +11,7 @@ from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     ProjectNotFoundError,
+    VersionConflictError,
 )
 from tz_ps_models import (
     Framework,
@@ -25,6 +26,7 @@ from tz_ps_models import (
     RecordResult,
     UnknownFrameworkError,
     VersionId,
+    VersionInfo,
 )
 from tz_ps_ports import ImportExecutor, NetworkLoadError
 
@@ -225,6 +227,8 @@ class NetworkImports:
             return first.version_id
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
+        # A step that raised after the read leaves the network held.
+        self._held_reads.pop(import_id, None)
         request = self.store.get(import_id).request
         recorded = self.store.record_outcome(import_id, outcome)
         # Even a failure may follow a save: a replayed save step finds the staged file the
@@ -247,36 +251,39 @@ class NetworkImports:
         except OSError:
             logger.warning("could not yet delete staged file %r", staged_file, exc_info=True)
 
-    def _read_version_writers(self, import_id: str, request: ImportRequest) -> tuple[bool, bool]:
-        """Whether the network holds a version this import wrote, and whether it holds one
-        any other write added."""
-        versions = self.projects.get(request.project).list_versions(request.name)
-        written = [version.authoring_import_id == import_id for version in versions]
-        return any(written), not all(written)
+    def _read_versions(self, request: ImportRequest) -> list[VersionInfo]:
+        return self.projects.get(request.project).list_versions(request.name)
 
     def _has_foreign_version(self, import_id: str, request: ImportRequest) -> bool:
         try:
-            saved, foreign = self._read_version_writers(import_id, request)
+            saved, foreign = _find_version_writers(import_id, self._read_versions(request))
         except (ProjectNotFoundError, NetworkNotFoundError):
             return False
         return saved and foreign
 
     def _delete_saved_network(self, import_id: str, request: ImportRequest) -> None:
-        """No storage guard spans the check and the delete, so a write between the two is
-        still lost."""
+        """Every version the check read is this import's, which writes one, so the delete
+        is guarded on the last; a version written between the two keeps the network."""
         try:
-            saved, foreign = self._read_version_writers(import_id, request)
-            if saved and foreign:
-                logger.warning(
-                    "cancelled import %r kept the network it saved, which holds a version "
-                    "written since",
-                    import_id,
+            versions = self._read_versions(request)
+            saved, foreign = _find_version_writers(import_id, versions)
+            if not saved:
+                return
+            if not foreign:
+                self.projects.get(request.project).delete_network(
+                    request.name, expected_version_id=versions[-1].version_id
                 )
-            elif saved:
-                self.projects.get(request.project).delete_network(request.name)
                 logger.info("cancelled import %r deleted the network it saved", import_id)
+                return
+        except VersionConflictError:
+            pass
         except (ProjectNotFoundError, NetworkNotFoundError):
             logger.info("the network cancelled import %r saved is already gone", import_id)
+            return
+        logger.warning(
+            "cancelled import %r kept the network it saved, which holds a version written since",
+            import_id,
+        )
 
     def _dispatch(self, submitted: NetworkImport) -> NetworkImport:
         try:
@@ -289,6 +296,13 @@ class NetworkImports:
             self.record_outcome(submitted.import_id, failure)
             return self.store.get(submitted.import_id)
         return submitted
+
+
+def _find_version_writers(import_id: str, versions: list[VersionInfo]) -> tuple[bool, bool]:
+    """Whether the network holds a version this import wrote, and whether it holds one
+    any other write added."""
+    written = [version.authoring_import_id == import_id for version in versions]
+    return any(written), not all(written)
 
 
 def _validate_importable_file_name(file_name: str) -> None:

@@ -1793,11 +1793,15 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 self._root, [version_ref, *self._list_refs_going_with({target_sha}, held)]
             )
 
-    def delete(self, key: NetworkKey) -> None:
-        self._write_after_any_pending_rename(lambda: self._delete_unless_a_rename_is_pending(key))
+    def delete(self, key: NetworkKey, *, expected_version_id: VersionId | None = None) -> None:
+        self._write_after_any_pending_rename(
+            lambda: self._delete_unless_a_rename_is_pending(key, expected_version_id)
+        )
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
-    def _delete_unless_a_rename_is_pending(self, key: NetworkKey) -> None:
+    def _delete_unless_a_rename_is_pending(
+        self, key: NetworkKey, expected_version_id: VersionId | None
+    ) -> None:
         # Held across the whole of this, the same lock a write holds across its own
         # ref move and mirror publish: without it, a write racing an in-flight
         # delete could move current between this reading which refs to remove and
@@ -1816,8 +1820,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if self._is_a_rename_pending(key, held):
                 raise _PendingRenameError(key.project)
             current_ref = GitJsonNetworkWarehouse.build_network_current_ref(project, name)
-            if held.find(current_ref) is None:
+            current_sha = held.find(current_ref)
+            if current_sha is None:
                 raise_logged(logger, NetworkNotFoundError(key))
+            self._validate_expected_version(key, expected_version_id, VersionId(current_sha))
             version_refs = held.list_under(
                 GitJsonNetworkWarehouse.build_network_versions_prefix(project, name)
             )

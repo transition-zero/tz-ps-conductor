@@ -939,8 +939,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         _json_network_rename.rename_network(self._root, intent)
         return self._read_record(self._build_record_path(intent.new_key))
 
-    def delete(self, key: NetworkKey) -> None:
+    def delete(self, key: NetworkKey, *, expected_version_id: VersionId | None = None) -> None:
         with self._hold_existing_record(key) as path:
+            self._validate_current_version(path, key, expected_version_id)
             path.unlink()
             discard_series_except(path, keep=None)
             discard_run_values_except(path, keep=None)

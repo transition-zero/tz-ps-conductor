@@ -1688,6 +1688,31 @@ class TestDelete:
         with pytest.raises(NetworkNotFoundError):
             stored.delete(KEY)
 
+    @pytest.mark.usefixtures("one_clock_tick")
+    def test_a_delete_naming_a_displaced_version_is_refused_and_keeps_the_network(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        read = stored.get_record(KEY).version.version_id
+        displacing = stored.update(KEY, _network(), "displacing").version_id
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.delete(KEY, expected_version_id=read)
+        assert stored.get_record(KEY).version.version_id == displacing
+
+    def test_a_delete_naming_the_current_version_deletes_the_network(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        current = stored.get_record(KEY).version.version_id
+
+        # Act
+        stored.delete(KEY, expected_version_id=current)
+
+        # Assert
+        assert not stored.exists(KEY)
+
     def test_the_other_networks_of_the_project_are_kept(self, stored: NetworkWarehouse) -> None:
         # Arrange
         other = NetworkKey(project=KEY.project, name="other")

@@ -300,8 +300,10 @@ class ThreadedNetworkWarehouse:
             self._networks.rename, key, new_name, expected_version_id=expected_version_id
         )
 
-    async def delete(self, key: NetworkKey) -> None:
-        await to_thread(self._networks.delete, key)
+    async def delete(
+        self, key: NetworkKey, *, expected_version_id: VersionId | None = None
+    ) -> None:
+        await to_thread(self._networks.delete, key, expected_version_id=expected_version_id)
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         await to_thread(self._networks.delete_version, key, version_id)

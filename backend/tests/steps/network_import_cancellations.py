@@ -277,3 +277,16 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str, count: in
     response = get(_client(lifecycle_context), f"{network_url(project, network)}/versions")
     assert response.status_code == 200, response.text
     assert len(response.json()["items"]) == count, response.json()
+
+
+@when("a version lands on the network between the cancel's check and its delete")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    delete_network = Project.delete_network
+
+    def write_then_delete(project: Project, name: str, **kwargs: Any) -> None:
+        held = project.get_network(name)
+        held.description = "Edited between the check and the delete"
+        held.save(title="Edited by hand")
+        delete_network(project, name, **kwargs)
+
+    monkeypatch.setattr(Project, "delete_network", write_then_delete)

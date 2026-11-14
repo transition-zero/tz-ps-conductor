@@ -15,8 +15,8 @@ class ImportSteps(Protocol):
 
     def read_staged_file(self, import_id: str) -> ImportOutcome | None:
         """A failure, or None once the network is read and held in this process for
-        ``save_read_network``. Report a failure rather than raising: an escape would leave
-        the import running for good."""
+        ``save_read_network``. Report a failure rather than raising, so it keeps its reason:
+        the workflow records an escape from any step after ``mark_running`` as ``unknown``."""
         ...
 
     def mark_saving(self, import_id: str) -> ImportStatus:
@@ -24,11 +24,12 @@ class ImportSteps(Protocol):
         ...
 
     def save_read_network(self, import_id: str) -> ImportOutcome:
-        """Report a failure rather than raising. A process that holds no read network, as
-        after an interruption, reads the staged file again."""
+        """Report a failure rather than raising, as ``read_staged_file`` does. A process
+        that holds no read network, as after an interruption, reads the staged file again."""
         ...
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         """Record the outcome, and only then delete the staged file. An outcome a cancel
-        refused deletes the network it saved, so the name is free."""
+        refused deletes the network it saved, so the name is free, unless the network holds
+        a version another write added, up to the delete itself."""
         ...
