@@ -49,6 +49,7 @@ function capabilities(networkHistory: boolean) {
 	return getGetCapabilitiesMockHandler({
 		network_history: capability,
 		run_measures: capability,
+		workflow_runs: capability,
 	});
 }
 
