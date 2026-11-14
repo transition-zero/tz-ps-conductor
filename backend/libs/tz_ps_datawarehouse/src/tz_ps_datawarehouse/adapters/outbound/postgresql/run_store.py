@@ -162,7 +162,11 @@ class PostgresqlRunStore(AsyncDurableRunStore):
             if build_run_request(row) != request:
                 raise_logged(logger, IdempotencyConflictError(idempotency_key))
             first_job = await connection.execute(_STATEMENTS.build_first_job_id_query(row.run_id))
-            job_id: str = first_job.scalar_one()
+            # one_or_none: a delete between the two reads leaves the key free, and a fresh
+            # submission is the right answer.
+            job_id: str | None = first_job.scalar_one_or_none()
+            if job_id is None:
+                return None
         with set_log_context(run=row.run_id, job=job_id):
             logger.info("run %r answered a replayed idempotency key", row.run_id)
         return RunSubmission(run_id=row.run_id, job_id=job_id, is_new=False)

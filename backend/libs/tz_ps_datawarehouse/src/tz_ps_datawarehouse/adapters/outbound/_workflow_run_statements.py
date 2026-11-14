@@ -47,6 +47,13 @@ _REPLACED_STEP_FIELDS: Final = ("status", "finished_at", "error_type", "error_me
 type UpsertInsert = PostgresqlInsert | SqliteInsert
 
 
+def build_expiry_cutoff(now: datetime, retention: RunRetention) -> datetime:
+    """The instant a run must have ended at or before to be past its age. To UTC before
+    the subtraction: a zone with daylight saving takes a wall-clock day off a wall-clock
+    time, which is 23 or 25 hours across a transition."""
+    return now.astimezone(UTC) - retention.kept_for
+
+
 class WorkflowRunTables(NamedTuple):
     runs: Table
     steps: Table
@@ -172,7 +179,8 @@ class WorkflowRunStatements:
         """Only an ended run is ever answered: every test below compares ``finished_at``,
         which a queued or running run has not got, and SQL answers no row for NULL."""
         runs = self._runs
-        past_its_age = runs.c.finished_at <= self._serialize_time(now - retention.kept_for)
+        cutoff = build_expiry_cutoff(now, retention)
+        past_its_age = runs.c.finished_at <= self._serialize_time(cutoff)
         expired: list[ColumnElement[bool]] = [past_its_age]
         if not retention.keeps_earlier_runs:
             expired.append(self._build_a_later_run_of_the_workflow_ended())

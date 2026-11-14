@@ -6,9 +6,9 @@ import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from itertools import batched
-from typing import Final
+from typing import Any, Final
 
-from sqlalchemy import Update
+from sqlalchemy import Row, Update
 from sqlalchemy.dialects.postgresql import insert as build_postgresql_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -113,7 +113,8 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
 
     async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
         async with self._engine.begin() as connection:
-            await _get_run(connection, run_id)
+            # The same lock the delete takes, so the two cannot interleave.
+            await _get_locked_run(connection, run_id)
             for chunk in batched(steps, _STEPS_PER_STATEMENT, strict=False):
                 await connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
@@ -188,14 +189,25 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
 
     async def delete(self, run_id: str) -> None:
         async with self._engine.begin() as connection:
-            await _get_run(connection, run_id)
+            # Locked, so a record_steps that read the run finishes before the steps go,
+            # and the next one finds no run.
+            await _get_locked_run(connection, run_id)
             await connection.execute(STATEMENTS.build_steps_delete(run_id))
             await connection.execute(STATEMENTS.build_run_delete(run_id))
         logger.info("deleted workflow run %r", run_id)
 
 
 async def _get_run(connection: AsyncConnection, run_id: str) -> WorkflowRunRecord:
-    row = (await connection.execute(STATEMENTS.build_run_query(run_id))).one_or_none()
+    found = await connection.execute(STATEMENTS.build_run_query(run_id))
+    return _build_run_or_raise(run_id, found.one_or_none())
+
+
+async def _get_locked_run(connection: AsyncConnection, run_id: str) -> WorkflowRunRecord:
+    found = await connection.execute(STATEMENTS.build_run_query(run_id).with_for_update())
+    return _build_run_or_raise(run_id, found.one_or_none())
+
+
+def _build_run_or_raise(run_id: str, row: Row[Any] | None) -> WorkflowRunRecord:
     if row is None:
         raise_logged(logger, WorkflowRunNotFoundError(run_id))
     return build_workflow_run(row)
