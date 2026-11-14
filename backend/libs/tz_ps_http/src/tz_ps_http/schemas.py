@@ -1406,7 +1406,7 @@ class SaveStepOutputRequest(BaseModel):
     title: Annotated[str, Field(min_length=1)] = SAVE_TITLE
 
     @model_validator(mode="after")
-    def _exactly_one_target(self) -> SaveStepOutputRequest:
+    def _validate_exactly_one_target(self) -> SaveStepOutputRequest:
         named = [self.as_new_version_of, self.as_new_network]
         if len([target for target in named if target is not None]) != 1:
             raise ValueError("give exactly one of as_new_version_of and as_new_network")
