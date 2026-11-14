@@ -93,6 +93,7 @@ function StepValueControl({
 					id={id}
 					label={label}
 					names={references ?? []}
+					isOptional={type.is_optional}
 					value={value}
 					onChange={onChange}
 				/>
@@ -236,16 +237,22 @@ function noteFor(
 	return kind === "unknown" ? NO_CONTROL : undefined;
 }
 
+// A step such as `save` takes exactly one of two references, so an optional one must be
+// clearable or both stay set.
+const NO_REFERENCE = "\u0000none";
+
 function ReferenceControl({
 	id,
 	label,
 	names,
+	isOptional,
 	value,
 	onChange,
 }: {
 	id: string;
 	label: string;
 	names: readonly string[];
+	isOptional: boolean;
 	value: unknown;
 	onChange: (value: unknown) => void;
 }) {
@@ -253,12 +260,13 @@ function ReferenceControl({
 	return (
 		<Select
 			value={held}
-			onValueChange={(next) => next !== null && onChange({ $var: next })}
+			onValueChange={(next) => next !== null && onChange(readReference(next))}
 		>
 			<SelectTrigger aria-label={label} id={id}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
+				{isOptional && <SelectItem value={NO_REFERENCE}>None</SelectItem>}
 				{names.map((name) => (
 					<SelectItem key={name} value={name}>
 						{name}
@@ -267,6 +275,10 @@ function ReferenceControl({
 			</SelectContent>
 		</Select>
 	);
+}
+
+function readReference(name: string): unknown {
+	return name === NO_REFERENCE ? null : { $var: name };
 }
 
 // Only a single control takes the label through `for`; a group names itself.
