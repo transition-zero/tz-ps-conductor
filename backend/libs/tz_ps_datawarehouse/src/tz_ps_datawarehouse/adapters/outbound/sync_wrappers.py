@@ -498,10 +498,17 @@ class SyncWorkflowRunStore:
         self._loop_thread = loop_thread
 
     def create(
-        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+        self,
+        run_id: str,
+        request: WorkflowRunRequest,
+        *,
+        executor_id: str,
+        idempotency_key: str | None = None,
     ) -> WorkflowRunRecord:
         return self._loop_thread.run_until_complete(
-            self._store.create(run_id, request, executor_id=executor_id)
+            self._store.create(
+                run_id, request, executor_id=executor_id, idempotency_key=idempotency_key
+            )
         )
 
     def get(self, run_id: str) -> WorkflowRunRecord:
