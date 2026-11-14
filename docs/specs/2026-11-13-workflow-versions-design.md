@@ -145,7 +145,7 @@ wf = (
 
 workflows = ProjectWorkflows.get("Demo")
 first = workflows.add(wf, title="Raise gas by 20 MW")            # version 1
-stored = workflows.get("raise-gas")                              # StoredWorkflow
+stored = workflows.open("raise-gas")                             # StoredWorkflow
 second = workflows.save(
     stored.workflow.add_variable("note", str, default=""),
     title="Add a note",
@@ -157,7 +157,7 @@ for version in workflows.list_versions("raise-gas"):
 # 1 Raise gas by 20 MW None 3f9a1c0e
 # 2 Add a note None 8b27d4aa
 
-earlier = workflows.get("raise-gas", version_id=first.version_id)
+earlier = workflows.open("raise-gas", version_id=first.version_id)
 restored = workflows.restore_version(
     "raise-gas", first.version_id, expected_version_id=second.version_id
 )                                                                # version 3, code of version 1
@@ -478,8 +478,11 @@ The principle of #817 is "fluent API first". `Project` is in `tz_ps_composer`, b
 `tz_ps_workflow`, so `Project` cannot return a `Workflow`.
 
 - **Option A: a `ProjectWorkflows` class in `tz_ps_workflow`.** `ProjectWorkflows.get(project)`
-  gives `add`, `save`, `get`, `list`, `list_versions`, `restore_version` and `copy`. `get`
-  answers a `StoredWorkflow` holding a `Workflow` and a `WorkflowVersionInfo`. A notebook
+  gives `add`, `save`, `open`, `read_code`, `list`, `list_versions`, `restore_version`
+  and `copy`. `open` answers a `StoredWorkflow` holding a `Workflow` and a
+  `WorkflowVersionInfo`. The read is `open`, not `get`, because `ProjectWorkflows.get`
+  already names the project's workflows, as `Project.get` and `Project.get_network` are
+  named apart. A notebook
   and an HTTP route call the same methods. It reaches the warehouse and the object store
   through the composition root, as `run_workflow` does (`_launch.py:10-16`).
 - **Option B: text methods on `Project`,** with `Workflow.build_code()` and
@@ -796,8 +799,8 @@ The spec travels with it, under the epic rule that no sub-issue is for the spec 
   - A stored workflow reads back as a `Workflow` that generates the same text.
   - The hash of a version equals the hash a run of the same workflow writes.
   - A copy has the new name in its code and its own hash.
-  - `get` of code that no longer parses raises the parser's error, and `get_code` answers
-    the text.
+  - `open` of code that no longer parses raises the parser's error, and `read_code`
+    answers the text.
 - **Depends on:** #1996, #1997
 - **Size:** M
 
