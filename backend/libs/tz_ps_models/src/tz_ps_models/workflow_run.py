@@ -158,6 +158,12 @@ class RunRetention(BaseModel):
     kept_for: timedelta
     keeps_earlier_runs: bool
 
+    def build_expiry(self, finished_at: datetime | None) -> datetime | None:
+        """When a run that ended at ``finished_at`` is deleted for its age. A run that has
+        not ended has no expiry, because a live run never ages. On a plan that keeps no
+        earlier run, a later run of the same workflow can delete it before then."""
+        return None if finished_at is None else finished_at + self.kept_for
+
 
 class WorkflowRunRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")

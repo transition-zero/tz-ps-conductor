@@ -1011,3 +1011,39 @@ test("the header shows the status of the run and its time, which counts while th
 	expect(screen.getByText("1m 12s")).toBeVisible();
 	expect(reads).toHaveLength(readsAtEnd);
 });
+
+function answerRunKeptUntil(expires_at: string | null) {
+	server.use(
+		getGetWorkflowRunMockHandler(
+			workflowRun(ID, {
+				status: expires_at === null ? "running" : "succeeded",
+				finished_at: expires_at === null ? null : "2026-11-20T09:05:00Z",
+				expires_at,
+			}),
+		),
+		getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)),
+	);
+}
+
+test("an ended run says the day it is kept until", async () => {
+	// Arrange
+	answerRunKeptUntil("2026-12-20T09:05:00Z");
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const shown = await screen.findByText("20 Dec 2026");
+	expect(shown.closest("span")).toHaveTextContent("kept until 20 Dec 2026");
+});
+
+test("a run that has not ended says nothing about being kept", async () => {
+	// Arrange
+	answerRunKeptUntil(null);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(screen.queryByText(/kept until/)).not.toBeInTheDocument();
+});

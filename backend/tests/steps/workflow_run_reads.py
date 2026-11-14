@@ -344,3 +344,33 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, total: int, limit: int, offset: int) -> None:
     body = _body(lifecycle_context)
     assert (body["total"], body["limit"], body["offset"]) == (total, limit, offset), body
+
+
+@given(parsers.parse('workflow run "{label}" is queued'))
+def _(workflow_run_reads_context: WorkflowRunReadsContext, label: str) -> None:
+    """The run is queued already; this step reads as the opposite of "starts"."""
+    assert _get_run_id(workflow_run_reads_context, label)
+
+
+@then("the run expires 30 days after it finished")
+def _(lifecycle_context: LifecycleContext) -> None:
+    run = _body(lifecycle_context)
+    assert _is_kept_for_thirty_days(run), run
+
+
+@then(parsers.parse("the run says when it expires: {expiry}"))
+def _(lifecycle_context: LifecycleContext, expiry: str) -> None:
+    assert expiry == "null"
+    assert _body(lifecycle_context)["expires_at"] is None, _body(lifecycle_context)
+
+
+@then("each listed run that ended expires 30 days after it finished")
+def _(lifecycle_context: LifecycleContext) -> None:
+    ended = [run for run in _body(lifecycle_context)["items"] if run["finished_at"] is not None]
+    assert ended, _body(lifecycle_context)
+    assert all(_is_kept_for_thirty_days(run) for run in ended), ended
+
+
+def _is_kept_for_thirty_days(run: dict[str, Any]) -> bool:
+    finished = datetime.fromisoformat(run["finished_at"])
+    return datetime.fromisoformat(run["expires_at"]) == finished + timedelta(days=30)

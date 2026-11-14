@@ -31,6 +31,7 @@ import {
 	PageHeaderTitle,
 	PageSection,
 } from "#/ui/components/page-header";
+import { KeptUntil } from "./kept-until";
 import { WorkflowGraph } from "./workflow-graph";
 import { WorkflowRunCode } from "./workflow-run-code";
 import {
@@ -116,6 +117,9 @@ export function WorkflowRunPage({
 				<PageHeaderActions>
 					<WorkflowRunPill run={run} />
 					<RunTime run={run} />
+					<span className="text-muted-foreground text-sm tabular-nums">
+						<KeptUntil run={run} />
+					</span>
 				</PageHeaderActions>
 			</PageHeader>
 			{load.unreadable === undefined ? (
