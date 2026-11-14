@@ -29,6 +29,21 @@ from tz_ps_workflow._engine import get_current_step
 # Every branch waits here, so a run that ends proves that they overlapped.
 started = threading.Barrier(4, timeout=30.0)
 
+# One more than the parallel limit waits here, so a limit that does not hold fills it.
+over_the_limit = threading.Barrier(1, timeout=3.0)
+
+# The first branch sets _AT_THE_FIRST_BRANCH and holds until the test sets _READ_THE_ROWS.
+_AT_THE_FIRST_BRANCH = threading.Event()
+_READ_THE_ROWS = threading.Event()
+
+
+def wait_for_the_first_branch() -> None:
+    _AT_THE_FIRST_BRANCH.wait(timeout=30.0)
+
+
+def release_the_first_branch() -> None:
+    _READ_THE_ROWS.set()
+
 _LIVE_LOCK = threading.Lock()
 # How many branches hold tally_at_once now, and the highest that ever did.
 _LIVE = [0, 0]
@@ -42,7 +57,11 @@ def read_highest_at_once() -> int:
     return _LIVE[1]
 
 
-def restart_the_tally() -> None:
+def restart_the_tally(parties: int = 1) -> None:
+    global over_the_limit
+    over_the_limit = threading.Barrier(parties, timeout=3.0)
+    _AT_THE_FIRST_BRANCH.clear()
+    _READ_THE_ROWS.clear()
     with _LIVE_LOCK:
         _LIVE[0] = 0
         _LIVE[1] = 0
@@ -61,12 +80,27 @@ def wait_for_each_other(value: float, price: float) -> float:
 
 @step(name="branches.tally_at_once", version=1, recovery=Recovery.RECOMPUTE)
 def tally_at_once(value: float, price: float) -> float:
+    """Holds each branch at ``over_the_limit``, a barrier of one more than the parallel
+    limit. A limit that holds never fills it, so the barrier times out and the tally reads
+    the limit. A limit that does not hold fills it, and the tally reads above the limit."""
     with _LIVE_LOCK:
         _LIVE[0] += 1
         _LIVE[1] = max(_LIVE[1], _LIVE[0])
-    time.sleep(0.05)
+    try:
+        over_the_limit.wait()
+    except threading.BrokenBarrierError:
+        pass
     with _LIVE_LOCK:
         _LIVE[0] -= 1
+    return value + price
+
+
+@step(name="branches.hold_for_the_reader", version=1)
+def hold_for_the_reader(value: float, price: float) -> float:
+    """Holds the branch that runs it until the test has read the row of every branch. It is a
+    RECORD step, so its start writes the batch of statuses that the test reads."""
+    _AT_THE_FIRST_BRANCH.set()
+    _READ_THE_ROWS.wait(timeout=30.0)
     return value + price
 
 
@@ -166,6 +200,12 @@ def test_the_branches_of_one_run_run_at_the_same_time(branch_steps: types.Module
 def test_no_more_branches_run_at_once_than_the_parallel_limit(
     branch_steps: types.ModuleType,
 ) -> None:
+    """The branches hold each other at a barrier of three, one more than the limit. A limit
+    that does not hold lets a third branch in, which fills the barrier and raises the
+    tally."""
+    # Arrange
+    branch_steps.restart_the_tally(3)
+
     # Act
     run = _run(_build_sweep(branch_steps, "tally_at_once", max_parallel=2))
 
@@ -279,20 +319,33 @@ def test_every_branch_holds_a_not_started_row_before_its_first_step(
     branch_steps: types.ModuleType,
 ) -> None:
     """The row is written and flushed before the first branch starts, so a reader of a
-    running run sees the whole list."""
+    running run sees the whole list. One branch at a time holds the other three at their
+    rows, so the read has a point to stand on."""
     # Arrange
-    started = _build_sweep(branch_steps, "wait_for_each_other").run(project=RUN_PROJECT, base=1.0)
+    started = _build_sweep(branch_steps, "hold_for_the_reader", max_parallel=1).run(
+        project=RUN_PROJECT, base=1.0
+    )
+    branch_steps.wait_for_the_first_branch()
 
     # Act
-    rows = get_workflow_run(started.run_id).list_step_statuses()
+    rows = _list_branch_rows_by_key(started.run_id)
 
     # Assert
+    branch_steps.release_the_first_branch()
     get_finished_run(started)
-    assert {row.step_key for row in rows if row.status is StepStatus.NOT_STARTED} <= {
-        "sweep/1",
-        "sweep/2",
-        "sweep/3",
-        "sweep/4",
+    assert rows == {
+        "sweep/1": StepStatus.RUNNING,
+        "sweep/2": StepStatus.NOT_STARTED,
+        "sweep/3": StepStatus.NOT_STARTED,
+        "sweep/4": StepStatus.NOT_STARTED,
+    }
+
+
+def _list_branch_rows_by_key(run_id: str) -> dict[str, StepStatus]:
+    return {
+        row.step_key: row.status
+        for row in get_workflow_run(run_id).list_step_statuses()
+        if row.step_key.count("/") == 1
     }
 
 

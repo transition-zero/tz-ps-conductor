@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Final, cast
+from typing import Any, Final, cast
 
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunState, WorkflowRunStatus
 from tz_ps_ports import StepNotRecordedError, StepRecorder, set_log_context
@@ -115,37 +115,57 @@ class _ActiveRun:
         return running.result()
 
     async def _run_branches(self, run: BranchRun) -> tuple[BranchOutcome[object], ...]:
-        with ThreadPoolExecutor(
+        """``return_exceptions`` keeps the gather from raising while a branch still runs, and
+        the shutdown then waits for nothing. Never wait for the pool here: a branch's step
+        answers on the loop, so a wait on the loop would hold the loop against it."""
+        pool = ThreadPoolExecutor(
             max_workers=run.max_parallel, thread_name_prefix=f"branch-{run.branches_key}"
-        ) as pool:
-            # Created in list order, so each branch reaches the recorder in that order.
-            started = [
-                asyncio.ensure_future(self._run_one_branch(run, branch, pool))
-                for branch in run.branches
-            ]
-            return tuple(await asyncio.gather(*started))
+        )
+        slots = asyncio.Semaphore(run.max_parallel)
+        # Created in list order, so each branch reaches the recorder in that order.
+        started = [
+            asyncio.ensure_future(self._run_one_branch(run, branch, pool, slots))
+            for branch in run.branches
+        ]
+        try:
+            answered = await asyncio.gather(*started, return_exceptions=True)
+        finally:
+            pool.shutdown(wait=False)
+        return _build_branch_outcomes(answered)
 
     async def _run_one_branch(
+        self,
+        run: BranchRun,
+        branch: Branch,
+        pool: ThreadPoolExecutor,
+        slots: asyncio.Semaphore,
+    ) -> BranchOutcome[object]:
+        """A branch that fails stops only itself, so its error becomes its outcome. A branch
+        takes a slot before its row starts, so a branch that waits for one reads not
+        started."""
+        async with slots:
+            with set_log_context(step=branch.row_key):
+                return await self._run_the_branch(run, branch, pool)
+
+    async def _run_the_branch(
         self, run: BranchRun, branch: Branch, pool: ThreadPoolExecutor
     ) -> BranchOutcome[object]:
-        """A branch that fails stops only itself, so its error becomes its outcome."""
-        with set_log_context(step=branch.row_key):
-            self.report.record_pass_started(branch.row_key, dict(branch.stored_values))
-            try:
-                output = await self._record_branch(run, branch, pool)
-            except StepNotRecordedError:
-                raise
-            except RunCancelledError as cancelled:
-                self.report.record_pass_ended(branch.row_key, StepStatus.CANCELLED)
-                return _build_stopped_outcome(branch, StepStatus.CANCELLED, str(cancelled))
-            except RunStoppedError:
-                self.report.record_pass_ended(branch.row_key, StepStatus.STOPPED)
-                return _build_stopped_outcome(branch, StepStatus.STOPPED, None)
-            except Exception as error:
-                self.report.record_step_failed(branch.row_key, error)
-                return _build_failed_outcome(branch, error)
-            self.report.record_pass_ended(branch.row_key, StepStatus.SUCCEEDED)
-            return _build_ended_outcome(branch, self.report.get_step(branch.row_key), output)
+        self.report.record_pass_started(branch.row_key, dict(branch.stored_values))
+        try:
+            output = await self._record_branch(run, branch, pool)
+        except StepNotRecordedError:
+            raise
+        except RunCancelledError as cancelled:
+            self.report.record_pass_ended(branch.row_key, StepStatus.CANCELLED)
+            return _build_stopped_outcome(branch, StepStatus.CANCELLED, str(cancelled))
+        except RunStoppedError:
+            self.report.record_pass_ended(branch.row_key, StepStatus.STOPPED)
+            return _build_stopped_outcome(branch, StepStatus.STOPPED, None)
+        except Exception as error:
+            self.report.record_step_failed(branch.row_key, error)
+            return _build_failed_outcome(branch, error)
+        self.report.record_pass_ended(branch.row_key, StepStatus.SUCCEEDED)
+        return _build_ended_outcome(branch, self.report.get_step(branch.row_key), output)
 
     async def _record_branch(
         self, run: BranchRun, branch: Branch, pool: ThreadPoolExecutor
@@ -335,6 +355,14 @@ def record_reused_read_error_end(report: RunReport, row_key: str) -> Iterator[No
 def _build_branch_start(start: object) -> object:
     """Only a network is copied: every other start is a plain value, which no step changes."""
     return build_network_copy(start) if isinstance(start, Network) else start
+
+
+def _build_branch_outcomes(answered: list[Any]) -> tuple[BranchOutcome[object], ...]:
+    """An error of one branch is raised here, where no branch is left running."""
+    for answer in answered:
+        if isinstance(answer, BaseException):
+            raise answer
+    return tuple(cast("list[BranchOutcome[object]]", answered))
 
 
 def _build_stopped_outcome(
