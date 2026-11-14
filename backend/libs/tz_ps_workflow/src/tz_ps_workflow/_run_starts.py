@@ -38,9 +38,15 @@ from tz_ps_workflow.errors import (
     StepOutputNotRecordedError,
 )
 
-# A row that ended with one of these answered, so its run recorded its output.
+# A row that ended with one of these answered, so its run recorded its output. A branches
+# step records its BranchResults whatever its branches did, so partially succeeded answers.
 _ANSWERED: Final = frozenset(
-    {StepStatus.SUCCEEDED, StepStatus.INFEASIBLE, StepStatus.NOT_CONVERGED}
+    {
+        StepStatus.SUCCEEDED,
+        StepStatus.INFEASIBLE,
+        StepStatus.NOT_CONVERGED,
+        StepStatus.PARTIALLY_SUCCEEDED,
+    }
 )
 
 

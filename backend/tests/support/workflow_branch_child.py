@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from tz_ps_testing.workflow_runs import RUN_PROJECT, create_run_project
-from tz_ps_testing.workflow_steps import block_on_price, start_at_zero, tally_price
+from tz_ps_testing.workflow_steps import run_until_released, start_at_zero, tally_price
 from tz_ps_workflow import BranchBody, BranchStart, BranchValue, Var, Workflow
 
 RUN_ID = "run_id.txt"
@@ -43,7 +43,7 @@ def build_price_sweep() -> Workflow:
         )
         .add_step(
             "block",
-            block_on_price,
+            run_until_released,
             price=BranchValue("price"),
             path=Var("tally"),
             sentinel=Var("sentinel"),
