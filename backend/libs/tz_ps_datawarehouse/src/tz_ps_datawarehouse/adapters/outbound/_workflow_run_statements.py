@@ -220,6 +220,9 @@ class WorkflowRunStatements:
             .order_by(heartbeats.c.executor_id)
         )
 
+    def build_beat_delete(self, executor_id: str) -> Delete:
+        return delete(self._heartbeats).where(self._heartbeats.c.executor_id == executor_id)
+
     def build_beats_delete(self, before: float) -> Delete:
         return delete(self._heartbeats).where(self._heartbeats.c.beat_at < before)
 
