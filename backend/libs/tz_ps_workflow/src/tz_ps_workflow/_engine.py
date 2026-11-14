@@ -14,6 +14,7 @@ from typing import Final, cast
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunState, WorkflowRunStatus
 from tz_ps_ports import StepNotRecordedError, StepRecorder, set_log_context
 
+from tz_ps_composer import Network
 from tz_ps_workflow._branch_results import BranchOutcome
 from tz_ps_workflow._branch_runs import Branch, BranchRun
 from tz_ps_workflow._condition_names import ConditionNames
@@ -27,6 +28,7 @@ from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow._step_errors import build_recordable_error
 from tz_ps_workflow._step_keys import build_pass_key, build_step_key_in_pass
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._year_steps import build_network_copy
 from tz_ps_workflow.errors import (
     ConditionDivisionByZeroError,
     StepExitedError,
@@ -175,9 +177,11 @@ class _ActiveRun:
         return await self.loop.run_in_executor(pool, context.run, call)
 
     def _call_branch_body(self, run: BranchRun, branch: Branch) -> object:
+        """Each branch starts from a copy of the start, because the branches run at the same
+        time and a step such as ``update_component`` changes its network in place."""
         with set_pass_key(run.branches_key, branch.number):
             return run_module_function(
-                run.body_function, run.start, **branch.values, **run.variables
+                run.body_function, _build_branch_start(run.start), **branch.values, **run.variables
             )
 
     def record_output_from_module(self, row_key: str, output: object) -> None:
@@ -326,6 +330,11 @@ def record_reused_read_error_end(report: RunReport, row_key: str) -> Iterator[No
     except BaseException as error:
         report.record_step_failed(row_key, error)
         raise _build_step_exited_error(row_key, error) from error
+
+
+def _build_branch_start(start: object) -> object:
+    """Only a network is copied: every other start is a plain value, which no step changes."""
+    return build_network_copy(start) if isinstance(start, Network) else start
 
 
 def _build_stopped_outcome(
