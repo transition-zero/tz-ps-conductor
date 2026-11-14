@@ -4,7 +4,7 @@ import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from itertools import batched
-from typing import Final
+from typing import Final, NoReturn
 
 from sqlalchemy import Connection, Update
 from sqlalchemy.dialects.sqlite import insert as build_sqlite_insert
@@ -20,8 +20,8 @@ from tz_ps_models import (
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
-    build_refused_create,
     build_workflow_run,
+    find_refused_create,
     log_refused_end,
     parse_step_or_none,
     parse_workflow_run_or_none,
@@ -72,14 +72,25 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
             with self._engine.begin() as connection:
                 connection.execute(STATEMENTS.build_run_insert(created))
         except IntegrityError as refused:
-            raise_logged(logger, self._build_refusal(request, run_id), refused)
+            self._raise_the_refusal(request, run_id, refused)
         logger.info("queued workflow run %r", run_id)
         return created
 
-    def _build_refusal(self, request: WorkflowRunRequest, run_id: str) -> Exception:
+    def _raise_the_refusal(
+        self, request: WorkflowRunRequest, run_id: str, cause: IntegrityError
+    ) -> NoReturn:
         with self._engine.connect() as connection:
+            held = connection.execute(STATEMENTS.build_run_query(run_id)).one_or_none()
             live = connection.execute(STATEMENTS.build_live_run_of_workflow_query(request))
-            return build_refused_create(request, run_id, live.scalar_one_or_none())
+            refusal = find_refused_create(
+                request,
+                run_id,
+                is_run_id_held=held is not None,
+                live_run_id=live.scalar_one_or_none(),
+            )
+        if refusal is None:
+            raise cause
+        raise_logged(logger, refusal, cause)
 
     def get(self, run_id: str) -> WorkflowRunRecord:
         with self._engine.connect() as connection:

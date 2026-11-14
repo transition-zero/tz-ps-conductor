@@ -71,15 +71,20 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
     )
 
 
-def build_refused_create(
-    request: WorkflowRunRequest, run_id: str, live_run_id: str | None
-) -> Exception:
-    """Which refusal a violated constraint on ``create`` is: the guard of one live run for
-    each stored workflow when the store holds one, and a duplicate run id otherwise."""
-    if live_run_id is None:
+def find_refused_create(
+    request: WorkflowRunRequest, run_id: str, *, is_run_id_held: bool, live_run_id: str | None
+) -> Exception | None:
+    """Which refusal a violated constraint on ``create`` is, read from what the store holds
+    now. The run id comes first, because the store's contract names that refusal and the
+    live-run guard must not take it over. ``None`` when neither holds: the run that blocked
+    this one ended between the insert and these reads, so the caller raises the constraint
+    failure itself rather than naming a run that was never created."""
+    if is_run_id_held:
         return WorkflowRunAlreadyExistsError(run_id)
+    if live_run_id is None:
+        return None
     project, name = request.project, request.workflow_name
-    assert project is not None and name is not None  # the guard covers no other row
+    assert project is not None and name is not None  # the request model refuses any other
     return WorkflowRunInProgressError(WorkflowKey(project, name), live_run_id)
 
 
