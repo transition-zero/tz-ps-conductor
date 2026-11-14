@@ -20,6 +20,7 @@ from tz_ps_models import (
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    build_refused_create,
     build_workflow_run,
     log_refused_end,
     parse_step_or_none,
@@ -35,7 +36,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_RUNS,
     WORKFLOW_STEPS,
 )
-from tz_ps_datawarehouse.errors import WorkflowRunAlreadyExistsError, WorkflowRunNotFoundError
+from tz_ps_datawarehouse.errors import WorkflowRunNotFoundError
 from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter, WorkflowRunStore
 
 logger = logging.getLogger(__name__)
@@ -70,10 +71,15 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         try:
             with self._engine.begin() as connection:
                 connection.execute(STATEMENTS.build_run_insert(created))
-        except IntegrityError as duplicate:
-            raise_logged(logger, WorkflowRunAlreadyExistsError(run_id), duplicate)
+        except IntegrityError as refused:
+            raise_logged(logger, self._build_refusal(request, run_id), refused)
         logger.info("queued workflow run %r", run_id)
         return created
+
+    def _build_refusal(self, request: WorkflowRunRequest, run_id: str) -> Exception:
+        with self._engine.connect() as connection:
+            live = connection.execute(STATEMENTS.build_live_run_of_workflow_query(request))
+            return build_refused_create(request, run_id, live.scalar_one_or_none())
 
     def get(self, run_id: str) -> WorkflowRunRecord:
         with self._engine.connect() as connection:

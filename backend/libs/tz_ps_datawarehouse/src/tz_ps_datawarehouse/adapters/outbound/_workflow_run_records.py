@@ -12,12 +12,17 @@ from tz_ps_models import (
     RecordResult,
     RequiredStep,
     StepRecord,
+    WorkflowKey,
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
 
 from tz_ps_datawarehouse.adapters.outbound._run_records import parse_time, parse_timestamp
+from tz_ps_datawarehouse.errors import (
+    WorkflowRunAlreadyExistsError,
+    WorkflowRunInProgressError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +52,7 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
     request = WorkflowRunRequest(
         project=row.project,
         workflow_name=row.workflow_name,
+        workflow_version_id=row.workflow_version_id,
         code_hash=row.code_hash,
         values=_VALUES.validate_json(row.values_json),
         steps=_STEPS.validate_json(row.steps_json),
@@ -63,6 +69,18 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         executor_id=row.executor_id,
         is_cancel_requested=row.is_cancel_requested,
     )
+
+
+def build_refused_create(
+    request: WorkflowRunRequest, run_id: str, live_run_id: str | None
+) -> Exception:
+    """Which refusal a violated constraint on ``create`` is: the guard of one live run for
+    each stored workflow when the store holds one, and a duplicate run id otherwise."""
+    if live_run_id is None:
+        return WorkflowRunAlreadyExistsError(run_id)
+    project, name = request.project, request.workflow_name
+    assert project is not None and name is not None  # the guard covers no other row
+    return WorkflowRunInProgressError(WorkflowKey(project, name), live_run_id)
 
 
 def parse_workflow_run_or_none(row: Row[Any]) -> WorkflowRunRecord | None:

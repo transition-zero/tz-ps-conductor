@@ -44,6 +44,7 @@ from tz_ps_datawarehouse.errors import (
     WorkflowChangedError,
     WorkflowNotFoundError,
     WorkflowRunAlreadyExistsError,
+    WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
 )
 from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
@@ -195,6 +196,7 @@ __all__ = [
     "WorkflowNotFoundError",
     "WorkflowWarehouse",
     "WorkflowRunAlreadyExistsError",
+    "WorkflowRunInProgressError",
     "WorkflowRunNotFoundError",
     # factories
     "build_async_export_store",
