@@ -54,6 +54,7 @@
  */
 import {
   queryOptions as queryOptionsBuilder,
+  useMutation,
   useQuery,
   useSuspenseQuery
 } from '@tanstack/react-query';
@@ -61,10 +62,13 @@ import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
   UseSuspenseQueryOptions,
@@ -77,6 +81,7 @@ import type {
   ListWorkflowRunsParams,
   WorkflowPage,
   WorkflowRun,
+  WorkflowRunCreate,
   WorkflowRunGraph,
   WorkflowRunNodes,
   WorkflowRunPage,
@@ -540,7 +545,133 @@ export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listW
 
 
 
-export const getGetWorkflowRunUrl = (id: string,) => {
+export const getCreateWorkflowRunUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/workflows/${encodeURIComponent(String(name))}/runs`
+}
+
+/**
+ * Starts a run of the workflow's current version, and answers at once. The run is
+ * polled at `GET /workflow-runs/{id}`, its steps at `GET /workflow-runs/{id}/steps`
+ * and its nodes at `GET /workflow-runs/{id}/nodes`.
+ *
+ * `values` holds the value of each variable, and a variable the body leaves out
+ * takes the workflow's own default. A variable of type NetworkRef takes the
+ * network's current version: one with no `version_id` is pinned to it, and one that
+ * names another version is refused, so a modeller runs the version they saw.
+ *
+ * `If-Match` names the workflow version the modeller saw. The run is of the current
+ * version either way, so the header is a guard: a start whose workflow has a newer
+ * version is refused with 412 and starts nothing.
+ *
+ * `Idempotency-Key` makes a retried start answer the first run rather than start a
+ * second one. A key used for another body is refused with 409.
+ *
+ * One workflow has one run in progress. A second start while a run is queued or
+ * running is refused with 409, and the problem names the live run.
+ * @summary Start a run of the workflow's current version.
+ */
+export const createWorkflowRun = async (project: string,
+    name: string,
+    workflowRunCreate?: WorkflowRunCreate, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowRun> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<WorkflowRun>(getCreateWorkflowRunUrl(project,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(workflowRunCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateWorkflowRunMutationKey = () => ['createWorkflowRun'] as const;
+
+export const getCreateWorkflowRunMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWorkflowRun>>, TError,CreateWorkflowRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createWorkflowRun>>, TError,CreateWorkflowRunMutationVariables, TContext> => {
+
+const mutationKey = getCreateWorkflowRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createWorkflowRun>>, CreateWorkflowRunMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  createWorkflowRun(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateWorkflowRunMutationResult = NonNullable<Awaited<ReturnType<typeof createWorkflowRun>>>
+    export type CreateWorkflowRunMutationBody = WorkflowRunCreate | undefined
+    export type CreateWorkflowRunMutationError = ErrorType<Error>
+    export type CreateWorkflowRunMutationVariables = {project: string;name: string;data?: WorkflowRunCreate}
+
+    /**
+ * Starts a run of the workflow's current version, and answers at once. The run is
+ * polled at `GET /workflow-runs/{id}`, its steps at `GET /workflow-runs/{id}/steps`
+ * and its nodes at `GET /workflow-runs/{id}/nodes`.
+ *
+ * `values` holds the value of each variable, and a variable the body leaves out
+ * takes the workflow's own default. A variable of type NetworkRef takes the
+ * network's current version: one with no `version_id` is pinned to it, and one that
+ * names another version is refused, so a modeller runs the version they saw.
+ *
+ * `If-Match` names the workflow version the modeller saw. The run is of the current
+ * version either way, so the header is a guard: a start whose workflow has a newer
+ * version is refused with 412 and starts nothing.
+ *
+ * `Idempotency-Key` makes a retried start answer the first run rather than start a
+ * second one. A key used for another body is refused with 409.
+ *
+ * One workflow has one run in progress. A second start while a run is queued or
+ * running is refused with 409, and the problem names the live run.
+ * @summary Start a run of the workflow's current version.
+ */
+export const useCreateWorkflowRun = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWorkflowRun>>, TError,CreateWorkflowRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createWorkflowRun>>,
+        TError,
+        CreateWorkflowRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateWorkflowRunMutationOptions(options), queryClient);
+    }
+    export const getGetWorkflowRunUrl = (id: string,) => {
 
 
 

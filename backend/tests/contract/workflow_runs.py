@@ -1,0 +1,293 @@
+"""The HTTP contract of starting a workflow run: the status codes, the problem slugs and
+the headers the route answers.
+
+The workflow is one `load` and one `save`, so a run starts and ends without a solver. A
+scenario that must keep a run live writes it to the workflow run store, as the process that
+starts a run writes it.
+"""
+
+from __future__ import annotations
+
+import sys
+import time
+from collections.abc import Mapping
+from contextlib import ExitStack
+from types import ModuleType
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from starlette.testclient import TestClient
+from tz_ps_models import NetworkRef, WorkflowRunRequest
+from tz_ps_workflow import ProjectWorkflows, Var, Workflow
+from tz_ps_workflow.steps import load
+
+from tests.steps.api_client import (
+    add_components,
+    build_client_on,
+    create_network,
+    create_project,
+    get,
+    post,
+)
+from tz_ps_composer.dependencies import get_persistence, get_workflow_run_store
+
+_PROJECT = "Demo"
+_NAME = "load-base"
+_NETWORK = "base"
+_WORKFLOWS = f"/api/projects/{_PROJECT}/workflows"
+_RUNS = f"{_WORKFLOWS}/{_NAME}/runs"
+_RUN_LISTING = f"/api/projects/{_PROJECT}/workflow-runs"
+_EXECUTOR = "notebook"
+
+_FORM: Mapping[str, Any] = {
+    "name": _NAME,
+    "variables": [{"name": "base", "type": "NetworkRef"}],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {
+            "kind": "step",
+            "id": "save",
+            "step": "workflow.save",
+            "keywords": {"as_new_version_of": {"$var": "base"}},
+        },
+    ],
+}
+
+_BASE: Mapping[str, Any] = {"project": _PROJECT, "name": _NETWORK}
+
+_START: Mapping[str, Any] = {"values": {"base": dict(_BASE)}}
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, str]]) -> Any:
+    with ExitStack() as stack:
+        built = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        create_project(built, _PROJECT)
+        create_network(built, _PROJECT, _NETWORK)
+        yield built
+
+
+def _store_workflow(client: TestClient, form: Mapping[str, Any] = _FORM) -> str:
+    """Answers the current version id."""
+    answered = post(client, _WORKFLOWS, {"title": "Load the base", "workflow": form})
+    assert answered.status_code == 201, answered.text
+    version_id: str = answered.json()["version"]["version_id"]
+    return version_id
+
+
+def _start(
+    client: TestClient,
+    body: Mapping[str, Any] = _START,
+    headers: Mapping[str, str] | None = None,
+) -> Any:
+    return client.post(_RUNS, json=dict(body), headers=dict(headers or {}))
+
+
+def _write_a_live_run(version_id: str) -> str:
+    """A queued run of the stored workflow, written as the process that starts one writes
+    it, so the scenario keeps it live for as long as it needs."""
+    run_id = uuid4().hex
+    # Without a live beat, the API's take-over loop takes the run from this writer.
+    get_persistence().heartbeat_store.record_beat(_EXECUTOR, time.time())
+    get_workflow_run_store().create(
+        run_id,
+        WorkflowRunRequest(
+            project=_PROJECT,
+            workflow_name=_NAME,
+            workflow_version_id=version_id,
+            code_hash="9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            values={},
+        ),
+        executor_id=_EXECUTOR,
+    )
+    return run_id
+
+
+def test_a_start_answers_202_with_the_run_its_workflow_and_its_version(
+    client: TestClient,
+) -> None:
+    version_id = _store_workflow(client)
+
+    answered = _start(client)
+
+    assert answered.status_code == 202, answered.text
+    body = answered.json()
+    assert (body["name"], body["project"]) == (_NAME, _PROJECT)
+    assert body["workflow_version_id"] == version_id
+    assert body["is_cancel_requested"] is False
+    assert answered.headers["Location"] == f"/api/workflow-runs/{body['id']}"
+
+
+def test_a_start_with_the_current_if_match_answers_202(client: TestClient) -> None:
+    version_id = _store_workflow(client)
+
+    answered = _start(client, headers={"If-Match": f'"{version_id}"'})
+
+    assert answered.status_code == 202, answered.text
+
+
+def test_a_start_with_a_stale_if_match_answers_412_and_starts_nothing(
+    client: TestClient,
+) -> None:
+    first = _store_workflow(client)
+    client.put(
+        f"{_WORKFLOWS}/{_NAME}",
+        json={"title": "Second", "workflow": _FORM},
+        headers={"If-Match": f'"{first}"'},
+    )
+
+    answered = _start(client, headers={"If-Match": f'"{first}"'})
+
+    assert answered.status_code == 412
+    assert answered.json()["type"].endswith("/precondition-failed")
+    assert get(client, _RUN_LISTING).json()["items"] == []
+
+
+def test_a_second_start_while_a_run_is_live_answers_409_with_the_live_run(
+    client: TestClient,
+) -> None:
+    live = _write_a_live_run(_store_workflow(client))
+
+    answered = _start(client)
+
+    assert answered.status_code == 409
+    body = answered.json()
+    assert body["type"].endswith("/workflow-run-in-progress")
+    assert body["run_id"] == live
+
+
+def test_a_retry_with_one_idempotency_key_answers_the_first_run(client: TestClient) -> None:
+    _store_workflow(client)
+    key = {"Idempotency-Key": "0b7e2f4a-run-1"}
+    first = _start(client, headers=key)
+    assert first.status_code == 202, first.text
+
+    answered = _start(client, headers=key)
+
+    assert answered.status_code == 202, answered.text
+    assert answered.json()["id"] == first.json()["id"]
+
+
+def test_a_key_used_for_another_request_answers_409_idempotency_conflict(
+    client: TestClient,
+) -> None:
+    _store_workflow(client)
+    key = {"Idempotency-Key": "0b7e2f4a-run-1"}
+    assert _start(client, headers=key).status_code == 202
+
+    answered = _start(
+        client, {"values": {"base": dict(_BASE)}, "solve_params": {"pypsa": {}}}, headers=key
+    )
+
+    assert answered.status_code == 409
+    assert answered.json()["type"].endswith("/idempotency-conflict")
+
+
+def test_refused_values_answer_422_with_one_entry_for_each_variable(
+    client: TestClient,
+) -> None:
+    _store_workflow(
+        client,
+        {**_FORM, "variables": [*_FORM["variables"], {"name": "step_mw", "type": "float"}]},
+    )
+
+    answered = _start(client, {"values": {"step_mw": "twenty"}})
+
+    assert answered.status_code == 422
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow-values")
+    assert [error["location"] for error in body["errors"]] == [
+        "body.values.base",
+        "body.values.step_mw",
+    ]
+
+
+def test_a_network_version_that_is_not_current_answers_422(client: TestClient) -> None:
+    _store_workflow(client)
+    network = get(client, f"/api/projects/{_PROJECT}/networks/{_NETWORK}").json()
+    stale = network["version_id"]
+    added = add_components(
+        client, ({"component_type": "Bus", "name": "second"},), _PROJECT, _NETWORK
+    )
+    assert added[0].status_code == 201, added[0].text
+
+    answered = _start(client, {"values": {"base": {**_BASE, "version_id": stale}}})
+
+    assert answered.status_code == 422
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow-values")
+    assert body["errors"][0]["location"] == "body.values.base"
+
+
+def test_a_start_of_a_workflow_the_project_does_not_hold_answers_404(
+    client: TestClient,
+) -> None:
+    answered = _start(client)
+
+    assert answered.status_code == 404
+    assert answered.json()["type"].endswith("/workflow-not-found")
+
+
+def test_a_body_with_an_unknown_field_answers_422_validation_failed(client: TestClient) -> None:
+    _store_workflow(client)
+
+    answered = _start(client, {"values": {"base": dict(_BASE)}, "up_to": "load"})
+
+    assert answered.status_code == 422
+    assert answered.json()["type"].endswith("/validation-failed")
+
+
+def test_the_run_listing_filtered_by_workflow_holds_only_that_workflows_runs(
+    client: TestClient,
+) -> None:
+    _store_workflow(client)
+    _store_workflow(client, {**_FORM, "name": "other"})
+    mine = _start(client).json()["id"]
+    assert client.post(f"{_WORKFLOWS}/other/runs", json=dict(_START)).status_code == 202
+
+    answered = get(client, f"{_RUN_LISTING}?workflow={_NAME}")
+
+    assert answered.status_code == 200
+    body = answered.json()
+    assert [run["id"] for run in body["items"]] == [mine]
+    assert body["total"] == 1
+
+
+_OTHER_STEPS = """\
+from tz_ps_composer import Network
+from tz_ps_workflow import step
+
+
+@step(name="costs.set_fuel_cost", version=1)
+def set_fuel_cost(net: Network) -> Network:
+    return net
+"""
+
+
+def test_a_step_this_server_does_not_install_answers_422_step_not_available(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _store_a_workflow_calling_an_unannounced_step(monkeypatch)
+
+    answered = _start(client)
+
+    assert answered.status_code == 422
+    body = answered.json()
+    assert body["type"].endswith("/step-not-available")
+    assert "my_cost_steps" in body["detail"]
+
+
+def _store_a_workflow_calling_an_unannounced_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A workflow whose code calls a step of a module that no `tz_ps_workflow.steps` entry
+    point announces, as an image that lost a package would hold."""
+    steps = ModuleType("my_cost_steps")
+    monkeypatch.setitem(sys.modules, "my_cost_steps", steps)
+    exec(_OTHER_STEPS, steps.__dict__)
+    built = (
+        Workflow(_NAME)
+        .add_variable("base", NetworkRef)
+        .add_step("load", load, Var("base"))
+        .add_step("fuel", steps.set_fuel_cost)
+    )
+    ProjectWorkflows.get(_PROJECT).add(built, title="With a step no entry point announces")
