@@ -144,19 +144,23 @@ def build_workflow_record_path(root: Path, project: str, name: str) -> Path:
 
 
 def list_workflow_record_paths(root: Path, project: str | None = None) -> list[Path]:
-    """Every stored workflow's record, in the order of its encoded (project, name)
-    segments, so a listing is stable."""
-    directories = (
-        [build_project_directory(root, project)]
-        if project is not None
-        else sorted(path.parent for path in list_project_record_paths(root))
-    )
-    found = [
+    """Every stored workflow's record.
+
+    The unfiltered form globs the project directories rather than reading the project
+    records: a project with no ``project.json`` of its own, as the reserved unassigned
+    project has none until something writes it, still holds its workflows here. The
+    caller orders the records it parses by their own key, because these paths carry the
+    encoded, lower-cased segments.
+    """
+    if project is not None:
+        directories = [build_project_directory(root, project)]
+    else:
+        directories = sorted((root / PROJECTS_DIRECTORY).glob("*"))
+    return [
         record
         for directory in directories
         for record in sorted((directory / WORKFLOWS_DIRECTORY).glob(f"*/{WORKFLOW_FILE}"))
     ]
-    return found
 
 
 def build_project_directory_from_segment(root: Path, segment: str) -> Path:

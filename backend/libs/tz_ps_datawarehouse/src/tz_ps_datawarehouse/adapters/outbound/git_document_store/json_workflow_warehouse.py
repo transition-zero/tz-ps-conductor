@@ -138,7 +138,9 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
                     continue
                 document = _parse(path)
             records.append(document.build_record(document.current))
-        return tuple(records)
+        # By key, not by path: a stored path holds the encoded, lower-cased segments, so
+        # "Z" and "a" would come back the wrong way round.
+        return tuple(sorted(records, key=lambda record: record.key))
 
     def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
         with record_lock(self._build_path(key)):
