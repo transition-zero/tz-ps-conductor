@@ -946,6 +946,80 @@ class WorkflowPage(BaseModel):
     items: list[Workflow]
 
 
+class WorkflowCopiedFrom(BaseModel):
+    project: str
+    workflow: str
+    version_id: str
+
+
+class StoredWorkflowVersion(BaseModel):
+    """One version of a stored workflow. ``author`` is always null until the service has
+    log-in: decision 9 of #1438."""
+
+    version_id: str
+    version_number: int
+    title: str
+    description: str
+    author: str | None
+    code_hash: str
+    created_at: datetime
+    parent_version_id: str | None
+    restored_from: str | None
+    copied_from: WorkflowCopiedFrom | None
+
+
+class StoredWorkflowVersionPage(BaseModel):
+    items: list[StoredWorkflowVersion]
+
+
+class StoredWorkflow(BaseModel):
+    """A stored workflow read at one version.
+
+    ``code`` is the Python module the fluent API generates, and is the source of truth.
+    ``workflow`` is that module read back into the JSON form, and is null when the stored
+    code no longer reads back, with ``unreadable_reason`` saying why: decision 11 of
+    #1438. ``code`` answers either way.
+    """
+
+    project: str
+    name: str
+    version: StoredWorkflowVersion
+    version_count: int
+    code: str
+    workflow: WorkflowForm | None
+    unreadable_reason: str | None
+
+
+class StoredWorkflowCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    description: str = ""
+    workflow: WorkflowForm
+
+
+class StoredWorkflowUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    description: str = ""
+    workflow: WorkflowForm
+
+
+class StoredWorkflowRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = None
+
+
+class StoredWorkflowCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    version_id: str | None = None
+    title: str | None = None
+
+
 class WorkflowRunStep(BaseModel):
     step_key: str
     status: StepStatus
