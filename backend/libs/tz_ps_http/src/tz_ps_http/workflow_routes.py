@@ -15,22 +15,28 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Response, status
+from fastapi import APIRouter, Depends, Header, Path, Response, status
+from fastapi import Body as RequestBody
+from tz_ps_datawarehouse import WorkflowChangedError, WorkflowRunStore
 from tz_ps_models import VersionId, WorkflowVersionInfo
 from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
 from tz_ps_workflow.errors import WorkflowError
 
 from tz_ps_http import schemas
 from tz_ps_http.errors import PreconditionRequiredError, WorkflowNameMismatchError
+from tz_ps_http.routes import API_PREFIX, get_workflow_run_store_dependency
 from tz_ps_http.segments import parse_if_match, parse_project_segment
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
+from tz_ps_http.workflow_run_resources import build_workflow_run_resource
 
 router = APIRouter()
 
 _ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 _IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
 WorkflowNameSegment = Annotated[str, Path(min_length=1)]
+_IdempotencyKey = Annotated[str | None, Header(min_length=1)]
+_WorkflowRunStore = Annotated[WorkflowRunStore, Depends(get_workflow_run_store_dependency)]
 _TAGS: list[str | Enum] = ["workflows"]
 
 
@@ -94,6 +100,54 @@ def save_workflow(
         expected_version_id=expected,
     )
     return _build_answer(workflows, stored, response)
+
+
+@router.post(
+    "/projects/{project}/workflows/{name}/runs",
+    operation_id="create_workflow_run",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.WorkflowRun,
+    responses=schemas.build_problem_responses(404, 409, 412, 422),
+    tags=["workflow-runs"],
+    description=(
+        "Start a run of the workflow's current version. `values` holds the value of each "
+        "variable, and a variable the body leaves out takes the workflow's own default. A "
+        "variable of type NetworkRef takes the network's current version: one with no "
+        "`version_id` is pinned to it, and one that names another version is refused. "
+        "`If-Match` names the workflow version the modeller saw, and a start whose "
+        "workflow has moved on since is refused with 412. `Idempotency-Key` makes a "
+        "retried start answer the first run rather than start a second one. One workflow "
+        "has one run in progress."
+    ),
+)
+def create_workflow_run(
+    project: _ProjectSegment,
+    name: WorkflowNameSegment,
+    response: Response,
+    store: _WorkflowRunStore,
+    body: Annotated[schemas.WorkflowRunCreate | None, RequestBody()] = None,
+    idempotency_key: _IdempotencyKey = None,
+    if_match: _IfMatch = None,
+) -> schemas.WorkflowRun:
+    stored = _open_at_the_version_the_modeller_saw(_get_workflows(project), name, if_match)
+    asked = body or schemas.WorkflowRunCreate()
+    run = stored.run(
+        solve_params=asked.solve_params, idempotency_key=idempotency_key, **asked.values
+    )
+    response.headers["Location"] = f"{API_PREFIX}/workflow-runs/{run.run_id}"
+    return build_workflow_run_resource(store.get(run.run_id))
+
+
+def _open_at_the_version_the_modeller_saw(
+    workflows: ProjectWorkflows, name: str, if_match: VersionId | None
+) -> StoredWorkflow:
+    """The current version, refused when ``If-Match`` names an earlier one. The run is of
+    the current version either way, so the header is a guard and never a version to run."""
+    stored = workflows.open(name)
+    current = stored.version.version_id
+    if if_match is not None and if_match != current:
+        raise WorkflowChangedError(stored.key, if_match, VersionId(current))
+    return stored
 
 
 @router.get(
