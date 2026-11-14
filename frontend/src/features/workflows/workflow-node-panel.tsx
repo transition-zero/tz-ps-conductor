@@ -1,5 +1,9 @@
+import type { WorkflowFinishedWhenNode } from "@tz-ps-composer/sdk/generated/model/workflowFinishedWhenNode";
+import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
+import type { WorkflowStepNode } from "@tz-ps-composer/sdk/generated/model/workflowStepNode";
+import type { WorkflowStepParameter } from "@tz-ps-composer/sdk/generated/model/workflowStepParameter";
 import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import { Button } from "#/ui/components/button";
@@ -15,8 +19,12 @@ export interface NodePanelProps {
 	description: WorkflowStepDescription | undefined;
 	variables: readonly WorkflowVariable[];
 	onKeyword: (name: string, value: WorkflowValue) => void;
+	// The flattened entries of a `**` parameter: every keyword the step does not declare.
+	onChanges: (declared: ReadonlySet<string>, value: WorkflowValue) => void;
 	onInput: (value: WorkflowValue) => void;
 	onPasses: (value: WorkflowValue) => void;
+	// The loop's stop test: the output it reads, and the value it then gives.
+	onFinishedWhen: (stepId: string) => void;
 	onRemove: () => void;
 }
 
@@ -45,17 +53,17 @@ function NodeControls({
 	description,
 	variables,
 	onKeyword,
+	onChanges,
 	onInput,
 	onPasses,
+	onFinishedWhen,
 }: NodePanelProps & { node: WorkflowNode }) {
 	if (node.kind === "loop_until") {
 		return (
-			<StepValueField
-				name="max_passes"
-				label="Pass limit"
-				type={{ kind: "integer", is_optional: false }}
-				value={node.max_passes}
-				onChange={(value) => onPasses(value as WorkflowValue)}
+			<LoopControls
+				node={node}
+				onPasses={onPasses}
+				onFinishedWhen={onFinishedWhen}
 			/>
 		);
 	}
@@ -76,16 +84,83 @@ function NodeControls({
 					references={listNetworkVariables(variables).map(
 						(variable) => variable.name,
 					)}
-					value={readArgument(node, parameter.name, index)}
+					value={readArgument(node, parameter, index, description)}
 					onChange={(value) =>
-						index === 0 && !parameter.is_keyword_only
-							? onInput(value as WorkflowValue)
-							: onKeyword(parameter.name, value as WorkflowValue)
+						writeArgument(
+							{ parameter, index, description, value: value as WorkflowValue },
+							{ onInput, onKeyword, onChanges },
+						)
 					}
 				/>
 			))}
 		</>
 	);
+}
+
+function LoopControls({
+	node,
+	onPasses,
+	onFinishedWhen,
+}: {
+	node: WorkflowLoopUntilNode;
+	onPasses: (value: WorkflowValue) => void;
+	onFinishedWhen: (stepId: string) => void;
+}) {
+	const held = findFinishedWhen(node);
+	const steps = listBodyStepIds(node);
+	return (
+		<>
+			<StepValueField
+				name="max_passes"
+				label="Pass limit"
+				type={{ kind: "integer", is_optional: false }}
+				value={node.max_passes}
+				onChange={(value) => onPasses(value as WorkflowValue)}
+			/>
+			<div className="flex flex-col gap-1">
+				<p className="font-medium text-sm">Finished when</p>
+				{held === undefined ? (
+					<p className="text-muted-foreground text-sm">
+						The loop runs to its pass limit.
+					</p>
+				) : (
+					<p className="text-sm">{describeFinishedWhen(held)}</p>
+				)}
+				{steps.map((stepId) => (
+					<Button
+						key={stepId}
+						variant="outline"
+						size="sm"
+						className="self-start"
+						onClick={() => onFinishedWhen(stepId)}
+					>
+						{held === undefined
+							? "Add a finished-when test"
+							: `Stop on ${stepId}`}
+					</Button>
+				))}
+			</div>
+		</>
+	);
+}
+
+function findFinishedWhen(
+	node: WorkflowLoopUntilNode,
+): WorkflowFinishedWhenNode | undefined {
+	return node.body.find((held) => held.kind === "finished_when");
+}
+
+function listBodyStepIds(node: WorkflowLoopUntilNode): string[] {
+	return node.body
+		.filter((held) => held.kind === "step")
+		.map((held) => held.id);
+}
+
+function describeFinishedWhen(held: WorkflowFinishedWhenNode): string {
+	const read = (held.condition as { $output?: string } | null)?.$output;
+	return read === undefined
+		? "A test the editor does not read"
+		: `${read} is feasible`;
 }
 
 function titleOf(
@@ -104,14 +179,61 @@ function titleOf(
 
 function readArgument(
 	node: WorkflowNode,
-	name: string,
+	parameter: WorkflowStepParameter,
 	index: number,
+	description: WorkflowStepDescription,
 ): WorkflowValue {
 	if (node.kind !== "step") {
 		return null;
 	}
-	if (index === 0 && node.keywords?.[name] === undefined) {
+	if (parameter.type.kind === "attribute_changes") {
+		return readChanges(node, description);
+	}
+	if (index === 0 && node.keywords?.[parameter.name] === undefined) {
 		return node.input ?? null;
 	}
-	return node.keywords?.[name] ?? null;
+	return node.keywords?.[parameter.name] ?? null;
+}
+
+/** A `**` parameter is flattened: each entry is a keyword of its own, under its own name,
+ * as `bind_arguments` binds a call. So the changes are every keyword the step does not
+ * declare. */
+function readChanges(
+	node: WorkflowStepNode,
+	description: WorkflowStepDescription,
+): WorkflowValue {
+	const declared = listDeclaredNames(description);
+	const held = Object.entries(node.keywords ?? {}).filter(
+		([name]) => !declared.has(name),
+	);
+	return Object.fromEntries(held);
+}
+
+function listDeclaredNames(description: WorkflowStepDescription): Set<string> {
+	return new Set(
+		description.parameters
+			.filter((held) => held.type.kind !== "attribute_changes")
+			.map((held) => held.name),
+	);
+}
+
+function writeArgument(
+	written: {
+		parameter: WorkflowStepParameter;
+		index: number;
+		description: WorkflowStepDescription;
+		value: WorkflowValue;
+	},
+	panel: Pick<NodePanelProps, "onInput" | "onKeyword" | "onChanges">,
+): void {
+	const { parameter, index, description, value } = written;
+	if (parameter.type.kind === "attribute_changes") {
+		panel.onChanges(listDeclaredNames(description), value);
+		return;
+	}
+	if (index === 0 && !parameter.is_keyword_only) {
+		panel.onInput(value);
+		return;
+	}
+	panel.onKeyword(parameter.name, value);
 }

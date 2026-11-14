@@ -1,4 +1,5 @@
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import { useEffect, useState } from "react";
 import { Button } from "#/ui/components/button";
 import { Input } from "#/ui/components/input";
 import {
@@ -14,6 +15,19 @@ const TYPES = ["NetworkRef", "str", "int", "float", "bool"] as const;
 
 const NEW_NAME = "new_variable";
 
+interface VariableRowState {
+	id: string;
+	variable: WorkflowVariable;
+}
+
+function readRows(variables: readonly WorkflowVariable[]): VariableRowState[] {
+	return variables.map((variable) => ({ id: variable.name, variable }));
+}
+
+function namesOf(rows: readonly VariableRowState[]): string {
+	return rows.map((row) => row.variable.name).join(" ");
+}
+
 export function WorkflowVariablesPanel({
 	variables,
 	onChange,
@@ -21,25 +35,50 @@ export function WorkflowVariablesPanel({
 	variables: readonly WorkflowVariable[];
 	onChange: (variables: WorkflowVariable[]) => void;
 }) {
+	// A row keeps its own identity, so a rename does not remount it and lose the focus.
+	const [rows, setRows] = useState<VariableRowState[]>(() =>
+		readRows(variables),
+	);
+	useEffect(() => {
+		setRows((held) =>
+			namesOf(held) === namesOf(readRows(variables))
+				? held
+				: readRows(variables),
+		);
+	}, [variables]);
+	const change = (next: VariableRowState[]) => {
+		setRows(next);
+		onChange(next.map((row) => row.variable));
+	};
 	return (
 		<fieldset aria-label="Variables" className="flex flex-col gap-2">
-			{variables.map((variable, index) => (
+			{rows.map((row, index) => (
 				<VariableRow
-					key={variable.name}
-					variable={variable}
+					key={row.id}
+					variable={row.variable}
 					onChange={(next) =>
-						onChange(variables.map((held, at) => (at === index ? next : held)))
+						change(
+							rows.map((held, at) =>
+								at === index ? { ...held, variable: next } : held,
+							),
+						)
 					}
-					onRemove={() =>
-						onChange(variables.filter((_held, at) => at !== index))
-					}
+					onRemove={() => change(rows.filter((_held, at) => at !== index))}
 				/>
 			))}
 			<Button
 				variant="outline"
 				size="sm"
 				className="self-start"
-				onClick={() => onChange([...variables, buildVariable(variables)])}
+				onClick={() =>
+					change([
+						...rows,
+						{
+							id: `row-${rows.length}`,
+							variable: buildVariable(rows.map((row) => row.variable)),
+						},
+					])
+				}
 			>
 				Add a variable
 			</Button>

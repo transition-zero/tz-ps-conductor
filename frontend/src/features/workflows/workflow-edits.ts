@@ -85,7 +85,9 @@ export function addNode(
 	node: WorkflowNode,
 	afterId?: string,
 ): WorkflowForm {
-	if (afterId === undefined) {
+	// A graph draws nodes the form does not hold, such as a loop's input, and one of those
+	// can be selected. It is no anchor, so the node goes at the end.
+	if (afterId === undefined || findNode(form.steps, afterId) === undefined) {
 		return { ...form, steps: [...form.steps, node] };
 	}
 	return { ...form, steps: addToBlock(form.steps, node, afterId) };
@@ -114,6 +116,32 @@ export function setKeyword(
 			? { ...node, keywords: { ...node.keywords, [name]: value } }
 			: node,
 	);
+}
+
+/** The entries of a `**` parameter are keywords of their own, so writing them replaces every
+ * keyword the step does not declare and leaves the declared ones alone. */
+export function setChanges(
+	form: WorkflowForm,
+	id: string,
+	declared: ReadonlySet<string>,
+	value: WorkflowValue,
+): WorkflowForm {
+	const written = (value ?? {}) as Record<string, WorkflowValue>;
+	return changeNode(form, id, (node) =>
+		node.kind === "step"
+			? { ...node, keywords: { ...pickDeclared(node, declared), ...written } }
+			: node,
+	);
+}
+
+function pickDeclared(
+	node: WorkflowStepNode,
+	declared: ReadonlySet<string>,
+): Record<string, WorkflowValue> {
+	const held = Object.entries(node.keywords ?? {}).filter(([name]) =>
+		declared.has(name),
+	);
+	return Object.fromEntries(held);
 }
 
 export function setFinishedWhen(

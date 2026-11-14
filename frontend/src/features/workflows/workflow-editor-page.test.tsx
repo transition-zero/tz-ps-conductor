@@ -1,6 +1,6 @@
 import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
 	project,
 	workflowStepDescription,
@@ -186,4 +186,157 @@ test("the node panel edits a loop's pass limit", async () => {
 
 	// Assert
 	await waitFor(() => expect(readDraft().workflow.steps[0].max_passes).toBe(5));
+});
+
+const CHANGE = workflowStepDescription("workflow.change", {
+	label: "Change",
+	group: "Model",
+	parameters: [
+		{
+			name: "net",
+			type: { kind: "network", is_optional: false },
+			is_required: true,
+			is_keyword_only: false,
+		},
+		{
+			name: "attributes",
+			type: { kind: "attribute_changes", is_optional: false },
+			is_required: false,
+			is_keyword_only: true,
+		},
+	],
+});
+
+const SAVE = workflowStepDescription("workflow.save", {
+	label: "Save",
+	group: "Storage",
+	parameters: [
+		{
+			name: "net",
+			type: { kind: "network", is_optional: false },
+			is_required: true,
+			is_keyword_only: false,
+		},
+		{
+			name: "as_new_version_of",
+			type: { kind: "network_ref", is_optional: true },
+			is_required: false,
+			is_keyword_only: true,
+			default: null,
+		},
+	],
+});
+
+test("a change step writes each attribute under its own keyword", async () => {
+	// Arrange
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([CHANGE])),
+	);
+	localStorage.removeItem(draftKey("Demo", "new"));
+	await renderWithRouter({ initialLocation: EDITOR });
+	await userEvent.click(await screen.findByRole("button", { name: "Change" }));
+	fireEvent.click(
+		await screen.findByRole("group", { name: /Change \(change\)/ }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add an attribute" }),
+	);
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Attribute" }),
+		"p_nom",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft().workflow.steps[0].keywords).toEqual({
+			p_nom: { $set: null },
+		}),
+	);
+});
+
+test("a reference that a step may leave out can be cleared", async () => {
+	// Arrange
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SAVE])),
+	);
+	localStorage.setItem(
+		draftKey("Demo", "new"),
+		JSON.stringify({
+			workflow: {
+				name: "new",
+				variables: [{ name: "base", type: "NetworkRef" }],
+				steps: [],
+			},
+			layout: {},
+		}),
+	);
+	await renderWithRouter({ initialLocation: EDITOR });
+	await userEvent.click(await screen.findByRole("button", { name: "Save" }));
+	fireEvent.click(await screen.findByRole("group", { name: /Save \(save\)/ }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("combobox", { name: "as_new_version_of" }),
+	);
+
+	// Assert
+	expect(await screen.findByRole("option", { name: "None" })).toBeVisible();
+});
+
+test("a step added while a node the form does not hold is picked still joins", async () => {
+	// Arrange
+	await openEditor();
+	await userEvent.click(screen.getByRole("button", { name: "Add a loop" }));
+	// The loop input is drawn by the graph and is no node of the form.
+	fireEvent.click(screen.getByRole("group", { name: "Loop input" }));
+
+	// Act
+	await addSolve();
+
+	// Assert
+	await waitFor(() => expect(readDraft().workflow.steps).toHaveLength(2));
+});
+
+test("a loop takes a finished-when test from the node panel", async () => {
+	// Arrange
+	await openEditor();
+	await userEvent.click(screen.getByRole("button", { name: "Add a loop" }));
+	fireEvent.click(screen.getByRole("group", { name: /Loop until/ }));
+	await addSolve();
+	fireEvent.click(screen.getByRole("group", { name: /Loop until/ }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a finished-when test" }),
+	);
+
+	// Assert
+	await waitFor(() => {
+		const [loop] = readDraft().workflow.steps;
+		const kinds = loop.body.map((node: { kind: string }) => node.kind);
+		expect(kinds).toContain("finished_when");
+	});
+});
+
+test("an edit survives a browser that keeps no draft", async () => {
+	// Arrange
+	await openEditor();
+	const setItem = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementation(() => {
+			throw new DOMException("quota", "QuotaExceededError");
+		});
+
+	// Act
+	await addSolve();
+
+	// Assert
+	expect(
+		await screen.findByRole("group", { name: /Solve \(solve\)/ }),
+	).toBeVisible();
+	setItem.mockRestore();
 });
