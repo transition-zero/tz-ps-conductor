@@ -5,12 +5,12 @@ import inspect
 import math
 import operator
 import types
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import Enum, StrEnum
-from typing import Annotated, Final, Union, get_args, get_origin
+from typing import Annotated, Any, Final, Union, get_args, get_origin
 
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 from tz_ps_models import NetworkRef
 
 from tz_ps_composer import Network
@@ -18,6 +18,7 @@ from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._expressions import OneNumberOver
 from tz_ps_workflow._step_definition import is_step_enum
 from tz_ps_workflow._types import get_annotations
+from tz_ps_workflow._values import build_written_fields
 from tz_ps_workflow.errors import WorkflowError
 
 _UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
@@ -91,7 +92,9 @@ def build_step_signature(function: Callable[..., object]) -> StepSignature:
     edited, because the registry is built while the step's module is imported."""
     try:
         return _build_signature(function)
-    except WorkflowError:
+    # RecursionError: a default that holds itself. The registry is built while a step's
+    # module is imported, so an escape here would lose every step of that package.
+    except (WorkflowError, RecursionError):
         return _UNREADABLE
 
 
@@ -108,7 +111,7 @@ def _build_signature(function: Callable[..., object]) -> StepSignature:
 
 def _build_parameter(parameter: inspect.Parameter, annotation: object) -> StepParameter:
     has_default = parameter.default is not inspect.Parameter.empty
-    is_readable, default = _build_default(parameter.default) if has_default else (True, None)
+    is_readable, default = _read_default(parameter.default) if has_default else (True, None)
     return StepParameter(
         name=parameter.name,
         type=_build_parameter_type(parameter, annotation) if is_readable else _UNKNOWN,
@@ -118,6 +121,14 @@ def _build_parameter(parameter: inspect.Parameter, annotation: object) -> StepPa
         has_default=has_default,
         default=default,
     )
+
+
+def _read_default(value: object) -> tuple[bool, object]:
+    """A default that holds itself is unreadable, and leaves the other parameters alone."""
+    try:
+        return _build_default(value)
+    except RecursionError:
+        return False, None
 
 
 def _build_parameter_type(parameter: inspect.Parameter, annotation: object) -> StepValueType:
@@ -133,7 +144,8 @@ def _build_parameter_type(parameter: inspect.Parameter, annotation: object) -> S
 def _build_type(annotation: object, seen: frozenset[type]) -> StepValueType:
     if _is_expression(annotation):
         return StepValueType(kind=StepValueKind.EXPRESSION)
-    core, is_optional = _build_without_none(_remove_annotation(annotation))
+    plain, is_optional = _build_without_none(_remove_annotation(annotation))
+    core = _remove_annotation(plain)
     built = _build_core(core, seen)
     if built is None:
         return StepValueType(kind=StepValueKind.UNKNOWN, is_optional=is_optional)
@@ -185,8 +197,17 @@ def _build_collection(annotation: object, seen: frozenset[type]) -> StepValueTyp
     if origin is list:
         return _build_items(StepValueKind.LIST, arguments, seen)
     if origin is dict and arguments[:1] == (str,):
-        return StepValueType(kind=StepValueKind.MAPPING)
+        return _build_mapping(arguments[1:], seen)
     return None
+
+
+def _build_mapping(values: tuple[object, ...], seen: frozenset[type]) -> StepValueType | None:
+    """A JSON control gives JSON, so a dict of anything else has no control."""
+    if values and values[0] is not JsonValue:
+        held = _build_type(values[0], seen)
+        if _holds_unknown(held):
+            return None
+    return StepValueType(kind=StepValueKind.MAPPING)
 
 
 def _build_items(
@@ -255,6 +276,8 @@ def _build_default(value: object) -> tuple[bool, object]:
             return True, value
         case float():
             return (True, value) if math.isfinite(value) else (False, None)
+        case BaseModel():
+            return _build_default_entries(build_written_fields(value))
         case list() | tuple():
             return _build_default_members(value)
         case dict():
@@ -270,7 +293,7 @@ def _build_default_members(values: list[object] | tuple[object, ...]) -> tuple[b
     return True, [member for _, member in built]
 
 
-def _build_default_entries(entries: dict[object, object]) -> tuple[bool, object]:
+def _build_default_entries(entries: Mapping[Any, object]) -> tuple[bool, object]:
     """A key that is not a str would write as one, so such a dict is not readable."""
     if not all(type(key) is str for key in entries):
         return False, None

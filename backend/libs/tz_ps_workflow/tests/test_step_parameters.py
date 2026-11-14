@@ -221,3 +221,89 @@ def test_a_mapping_default_is_kept_and_its_parameter_stays_a_mapping(
     assert factors.type == StepValueType(kind=StepValueKind.MAPPING)
     assert (factors.has_default, factors.default) == (True, {"gas": 1.0})
     assert _find_step("defaults.scale_all").is_editable is True
+
+
+_HARD_DEFAULT_STEPS = """\
+from tz_ps_workflow import step
+from tz_ps_workflow.steps import ComponentId
+
+LOOP = []
+LOOP.append(LOOP)
+
+HAS_GAS = ComponentId(component_type="Generator", name="gas")
+
+
+@step(name="hard.circle", version=1)
+def circle(value: float, held: list[str] = LOOP) -> float:
+    return value
+
+
+@step(name="hard.check", version=1)
+def check(value: float, has_component: ComponentId = HAS_GAS) -> float:
+    return value
+"""
+
+_ANNOTATED_STEPS = """\
+from typing import Annotated
+
+from tz_ps_workflow import step
+
+
+@step(name="marked.count", version=1)
+def count(value: float, limit: Annotated[int, "units"] | None = None) -> float:
+    return value
+
+
+@step(name="marked.weigh", version=1)
+def weigh(value: float, weights: dict[str, complex] | None = None) -> float:
+    return value
+"""
+
+
+def _install(install_step_package: Callable[..., None], name: str, source: str) -> None:
+    install_step_package(
+        f"{name}-steps", {f"{name}_steps.steps": source}, {name: f"{name}_steps.steps"}
+    )
+
+
+def test_a_default_that_holds_itself_leaves_the_registry_readable(
+    install_step_package: Callable[..., None],
+) -> None:
+    _install(install_step_package, "hard", _HARD_DEFAULT_STEPS)
+
+    held = _find_parameter("hard.circle", "held")
+
+    assert held.type == StepValueType(kind=StepValueKind.UNKNOWN)
+    assert _find_step("hard.check") is not None
+
+
+def test_a_model_default_is_read_as_its_written_fields(
+    install_step_package: Callable[..., None],
+) -> None:
+    _install(install_step_package, "hard", _HARD_DEFAULT_STEPS)
+
+    has_component = _find_parameter("hard.check", "has_component")
+
+    assert has_component.default == {"component_type": "Generator", "name": "gas"}
+    assert _find_step("hard.check").is_editable is True
+
+
+def test_an_optional_marked_type_keeps_its_kind(
+    install_step_package: Callable[..., None],
+) -> None:
+    _install(install_step_package, "marked", _ANNOTATED_STEPS)
+
+    limit = _find_parameter("marked.count", "limit")
+
+    assert limit.type == StepValueType(kind=StepValueKind.INTEGER, is_optional=True)
+
+
+def test_a_mapping_of_values_no_json_control_can_give_is_unknown(
+    install_step_package: Callable[..., None],
+) -> None:
+    _install(install_step_package, "marked", _ANNOTATED_STEPS)
+
+    weights = _find_parameter("marked.weigh", "weights")
+
+    assert weights.type.kind is StepValueKind.UNKNOWN
+    assert _find_step("marked.weigh").is_editable is False
