@@ -8,8 +8,9 @@ from tz_ps_workflow.errors import MalformedNameError, ReservedNameError
 
 LOOP_INPUT_NAME: Final = "loop_input"
 
-# The keywords of Workflow.run, so a variable of one of these names could not be given.
-_RUN_KEYWORDS: Final = frozenset({"project", "solve_params"})
+# The keywords of Workflow.run and of StoredWorkflow.run, so a variable of one of these
+# names could not be given. A keyword added to either call belongs here too.
+_RUN_KEYWORDS: Final = frozenset({"project", "solve_params", "idempotency_key"})
 
 _OUTPUT_SUFFIX: Final = "_output"
 _HYPHENATED: Final = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")

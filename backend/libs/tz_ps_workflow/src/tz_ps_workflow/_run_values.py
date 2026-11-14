@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from tz_ps_datawarehouse import NetworkNotFoundError, ProjectNotFoundError
 from tz_ps_models import NetworkRef
 
@@ -82,6 +82,10 @@ def _build_value(variable: Variable, given: Mapping[str, object]) -> object:
     value = _get_given_value(variable, given)
     if variable.value_type is NetworkRef:
         return _get_pinned_network(_build_network_ref(variable, value))
+    return _validate_plain_value(variable, value)
+
+
+def _validate_plain_value(variable: Variable, value: object) -> object:
     place = f"the variable {variable.name!r}"
     validate_plain_value(value, place)
     validate_value_type(value, variable.value_type, place)
@@ -121,10 +125,20 @@ def _get_pinned_network(network: NetworkRef) -> NetworkRef:
 
 
 def _build_current_value(variable: Variable, given: Mapping[str, object]) -> object:
+    value = _parse_json_value(variable, _get_given_value(variable, given))
     if variable.value_type is not NetworkRef:
-        return _build_value(variable, given)
-    network = _build_network_ref(variable, _get_given_value(variable, given))
-    return _get_current_network(variable, network)
+        return _validate_plain_value(variable, value)
+    return _get_current_network(variable, _build_network_ref(variable, value))
+
+
+def _parse_json_value(variable: Variable, value: object) -> object:
+    """A value the HTTP route took from JSON becomes the variable's own type, so a mapping
+    becomes a ``NetworkRef``. A value the type refuses is answered unchanged, so the checks
+    below raise this package's own error rather than pydantic's."""
+    try:
+        return _build_adapter(variable).validate_python(value)
+    except ValidationError:
+        return value
 
 
 def _get_current_network(variable: Variable, network: NetworkRef) -> NetworkRef:
