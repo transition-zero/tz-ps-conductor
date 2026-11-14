@@ -11,6 +11,9 @@ from tz_ps_workflow import (
     All,
     Any,
     Branch,
+    BranchBody,
+    BranchStart,
+    BranchValue,
     Equal,
     LoopBody,
     LoopInput,
@@ -27,14 +30,19 @@ from tz_ps_workflow import (
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
+    ComponentResult,
+    Objective,
     OnInfeasible,
     Scale,
+    Set,
     add_built_assets,
     add_constraint,
+    build_report,
     calculate,
     check_predicate,
     list_years,
     load,
+    read_results,
     remove_constraint,
     save,
     slice_year,
@@ -51,6 +59,8 @@ RUN_PROJECT: Final = "Demo"
 
 WIND_MW: Final = 'sum(Generator[carrier="wind"].p_nom)'
 GAS_SHARE: Final = 'sum(Generator[carrier="gas"].p) / sum(Load.p_set)'
+
+GRID_PRICES: Final = (80.0, 120.0, 160.0, 200.0)
 
 # The JSON form of build_raise_gas_workflow(), the sample of GET /workflow-runs/{id}/graph in
 # docs/specs/2026-11-04-watch-a-workflow-run-design.md.
@@ -158,6 +168,92 @@ TEN_YEARS_FORM: Final[dict[str, JsonValue]] = {
         },
     ],
 }
+
+
+# The JSON form of build_grid_price_sweep_workflow(), the sample of the branches step in
+# docs/specs/2026-11-14-workflow-branches-design.md.
+GRID_PRICE_SWEEP_FORM: Final[dict[str, JsonValue]] = {
+    "name": "grid-price-sweep",
+    "variables": [
+        {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
+        {"name": "max_parallel", "type": "int", "default": 4},
+    ],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {
+            "kind": "branches",
+            "id": "sweep",
+            "over": {"price": [80.0, 120.0, 160.0, 200.0]},
+            "max_parallel": {"$var": "max_parallel"},
+            "body": [
+                {
+                    "kind": "step",
+                    "id": "set-price",
+                    "step": "workflow.change",
+                    "keywords": {
+                        "component_type": "Generator",
+                        "name": "grid",
+                        "marginal_cost": {"$set": {"$branch_value": "price"}},
+                    },
+                },
+                {"kind": "step", "id": "solve", "step": "workflow.solve"},
+                {
+                    "kind": "step",
+                    "id": "sizes",
+                    "step": "workflow.read_results",
+                    "keywords": {
+                        "solar_mw": {
+                            "$component_result": {
+                                "component_type": "Generator",
+                                "name": "solar",
+                                "attribute": "p_nom_opt",
+                            }
+                        },
+                        "cost_eur": {"$objective": {}},
+                    },
+                },
+            ],
+        },
+        {"kind": "step", "id": "table", "step": "workflow.collect"},
+    ],
+}
+
+
+def build_grid_price_sweep_workflow() -> Workflow:
+    """The proving workflow of docs/specs/2026-11-14-workflow-branches-design.md."""
+    body = (
+        BranchBody()
+        .add_step(
+            "set-price",
+            update_component,
+            BranchStart(),
+            "Generator",
+            "grid",
+            marginal_cost=Set(BranchValue("price")),
+        )
+        .add_step("solve", solve)
+        .add_step(
+            "sizes",
+            read_results,
+            solar_mw=ComponentResult(
+                component_type="Generator", name="solar", attribute="p_nom_opt"
+            ),
+            cost_eur=Objective(),
+        )
+    )
+    return (
+        Workflow("grid-price-sweep")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("max_parallel", int, default=4)
+        .add_step("load", load, Var("base"))
+        .add_branches(
+            "sweep",
+            over={"price": GRID_PRICES},
+            max_parallel=Var("max_parallel"),
+            body=body,
+        )
+        .add_step("table", build_report, Output("sweep"))
+    )
 
 
 def create_run_project() -> Project:
