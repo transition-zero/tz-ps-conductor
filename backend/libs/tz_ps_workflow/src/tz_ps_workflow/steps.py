@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from tz_ps_datawarehouse import IdempotencyConflictError
 from tz_ps_models import (
     AuthoringStep,
+    ComponentKey,
     ComponentModel,
     FailureReason,
     HandoverKeys,
@@ -23,6 +24,7 @@ from tz_ps_models import (
 from tz_ps_models.values import is_series_value
 
 from tz_ps_composer import ComponentHandle, Network, Project
+from tz_ps_workflow._branch_results import BranchResults
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._constraints import (
     ConstraintBound,
@@ -34,6 +36,8 @@ from tz_ps_workflow._constraints import (
 from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
+from tz_ps_workflow._reports import Report
+from tz_ps_workflow._reports import build_report as build_report_of
 from tz_ps_workflow._run_solve_params import build_step_solve_params
 from tz_ps_workflow._solve_handovers import SolveHandovers, build_solve_handovers
 from tz_ps_workflow._step import step
@@ -54,6 +58,7 @@ from tz_ps_workflow.errors import (
     MissingArgumentError,
     SaveTargetError,
     SolveFailedError,
+    UnreadableResultError,
     UnsetAttributeError,
 )
 
@@ -93,6 +98,21 @@ class ComponentId(BaseModel):
 
     component_type: str
     name: str
+
+
+@dataclass(frozen=True)
+class ComponentResult:
+    """One solved value of one component, as ``ComponentResult("Generator", "solar",
+    "p_nom_opt")``. A ``read_results`` keyword holds one."""
+
+    component_type: str
+    name: str
+    attribute: str
+
+
+@dataclass(frozen=True)
+class Objective:
+    """The objective of the solve. A ``read_results`` keyword holds one."""
 
 
 class SolveResult(FeasibilityReport):
@@ -335,6 +355,39 @@ async def _run_solve(
 
 
 @step(
+    name="workflow.read_results",
+    version=1,
+    label="Read results",
+    group="Calculate",
+    description=(
+        "Reads one number for each keyword from a solve, so a collect step makes a column of "
+        "each. A keyword holds a ComponentResult or an Objective."
+    ),
+)
+def read_results(
+    result: SolveResult, **quantities: ComponentResult | Objective
+) -> dict[str, float]:
+    """Reads the solved network itself, because a solve into a handover writes no version, so
+    ``get_results`` could not read it."""
+    return {name: _read_quantity(result, quantity) for name, quantity in quantities.items()}
+
+
+@step(
+    name="workflow.collect",
+    version=1,
+    label="Collect",
+    group="Calculate",
+    description=(
+        "Collects the output of each branch, or of each pass of a loop over a list, into one "
+        "report: a table with one row for each, which stays with the run."
+    ),
+)
+def build_report(results: BranchResults[dict[str, float]]) -> Report:
+    """A row that did not succeed holds its status and its reason, and no value."""
+    return build_report_of(get_current_step().step_key, results)
+
+
+@step(
     name="workflow.save",
     version=1,
     label="Save",
@@ -382,6 +435,31 @@ def _build_solve_result(
         )
     reason = outcome.failure_reason or FailureReason.UNKNOWN
     raise SolveFailedError(f"the solve run {run_id!r} failed as {reason.value}: {outcome.detail}")
+
+
+def _read_quantity(result: SolveResult, quantity: ComponentResult | Objective) -> float:
+    if isinstance(quantity, Objective):
+        return _get_objective(result)
+    return _get_component_value(result.network, quantity)
+
+
+def _get_objective(result: SolveResult) -> float:
+    if result.objective is None:
+        raise UnreadableResultError(
+            f"the solve run {result.run_id!r} recorded no objective, so there is none to read"
+        )
+    return result.objective
+
+
+def _get_component_value(net: Network, quantity: ComponentResult) -> float:
+    key = ComponentKey(component_type=quantity.component_type, name=quantity.name)
+    value = net.model.find_value(key, quantity.attribute)
+    if not isinstance(value, float | int) or isinstance(value, bool):
+        raise UnreadableResultError(
+            f"{quantity.component_type} {quantity.name!r} holds no one number in "
+            f"{quantity.attribute!r}; a result column reads one number"
+        )
+    return float(value)
 
 
 def _find_objective(solved: Network) -> float | None:
