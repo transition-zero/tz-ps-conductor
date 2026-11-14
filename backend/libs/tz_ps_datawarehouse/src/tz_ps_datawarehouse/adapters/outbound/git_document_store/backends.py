@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -135,6 +136,7 @@ class GitBackend(_FileWarehouseBackend):
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
             _git,
             _network_index,
+            _project_gate,
             git_json_network_warehouse,
             git_json_project_warehouse,
             git_json_workflow_warehouse,
@@ -149,8 +151,10 @@ class GitBackend(_FileWarehouseBackend):
             storage.duckdb_limits,
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
         )
-        projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
-        workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(root, projects.exists)
+        workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(
+            root, partial(_project_gate.has_json_project, root)
+        )
+        projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks, workflows)
         warehouse = Warehouse(networks=networks, projects=projects, workflows=workflows)
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)
@@ -177,6 +181,7 @@ class NonVersionedBackend(_FileWarehouseBackend):
             create_the_unassigned_project_if_it_holds_networks,
             discard_an_empty_unassigned_project,
         )
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store import _project_gate
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (  # noqa: E501
             JsonNetworkWarehouse,
         )
@@ -192,11 +197,11 @@ class NonVersionedBackend(_FileWarehouseBackend):
         networks = JsonNetworkWarehouse(
             root, storage.max_inline_series_length, storage.duckdb_limits
         )
-        projects = JsonProjectWarehouse(root, networks)
+        workflows = JsonWorkflowWarehouse(root, partial(_project_gate.has_json_project, root))
         warehouse = Warehouse(
             networks=networks,
-            projects=projects,
-            workflows=JsonWorkflowWarehouse(root, projects.exists),
+            projects=JsonProjectWarehouse(root, networks, workflows),
+            workflows=workflows,
         )
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)
