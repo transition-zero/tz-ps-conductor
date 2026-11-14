@@ -62,4 +62,6 @@ export interface Capabilities {
   network_history: Capability;
   /** Whether the server keeps the measures each run computes, such as a component's supply or capex. When it does not, a solve still succeeds, and its measures and per-cell constraint duals cannot be read. */
   run_measures: Capability;
+  /** Whether this server installs a workflow engine. When it does not, it neither shows a workflow run nor starts one, and every workflow-run route answers for a server that holds none. */
+  workflow_runs: Capability;
 }
