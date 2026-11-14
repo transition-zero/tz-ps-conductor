@@ -37,6 +37,7 @@ import {
 	setFinishedWhen,
 	setKeyword,
 } from "./workflow-edits";
+import { reconcileLayout } from "./workflow-layout";
 import { WorkflowNodePanel } from "./workflow-node-panel";
 import { WorkflowVariablesPanel } from "./workflow-variables-panel";
 
@@ -63,8 +64,13 @@ export function WorkflowEditorPage({ project }: { project: string }) {
 	);
 	const change = (next: WorkflowDraft) =>
 		history.undoable(() => writeWorkflowDraft(project, NEW_WORKFLOW, next));
+	// The code wins, so a place whose node the change removed goes with it.
 	const changeForm = (form: WorkflowForm) =>
-		change({ ...draft, workflow: form });
+		change({
+			...draft,
+			workflow: form,
+			layout: reconcileLayout(form, draft.layout),
+		});
 	return (
 		<>
 			<PageHeader>
