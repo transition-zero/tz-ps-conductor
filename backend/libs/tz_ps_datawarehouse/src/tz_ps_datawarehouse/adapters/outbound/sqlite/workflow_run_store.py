@@ -166,11 +166,15 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         validate_storable_text(note)
         return self._write_held_run(run_id, STATEMENTS.build_note(run_id, held_by, note))
 
-    def record_cancel_request(self, run_id: str) -> RecordResult:
-        result = self._write_held_run(run_id, STATEMENTS.build_cancel_request(run_id))
-        if result is RecordResult.APPLIED:
-            logger.info("a cancel of workflow run %r is requested", run_id)
-        return result
+    def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        with self._engine.begin() as connection:
+            marked = connection.execute(STATEMENTS.build_cancel_request(run_id)).rowcount
+            if not marked:
+                _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+            ended = connection.execute(STATEMENTS.build_unheld_cancel(run_id, since)).rowcount
+        logger.info("workflow run %r was cancelled; ended here: %s", run_id, bool(ended))
+        return RecordResult.APPLIED
 
     def _write_held_run(self, run_id: str, write: Update) -> RecordResult:
         with self._engine.begin() as connection:
