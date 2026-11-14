@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     WorkflowRunAlreadyExistsError,
     WorkflowRunFilter,
@@ -747,3 +748,46 @@ def test_the_count_of_the_runs_of_one_workflow_holds_every_window(
     # Assert
     assert count == 2
     assert [run.run_id for run in store.list(_RAISE_GAS_IN_DEMO, offset=1, limit=1)] == ["raise-1"]
+
+
+def test_a_second_run_with_one_id_is_refused_though_the_workflow_has_a_live_run(
+    store: WorkflowRunStore,
+) -> None:
+    """The run id is the first thing checked: the store's contract names that refusal, and
+    the live-run guard must not take it over."""
+    # Arrange
+    _create_stored(store, _RUN)
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunAlreadyExistsError):
+        _create_stored(store, _RUN)
+
+
+def test_a_run_that_names_a_version_without_a_project_is_refused(store: WorkflowRunStore) -> None:
+    """The guard's index is on (project, workflow_name), and a unique index treats a NULL as
+    distinct, so such a row could never be guarded."""
+    with pytest.raises(ValidationError):
+        WorkflowRunRequest(workflow_version_id="c41d07", code_hash=_REQUEST.code_hash, values={})
+
+
+def test_a_run_that_names_a_version_without_a_workflow_name_is_refused(
+    store: WorkflowRunStore,
+) -> None:
+    with pytest.raises(ValidationError):
+        WorkflowRunRequest(
+            project="Demo",
+            workflow_version_id="c41d07",
+            code_hash=_REQUEST.code_hash,
+            values={},
+        )
+
+
+def test_a_run_that_names_no_version_needs_neither_a_project_nor_a_workflow_name() -> None:
+    """A notebook's ``Workflow.run`` of a builder no project stores names neither."""
+    request = WorkflowRunRequest(code_hash=_REQUEST.code_hash, values={})
+
+    assert (request.project, request.workflow_name, request.workflow_version_id) == (
+        None,
+        None,
+        None,
+    )
