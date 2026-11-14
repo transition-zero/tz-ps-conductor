@@ -68,6 +68,20 @@ Feature: What this server can do
     And run measures are not available, because "storage-keeps-no-measures"
     And the run measures detail is "This storage does not keep the measures a run computes. Set storage.warehouse_kind to GIT or NON_VERSIONED to keep them."
 
+  Scenario: A server with the workflow engine shows and starts workflow runs
+    Given a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the API answers 200
+    And workflow runs are available, because "configured"
+    And the workflow runs detail is "This server shows workflow runs, and starts them with the steps that it installs."
+
+  Scenario: A server without the workflow engine shows no workflow run
+    Given a running API against an empty versioned warehouse, with no workflow engine
+    When the capabilities are read
+    Then the API answers 200
+    And workflow runs are not available, because "workflow-engine-not-installed"
+    And the workflow runs detail is "This server installs no workflow engine, so it neither shows nor starts workflow runs. Install the 'tz-ps-workflow' package."
+
   Scenario: The capabilities are served with an ETag, to be revalidated before reuse
     Given a running API against an empty versioned warehouse
     When the capabilities are read
