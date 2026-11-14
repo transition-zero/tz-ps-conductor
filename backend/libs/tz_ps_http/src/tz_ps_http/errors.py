@@ -83,3 +83,13 @@ class UnconvertibleGraphError(HttpError): ...
 
 class WorkflowRunUnreadableError(HttpError):
     """Also raised when the JSON form cannot hold a part of the run's graph."""
+
+
+class InvalidWorkflowError(HttpError):
+    """A JSON workflow the builder or a conversion refused. ``location`` is the path in
+    the document, under ``body.workflow``, so a client can point at the fault: decision 7
+    of #1438."""
+
+    def __init__(self, location: str, detail: str) -> None:
+        super().__init__(detail)
+        self.location = location
