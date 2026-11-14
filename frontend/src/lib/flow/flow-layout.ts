@@ -156,15 +156,42 @@ interface Point {
 	y: number;
 }
 
+// What a node a modeller can move says beyond its own description.
+export const EDITING_HELP =
+	"Press enter to select this node. Use the arrow keys to move the selected node.";
+
 export function withEditing(
 	nodes: readonly FlowNode[],
 	editing: FlowEditing,
 ): FlowNode[] {
-	return nodes.map((node) => ({
-		...node,
-		position: editing.places[node.id] ?? node.position,
-		selected: node.id === editing.selectedId,
-	}));
+	return nodes.map(
+		(node): FlowNode => ({
+			...node,
+			position: readPlace(editing.places, node.id) ?? node.position,
+			selected: node.id === editing.selectedId,
+			domAttributes: withEditingHelp(node),
+		}),
+	);
+}
+
+// Own property only: a node id such as `constructor` would otherwise read a property of
+// Object, and the node would take a function as its place.
+function readPlace(
+	places: Readonly<Record<string, FlowPlace>>,
+	id: string,
+): FlowPlace | undefined {
+	return Object.hasOwn(places, id) ? places[id] : undefined;
+}
+
+/** The node carries one accessible description, because `aria-describedby` wins over
+ * `aria-description` in a browser and `buildNode` suppresses the first. */
+function withEditingHelp(node: FlowNode): Record<string, string | undefined> {
+	const held = node.domAttributes?.["aria-description"];
+	return {
+		"aria-describedby": undefined,
+		"aria-description":
+			held === undefined ? EDITING_HELP : `${held} ${EDITING_HELP}`,
+	};
 }
 
 export function layoutFlow(

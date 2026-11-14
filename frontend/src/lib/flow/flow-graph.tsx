@@ -118,8 +118,20 @@ function reportChanges(
 		if (change.type === "position" && change.position !== undefined) {
 			editing.onMove(change.id, change.position);
 		}
-		if (change.type === "select") {
-			editing.onSelect(change.selected ? change.id : undefined);
-		}
 	}
+	reportSelection(changes, editing);
+}
+
+/** One batch holds the node that was picked and the one that was dropped, in an order of
+ * React Flow's own, so a selection wins over a deselection in the same batch. */
+function reportSelection(
+	changes: NodeChange<FlowNode>[],
+	editing: FlowEditing,
+): void {
+	const selections = changes.filter((change) => change.type === "select");
+	if (selections.length === 0) {
+		return;
+	}
+	const picked = selections.find((change) => change.selected);
+	editing.onSelect(picked?.id);
 }

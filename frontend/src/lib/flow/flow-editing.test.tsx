@@ -95,3 +95,68 @@ test("a node sits at the place the editing keeps for it", () => {
 });
 
 const MOVE_STEP = 8;
+
+test("switching the selection to another node reports that node, not nothing", () => {
+	// Arrange
+	const onSelect = vi.fn();
+	renderGraph(buildEditing({ selectedId: "save", onSelect }));
+
+	// Act
+	// React Flow reports the deselection of `save` and the selection of `load` in one
+	// batch, and the order of the two is its own.
+	fireEvent.click(nodeNamed("Load (load)"));
+
+	// Assert
+	expect(onSelect).toHaveBeenLastCalledWith("load");
+});
+
+test("a node whose id names a property of Object keeps its automatic place", () => {
+	// Arrange and act
+	renderWithQuery(
+		<ThemeProvider>
+			<FlowGraph
+				label="raise-gas"
+				items={[
+					{
+						kind: "box",
+						id: "constructor",
+						label: "Load (load)",
+						title: "Load",
+					},
+				]}
+				editing={buildEditing()}
+			/>
+		</ThemeProvider>,
+	);
+
+	// Assert
+	expect(nodeNamed("Load (load)")).toHaveStyle({ transform: "translate(0px)" });
+});
+
+test("an edited node says how to select and move it, and keeps its description", () => {
+	// Arrange
+	renderWithQuery(
+		<ThemeProvider>
+			<FlowGraph
+				label="raise-gas"
+				items={[
+					{
+						kind: "box",
+						id: "solve",
+						label: "Solve (solve)",
+						title: "Solve",
+						description: "Solves the network.",
+					},
+				]}
+				editing={buildEditing()}
+			/>
+		</ThemeProvider>,
+	);
+
+	// Act
+	const node = nodeNamed("Solve (solve)");
+
+	// Assert
+	expect(node).toHaveAccessibleDescription(/Solves the network\./);
+	expect(node).toHaveAccessibleDescription(/arrow keys/);
+});
