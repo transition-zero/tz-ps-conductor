@@ -4,7 +4,7 @@ import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from itertools import batched
-from typing import Final, NoReturn
+from typing import Final
 
 from sqlalchemy import Connection, Update
 from sqlalchemy.dialects.sqlite import insert as build_sqlite_insert
@@ -25,6 +25,8 @@ from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     log_refused_end,
     parse_step_or_none,
     parse_workflow_run_or_none,
+    validate_claimed_run,
+    validate_idempotency_key,
 )
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
     WorkflowRunStatements,
@@ -57,10 +59,16 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         migrate(self._engine)
 
     def create(
-        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+        self,
+        run_id: str,
+        request: WorkflowRunRequest,
+        *,
+        executor_id: str,
+        idempotency_key: str | None = None,
     ) -> WorkflowRunRecord:
         for text in (run_id, executor_id):
             validate_storable_text(text)
+        validate_idempotency_key(idempotency_key)
         created = WorkflowRunRecord(
             run_id=run_id,
             request=request,
@@ -70,15 +78,23 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         )
         try:
             with self._engine.begin() as connection:
-                connection.execute(STATEMENTS.build_run_insert(created))
+                connection.execute(STATEMENTS.build_run_insert(created, idempotency_key))
         except IntegrityError as refused:
-            self._raise_the_refusal(request, run_id, refused)
+            return self._get_the_claimed_run(request, run_id, idempotency_key, refused)
         logger.info("queued workflow run %r", run_id)
         return created
 
-    def _raise_the_refusal(
-        self, request: WorkflowRunRequest, run_id: str, cause: IntegrityError
-    ) -> NoReturn:
+    def _get_the_claimed_run(
+        self,
+        request: WorkflowRunRequest,
+        run_id: str,
+        idempotency_key: str | None,
+        cause: IntegrityError,
+    ) -> WorkflowRunRecord:
+        """A claim this call lost answers the run that won it; every other violation raises."""
+        claimed = self._find_claimed(request, idempotency_key)
+        if claimed is not None:
+            return claimed
         with self._engine.connect() as connection:
             held = connection.execute(STATEMENTS.build_run_query(run_id)).one_or_none()
             live = connection.execute(STATEMENTS.build_live_run_of_workflow_query(request))
@@ -91,6 +107,19 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         if refusal is None:
             raise cause
         raise_logged(logger, refusal, cause)
+
+    def _find_claimed(
+        self, request: WorkflowRunRequest, idempotency_key: str | None
+    ) -> WorkflowRunRecord | None:
+        if idempotency_key is None:
+            return None
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                STATEMENTS.build_claimed_run_query(idempotency_key)
+            ).one_or_none()
+        if row is None:
+            return None
+        return validate_claimed_run(build_workflow_run(row), request, idempotency_key)
 
     def get(self, run_id: str) -> WorkflowRunRecord:
         with self._engine.connect() as connection:

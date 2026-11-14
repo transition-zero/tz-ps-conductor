@@ -77,8 +77,9 @@ class WorkflowRunStatements:
         self._serialize_time = serialize_time
         self._build_upsert = build_upsert
 
-    def build_run_insert(self, run: WorkflowRunRecord) -> Insert:
+    def build_run_insert(self, run: WorkflowRunRecord, idempotency_key: str | None) -> Insert:
         return self._runs.insert().values(
+            idempotency_key=idempotency_key,
             run_id=run.run_id,
             project=run.request.project,
             workflow_name=run.request.workflow_name,
@@ -94,6 +95,9 @@ class WorkflowRunStatements:
 
     def build_run_query(self, run_id: str) -> Select[Any]:
         return select(self._runs).where(self._runs.c.run_id == run_id)
+
+    def build_claimed_run_query(self, idempotency_key: str) -> Select[Any]:
+        return select(self._runs).where(self._runs.c.idempotency_key == idempotency_key)
 
     def build_live_run_of_workflow_query(self, request: WorkflowRunRequest) -> Select[Any]:
         """The live run that the guard of one live run for each stored workflow refuses a
