@@ -134,6 +134,13 @@ export function readLabels(table: CsvTable, column: number): LabelsRead {
 		if (label === "") {
 			return { problem: t(i18n)`Row ${i18n.number(row)} has no label.` };
 		}
+		if (label.includes("\u0000")) {
+			return {
+				problem: t(
+					i18n,
+				)`Row ${i18n.number(row)} holds a character that cannot be stored.`,
+			};
+		}
 		const earlier = seen.get(label);
 		if (earlier !== undefined) {
 			const [now, before] = [i18n.number(row), i18n.number(earlier)];

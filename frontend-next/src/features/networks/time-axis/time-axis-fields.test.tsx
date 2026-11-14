@@ -155,6 +155,22 @@ test("a repeated label is named by its rows and leaves nothing to create from", 
 	expect(timeAxisTimesteps(latest)).toBeUndefined();
 });
 
+test("a label holding the NUL character is named by its row and leaves nothing to create from", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+
+	// Act
+	await chooseFile(user, "nul.csv", "step\nt1\nt\u00002\nt3\n");
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"Row 3 holds a character that cannot be stored.",
+	);
+	expect(validity.at(-1)).toBe(false);
+	expect(timeAxisTimesteps(latest)).toBeUndefined();
+});
+
 test("a file of more than one column offers Column, and picking one reads its labels", async () => {
 	// Arrange
 	const user = userEvent.setup();

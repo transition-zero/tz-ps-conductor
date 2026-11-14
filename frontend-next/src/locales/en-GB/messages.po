@@ -1035,6 +1035,11 @@ msgstr "Restore v{from}?"
 msgid "Row {0} has no label."
 msgstr "Row {0} has no label."
 
+#. placeholder {0}: i18n.number(row)
+#: src/lib/csv.ts
+msgid "Row {0} holds a character that cannot be stored."
+msgstr "Row {0} holds a character that cannot be stored."
+
 #: src/lib/csv.ts
 msgid "Row {now} repeats {label} from row {before}."
 msgstr "Row {now} repeats {label} from row {before}."
