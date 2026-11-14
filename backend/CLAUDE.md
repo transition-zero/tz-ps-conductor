@@ -625,6 +625,13 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   step's module, the module imports cleanly, and the installed step's version is the one
   `WorkflowRunRequest.steps` recorded or newer (`StepRegistry.can_run`). SQLite revision 0014
   adds the beats, the run's `executor_id` and its `steps`.
+- **No step writes a network version but the built-in `save`.** The engine wraps every
+  step call in `tz_ps_composer.save_refusal.set_save_refusal`, and each of `Project`'s
+  three write paths raises `NetworkSaveRefusedError` while a reason is set. The `save`
+  step lifts it with `set_save_refusal(None)` around its own write; a new write path on
+  `Project` needs the same guard. The slot is a context variable, so it reaches an
+  `asyncio.to_thread` call and not a bare `threading.Thread` a step starts (epic #1440,
+  decision 7).
 - **`run.cancel()` stops a run before its next step** (#966 decision 5).
   `WorkflowRunStore.record_cancel_request` marks a live run, and the engine reads the mark
   in the store before each step, so a cancel works from any process; SQLite revision 0015

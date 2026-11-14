@@ -79,6 +79,7 @@ from tz_ps_composer.expression_checks import (
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_composer.save_refusal import validate_save_is_allowed
 from tz_ps_composer.series_csv import WideSeriesCsv
 from tz_ps_composer.series_patch import (
     SeriesChangeStaging,
@@ -1224,6 +1225,7 @@ class Project:
         """The rule of a run's save: the version becomes current only while
         ``parent_version_id`` is still current, and it never raises VersionConflictError. A
         replay of ``authored_by`` answers the version it saved."""
+        validate_save_is_allowed()
         network.validate()
         return self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
@@ -1237,6 +1239,7 @@ class Project:
     ) -> VersionInfo:
         """Leaves ``network`` as it was. A replay of ``authored_by`` answers the version it
         saved; any other holder of ``name`` raises NetworkAlreadyExistsError."""
+        validate_save_is_allowed()
         network.validate()
         copied = network.model.model_copy()
         copied.project_name = self.name
@@ -1277,6 +1280,7 @@ class Project:
         parent_version_id: VersionId | None,
         expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
+        validate_save_is_allowed()
         if isinstance(network, NetworkWithoutSeriesValues):
             # A whole save of it would write each stand-in over its stored series.
             raise SeriesValuesNotReadError(
