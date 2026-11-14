@@ -21,7 +21,11 @@ from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run import RunContents, WorkflowRun
 from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_solve_params
-from tz_ps_workflow._run_values import build_run_values, serialize_run_values
+from tz_ps_workflow._run_values import (
+    build_run_values,
+    build_stored_run_values,
+    serialize_run_values,
+)
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
@@ -30,9 +34,15 @@ from tz_ps_workflow.errors import TypeMismatchError
 
 @dataclass(frozen=True)
 class RunArguments:
+    """``workflow_version_id`` names the stored version the run runs, and is ``None`` for a
+    run of a builder that no project stores. A stored run follows the rules of #1439: every
+    refused value comes back in one error, and a network variable takes the current version
+    alone."""
+
     project: str
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
+    workflow_version_id: str | None = None
 
 
 def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
@@ -40,7 +50,7 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
     the store holds the run and the durable runtime has it."""
     project = _validate_project(arguments.project)
     steps = _build_required_steps(graph)
-    values = build_run_values(graph, arguments.values)
+    values = _build_values(graph, arguments)
     run_params = build_run_solve_params(arguments.solve_params)
     text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
     executor = get_workflow_run_executor()
@@ -50,6 +60,7 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
     request = WorkflowRunRequest(
         project=project,
         workflow_name=graph.name,
+        workflow_version_id=arguments.workflow_version_id,
         code_hash=code_hash,
         values=serialize_run_values(graph, values),
         steps=steps,
@@ -85,6 +96,12 @@ def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
     stored = load_stored_run(store.get(run_id), get_object_store())
     outputs = stored.build_outputs(get_object_store())
     return RunContents(stored.graph, stored.values, stored.solve_params, outputs)
+
+
+def _build_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[str, object]:
+    if arguments.workflow_version_id is None:
+        return build_run_values(graph, arguments.values)
+    return build_stored_run_values(graph, arguments.values)
 
 
 def _validate_project(project: object) -> str:
