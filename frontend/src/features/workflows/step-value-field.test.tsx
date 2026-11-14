@@ -232,3 +232,84 @@ test("a network parameter says that a step reads its network from the step befor
 	// Assert
 	expect(screen.getByText(/reads its network/)).toBeVisible();
 });
+
+test("an attribute row keeps the focus while its name is typed", async () => {
+	// Arrange
+	renderField({ kind: "attribute_changes", is_optional: false }, {});
+	await userEvent.click(
+		screen.getByRole("button", { name: "Add an attribute" }),
+	);
+	const name = screen.getByRole("textbox", { name: "Attribute" });
+
+	// Act
+	await userEvent.type(name, "p_nom");
+
+	// Assert
+	expect(name).toHaveValue("p_nom");
+	expect(name).toHaveFocus();
+});
+
+test("two attribute rows of one name are refused, and neither change is lost", async () => {
+	// Arrange
+	const onChange = renderField(
+		{ kind: "attribute_changes", is_optional: false },
+		{ p_nom: { $add: 20 }, p_max: { $set: 5 } },
+	);
+	onChange.mockClear();
+	const rows = screen.getAllByRole("textbox", { name: "Attribute" });
+
+	// Act
+	await userEvent.clear(rows[1] as HTMLElement);
+	await userEvent.type(rows[1] as HTMLElement, "p_nom");
+
+	// Assert
+	expect(rows[1]).toBeInvalid();
+	expect(screen.getAllByRole("textbox", { name: "Attribute" })).toHaveLength(2);
+	expect(onChange).not.toHaveBeenLastCalledWith({ p_nom: { $add: 20 } });
+});
+
+test("a Set of an attribute takes text as well as a number", async () => {
+	// Arrange
+	const onChange = renderField(
+		{ kind: "attribute_changes", is_optional: false },
+		{ carrier: { $set: "" } },
+	);
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "carrier, value" }),
+		"gas",
+	);
+
+	// Assert
+	expect(onChange).toHaveBeenLastCalledWith({ carrier: { $set: "gas" } });
+});
+
+test("a JSON field stops refusing when its value is replaced", async () => {
+	// Arrange
+	const { rerender } = renderWithQuery(
+		<StepValueField
+			name="held"
+			label="Held"
+			type={{ kind: "mapping", is_optional: true }}
+			value={null}
+			onChange={() => undefined}
+		/>,
+	);
+	await userEvent.type(screen.getByRole("textbox", { name: "Held" }), "{{");
+	expect(screen.getByRole("textbox", { name: "Held" })).toBeInvalid();
+
+	// Act
+	rerender(
+		<StepValueField
+			name="held"
+			label="Held"
+			type={{ kind: "mapping", is_optional: true }}
+			value={{ threads: 4 }}
+			onChange={() => undefined}
+		/>,
+	);
+
+	// Assert
+	expect(screen.getByRole("textbox", { name: "Held" })).not.toBeInvalid();
+});
