@@ -55,7 +55,7 @@
 import type { WorkflowRunStatus } from './workflowRunStatus.ts';
 
 /**
- * A run of a workflow, which a notebook started. A run that the server held before runs recorded their project and their workflow name has neither, and answers `null` for each.
+ * A run of a workflow, which a notebook or `create_workflow_run` started. A run that the server held before runs recorded their project and their workflow name has neither, and answers `null` for each.
  */
 export interface WorkflowRun {
   id: string;
@@ -69,12 +69,19 @@ export interface WorkflowRun {
      * @nullable
      */
   project: string | null;
+  /**
+     * The version of the stored workflow that the run runs. A run keeps it, so an edit during the run leaves the run on the version it started with. Null for a run of a workflow that no project stores.
+     * @nullable
+     */
+  workflow_version_id: string | null;
   status: WorkflowRunStatus;
   /**
      * Why the run failed before a step could run, what a live run waits for, or `cancel requested` while a live run waits to stop.
      * @nullable
      */
   note: string | null;
+  /** Whether a cancel is waiting for the run to stop. It stays true once the run has stopped. */
+  is_cancel_requested: boolean;
   /** When the run was recorded. */
   submitted_at: string;
   /**

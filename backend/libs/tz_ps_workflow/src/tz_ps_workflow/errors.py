@@ -161,6 +161,17 @@ class NotGeneratedCodeError(WorkflowError):
         return f"line {self.line}, column {self.column}: {self.message}"
 
 
+class UnannouncedStepModuleError(NotGeneratedCodeError):
+    """A parse refused because no ``tz_ps_workflow.steps`` entry point of this process
+    announces a module the code imports. A subclass, so a caller that reads any parse
+    refusal is unchanged, and a transport can tell this one from code that is not generated
+    code: it says the process lacks a step package, not that the code is wrong."""
+
+    def __init__(self, line: int, column: int, message: str, module: str) -> None:
+        super().__init__(line, column, message)
+        self.module = module
+
+
 class StepExitedError(WorkflowError):
     """Takes the place of a step's ``SystemExit`` or ``KeyboardInterrupt``, which would stop
     the run's event loop if it left the step's task."""

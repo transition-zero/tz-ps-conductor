@@ -85,10 +85,11 @@ class _ImportCheck:
                 statement, "a generated module names each module in full"
             )
         if module not in self.announced and module not in _WORKFLOW_NAMES:
-            raise self.source.build_refusal(
+            raise self.source.build_unannounced_module_refusal(
                 statement,
                 f"no {STEP_ENTRY_POINT_GROUP} entry point announces the module {module!r}, and a "
                 "generated module imports steps from an announced module alone",
+                module,
             )
         return module
 
