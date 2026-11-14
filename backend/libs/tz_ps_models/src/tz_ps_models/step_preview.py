@@ -26,7 +26,7 @@ class PreviewTable(BaseModel):
     """The rows of the whole table, which ``rows`` holds the first few of."""
 
     @model_validator(mode="after")
-    def _each_row_fills_every_column(self) -> PreviewTable:
+    def _validate_each_row_fills_every_column(self) -> PreviewTable:
         for row in self.rows:
             if len(row) != len(self.columns):
                 raise MalformedPreviewError(
@@ -36,7 +36,7 @@ class PreviewTable(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _the_count_covers_the_rows_it_holds(self) -> PreviewTable:
+    def _validate_the_count_covers_the_rows(self) -> PreviewTable:
         if len(self.rows) > min(self.row_count, PREVIEW_ROW_LIMIT):
             raise MalformedPreviewError(
                 f"the table {self.name!r} holds {len(self.rows)} of {self.row_count} rows, and a "
