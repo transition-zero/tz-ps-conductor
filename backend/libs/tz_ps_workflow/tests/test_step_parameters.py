@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from tz_ps_workflow import StepDescription, StepField, StepParameter, StepValueKind, StepValueType
+import pytest
+from tz_ps_workflow import (
+    StepDescription,
+    StepField,
+    StepParameter,
+    StepValueKind,
+    StepValueType,
+    _step_types,
+)
 from tz_ps_workflow import list_steps as list_installed_steps
 
 _UNEDITABLE_STEPS = """\
@@ -307,3 +315,28 @@ def test_a_mapping_of_values_no_json_control_can_give_is_unknown(
 
     assert weights.type.kind is StepValueKind.UNKNOWN
     assert _find_step("marked.weigh").is_editable is False
+
+
+def test_the_registry_reads_no_signature_until_a_caller_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    read: list[str] = []
+    built = _step_types.build_step_signature
+
+    def count(function: Callable[..., object]) -> _step_types.StepSignature:
+        read.append(getattr(function, "__name__", "?"))
+        return built(function)
+
+    monkeypatch.setattr("tz_ps_workflow._registry.build_step_signature", count)
+    monkeypatch.setattr("tz_ps_workflow._registry._discovered", None)
+
+    # Act
+    # A process that only lists the steps, such as a solve child reading the registry,
+    # must not pay for every step's signature.
+    listed = list_installed_steps()
+
+    # Assert
+    assert read == []
+    assert listed[0].parameters is not None
+    assert read != []

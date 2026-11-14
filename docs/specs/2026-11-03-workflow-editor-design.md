@@ -81,6 +81,11 @@ changes, are `unknown`: the editor cannot ask for a name it does not know.
 `StepParameter` holds the name, the type, `is_required`, `is_keyword_only`, `has_default`
 and `default`. A default that the JSON form cannot hold makes the parameter `unknown`.
 
+**A step's parameters and output are read when a caller first asks, not when the registry is
+built.** Every process that reads the registry would otherwise pay for every installed step's
+signature, and a solve child reads it under a hard memory limit and never asks. Each
+description caches its own answer, so a reader pays once.
+
 `StepDescription.is_editable` is false while any parameter or the output holds `unknown`.
 The editor lists such a step and does not add it. A step whose annotations Python cannot
 resolve answers no parameter and is not editable, because the registry is built while the

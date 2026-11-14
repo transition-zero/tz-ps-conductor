@@ -6,13 +6,19 @@ import logging
 import threading
 import types
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Final
 
 from tz_ps_models import RequiredStep
 
 from tz_ps_workflow._step_definition import Recovery, find_step_definition, is_step_defined_in
-from tz_ps_workflow._step_types import StepParameter, StepValueType, build_step_signature
+from tz_ps_workflow._step_types import (
+    StepParameter,
+    StepSignature,
+    StepValueType,
+    build_step_signature,
+)
 from tz_ps_workflow.errors import DuplicateStepNameError, StepPackageBrokenError, UnknownStepError
 
 STEP_ENTRY_POINT_GROUP: Final = "tz_ps_workflow.steps"
@@ -22,9 +28,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class StepDescription:
-    """``package`` is the distribution whose entry point announced ``module``. ``is_editable``
-    is false while a parameter or the output holds a type outside the step vocabulary, so an
-    editor lists the step and cannot build a call to it."""
+    """``package`` is the distribution whose entry point announced ``module``.
+
+    ``parameters``, ``output`` and ``is_editable`` are read from the step when a caller first
+    asks, not when the registry is built: a solve child reads the registry under a hard memory
+    limit and never asks. ``is_editable`` is false while a parameter or the output holds a type
+    outside the step vocabulary, so an editor lists the step and cannot build a call to it."""
 
     name: str
     version: int
@@ -35,9 +44,23 @@ class StepDescription:
     package: str
     module: str
     function_name: str
-    parameters: tuple[StepParameter, ...]
-    output: StepValueType
-    is_editable: bool
+    function: Callable[..., object] = field(compare=False, repr=False)
+
+    @cached_property
+    def signature(self) -> StepSignature:
+        return build_step_signature(self.function)
+
+    @property
+    def parameters(self) -> tuple[StepParameter, ...]:
+        return self.signature.parameters
+
+    @property
+    def output(self) -> StepValueType:
+        return self.signature.output
+
+    @property
+    def is_editable(self) -> bool:
+        return self.signature.is_editable
 
 
 @dataclass(frozen=True)
@@ -206,7 +229,6 @@ def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDe
         # An alias, such as add_one_v0 = add_one, is the same step under a second name.
         is_own_name = function_name == getattr(value, "__name__", None)
         if definition is not None and is_own_name and is_step_defined_in(value, module.__name__):
-            signature = build_step_signature(value)
             yield StepDescription(
                 name=definition.name,
                 version=definition.version,
@@ -217,9 +239,7 @@ def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDe
                 package=package,
                 module=module.__name__,
                 function_name=function_name,
-                parameters=signature.parameters,
-                output=signature.output,
-                is_editable=signature.is_editable,
+                function=value,
             )
 
 
