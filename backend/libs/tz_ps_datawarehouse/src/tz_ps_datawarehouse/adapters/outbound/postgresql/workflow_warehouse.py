@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from typing import Any, NoReturn
 
 from sqlalchemy import Row, Select, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     VersionId,
@@ -75,11 +76,12 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
             project_id = await find_project_id(connection, key.project)
             if project_id is None:
                 raise_logged(logger, ProjectNotFoundError(key.project))
-            if await _find_workflow_id(connection, project_id, key.name) is not None:
-                raise_logged(logger, WorkflowAlreadyExistsError(key))
+            # One guarded statement, not a read and then a write: two adds that overlap
+            # would both pass a lookup, and the second would raise the driver's
+            # IntegrityError rather than this package's own error.
             workflow_id = (
                 await connection.execute(
-                    insert(WORKFLOW)
+                    insert_or_ignore(WORKFLOW)
                     .values(
                         project_id=project_id,
                         name=key.name,
@@ -87,10 +89,13 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
                         current_version_number=1,
                         current_version_id=version.version_id,
                     )
+                    .on_conflict_do_nothing(index_elements=[WORKFLOW.c.project_id, WORKFLOW.c.name])
                     .returning(WORKFLOW.c.workflow_id)
                 )
-            ).scalar_one()
-            await _insert_version(connection, workflow_id, version)
+            ).scalar()
+            if workflow_id is None:
+                raise_logged(logger, WorkflowAlreadyExistsError(key))
+            await _write_version(connection, workflow_id, version)
             return WorkflowRecord(key=key, created_at=now, version=version, version_count=1)
 
     async def save(
@@ -136,7 +141,9 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
             select(
                 PROJECT.c.name.label("project_name"),
                 WORKFLOW.c.name.label("workflow_name"),
-                WORKFLOW.c.created_at,
+                # Named apart: WORKFLOW_VERSION also has a created_at, and the row would
+                # otherwise answer the workflow's for the version's.
+                WORKFLOW.c.created_at.label("workflow_created_at"),
                 *_VERSION_COLUMNS,
             )
             .select_from(
@@ -224,8 +231,8 @@ async def _append(
         )
     )
     if moved.rowcount == 0:
-        await _refuse_a_stale_save(connection, key, held.workflow_id, expected)
-    await _insert_version(connection, held.workflow_id, version)
+        await _validate_current_version(connection, key, held.workflow_id, expected)
+    await _write_version(connection, held.workflow_id, version)
     return WorkflowRecord(
         key=key,
         created_at=held.created_at,
@@ -234,7 +241,7 @@ async def _append(
     )
 
 
-async def _refuse_a_stale_save(
+async def _validate_current_version(
     connection: AsyncConnection, key: WorkflowKey, workflow_id: int, expected: VersionId
 ) -> NoReturn:
     """The UPDATE matched no row, so the workflow moved on, or it was deleted meanwhile."""
@@ -248,7 +255,7 @@ async def _refuse_a_stale_save(
     raise_logged(logger, WorkflowChangedError(key, expected, VersionId(found)))
 
 
-async def _insert_version(
+async def _write_version(
     connection: AsyncConnection, workflow_id: int, version: WorkflowVersionInfo
 ) -> None:
     copied = version.copied_from
@@ -321,7 +328,7 @@ def _build_listed_record(row: Any) -> WorkflowRecord:
     version = _build_version_info(row)
     return WorkflowRecord(
         key=WorkflowKey(row.project_name, row.workflow_name),
-        created_at=row.created_at,
+        created_at=row.workflow_created_at,
         version=version,
         version_count=version.version_number,
     )
