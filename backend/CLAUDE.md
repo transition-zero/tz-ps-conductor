@@ -947,12 +947,14 @@ test skips it (owner, 2026-10-23).
 | `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 | `copy_` | Write a new record from an existing one, under a new identity | raises when the source is absent or the target exists | moving a record, which is `rename_` |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
+| `restore_` | Write a stored record's older content back as its newest, keeping every version in between | raises when the record or the version is absent | a read of an older version, which is `get_` |
 | `restart_` | Drop what a stored sequence holds so far, so that its writer can write it again from the start | raises when the sequence's owner is absent; an empty sequence stays empty | removing the owner, which is `delete_` |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |
 | `record_` | Write a fact about work that already ran | reports a disposition | a path where a repeat is a fault |
 | `mark_` | Advance a stored record to a named state | raises | an in-memory flag |
 | `validate_` | A guard. Raises when the thing it names is not valid, and answers that thing or nothing | no absent case | a read whose absence is a fault, which is `get_` |
+| `exists` | A storage port's question form: whether the record a key names is there. Side-effect free | answers `False` | an in-memory container, which is `has_` |
 | `is_` / `has_` / `can_` / `holds_` | A predicate, returning `bool` | answers `False` | anything that raises |
 | `normalise_` | The canonical form of a value | raises | a check that returns nothing |
 | `serialize_` | A model into its wire or storage shape | no absent case | reading one back, which is `parse_` |
