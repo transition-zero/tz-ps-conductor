@@ -27,10 +27,12 @@ def _build_saves_under_their_current_names(saves: list[SavedStepOutput]) -> list
     for saved in saves:
         key = NetworkKey(project=saved.network.project, name=saved.network.name)
         current = find_current_key(project_aliases, network_aliases, key, as_of=saved.saved_at)
-        moved.append(saved if current is None else _rename(saved, current))
+        moved.append(
+            saved if current is None else _build_save_under_its_current_name(saved, current)
+        )
     return moved
 
 
-def _rename(saved: SavedStepOutput, key: NetworkKey) -> SavedStepOutput:
+def _build_save_under_its_current_name(saved: SavedStepOutput, key: NetworkKey) -> SavedStepOutput:
     network = saved.network.model_copy(update={"project": key.project, "name": key.name})
     return saved.model_copy(update={"network": network})
