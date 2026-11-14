@@ -28,7 +28,8 @@ _PREVIEW_ROWS: Final = 10
 
 def _save_wide_network() -> NetworkRef:
     """One bus, one load and 25 generators over 48 timesteps, so every preview of it has
-    more rows than a preview keeps."""
+    more rows than a preview keeps. Only the last generator holds a ``p_min_pu`` series, so a
+    preview that reads the first ten components alone misses that attribute."""
     Project.create(RUN_PROJECT)
     network = Network(name="wide", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.project_name = RUN_PROJECT
@@ -36,12 +37,14 @@ def _save_wide_network() -> NetworkRef:
     network.add_component("Bus", "bus")
     network.add_component("Load", "demand", bus="bus", p_set=[100.0] * _TIMESTEP_COUNT)
     for number in range(_GENERATOR_COUNT):
+        late = {"p_min_pu": [0.5] * _TIMESTEP_COUNT} if number == _GENERATOR_COUNT - 1 else {}
         network.add_component(
             "Generator",
             f"gas-{number:02d}",
             bus="bus",
             p_nom=float(number),
             p_max_pu=[number / 100.0] * _TIMESTEP_COUNT,
+            **late,
         )
     network.save(title="v1")
     return NetworkRef(project=RUN_PROJECT, name="wide")
@@ -94,7 +97,27 @@ def test_a_network_previews_the_first_ten_timesteps_of_each_series_with_their_co
     assert series.row_count == _TIMESTEP_COUNT
     assert len(series.rows) == _PREVIEW_ROWS
     assert series.columns[0] == "timestep"
-    assert series.rows[0] == ("t00", *(number / 100.0 for number in range(_PREVIEW_ROWS)))
+    assert series.rows[0] == ("t00", *(number / 100.0 for number in range(_GENERATOR_COUNT)))
+
+
+def test_a_series_table_holds_a_column_for_every_component_of_its_type() -> None:
+    """Decision 2 of ``docs/specs/2026-11-03-workflow-step-previews-design.md`` cuts the rows
+    of a series table and keeps every column."""
+    run = _run_preview_workflow(_save_wide_network())
+
+    preview = run.get_step_preview("load")
+
+    series = _find_table(preview, "Generator.p_max_pu")
+    assert series.columns[1:] == tuple(f"gas-{number:02d}" for number in range(_GENERATOR_COUNT))
+
+
+def test_a_series_of_a_component_after_the_first_ten_still_has_its_table() -> None:
+    run = _run_preview_workflow(_save_wide_network())
+
+    preview = run.get_step_preview("load")
+
+    series = _find_table(preview, "Generator.p_min_pu")
+    assert series.rows[0][-1] == 0.5
 
 
 def test_a_preview_spells_a_number_that_is_not_finite_as_a_string() -> None:
