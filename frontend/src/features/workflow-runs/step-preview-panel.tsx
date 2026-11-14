@@ -185,7 +185,11 @@ function PreviewTableView({ table }: { table: PreviewTable }) {
 					<thead>
 						<tr>
 							{table.columns.map((column) => (
-								<th key={column} className="pr-3 text-left font-medium">
+								<th
+									key={column}
+									scope="col"
+									className="pr-3 text-start font-medium"
+								>
 									{column}
 								</th>
 							))}
