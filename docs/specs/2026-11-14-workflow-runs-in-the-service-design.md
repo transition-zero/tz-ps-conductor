@@ -631,6 +631,16 @@ is renamed:
 | 409 `earlier-run-not-ended` | a problem type, from `EarlierRunNotEndedError` |
 | 422 `earlier-output-not-found` | a problem type, from `EarlierOutputNotFoundError` |
 
+The stored record takes its own three names, and `up_to` is the one that differs from the
+wire. A field named `up_to` on the record would read as a step key on a model whose other
+keys say so:
+
+| What milestone 2 adds to `WorkflowRunRequest` | The wire field it carries |
+| --- | --- |
+| `up_to_step_key` | `up_to` |
+| `from_run_id` | `from_run_id` |
+| `from_step_key` | `from_step_key` |
+
 The route's path, `POST /api/projects/{project}/workflows/{name}/runs`, and its two headers,
 `Idempotency-Key` and `If-Match`, are exactly what #1936 and #1938 name. `WorkflowRunCreate`
 is not `additionalProperties: false`-closed against growth: three optional fields are a
