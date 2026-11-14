@@ -14,8 +14,10 @@ from tz_ps_models import StepRecord, WorkflowRunState, WorkflowRunStatus
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
+from tz_ps_workflow._reports import Report
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow.errors import ReportNotFoundError
 
 DEFAULT_POLL_SECONDS: Final = 1.0
 
@@ -88,6 +90,21 @@ class WorkflowRun:
     def list_pass_statuses(self) -> list[PassState]:
         """``tz_ps_workflow.graph.list_pass_statuses`` for the graph that the run stored."""
         return list_pass_statuses(*self._read_status_inputs())
+
+    def get_report(self, step_key: str) -> Report:
+        """The report that the collect step ``step_key`` made. Raises ReportNotFoundError when
+        the run holds none for that step, which a collect step that has not ended does not."""
+        record = self._store.find_report(self._run_id, step_key)
+        if record is None:
+            raise ReportNotFoundError(
+                f"the run {self._run_id!r} holds no report for the step {step_key!r}"
+            )
+        return Report.model_validate_json(record.report_json)
+
+    def list_reports(self) -> list[Report]:
+        """The report of each collect step that ended, in the order of their step keys."""
+        records = self._store.list_reports(self._run_id)
+        return [Report.model_validate_json(record.report_json) for record in records]
 
     def get_step_output(self, step_key: str) -> object:
         """The output of a RECORD step that answered, of a pass that ended, by its pass key as

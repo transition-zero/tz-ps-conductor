@@ -157,6 +157,18 @@ class WorkflowRunRequest(BaseModel):
     from_step_key: StorableText | None = None
 
 
+class WorkflowReportRecord(BaseModel):
+    """The report of one collect step of one run. ``report_json`` is the whole table as JSON,
+    because its columns differ from workflow to workflow."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run_id: StorableText
+    step_key: StorableText
+    report_json: StorableText
+    recorded_at: datetime
+
+
 class WorkflowRunState(BaseModel):
     """``note`` says why a run failed where no step's row says it, for example because its
     stored code is not generated code or a condition divides by zero, where a stopped run

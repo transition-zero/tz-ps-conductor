@@ -41,6 +41,7 @@ from tz_ps_models import (
     StepRecord,
     VersionId,
     VersionInfo,
+    WorkflowReportRecord,
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
@@ -495,6 +496,17 @@ class SyncWorkflowRunStore:
 
     def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
         self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
+
+    def record_report(self, run_id: str, step_key: str, report_json: str) -> None:
+        self._loop_thread.run_until_complete(
+            self._store.record_report(run_id, step_key, report_json)
+        )
+
+    def find_report(self, run_id: str, step_key: str) -> WorkflowReportRecord | None:
+        return self._loop_thread.run_until_complete(self._store.find_report(run_id, step_key))
+
+    def list_reports(self, run_id: str) -> list[WorkflowReportRecord]:
+        return self._loop_thread.run_until_complete(self._store.list_reports(run_id))
 
     def list_unowned_runs(self, live_executor_ids: Collection[str]) -> list[WorkflowRunRecord]:
         return self._loop_thread.run_until_complete(

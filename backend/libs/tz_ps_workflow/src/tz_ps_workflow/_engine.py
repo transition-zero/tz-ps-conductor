@@ -531,6 +531,10 @@ def get_active_stop(caller: str) -> RunStop:
     return _get_active_run(caller).stop
 
 
+def get_active_report_recorder(caller: str) -> Callable[[str, str], None]:
+    return _get_active_run(caller).report.record_report
+
+
 def get_active_output_recorder(caller: str) -> Callable[[str, object], None]:
     return _get_active_run(caller).record_output_from_module
 
