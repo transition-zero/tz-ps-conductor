@@ -42,6 +42,9 @@ class StoredWorkflow:
     workflow: Workflow
     version: WorkflowVersionInfo
     version_count: int
+    # ``workflow`` is the builder a modeller edits before a save, so ``run`` reads this
+    # snapshot instead: a run records ``version.version_id`` and must run that version.
+    _version_graph: WorkflowGraph
 
     def run(
         self,
@@ -56,12 +59,13 @@ class StoredWorkflow:
         alone.
 
         The code the run writes is the code this version stores, because ``open`` parses the
-        stored text with ``parse_generated_text``, which takes the generated text alone.
+        stored text with ``parse_generated_text``, which takes the generated text alone. An
+        edit made to ``workflow`` since does not reach the run.
         """
         arguments = RunArguments(
             self.key.project, values, solve_params or {}, self.version.version_id
         )
-        return run_workflow(self.workflow._graph, arguments)
+        return run_workflow(self._version_graph, arguments)
 
 
 @dataclass(frozen=True)
@@ -221,4 +225,6 @@ class ProjectWorkflows:
 
 
 def _build_stored(record: WorkflowRecord, workflow: Workflow) -> StoredWorkflow:
-    return StoredWorkflow(record.key, workflow, record.version, record.version_count)
+    return StoredWorkflow(
+        record.key, workflow, record.version, record.version_count, workflow._graph
+    )
