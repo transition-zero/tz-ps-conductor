@@ -363,7 +363,7 @@ def _build_reference(
         case LoopItem():
             return {"$loop_item": {}}
         case BranchStart():
-            return {"$branch_start": {}}
+            return {"$branch_start": {}, "attributes": list(reference.attributes)}
         case BranchValue():
             return {"$branch_value": reference.name}
 

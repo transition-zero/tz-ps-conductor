@@ -12,7 +12,12 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._function_names import FunctionNames
 from tz_ps_workflow._names import CURRENT_PASS_NAME, PASS_NUMBER_NAME
-from tz_ps_workflow._references import Output, PassNumber, Previous, Reference
+from tz_ps_workflow._references import (
+    PassNumber,
+    Previous,
+    ReadsFields,
+    Reference,
+)
 
 _CONSTANT_TYPES: Final = (type(None), bool, int, float, str)
 
@@ -128,14 +133,14 @@ def _parse_pass_field(node: ast.Attribute, names: FunctionNames) -> PassNumber:
     return PassNumber()
 
 
-def _parse_output_field(node: ast.Attribute, base: object, names: FunctionNames) -> Output:
-    if not isinstance(base, Output) or node.attr.startswith("_"):
+def _parse_output_field(node: ast.Attribute, base: object, names: FunctionNames) -> ReadsFields:
+    if not isinstance(base, ReadsFields) or node.attr.startswith("_"):
         raise names.build_refusal(
             node,
             f"{names.build_code_quote(node)} is not a public field of a step output, nor an Enum "
             "member",
         )
-    return Output(base.step_id, (*base.attributes, node.attr))
+    return base.build_field_read(node.attr)
 
 
 def _parse_member(node: ast.Attribute, enum: type[Enum], names: FunctionNames) -> Enum:
