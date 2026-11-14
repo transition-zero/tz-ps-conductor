@@ -44,6 +44,7 @@ from tz_ps_datawarehouse.errors import (
     WorkflowChangedError,
     WorkflowNotFoundError,
     WorkflowRunAlreadyExistsError,
+    WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
 )
 from tz_ps_datawarehouse.factories import (
@@ -188,6 +189,7 @@ __all__ = [
     "WorkflowNotFoundError",
     "WorkflowWarehouse",
     "WorkflowRunAlreadyExistsError",
+    "WorkflowRunInProgressError",
     "WorkflowRunNotFoundError",
     # factories
     "build_async_import_store",

@@ -23,7 +23,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import Insert as PostgresqlInsert
 from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
-from tz_ps_models import StepRecord, StepStatus, WorkflowRunRecord, WorkflowRunStatus
+from tz_ps_models import (
+    StepRecord,
+    StepStatus,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
 
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     serialize_solve_params,
@@ -33,6 +39,15 @@ from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
 from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter
 
 _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNING.value)
+
+LIVE_RUN_OF_A_STORED_WORKFLOW: Final = (
+    "status IN ("
+    + ", ".join(f"'{status}'" for status in _LIVE_STATUSES)
+    + ") AND workflow_version_id IS NOT NULL"
+)
+"""The rows that the guard of one live run for each stored workflow covers, as the WHERE
+clause of a partial unique index. Both databases write the same text, so the index and
+``build_live_run_of_workflow_query`` cannot drift apart."""
 
 # Each field of a step but started_at, which keeps the time the step first started.
 _REPLACED_STEP_FIELDS: Final = ("status", "finished_at", "error_type", "error_message", "detail")
@@ -67,6 +82,7 @@ class WorkflowRunStatements:
             run_id=run.run_id,
             project=run.request.project,
             workflow_name=run.request.workflow_name,
+            workflow_version_id=run.request.workflow_version_id,
             code_hash=run.request.code_hash,
             values_json=serialize_values(run.request.values),
             steps_json=serialize_steps(run.request.steps),
@@ -78,6 +94,22 @@ class WorkflowRunStatements:
 
     def build_run_query(self, run_id: str) -> Select[Any]:
         return select(self._runs).where(self._runs.c.run_id == run_id)
+
+    def build_live_run_of_workflow_query(self, request: WorkflowRunRequest) -> Select[Any]:
+        """The live run that the guard of one live run for each stored workflow refuses a
+        second run against. It answers no row for a request that names no workflow version."""
+        runs = self._runs
+        return (
+            select(runs.c.run_id)
+            .where(
+                runs.c.project == request.project,
+                runs.c.workflow_name == request.workflow_name,
+                runs.c.workflow_version_id.is_not(None),
+                runs.c.status.in_(_LIVE_STATUSES),
+            )
+            .order_by(runs.c.created_at, runs.c.run_id)
+            .limit(1)
+        )
 
     def build_steps_query(self, run_id: str) -> Select[Any]:
         steps = self._steps
@@ -171,6 +203,8 @@ class WorkflowRunStatements:
         # A project left None is skipped, not compared: `== None` renders as IS NULL.
         if filter.project is not None:
             columns.append(self._runs.c.project == filter.project)
+        if filter.workflow_name is not None:
+            columns.append(self._runs.c.workflow_name == filter.workflow_name)
         if filter.is_latest_of_each_workflow:
             columns.extend(self._build_latest_of_each_workflow())
         return columns
