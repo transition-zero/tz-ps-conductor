@@ -21,10 +21,9 @@ from tz_ps_testing.cfe_study import (
 )
 from tz_ps_testing.reference_247_cfe import calculate_grid_cfe
 from tz_ps_workflow import HourlySeries
-from tz_ps_workflow_cfe import (
-    BuyerNotFoundError,
+from tz_ps_workflow_cfe import BuyerNotFoundError, UnreportablePremiumError
+from tz_ps_workflow_cfe.steps import (
     Technology,
-    UnreportablePremiumError,
     add_buyer,
     calculate_buyer_results,
     calculate_grid_cfe_share,

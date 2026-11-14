@@ -16,10 +16,9 @@ from tz_ps_workflow_cfe import (
     DuplicateNodeComponentError,
     NoCleanGeneratorError,
     NodeComponentNotFoundError,
-    Technology,
     TimeVaryingCostError,
-    add_buyer,
 )
+from tz_ps_workflow_cfe.steps import Technology, add_buyer
 
 from tz_ps_composer import Network
 

@@ -28,7 +28,7 @@ from tz_ps_testing.cfe_study import (
 )
 from tz_ps_testing.reference_247_cfe import BuyerInput, add_ci, build_extra_functionality
 from tz_ps_workflow import HourlySeries
-from tz_ps_workflow_cfe import Technology, add_buyer, set_grid_cfe_share
+from tz_ps_workflow_cfe.steps import Technology, add_buyer, set_grid_cfe_share
 
 from tz_ps_composer import Network
 

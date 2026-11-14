@@ -10,7 +10,8 @@ from tz_ps_testing.cfe_study import (
     CFE_TARGET,
 )
 from tz_ps_workflow import HourlySeries, TimestepsMismatchError
-from tz_ps_workflow_cfe import BuyerNotFoundError, Technology, add_buyer, set_grid_cfe_share
+from tz_ps_workflow_cfe import BuyerNotFoundError
+from tz_ps_workflow_cfe.steps import Technology, add_buyer, set_grid_cfe_share
 
 from tz_ps_composer import Network
 
