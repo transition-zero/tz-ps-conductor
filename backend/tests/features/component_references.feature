@@ -185,3 +185,11 @@ Feature: References on write
     When "loads/demand" of "acme"/"baseline" is deleted
     Then the API answers 200
     And the delete answers no component and no warnings
+
+  Scenario: A batch is not warned of a dangling reference to a component it created and deleted
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    And network "baseline" of "acme" is given {"component_type": "Generator", "name": "orphan", "bus": "zone_1", "carrier": "nope"} below HTTP
+    When {"operations": [{"op": "create", "type": "carriers", "name": "nope"}, {"op": "delete", "type": "carriers", "name": "nope"}, {"op": "create", "type": "carriers", "name": "wind"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the write answers no warnings

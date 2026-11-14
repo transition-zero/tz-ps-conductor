@@ -2387,7 +2387,12 @@ class _ComponentEdits:
         ]
 
     def list_removed(self) -> list[ComponentModel]:
-        return list(self._removed)
+        """Only those the network held before the batch."""
+        return [
+            component
+            for component in self._removed
+            if (component.component_type, component.name) in self._loaded
+        ]
 
     def validate_no_required_referrers(self) -> None:
         """Against the batch's end state, so a bus deleted with what requires it passes."""
