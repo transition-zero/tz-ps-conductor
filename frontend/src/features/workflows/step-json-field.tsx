@@ -17,7 +17,11 @@ export function JsonField({
 		value === null || value === undefined ? "" : JSON.stringify(value);
 	const [text, setText] = useState(given);
 	const [isRefused, setRefused] = useState(false);
-	useEffect(() => setText(given), [given]);
+	useEffect(() => {
+		setText(given);
+		// A value from outside replaces the text, so an earlier refusal is not its own.
+		setRefused(false);
+	}, [given]);
 	return (
 		<FieldControl error={isRefused ? NOT_JSON : undefined}>
 			<Textarea

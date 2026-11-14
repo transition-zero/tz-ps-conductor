@@ -61,12 +61,21 @@ function StepButton({
 			size="sm"
 			className="justify-start"
 			disabled={!step.is_editable}
-			aria-description={step.is_editable ? undefined : CANNOT_BUILD}
 			onClick={() => onAdd(step)}
 		>
 			{stepLabel(step)}
 		</Button>
 	);
+	// A disabled button takes no pointer and no focus, so its hover card never opens and
+	// its reason must be in words.
+	if (!step.is_editable) {
+		return (
+			<div className="flex flex-col gap-1">
+				{button}
+				<p className="text-muted-foreground text-xs">{CANNOT_BUILD}</p>
+			</div>
+		);
+	}
 	if (step.description === null) {
 		return button;
 	}

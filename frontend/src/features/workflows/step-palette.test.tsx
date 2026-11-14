@@ -128,7 +128,7 @@ test("a step the editor cannot build is shown and cannot be added", async () => 
 
 	// Assert
 	expect(shift).toBeDisabled();
-	expect(shift).toHaveAccessibleDescription(/This server/);
+	expect(onAdd).not.toHaveBeenCalled();
 });
 
 test("picking a step reports it", async () => {
@@ -145,4 +145,21 @@ test("picking a step reports it", async () => {
 
 	// Assert
 	await waitFor(() => expect(onAdd).toHaveBeenCalledWith(solve));
+});
+
+test("a step the editor cannot build shows why, and the reason is readable", async () => {
+	// Arrange
+	answerSteps(
+		workflowStepDescription("odd.shift", {
+			label: "Shift",
+			group: "Other",
+			is_editable: false,
+		}),
+	);
+
+	// Act
+	renderPalette();
+
+	// Assert
+	expect(await screen.findByText(/cannot build a control/)).toBeVisible();
 });
