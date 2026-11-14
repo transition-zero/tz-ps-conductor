@@ -23,6 +23,7 @@ from tz_ps_models import (
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    build_refused_create,
     build_workflow_run,
     log_refused_end,
     parse_step_or_none,
@@ -39,7 +40,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     WORKFLOW_STEPS,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import SyncWorkflowRunStore
-from tz_ps_datawarehouse.errors import WorkflowRunAlreadyExistsError, WorkflowRunNotFoundError
+from tz_ps_datawarehouse.errors import WorkflowRunNotFoundError
 from tz_ps_datawarehouse.workflow_run_store import (
     AsyncWorkflowRunStore,
     WorkflowRunFilter,
@@ -87,10 +88,15 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         try:
             async with self._engine.begin() as connection:
                 await connection.execute(STATEMENTS.build_run_insert(created))
-        except IntegrityError as duplicate:
-            raise_logged(logger, WorkflowRunAlreadyExistsError(run_id), duplicate)
+        except IntegrityError as refused:
+            raise_logged(logger, await self._build_refusal(request, run_id), refused)
         logger.info("queued workflow run %r", run_id)
         return created
+
+    async def _build_refusal(self, request: WorkflowRunRequest, run_id: str) -> Exception:
+        async with self._engine.connect() as connection:
+            live = await connection.execute(STATEMENTS.build_live_run_of_workflow_query(request))
+            return build_refused_create(request, run_id, live.scalar_one_or_none())
 
     async def get(self, run_id: str) -> WorkflowRunRecord:
         async with self._engine.connect() as connection:

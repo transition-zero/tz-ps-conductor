@@ -17,6 +17,11 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    text,
+)
+
+from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
+    LIVE_RUN_OF_A_STORED_WORKFLOW,
 )
 
 METADATA = MetaData()
@@ -162,6 +167,14 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", String, nullable=True),
     Column("workflow_name", String, nullable=True),
+    Column("workflow_version_id", String, nullable=True),
+    Index(
+        "ux_workflow_runs_live_workflow",
+        "project",
+        "workflow_name",
+        unique=True,
+        sqlite_where=text(LIVE_RUN_OF_A_STORED_WORKFLOW),
+    ),
 )
 
 EXECUTOR_HEARTBEATS = Table(
