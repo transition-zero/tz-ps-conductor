@@ -35,6 +35,7 @@ from tz_ps_datawarehouse import (
     WorkflowAlreadyExistsError,
     WorkflowChangedError,
     WorkflowNotFoundError,
+    WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
@@ -61,6 +62,13 @@ from tz_ps_runner import (
     RunNotFinishedError,
     RunWritingResultsError,
     RunWroteNoResultsError,
+)
+from tz_ps_workflow import (
+    DuplicateStepNameError,
+    InvalidRunValuesError,
+    StepPackageBrokenError,
+    UnannouncedStepModuleError,
+    UnknownStepError,
 )
 
 from tz_ps_composer import (
@@ -396,6 +404,26 @@ def _build_refused_solve_params(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_live_workflow_run(exc: Exception) -> dict[str, Any]:
+    return {"run_id": cast(WorkflowRunInProgressError, exc).run_id}
+
+
+def _build_refused_run_values_detail(exc: Exception) -> str:
+    count = len(cast(InvalidRunValuesError, exc).failures)
+    return f"the run values hold {count} problem{'' if count == 1 else 's'}"
+
+
+def _build_refused_run_values(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(
+            location=_build_location(("body", "values", failure.variable)),
+            message=failure.message,
+        )
+        for failure in cast(InvalidRunValuesError, exc).failures
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 def _build_method_not_applicable_detail(exc: Exception) -> str:
     return cast(MethodNotApplicableError, exc).reason.unmet_detail
 
@@ -452,6 +480,11 @@ class Problem:
         }
         return JSONResponse(status_code=self.status, content=body, media_type=PROBLEM_JSON)
 
+
+# Each of the four means one thing to a modeller: this server does not have the step.
+_STEP_NOT_AVAILABLE = Problem(
+    422, "step-not-available", "Step not available on this server", str, log_detail=str
+)
 
 _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkNotFoundError: Problem(404, "network-not-found", "Network not found"),
@@ -645,6 +678,25 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     PreconditionRequiredError: Problem(428, "precondition-required", "If-Match is required"),
     WorkflowNotFoundError: Problem(404, "workflow-not-found", "Workflow not found"),
+    WorkflowRunInProgressError: Problem(
+        409,
+        "workflow-run-in-progress",
+        "Workflow has a run in progress",
+        str,
+        _build_live_workflow_run,
+    ),
+    InvalidRunValuesError: Problem(
+        422,
+        "invalid-workflow-values",
+        "Invalid workflow values",
+        _build_refused_run_values_detail,
+        _build_refused_run_values,
+        log_detail=str,
+    ),
+    UnannouncedStepModuleError: _STEP_NOT_AVAILABLE,
+    UnknownStepError: _STEP_NOT_AVAILABLE,
+    StepPackageBrokenError: _STEP_NOT_AVAILABLE,
+    DuplicateStepNameError: _STEP_NOT_AVAILABLE,
     WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
     ProjectHasWorkflowsError: Problem(409, "project-has-workflows", "Project still has workflows"),
     WorkflowNameMismatchError: Problem(422, "validation-failed", "Validation failed"),

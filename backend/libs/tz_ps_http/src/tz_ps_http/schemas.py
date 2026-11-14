@@ -923,11 +923,23 @@ class WorkflowRun(BaseModel):
     id: str
     name: str | None
     project: str | None
+    workflow_version_id: str | None
     status: WorkflowRunStatus
     note: str | None
+    is_cancel_requested: bool
     submitted_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+class WorkflowRunCreate(BaseModel):
+    """``values`` holds the value of each variable of the workflow, as JSON. A variable the
+    body leaves out takes the workflow's own default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    values: dict[str, JsonValue] = {}
+    solve_params: dict[str, dict[str, JsonValue]] = {}
 
 
 class WorkflowRunPage(BaseModel):

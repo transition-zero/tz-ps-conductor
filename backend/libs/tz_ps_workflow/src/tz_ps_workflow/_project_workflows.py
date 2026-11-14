@@ -53,13 +53,14 @@ class StoredWorkflow:
         self,
         *,
         solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
+        idempotency_key: str | None = None,
         **values: object,
     ) -> WorkflowRun:
         """Start a run of this version, in this workflow's own project. The HTTP route calls
         this, so the two keep one set of rules: the store refuses a second live run of the
         workflow with ``WorkflowRunInProgressError``, every refused value comes back in one
         ``InvalidRunValuesError``, and a ``NetworkRef`` takes the network's current version
-        alone.
+        alone. ``idempotency_key`` makes a retried start answer the first run.
 
         The code the run writes is the code this version stores, because ``open`` parses the
         stored text with ``parse_generated_text``, which takes the generated text alone. An
@@ -68,7 +69,7 @@ class StoredWorkflow:
         arguments = RunArguments(
             self.key.project, values, solve_params or {}, self.version.version_id
         )
-        return run_workflow(self._version_graph, arguments)
+        return run_workflow(self._version_graph, arguments, idempotency_key=idempotency_key)
 
 
 @dataclass(frozen=True)
