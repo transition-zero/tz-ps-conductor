@@ -161,9 +161,12 @@ tests = ["tests/"]
 
 
 def _run_kit(settings: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    # An inherited `-n` loads xdist into mutmut's forked pytest, which aborts on macOS.
+    inherited = {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
     return subprocess.run(
         [sys.executable, "-m", "ci_scripts.mutation_kit", "--settings", str(settings), *arguments],
         cwd=BACKEND,
+        env=inherited,
         capture_output=True,
         text=True,
         check=False,

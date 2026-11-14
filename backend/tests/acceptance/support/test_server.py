@@ -19,12 +19,14 @@ _ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
 
 def _run_probe(output: Path, *arguments: str) -> list[dict[str, Any]]:
     """Runs the probe's two scenarios in a pytest of their own, with its coverage data
-    under `output`, so it never touches the data of a run that measures this one."""
+    under `output`, so it never touches the data of a run that measures this one. The probe
+    leaves out `PYTEST_ADDOPTS`, whose `-n` would spread one worker's scenarios over several."""
+    inherited = {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
     result = subprocess.run(
         [sys.executable, "-m", "pytest", _PROBE, "-p", "no:cacheprovider", *arguments],
         cwd=BACKEND,
         env={
-            **os.environ,
+            **inherited,
             OUTPUT_VARIABLE: str(output),
             "COVERAGE_FILE": str(output / ".coverage"),
         },
