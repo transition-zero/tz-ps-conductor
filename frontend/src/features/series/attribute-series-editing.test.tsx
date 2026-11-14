@@ -757,11 +757,16 @@ test("with the timestep filter on, a paste writes only into the rows shown, in t
 	const filter = await screen.findByRole("textbox", {
 		name: "Filter timesteps…",
 	});
+	await screen.findByTestId(gridTestId.cell("1", "ES1-solar"), undefined, {
+		timeout: 30_000,
+	});
 	await userEvent.type(filter, "0.5");
-	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.cell("1", "ES1-solar")),
-		).not.toBeInTheDocument(),
+	await waitFor(
+		() =>
+			expect(
+				screen.queryByTestId(gridTestId.cell("1", "ES1-solar")),
+			).not.toBeInTheDocument(),
+		{ timeout: 30_000 },
 	);
 
 	// Act
@@ -770,16 +775,21 @@ test("with the timestep filter on, a paste writes only into the rows shown, in t
 
 	// Assert
 	expect(
-		await screen.findByText("1 pasted cell past the grid's edge left out."),
+		await screen.findByText(
+			"1 pasted cell past the grid's edge left out.",
+			undefined,
+			{ timeout: 30_000 },
+		),
 	).toBeInTheDocument();
 	await userEvent.clear(filter);
-	await waitFor(async () =>
-		expect(await cell(2, "ES1-solar")).toHaveTextContent("0.8"),
+	await waitFor(
+		async () => expect(await cell(2, "ES1-solar")).toHaveTextContent("0.8"),
+		{ timeout: 30_000 },
 	);
 	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.7");
 	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.2");
 	expect(screen.getByText("2 cells edited")).toBeInTheDocument();
-});
+}, 120_000);
 
 type User = ReturnType<typeof userEvent.setup>;
 

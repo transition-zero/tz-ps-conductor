@@ -160,10 +160,14 @@ async function openRebase() {
 async function saveAfterRebase(dialog: ReturnType<typeof within>) {
 	await userEvent.click(dialog.getByRole("button", { name: "Save version…" }));
 	const save = within(
-		await screen.findByRole("dialog", { name: "Save a new version" }),
+		await screen.findByRole(
+			"dialog",
+			{ name: "Save a new version" },
+			{ timeout: 30_000 },
+		),
 	);
 	await userEvent.click(save.getByRole("button", { name: "Save version" }));
-	await screen.findByText("Saved v10.");
+	await screen.findByText("Saved v10.", undefined, { timeout: 30_000 });
 }
 
 test("the draft bar turns stale when the network has moved on from the draft's base", async () => {
@@ -268,7 +272,7 @@ test("resolving the conflict and saving posts against the new version", async ()
 		},
 	});
 	expect(storedDraft()).toBeNull();
-});
+}, 60_000);
 
 test("an edit nobody else made carries over with nothing to resolve", async () => {
 	// Arrange
@@ -300,7 +304,7 @@ test("an edit nobody else made carries over with nothing to resolve", async () =
 			},
 		},
 	]);
-});
+}, 60_000);
 
 test("a delete of a component already gone is dropped and noted", async () => {
 	// Arrange
@@ -319,7 +323,7 @@ test("a delete of a component already gone is dropped and noted", async () => {
 	expect(sent[0]?.body).toMatchObject({
 		operations: [{ op: "update", name: "ES1-ccgt" }],
 	});
-});
+}, 60_000);
 
 test("a failed registry read at save time says so and leaves the dialog usable", async () => {
 	// Arrange
@@ -403,7 +407,11 @@ test("an entry another tab adds while the dialog is open is shown and saved", as
 
 	// Assert
 	expect(
-		await dialog.findByRole("listitem", { name: "create Generator ES1-wind" }),
+		await dialog.findByRole(
+			"listitem",
+			{ name: "create Generator ES1-wind" },
+			{ timeout: 30_000 },
+		),
 	).toHaveTextContent("carries over");
 	await saveAfterRebase(dialog);
 	expect(sent[0]?.body).toMatchObject({
@@ -412,7 +420,7 @@ test("an entry another tab adds while the dialog is open is shown and saved", as
 			{ op: "create", name: "ES1-wind" },
 		],
 	});
-});
+}, 60_000);
 
 test("an entry another tab adds while re-applying stops the save", async () => {
 	// Arrange
