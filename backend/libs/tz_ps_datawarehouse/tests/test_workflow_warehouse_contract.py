@@ -282,3 +282,28 @@ def test_created_at_belongs_to_the_record_and_does_not_move(
     )
 
     assert second.created_at == first.created_at
+
+
+def test_list_orders_by_the_stored_name_not_by_its_encoded_path(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """A stored path holds a lower-cased, encoded segment, so a listing that sorted paths
+    would answer 'a' before 'Z'."""
+    for name in ("Z-workflow", "a-workflow"):
+        workflows.add(_build_save(key=WorkflowKey(_PROJECT, name), title=name))
+
+    listed = [record.key.name for record in workflows.list(_PROJECT)]
+
+    assert listed == ["Z-workflow", "a-workflow"]
+
+
+def test_an_unfiltered_listing_holds_a_workflow_of_the_reserved_project(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """The reserved unassigned project is the empty name, and a file backend writes no
+    project record for it until something else does, so a listing that read the project
+    records would miss its workflows."""
+    key = WorkflowKey("", "unassigned-workflow")
+    workflows.add(_build_save(key=key, title="Unassigned"))
+
+    assert key in [record.key for record in workflows.list()]
