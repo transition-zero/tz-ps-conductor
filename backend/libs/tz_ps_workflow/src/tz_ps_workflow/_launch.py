@@ -45,9 +45,12 @@ class RunArguments:
     workflow_version_id: str | None = None
 
 
-def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
+def run_workflow(
+    graph: WorkflowGraph, arguments: RunArguments, *, idempotency_key: str | None = None
+) -> WorkflowRun:
     """Checks the project, the steps and the values before anything runs, and answers once
-    the store holds the run and the durable runtime has it."""
+    the store holds the run and the durable runtime has it. A key the store already holds
+    answers that run, and this call submits nothing."""
     project = _validate_project(arguments.project)
     steps = _build_required_steps(graph)
     values = _build_values(graph, arguments)
@@ -66,7 +69,11 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
         steps=steps,
         solve_params=run_params,
     )
-    store.create(run_id, request, executor_id=executor.executor_id)
+    recorded = store.create(
+        run_id, request, executor_id=executor.executor_id, idempotency_key=idempotency_key
+    )
+    if recorded.run_id != run_id:
+        return _build_handle(store, recorded.run_id)
     ended = build_run_end(run_id)
     try:
         executor.submit_workflow_run(run_id)
@@ -79,6 +86,12 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
     outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
     contents = RunContents(graph, values, run_params, outputs)
     return WorkflowRun(run_id, store, lambda: contents, ended)
+
+
+def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
+    """A handle to a run this call did not start, read from storage, as a retry under a key
+    the store already holds gets."""
+    return WorkflowRun(run_id, store, lambda: _load_contents(store, run_id), find_run_end(run_id))
 
 
 def get_workflow_run(run_id: str) -> WorkflowRun:
