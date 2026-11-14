@@ -131,12 +131,13 @@ def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path:
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
 
     prefix = f"workflow-run/{run.run_id}/solve"
-    handovers = [key for key in _list_keys_under(prefix) if f"{prefix}/recorded/" not in key]
-    assert handovers == [
+    written = [key for key in _list_keys_under(prefix) if f"{prefix}/recorded/" not in key]
+    assert written == [
         f"{prefix}/input/series.parquet",
         f"{prefix}/input/topology.json",
         f"{prefix}/output/series.parquet",
         f"{prefix}/output/topology.json",
+        f"{prefix}/preview.json",
     ]
 
 

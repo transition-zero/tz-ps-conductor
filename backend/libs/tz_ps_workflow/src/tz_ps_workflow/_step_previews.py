@@ -148,8 +148,8 @@ def _build_network_tables(network: Network, prefix: str) -> Iterator[PreviewTabl
     for component_type, held in _build_components_by_type(network).items():
         kept = held[:PREVIEW_ROW_LIMIT]
         yield _build_component_table(f"{prefix}{component_type}", kept, len(held))
-        for attribute in _list_series_attributes(kept):
-            yield _build_series_table(f"{prefix}{component_type}", attribute, kept, timesteps)
+        for attribute in _list_series_attributes(held):
+            yield _build_series_table(f"{prefix}{component_type}", attribute, held, timesteps)
 
 
 def _build_components_by_type(network: Network) -> dict[str, list[ComponentModel]]:
@@ -221,12 +221,13 @@ def _build_series_table(
     components: Sequence[ComponentModel],
     timesteps: Sequence[str],
 ) -> PreviewTable:
-    """Its columns are the same components as the component table's rows, so a preview of a
-    network of any width stays small."""
+    """Its columns are every component of the type, and its rows are the first
+    ``PREVIEW_ROW_LIMIT`` timesteps; decision 2 of
+    ``docs/specs/2026-11-03-workflow-step-previews-design.md``."""
     held = [_find_series(component, attribute) for component in components]
-    row_count = max((len(values) for values in held if values is not None), default=0)
+    row_count = max((series.length for series in held if series is not None), default=0)
     rows = tuple(
-        (_build_timestep_label(timesteps, index), *(_find_cell(values, index) for values in held))
+        (_build_timestep_label(timesteps, index), *(_find_cell(series, index) for series in held))
         for index in range(min(row_count, PREVIEW_ROW_LIMIT))
     )
     columns = (_TIMESTEP_COLUMN, *(component.name for component in components))
@@ -234,17 +235,29 @@ def _build_series_table(
     return PreviewTable(name=name, columns=columns, rows=rows, row_count=row_count)
 
 
-def _find_series(component: ComponentModel, attribute: str) -> list[float | str] | None:
+@dataclass(frozen=True)
+class _Series:
+    """``length`` counts the whole series, and ``kept`` holds only the values a preview
+    shows."""
+
+    length: int
+    kept: list[float | str]
+
+
+def _find_series(component: ComponentModel, attribute: str) -> _Series | None:
     for parameter in component.parameters:
         if parameter.attribute == attribute and parameter.value_kind is ValueKind.SERIES:
-            return serialize_json_numbers(parameter.values)
+            return _Series(
+                length=len(parameter.values),
+                kept=serialize_json_numbers(parameter.values[:PREVIEW_ROW_LIMIT]),
+            )
     return None
 
 
-def _find_cell(values: list[float | str] | None, index: int) -> JsonValue:
-    if values is None or index >= len(values):
+def _find_cell(series: _Series | None, index: int) -> JsonValue:
+    if series is None or index >= len(series.kept):
         return None
-    return values[index]
+    return series.kept[index]
 
 
 def _build_timestep_label(timesteps: Sequence[str], index: int) -> str:
