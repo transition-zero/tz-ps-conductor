@@ -8286,6 +8286,34 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /workflow-runs/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    post:
+      tags: [workflow-runs]
+      operationId: cancel_workflow_run
+      summary: Cancel a workflow run.
+      description: |
+        Cancels a queued or running workflow run. The run stops before its next step, and
+        the solve it runs now, if any, stops within a second or so, which is why the
+        answer is 202. A step that is not a solve runs to its end and keeps its output.
+
+        A run that no live process holds reads `cancelled` at once, so a run waiting for a
+        process with its step package does not hold its workflow for good.
+
+        Cancelling a run that has ended changes nothing, and answers the run as it ended.
+      responses:
+        '202':
+          description: The run, marked to stop or already cancelled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRun'}
+        '404':
+          description: Workflow run not found (`workflow-run-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /workflow-runs/{id}/steps:
     parameters:
       - $ref: '#/components/parameters/WorkflowRunId'

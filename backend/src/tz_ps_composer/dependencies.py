@@ -452,6 +452,12 @@ def build_memory_limits() -> MemoryLimits:
     )
 
 
+def read_takeover_seconds() -> float:
+    """How long a process's work waits for it after its last beat. A caller below the root
+    takes this value, never the config it comes from."""
+    return get_config(DurableConfig).takeover_seconds
+
+
 def _build_durable_runner_dependencies(
     storage: StorageConfig, object_store: ObjectStore
 ) -> DurableRunnerDependencies:

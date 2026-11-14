@@ -43,11 +43,19 @@ class StepInvocation:
     keywords: Mapping[str, object]
 
 
+def _is_never_cancelled() -> bool:
+    return False
+
+
 @dataclass(frozen=True)
 class CurrentStep:
+    """``is_cancel_requested`` lets a long step, such as a solve, stop the work it waits on
+    rather than leaving a cancel to wait the step out (decision 6 of #1439)."""
+
     workflow_run_id: str
     step_key: str
     solve_params: SolveParamsByFramework
+    is_cancel_requested: Callable[[], bool] = _is_never_cancelled
 
 
 @dataclass(frozen=True)
@@ -82,7 +90,9 @@ class _ActiveRun:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
         shows a long step as running."""
         await self._validate_not_cancelled(step_key)
-        _CURRENT_STEP.set(CurrentStep(self.run_id, step_key, self.solve_params))
+        _CURRENT_STEP.set(
+            CurrentStep(self.run_id, step_key, self.solve_params, self.report.is_cancel_requested)
+        )
         write_steps = self._build_step_writer(invocation.definition)
         self.report.record_step_started(step_key)
         try:
@@ -92,6 +102,12 @@ class _ActiveRun:
             raise
         except asyncio.CancelledError:
             self.report.record_step_cancelled(step_key)
+            raise
+        except RunCancelledError:
+            # The step stopped its own work because the run was cancelled, as the solve step
+            # does; the run ends as cancelled, so the step is not a failure.
+            self.report.record_step_cancelled(step_key)
+            await write_steps()
             raise
         except Exception as error:
             self.report.record_step_failed(step_key, error)
