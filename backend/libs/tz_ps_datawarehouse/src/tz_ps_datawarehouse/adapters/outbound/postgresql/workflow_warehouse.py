@@ -90,7 +90,7 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
                     .returning(WORKFLOW.c.workflow_id)
                 )
             ).scalar_one()
-            await _insert_version(connection, workflow_id, version)
+            await _write_version(connection, workflow_id, version)
             return WorkflowRecord(key=key, created_at=now, version=version, version_count=1)
 
     async def save(
@@ -232,8 +232,8 @@ async def _append(
         )
     )
     if moved.rowcount == 0:
-        await _refuse_a_stale_save(connection, key, held.workflow_id, expected)
-    await _insert_version(connection, held.workflow_id, version)
+        await _validate_current_version(connection, key, held.workflow_id, expected)
+    await _write_version(connection, held.workflow_id, version)
     return WorkflowRecord(
         key=key,
         created_at=held.created_at,
@@ -242,7 +242,7 @@ async def _append(
     )
 
 
-async def _refuse_a_stale_save(
+async def _validate_current_version(
     connection: AsyncConnection, key: WorkflowKey, workflow_id: int, expected: VersionId
 ) -> NoReturn:
     """The UPDATE matched no row, so the workflow moved on, or it was deleted meanwhile."""
@@ -256,7 +256,7 @@ async def _refuse_a_stale_save(
     raise_logged(logger, WorkflowChangedError(key, expected, VersionId(found)))
 
 
-async def _insert_version(
+async def _write_version(
     connection: AsyncConnection, workflow_id: int, version: WorkflowVersionInfo
 ) -> None:
     copied = version.copied_from

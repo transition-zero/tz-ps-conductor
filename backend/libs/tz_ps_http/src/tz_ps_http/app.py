@@ -24,6 +24,7 @@ from tz_ps_datawarehouse import (
     NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectHasWorkflowsError,
     ReservedProjectError,
     RunNotFoundError,
     RunValuesNotKeptError,
@@ -31,6 +32,9 @@ from tz_ps_datawarehouse import (
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    WorkflowAlreadyExistsError,
+    WorkflowChangedError,
+    WorkflowNotFoundError,
     WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
@@ -101,9 +105,12 @@ from tz_ps_http.errors import (
     ComponentTypeMismatchError,
     ComponentTypeNotFoundError,
     FrameworkNotFoundError,
+    InvalidWorkflowError,
     PreconditionFailedError,
+    PreconditionRequiredError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
+    WorkflowNameMismatchError,
     WorkflowRunUnreadableError,
 )
 from tz_ps_http.routes import API_PREFIX, router
@@ -114,6 +121,7 @@ from tz_ps_http.schemas import (
     build_problem_schemas,
     build_streamed_body_schemas,
 )
+from tz_ps_http.workflow_routes import router as workflow_router
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
 # exception message on the wire.
@@ -249,6 +257,16 @@ def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
         for failure in failures
     ]
     return {"errors": [error.model_dump() for error in errors]} if errors else {}
+
+
+def _build_workflow_fault(exc: Exception) -> dict[str, Any]:
+    """One `LocatedError` naming the path in the document, under `body.workflow`, so a
+    client points at the node the builder refused."""
+    refusal = cast(InvalidWorkflowError, exc)
+    located = LocatedError(
+        location=_build_location(("body", "workflow", refusal.location)), message=str(refusal)
+    )
+    return {"errors": [located.model_dump()]}
 
 
 def _build_refused_series(exc: Exception) -> dict[str, Any]:
@@ -622,6 +640,20 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"
     ),
+    WorkflowChangedError: Problem(
+        412, "precondition-failed", "Workflow changed since the version the If-Match names"
+    ),
+    PreconditionRequiredError: Problem(428, "precondition-required", "If-Match is required"),
+    WorkflowNotFoundError: Problem(404, "workflow-not-found", "Workflow not found"),
+    WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
+    ProjectHasWorkflowsError: Problem(409, "project-has-workflows", "Project still has workflows"),
+    WorkflowNameMismatchError: Problem(422, "validation-failed", "Validation failed"),
+    InvalidWorkflowError: Problem(
+        422,
+        "invalid-workflow",
+        "Not a workflow the fluent API accepts",
+        members=_build_workflow_fault,
+    ),
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
     ),
@@ -825,7 +857,8 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
-    app.include_router(router, prefix=API_PREFIX)
+    for registered in _ROUTERS:
+        app.include_router(registered, prefix=API_PREFIX)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
         app.add_exception_handler(error_type, problem.build_handler())
     app.add_exception_handler(BatchRefusedError, _handle_refused_batch)
@@ -855,12 +888,17 @@ def _set_openapi_description(app: FastAPI) -> None:
     app.openapi = openapi  # type: ignore[method-assign]
 
 
+_ROUTERS = (router, workflow_router)
+"""Every router the app registers, in order. A new routes module joins this tuple."""
+
+
 def _list_operations_without_a_validation_response() -> set[str]:
-    """Read off the router rather than `app.routes`, which holds the included router
+    """Read off each router rather than `app.routes`, which holds the included router
     itself rather than the routes in it."""
     return {
         route.operation_id
-        for route in router.routes
+        for registered in _ROUTERS
+        for route in registered.routes
         if isinstance(route, APIRoute) and route.operation_id and 422 not in route.responses
     }
 

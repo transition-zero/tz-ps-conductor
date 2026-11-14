@@ -440,7 +440,7 @@ def _move_the_mirror(
         # Inside the intent, so a stop here is rolled forward with the networks.
         workflows = build_git_workflows(root)
         for record in workflows.list(intent.old):
-            workflows.move_to_project(record.key, intent.new)
+            workflows.update_project(record.key, intent.new)
         mtime_ns = mirror.save_project(project.stored)
         old_path.unlink(missing_ok=True)
         _json_rename.add_alias(root, intent)

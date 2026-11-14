@@ -107,6 +107,10 @@ class ProjectWorkflows:
         graph = parse_generated_text(self._read_code(record.version))
         return _build_stored(record, Workflow._build_around(graph))
 
+    def get_record(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
+        """The version facts alone, which read whether or not the code still parses."""
+        return self.warehouse.get(self._build_key(name), version_id=version_id)
+
     def read_code(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> str:
         """The stored module's text, which reads whether or not it still parses."""
         record = self.warehouse.get(self._build_key(name), version_id=version_id)

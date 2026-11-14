@@ -133,7 +133,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(self._root, path, payload, intent.new)
         for record in self._workflows.list(intent.old):
-            self._workflows.move_to_project(record.key, intent.new)
+            self._workflows.update_project(record.key, intent.new)
         stored = self._move_project_record(intent)
         _json_rename.add_alias(self._root, intent)
         _json_rename.clear_intent(self._root, intent)
