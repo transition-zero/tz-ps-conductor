@@ -651,6 +651,48 @@ def test_a_root_another_process_holds_is_reported_as_a_startup_failed_event(
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
+def test_a_build_app_failure_is_reported_as_a_startup_failed_event(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    def _refuse(*, allowed_origins: object) -> None:
+        raise RuntimeError("no app today")
+
+    monkeypatch.setattr(app_main, "build_app", _refuse)
+
+    # Act
+    with pytest.raises(RuntimeError):
+        main(["serve", "--no-open", "--port", "0", "--root", str(tmp_path / "root")])
+
+    # Assert
+    lines = [line for line in capsys.readouterr().out.splitlines() if line[:1] == "{"]
+    assert [json.loads(line) for line in lines] == [
+        {"event": "startup-failed", "reason": "RuntimeError", "detail": "no app today"}
+    ]
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_a_server_construction_failure_is_reported_as_a_startup_failed_event(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    def _refuse(*args: object, **kwargs: object) -> None:
+        raise OSError("no server today")
+
+    monkeypatch.setattr(app_main, "_ReportingServer", _refuse)
+
+    # Act
+    with pytest.raises(OSError, match="no server today"):
+        main(["serve", "--no-open", "--port", "0", "--root", str(tmp_path / "root")])
+
+    # Assert
+    lines = [line for line in capsys.readouterr().out.splitlines() if line[:1] == "{"]
+    assert [json.loads(line) for line in lines] == [
+        {"event": "startup-failed", "reason": "OSError", "detail": "no server today"}
+    ]
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
 def test_backfill_measures_reports_how_many_runs_gained_measures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
