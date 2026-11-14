@@ -74,8 +74,9 @@ class _BranchRows:
         return self.start.is_reused(self.key)
 
     def run_reused_branches(self) -> BranchResults[Any]:
-        """Runs no branch: a run from a step at or after a branches step reuses it whole, and
-        each of its branches reads ``reused`` (decision 7 of #1437)."""
+        """Runs no branch: a run from a step after a branches step reuses it whole, and each
+        of its branches reads ``reused`` (decision 7 of #1437). A run from the branches step
+        itself runs every branch again, as a run from any other step runs that step again."""
         validate_run_not_cancelled(self.report)
         self.report.record_step_started(self.key)
         with record_reused_read_error_end(self.report, self.key):
@@ -110,6 +111,7 @@ class _BranchRows:
     ) -> tuple[BranchOutcome[object], ...]:
         branches = build_branches(self.key, over)
         limit = validate_parallel_limit(self.key, max_parallel)
+        self.report.load_prior_rows([branch.row_key for branch in branches])
         self.report.record_rows_not_started(
             [branch.row_key for branch in branches],
             [dict(branch.stored_values) for branch in branches],

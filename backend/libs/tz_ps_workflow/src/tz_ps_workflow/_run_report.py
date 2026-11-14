@@ -5,6 +5,7 @@ import threading
 from collections.abc import Sequence
 from concurrent.futures import Future
 from datetime import UTC, datetime
+from typing import Final
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import WorkflowRunStore
@@ -16,6 +17,9 @@ from tz_ps_workflow._step_errors import find_error_type
 from tz_ps_workflow._step_keys import is_step_key_in_pass
 
 logger = logging.getLogger(__name__)
+
+# A row with one of these has not ended, so it holds no status worth keeping on a replay.
+_UNENDED: Final = frozenset({StepStatus.NOT_STARTED, StepStatus.RUNNING})
 
 
 class RunReport:
@@ -32,6 +36,7 @@ class RunReport:
         self._steps: dict[str, StepRecord] = {}
         self._unwritten: dict[str, StepRecord] = {}
         self._branches_keys: set[str] = set()
+        self._prior: dict[str, StepRecord] = {}
         self.ended: Future[None] = Future()
 
     def is_cancel_requested(self) -> bool:
@@ -146,6 +151,28 @@ class RunReport:
         )
         with self._lock:
             self._set_step(record)
+
+    def load_prior_rows(self, row_keys: Sequence[str]) -> None:
+        """The rows that an earlier attempt of this run wrote, read before this attempt writes
+        over them. A branch that replays runs no step, so its children are not in this report
+        and ``record_pass_ended`` could not work its end out again."""
+        wanted = set(row_keys)
+        self._prior = {
+            step.step_key: step
+            for step in self._store.list_steps(self._run_id)
+            if step.step_key in wanted and step.status not in _UNENDED
+        }
+
+    def record_pass_replayed(self, pass_row_key: str) -> None:
+        """Keeps the status that the attempt which ran the pass wrote. A pass with no such row
+        ends as a pass that succeeded."""
+        prior = self._prior.get(pass_row_key)
+        if prior is None:
+            self.record_pass_ended(pass_row_key, StepStatus.SUCCEEDED)
+            return
+        fields = {"status": prior.status, "finished_at": _build_now(), "detail": prior.detail}
+        with self._lock:
+            self._set_step(self._steps[pass_row_key].model_copy(update=fields))
 
     def record_pass_ended(self, pass_row_key: str, ended: StepStatus) -> None:
         with self._lock:
