@@ -34,13 +34,19 @@ export function listIds(nodes: readonly WorkflowNode[]): Set<string> {
 		if (node.kind !== "finished_when") {
 			taken.add(node.id);
 		}
-		if (node.kind === "loop_until") {
-			for (const held of listIds(node.body)) {
-				taken.add(held);
-			}
+		for (const held of listIds(listBlocks(node))) {
+			taken.add(held);
 		}
 	}
 	return taken;
+}
+
+/** The nodes a node holds: a loop's body, or a condition's two branches. */
+function listBlocks(node: WorkflowNode): WorkflowNode[] {
+	if (node.kind === "loop_until") {
+		return [...node.body];
+	}
+	return node.kind === "condition" ? [...node.then, ...node.otherwise] : [];
 }
 
 export function findNode(
