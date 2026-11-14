@@ -111,7 +111,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             return document.build_record(version)
 
     def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
-        with self._hold(workflow.key):
+        with self._get_lock(workflow.key):
             document = self._read(workflow.key)
             self._validate_current(document, expected_version_id)
             version = _build_version(
@@ -123,7 +123,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             return self._append(document, version)
 
     def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
-        with self._hold(key):
+        with self._get_lock(key):
             document = self._read(key)
             version = document.find_version(version_id)
             if version is None:
@@ -147,7 +147,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         return tuple(sorted(records, key=lambda record: record.key))
 
     def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
-        with self._hold(key):
+        with self._get_lock(key):
             return self._read(key).versions
 
     def restore_version(
@@ -158,7 +158,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         expected_version_id: VersionId,
         title: str | None = None,
     ) -> WorkflowRecord:
-        with self._hold(key):
+        with self._get_lock(key):
             document = self._read(key)
             restored = document.find_version(version_id)
             if restored is None:
@@ -199,8 +199,8 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             raise_logged(logger, WorkflowChangedError(document.key, expected, current))
 
     @contextmanager
-    def _hold(self, key: WorkflowKey) -> Iterator[None]:
-        """The record lock, or nothing at all when the key was never stored.
+    def _get_lock(self, key: WorkflowKey) -> Iterator[None]:
+        """The record's lock, or nothing at all when the key was never stored.
 
         ``record_lock`` creates the lock file and its parent directory, so holding it for
         a key nobody stored leaves a directory, a lock file and a permanent cache entry
