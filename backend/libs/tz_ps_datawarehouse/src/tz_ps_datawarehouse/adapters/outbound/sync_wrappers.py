@@ -539,8 +539,8 @@ class SyncWorkflowRunStore:
     def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult:
         return self._loop_thread.run_until_complete(self._store.record_note(run_id, held_by, note))
 
-    def record_cancel_request(self, run_id: str) -> RecordResult:
-        return self._loop_thread.run_until_complete(self._store.record_cancel_request(run_id))
+    def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_cancel(run_id, since))
 
     def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
