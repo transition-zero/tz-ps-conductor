@@ -11,6 +11,7 @@ from tz_ps_workflow._references import (
     LoopInput,
     LoopItem,
     Output,
+    ReadsFields,
     Reference,
     Var,
 )
@@ -80,7 +81,7 @@ class Scope:
         if isinstance(reference, LoopItem):
             return self._get_loop_item(place)
         if isinstance(reference, BranchStart):
-            return self._get_branch_start(place)
+            return self._get_branch_start(reference, place)
         if isinstance(reference, BranchValue):
             return self._get_branch_value(reference, place)
         return self._get_output_value(reference, place)
@@ -112,13 +113,13 @@ class Scope:
             )
         return self.loop_item
 
-    def _get_branch_start(self, place: str) -> TypedValue:
+    def _get_branch_start(self, reference: BranchStart, place: str) -> TypedValue:
         if self.branch_start is None:
             raise BranchStartOutsideBranchesError(
                 f"{place} reads BranchStart(), which names the network that every branch of a "
                 "branches step starts from, and it is not in the body of one"
             )
-        return self.branch_start
+        return _read_fields(reference, self.branch_start, place)
 
     def _get_branch_value(self, reference: BranchValue, place: str) -> TypedValue:
         if self.branch_values is None:
@@ -139,32 +140,43 @@ class Scope:
             raise StepNotFoundError(
                 f"{place} reads the output of {output.step_id!r}, but {self._reach}"
             )
-        held = self.outputs[output.step_id]
-        output_type = held.value_type
-        for index in range(len(output.attributes)):
-            output_type = _get_field_type(output, index, output_type, place)
-        framework = held.framework if holds_network_or_network_ref(output_type) else None
-        return TypedValue(output_type, framework)
+        return _read_fields(output, self.outputs[output.step_id], place)
 
 
-def _get_field_type(output: Output, index: int, owner: object, place: str) -> object:
-    field_type = _find_field_type(output, index, owner, place)
+def _read_fields(reference: ReadsFields, held: TypedValue, place: str) -> TypedValue:
+    value_type = held.value_type
+    for index in range(len(reference.attributes)):
+        value_type = _get_field_type(reference, index, value_type, place)
+    framework = held.framework if holds_network_or_network_ref(value_type) else None
+    return TypedValue(value_type, framework)
+
+
+def _get_field_type(reference: ReadsFields, index: int, owner: object, place: str) -> object:
+    field_type = _find_field_type(reference, index, owner, place)
     if field_type is None:
         raise UnknownOutputAttributeError(
-            f"{place} reads {_build_read_text(output, index)}, which is {build_type_text(owner)} "
-            f"and has no field {output.attributes[index]!r}"
+            f"{place} reads {_build_read_text(reference, index)}, which is "
+            f"{build_type_text(owner)} and has no field {reference.attributes[index]!r}"
         )
     return field_type
 
 
-def _find_field_type(output: Output, index: int, owner: object, place: str) -> object | None:
+def _find_field_type(
+    reference: ReadsFields, index: int, owner: object, place: str
+) -> object | None:
     try:
-        return find_field_type(owner, output.attributes[index])
+        return find_field_type(owner, reference.attributes[index])
     except UnresolvedAnnotationError as error:
-        read = _build_read_text(output, index + 1)
+        read = _build_read_text(reference, index + 1)
         raise UnresolvedAnnotationError(f"{place} reads {read}, but {error}") from error
 
 
-def _build_read_text(output: Output, attribute_count: int) -> str:
-    read = "".join(f".{name}" for name in output.attributes[:attribute_count])
-    return f"Output({output.step_id!r}){read}"
+def _build_read_text(reference: ReadsFields, attribute_count: int) -> str:
+    read = "".join(f".{name}" for name in reference.attributes[:attribute_count])
+    return f"{_build_base_text(reference)}{read}"
+
+
+def _build_base_text(reference: ReadsFields) -> str:
+    if isinstance(reference, Output):
+        return f"Output({reference.step_id!r})"
+    return "BranchStart()"
