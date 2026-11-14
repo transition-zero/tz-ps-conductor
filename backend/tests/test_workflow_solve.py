@@ -198,6 +198,33 @@ def test_an_infeasible_solve_fails_the_run_by_default(tmp_path: Path) -> None:
     assert not kept.exists()
 
 
+def test_an_infeasible_solve_that_fails_still_discards_its_input(tmp_path: Path) -> None:
+    """The engine's sweep reaches an input only through a recorded output, and a failed step
+    records none, so a step that fails must free its own input."""
+    _save_one_bus(gas_mw=30.0)
+
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    prefix = f"workflow-run/{run.run_id}/solve"
+    assert _list_keys_under(f"{prefix}/input") == []
+
+
+def test_a_solve_whose_input_discard_fails_still_answers_its_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Freeing storage must not change the outcome of a solve."""
+    _save_one_bus(gas_mw=200.0)
+
+    def _raise(keys: HandoverKeys) -> None:
+        raise OSError("the object store is unreachable")
+
+    monkeypatch.setattr("tz_ps_workflow.steps.discard_solve_input", _raise)
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert _get_step(run, "solve").status is StepStatus.SUCCEEDED
+
+
 class _TimingOutSolver:
     framework = tz_ps_pypsa.FRAMEWORK_NAME
 
