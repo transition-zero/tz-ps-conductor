@@ -110,7 +110,7 @@ class _BodyParse:
     def _parse_branch_body(self, function: ast.FunctionDef, passes: PassNames) -> None:
         """The return type of the body follows from the graph, so the comparison with the
         generated module reads it."""
-        names = self._parse_branch_head(function)
+        names = self._parse_branch_head(function, passes.list_branch_values(function.name))
         *statements, last = function.body
         parsed = tuple(
             parse_statement(statement, BlockContext(names, passes)) for statement in statements
@@ -122,14 +122,17 @@ class _BodyParse:
             )
         self.parsed.branch_bodies[function.name] = ParsedBranchBody(function, parsed)
 
-    def _parse_branch_head(self, function: ast.FunctionDef) -> FunctionNames:
-        """Each parameter after ``branch_start`` is a branch value or a variable; which is
-        which follows from the graph, so the comparison with the generated module reads it."""
+    def _parse_branch_head(
+        self, function: ast.FunctionDef, value_names: tuple[str, ...]
+    ) -> FunctionNames:
+        """After ``branch_start`` come the branch values, in the order of the ``over`` that the
+        ``run_branches`` call read, and then the variables that the body reads."""
         _validate_no_decorator(self.source, function)
         _validate_no_type_parameter(self.source, function)
         parameters = _list_branch_parameters(self.source, function)
-        names = self._build_names(function, parameters)
-        return replace(names, is_branch=True, branch_values=frozenset(parameters))
+        _validate_branch_values(self.source, function, parameters, value_names)
+        names = self._build_names(function, parameters[len(value_names) :])
+        return replace(names, is_branch=True, branch_values=frozenset(value_names))
 
     def _parse_for_each_pass(self, function: ast.FunctionDef, passes: PassNames) -> None:
         """The return type of the pass function follows from the graph, so the comparison with
@@ -252,6 +255,18 @@ def _validate_pass_returns(function: ast.FunctionDef, names: FunctionNames) -> N
 
 def _is_subscript_of(node: ast.expr, called: ImportedName, names: FunctionNames) -> bool:
     return isinstance(node, ast.Subscript) and names.find_import(node.value) == called
+
+
+def _validate_branch_values(
+    source: Source, function: ast.FunctionDef, parameters: list[str], value_names: tuple[str, ...]
+) -> None:
+    if tuple(parameters[: len(value_names)]) != value_names:
+        named = ", ".join(value_names)
+        raise source.build_refusal(
+            function,
+            f"the body function of run_branches takes {BRANCH_START_NAME} and then each branch "
+            f"value in the order of its over=, which names {named}",
+        )
 
 
 def _list_branch_parameters(source: Source, function: ast.FunctionDef) -> list[str]:

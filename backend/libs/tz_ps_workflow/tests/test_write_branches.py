@@ -12,6 +12,7 @@ from tz_ps_workflow import (
     BranchValue,
     NotGeneratedCodeError,
     Output,
+    ReservedNameError,
     Var,
     Workflow,
 )
@@ -178,7 +179,7 @@ _HAND_EDITS = {
 
 _HAND_EDIT_REFUSALS = {
     "no-branch-start": "takes branch_start first",
-    "no-branch-value": "price names no variable",
+    "no-branch-value": "each branch value in the order of its over=",
     "gives-a-literal": "ends with return",
 }
 
@@ -212,3 +213,103 @@ def test_a_hand_edit_that_changes_a_price_reads_back_with_that_price(
     (_, step) = workflow._graph.steps
     assert isinstance(step, BranchesStep)
     assert step.over == {"price": (90.0, 120.0, 160.0, 200.0)}
+
+
+def _build_sweep_reading_a_variable() -> Workflow:
+    """A branch body that reads a workflow variable as well as a branch value. The body
+    function then takes both as parameters, and only the branch value is in ``over``."""
+    body = (
+        BranchBody()
+        .add_step(
+            "set-price",
+            update_component,
+            BranchStart(),
+            "Generator",
+            "grid",
+            marginal_cost=Set(BranchValue("price")),
+            p_nom=Set(Var("grid_mw")),
+        )
+        .add_step("solve", solve)
+    )
+    return (
+        Workflow("grid-price-sweep")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("grid_mw", float, default=100.0)
+        .add_step("load", load, Var("base"))
+        .add_branches("sweep", over={"price": _PRICES}, body=body)
+    )
+
+
+def test_a_branch_body_that_reads_a_workflow_variable_reads_back_into_the_same_graph(
+    tmp_path: Path, year_steps: types.ModuleType
+) -> None:
+    """The body function takes grid_mw and price alike, so the parser must read which is a
+    branch value from the ``over`` of the run_branches call, not from the parameter list."""
+    target = tmp_path / "sweep_with_a_variable.py"
+    workflow = _build_sweep_reading_a_variable()
+    workflow.write(target)
+
+    again = Workflow.load_module(target)
+
+    assert again._graph == workflow._graph
+
+
+def _build_two_sweeps_of_one_value_name() -> Workflow:
+    """Two branches steps whose bodies both take a branch value named ``price``."""
+
+    def build_body(step_id: str) -> BranchBody:
+        return BranchBody().add_step(
+            step_id,
+            update_component,
+            BranchStart(),
+            "Generator",
+            "grid",
+            marginal_cost=Set(BranchValue("price")),
+        )
+
+    return (
+        Workflow("two-sweeps")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_branches("first", over={"price": _PRICES[:2]}, body=build_body("set-first"))
+        .add_branches(
+            "second",
+            over={"price": _PRICES[2:]},
+            body=build_body("set-second"),
+            start=Output("load"),
+        )
+    )
+
+
+def test_two_branches_steps_share_a_branch_value_name(
+    tmp_path: Path, year_steps: types.ModuleType
+) -> None:
+    """Each body is a function of its own, so the two ``price`` parameters do not conflict."""
+    target = tmp_path / "two_sweeps.py"
+    workflow = _build_two_sweeps_of_one_value_name()
+    workflow.write(target)
+
+    again = Workflow.load_module(target)
+
+    assert again._graph == workflow._graph
+
+
+def test_a_branch_value_that_shares_a_variable_name_is_refused() -> None:
+    """The body function would take the name twice, so this one must stay refused."""
+    body = BranchBody().add_step(
+        "set-price",
+        update_component,
+        BranchStart(),
+        "Generator",
+        "grid",
+        marginal_cost=Set(BranchValue("price")),
+    )
+    workflow = (
+        Workflow("clashing-sweep")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("price", float, default=80.0)
+        .add_step("load", load, Var("base"))
+    )
+
+    with pytest.raises(ReservedNameError, match="price"):
+        workflow.add_branches("sweep", over={"price": _PRICES}, body=body)

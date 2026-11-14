@@ -84,7 +84,8 @@ def _iterate_branch_names(step: BranchesStep) -> Iterator[tuple[str, str]]:
     yield build_branch_name(step.step_id), f"the body of the branches step {step.step_id!r}"
     yield BRANCH_START_NAME, "the network that every branch starts from"
     for name in step.over:
-        yield name, f"the branch value {name!r} of the branches step {step.step_id!r}"
+        # Each body is a function of its own, so two branches steps may share a value name.
+        yield name, f"the branch value {name!r} of a branches step"
 
 
 def _iterate_loop_test_names(loop: LoopStep) -> Iterator[tuple[str, str]]:

@@ -48,6 +48,8 @@ class PassNames:
     defined: frozenset[str]
     named: dict[str, ImportedName] = field(default_factory=dict)
     read: set[str] = field(default_factory=set)
+    # The branch value names of each body function, which its parameters start with.
+    branch_values: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def add_named(self, node: ast.Name, names: FunctionNames, loop: ImportedName) -> None:
         if node.id not in self.defined or node.id in self.named:
@@ -65,6 +67,14 @@ class PassNames:
 
     def get_loop(self, pass_name: str) -> ImportedName:
         return self.named[pass_name]
+
+    def set_branch_values(self, body_name: str, names: tuple[str, ...]) -> None:
+        self.branch_values[body_name] = names
+
+    def list_branch_values(self, body_name: str) -> tuple[str, ...]:
+        """A branches step names its body function before the function comes in the module, so
+        the names of its branch values are known when the body is read."""
+        return self.branch_values[body_name]
 
 
 @dataclass(frozen=True)
@@ -241,9 +251,22 @@ def _parse_branches_call(node: ast.Call, context: BlockContext) -> ParsedBranche
     branches_id = _parse_loop_id(node, names)
     body_name = _parse_body_name(node, branches_id, context, RUN_BRANCHES, build_branch_name)
     over = parse_value(_get_keyword_value(node, RUN_BRANCHES, "over", names), names)
+    _validate_over_shape(node, branches_id, over, names)
+    context.passes.set_branch_values(body_name, tuple(cast("dict[str, object]", over)))
     start = parse_value(_get_keyword_value(node, RUN_BRANCHES, "start", names), names)
     limit = _get_keyword_value(node, RUN_BRANCHES, "max_parallel", names)
     return ParsedBranches(node, branches_id, body_name, over, start, parse_value(limit, names))
+
+
+def _validate_over_shape(
+    node: ast.Call, branches_id: str, over: object, names: FunctionNames
+) -> None:
+    """The names of ``over`` are the first parameters of the body function, so the parse reads
+    them before it reads that function."""
+    if not isinstance(over, dict) or not all(isinstance(name, str) for name in over):
+        raise names.build_refusal(
+            node, f"the over= of the branches step {branches_id!r} is a dict of names to tuples"
+        )
 
 
 def _get_keyword_value(
