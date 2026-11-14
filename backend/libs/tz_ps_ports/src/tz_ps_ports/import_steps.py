@@ -31,5 +31,6 @@ class ImportSteps(Protocol):
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         """Record the outcome, and only then delete the staged file. An outcome a cancel
         refused deletes the network it saved, so the name is free, unless the network holds
-        a version another write added, up to the delete itself."""
+        a version another write added, up to the delete itself. A call that raised is made
+        again with the same outcome, so each part must be safe to repeat."""
         ...

@@ -113,8 +113,8 @@ def test_nothing_pending_means_nothing_failed(store: SqliteRunStore) -> None:
 
 class ImportSteps:
     """Blocks in the save step until released, so a test can look at a live workflow.
-    ``fails_to_record`` makes the next outcome step raise, the one exit that leaves the
-    workflow ended without an outcome."""
+    While ``fails_to_record``, every attempt of the outcome step raises, the one exit that
+    leaves the workflow ended without an outcome."""
 
     def __init__(self, store: ImportStore) -> None:
         self._store = store
@@ -141,7 +141,6 @@ class ImportSteps:
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         if self.fails_to_record:
-            self.fails_to_record = False
             raise RuntimeError("the outcome step broke")
         self.recorded.append(import_id)
         self._store.record_outcome(import_id, outcome)
@@ -293,6 +292,7 @@ def test_an_import_whose_workflow_ended_without_an_outcome_is_failed(
     workflow_id = imports.get(import_id).workflow_id
     assert workflow_id is not None
     _wait_for_the_workflow_to_fail(workflow_id)
+    import_steps.fails_to_record = False
 
     # Act
     submitted = submit_stranded_imports(imports, import_steps)

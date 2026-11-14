@@ -263,7 +263,8 @@ class NetworkImports:
 
     def _delete_saved_network(self, import_id: str, request: ImportRequest) -> None:
         """Every version the check read is this import's, which writes one, so the delete
-        is guarded on the last; a version written between the two keeps the network."""
+        is guarded on the last and on this import having written it; a version written
+        between the two, or a network deleted and added again under the name, is kept."""
         try:
             versions = self._read_versions(request)
             saved, foreign = _find_version_writers(import_id, versions)
@@ -271,7 +272,9 @@ class NetworkImports:
                 return
             if not foreign:
                 self.projects.get(request.project).delete_network(
-                    request.name, expected_version_id=versions[-1].version_id
+                    request.name,
+                    expected_version_id=versions[-1].version_id,
+                    expected_import_id=import_id,
                 )
                 logger.info("cancelled import %r deleted the network it saved", import_id)
                 return
@@ -281,8 +284,10 @@ class NetworkImports:
             logger.info("the network cancelled import %r saved is already gone", import_id)
             return
         logger.warning(
-            "cancelled import %r kept the network it saved, which holds a version written since",
+            "cancelled import %r kept network %r, which another write changed since the import "
+            "saved it",
             import_id,
+            request.name,
         )
 
     def _dispatch(self, submitted: NetworkImport) -> NetworkImport:

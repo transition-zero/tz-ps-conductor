@@ -1713,6 +1713,41 @@ class TestDelete:
         # Assert
         assert not stored.exists(KEY)
 
+    def test_a_delete_naming_the_version_of_a_network_since_added_again_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.delete(KEY)
+        read = stored.add(_network(), "imported", authoring_import_id="import-1").version_id
+        stored.delete(KEY)
+        replacement = stored.add(_network(), "added again").version_id
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.delete(KEY, expected_version_id=read, expected_import_id="import-1")
+        assert stored.get_record(KEY).version.version_id == replacement
+
+    def test_a_delete_naming_an_import_that_did_not_write_the_current_version_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.delete(KEY, expected_import_id="import-1")
+        assert stored.exists(KEY)
+
+    def test_a_delete_naming_the_import_that_wrote_the_current_version_deletes_the_network(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.delete(KEY)
+        stored.add(_network(), "imported", authoring_import_id="import-1")
+
+        # Act
+        stored.delete(KEY, expected_import_id="import-1")
+
+        # Assert
+        assert not stored.exists(KEY)
+
     def test_the_other_networks_of_the_project_are_kept(self, stored: NetworkWarehouse) -> None:
         # Arrange
         other = NetworkKey(project=KEY.project, name="other")

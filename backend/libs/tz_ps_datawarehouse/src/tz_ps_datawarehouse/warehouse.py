@@ -945,13 +945,22 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def delete(self, key: NetworkKey, *, expected_version_id: VersionId | None = None) -> None:
+    def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
         """Delete a network record and all its version history. Given,
-        ``expected_version_id`` must still name the current version, checked under the
-        delete's own lock.
+        ``expected_version_id`` must still name the current version, and
+        ``expected_import_id`` must be the current version's ``authoring_import_id``, both
+        checked under the delete's own lock. Only the import id tells a network deleted and
+        added again under its name from the one read, where ``has_unique_version_ids`` is
+        False.
 
-        Raises NetworkNotFoundError if absent, and VersionConflictError when the current
-        version is not ``expected_version_id``; a refused delete deletes nothing.
+        Raises NetworkNotFoundError if absent, and VersionConflictError when either guard
+        fails; a refused delete deletes nothing.
         """
         ...
 
@@ -1162,7 +1171,11 @@ class AsyncNetworkWarehouse(Protocol):
     ) -> NetworkRecord: ...
 
     async def delete(
-        self, key: NetworkKey, *, expected_version_id: VersionId | None = None
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
     ) -> None: ...
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None: ...

@@ -125,6 +125,36 @@ Feature: Following an import's phase, and cancelling an import
     And network "iberia" of "acme" holds 2 versions
     And no file is staged
 
+  Scenario: An import cancelled once it saved its network deletes it, though the first delete times out
+    Given a running API whose imports stop in each phase until let go
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is let read its file
+    And the import has saved its network
+    And the first delete of a network times out
+    And the import is cancelled
+    Then the API answers 202
+    When the import is let finish
+    And the import's workflow has ended
+    Then the import reads as cancelled
+    And project "acme" holds no network "iberia"
+    And no file is staged
+
+  Scenario: A cancelled import keeps a network deleted and added again under its name after its check
+    Given a running API whose imports stop in each phase until let go
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is let read its file
+    And the import has saved its network
+    And the network is deleted and added again under its name between the cancel's check and its delete
+    And the import is cancelled
+    Then the API answers 202
+    When the import is let finish
+    And the import's workflow has ended
+    Then the import reads as cancelled
+    And network "iberia" of "acme" holds only the version added again
+    And no file is staged
+
   Scenario: Cancelling a cancelled import changes nothing
     Given a running API whose imports wait to be run
     And project "acme" exists for uploads

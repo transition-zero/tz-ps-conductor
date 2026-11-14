@@ -1793,14 +1793,25 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 self._root, [version_ref, *self._list_refs_going_with({target_sha}, held)]
             )
 
-    def delete(self, key: NetworkKey, *, expected_version_id: VersionId | None = None) -> None:
+    def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
         self._write_after_any_pending_rename(
-            lambda: self._delete_unless_a_rename_is_pending(key, expected_version_id)
+            lambda: self._delete_unless_a_rename_is_pending(
+                key, expected_version_id, expected_import_id
+            )
         )
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def _delete_unless_a_rename_is_pending(
-        self, key: NetworkKey, expected_version_id: VersionId | None
+        self,
+        key: NetworkKey,
+        expected_version_id: VersionId | None,
+        expected_import_id: str | None,
     ) -> None:
         # Held across the whole of this, the same lock a write holds across its own
         # ref move and mirror publish: without it, a write racing an in-flight
@@ -1824,6 +1835,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if current_sha is None:
                 raise_logged(logger, NetworkNotFoundError(key))
             self._validate_expected_version(key, expected_version_id, VersionId(current_sha))
+            self._validate_current_import(key, expected_import_id, current_sha)
             version_refs = held.list_under(
                 GitJsonNetworkWarehouse.build_network_versions_prefix(project, name)
             )
@@ -1883,6 +1895,15 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> None:
         if expected_version_id is not None and expected_version_id != current:
             raise_logged(logger, VersionConflictError(key, expected_version_id, current))
+
+    def _validate_current_import(
+        self, key: NetworkKey, expected_import_id: str | None, current_sha: str
+    ) -> None:
+        if expected_import_id is None:
+            return
+        if self._reads.read_commit_metadata(current_sha).authoring_import_id != expected_import_id:
+            current = VersionId(current_sha)
+            raise_logged(logger, VersionConflictError(key, current, current))
 
     def list_aliases(self) -> list[NetworkAlias]:
         return _git_network_rename.read_aliases(self._root)

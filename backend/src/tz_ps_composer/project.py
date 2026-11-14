@@ -206,12 +206,21 @@ class Project:
             expected_version_id=expected_version_id,
         )
 
-    def delete_network(self, name: str, *, expected_version_id: VersionId | None = None) -> None:
+    def delete_network(
+        self,
+        name: str,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
         """Deletes every version. Runs that solved it keep their records, and their
         results are no longer readable. Refused with VersionConflictError when the current
-        version is not ``expected_version_id``."""
+        version is not ``expected_version_id``, or was not written by
+        ``expected_import_id``."""
         self._warehouse.networks.delete(
-            NetworkKey(project=self.name, name=name), expected_version_id=expected_version_id
+            NetworkKey(project=self.name, name=name),
+            expected_version_id=expected_version_id,
+            expected_import_id=expected_import_id,
         )
 
     def delete_network_version(self, name: str, version_id: VersionId) -> None:

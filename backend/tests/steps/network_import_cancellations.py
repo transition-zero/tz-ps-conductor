@@ -14,6 +14,7 @@ import pytest
 from dbos import DBOS, WorkflowStatusString
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse import StorageTimeoutError
 
 import tz_ps_composer.network as network_module
 from tests.steps.api_client import build_client, build_config, get, network_url, post
@@ -28,6 +29,10 @@ from tz_ps_composer.dependencies import (
     get_import_staging_space,
     get_import_store,
 )
+
+_ADDED_AGAIN = "Added again"
+# Taken before any scenario holds imports at their save.
+_add_imported_network = Project.add_imported_network
 
 _ENDED_WORKFLOW_STATUSES = frozenset(
     {
@@ -290,3 +295,40 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
         delete_network(project, name, **kwargs)
 
     monkeypatch.setattr(Project, "delete_network", write_then_delete)
+
+
+@when(
+    "the network is deleted and added again under its name between the cancel's check and its "
+    "delete"
+)
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    delete_network = Project.delete_network
+
+    def add_again_then_delete(project: Project, name: str, **kwargs: Any) -> None:
+        held = project.get_network(name)
+        delete_network(project, name)
+        _add_imported_network(project, held, title=_ADDED_AGAIN, import_id="another-import")
+        delete_network(project, name, **kwargs)
+
+    monkeypatch.setattr(Project, "delete_network", add_again_then_delete)
+
+
+@then(parsers.parse('network "{network}" of "{project}" holds only the version added again'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    response = get(_client(lifecycle_context), f"{network_url(project, network)}/versions")
+    assert response.status_code == 200, response.text
+    assert [version["title"] for version in response.json()["items"]] == [_ADDED_AGAIN]
+
+
+@when("the first delete of a network times out")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    delete_network = Project.delete_network
+    timed_out: list[str] = []
+
+    def time_out_once(project: Project, name: str, **kwargs: Any) -> None:
+        if not timed_out:
+            timed_out.append(name)
+            raise StorageTimeoutError
+        delete_network(project, name, **kwargs)
+
+    monkeypatch.setattr(Project, "delete_network", time_out_once)

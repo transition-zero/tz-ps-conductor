@@ -94,6 +94,8 @@ APPLICATION_VERSION = "19"
 
 _SUFFIX_LENGTH = 8
 
+_IMPORT_OUTCOME_ATTEMPTS: Final = 4
+
 _STEP_RAISED: Final = ImportOutcome.build_failure(
     ImportFailureReason.UNKNOWN, "the import failed unexpectedly; the server log holds the cause"
 )
@@ -545,7 +547,15 @@ def _save_read_network(import_id: str) -> ImportOutcome:
     return _get_import_steps().save_read_network(import_id)
 
 
-@DBOS.step()
+# The outcome step is the only one that deletes a cancelled import's network, and no sweep
+# looks at a cancelled import, so a storage failure there is retried rather than left as is.
+# Each attempt waits twice as long as the last: 1, 2 and 4 seconds.
+@DBOS.step(
+    retries_allowed=True,
+    interval_seconds=1.0,
+    backoff_rate=2.0,
+    max_attempts=_IMPORT_OUTCOME_ATTEMPTS,
+)
 def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
     _get_import_steps().record_outcome(import_id, outcome)
 

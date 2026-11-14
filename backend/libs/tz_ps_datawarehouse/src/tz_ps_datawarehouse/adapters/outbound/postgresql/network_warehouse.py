@@ -759,11 +759,16 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         raise_logged(logger, NetworkRenameNotSupportedError(key))
 
     async def delete(
-        self, key: NetworkKey, *, expected_version_id: VersionId | None = None
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
     ) -> None:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
             _validate_expected_version(key, expected_version_id, network)
+            await _validate_current_import(connection, key, expected_import_id, network)
             hide = build_hide_statement().where(NETWORK.c.network_id == network.network_id)
             await connection.execute(hide)
         logger.info("deleted network %r (project %r)", key.name, key.project)
@@ -886,6 +891,24 @@ def _validate_expected_version(
     expected = _build_expected_number(expected_version_id, network)
     if expected != network.current_version_number:
         _raise_version_conflict(key, expected_version_id, network)
+
+
+async def _validate_current_import(
+    connection: AsyncConnection,
+    key: NetworkKey,
+    expected_import_id: str | None,
+    network: HeldNetwork,
+) -> None:
+    if expected_import_id is None:
+        return
+    found = await connection.execute(
+        select(VERSION.c.authoring_import_id).where(
+            VERSION.c.network_id == network.network_id,
+            VERSION.c.version_number == network.current_version_number,
+        )
+    )
+    if found.scalar_one() != expected_import_id:
+        _raise_version_conflict(key, None, network)
 
 
 def _raise_version_conflict(
