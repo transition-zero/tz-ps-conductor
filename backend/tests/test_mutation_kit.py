@@ -160,13 +160,15 @@ tests = ["tests/"]
     return settings
 
 
-def _run_kit(settings: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+def _run_kit(
+    settings: Path, *arguments: str, variables: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     # An inherited `-n` loads xdist into mutmut's forked pytest, which aborts on macOS.
     inherited = {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
     return subprocess.run(
         [sys.executable, "-m", "ci_scripts.mutation_kit", "--settings", str(settings), *arguments],
         cwd=BACKEND,
-        env=inherited,
+        env=inherited | (variables or {}),
         capture_output=True,
         text=True,
         check=False,
@@ -639,6 +641,27 @@ def test_mutate_fails_when_mutmut_cannot_run_the_suite(tmp_path: Path) -> None:
 
     # Assert
     assert completed.returncode != 0
+
+
+@_RUNS_MUTMUT
+def test_the_kit_keeps_pytest_addopts_out_of_the_pytests_it_starts(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    variables = {"PYTEST_ADDOPTS": "--no-such-option"}
+    coverage = tmp_path / "coverage"
+
+    # Act
+    covered = _run_kit(settings, "coverage", "--output", str(coverage), variables=variables)
+    mutated = _run_kit(
+        settings,
+        *("mutate", "--package", "calc", "--coverage", str(coverage)),
+        *("--output", str(tmp_path / "calc")),
+        variables=variables,
+    )
+
+    # Assert
+    assert covered.returncode == 0, covered.stdout + covered.stderr
+    assert mutated.returncode == 0, mutated.stdout + mutated.stderr
 
 
 @_RUNS_MUTMUT
