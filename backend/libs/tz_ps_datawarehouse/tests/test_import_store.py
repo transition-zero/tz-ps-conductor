@@ -268,6 +268,29 @@ def test_a_late_start_does_not_reopen_a_finished_import(import_store: ImportStor
     assert import_store.get(import_id).status is ImportStatus.FAILED
 
 
+def test_only_cancelled_imports_are_listed_as_cancelled_in_submission_order(
+    import_store: ImportStore,
+) -> None:
+    # Arrange
+    first = _submit(import_store)
+    queued = _submit(import_store)
+    running = _submit(import_store)
+    succeeded = _submit(import_store)
+    second = _submit(import_store)
+    import_store.mark_running(running)
+    import_store.record_outcome(succeeded, _SUCCEEDED)
+    import_store.mark_running(second)
+    import_store.mark_cancelled(second)
+    import_store.mark_cancelled(first)
+
+    # Act
+    cancelled = import_store.list_cancelled()
+
+    # Assert
+    assert [listed.import_id for listed in cancelled] == [first, second]
+    assert queued not in {listed.import_id for listed in cancelled}
+
+
 def test_only_the_first_dispatch_claims_an_import(import_store: ImportStore) -> None:
     # Arrange
     import_id = _submit(import_store)

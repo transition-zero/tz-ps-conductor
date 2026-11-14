@@ -36,6 +36,11 @@ class ImportStore(Protocol):
         the workflow id: an import nothing claimed is one the start-up sweep must submit."""
         ...
 
+    def list_cancelled(self) -> list[NetworkImport]:
+        """The cancelled imports, in submission order. The start-up sweep reads it to delete
+        a network whose cancel's cleanup never ran."""
+        ...
+
     def mark_running(self, import_id: str) -> ImportStatus:
         """Answers the status the import holds after the write, in phase ``reading`` when
         it runs. A finished import stays finished, and a repeated start keeps the first
@@ -72,6 +77,8 @@ class AsyncImportStore(Protocol):
     ) -> RecordResult: ...
 
     async def list_pending_dispatches(self) -> list[NetworkImport]: ...
+
+    async def list_cancelled(self) -> list[NetworkImport]: ...
 
     async def mark_running(self, import_id: str) -> ImportStatus: ...
 

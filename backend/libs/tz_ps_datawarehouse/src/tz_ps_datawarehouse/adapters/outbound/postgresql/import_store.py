@@ -105,6 +105,13 @@ class PostgresqlImportStore(AsyncImportStore):
         logger.debug("listed pending import dispatches: %d found", len(pending))
         return pending
 
+    async def list_cancelled(self) -> list[NetworkImport]:
+        async with self._engine.connect() as connection:
+            rows = await connection.execute(_STATEMENTS.build_cancelled_query())
+            cancelled = [build_import(row) for row in rows]
+        logger.debug("listed cancelled imports: %d found", len(cancelled))
+        return cancelled
+
     async def mark_running(self, import_id: str) -> ImportStatus:
         async with self._engine.begin() as connection:
             if not (await connection.execute(_STATEMENTS.build_start(import_id))).rowcount:

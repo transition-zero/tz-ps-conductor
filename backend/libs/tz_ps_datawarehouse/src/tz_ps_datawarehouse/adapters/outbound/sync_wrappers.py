@@ -489,6 +489,9 @@ class SyncImportStore:
     def list_pending_dispatches(self) -> list[NetworkImport]:
         return self._loop_thread.run_until_complete(self._store.list_pending_dispatches())
 
+    def list_cancelled(self) -> list[NetworkImport]:
+        return self._loop_thread.run_until_complete(self._store.list_cancelled())
+
     def mark_running(self, import_id: str) -> ImportStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(import_id))
 

@@ -547,8 +547,8 @@ def _save_read_network(import_id: str) -> ImportOutcome:
     return _get_import_steps().save_read_network(import_id)
 
 
-# The outcome step is the only one that deletes a cancelled import's network, and no sweep
-# looks at a cancelled import, so a storage failure there is retried rather than left as is.
+# The outcome step deletes a cancelled import's network, so a storage failure there is
+# retried, rather than leaving the name held until the next start-up's sweep.
 # Each attempt waits twice as long as the last: 1, 2 and 4 seconds.
 @DBOS.step(
     retries_allowed=True,

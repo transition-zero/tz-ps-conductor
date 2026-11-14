@@ -237,6 +237,11 @@ class NetworkImports:
             self._delete_saved_network(import_id, request)
         self.staging.discard(request.staged_file)
 
+    def discard_cancelled_network(self, import_id: str) -> None:
+        cancelled = self.store.get(import_id)
+        if cancelled.status is ImportStatus.CANCELLED:
+            self._delete_saved_network(import_id, cancelled.request)
+
     def _stop_unless_running(self, import_id: str, status: ImportStatus) -> ImportStatus:
         if status is not ImportStatus.RUNNING:
             self._held_reads.pop(import_id, None)

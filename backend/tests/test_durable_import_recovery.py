@@ -112,6 +112,9 @@ class RecordingImportSteps:
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         self._imports.record_outcome(import_id, outcome)
 
+    def discard_cancelled_network(self, import_id: str) -> None:
+        self._imports.discard_cancelled_network(import_id)
+
 
 @pytest.fixture
 def relaunch(tmp_path: Path) -> Iterator[Callable[..., NetworkImports]]:

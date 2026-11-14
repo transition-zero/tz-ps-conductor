@@ -81,6 +81,13 @@ class SqliteImportStore(ImportStore):
         logger.debug("listed pending import dispatches: %d found", len(pending))
         return pending
 
+    def list_cancelled(self) -> list[NetworkImport]:
+        with self._engine.connect() as connection:
+            rows = connection.execute(_STATEMENTS.build_cancelled_query())
+            cancelled = [build_import(row) for row in rows]
+        logger.debug("listed cancelled imports: %d found", len(cancelled))
+        return cancelled
+
     def mark_running(self, import_id: str) -> ImportStatus:
         with self._engine.begin() as connection:
             if not connection.execute(_STATEMENTS.build_start(import_id)).rowcount:

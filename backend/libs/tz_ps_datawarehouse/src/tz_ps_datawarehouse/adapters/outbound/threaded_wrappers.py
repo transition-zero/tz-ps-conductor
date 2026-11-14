@@ -447,6 +447,9 @@ class ThreadedImportStore:
     async def list_pending_dispatches(self) -> list[NetworkImport]:
         return await to_thread(self._store.list_pending_dispatches)
 
+    async def list_cancelled(self) -> list[NetworkImport]:
+        return await to_thread(self._store.list_cancelled)
+
     async def mark_running(self, import_id: str) -> ImportStatus:
         return await to_thread(self._store.mark_running, import_id)
 

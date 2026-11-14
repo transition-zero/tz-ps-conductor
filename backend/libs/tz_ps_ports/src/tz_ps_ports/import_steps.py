@@ -34,3 +34,9 @@ class ImportSteps(Protocol):
         a version another write added, up to the delete itself. A call that raised is made
         again with the same outcome, so each part must be safe to repeat."""
         ...
+
+    def discard_cancelled_network(self, import_id: str) -> None:
+        """The delete ``record_outcome`` makes for a cancelled import, under the same guard,
+        for an outcome step that never completed it. Does nothing for an import that is not
+        cancelled, or whose network is gone; safe to repeat."""
+        ...

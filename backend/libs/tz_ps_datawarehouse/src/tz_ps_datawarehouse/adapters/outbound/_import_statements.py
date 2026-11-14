@@ -45,6 +45,14 @@ class ImportStatements:
             select(imports).where(imports.c.status.in_(_LIVE_STATUSES)).order_by(imports.c.sequence)
         )
 
+    def build_cancelled_query(self) -> Select[Any]:
+        imports = self._imports
+        return (
+            select(imports)
+            .where(imports.c.status == ImportStatus.CANCELLED.value)
+            .order_by(imports.c.sequence)
+        )
+
     def build_dispatch_claim(self, import_id: str, workflow_id: str) -> Update:
         imports = self._imports
         return (

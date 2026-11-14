@@ -76,6 +76,9 @@ class BlockingImportSteps:
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         self._imports.record_outcome(import_id, outcome)
 
+    def discard_cancelled_network(self, import_id: str) -> None:
+        self._imports.discard_cancelled_network(import_id)
+
 
 def build_network_imports(storage: StorageConfig) -> NetworkImports:
     store = build_import_store(storage)
