@@ -8,9 +8,10 @@ workflow share one code object.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from pydantic import JsonValue
 from tz_ps_datawarehouse import ReservedProjectError, WorkflowWarehouse
 from tz_ps_models import (
     VersionId,
@@ -26,8 +27,10 @@ from tz_ps_composer import Project
 from tz_ps_composer.dependencies import get_object_store, get_warehouse
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import WorkflowGraph
+from tz_ps_workflow._launch import RunArguments, run_workflow
 from tz_ps_workflow._module_parser import parse_generated_text
 from tz_ps_workflow._names import build_python_name, validate_workflow_name
+from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._stored_code import read_module_text, write_module_text
 from tz_ps_workflow._workflow import Workflow
 
@@ -42,6 +45,26 @@ class StoredWorkflow:
     workflow: Workflow
     version: WorkflowVersionInfo
     version_count: int
+
+    def run(
+        self,
+        *,
+        solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
+        **values: object,
+    ) -> WorkflowRun:
+        """Start a run of this version, in this workflow's own project. The HTTP route calls
+        this, so the two keep one set of rules: the store refuses a second live run of the
+        workflow with ``WorkflowRunInProgressError``, every refused value comes back in one
+        ``InvalidRunValuesError``, and a ``NetworkRef`` takes the network's current version
+        alone.
+
+        The code the run writes is the code this version stores, because ``open`` parses the
+        stored text with ``parse_generated_text``, which takes the generated text alone.
+        """
+        arguments = RunArguments(
+            self.key.project, values, solve_params or {}, self.version.version_id
+        )
+        return run_workflow(self.workflow._graph, arguments)
 
 
 @dataclass(frozen=True)
