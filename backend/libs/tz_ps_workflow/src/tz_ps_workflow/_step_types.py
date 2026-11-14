@@ -133,7 +133,7 @@ def _build_parameter_type(parameter: inspect.Parameter, annotation: object) -> S
 def _build_type(annotation: object, seen: frozenset[type]) -> StepValueType:
     if _is_expression(annotation):
         return StepValueType(kind=StepValueKind.EXPRESSION)
-    core, is_optional = _split_optional(_strip_annotated(annotation))
+    core, is_optional = _build_without_none(_remove_annotation(annotation))
     built = _build_core(core, seen)
     if built is None:
         return StepValueType(kind=StepValueKind.UNKNOWN, is_optional=is_optional)
@@ -221,11 +221,11 @@ def _is_expression(annotation: object) -> bool:
     return any(isinstance(held, OneNumberOver) for held in get_args(annotation)[1:])
 
 
-def _strip_annotated(annotation: object) -> object:
+def _remove_annotation(annotation: object) -> object:
     return get_args(annotation)[0] if get_origin(annotation) is Annotated else annotation
 
 
-def _split_optional(annotation: object) -> tuple[object, bool]:
+def _build_without_none(annotation: object) -> tuple[object, bool]:
     if get_origin(annotation) not in _UNION_ORIGINS:
         return annotation, False
     members = [held for held in get_args(annotation) if held is not type(None)]
