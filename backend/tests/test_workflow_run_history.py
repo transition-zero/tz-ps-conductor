@@ -11,16 +11,20 @@ from dbos import DBOS
 from tz_ps_datawarehouse import RunFilter, RunRequest, WorkflowRunNotFoundError
 from tz_ps_durable_runner.runtime import build_run_workflow_id
 from tz_ps_models import (
+    AuthoringStep,
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
     NetworkRef,
+    NetworkStatus,
     ObjectKey,
     RunRetention,
+    VersionId,
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
 from tz_ps_ports import WorkflowRuns
+from tz_ps_pypsa.models import Generator
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import load, save, solve
@@ -111,15 +115,32 @@ def test_a_discarded_run_leaves_no_object_of_its_own() -> None:
     assert _list_keys_under(f"workflow-run/{run.run_id}") == []
 
 
+def _describe_versions() -> list[tuple[VersionId, AuthoringStep | None, NetworkStatus]]:
+    """The identity, the step that wrote it and the outcome, for each version of the saved
+    network. The identity alone would pass for a version the sweep had emptied."""
+    return [
+        (version.version_id, version.authoring_step, version.status)
+        for version in Project.get("Demo").list_versions("one-bus")
+    ]
+
+
+def _read_gas_capacity(version_id: VersionId) -> float | None:
+    network = Project.get("Demo").get_network("one-bus", version_id=version_id)
+    gas = network.model.find_component_of_class(Generator, "gas")
+    assert gas is not None
+    return gas.p_nom
+
+
 def test_a_discarded_run_leaves_the_version_that_it_saved() -> None:
     _save_one_bus(gas_mw=200.0)
     run = _run(_build_solve_and_save())
-    saved = [version.version_id for version in Project.get("Demo").list_versions("one-bus")]
+    saved = _describe_versions()
+    solved = _read_gas_capacity(saved[-1][0])
 
     _build_engine().discard_expired_runs(_EVERY_RUN, _at(run, 31))
 
-    kept = [version.version_id for version in Project.get("Demo").list_versions("one-bus")]
-    assert kept == saved
+    assert _describe_versions() == saved
+    assert _read_gas_capacity(saved[-1][0]) == solved
 
 
 def test_a_discarded_run_leaves_its_code_object() -> None:
