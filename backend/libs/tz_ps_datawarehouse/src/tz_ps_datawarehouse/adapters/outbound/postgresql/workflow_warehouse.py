@@ -29,7 +29,10 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound.postgresql._records import find_project_id
+from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
+    find_project_id,
+    share_project_row,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     PROJECT,
     WORKFLOW,
@@ -73,7 +76,10 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
         now = datetime.now(UTC)
         version = _build_version(workflow, number=1, created_at=now, copied_from=copied_from)
         async with self._engine.begin() as connection:
-            project_id = await find_project_id(connection, key.project)
+            # Shared, not a plain read: a project delete that commits between the lookup
+            # and the insert would fail the foreign key as the driver's own error, where
+            # this package answers ProjectNotFoundError. The network save holds it too.
+            project_id = await share_project_row(connection, key.project)
             if project_id is None:
                 raise_logged(logger, ProjectNotFoundError(key.project))
             # One guarded statement, not a read and then a write: two adds that overlap
