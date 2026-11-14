@@ -416,3 +416,17 @@ def test_only_one_of_two_savers_that_read_the_same_version_wins(
 
     assert [type(found) for found in refusals].count(WorkflowChangedError) == 1
     assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2]
+
+
+def test_list_and_get_agree_on_the_current_version(workflows: WorkflowWarehouse) -> None:
+    """A listing joins the workflow and its current version, and both tables hold a
+    `created_at`, so a query that does not name them apart reports the workflow's."""
+    first = workflows.add(_build_save())
+    workflows.save(
+        _build_save(code_hash="b" * 64, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    listed = next(record for record in workflows.list(_PROJECT) if record.key == _KEY)
+
+    assert listed.version == workflows.get(_KEY).version
