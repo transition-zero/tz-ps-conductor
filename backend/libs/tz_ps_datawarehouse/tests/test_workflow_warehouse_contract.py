@@ -337,3 +337,17 @@ def test_an_unfiltered_listing_holds_a_workflow_of_the_reserved_project(
     workflows.add(_build_save(key=key, title="Unassigned"))
 
     assert key in [record.key for record in workflows.list()]
+
+
+def test_list_and_get_agree_on_the_current_version(workflows: WorkflowWarehouse) -> None:
+    """A listing joins the workflow and its current version, and both tables hold a
+    `created_at`, so a query that does not name them apart reports the workflow's."""
+    first = workflows.add(_build_save())
+    workflows.save(
+        _build_save(code_hash="b" * 64, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    listed = next(record for record in workflows.list(_PROJECT) if record.key == _KEY)
+
+    assert listed.version == workflows.get(_KEY).version
