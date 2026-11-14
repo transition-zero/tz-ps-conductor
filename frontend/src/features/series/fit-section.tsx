@@ -3,6 +3,7 @@ import { RadioGroup, RadioGroupItem } from "#/ui/components/radio-group";
 import {
 	axisSpan,
 	type Between,
+	type Finer,
 	type Fit,
 	fileSpan,
 	type YearMatch,
@@ -53,12 +54,14 @@ export function FitSection({
 	notes,
 	onYearsChange,
 	onBetweenChange,
+	onFinerChange,
 }: {
 	idPrefix: string;
 	fit: Fit;
 	notes: readonly string[];
 	onYearsChange: (years: YearMatch) => void;
 	onBetweenChange: (between: Between) => void;
+	onFinerChange: (finer: Finer) => void;
 }) {
 	return (
 		<section
@@ -86,6 +89,18 @@ export function FitSection({
 						["position", "Match by position from the start"],
 					]}
 					onChange={onYearsChange}
+				/>
+			)}
+			{fit.offers.finer && (
+				<Choice
+					id={`${idPrefix}-finer`}
+					legend="Finer than the timesteps"
+					value={fit.choices.finer}
+					options={[
+						["mean", "Mean within the timestep"],
+						["timestep", "Value at the timestep"],
+					]}
+					onChange={onFinerChange}
 				/>
 			)}
 			{fit.offers.between && (
