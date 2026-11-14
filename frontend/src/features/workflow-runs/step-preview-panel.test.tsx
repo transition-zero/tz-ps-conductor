@@ -15,6 +15,7 @@ import {
 	projectPage,
 	workflowRun,
 	workflowRunGraph,
+	workflowRunNode,
 	workflowRunNodes,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -104,6 +105,29 @@ test("a step whose outputs the cache deleted says they are gone", async () => {
 
 	// Assert
 	expect(panel()).toHaveTextContent("The outputs of this run are gone.");
+});
+
+test("a step with no preview names its status in words, not in the wire value", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowRunMockHandler(workflowRun(ID)),
+		getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)),
+		getListWorkflowRunNodesMockHandler(
+			workflowRunNodes({
+				nodes: [workflowRunNode("load", { status: "not_started" })],
+			}),
+		),
+		http.get("*/workflow-runs/:id/preview", () =>
+			problemResponse(404, "step-preview-not-found", "absent"),
+		),
+	);
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	expect(panel()).toHaveTextContent("This step is not started.");
+	expect(panel()).not.toHaveTextContent("not_started");
 });
 
 test("a step that answered nothing says why", async () => {

@@ -10,6 +10,7 @@ import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { SaveStepOutputDialog } from "./save-step-output-dialog";
+import { describeNodeStatus } from "./workflow-run-status";
 
 const EXPIRED = "step-output-expired";
 
@@ -96,7 +97,10 @@ function NoPreview({
 
 function describeStatus(nodes: WorkflowRunNodes, stepKey: string): string {
 	const node = nodes.nodes.find((each) => each.step_key === stepKey);
-	return node === undefined ? "not in this run's workflow" : node.status;
+	// The words map, not the wire value: a reader sees "Not started", never "not_started".
+	return node === undefined
+		? "not in this run's workflow"
+		: describeNodeStatus(node.status).text.toLowerCase();
 }
 
 function Preview({
