@@ -122,12 +122,14 @@ class WorkflowRunRequest(BaseModel):
     holds the value of each variable as JSON. ``steps`` holds the version of each step, which
     the stored module does not. ``solve_params`` holds the run's solve params under the name
     that each framework registers. ``project`` and ``workflow_name`` are ``None`` on a run
-    that the store held before it recorded them."""
+    that the store held before it recorded them, and ``workflow_version_id`` is ``None``
+    on a run of a workflow that no project stores."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: StorableText | None = None
     workflow_name: StorableText | None = None
+    workflow_version_id: StorableText | None = None
     code_hash: StorableText
     values: Annotated[Mapping[str, JsonValue], AfterValidator(_validate_storable_values)]
     steps: tuple[RequiredStep, ...] = ()
