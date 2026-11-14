@@ -59,7 +59,7 @@ const IBERIA = network("Iberia 2035", "iberia-base", {
 	component_counts: { generators: 2 },
 });
 
-function arrange() {
+function arrange(series: Record<string, Record<string, number>> = {}) {
 	const sent: unknown[] = [];
 	server.use(
 		getListProjectsMockHandler(
@@ -81,7 +81,10 @@ function arrange() {
 		http.get("*/projects/:project/networks/:name/components/:type", () =>
 			HttpResponse.json(componentPage(ROWS)),
 		),
-		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v-8",
+			series: { generators: series },
+		}),
 		http.post(
 			"*/projects/:project/networks/:name/components\\:batch",
 			async ({ request }) => {
@@ -279,6 +282,26 @@ test("Space on a range of checkboxes ticks them all as one change, and again unt
 			solar: { committable: false },
 			ccgt: { committable: false, p_nom_extendable: false },
 		}),
+	);
+});
+
+test("Space decides over the checkboxes it can change, not a series cell it skips", async () => {
+	// Arrange
+	arrange({ committable: { solar: 4 } });
+	const user = userEvent.setup();
+	await renderComponentGrid();
+	await screen.findByRole("button", {
+		name: "Open the committable series of solar",
+	});
+	await user.click(await cell("solar", "committable"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({ ccgt: { committable: false } }),
 	);
 });
 

@@ -59,7 +59,7 @@ export function planCells(
 			skip("is not a checkbox");
 		} else if (series[field.name]?.[row.key] !== undefined) {
 			skip("is a series");
-		} else if (typeof value === "object" && value !== null) {
+		} else if (isCurve(value)) {
 			skip("is a curve");
 		} else if (text.trim() === "" && field.required === true) {
 			skip("is required");
@@ -80,14 +80,17 @@ export function planCells(
 	return { writes, skipped };
 }
 
+const isCurve = (value: unknown) => typeof value === "object" && value !== null;
+
 const isTicked = (row: DraftRow, field: FieldDescription) =>
 	(isSet(row.body, field.name) ? row.body[field.name] : field.default) === true;
 
-// "toggle" ticks every cell unless each checkbox in the range is already ticked.
+// "toggle" ticks every cell unless each checkbox it can change is already ticked.
 export function tickCells(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
+	series: TypeSeries,
 	mode: boolean | "toggle",
 ): PastedCell[] {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
@@ -102,7 +105,11 @@ export function tickCells(
 						colIds.every((colId) => {
 							const field = fieldsByName.get(colId);
 							return (
-								field === undefined || !isBool(field) || isTicked(row, field)
+								field === undefined ||
+								!isBool(field) ||
+								series[field.name]?.[row.key] !== undefined ||
+								isCurve(row.body[field.name]) ||
+								isTicked(row, field)
 							);
 						})
 					);

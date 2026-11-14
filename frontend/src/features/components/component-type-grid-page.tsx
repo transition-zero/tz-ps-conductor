@@ -413,8 +413,8 @@ export function ComponentTypeGridPage({
 	);
 	const tickRange = useCallback(
 		(range: CellRange, mode: boolean | "toggle") => {
-			const { rows, fields } = latest.current;
-			writeCells(tickCells(range, rows, fields, mode), true);
+			const { rows, fields, series } = latest.current;
+			writeCells(tickCells(range, rows, fields, series, mode), true);
 		},
 		[writeCells],
 	);
