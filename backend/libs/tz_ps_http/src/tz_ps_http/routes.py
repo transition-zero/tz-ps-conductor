@@ -18,6 +18,7 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
 
+import tz_ps_workflow
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
 from fastapi.exceptions import RequestValidationError
@@ -4032,6 +4033,30 @@ def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schem
 def get_workflow_run(
     run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep
 ) -> schemas.WorkflowRun:
+    return build_workflow_run_resource(store.get(run_id))
+
+
+@router.post(
+    "/workflow-runs/{id}/cancel",
+    operation_id="cancel_workflow_run",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.WorkflowRun,
+    responses=schemas.build_problem_responses(404),
+    tags=["workflow-runs"],
+    description=(
+        "Cancel a queued or running workflow run. The run stops before its next step, and "
+        "the solve it runs now, if any, stops within a second or so, which is why the "
+        "answer is 202. A run that no live process holds reads `cancelled` at once, so a "
+        "run waiting for a process with its step package does not hold its workflow. "
+        "Cancelling a run that has ended changes nothing."
+    ),
+)
+def cancel_workflow_run(
+    run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep
+) -> schemas.WorkflowRun:
+    # Through the module: this file's own `get_workflow_run` is the read route, which the
+    # contract's operation id names.
+    tz_ps_workflow.get_workflow_run(run_id).cancel()
     return build_workflow_run_resource(store.get(run_id))
 
 
