@@ -36,6 +36,30 @@ export function SaveStepOutputDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			{/* The form holds the fields, and the dialog unmounts it on close, so a second
+			    save opens on an empty form. */}
+			<DialogContent className="sm:max-w-lg">
+				<SaveStepOutputForm
+					runId={runId}
+					stepKey={stepKey}
+					onClose={() => onOpenChange(false)}
+				/>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function SaveStepOutputForm({
+	runId,
+	stepKey,
+	onClose,
+}: {
+	runId: string;
+	stepKey: string;
+	onClose: () => void;
+}) {
 	const queryClient = useQueryClient();
 	const save = useSaveWorkflowRunStepOutput();
 	const [project, setProject] = useState("");
@@ -65,7 +89,7 @@ export function SaveStepOutputDialog({
 				queryKey: getListNetworksQueryKey(project),
 			});
 			toast.success(`Saved ${saved.name}.`);
-			onOpenChange(false);
+			onClose();
 		} catch (error) {
 			const { fields, form } = mapProblem(error, ["name"]);
 			setRefusal(fields.name ?? form);
@@ -73,53 +97,47 @@ export function SaveStepOutputDialog({
 	};
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-lg">
-				<DialogHeader>
-					<DialogTitle>Save output as new network</DialogTitle>
-				</DialogHeader>
-				<FieldGroup>
-					<ProjectField
-						id="save-step-output-project"
-						label="Project"
-						project={project === "" ? undefined : project}
+		<>
+			<DialogHeader>
+				<DialogTitle>Save output as new network</DialogTitle>
+			</DialogHeader>
+			<FieldGroup>
+				<ProjectField
+					id="save-step-output-project"
+					label="Project"
+					project={project === "" ? undefined : project}
+					disabled={save.isPending}
+					onChange={setProject}
+				/>
+				<Field data-invalid={shownProblem !== undefined}>
+					<FieldLabel htmlFor="save-step-output-name">Name</FieldLabel>
+					<MessageInput
+						id="save-step-output-name"
+						value={name}
+						error={shownProblem}
 						disabled={save.isPending}
-						onChange={setProject}
+						onChange={(event) => {
+							setRefusal(undefined);
+							setIsNameTyped(true);
+							setName(event.target.value);
+						}}
 					/>
-					<Field data-invalid={shownProblem !== undefined}>
-						<FieldLabel htmlFor="save-step-output-name">Name</FieldLabel>
-						<MessageInput
-							id="save-step-output-name"
-							value={name}
-							error={shownProblem}
-							disabled={save.isPending}
-							onChange={(event) => {
-								setRefusal(undefined);
-								setIsNameTyped(true);
-								setName(event.target.value);
-							}}
-						/>
-						{shownProblem !== undefined && (
-							<FieldError>{shownProblem}</FieldError>
-						)}
-					</Field>
-				</FieldGroup>
-				<DialogFooter>
-					<Button
-						variant="outline"
-						onClick={() => onOpenChange(false)}
-						disabled={save.isPending}
-					>
-						Cancel
-					</Button>
-					<Button
-						onClick={submit}
-						disabled={save.isPending || project === "" || problem !== undefined}
-					>
-						{save.isPending ? "Saving…" : "Save network"}
-					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+					{shownProblem !== undefined && (
+						<FieldError>{shownProblem}</FieldError>
+					)}
+				</Field>
+			</FieldGroup>
+			<DialogFooter>
+				<Button variant="outline" onClick={onClose} disabled={save.isPending}>
+					Cancel
+				</Button>
+				<Button
+					onClick={submit}
+					disabled={save.isPending || project === "" || problem !== undefined}
+				>
+					{save.isPending ? "Saving…" : "Save network"}
+				</Button>
+			</DialogFooter>
+		</>
 	);
 }

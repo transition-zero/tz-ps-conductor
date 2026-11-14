@@ -199,3 +199,35 @@ test("the save dialog shows no error before the modeller types a name", async ()
 	// Assert
 	expect(dialog).not.toHaveTextContent("Enter a name");
 });
+
+test("the save dialog opens empty after a save, not on the name it just wrote", async () => {
+	// Arrange
+	answerRun();
+	server.use(
+		getGetWorkflowRunStepPreviewMockHandler(PREVIEW),
+		getListProjectsMockHandler(projectPage([project("Demo")])),
+		getListNetworksMockHandler(networkPage([])),
+		getSaveWorkflowRunStepOutputMockHandler({
+			project: "Demo",
+			name: "data-centre-160",
+			version_id: "v-1",
+		}),
+	);
+	await openStep("Load");
+	await userEvent.click(screen.getByRole("button", { name: "Save output…" }));
+	const first = await screen.findByRole("dialog");
+	await userEvent.click(within(first).getByLabelText("Project"));
+	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+	await userEvent.type(within(first).getByLabelText("Name"), "data-centre-160");
+	await userEvent.click(
+		within(first).getByRole("button", { name: "Save network" }),
+	);
+	await screen.findByText("Saved data-centre-160.");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Save output…" }));
+
+	// Assert
+	const second = await screen.findByRole("dialog");
+	expect(within(second).getByLabelText("Name")).toHaveValue("");
+});
