@@ -185,6 +185,8 @@ def build_label_groups(net: Network, *labels: str) -> tuple[tuple[Network, ...],
 def find_each_label(net: Network, *labels: str) -> tuple[Network, ...] | None:
     """Declares the union of a tuple of networks and None, which the output check accepts."""
     return tuple(_build_reading(net, label).net for label in labels) or None
+
+
 @step(name="testing.start_at_zero", version=1, recovery=Recovery.RECOMPUTE)
 def start_at_zero() -> float:
     return 0.0
@@ -199,8 +201,8 @@ def tally_price(value: float, price: float, path: str) -> float:
     return value + price
 
 
-@step(name="testing.block_on_price", version=1)
-def block_on_price(
+@step(name="testing.run_until_released", version=1)
+def run_until_released(
     value: float,
     price: float,
     path: str,
@@ -216,11 +218,11 @@ def block_on_price(
     _append_tally(path, f"{os.getpid()} block {price}")
     if price == blocked_price:
         Path(sentinel).write_text("blocking", encoding="utf-8")
-        _wait_for_the_release(Path(release), seconds)
+        _run_until_the_release_file(Path(release), seconds)
     return value + price
 
 
-def _wait_for_the_release(release: Path, seconds: float) -> None:
+def _run_until_the_release_file(release: Path, seconds: float) -> None:
     deadline = time.monotonic() + seconds
     while not release.exists() and time.monotonic() < deadline:
         time.sleep(0.05)

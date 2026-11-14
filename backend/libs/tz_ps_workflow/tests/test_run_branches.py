@@ -388,6 +388,27 @@ def test_a_run_from_the_step_after_the_branches_reuses_every_branch_and_runs_non
     ]
 
 
+def test_a_run_from_after_branches_that_did_not_all_succeed_reuses_them_and_succeeds(
+    branch_steps: types.ModuleType,
+) -> None:
+    """The second run ran no branch, so none of it could fail. The reused outcomes still hold
+    what each branch did, so a collect step after it makes the same report."""
+    # Arrange
+    workflow = _build_sweep(branch_steps, "refuse_a_high_price", after="add_prices")
+    earlier = _run(workflow)
+    assert earlier.get_status().status is WorkflowRunStatus.PARTIALLY_SUCCEEDED
+
+    # Act
+    again = get_finished_run(workflow.run_from(earlier, "total"))
+
+    # Assert
+    assert again.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert [row[1] for row in _list_branch_rows(again)] == [StepStatus.REUSED] * len(_PRICES)
+    results = again.get_step_output("sweep")
+    assert isinstance(results, BranchResults)
+    assert [outcome.output for outcome in results.outcomes] == [81.0, 121.0, None, None]
+
+
 def test_a_run_from_the_step_after_the_branches_reads_the_earlier_outcomes(
     branch_steps: types.ModuleType,
 ) -> None:
