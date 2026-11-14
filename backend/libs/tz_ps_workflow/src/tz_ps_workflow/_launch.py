@@ -19,6 +19,7 @@ from tz_ps_composer.dependencies import (
     get_runner,
     get_workflow_run_executor,
     get_workflow_run_store,
+    read_takeover_seconds,
 )
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import WorkflowGraph
@@ -95,13 +96,19 @@ def run_workflow(
         raise
     outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
     contents = RunContents(graph, values, run_params, outputs)
-    return WorkflowRun(run_id, store, lambda: contents, ended)
+    return WorkflowRun(run_id, store, lambda: contents, ended, read_takeover_seconds())
 
 
 def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
     """A handle to a run this call did not start, read from storage, as a retry under a key
     the store already holds gets."""
-    return WorkflowRun(run_id, store, lambda: _load_contents(store, run_id), find_run_end(run_id))
+    return WorkflowRun(
+        run_id,
+        store,
+        lambda: _load_contents(store, run_id),
+        find_run_end(run_id),
+        read_takeover_seconds(),
+    )
 
 
 def get_workflow_run(run_id: str) -> WorkflowRun:
@@ -112,7 +119,7 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     get_runner()
     store = get_workflow_run_store()
     store.get(run_id)
-    return WorkflowRun(run_id, store, lambda: _load_contents(store, run_id), find_run_end(run_id))
+    return _build_handle(store, run_id)
 
 
 def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:

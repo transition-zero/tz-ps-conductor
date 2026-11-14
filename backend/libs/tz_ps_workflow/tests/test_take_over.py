@@ -35,6 +35,7 @@ from tz_ps_workflow._stored_code import write_module_text
 
 from tz_ps_composer.dependencies import (
     get_object_store,
+    get_persistence,
     get_runner,
     get_workflow_run_store,
 )
@@ -55,6 +56,8 @@ _PACKAGE = "cost-steps"
 _STOPPED = "stopped-executor"
 
 _RUN_SECONDS = 60.0
+
+_A_LONG_TIME = 3600.0
 
 
 def _install(install_step_package: Callable[..., None], source: str) -> types.ModuleType | None:
@@ -194,7 +197,10 @@ def test_a_cancelled_run_that_is_taken_over_ends_the_step_its_stopped_process_le
     store.mark_running(run_id)
     running = StepRecord(step_key="add", status=StepStatus.RUNNING, started_at=datetime.now(UTC))
     store.record_steps(run_id, [running])
-    store.record_cancel_request(run_id)
+    # A beat from before the process stopped, and a cancel that treats any beat as live, so
+    # the cancel marks the run and leaves the take-over loop to stop it.
+    get_persistence().heartbeat_store.record_beat(_STOPPED, time.time() - _A_LONG_TIME)
+    store.record_cancel(run_id, since=0.0)
 
     # Act
     get_runner()

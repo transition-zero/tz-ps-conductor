@@ -84,12 +84,14 @@ def _start(
     return client.post(_RUNS, json=dict(body), headers=dict(headers or {}))
 
 
-def _write_a_live_run(version_id: str) -> str:
+def _write_a_live_run(version_id: str, *, is_held: bool = True) -> str:
     """A queued run of the stored workflow, written as the process that starts one writes
-    it, so the scenario keeps it live for as long as it needs."""
+    it, so the scenario keeps it live for as long as it needs. Without ``is_held`` its
+    executor has no beat, as a process that stopped leaves it."""
     run_id = uuid4().hex
     # Without a live beat, the API's take-over loop takes the run from this writer.
-    get_persistence().heartbeat_store.record_beat(_EXECUTOR, time.time())
+    if is_held:
+        get_persistence().heartbeat_store.record_beat(_EXECUTOR, time.time())
     get_workflow_run_store().create(
         run_id,
         WorkflowRunRequest(
@@ -311,3 +313,47 @@ def _store_a_workflow_calling_an_unannounced_step(monkeypatch: pytest.MonkeyPatc
         .add_step("fuel", steps.set_fuel_cost)
     )
     ProjectWorkflows.get(_PROJECT).add(built, title="With a step no entry point announces")
+
+
+def _cancel(client: TestClient, run_id: str) -> Any:
+    return client.post(f"/api/workflow-runs/{run_id}/cancel")
+
+
+def test_a_cancel_answers_202_with_the_run_marked(client: TestClient) -> None:
+    live = _write_a_live_run(_store_workflow(client))
+
+    answered = _cancel(client, live)
+
+    assert answered.status_code == 202, answered.text
+    body = answered.json()
+    assert (body["id"], body["is_cancel_requested"]) == (live, True)
+
+
+def test_a_cancel_of_a_run_no_live_process_holds_ends_it_and_frees_the_workflow(
+    client: TestClient,
+) -> None:
+    live = _write_a_live_run(_store_workflow(client), is_held=False)
+
+    answered = _cancel(client, live)
+
+    assert answered.json()["status"] == "cancelled"
+    assert _start(client).status_code == 202
+
+
+def test_a_cancel_of_a_run_that_has_ended_changes_nothing(client: TestClient) -> None:
+    live = _write_a_live_run(_store_workflow(client), is_held=False)
+    _cancel(client, live)
+
+    answered = _cancel(client, live)
+
+    assert answered.status_code == 202, answered.text
+    assert answered.json()["status"] == "cancelled"
+
+
+def test_a_cancel_of_an_unknown_run_answers_404_workflow_run_not_found(
+    client: TestClient,
+) -> None:
+    answered = _cancel(client, "no-such-run")
+
+    assert answered.status_code == 404
+    assert answered.json()["type"].endswith("/workflow-run-not-found")

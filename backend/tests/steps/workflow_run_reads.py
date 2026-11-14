@@ -131,7 +131,11 @@ def _(
 
 @given(parsers.parse('a cancel of workflow run "{label}" is requested'))
 def _(workflow_run_reads_context: WorkflowRunReadsContext, label: str) -> None:
-    get_workflow_run_store().record_cancel_request(_get_run_id(workflow_run_reads_context, label))
+    # since=0.0 treats any beat as live, so the cancel marks the run of this test's writer
+    # rather than ending it.
+    get_workflow_run_store().record_cancel(
+        _get_run_id(workflow_run_reads_context, label), since=0.0
+    )
 
 
 @given(parsers.parse('workflow run "{label}" records these steps'))
