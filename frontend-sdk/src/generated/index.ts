@@ -6,3 +6,4 @@ export * from './projects/projects.ts';
 export * from './registry/registry.ts';
 export * from './runs/runs.ts';
 export * from './workflow-runs/workflow-runs.ts';
+export * from './workflows/workflows.ts';

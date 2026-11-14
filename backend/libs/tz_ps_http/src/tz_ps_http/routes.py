@@ -46,7 +46,6 @@ from tz_ps_datawarehouse import (
 from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
 from tz_ps_models import (
     RESULTS_RUN_ID,
-    UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
     ComponentModel,
     ComponentSelection,
@@ -203,6 +202,7 @@ from tz_ps_http.results import (
     build_outputs,
     find_objective,
 )
+from tz_ps_http.segments import parse_if_match, parse_project_segment
 from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
 
 
@@ -260,21 +260,6 @@ def read_check_releases() -> bool:
 
 def parse_version_query(version: str | None = Query(default=None)) -> VersionId | None:
     return VersionId(version) if version else None
-
-
-# One strong entity-tag. A weak tag, a list and `*` are refused rather than read, and so
-# is a tag starting with `@`, which VersionId reserves and no stored version holds.
-ENTITY_TAG_PATTERN = r'^"[!#-?A-~][!#-~]*"$'
-
-
-def parse_if_match(
-    if_match: Annotated[str | None, Header(pattern=ENTITY_TAG_PATTERN)] = None,
-) -> VersionId | None:
-    return None if if_match is None else VersionId(if_match[1:-1])
-
-
-def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
-    return "" if project == UNASSIGNED_PROJECT_TOKEN else project
 
 
 RunnerDep = Annotated[Runner, Depends(get_runner_dependency)]
