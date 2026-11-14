@@ -99,9 +99,13 @@ class WorkflowRunStore(Protocol):
         NUL character."""
         ...
 
-    def record_cancel_request(self, run_id: str) -> RecordResult:
-        """Marks a live run to stop before its next step. A run that has ended is left as it
-        is, and the answer is CONFLICT."""
+    def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        """Cancels a live run: it is marked to stop before its next step, and ended as
+        cancelled at once when no executor with a beat at or after ``since`` holds it. The
+        mark is written first, so a process that reads the run between the two writes stops
+        anyway. ``since`` is the take-over limit, so a run whose process stopped does not wait
+        for one that will never read the mark. A run that has ended is left as it is, and the
+        answer is CONFLICT."""
         ...
 
     def record_outcome(
@@ -157,7 +161,7 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult: ...
 
-    async def record_cancel_request(self, run_id: str) -> RecordResult: ...
+    async def record_cancel(self, run_id: str, since: float) -> RecordResult: ...
 
     async def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None

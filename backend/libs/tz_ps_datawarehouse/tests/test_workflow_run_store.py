@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     EmptyIdempotencyKeyError,
+    ExecutorHeartbeatStore,
     IdempotencyConflictError,
     WorkflowRunAlreadyExistsError,
     WorkflowRunFilter,
@@ -895,3 +896,96 @@ def test_a_retry_of_a_stored_workflow_run_answers_the_first_run_rather_than_the_
 
     # Assert
     assert retried == created
+
+
+_NOW = 1_800_000_000.0
+
+_TAKEOVER_SECONDS = 300.0
+
+_SINCE = _NOW - _TAKEOVER_SECONDS
+
+
+def _beat(store: ExecutorHeartbeatStore, executor_id: str, beat_at: float) -> None:
+    store.record_beat(executor_id, beat_at)
+
+
+def test_a_cancel_of_a_run_a_live_process_holds_marks_it_and_leaves_it_running(
+    store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+    _beat(heartbeat_store, "executor-1", _NOW)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.APPLIED
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.RUNNING, True)
+
+
+def test_a_cancel_of_a_run_no_live_process_holds_ends_it_as_cancelled(
+    store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    _beat(heartbeat_store, "executor-1", _SINCE - 1.0)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.APPLIED
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.CANCELLED, True)
+    assert read.finished_at is not None
+
+
+def test_a_cancel_of_a_run_whose_executor_never_beat_ends_it_as_cancelled(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert store.get(_RUN).status is WorkflowRunStatus.CANCELLED
+
+
+def test_a_cancel_of_an_unheld_run_frees_its_workflow(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+    store.record_cancel("first", _SINCE)
+
+    # Act
+    _create_stored(store, "second")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_cancel_of_a_run_that_has_ended_changes_nothing(
+    store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.CONFLICT
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.SUCCEEDED, False)
+
+
+def test_a_cancel_of_a_run_that_nobody_created_is_not_found(store: WorkflowRunStore) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.record_cancel(_RUN, _SINCE)
