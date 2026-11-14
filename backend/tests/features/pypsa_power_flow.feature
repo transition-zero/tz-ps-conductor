@@ -18,6 +18,19 @@ Feature: PyPSA runs a power flow, and a run whose timesteps do not all converge 
       | versioned   |
       | unversioned |
 
+  Scenario: A power flow's log gives each sub-network's convergence and each timestep that did not converge
+    Given a running API against an empty warehouse
+    And project "acme" holds network "grid" whose load the line cannot carry at timestep "t1"
+    When a run is submitted for "acme"/"grid" with method "pf"
+    And the run is polled until it reaches a terminal state
+    And the run's log is read
+    Then the log holds a pypsa line containing "Performing non-linear load-flow"
+    And the log holds a pypsa line containing "Power flow did not converge"
+    And the log holds 1 composer lines containing "sub-network 0: 2 of 3 timesteps converged, at most 3 iterations"
+    And the log holds 1 composer lines containing "t1, sub-network 0: did not converge after"
+    And the log holds 0 composer lines containing "t0,"
+    And the log holds 0 composer lines containing "t2,"
+
   Scenario: A power flow some timesteps of which do not converge succeeds with a warning naming them
     Given a running API against an empty warehouse
     And project "acme" holds network "grid" whose load the line cannot carry at timestep "t1"
