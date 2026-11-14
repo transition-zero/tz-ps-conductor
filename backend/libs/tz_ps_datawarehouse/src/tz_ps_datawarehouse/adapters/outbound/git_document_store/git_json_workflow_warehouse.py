@@ -39,8 +39,12 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         return f"{_REF_PREFIX}/{project_segment}/{name_segment}/current"
 
     def _write_document(self, document: StoredWorkflowDocument) -> None:
-        super()._write_document(document)
+        """The commit goes first. The document is what every read answers, so a git write
+        that fails must leave it as it was, or the caller gets an error for a version that
+        is live. The other order is harmless: a commit for a version the document never
+        took is an extra commit on the ref, and the next save writes over it."""
         self._commit(document)
+        super()._write_document(document)
 
     def _commit(self, document: StoredWorkflowDocument) -> None:
         """One commit for each version, so ``git log`` on the ref is the workflow's
