@@ -217,7 +217,7 @@ def solve_into_network(net: Network) -> Network:
         raise AssertionError(f"the solve answered {status}, {condition}")
     measurements = SolveMeasurements(objective=float(built.objective or 0.0), seconds=0.0)
     return Network.parse_model(
-        _merge_outputs(net.model_dump(), read_solution(model, built, measurements))
+        _build_document_with_outputs(net.model_dump(), read_solution(model, built, measurements))
     )
 
 
@@ -238,7 +238,7 @@ def solve_in_pypsa(net: Network) -> pypsa.Network:  # noqa: F821
     return built
 
 
-def _merge_outputs(document: dict[str, Any], solved: Any) -> dict[str, Any]:
+def _build_document_with_outputs(document: dict[str, Any], solved: Any) -> dict[str, Any]:
     document["status"] = solved.document["status"]
     document["metadata"] = {**document.get("metadata", {}), **solved.document["metadata"]}
     document["parameters"] = [

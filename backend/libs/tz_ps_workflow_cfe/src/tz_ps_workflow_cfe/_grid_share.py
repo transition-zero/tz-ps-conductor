@@ -44,9 +44,9 @@ class GridShare:
         grid = self._build_supply(self._list_grid_buses())
         country = self._build_supply(self._list_country_buses())
         imported = self._calculate_imports()
-        import_share = _divide(grid.clean, grid.clean + grid.emitting)
+        import_share = _calculate_ratio(grid.clean, grid.clean + grid.emitting)
         supplied = country.clean + country.emitting + imported
-        return _divide(country.clean + imported * import_share, supplied)
+        return _calculate_ratio(country.clean + imported * import_share, supplied)
 
     def _list_grid_buses(self) -> frozenset[str]:
         return frozenset(
@@ -62,18 +62,18 @@ class GridShare:
 
     def _build_supply(self, buses: frozenset[str]) -> Supply:
         return Supply(
-            clean=self._sum_supply(buses, self._carriers.clean),
-            emitting=self._sum_supply(buses, self._carriers.emitting),
+            clean=self._calculate_supply(buses, self._carriers.clean),
+            emitting=self._calculate_supply(buses, self._carriers.emitting),
         )
 
-    def _sum_supply(self, buses: frozenset[str], carriers: frozenset[str]) -> FloatArray:
-        generated = self._sum_over(
+    def _calculate_supply(self, buses: frozenset[str], carriers: frozenset[str]) -> FloatArray:
+        generated = self._calculate_total(
             self._list_matching("Generator", "bus", buses, carriers), "p", sign=1.0
         )
-        delivered = self._sum_over(
+        delivered = self._calculate_total(
             self._list_matching("Link", "bus1", buses, carriers), "p1", sign=-1.0
         )
-        discharged = self._sum_over(
+        discharged = self._calculate_total(
             self._list_matching("StorageUnit", "bus", buses, carriers), "p", sign=1.0
         )
         return generated + delivered + discharged
@@ -82,13 +82,13 @@ class GridShare:
         """Lines and links carry power both ways, so each direction is read on the port
         that stands at the node, and only a flow into the node counts."""
         return (
-            self._sum_inflow("Line", "bus0", "p1", is_the_buyers=True)
-            + self._sum_inflow("Line", "bus1", "p0", is_the_buyers=True)
-            + self._sum_inflow("Link", "bus0", "p1", is_the_buyers=False)
-            + self._sum_inflow("Link", "bus1", "p0", is_the_buyers=False)
+            self._calculate_inflow("Line", "bus0", "p1", is_the_buyers=True)
+            + self._calculate_inflow("Line", "bus1", "p0", is_the_buyers=True)
+            + self._calculate_inflow("Link", "bus0", "p1", is_the_buyers=False)
+            + self._calculate_inflow("Link", "bus1", "p0", is_the_buyers=False)
         )
 
-    def _sum_inflow(
+    def _calculate_inflow(
         self, component_type: str, port: str, attribute: str, *, is_the_buyers: bool
     ) -> FloatArray:
         found = [
@@ -97,7 +97,7 @@ class GridShare:
             if self._node in str(getattr(component, port, ""))
             and (is_the_buyers or self._is_an_interconnector(component))
         ]
-        return self._sum_over(found, attribute, sign=1.0, is_clipped=True)
+        return self._calculate_total(found, attribute, sign=1.0, is_clipped=True)
 
     def _is_an_interconnector(self, component: ComponentModel) -> bool:
         return (
@@ -114,7 +114,7 @@ class GridShare:
             and getattr(component, "carrier", None) in carriers
         ]
 
-    def _sum_over(
+    def _calculate_total(
         self,
         components: Iterable[ComponentModel],
         attribute: str,
@@ -146,7 +146,7 @@ class CarrierSets:
         return cls(clean=frozenset(clean), emitting=frozenset(emitting))
 
 
-def _divide(numerator: FloatArray, denominator: FloatArray) -> FloatArray:
+def _calculate_ratio(numerator: FloatArray, denominator: FloatArray) -> FloatArray:
     """An hour with nothing on the bottom reads as 0, as `247-cfe` reads its import share
     (`solve_network.py:1089-1090`). Upstream leaves the outer division as NaN; a NaN
     cannot go into a step output, and an hour with no supply and no import has no share
