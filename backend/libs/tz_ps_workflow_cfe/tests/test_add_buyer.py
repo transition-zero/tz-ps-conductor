@@ -14,8 +14,10 @@ from tz_ps_testing.cfe_study import (
 from tz_ps_workflow_cfe import (
     BuyerExistsError,
     DuplicateNodeComponentError,
+    NoCleanGeneratorError,
     NodeComponentNotFoundError,
     Technology,
+    TimeVaryingCostError,
     add_buyer,
 )
 
@@ -185,7 +187,7 @@ def test_a_capped_ppa_writes_a_cap_over_the_buyers_generators(grid: Network) -> 
 
     assert len(capped) == 1
     assert capped[0].expression == (
-        f'sum(Generator[name in ("{CFE_BUYER} onwind", "{CFE_BUYER} solar")].p_nom) <= 20'
+        f'sum(Generator[name in ("{CFE_BUYER} onwind", "{CFE_BUYER} solar")].p_nom) <= 20.0'
     )
 
 
@@ -246,3 +248,45 @@ def test_the_node_load_of_a_scalar_network_is_still_reduced() -> None:
     kept = _read_value(with_buyer, "Load", f"{CFE_NODE} load", "p_set")
     assert isinstance(kept, np.ndarray)
     assert list(kept) == [CFE_NODE_LOAD_MW - CFE_BUYER_LOAD_MW] * CFE_HOURS
+
+
+def test_a_generator_whose_cost_is_a_curve_is_refused_not_read_as_zero(grid: Network) -> None:
+    """find_value answers None for a curve, so a default would write a free generator."""
+    grid.get_component_handle("Generator", f"{CFE_NODE} onwind").set_curve(
+        capital_cost={0.0: 900.0, 100.0: 1200.0}
+    )
+
+    with pytest.raises(TimeVaryingCostError) as refusal:
+        _add_the_buyer(grid)
+
+    assert "capital_cost" in str(refusal.value)
+
+
+def test_a_refused_buyer_leaves_the_nodes_load_as_it_was(grid: Network) -> None:
+    """The constraints are built before any write, so a refusal there changes nothing. The
+    cap over no clean generator is a refusal that happens after the plan is read."""
+    before = np.asarray(_read_value(grid, "Load", f"{CFE_NODE} load", "p_set"))
+
+    with pytest.raises(NoCleanGeneratorError):
+        _add_the_buyer(grid, technologies=[Technology.BATTERY], ppa_cap_mw=20.0)
+
+    after = np.asarray(_read_value(grid, "Load", f"{CFE_NODE} load", "p_set"))
+    assert np.array_equal(after, before)
+
+
+def test_a_ppa_cap_keeps_every_digit_it_was_given(grid: Network) -> None:
+    with_buyer = _add_the_buyer(grid, ppa_cap_mw=1.23456789)
+
+    (cap,) = [
+        constraint for constraint in with_buyer.constraints if constraint.name.endswith("ppa cap")
+    ]
+
+    assert "1.23456789" in cap.expression
+
+
+def test_a_ppa_cap_with_no_clean_generator_is_refused(grid: Network) -> None:
+    """An empty name list is a syntax error in the expression grammar."""
+    with pytest.raises(NoCleanGeneratorError) as refusal:
+        _add_the_buyer(grid, technologies=[Technology.BATTERY], ppa_cap_mw=20.0)
+
+    assert "ppa_cap_mw" in str(refusal.value)

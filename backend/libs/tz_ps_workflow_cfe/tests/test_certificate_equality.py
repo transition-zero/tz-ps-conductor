@@ -24,12 +24,15 @@ from tz_ps_testing.cfe_study import (
     CFE_NODE,
     CFE_SOLAR,
     CFE_TARGET,
+    build_two_zone_network,
 )
 from tz_ps_testing.reference_247_cfe import BuyerInput, add_ci, build_extra_functionality
 from tz_ps_workflow import HourlySeries
 from tz_ps_workflow_cfe import Technology, add_buyer, set_grid_cfe_share
 
 from tz_ps_composer import Network
+
+_LOWER_TARGET = 0.5
 
 _PPA = [Technology.ONWIND, Technology.SOLAR, Technology.BATTERY]
 _CARRIERS = ("onwind", "solar")
@@ -82,13 +85,15 @@ def _solve_reference(grid: Network, share: Sequence[float]) -> SolvedBuyer:
     return _read_buyer(_solve(network, extra))
 
 
-def _solve_certificates(grid: Network, share: Sequence[float]) -> SolvedBuyer:
+def _solve_certificates(
+    grid: Network, share: Sequence[float], target: float = CFE_TARGET
+) -> SolvedBuyer:
     with_buyer = add_buyer(
         grid,
         node=CFE_NODE,
         buyer=CFE_BUYER,
         load_mw=CFE_BUYER_LOAD_MW,
-        target=CFE_TARGET,
+        target=target,
         technologies=_PPA,
     )
     set_grid_cfe_share(
@@ -125,9 +130,12 @@ def test_the_certificate_bus_answers_what_the_upstream_cfe_constraint_answers(
     assert certificates.battery_mwh == pytest.approx(reference.battery_mwh, abs=_TOLERANCE_MW)
 
 
-def test_a_higher_target_builds_more_clean_capacity(grid: Network) -> None:
-    """The certificate bus must bind, or the test above would pass on two unconstrained
-    solves that happen to agree."""
-    loose = _solve_certificates(grid, _FLAT_SHARE)
+def test_a_higher_target_builds_more_clean_capacity() -> None:
+    """The certificate bus must bind on the target, or the test above would pass on a bus
+    that ignores it, and on two unconstrained solves that happen to agree."""
+    # add_buyer writes into the network it is given, so each solve takes its own.
+    loose = _solve_certificates(build_two_zone_network(), _FLAT_SHARE, target=_LOWER_TARGET)
+    tight = _solve_certificates(build_two_zone_network(), _FLAT_SHARE, target=CFE_TARGET)
 
     assert loose.onwind_mw + loose.solar_mw > 0.0
+    assert tight.onwind_mw + tight.solar_mw > loose.onwind_mw + loose.solar_mw

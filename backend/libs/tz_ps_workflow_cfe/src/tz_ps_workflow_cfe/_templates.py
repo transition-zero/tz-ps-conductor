@@ -113,7 +113,15 @@ def _validate_named_component(net: Network, component_type: str, name: str) -> N
 def _read_value(
     net: Network, component_type: str, name: str, attribute: str, *, default: float
 ) -> object:
-    held = net.get_component_handle(component_type, name).find_value(attribute)
+    handle = net.get_component_handle(component_type, name)
+    # find_value answers None for a curve as well as for an unset attribute, so a bare
+    # default would copy a priced generator as a free one.
+    if handle.find_curve(attribute) is not None:
+        raise TimeVaryingCostError(
+            f"{component_type} {name!r} holds a curve in {attribute!r}, and the buyer's "
+            "copy takes one number"
+        )
+    held = handle.find_value(attribute)
     return default if held is None else held
 
 

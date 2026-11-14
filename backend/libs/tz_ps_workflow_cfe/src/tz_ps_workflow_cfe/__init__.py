@@ -7,6 +7,7 @@ from tz_ps_workflow_cfe.errors import (
     BuyerNotFoundError,
     CfeError,
     DuplicateNodeComponentError,
+    NoCleanGeneratorError,
     NodeComponentNotFoundError,
     TimeVaryingCostError,
 )
@@ -19,6 +20,7 @@ __all__ = [
     "BuyerNotFoundError",
     "CfeError",
     "DuplicateNodeComponentError",
+    "NoCleanGeneratorError",
     "NodeComponentNotFoundError",
     "Technology",
     "TimeVaryingCostError",

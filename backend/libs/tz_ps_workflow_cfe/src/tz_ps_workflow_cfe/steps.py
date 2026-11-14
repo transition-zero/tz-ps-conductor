@@ -64,9 +64,12 @@ def add_buyer(
     )
     _validate_buyer_is_new(net, settings)
     plan = _read_buyer_plan(net, settings)
+    # Build before any write, so a refusal in the build leaves the network as it was.
+    components = plan.build_components()
+    constraints = plan.build_constraints()
     _set_node_load_without_the_buyer(net, plan)
-    _add_components(net, plan.build_components())
-    net.constraints = [*net.constraints, *plan.build_constraints()]
+    _add_components(net, components)
+    net.constraints = [*net.constraints, *constraints]
     return net
 
 

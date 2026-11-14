@@ -23,3 +23,7 @@ class BuyerExistsError(CfeError): ...
 
 
 class BuyerNotFoundError(CfeError): ...
+
+
+class NoCleanGeneratorError(CfeError):
+    """A cap over the buyer's clean generators, where the buyer builds none."""

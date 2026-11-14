@@ -8,6 +8,7 @@ from tz_ps_models import CustomConstraint
 
 from tz_ps_workflow_cfe._names import BuyerNames
 from tz_ps_workflow_cfe._templates import BatteryTemplate, GeneratorTemplate
+from tz_ps_workflow_cfe.errors import NoCleanGeneratorError
 
 if TYPE_CHECKING:
     from tz_ps_workflow_cfe.steps import Technology
@@ -276,18 +277,23 @@ class BuyerPlan:
             name=names.battery_ratio_constraint,
             expression=(
                 f'sum(Link[name="{names.charger}"].p_nom) - '
-                f"{self.battery.discharger_efficiency:g} * "
+                f"{self.battery.discharger_efficiency!r} * "
                 f'sum(Link[name="{names.discharger}"].p_nom) == 0'
             ),
             description="The buyer's battery charger and discharger are built together.",
         )
 
     def _build_ppa_cap(self, cap_mw: float) -> CustomConstraint:
+        if not self.generators:
+            raise NoCleanGeneratorError(
+                "add_buyer was given ppa_cap_mw, and technologies that build no generator; "
+                "a cap over the buyer's clean generators needs at least one of them"
+            )
         names = ", ".join(
             f'"{self.names.build_generator_name(carrier)}"' for carrier in self.generators
         )
         return CustomConstraint(
             name=self.names.ppa_cap_constraint,
-            expression=f"sum(Generator[name in ({names})].p_nom) <= {cap_mw:g}",
+            expression=f"sum(Generator[name in ({names})].p_nom) <= {cap_mw!r}",
             description="The buyer contracts no more clean capacity than its cap.",
         )
