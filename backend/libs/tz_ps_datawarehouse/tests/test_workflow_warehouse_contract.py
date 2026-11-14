@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     ProjectWarehouse,
     VersionNotFoundError,
@@ -307,3 +308,11 @@ def test_an_unfiltered_listing_holds_a_workflow_of_the_reserved_project(
     workflows.add(_build_save(key=key, title="Unassigned"))
 
     assert key in [record.key for record in workflows.list()]
+
+
+def test_a_title_holding_the_nul_character_is_refused(workflows: WorkflowWarehouse) -> None:
+    """No stored text holds the NUL character, and the model is the one check."""
+    del workflows
+
+    with pytest.raises(ValidationError):
+        WorkflowSave(key=_KEY, code_hash="a" * 64, title="bad\x00title")

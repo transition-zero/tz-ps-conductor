@@ -5,6 +5,7 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
+from tz_ps_models.types import StorableText
 from tz_ps_models.version import VersionId
 
 
@@ -36,13 +37,13 @@ class WorkflowVersionInfo(BaseModel):
 
     version_id: VersionId
     version_number: int
-    title: str
-    description: str = ""
+    title: StorableText
+    description: StorableText = ""
     created_at: datetime
     code_hash: str
     parent_version_id: VersionId | None = None
 
-    author: str | None = None
+    author: StorableText | None = None
     """Who saved the version. Always None until the service has log-in: decision 9 of
     #1438."""
 
@@ -76,6 +77,6 @@ class WorkflowSave(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     key: WorkflowKey
-    code_hash: str
-    title: str
-    description: str = ""
+    code_hash: StorableText
+    title: StorableText
+    description: StorableText = ""
