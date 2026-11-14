@@ -25,7 +25,7 @@ function RootComponent() {
 				<ProductTips />
 				<RunEndTracking />
 				<SubmitOnModEnter />
-				<Toaster position="bottom-left" />
+				<Toaster position="bottom-left" closeButton />
 			</TooltipProvider>
 		</ThemeProvider>
 	);

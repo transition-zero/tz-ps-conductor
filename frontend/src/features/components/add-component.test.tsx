@@ -1332,7 +1332,9 @@ describe("several names", () => {
 		const toast = added.closest<HTMLElement>("[data-sonner-toast]");
 
 		// Act
-		expect(within(toast as HTMLElement).queryByRole("button")).toBeNull();
+		expect(
+			within(toast as HTMLElement).queryByRole("button", { name: "Undo" }),
+		).toBeNull();
 		await waitFor(() => expect(draftUndo()).toBeEnabled());
 		await userEvent.click(draftUndo());
 
