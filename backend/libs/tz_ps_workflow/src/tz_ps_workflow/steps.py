@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import operator
 from collections.abc import Callable
@@ -38,6 +39,8 @@ from tz_ps_workflow.errors import (
     SolveFailedError,
     UnsetAttributeError,
 )
+
+logger = logging.getLogger(__name__)
 
 _SAVE_TITLE: Final = "workflow save"
 
@@ -178,11 +181,22 @@ async def solve(
     outcome = (await run).find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
-    result = await asyncio.to_thread(
-        _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
-    )
-    await asyncio.to_thread(discard_solve_input, handovers.input)
-    return result
+    try:
+        return await asyncio.to_thread(
+            _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
+        )
+    finally:
+        await asyncio.to_thread(_free_solve_input, handovers.input)
+
+
+def _free_solve_input(keys: HandoverKeys) -> None:
+    """The solve has its outcome, and the engine's sweep reaches an input only through a
+    recorded output, so a step that fails frees its own input. A store that cannot free it
+    must not change the outcome."""
+    try:
+        discard_solve_input(keys)
+    except Exception as error:
+        logger.warning("the input of a solve was not discarded: %s", error)
 
 
 @step(
