@@ -36,6 +36,10 @@ class PostgresqlExecutorHeartbeatStore(AsyncExecutorHeartbeatStore):
             rows = await connection.execute(STATEMENTS.build_live_executors_query(since))
             return list(rows.scalars())
 
+    async def discard_beat(self, executor_id: str) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(STATEMENTS.build_beat_delete(executor_id))
+
     async def discard_beats_before(self, before: float) -> None:
         async with self._engine.begin() as connection:
             await connection.execute(STATEMENTS.build_beats_delete(before))

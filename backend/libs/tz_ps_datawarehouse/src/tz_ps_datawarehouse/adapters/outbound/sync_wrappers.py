@@ -571,6 +571,9 @@ class SyncExecutorHeartbeatStore:
     def list_live_executor_ids(self, since: float) -> list[str]:
         return self._loop_thread.run_until_complete(self._store.list_live_executor_ids(since))
 
+    def discard_beat(self, executor_id: str) -> None:
+        self._loop_thread.run_until_complete(self._store.discard_beat(executor_id))
+
     def discard_beats_before(self, before: float) -> None:
         self._loop_thread.run_until_complete(self._store.discard_beats_before(before))
 
