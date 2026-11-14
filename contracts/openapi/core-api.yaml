@@ -645,7 +645,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures, network_files]
+      required: [network_history, run_measures, network_files, workflow_runs]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -671,6 +671,12 @@ components:
             Which network file formats the server can import or export. A format
             comes from an installed file package, so a server without that
             package does not list it.
+        workflow_runs:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server installs a workflow engine. When it does not, it neither
+            shows a workflow run nor starts one, and every workflow-run route answers for
+            a server that holds none.
 
     NetworkFilesCapability:
       description: >-
@@ -773,7 +779,9 @@ components:
         is_available: {type: boolean}
         reason:
           type: string
-          enum: [configured, git-not-installed, storage-keeps-no-measures]
+          enum:
+            [configured, git-not-installed, storage-keeps-no-measures,
+             workflow-engine-not-installed]
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
@@ -781,6 +789,9 @@ components:
             is not on the path, so the server keeps one version of each network.
             `storage-keeps-no-measures`: the storage the server runs on has
             nowhere to keep a run's measures yet.
+            `workflow-engine-not-installed`: no installed package announces a
+            workflow engine, so the server neither shows a workflow run nor
+            starts one.
         detail:
           type: string
           description: >-

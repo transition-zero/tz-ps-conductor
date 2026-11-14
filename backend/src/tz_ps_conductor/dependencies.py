@@ -65,6 +65,7 @@ from tz_ps_conductor.capabilities import (
     build_network_files,
     build_network_history,
     build_run_measures,
+    build_workflow_runs,
 )
 from tz_ps_conductor.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
 from tz_ps_conductor.durability import (
@@ -580,7 +581,14 @@ def build_capabilities() -> Capabilities:
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
         network_files=build_network_files(get_network_file_formats()),
+        workflow_runs=build_workflow_runs(_has_a_workflow_engine()),
     )
+
+
+def _has_a_workflow_engine() -> bool:
+    """Read through ``discover_workflow_runs``, the call the runner uses, so the capability
+    and the runner cannot disagree about what this server installs."""
+    return discover_workflow_runs(get_workflow_run_store(), get_object_store()) is not None
 
 
 def load_config() -> RootMove | None:

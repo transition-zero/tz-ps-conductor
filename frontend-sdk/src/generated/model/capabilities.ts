@@ -65,4 +65,6 @@ export interface Capabilities {
   run_measures: Capability;
   /** Which network file formats the server can import or export. A format comes from an installed file package, so a server without that package does not list it. */
   network_files: NetworkFilesCapability;
+  /** Whether this server installs a workflow engine. When it does not, it neither shows a workflow run nor starts one, and every workflow-run route answers for a server that holds none. */
+  workflow_runs: Capability;
 }

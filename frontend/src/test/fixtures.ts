@@ -950,6 +950,12 @@ export function capabilities(
 		network_files: networkFiles([
 			fileFormat("pypsa-netcdf", { can_export: true }),
 		]),
+		workflow_runs: {
+			is_available: true,
+			reason: "configured",
+			detail:
+				"This server shows workflow runs, and starts them with the steps that it installs.",
+		},
 	};
 }
 
