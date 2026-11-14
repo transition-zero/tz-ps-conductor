@@ -18,6 +18,7 @@ import {
 	type DataGridColumn,
 	startEditing,
 } from "#/lib/data-grid";
+import { displayUnit } from "#/lib/display-unit";
 import { plural } from "#/lib/format-number";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
@@ -483,7 +484,8 @@ function headerSubtitle(
 ): string | undefined {
 	if (field.is_output) {
 		const kind = isStatisticName(field.name) ? "statistic" : "output";
-		return field.unit === null ? kind : `${field.unit} · ${kind}`;
+		const unit = displayUnit(field);
+		return unit === null ? kind : `${unit} · ${kind}`;
 	}
 	if (field.unit !== null) {
 		return field.unit;

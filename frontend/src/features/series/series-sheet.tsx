@@ -39,6 +39,7 @@ import {
 	type DataGridColumn,
 	type GridCell,
 } from "#/lib/data-grid";
+import { degreesOf, displayUnit, inDegrees } from "#/lib/display-unit";
 import { plural } from "#/lib/format-number";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
@@ -249,6 +250,7 @@ function SeriesBoard({
 			component,
 			held: drafted ?? stored?.values,
 			fallback: field.is_output ? undefined : fallbackOf(field, value),
+			degrees: inDegrees(field),
 		}),
 		[component, stored, drafted, field, value],
 	);
@@ -652,7 +654,11 @@ function SeriesEditor({
 			{
 				colId: component,
 				headerName: field.name,
-				headerSubtitle: field.unit ?? undefined,
+				headerSubtitle: displayUnit(field) ?? undefined,
+				...(inDegrees(field) && {
+					exportValue: (row: TimestepRow) =>
+						row.cells[component]?.radians ?? row.cells[component]?.text ?? null,
+				}),
 				valueGetter: ({ data }) => data?.cells[component]?.text,
 				cellRenderer: ValueCell,
 				numeric: true,
@@ -666,15 +672,16 @@ function SeriesEditor({
 		],
 		[component, field, readOnly],
 	);
+	const degrees = inDegrees(field);
 	const problems = badCells({ [component]: cells });
 	const elsewhere = invalidCells(draft) - problems.length;
 
 	return (
 		<>
-			<Statistics values={shown} />
+			<Statistics values={degrees ? degreesOf(shown) : shown} />
 			<LineChart
 				labels={saved.timesteps}
-				values={shown}
+				values={degrees ? degreesOf(shown) : shown}
 				label={`${field.name} of ${component} over time`}
 				highlight={highlight}
 			/>
@@ -806,7 +813,9 @@ function PanelHeader({
 			</div>
 			<SheetDescription>
 				{[
-					field.unit === null ? undefined : `Unit: ${field.unit}.`,
+					displayUnit(field) === null
+						? undefined
+						: `Unit: ${displayUnit(field)}.`,
 					`One value per timestep of ${network.name}.`,
 				]
 					.filter(Boolean)
