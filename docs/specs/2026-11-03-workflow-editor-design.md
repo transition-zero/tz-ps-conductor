@@ -112,7 +112,7 @@ argument are text in the message. So a caller cannot put a refusal on its node.
 
 `WorkflowError` therefore holds `step_id` and `parameter`, both `None` until something sets
 them, as `NotGeneratedCodeError` holds a line and a column. A raise sets neither. The checks
-that know the place set them through one context manager, `locate_refusal(step_id,
+that know the place set them through one context manager, `set_refusal_place(step_id,
 parameter=None)`, which leaves a refusal that already names a step as it is, so the
 innermost place wins. The checks that use it are the argument checks of a step call, the
 unique-id check of a block, the graph check of each step, loop and condition, and the

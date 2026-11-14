@@ -26,7 +26,7 @@ from tz_ps_workflow.errors import (
     InvalidExpressionError,
     NotOneNumberError,
     UnsupportedValueError,
-    locate_refusal,
+    set_refusal_place,
 )
 
 
@@ -44,7 +44,7 @@ def validate_call_expressions(call: StepCall, frameworks: Mapping[str, str]) -> 
     for argument in iterate_bound_arguments(call):
         marker = _find_marker(argument.annotation)
         if marker is not None:
-            with locate_refusal(call.step_id, argument.name):
+            with set_refusal_place(call.step_id, argument.name):
                 place = call.build_argument_place(argument.name)
                 _validate_written_expression(argument.value, frameworks.get(marker.network), place)
 

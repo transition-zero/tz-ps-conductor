@@ -16,7 +16,7 @@ from tz_ps_workflow._step import (
 )
 from tz_ps_workflow._types import get_annotations
 from tz_ps_workflow._values import validate_argument_value, validate_value_type
-from tz_ps_workflow.errors import MissingArgumentError, UnknownArgumentError, locate_refusal
+from tz_ps_workflow.errors import MissingArgumentError, UnknownArgumentError, set_refusal_place
 
 _POSITIONAL: Final = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
 _KEYWORDLESS_KINDS: Final = {
@@ -46,7 +46,7 @@ def build_step_call(
 ) -> StepCall:
     """``previous`` is what the step reads when it names no input. A reference's type is
     checked when the step joins its workflow."""
-    with locate_refusal(step_id):
+    with set_refusal_place(step_id):
         _validate_step(step_id, function)
         call = StepCall(
             step_id,
@@ -109,7 +109,7 @@ def find_input_name(function: Callable[..., object]) -> str | None:
 def _validate_plain_arguments(call: StepCall) -> None:
     for argument in iterate_bound_arguments(call):
         if not isinstance(argument.value, Reference):
-            with locate_refusal(call.step_id, argument.name):
+            with set_refusal_place(call.step_id, argument.name):
                 place = call.build_argument_place(argument.name)
                 validate_argument_value(argument.value, place)
                 validate_value_type(argument.value, argument.annotation, place)
@@ -159,7 +159,7 @@ def _validate_entry_names(call: StepCall, signature: inspect.Signature) -> None:
     for name, _ in call.keywords:
         parameter = signature.parameters.get(name)
         if parameter is not None and parameter.kind in _KEYWORDLESS_KINDS:
-            with locate_refusal(call.step_id, name):
+            with set_refusal_place(call.step_id, name):
                 raise UnknownArgumentError(
                     f"step {call.step_id!r}: the keyword {name!r} is also the name of "
                     f"{_KEYWORDLESS_KINDS[parameter.kind]}, so no one name holds each argument"
