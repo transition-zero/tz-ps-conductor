@@ -310,9 +310,9 @@ def _build_step_value_type(value_type: StepValueType) -> WorkflowStepValueType:
     return WorkflowStepValueType(
         kind=value_type.kind,
         is_optional=value_type.is_optional,
-        allowed_values=_or_missing(value_type.allowed_values, list),
-        items=_or_missing(value_type.items, _build_step_value_types),
-        fields=_or_missing(value_type.fields, _build_step_fields),
+        allowed_values=_build_or_missing(value_type.allowed_values, list),
+        items=_build_or_missing(value_type.items, _build_step_value_types),
+        fields=_build_or_missing(value_type.fields, _build_step_fields),
     )
 
 
@@ -326,7 +326,9 @@ def _build_step_fields(fields: tuple[StepField, ...]) -> list[WorkflowStepField]
     ]
 
 
-def _or_missing[Held, Built](held: Held | None, build: Callable[[Held], Built]) -> Built | MISSING:
+def _build_or_missing[Held, Built](
+    held: Held | None, build: Callable[[Held], Built]
+) -> Built | MISSING:
     return MISSING if held is None else build(held)
 
 
