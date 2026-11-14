@@ -201,6 +201,24 @@ delete the object before that run's record, so a crash leaves the next sweep to 
 no field that names another run. A reference count with no reference to count could not be
 tested at a public boundary.
 
+### The proving notebook
+
+**The milestone's proving workflow runs in the service, and nothing can run it there yet.**
+Sub-issue #1985 asks for a notebook that saves the workflow `raise-gas` in the project
+`Demo`, runs it twice over the HTTP API on the free plan, and compares the kept run's saved
+version with plain PyPSA. Two things it needs do not exist:
+
+- **A project stores no workflow.** The warehouse has a `workflow_run_store`, which holds
+  runs, and no store for a workflow. Milestone 4 (#1438) adds one.
+- **No route starts a workflow run.** The contract has no `POST` under `workflow-runs` or
+  `workflows`, and a run starts only from Python, through `run_workflow`. Milestone 5
+  (#1439) adds `POST /api/projects/{project}/workflows/{name}/runs`.
+
+Both rules of #817 are proved without the notebook, in
+`backend/tests/features/run_history.feature`, through the same HTTP API that the notebook
+would use. What the notebook adds is the comparison with plain PyPSA, under decision 30 of
+#956. When milestones 4 and 5 land, #1985 builds it.
+
 ## Build order
 
 | Rung | Issue | What |
