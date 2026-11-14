@@ -57,6 +57,11 @@ import type { PageOffsetParameter } from './pageOffsetParameter.ts';
 
 export type ListWorkflowRunsParams = {
   /**
+   * Keep only the runs of this workflow of the project.
+   * @minLength 1
+   */
+  workflow?: string;
+  /**
    * The most items one page holds. Outside its bounds is a 422.
    * @minimum 1
    * @maximum 200

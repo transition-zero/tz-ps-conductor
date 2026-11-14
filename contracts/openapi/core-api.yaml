@@ -3126,10 +3126,12 @@ components:
     WorkflowRun:
       type: object
       description: >-
-        A run of a workflow, which a notebook started. A run that the server held before
-        runs recorded their project and their workflow name has neither, and answers
-        `null` for each.
-      required: [id, name, project, status, note, submitted_at, started_at, finished_at]
+        A run of a workflow, which a notebook or `create_workflow_run` started. A run that
+        the server held before runs recorded their project and their workflow name has
+        neither, and answers `null` for each.
+      required:
+        [id, name, project, workflow_version_id, status, note, is_cancel_requested,
+         submitted_at, started_at, finished_at]
       properties:
         id: {type: string}
         name:
@@ -3140,12 +3142,23 @@ components:
           description: >-
             The name of the project that the run named when it started; `_unassigned`
             for the unassigned project. A later rename of the project does not change it.
+        workflow_version_id:
+          type: [string, 'null']
+          description: >-
+            The version of the stored workflow that the run runs. A run keeps it, so an
+            edit during the run leaves the run on the version it started with. Null for a
+            run of a workflow that no project stores.
         status: {$ref: '#/components/schemas/WorkflowRunStatus'}
         note:
           type: [string, 'null']
           description: >-
             Why the run failed before a step could run, what a live run waits for, or
             `cancel requested` while a live run waits to stop.
+        is_cancel_requested:
+          type: boolean
+          description: >-
+            Whether a cancel is waiting for the run to stop. It stays true once the run
+            has stopped.
         submitted_at:
           type: string
           format: date-time
@@ -3158,6 +3171,29 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the run ended, whatever its status. Null until it does.
+
+    WorkflowRunCreate:
+      type: object
+      additionalProperties: false
+      description: >-
+        What a run starts with. A variable the body leaves out takes the workflow's own
+        default.
+      properties:
+        values:
+          type: object
+          default: {}
+          additionalProperties: true
+          description: >-
+            The value of each variable of the workflow, as JSON. A variable of type
+            NetworkRef takes an object of `project`, `name` and an optional `version_id`,
+            which must be the network's current version.
+        solve_params:
+          type: object
+          default: {}
+          additionalProperties: true
+          description: >-
+            Under a framework's name, the params each solve of a network on that framework
+            takes for an option that the step leaves unchosen.
 
     WorkflowRunStatus:
       type: string
@@ -7854,6 +7890,11 @@ paths:
         for, such as the old name of a renamed project, lists the runs that name it, and
         is not a 404. A run that names no project is in no list.
       parameters:
+        - name: workflow
+          in: query
+          required: false
+          schema: {type: string, minLength: 1}
+          description: Keep only the runs of this workflow of the project.
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageOffset'
       responses:
@@ -8087,6 +8128,83 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '428':
           description: The write carries no `If-Match` (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}/runs:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    post:
+      tags: [workflow-runs]
+      operationId: create_workflow_run
+      summary: Start a run of the workflow's current version.
+      description: |
+        Starts a run of the workflow's current version, and answers at once. The run is
+        polled at `GET /workflow-runs/{id}`, its steps at `GET /workflow-runs/{id}/steps`
+        and its nodes at `GET /workflow-runs/{id}/nodes`.
+
+        `values` holds the value of each variable, and a variable the body leaves out
+        takes the workflow's own default. A variable of type NetworkRef takes the
+        network's current version: one with no `version_id` is pinned to it, and one that
+        names another version is refused, so a modeller runs the version they saw.
+
+        `If-Match` names the workflow version the modeller saw. The run is of the current
+        version either way, so the header is a guard: a start whose workflow has a newer
+        version is refused with 412 and starts nothing.
+
+        `Idempotency-Key` makes a retried start answer the first run rather than start a
+        second one. A key used for another body is refused with 409.
+
+        One workflow has one run in progress. A second start while a run is queued or
+        running is refused with 409, and the problem names the live run.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorkflowRunCreate'}
+      responses:
+        '202':
+          description: The run, queued.
+          headers:
+            Location:
+              schema: {type: string}
+              description: The path of the run, for polling.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRun'}
+        '404':
+          description: |
+            Project not found (`project-not-found`), or the project holds no workflow of
+            that name (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The workflow has a run in progress (`workflow-run-in-progress`), whose
+            `run_id` names it; or the `Idempotency-Key` was used for another body
+            (`idempotency-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: >-
+            The workflow has a newer version than the one `If-Match` names
+            (`precondition-failed`). Nothing started.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            One or more values are refused (`invalid-workflow-values`), with one `errors`
+            entry at `body.values.<name>` for each; the workflow calls a step this server
+            does not install (`step-not-available`); or the body is malformed
+            (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
