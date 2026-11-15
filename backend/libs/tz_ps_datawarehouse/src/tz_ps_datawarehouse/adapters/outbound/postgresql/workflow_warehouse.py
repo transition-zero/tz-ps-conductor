@@ -181,11 +181,24 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
 
     async def delete(self, key: WorkflowKey) -> None:
         async with self._engine.begin() as connection:
-            held = await _read(connection, key)
+            # One statement carrying the key, so a deleter that waits on another's lock
+            # and then finds the row gone reports that, rather than a silent success.
             # The version rows go with it, through the foreign key's ON DELETE CASCADE.
-            await connection.execute(
-                delete(WORKFLOW).where(WORKFLOW.c.workflow_id == held.workflow_id)
-            )
+            removed = (
+                await connection.execute(
+                    delete(WORKFLOW)
+                    .where(
+                        WORKFLOW.c.project_id
+                        == select(PROJECT.c.project_id)
+                        .where(PROJECT.c.name == key.project)
+                        .scalar_subquery(),
+                        WORKFLOW.c.name == key.name,
+                    )
+                    .returning(WORKFLOW.c.workflow_id)
+                )
+            ).scalar()
+            if removed is None:
+                raise_logged(logger, WorkflowNotFoundError(key))
 
     async def restore_version(
         self,
