@@ -20,6 +20,7 @@ import { ResultsOfRun } from "#/features/runs/results-of-run";
 import { ifMatch } from "#/features/series/series-write";
 import { ExpressionText } from "#/lib/expressions/expression-text";
 import { plural } from "#/lib/format-number";
+import { versionTitle } from "#/lib/version-title";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
@@ -234,7 +235,7 @@ export function NetworkConstraints({
 							name: network.name,
 							data: {
 								constraints: remaining,
-								title: `Delete constraint ${name}`,
+								title: versionTitle("Delete", "constraint", name),
 							},
 						});
 						await followVersion(

@@ -362,6 +362,36 @@ test("deleting a custom statistic writes the list without it, titled by its name
 	]);
 });
 
+test("deleting a custom statistic whose name has a line break sends a one-line title", async () => {
+	// Arrange
+	const broken: DerivedValue = { ...FACTOR, name: "Wind\ncapacity  factor" };
+	const state = serveDerivedValues([broken, PRICE]);
+	server.use(
+		http.put(DERIVED_VALUES, async ({ request }) => {
+			const body = (await request.json()) as { title: string };
+			state.written.push({ ifMatch: null, body });
+			if (/[\r\n]/.test(body.title)) {
+				return problemResponse(422, "invalid-request", "title is not one line");
+			}
+			return HttpResponse.json(version(8, "Saved custom statistics"));
+		}),
+	);
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(section.getByRole("button", { name: /^Delete Wind/ }));
+	const confirm = await screen.findByRole("alertdialog");
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Delete custom statistic" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(state.written).toHaveLength(1));
+	expect(state.written[0]?.body).toMatchObject({
+		title: "Delete custom statistic Wind capacity factor",
+	});
+});
+
 test("a comparison is refused as a custom statistic as it is typed, and Save still sends it", async () => {
 	// Arrange
 	const state = serveDerivedValues([]);

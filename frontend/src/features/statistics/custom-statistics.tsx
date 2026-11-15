@@ -34,6 +34,7 @@ import { seriesHeader } from "#/features/series/csv";
 import { ifMatch } from "#/features/series/series-write";
 import { ExpressionText } from "#/lib/expressions/expression-text";
 import { saveFile } from "#/lib/save-file";
+import { versionTitle } from "#/lib/version-title";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
@@ -77,7 +78,7 @@ export function CustomStatistics({
 			name: network.name,
 			data: {
 				derived_values: saved.filter((one) => one.name !== name),
-				title: `Delete custom statistic ${name}`,
+				title: versionTitle("Delete", "custom statistic", name),
 			},
 		});
 		await followVersion(

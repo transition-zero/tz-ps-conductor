@@ -19,6 +19,7 @@ import { shownError, useRefusal } from "#/features/forms/refusal";
 import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { syntaxRefusal } from "#/lib/expressions/syntax";
+import { versionTitle } from "#/lib/version-title";
 import {
 	Alert,
 	AlertAction,
@@ -176,7 +177,11 @@ function ConstraintForm({
 						name: networkName,
 						data: {
 							constraints,
-							title: `${editing === undefined ? "Add" : "Edit"} constraint ${next.name}`,
+							title: versionTitle(
+								editing === undefined ? "Add" : "Edit",
+								"constraint",
+								next.name,
+							),
 						},
 					});
 				} catch (error) {
