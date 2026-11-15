@@ -48,6 +48,7 @@ from tz_ps_workflow import (
     Equal,
     LoopBody,
     LoopInput,
+    LoopItem,
     Not,
     OnLimit,
     Output,
@@ -55,7 +56,7 @@ from tz_ps_workflow import (
     Workflow,
     list_steps,
 )
-from tz_ps_workflow.graph import StepCall, Variable, WorkflowGraph, read_run_graph
+from tz_ps_workflow.graph import ForEachStep, StepCall, Variable, WorkflowGraph, read_run_graph
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
@@ -579,6 +580,17 @@ def test_a_step_that_no_usable_step_of_the_server_holds_is_refused(
             r"server is"
         ),
     ):
+        build_workflow_form(graph)
+
+
+def test_a_loop_over_a_list_is_refused_with_its_id() -> None:
+    # Arrange
+    call = StepCall("describe", set_description, (LoopInput(),), (("description", LoopItem()),))
+    loop = ForEachStep("years", Var("base"), Output("years-of-base"), (call,))
+    graph = WorkflowGraph("years", (Variable("base", NetworkRef, framework="pypsa"),), (loop,))
+
+    # Act and assert
+    with pytest.raises(UnconvertibleGraphError, match="^the loop 'years' is a loop over a list"):
         build_workflow_form(graph)
 
 

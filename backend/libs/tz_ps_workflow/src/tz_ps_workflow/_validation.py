@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TypeAlias
+from typing import TypeAlias, get_args, get_origin
 
 from tz_ps_workflow._arguments import iterate_bound_arguments
 from tz_ps_workflow._changes import AttributeChange
@@ -16,6 +16,7 @@ from tz_ps_workflow._frameworks import (
 from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
+    ForEachStep,
     LoopStep,
     Step,
     StepCall,
@@ -41,11 +42,19 @@ def validate_graph(graph: WorkflowGraph) -> None:
     _GraphCheck(graph).validate()
 
 
-def build_loop_types(graph: WorkflowGraph) -> dict[str, object]:
-    """The type that each loop, by id, passes from pass to pass."""
+@dataclass(frozen=True)
+class LoopTypes:
+    """By the id of each loop, the type that it passes from pass to pass, and for a loop over a
+    list, the type of one item."""
+
+    passed: Mapping[str, object]
+    items: Mapping[str, object]
+
+
+def build_loop_types(graph: WorkflowGraph) -> LoopTypes:
     check = _GraphCheck(graph)
     check.validate()
-    return check.loop_types
+    return LoopTypes(check.loop_types, check.item_types)
 
 
 def build_received_frameworks(graph: WorkflowGraph) -> dict[str, ReceivedFrameworks]:
@@ -60,6 +69,7 @@ class _GraphCheck:
     def __init__(self, graph: WorkflowGraph) -> None:
         self._graph = graph
         self.loop_types: dict[str, object] = {}
+        self.item_types: dict[str, object] = {}
         self.received_frameworks: dict[str, ReceivedFrameworks] = {}
 
     def validate(self) -> None:
@@ -77,6 +87,8 @@ class _GraphCheck:
             return self._validate_step_call(scope, step)
         if isinstance(step, LoopStep):
             return self._validate_loop_step(scope, step)
+        if isinstance(step, ForEachStep):
+            return self._validate_for_each_step(scope, step)
         return self._validate_condition_step(scope, step)
 
     def _validate_step_call(self, scope: Scope, call: StepCall) -> TypedValue:
@@ -108,9 +120,21 @@ class _GraphCheck:
         _validate_max_passes(scope, step)
         self.loop_types[step.step_id] = start.value_type
         loop_check = _LoopCheck(step.step_id, start, _list_recorded_step_ids(step))
-        last = self._validate_body(scope.build_body_scope(start), step, loop_check)
+        last = self._validate_body(scope.build_body_scope(start, None), step, loop_check)
         loop_check.validate_last(last)
         return _build_loop_output(step, start)
+
+    def _validate_for_each_step(self, scope: Scope, step: ForEachStep) -> TypedValue:
+        """A pass gives the output of its last step, and the loop gives the last pass's."""
+        place = f"the loop {step.step_id!r}"
+        start = scope.get_reference_value(step.start, place)
+        validate_writable_type(start.value_type, place)
+        item = _get_item(scope, step)
+        self.loop_types[step.step_id] = start.value_type
+        self.item_types[step.step_id] = item.value_type
+        last = self._validate_block(scope.build_body_scope(start, item), step.steps, start)
+        _LoopCheck(step.step_id, start, frozenset()).validate_last(last)
+        return start
 
     def _validate_body(self, scope: Scope, loop: LoopStep, loop_check: _LoopCheck) -> TypedValue:
         """What the next pass reads: the last step's output, or the loop's own input."""
@@ -265,6 +289,27 @@ def _find_branch_input(scope: Scope, step: ConditionStep) -> TypedValue:
     if step.branch_input is None:
         return TypedValue(None)
     return scope.get_reference_value(step.branch_input, f"the condition {step.step_id!r}")
+
+
+def _get_item(scope: Scope, loop: ForEachStep) -> TypedValue:
+    place = f"the loop {loop.step_id!r}"
+    items = scope.get_reference_value(loop.items, f"the items of {place}")
+    item_type = _find_item_type(items.value_type)
+    if item_type is None:
+        raise TypeMismatchError(
+            f"{place} reads {build_type_text(items.value_type)} as its items, which is not "
+            "tuple[T, ...] of one class T that is not a collection, such as tuple[int, ...]"
+        )
+    validate_writable_type(item_type, place)
+    return TypedValue(item_type, items.framework)
+
+
+def _find_item_type(items_type: object) -> type | None:
+    arguments = get_args(items_type)
+    if get_origin(items_type) is not tuple or len(arguments) != 2 or arguments[1] is not Ellipsis:
+        return None
+    item_type = arguments[0]
+    return item_type if isinstance(item_type, type) else None
 
 
 def _validate_max_passes(scope: Scope, step: LoopStep) -> None:

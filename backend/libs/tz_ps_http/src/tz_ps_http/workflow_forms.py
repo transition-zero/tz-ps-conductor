@@ -26,6 +26,7 @@ from tz_ps_workflow.graph import (
     ConditionStep,
     Division,
     FinishCheck,
+    ForEachStep,
     LoopStep,
     Step,
     StepCall,
@@ -163,6 +164,11 @@ class _NodeBuilder:
                 return self._build_condition_node(item)
             case LoopStep():
                 return self._build_loop_until_node(item)
+            case ForEachStep():
+                raise UnconvertibleGraphError(
+                    f"the loop {item.step_id!r} is a loop over a list, which the JSON form does "
+                    "not hold"
+                )
             case FinishCheck():
                 return _build_finished_when_node(item)
             case _:
