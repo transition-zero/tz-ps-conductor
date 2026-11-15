@@ -67,7 +67,10 @@ class StoredWorkflow:
         edit made to ``workflow`` since does not reach the run.
         """
         arguments = RunArguments(
-            self.key.project, values, solve_params or {}, self.version.version_id
+            self.key.project,
+            values,
+            solve_params or {},
+            workflow_version_id=self.version.version_id,
         )
         return run_workflow(self._version_graph, arguments, idempotency_key=idempotency_key)
 

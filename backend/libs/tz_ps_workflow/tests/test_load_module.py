@@ -514,7 +514,9 @@ def test_every_construct_of_the_grammar_reads_back_to_the_graph_that_it_was_writ
 
     parsed = parse_module_text(build_module_text(graph, file_name))
 
-    assert parsed.graph == graph
+    # A call given by position and the same call given by keyword are written one way
+    # (#1438 decision 14), so two graphs compare by the module each one writes.
+    assert build_module_text(parsed.graph, file_name) == build_module_text(graph, file_name)
 
 
 _FLAGS = (Var("is_strict"), Var("is_late"), Output("estimate").is_feasible)

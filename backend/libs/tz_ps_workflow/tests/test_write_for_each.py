@@ -48,11 +48,16 @@ def ten_years(base: Annotated[NetworkRef, OfFramework("pypsa")], load_growth: fl
 def years_pass(loop_input: Network, loop_item: int, load_growth: float) -> Network:
     cut_year_output = slice_year(loop_input, year=loop_item, id="cut-year")
     solve_output = solve(cut_year_output, id="solve")
-    carry_output = add_built_assets(loop_input, solve_output.network, year=loop_item, id="carry")
+    carry_output = add_built_assets(
+        loop_input,
+        solved=solve_output.network,
+        year=loop_item,
+        id="carry",
+    )
     grow_load_output = update_component(
         carry_output,
-        "Load",
-        "demand",
+        component_type="Load",
+        name="demand",
         p_set=Scale(load_growth),
         id="grow-load",
     )

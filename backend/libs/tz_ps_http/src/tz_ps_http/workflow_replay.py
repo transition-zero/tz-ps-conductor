@@ -30,15 +30,18 @@ from tz_ps_workflow import (
     Branch,
     LoopBody,
     LoopInput,
+    LoopItem,
     Not,
     Output,
+    PassNumber,
+    Previous,
     StepDescription,
     Var,
     Workflow,
     list_steps,
 )
 from tz_ps_workflow import Any as AnyOf
-from tz_ps_workflow.graph import Comparison, get_annotations
+from tz_ps_workflow.graph import Absolute, Comparison, Division, Subtraction, get_annotations
 from tz_ps_workflow.steps import Add, Scale, Set
 
 from tz_ps_http.errors import InvalidWorkflowError
@@ -59,7 +62,22 @@ _CHANGES: Final[Mapping[str, type[Add | Scale | Set]]] = {
     "$scale": Scale,
 }
 KNOWN_MARKERS: Final[frozenset[str]] = frozenset(
-    {"$var", "$output", "$loop_input", "$compare", "$all", "$any", "$not", *_CHANGES}
+    {
+        "$var",
+        "$output",
+        "$loop_input",
+        "$loop_item",
+        "$pass_number",
+        "$previous",
+        "$abs",
+        "$divide",
+        "$subtract",
+        "$compare",
+        "$all",
+        "$any",
+        "$not",
+        *_CHANGES,
+    }
 )
 """Every marker this module reads. A milestone that adds one to the form adds it here
 too, and `test_the_replay_knows_every_marker_the_form_can_write` fails until it does."""
@@ -88,14 +106,19 @@ def build_workflow(form: WorkflowForm) -> Workflow:
 def _add_variable(
     workflow: Workflow, variable: WorkflowVariable, catalog: _StepCatalog, place: str
 ) -> None:
+    """A variable that names a framework holds a network, which has its own call."""
     value_type = catalog.get_variable_type(variable.type, f"{place}.type")
-    if variable.default is MISSING:
-        _run_builder_call(lambda: workflow.add_variable(variable.name, value_type), place)
+    keywords: dict[str, object] = {}
+    if variable.default is not MISSING:
+        keywords["default"] = _build_value(variable.default, value_type, f"{place}.default")
+    if isinstance(variable.framework, str):
+        framework = variable.framework
+        _run_builder_call(
+            lambda: workflow.add_network_variable(variable.name, framework=framework, **keywords),
+            place,
+        )
         return
-    default = _build_value(variable.default, value_type, f"{place}.default")
-    _run_builder_call(
-        lambda: workflow.add_variable(variable.name, value_type, default=default), place
-    )
+    _run_builder_call(lambda: workflow.add_variable(variable.name, value_type, **keywords), place)
 
 
 def _add_block(
@@ -338,6 +361,12 @@ def _find_marker(given: Mapping[str, JsonValue], place: str) -> str | None:
     return marked[0]
 
 
+def _build_operands(given: JsonValue, place: str) -> tuple[Any, Any]:
+    if not isinstance(given, list) or len(given) != 2:
+        raise InvalidWorkflowError(place, "arithmetic takes a list of two values")
+    return _build_value(given[0], None, place), _build_value(given[1], None, place)
+
+
 def _build_marked_value(marker: str, given: Mapping[str, JsonValue], place: str) -> Any:
     match marker:
         case "$var":
@@ -352,6 +381,17 @@ def _build_marked_value(marker: str, given: Mapping[str, JsonValue], place: str)
             )
         case "$loop_input":
             return LoopInput()
+        case "$loop_item":
+            return LoopItem()
+        case "$pass_number":
+            return PassNumber()
+        case "$previous":
+            return Previous(_build_value(given["$previous"], None, place))
+        case "$abs":
+            return Absolute(_build_value(given["$abs"], None, place))
+        case "$divide" | "$subtract":
+            left, right = _build_operands(given[marker], place)
+            return Division(left, right) if marker == "$divide" else Subtraction(left, right)
         case "$set" | "$add" | "$scale":
             return _CHANGES[marker](_build_value(given[marker], None, place))
         case "$compare":

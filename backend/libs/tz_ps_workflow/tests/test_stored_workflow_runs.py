@@ -55,7 +55,7 @@ def base() -> NetworkRef:
 def _build(name: str = _NAME) -> Workflow:
     return (
         Workflow(name)
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_step("load", load, Var("base"))
         .add_step("save", save, as_new_version_of=Var("base"))
@@ -264,7 +264,7 @@ def test_a_step_that_this_process_does_not_install_is_refused_before_the_run_is_
     steps = build_step_module("my_cost_steps", _OTHER_STEPS)
     built = (
         Workflow(_NAME)
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("fuel", steps.set_fuel_cost)
     )

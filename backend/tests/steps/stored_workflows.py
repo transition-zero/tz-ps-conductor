@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.workflow_forms import build_workflow_form
-from tz_ps_models import NetworkRef
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow.steps import (
@@ -50,7 +49,7 @@ def build_raise_gas() -> Workflow:
     """The workflow of docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb."""
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))

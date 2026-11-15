@@ -18,7 +18,6 @@ from tz_ps_http import workflow_forms, workflow_replay
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepNode, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
-from tz_ps_models import NetworkRef
 from tz_ps_workflow import All, Branch, LoopBody, LoopInput, Not, Output, Var, Workflow
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import LoopStep, StepCall
@@ -35,11 +34,13 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
+pytestmark = pytest.mark.usefixtures("registered_frameworks")
+
 
 def _build_raise_gas() -> Workflow:
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
@@ -74,7 +75,7 @@ def _build_every_marker() -> Workflow:
     the loop and the references that `raise-gas` covers."""
     return (
         Workflow("every-marker")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("is_short", bool, default=False)
         .add_variable("cut", float, default=0.5)
         .add_step("load", load, Var("base"))

@@ -18,7 +18,7 @@ from uuid import uuid4
 
 import pytest
 from starlette.testclient import TestClient
-from tz_ps_models import NetworkRef, WorkflowRunRequest
+from tz_ps_models import WorkflowRunRequest
 from tz_ps_workflow import ProjectWorkflows, Var, Workflow
 from tz_ps_workflow.steps import load
 
@@ -298,7 +298,7 @@ def _store_a_workflow_calling_an_unannounced_step(monkeypatch: pytest.MonkeyPatc
     exec(_OTHER_STEPS, steps.__dict__)
     built = (
         Workflow(_NAME)
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("fuel", steps.set_fuel_cost)
     )

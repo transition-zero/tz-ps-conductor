@@ -4,7 +4,6 @@ import types
 from collections.abc import Callable
 from pathlib import Path
 
-from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import (
     Fuel,
     load,
@@ -26,13 +25,13 @@ def test_a_call_in_positional_form_and_one_in_keyword_form_generate_the_same_mod
     # Arrange
     positional = (
         Workflow("sample")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_marginal_cost, Output("load"), "gas", 35.0)
     )
     keyword = (
         Workflow("sample")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_marginal_cost, generator="gas", cost_per_mwh=35.0)
     )
@@ -49,7 +48,7 @@ def test_a_call_in_positional_form_and_one_in_keyword_form_generate_the_same_mod
 def test_each_named_argument_is_written_by_keyword_after_the_input(tmp_path: Path) -> None:
     workflow = (
         Workflow("sample")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_marginal_cost, Output("load"), "gas", 35.0)
     )
@@ -65,7 +64,7 @@ def test_a_named_argument_is_written_in_the_order_of_the_signature(tmp_path: Pat
     """``cost_per_mwh`` is given first and declared second, so the text must swap them back."""
     workflow = (
         Workflow("sample")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_marginal_cost, cost_per_mwh=35.0, generator="gas")
     )
@@ -78,7 +77,7 @@ def test_a_named_argument_is_written_in_the_order_of_the_signature(tmp_path: Pat
 def test_the_entries_of_a_keywords_parameter_are_written_in_name_order(tmp_path: Path) -> None:
     workflow = (
         Workflow("sample")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step(
             "set",
@@ -99,7 +98,7 @@ def test_a_star_parameter_keeps_the_arguments_before_it_positional(tmp_path: Pat
     """A keyword argument before a ``*`` member would not parse."""
     workflow = (
         Workflow("sample")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("retire", remove_components, Output("load"), "Generator", "coal-1", "coal-2")
     )
@@ -125,7 +124,7 @@ def test_a_module_in_the_one_form_reads_back_and_generates_the_same_text(
     del build_step_module
     workflow = (
         Workflow("sample")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_marginal_cost, Output("load"), "gas", 35.0)
         .add_step("retire", remove_components, Output("cheap-gas"), "Generator", "coal-1")

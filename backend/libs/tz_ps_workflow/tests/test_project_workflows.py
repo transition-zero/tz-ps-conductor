@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import WorkflowChangedError, WorkflowNotFoundError
-from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_runs import RUN_PROJECT
 from tz_ps_workflow import ProjectWorkflows, Var, Workflow
 from tz_ps_workflow._generator import build_module_text
@@ -19,7 +18,7 @@ _NAME = "raise-gas"
 def _build(name: str = _NAME, *, with_a_note: bool = False) -> Workflow:
     built = (
         Workflow(name)
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("save", save, as_new_version_of=Var("base"))
     )
