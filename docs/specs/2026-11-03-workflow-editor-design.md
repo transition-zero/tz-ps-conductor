@@ -108,10 +108,17 @@ that few readers need.
 ## The place of a refusal
 
 Each builder error but `NotGeneratedCodeError` is a bare class, and the step id and the
-argument are text in the message. So a caller cannot put a refusal on its node. Each
-builder error that names a step gains a `step_id` field, and a `parameter` field where the
-refusal names one, as `NotGeneratedCodeError` has a line and a column. The message of each
-error stays as it is.
+argument are text in the message. So a caller cannot put a refusal on its node.
+
+`WorkflowError` therefore holds `step_id` and `parameter`, both `None` until something sets
+them, as `NotGeneratedCodeError` holds a line and a column. A raise sets neither. The checks
+that know the place set them through one context manager, `set_refusal_place(step_id,
+parameter=None)`, which leaves a refusal that already names a step as it is, so the
+innermost place wins. The checks that use it are the argument checks of a step call, the
+unique-id check of a block, the builder of a loop, the graph check of each step, loop and
+condition, the pass limit of a loop, which also names `max_passes`, and the expression
+check. The message of each error stays as it is, so every reader of a message
+still reads the same text.
 
 A new `POST /api/projects/{project}/workflows:check` then answers the generated code and
 each refusal with its place, as `constraints:check` does for constraints. It writes no
