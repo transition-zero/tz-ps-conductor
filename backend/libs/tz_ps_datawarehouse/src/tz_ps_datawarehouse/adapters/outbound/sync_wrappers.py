@@ -489,8 +489,8 @@ class SyncImportStore:
     def list_pending_dispatches(self) -> list[NetworkImport]:
         return self._loop_thread.run_until_complete(self._store.list_pending_dispatches())
 
-    def list_cancelled(self) -> list[NetworkImport]:
-        return self._loop_thread.run_until_complete(self._store.list_cancelled())
+    def list_cancelled_to_clean_up(self) -> list[NetworkImport]:
+        return self._loop_thread.run_until_complete(self._store.list_cancelled_to_clean_up())
 
     def mark_running(self, import_id: str) -> ImportStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(import_id))
@@ -500,6 +500,9 @@ class SyncImportStore:
 
     def mark_cancelled(self, import_id: str) -> ImportStatus:
         return self._loop_thread.run_until_complete(self._store.mark_cancelled(import_id))
+
+    def mark_cleaned_up(self, import_id: str) -> None:
+        self._loop_thread.run_until_complete(self._store.mark_cleaned_up(import_id))
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return self._loop_thread.run_until_complete(self._store.record_outcome(import_id, outcome))

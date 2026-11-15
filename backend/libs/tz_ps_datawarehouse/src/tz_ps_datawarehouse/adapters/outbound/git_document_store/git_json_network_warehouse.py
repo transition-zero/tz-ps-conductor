@@ -1834,8 +1834,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             current_sha = held.find(current_ref)
             if current_sha is None:
                 raise_logged(logger, NetworkNotFoundError(key))
-            self._validate_expected_version(key, expected_version_id, VersionId(current_sha))
             self._validate_current_import(key, expected_import_id, current_sha)
+            self._validate_expected_version(key, expected_version_id, VersionId(current_sha))
             version_refs = held.list_under(
                 GitJsonNetworkWarehouse.build_network_versions_prefix(project, name)
             )
@@ -1903,7 +1903,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return
         if self._reads.read_commit_metadata(current_sha).authoring_import_id != expected_import_id:
             current = VersionId(current_sha)
-            raise_logged(logger, VersionConflictError(key, current, current))
+            raise_logged(
+                logger,
+                VersionConflictError(key, current, current, expected_import_id=expected_import_id),
+            )
 
     def list_aliases(self) -> list[NetworkAlias]:
         return _git_network_rename.read_aliases(self._root)

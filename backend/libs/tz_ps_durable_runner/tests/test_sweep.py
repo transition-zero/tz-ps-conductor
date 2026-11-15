@@ -335,6 +335,22 @@ def test_a_cancelled_import_whose_outcome_step_failed_every_attempt_has_its_netw
     assert import_steps.discarded == [import_id]
 
 
+def test_a_cancelled_import_whose_workflow_still_runs_is_left_to_its_outcome_step(
+    imports: ImportStore, import_steps: ImportSteps
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    DbosImportExecutor(imports).submit_import(import_id)
+    assert import_steps.started.wait(timeout=_TIMEOUT_SECONDS)
+    imports.mark_cancelled(import_id)
+
+    # Act
+    discarded = discard_networks_of_cancelled_imports(imports, import_steps)
+
+    # Assert
+    assert (discarded, import_steps.discarded) == ([], [])
+
+
 def test_a_cancelled_import_the_sweep_cannot_discard_leaves_the_rest_discarded(
     imports: ImportStore,
 ) -> None:

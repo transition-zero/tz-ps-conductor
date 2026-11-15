@@ -447,8 +447,8 @@ class ThreadedImportStore:
     async def list_pending_dispatches(self) -> list[NetworkImport]:
         return await to_thread(self._store.list_pending_dispatches)
 
-    async def list_cancelled(self) -> list[NetworkImport]:
-        return await to_thread(self._store.list_cancelled)
+    async def list_cancelled_to_clean_up(self) -> list[NetworkImport]:
+        return await to_thread(self._store.list_cancelled_to_clean_up)
 
     async def mark_running(self, import_id: str) -> ImportStatus:
         return await to_thread(self._store.mark_running, import_id)
@@ -458,6 +458,9 @@ class ThreadedImportStore:
 
     async def mark_cancelled(self, import_id: str) -> ImportStatus:
         return await to_thread(self._store.mark_cancelled, import_id)
+
+    async def mark_cleaned_up(self, import_id: str) -> None:
+        await to_thread(self._store.mark_cleaned_up, import_id)
 
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return await to_thread(self._store.record_outcome, import_id, outcome)

@@ -960,7 +960,8 @@ class NetworkWarehouse(Protocol):
         False.
 
         Raises NetworkNotFoundError if absent, and VersionConflictError when either guard
-        fails; a refused delete deletes nothing.
+        fails, the import's first, so that refusal says the network was replaced; a refused
+        delete deletes nothing.
         """
         ...
 

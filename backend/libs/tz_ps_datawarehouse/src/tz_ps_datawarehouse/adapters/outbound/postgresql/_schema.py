@@ -402,6 +402,7 @@ IMPORTS = Table(
     # JSON text, as on SQLite, so both read it with one codec.
     Column("warnings", Text, nullable=True),
     Column("dropped_warnings", Integer, nullable=False, server_default="0"),
+    Column("cleaned_up_at", DateTime(timezone=True), nullable=True),
 )
 
 WORKFLOW_RUNS = Table(

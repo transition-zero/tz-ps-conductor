@@ -234,13 +234,17 @@ class NetworkImports:
         # Even a failure may follow a save: a replayed save step finds the staged file the
         # cancel deleted, and fails.
         if recorded is RecordResult.CANCELLED:
-            self._delete_saved_network(import_id, request)
+            self._discard_network_of_cancelled(import_id, request)
         self.staging.discard(request.staged_file)
 
     def discard_cancelled_network(self, import_id: str) -> None:
         cancelled = self.store.get(import_id)
         if cancelled.status is ImportStatus.CANCELLED:
-            self._delete_saved_network(import_id, cancelled.request)
+            self._discard_network_of_cancelled(import_id, cancelled.request)
+
+    def _discard_network_of_cancelled(self, import_id: str, request: ImportRequest) -> None:
+        self._delete_saved_network(import_id, request)
+        self.store.mark_cleaned_up(import_id)
 
     def _stop_unless_running(self, import_id: str, status: ImportStatus) -> ImportStatus:
         if status is not ImportStatus.RUNNING:

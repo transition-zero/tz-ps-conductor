@@ -105,11 +105,11 @@ class PostgresqlImportStore(AsyncImportStore):
         logger.debug("listed pending import dispatches: %d found", len(pending))
         return pending
 
-    async def list_cancelled(self) -> list[NetworkImport]:
+    async def list_cancelled_to_clean_up(self) -> list[NetworkImport]:
         async with self._engine.connect() as connection:
-            rows = await connection.execute(_STATEMENTS.build_cancelled_query())
+            rows = await connection.execute(_STATEMENTS.build_cancelled_to_clean_up_query())
             cancelled = [build_import(row) for row in rows]
-        logger.debug("listed cancelled imports: %d found", len(cancelled))
+        logger.debug("listed cancelled imports to clean up: %d found", len(cancelled))
         return cancelled
 
     async def mark_running(self, import_id: str) -> ImportStatus:
@@ -132,6 +132,13 @@ class PostgresqlImportStore(AsyncImportStore):
                 return (await _get_import(connection, import_id)).status
         logger.info("import %r is cancelled", import_id)
         return ImportStatus.CANCELLED
+
+    async def mark_cleaned_up(self, import_id: str) -> None:
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(_STATEMENTS.build_cleaned_up(import_id))).rowcount:
+                await _get_import(connection, import_id)
+                return
+        logger.info("cancelled import %r is cleaned up", import_id)
 
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         advance = _STATEMENTS.build_outcome(import_id, outcome)

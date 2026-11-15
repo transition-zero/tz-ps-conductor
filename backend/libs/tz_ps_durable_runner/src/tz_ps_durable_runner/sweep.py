@@ -109,9 +109,13 @@ def submit_stranded_imports(store: ImportStore, steps: ImportSteps) -> list[str]
 
 
 def discard_networks_of_cancelled_imports(store: ImportStore, steps: ImportSteps) -> list[str]:
-    """Reads every cancelled import, since the store keeps no mark of a cleanup done."""
+    """Reads only the cancelled imports not yet marked cleaned up. One whose workflow can
+    still run is left to its outcome step: its save may not have happened yet, so finding
+    no network here would mark it cleaned up too soon."""
     discarded = []
-    for cancelled in store.list_cancelled():
+    for cancelled in store.list_cancelled_to_clean_up():
+        if _can_still_run(cancelled):
+            continue
         try:
             steps.discard_cancelled_network(cancelled.import_id)
         except Exception:
@@ -122,6 +126,13 @@ def discard_networks_of_cancelled_imports(store: ImportStore, steps: ImportSteps
             continue
         discarded.append(cancelled.import_id)
     return discarded
+
+
+def _can_still_run(cancelled: NetworkImport) -> bool:
+    if cancelled.workflow_id is None:
+        return False
+    status = DBOS.get_workflow_status(cancelled.workflow_id)
+    return status is not None and _is_recoverable(status)
 
 
 def _sweep_import(

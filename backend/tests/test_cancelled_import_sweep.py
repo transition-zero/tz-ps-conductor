@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_durable_runner import discard_networks_of_cancelled_imports
-from tz_ps_models import ImportRequest
+from tz_ps_models import ImportOutcome, ImportRequest, VersionId
 
 from tests.support.durable_import_child import FIXTURE, NETWORK, PROJECT, build_network_imports
 from tz_ps_composer import NetworkImports, Project
@@ -28,6 +28,12 @@ def _save_then_cancel(imports: NetworkImports) -> str:
 
 
 def _save_while_running(imports: NetworkImports) -> str:
+    import_id = _start(imports)
+    _import(imports.projects.get(PROJECT), import_id)
+    return import_id
+
+
+def _start(imports: NetworkImports) -> str:
     request = ImportRequest(
         project=PROJECT,
         name=NETWORK,
@@ -37,7 +43,6 @@ def _save_while_running(imports: NetworkImports) -> str:
     )
     import_id = imports.store.submit(request).import_id
     imports.store.mark_running(import_id)
-    _import(imports.projects.get(PROJECT), import_id)
     return import_id
 
 
@@ -108,3 +113,64 @@ def test_a_running_import_s_network_is_not_discarded(imports: NetworkImports) ->
 
     # Assert
     assert imports.projects.get(PROJECT).has_network(NETWORK)
+
+
+def test_a_second_start_up_does_not_read_an_import_whose_network_the_first_deleted(
+    imports: NetworkImports,
+) -> None:
+    # Arrange
+    import_id = _save_then_cancel(imports)
+    assert discard_networks_of_cancelled_imports(imports.store, imports) == [import_id]
+
+    # Act
+    discarded = discard_networks_of_cancelled_imports(imports.store, imports)
+
+    # Assert
+    assert discarded == []
+
+
+def test_a_second_start_up_does_not_read_an_import_whose_network_the_first_kept(
+    imports: NetworkImports,
+) -> None:
+    # Arrange
+    import_id = _save_then_cancel(imports)
+    held = imports.projects.get(PROJECT).get_network(NETWORK)
+    held.description = "Edited by hand"
+    held.save(title="Edited by hand")
+    assert discard_networks_of_cancelled_imports(imports.store, imports) == [import_id]
+
+    # Act
+    discarded = discard_networks_of_cancelled_imports(imports.store, imports)
+
+    # Assert
+    assert discarded == []
+
+
+def test_a_second_start_up_does_not_read_an_import_cancelled_before_its_save(
+    imports: NetworkImports,
+) -> None:
+    # Arrange
+    import_id = _start(imports)
+    imports.store.mark_cancelled(import_id)
+    assert discard_networks_of_cancelled_imports(imports.store, imports) == [import_id]
+
+    # Act
+    discarded = discard_networks_of_cancelled_imports(imports.store, imports)
+
+    # Assert
+    assert discarded == []
+
+
+def test_the_sweep_does_not_read_an_import_whose_outcome_step_deleted_its_network(
+    imports: NetworkImports,
+) -> None:
+    # Arrange
+    import_id = _save_then_cancel(imports)
+    imports.record_outcome(import_id, ImportOutcome.build_success(VersionId("v1")))
+    assert not imports.projects.get(PROJECT).has_network(NETWORK)
+
+    # Act
+    discarded = discard_networks_of_cancelled_imports(imports.store, imports)
+
+    # Assert
+    assert discarded == []

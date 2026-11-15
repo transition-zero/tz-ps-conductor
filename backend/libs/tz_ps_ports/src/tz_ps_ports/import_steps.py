@@ -31,12 +31,14 @@ class ImportSteps(Protocol):
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         """Record the outcome, and only then delete the staged file. An outcome a cancel
         refused deletes the network it saved, so the name is free, unless the network holds
-        a version another write added, up to the delete itself. A call that raised is made
-        again with the same outcome, so each part must be safe to repeat."""
+        a version another write added, up to the delete itself, and then marks the import
+        cleaned up. A call that raised is made again with the same outcome, so each part
+        must be safe to repeat."""
         ...
 
     def discard_cancelled_network(self, import_id: str) -> None:
         """The delete ``record_outcome`` makes for a cancelled import, under the same guard,
-        for an outcome step that never completed it. Does nothing for an import that is not
-        cancelled, or whose network is gone; safe to repeat."""
+        for an outcome step that never completed it, and the same mark. Call it only for an
+        import whose workflow will not run again, since a save still to come would follow
+        the mark. Does nothing for an import that is not cancelled; safe to repeat."""
         ...

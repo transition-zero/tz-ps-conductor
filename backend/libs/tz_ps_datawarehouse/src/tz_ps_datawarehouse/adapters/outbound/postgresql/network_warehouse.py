@@ -767,8 +767,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> None:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
-            _validate_expected_version(key, expected_version_id, network)
             await _validate_current_import(connection, key, expected_import_id, network)
+            _validate_expected_version(key, expected_version_id, network)
             hide = build_hide_statement().where(NETWORK.c.network_id == network.network_id)
             await connection.execute(hide)
         logger.info("deleted network %r (project %r)", key.name, key.project)
@@ -908,7 +908,11 @@ async def _validate_current_import(
         )
     )
     if found.scalar_one() != expected_import_id:
-        _raise_version_conflict(key, None, network)
+        current = VersionId(str(network.current_version_number))
+        raise_logged(
+            logger,
+            VersionConflictError(key, current, current, expected_import_id=expected_import_id),
+        )
 
 
 def _raise_version_conflict(

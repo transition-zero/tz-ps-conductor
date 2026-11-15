@@ -1727,6 +1727,19 @@ class TestDelete:
             stored.delete(KEY, expected_version_id=read, expected_import_id="import-1")
         assert stored.get_record(KEY).version.version_id == replacement
 
+    def test_a_delete_refused_for_its_import_says_another_write_replaced_the_network(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.delete(KEY)
+        read = stored.add(_network(), "imported", authoring_import_id="import-1").version_id
+        stored.delete(KEY)
+        stored.add(_network(), "added again", authoring_import_id="import-2")
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError, match="replaced by another import"):
+            stored.delete(KEY, expected_version_id=read, expected_import_id="import-1")
+
     def test_a_delete_naming_an_import_that_did_not_write_the_current_version_is_refused(
         self, stored: NetworkWarehouse
     ) -> None:

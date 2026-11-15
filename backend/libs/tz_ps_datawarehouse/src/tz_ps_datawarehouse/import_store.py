@@ -36,9 +36,9 @@ class ImportStore(Protocol):
         the workflow id: an import nothing claimed is one the start-up sweep must submit."""
         ...
 
-    def list_cancelled(self) -> list[NetworkImport]:
-        """The cancelled imports, in submission order. The start-up sweep reads it to delete
-        a network whose cancel's cleanup never ran."""
+    def list_cancelled_to_clean_up(self) -> list[NetworkImport]:
+        """The cancelled imports not marked cleaned up, in submission order. The start-up
+        sweep reads it to delete a network whose cancel's clean-up never ran."""
         ...
 
     def mark_running(self, import_id: str) -> ImportStatus:
@@ -55,6 +55,12 @@ class ImportStore(Protocol):
     def mark_cancelled(self, import_id: str) -> ImportStatus:
         """Ends a queued or running import as cancelled, with no outcome, and answers the
         status it holds after the call. A finished import is left as it is."""
+        ...
+
+    def mark_cleaned_up(self, import_id: str) -> None:
+        """Records that nothing is left to delete for a cancelled import: its network was
+        deleted, kept for a version another write added, or never saved. An import that is
+        not cancelled is left as it is, and a repeat keeps the first mark."""
         ...
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
@@ -78,12 +84,14 @@ class AsyncImportStore(Protocol):
 
     async def list_pending_dispatches(self) -> list[NetworkImport]: ...
 
-    async def list_cancelled(self) -> list[NetworkImport]: ...
+    async def list_cancelled_to_clean_up(self) -> list[NetworkImport]: ...
 
     async def mark_running(self, import_id: str) -> ImportStatus: ...
 
     async def mark_saving(self, import_id: str) -> ImportStatus: ...
 
     async def mark_cancelled(self, import_id: str) -> ImportStatus: ...
+
+    async def mark_cleaned_up(self, import_id: str) -> None: ...
 
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult: ...

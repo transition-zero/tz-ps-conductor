@@ -45,11 +45,14 @@ class ImportStatements:
             select(imports).where(imports.c.status.in_(_LIVE_STATUSES)).order_by(imports.c.sequence)
         )
 
-    def build_cancelled_query(self) -> Select[Any]:
+    def build_cancelled_to_clean_up_query(self) -> Select[Any]:
         imports = self._imports
         return (
             select(imports)
-            .where(imports.c.status == ImportStatus.CANCELLED.value)
+            .where(
+                imports.c.status == ImportStatus.CANCELLED.value,
+                imports.c.cleaned_up_at.is_(None),
+            )
             .order_by(imports.c.sequence)
         )
 
@@ -104,6 +107,18 @@ class ImportStatements:
                 "phase": None,
                 "finished_at": self._build_now(),
             },
+        )
+
+    def build_cleaned_up(self, import_id: str) -> Update:
+        imports = self._imports
+        return (
+            imports.update()
+            .where(
+                imports.c.import_id == import_id,
+                imports.c.status == ImportStatus.CANCELLED.value,
+                imports.c.cleaned_up_at.is_(None),
+            )
+            .values(cleaned_up_at=self._build_now())
         )
 
     def build_outcome(self, import_id: str, outcome: ImportOutcome) -> Update:
