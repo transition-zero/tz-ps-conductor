@@ -4,15 +4,22 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename, _paths
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    has_json_project,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+    JsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
@@ -22,6 +29,8 @@ from tz_ps_models import (
     NetworkModel,
     Parameter,
     ProjectModel,
+    WorkflowKey,
+    WorkflowSave,
 )
 
 OLD = NetworkKey(project="acme", name="baseline")
@@ -163,3 +172,38 @@ def test_an_intent_finished_between_listing_and_reading_is_skipped(
 
     # Assert
     assert intents == []
+
+
+def _open_workflows(root: Path) -> JsonWorkflowWarehouse:
+    return JsonWorkflowWarehouse(root, partial(has_json_project, root))
+
+
+def _save(key: WorkflowKey, code_hash: str, title: str) -> WorkflowSave:
+    return WorkflowSave(key=key, code_hash=code_hash, title=title)
+
+
+def test_a_version_saved_while_a_stopped_project_rename_is_pending_survives_the_roll_forward(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The move writes the destination and then deletes the source. A stop between the two
+    leaves both, and the save that follows lands on the destination; the roll-forward must
+    not put the source's older document back over it."""
+    # Arrange
+    old_key = WorkflowKey(OLD.project, "raise-gas")
+    new_key = WorkflowKey(NEW.project, "raise-gas")
+    projects, _ = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    workflows = _open_workflows(tmp_path)
+    workflows.add(_save(old_key, "a" * 64, "First"))
+    with monkeypatch.context() as patch:
+        patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+    first = workflows.get(new_key)
+    workflows.save(_save(new_key, "b" * 64, "Second"), expected_version_id=first.version.version_id)
+
+    # Act
+    _open(tmp_path)
+
+    # Assert
+    assert [version.title for version in workflows.list_versions(new_key)] == ["First", "Second"]
