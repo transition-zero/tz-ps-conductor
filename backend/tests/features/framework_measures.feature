@@ -17,8 +17,8 @@ Feature: Publishing the measures and built-ins a derived value may call
       | withdrawal         | MWh      | components, time |
       | capex              | currency | components       |
       | opex               | currency | components, time |
-      | start_up_cost      | currency | components, time |
-      | shut_down_cost     | currency | components, time |
+      | start_up_opex      | currency | components, time |
+      | shut_down_opex     | currency | components, time |
       | revenue            | currency | components, time |
       | load_weighted_price | currency/MWh | components |
     And the framework's built-ins are
@@ -43,8 +43,8 @@ Feature: Publishing the measures and built-ins a derived value may call
       | withdrawal                | any                |
       | capex                     | any                |
       | opex                      | any                |
-      | start_up_cost             | any                |
-      | shut_down_cost            | any                |
+      | start_up_opex             | any                |
+      | shut_down_opex            | any                |
       | revenue                   | any                |
       | load_weighted_price       | Bus                |
     And the framework's built-ins have rows for
@@ -86,8 +86,8 @@ Feature: Publishing the measures and built-ins a derived value may call
       | withdrawal         | components? | The energy each component took out of the system in each timestep. |
       | capex              | components? | The capital cost of each component's capacity.                 |
       | opex               | components? | The operating cost of each component in each timestep.         |
-      | start_up_cost      | components? | The start-up cost each component paid in each timestep, which opex includes. |
-      | shut_down_cost     | components? | The shut-down cost each component paid in each timestep, which opex includes. |
+      | start_up_opex      | components? | The start-up cost each component paid in each timestep, which opex includes. |
+      | shut_down_opex     | components? | The shut-down cost each component paid in each timestep, which opex includes. |
       | revenue            | components? | What each component earned at the market price in each timestep. |
       | load_weighted_price | components? | Each bus's price over the horizon, weighted at each timestep by the objective weighting and by all that the bus withdraws. |
     And the framework's built-ins are described as

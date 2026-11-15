@@ -1342,10 +1342,10 @@
       "opex": {
         "over_time": true
       },
-      "start_up_cost": {
+      "start_up_opex": {
         "over_time": true
       },
-      "shut_down_cost": {
+      "shut_down_opex": {
         "over_time": true
       },
       "revenue": {

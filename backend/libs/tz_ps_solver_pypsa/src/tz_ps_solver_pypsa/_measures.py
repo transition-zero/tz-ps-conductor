@@ -35,11 +35,11 @@ _WEIGHTING_BY_MEASURE: dict[str, str | None] = {
     "supply": "generators",
     "withdrawal": "generators",
     "revenue": "objective",
-    "start_up_cost": None,
-    "shut_down_cost": None,
+    "start_up_opex": None,
+    "shut_down_opex": None,
 }
 
-_OPEX_PARTS = frozenset({"start_up_cost", "shut_down_cost"})
+_OPEX_PARTS = {"start_up_opex": "start_up_cost", "shut_down_opex": "shut_down_cost"}
 """Measures that are one cost type of ``opex``, read from PyPSA with ``cost_types``."""
 
 _OPEX_COST_TYPES_BY_WEIGHTING: dict[str | None, list[str]] = {
@@ -126,7 +126,7 @@ def _build_measure_frames(
             getattr(network.statistics, _STORAGE_STATISTICS[measure.name]), storage=True
         )
     elif measure.name in _OPEX_PARTS:
-        statistic = partial(network.statistics.opex, cost_types=[measure.name])
+        statistic = partial(network.statistics.opex, cost_types=[_OPEX_PARTS[measure.name]])
     else:
         statistic = getattr(network.statistics, measure.name)
     if measure.name in _LEFT_OUT:
@@ -134,7 +134,9 @@ def _build_measure_frames(
         statistic = partial(statistic, components=sorted(components - _LEFT_OUT[measure.name]))
     totals = statistic(groupby=_GROUPS, nice_names=False, drop_zero=False, round=0).dropna()
     if measure.name in _OPEX_PARTS:
-        totals = totals.reindex(_read_costed_components(network, measure.name), fill_value=0.0)
+        totals = totals.reindex(
+            _read_costed_components(network, _OPEX_PARTS[measure.name]), fill_value=0.0
+        )
     if totals.empty:
         return []
     frames = [_build_total_rows(measure.name, names, totals)]

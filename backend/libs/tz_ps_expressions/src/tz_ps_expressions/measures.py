@@ -126,14 +126,14 @@ MEASURES = (
         framework_units={CALLIOPE: COST},
     ),
     Measure(
-        "start_up_cost",
+        "start_up_opex",
         "The start-up cost each component paid in each timestep, which opex includes.",
         CURRENCY,
         True,
         frozenset({PYPSA}),
     ),
     Measure(
-        "shut_down_cost",
+        "shut_down_opex",
         "The shut-down cost each component paid in each timestep, which opex includes.",
         CURRENCY,
         True,

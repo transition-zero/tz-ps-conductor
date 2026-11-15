@@ -290,17 +290,17 @@ def test_start_up_and_shut_down_costs_are_stored_apart_and_opex_still_holds_them
         totals = dict(
             connection.execute(
                 "SELECT name, sum(value) FROM read_parquet('handover://run_values') "
-                "WHERE name IN ('opex', 'start_up_cost', 'shut_down_cost') "
+                "WHERE name IN ('opex', 'start_up_opex', 'shut_down_opex') "
                 "AND component_name = 'unit' AND timestep_index IS NULL GROUP BY name"
             ).fetchall()
         )
         per_timestep = connection.execute(
             "SELECT timestep_index, sum(value) FROM read_parquet('handover://run_values') "
-            "WHERE name = 'start_up_cost' AND component_name = 'unit' "
+            "WHERE name = 'start_up_opex' AND component_name = 'unit' "
             "AND timestep_index IS NOT NULL GROUP BY ALL ORDER BY timestep_index"
         ).fetchall()
-    assert totals["start_up_cost"] == pytest.approx(600.0, abs=SOLVE_NOISE)
-    assert totals["shut_down_cost"] == pytest.approx(400.0, abs=SOLVE_NOISE)
+    assert totals["start_up_opex"] == pytest.approx(600.0, abs=SOLVE_NOISE)
+    assert totals["shut_down_opex"] == pytest.approx(400.0, abs=SOLVE_NOISE)
     assert totals["opex"] == pytest.approx(1000.0, abs=SOLVE_NOISE)
     assert [value for _, value in per_timestep] == pytest.approx(
         [0.0, 300.0, 0.0, 300.0], abs=SOLVE_NOISE
@@ -308,8 +308,8 @@ def test_start_up_and_shut_down_costs_are_stored_apart_and_opex_still_holds_them
 
 
 @requires_pypsa
-@pytest.mark.parametrize("name", ["start_up_cost", "shut_down_cost"])
-def test_a_component_that_is_not_committable_has_zero_start_up_and_shut_down_cost_rows(
+@pytest.mark.parametrize("name", ["start_up_opex", "shut_down_opex"])
+def test_a_component_that_is_not_committable_has_zero_start_up_and_shut_down_opex_rows(
     solve_in_memory: Callable[[NetworkModel], NetworkHandover], name: str
 ) -> None:
     # Arrange
