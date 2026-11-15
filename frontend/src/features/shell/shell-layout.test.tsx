@@ -36,7 +36,7 @@ test("the breadcrumbs follow the route down to a network", async () => {
 	).toHaveAttribute("aria-current", "page");
 });
 
-test("on a type's page only the project's crumb shrinks to fit, and the network's is capped", async () => {
+test("on a type's page only the project's crumb shrinks to fit, and the network's and type's are capped", async () => {
 	// Arrange
 	const location =
 		"/projects/Iberia%202035/networks/iberia-base/components/generators";
@@ -57,7 +57,7 @@ test("on a type's page only the project's crumb shrinks to fit, and the network'
 	expect(project).toHaveClass("min-w-0");
 	expect(project).not.toHaveClass("shrink-0");
 	expect(network).toHaveClass("shrink-0", "max-w-[40%]");
-	expect(type).toHaveClass("shrink-0");
+	expect(type).toHaveClass("shrink-0", "max-w-[30%]");
 });
 
 test.each([

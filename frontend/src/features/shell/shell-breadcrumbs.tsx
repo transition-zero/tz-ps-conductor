@@ -160,7 +160,7 @@ export function ShellBreadcrumbs() {
 						</Crumb>
 					)}
 				{project !== undefined && name !== undefined && type !== undefined && (
-					<Crumb className="shrink-0">
+					<Crumb className="max-w-[30%] shrink-0">
 						<PickerCrumb
 							label={
 								<NetworkTypeLabel
