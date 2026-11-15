@@ -20,6 +20,7 @@ import {
 	screen,
 	userEvent,
 	waitFor,
+	within,
 } from "#/test/render";
 import { server } from "#/test/server";
 
@@ -158,7 +159,7 @@ describe("Built-in statistics", () => {
 		]);
 	});
 
-	test("the key columns are narrow enough for more measures to fit at 1440 px", async () => {
+	test("the key columns are narrow enough for eleven measures to fit at 1440 px, and a measure's name wraps rather than being cut", async () => {
 		// Arrange
 		arrangeRun();
 		arrangeMeasures();
@@ -171,8 +172,13 @@ describe("Built-in statistics", () => {
 		const width = (colId: string) =>
 			table.querySelector<HTMLElement>(`[role=columnheader][col-id='${colId}']`)
 				?.style.width;
-		expect(width("group:component_type")).toBe("150px");
-		expect(width("group:component")).toBe("150px");
+		expect(width("group:component_type")).toBe("120px");
+		expect(width("group:component")).toBe("120px");
+		const name = within(
+			table.querySelector<HTMLElement>("[col-id='measure:optimal_capacity']") ??
+				table,
+		).getByText("Optimal Capacity");
+		expect(name).not.toHaveClass("truncate");
 	});
 
 	test("a column shows every row in one unit, the one its largest value takes", async () => {
