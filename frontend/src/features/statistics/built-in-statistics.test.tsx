@@ -469,8 +469,8 @@ describe("Built-in statistics", () => {
 		// Assert
 		expect(screen.getByText("supply is still being computed.")).toBeVisible();
 		expect(rowsOf(table)).toEqual([
-			["Generator", "ES1-ccgt", "3.6"],
-			["Generator", "ES1-solar", "6.912"],
+			["Generator", "ES1-ccgt", "3.6", "—"],
+			["Generator", "ES1-solar", "6.912", "—"],
 		]);
 	});
 

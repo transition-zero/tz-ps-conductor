@@ -321,7 +321,10 @@ function MeasuresGrid({ measures: answered }: { measures: Measures }) {
 	const { columns, rows } = useMemo(() => {
 		const measures = {
 			...answered,
-			measures: answered.measures.filter(({ rows }) => rows.length > 0),
+			measures: answered.measures.filter(
+				({ name, rows }) =>
+					rows.length > 0 || answered.measures_computing.includes(name),
+			),
 		};
 		const { keys, rows, totals } = tabulate(measures);
 		const scales = scalesByUnit(measures.measures, totals);
