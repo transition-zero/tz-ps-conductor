@@ -45,7 +45,7 @@ _LIVE: Final = ("queued", "running")
 @dataclass
 class TenYearRunContext:
     run_id: str = ""
-    answers: dict[str, list[float]] = field(default_factory=dict)
+    answers: dict[str, list[tuple[float, float | None]]] = field(default_factory=dict)
 
 
 @pytest.fixture
@@ -104,7 +104,7 @@ def _(
     wait_until(has_ended, "the ten-year workflow run to end")
     ended = client.get(f"/api/workflow-runs/{run_id}").json()
     assert ended["status"] == "succeeded", ended
-    ten_year_run_context.answers["service"] = _read_solved_loads(get_workflow_run(run_id))
+    ten_year_run_context.answers["service"] = _read_each_year(get_workflow_run(run_id))
 
 
 @when(
@@ -118,20 +118,21 @@ def _(ten_year_run_context: TenYearRunContext, network: str) -> None:
         build_ten_years_workflow().run(project=_PROJECT, base=base), seconds=TIMEOUT_SECONDS
     )
     assert str(run.get_status()) == "succeeded", run.get_status()
-    ten_year_run_context.answers["notebook"] = _read_solved_loads(run)
+    ten_year_run_context.answers["notebook"] = _read_each_year(run)
 
 
-def _read_solved_loads(run: WorkflowRun) -> list[float]:
-    """The load each year solved with. A step output has no HTTP route of its own until
-    milestone 7, so both runs are read the same way, in this process."""
-    loads = []
+def _read_each_year(run: WorkflowRun) -> list[tuple[float, float | None]]:
+    """The load each year solved with, and the objective the solve answered. A step output
+    has no HTTP route of its own until milestone 7, so both runs are read the same way, in
+    this process."""
+    years = []
     for number in range(1, len(_YEARS) + 1):
         result = run.get_step_output(f"years/{number}/solve")
         assert isinstance(result, SolveResult)
-        value = result.network.model.find_value(_LOAD, "p_set")
-        assert isinstance(value, float)
-        loads.append(value)
-    return loads
+        load = result.network.model.find_value(_LOAD, "p_set")
+        assert isinstance(load, float)
+        years.append((load, result.objective))
+    return years
 
 
 @then("the ten-year run in the service gives the answer the run from the notebook gives")
@@ -143,4 +144,9 @@ def _(ten_year_run_context: TenYearRunContext) -> None:
 
 @then("the run in the service solved all ten years")
 def _(ten_year_run_context: TenYearRunContext) -> None:
-    assert len(ten_year_run_context.answers["service"]) == len(_YEARS)
+    years = ten_year_run_context.answers["service"]
+
+    assert len(years) == len(_YEARS)
+    # Two runs that both answered no objective would compare equal above while proving
+    # that no year solved.
+    assert all(objective is not None for _load, objective in years), years
