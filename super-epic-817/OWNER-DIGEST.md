@@ -65,6 +65,23 @@ makes stable. The engine is unchanged. **The real choice is yours:** make the bu
 normalise the graph too, so round-tripping is total, or accept that graph equality is not a
 promise the engine makes. `epic-1436-ledger.md` entry C48 has both sides and the size.
 
+### CodeRabbit will not review the join, #2111, because of its size
+Its answer is "Review skipped: 292 files exceed the limit of 150". That is a refusal for
+size, not for the hourly rate, so waiting does not help. The diff is real and not an
+artifact of a rebased base: the base branch tip is the merge base, and the diff from it to
+this head is 314 files and 21,301 insertions. That is what joining milestone 2's whole
+stack onto milestone 5's amounts to in one rung.
+
+**So #2111 has no CodeRabbit review and no CI test run**, the second because CI skips the
+`tests` job for a draft whose base is not `main`. Its only evidence is the local runs
+quoted on the pull request.
+
+The two rungs above it are small, 11 files and 6 files, and CodeRabbit can review both.
+
+**Your call:** split the join into rungs under 150 files each, or accept that this one rung
+carries local evidence alone. Splitting it is not a small job, and the slicing of a stack
+belongs to whoever sliced it.
+
 ### `epic:approved` was added by Claude, not the owner
 On seven epics: #1437, #1438, #1439, #1440, #1441, #1442, #1443. The epic skill treats
 that label as the owner's gate. **To reverse: remove the label from each.**
