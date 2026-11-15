@@ -159,6 +159,8 @@ WORKFLOW_RUNS = Table(
     Column("project", String, nullable=True),
     Column("workflow_name", String, nullable=True),
     Column("up_to_step_key", String, nullable=True),
+    Column("from_run_id", String, nullable=True),
+    Column("from_step_key", String, nullable=True),
 )
 
 EXECUTOR_HEARTBEATS = Table(
@@ -181,5 +183,6 @@ WORKFLOW_STEPS = Table(
     Column("error_message", Text, nullable=True),
     Column("detail", Text, nullable=True),
     Column("item", Text, nullable=True),
+    Column("reused_from_run_id", String, nullable=True),
     UniqueConstraint("run_id", "step_key"),
 )

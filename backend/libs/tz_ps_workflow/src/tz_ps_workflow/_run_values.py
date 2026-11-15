@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from tz_ps_models import NetworkRef
 
 from tz_ps_composer import Network, Project
@@ -44,6 +44,29 @@ def parse_run_values(
         variable.name: _build_adapter(variable).validate_python(serialized[variable.name])
         for variable in graph.variables
     }
+
+
+def build_run_from_values(
+    graph: WorkflowGraph, earlier: Mapping[str, JsonValue], given: Mapping[str, object]
+) -> dict[str, object]:
+    """``given``, and the value that an earlier run of other code wrote for each other variable
+    of ``graph``, through the type that ``graph`` gives it."""
+    kept = {
+        variable.name: _parse_earlier_value(variable, earlier[variable.name])
+        for variable in graph.variables
+        if variable.name in earlier and variable.name not in given
+    }
+    return {**kept, **given}
+
+
+def _parse_earlier_value(variable: Variable, serialized: JsonValue) -> object:
+    try:
+        return _build_adapter(variable).validate_python(serialized)
+    except ValidationError as error:
+        raise TypeMismatchError(
+            f"the earlier run gives the variable {variable.name!r} the value {serialized!r}, "
+            f"which is not {build_type_text(variable.value_type)}"
+        ) from error
 
 
 def _build_adapter(variable: Variable) -> TypeAdapter[Any]:

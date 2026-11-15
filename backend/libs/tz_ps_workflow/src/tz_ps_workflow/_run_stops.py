@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_workflow._step_keys import find_pass_number
+from tz_ps_workflow._step_keys import find_pass_number, iterate_keys_around
 from tz_ps_workflow.errors import StepKeyNotFoundError
 
 
@@ -24,6 +24,15 @@ class RunStop:
     def validate_not_stop(self, ended_key: str) -> None:
         if self.is_stop(ended_key):
             raise RunStoppedError(f"the run stopped after {ended_key!r}")
+
+    def holds_stop(self, reused_key: str) -> bool:
+        """True when the run stops after the reused row or after a row inside it, which a
+        reused pass or loop never runs."""
+        return self.step_key is not None and reused_key in iterate_keys_around(self.step_key)
+
+    def validate_not_stop_within(self, reused_key: str) -> None:
+        if self.holds_stop(reused_key):
+            raise RunStoppedError(f"the run stopped after {reused_key!r}")
 
     def validate_pass_count(self, loop_key: str, pass_count: int) -> None:
         """Called when the loop starts, because only then is its count of passes known."""

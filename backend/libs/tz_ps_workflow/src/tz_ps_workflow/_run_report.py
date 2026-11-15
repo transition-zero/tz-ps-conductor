@@ -82,6 +82,10 @@ class RunReport:
         with self._lock:
             return self._steps[step_key]
 
+    def list_steps(self) -> list[StepRecord]:
+        with self._lock:
+            return list(self._steps.values())
+
     def list_failed_steps(self) -> list[StepRecord]:
         with self._lock:
             return [step for step in self._steps.values() if step.status is StepStatus.FAILED]
@@ -123,6 +127,14 @@ class RunReport:
             status=StepStatus.INFEASIBLE,
             finished_at=_build_now(),
             detail=None if detail is None else normalise_storable_text(detail),
+        )
+
+    def record_row_reused(self, row_key: str, reused_from_run_id: str) -> None:
+        self._update_step(
+            row_key,
+            status=StepStatus.REUSED,
+            finished_at=_build_now(),
+            reused_from_run_id=reused_from_run_id,
         )
 
     def record_step_ended(self, step_key: str, ended: StepStatus) -> None:

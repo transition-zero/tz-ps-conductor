@@ -5,7 +5,13 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 from tz_ps_datawarehouse import ReservedProjectError, WorkflowRunStore
-from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
+from tz_ps_models import (
+    RequiredStep,
+    StepRecord,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
 
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import (
@@ -17,24 +23,71 @@ from tz_ps_composer.dependencies import (
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._names import build_python_name
+from tz_ps_workflow._recording_runs import build_recording_run_finder
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run import RunContents, WorkflowRun
 from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_solve_params
-from tz_ps_workflow._run_values import build_run_values, serialize_run_values
+from tz_ps_workflow._run_starts import RunStart, load_run_start
+from tz_ps_workflow._run_values import (
+    build_run_from_values,
+    build_run_values,
+    serialize_run_values,
+)
 from tz_ps_workflow._step_outputs import StepOutputs
-from tz_ps_workflow._stop_keys import validate_stop_key
+from tz_ps_workflow._stop_keys import validate_start_key, validate_stop_key
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
-from tz_ps_workflow.errors import TypeMismatchError
+from tz_ps_workflow.errors import EarlierRunNotEndedError, TypeMismatchError
 
 
 @dataclass(frozen=True)
 class RunArguments:
-    project: str
+    """``start`` is the start of a run from a step, which ``run_workflow_from`` checked."""
+
+    project: object
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     up_to: str | None
+    start: RunStart = RunStart(None)
+
+
+@dataclass(frozen=True)
+class RunFromArguments:
+    step_key: object
+    values: Mapping[str, object]
+    solve_params: SolveParamsByFramework | None
+    up_to: str | None
+
+
+def run_workflow_from(
+    graph: WorkflowGraph, earlier: object, arguments: RunFromArguments
+) -> WorkflowRun:
+    store = get_workflow_run_store()
+    record = _get_ended_record(store, earlier)
+    step_key = validate_start_key(graph, arguments.step_key)
+    start = load_run_start(store, graph, earlier_run_id=record.run_id, step_key=step_key)
+    outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
+    start.validate_earlier_outputs(graph, outputs)
+    request = record.request
+    values = build_run_from_values(graph, request.values, arguments.values)
+    solve_params = (
+        request.solve_params if arguments.solve_params is None else arguments.solve_params
+    )
+    run_arguments = RunArguments(request.project, values, solve_params, arguments.up_to, start)
+    return run_workflow(graph, run_arguments)
+
+
+def _get_ended_record(store: WorkflowRunStore, earlier: object) -> WorkflowRunRecord:
+    if not isinstance(earlier, WorkflowRun):
+        raise TypeMismatchError(f"the run starts from {earlier!r}, which is not a WorkflowRun")
+    record = store.get(earlier.run_id)
+    if not record.status.is_terminal:
+        raise EarlierRunNotEndedError(
+            f"the earlier run {record.run_id!r} is {record.status.value}, and a run from a step "
+            "reuses the outputs of a run that has ended"
+        )
+    return record
 
 
 def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
@@ -58,8 +111,10 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
         steps=steps,
         solve_params=run_params,
         up_to_step_key=up_to_step_key,
+        from_run_id=arguments.start.from_run_id,
+        from_step_key=arguments.start.step_key,
     )
-    store.create(run_id, request, executor_id=executor.executor_id)
+    record = store.create(run_id, request, executor_id=executor.executor_id)
     ended = build_run_end(run_id)
     try:
         executor.submit_workflow_run(run_id)
@@ -69,7 +124,7 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
         )
         set_run_end(run_id)
         raise
-    outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
+    outputs = _build_handle_outputs(store, record, graph)
     contents = RunContents(graph, values, run_params, outputs)
     return WorkflowRun(run_id, store, lambda: contents, ended)
 
@@ -86,9 +141,38 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
 
 
 def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
-    stored = load_stored_run(store.get(run_id), get_object_store())
-    outputs = stored.build_outputs(get_object_store())
+    record = store.get(run_id)
+    stored = load_stored_run(record, get_object_store())
+    outputs = _build_handle_outputs(store, record, stored.graph)
     return RunContents(stored.graph, stored.values, stored.solve_params, outputs)
+
+
+def _build_handle_outputs(
+    store: WorkflowRunStore, record: WorkflowRunRecord, graph: WorkflowGraph
+) -> StepOutputs:
+    own_steps = _OwnSteps(store, record.run_id)
+    finder = build_recording_run_finder(record, own_steps.list_steps, store)
+    return StepOutputs(record.run_id, get_object_store(), build_output_types(graph), finder)
+
+
+class _OwnSteps:
+    """The rows of one run, read again at each read until the run has ended, as a reused row
+    can come after the first."""
+
+    def __init__(self, store: WorkflowRunStore, run_id: str) -> None:
+        self._store = store
+        self._run_id = run_id
+        self._ended_steps: list[StepRecord] | None = None
+
+    def list_steps(self) -> list[StepRecord]:
+        if self._ended_steps is not None:
+            return self._ended_steps
+        # The status goes first, so the rows read after an end are the last rows of the run.
+        is_ended = self._store.get(self._run_id).status.is_terminal
+        steps = self._store.list_steps(self._run_id)
+        if is_ended:
+            self._ended_steps = steps
+        return steps
 
 
 def _validate_project(project: object) -> str:

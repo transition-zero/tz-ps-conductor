@@ -113,6 +113,20 @@ def test_a_created_run_reads_back_the_step_key_that_it_stops_after(
     assert store.get(_RUN).request.up_to_step_key == "years/7/solve"
 
 
+def test_a_created_run_reads_back_the_earlier_run_and_the_step_key_that_it_starts_from(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    request = _REQUEST.model_copy(update={"from_run_id": "run-0", "from_step_key": "years/8"})
+
+    # Act
+    store.create(_RUN, request, executor_id="executor-1")
+
+    # Assert
+    read = store.get(_RUN).request
+    assert (read.from_run_id, read.from_step_key) == ("run-0", "years/8")
+
+
 def test_a_second_run_with_one_id_is_refused(store: WorkflowRunStore) -> None:
     store.create(_RUN, _REQUEST, executor_id="executor-1")
 
@@ -332,6 +346,20 @@ def test_a_stopped_row_reads_back_stopped(store: WorkflowRunStore) -> None:
     assert store.list_steps(_RUN) == [stopped]
 
 
+def test_a_reused_row_reads_back_with_the_run_whose_output_it_reads(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    reused = _build_ended("years/7", StepStatus.REUSED, item=2031, reused_from_run_id="run-0")
+
+    # Act
+    store.record_steps(_RUN, [reused])
+
+    # Assert
+    assert store.list_steps(_RUN) == [reused]
+
+
 @pytest.mark.parametrize(
     "item",
     [
@@ -436,7 +464,7 @@ def test_a_batch_larger_than_one_statement_takes_is_recorded_in_order(
     store: WorkflowRunStore,
 ) -> None:
     """SQLite takes 32766 bound values in one statement, asyncpg 32767, and a step row binds
-    9."""
+    10."""
     # Arrange
     store.create(_RUN, _REQUEST, executor_id="executor-1")
     steps = [_build_running(f"raise-loop/{number}/raise") for number in range(1, 5001)]
