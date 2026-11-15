@@ -78,6 +78,14 @@ class RunReport:
         if cancelled:
             self._store.record_steps(self._run_id, cancelled)
 
+    def get_step(self, step_key: str) -> StepRecord:
+        with self._lock:
+            return self._steps[step_key]
+
+    def list_failed_steps(self) -> list[StepRecord]:
+        with self._lock:
+            return [step for step in self._steps.values() if step.status is StepStatus.FAILED]
+
     def write_steps(self) -> None:
         with self._write_lock:
             unwritten = self._list_unwritten()

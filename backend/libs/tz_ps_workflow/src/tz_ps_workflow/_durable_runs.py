@@ -5,7 +5,7 @@ from typing import Final
 
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import WorkflowRunRecord, WorkflowRunStatus
-from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
+from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder, set_log_context
 
 from tz_ps_workflow._engine import EngineModule, EngineRun, run_to_end
 from tz_ps_workflow._registry import discover_steps
@@ -37,17 +37,18 @@ class WorkflowEngine:
 
     def run(self, run_id: str, recorder: StepRecorder) -> None:
         store = self._store
-        record = _read_record(store, run_id)
-        if record.status.is_terminal:
-            return
-        try:
-            stored = load_stored_run(record, self._object_store)
-            _run_stored(stored, store, self._object_store, recorder)
-        except StepNotRecordedError:
-            raise
-        except Exception as fault:
-            # An escape would leave the run queued or running for good.
-            _record_fault(store, record, fault)
+        with set_log_context(workflow_run=run_id):
+            record = _read_record(store, run_id)
+            if record.status.is_terminal:
+                return
+            try:
+                stored = load_stored_run(record, self._object_store)
+                _run_stored(stored, store, self._object_store, recorder)
+            except StepNotRecordedError:
+                raise
+            except Exception as fault:
+                # An escape would leave the run queued or running for good.
+                _record_fault(store, record, fault)
 
     def find_missing_step_package(self, run_id: str) -> str | None:
         registry = discover_steps()
