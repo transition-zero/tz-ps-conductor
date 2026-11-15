@@ -60,8 +60,15 @@ class RunHistorySweep:
         self._thread.start()
 
     def stop(self) -> None:
+        """A sweep still running when the wait ends outlives every dependency the shutdown
+        goes on to stop, so it is logged rather than left silent."""
         self._stopped.set()
         self._thread.join(timeout=_STOP_SECONDS)
+        if self._thread.is_alive():
+            logger.warning(
+                "a run history sweep is still running %.0f seconds after it was stopped",
+                _STOP_SECONDS,
+            )
 
     def _run(self) -> None:
         while not self._stopped.is_set():

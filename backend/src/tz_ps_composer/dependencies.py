@@ -594,11 +594,13 @@ def start_run_history_sweep() -> None:
 
 
 def stop_run_history_sweep() -> None:
-    """The stopped sweep is kept, not cleared, so ``is_run_history_sweep_running`` answers
-    for the thread itself: a cleared handle would read as stopped while the thread ran on."""
+    """Waits outside ``_lock``, because each deletion reads the runner from here: a stop
+    holding the lock would block the sweep it is waiting for. The stopped sweep is kept,
+    not cleared, so ``is_run_history_sweep_running`` answers for the thread itself."""
     with _lock:
-        if _run_history_sweep is not None:
-            _run_history_sweep.stop()
+        sweep = _run_history_sweep
+    if sweep is not None:
+        sweep.stop()
 
 
 def is_run_history_sweep_running() -> bool:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 
@@ -12,13 +14,16 @@ from fastapi.testclient import TestClient
 from tz_ps_http.app import build_app
 from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
 
-from tests.support.waits import wait_until
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
+from tz_ps_composer import run_history
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_config,
     get_run_retention,
+    get_runner,
     get_workflow_run_store,
+    get_workflow_runs,
     is_run_history_sweep_running,
     start_root_lock,
     start_run_history_sweep,
@@ -29,6 +34,10 @@ from tz_ps_composer.run_history import RETENTION_BY_PLAN, Plan, RunHistoryConfig
 _REQUEST = WorkflowRunRequest(project="Demo", workflow_name="raise-gas", code_hash="abc", values={})
 
 _A_SHORT_INTERVAL = 0.05
+
+_LONG_ENOUGH_FOR_THE_STOP_TO_START = 0.3
+
+_LONGER_THAN_THE_STOP_WAIT = 1.0
 
 
 class _Captured(logging.Handler):
@@ -105,9 +114,13 @@ def test_the_sweep_says_how_many_runs_it_deleted(
 
     with _capturing("tz_ps_workflow._durable_runs") as captured:
         start_run_history_sweep()
-        wait_until(lambda: get_workflow_run_store().read_count() == 1, "the first run to go")
+        # The record goes before the line, so a wait on the count can end between the two.
+        wait_until(
+            lambda: any("deleted 1 expired workflow run" in line for line in captured.messages),
+            "the deletion to be logged",
+        )
 
-    assert any("deleted 1 expired workflow run" in message for message in captured.messages)
+    assert get_workflow_run_store().read_count() == 1
 
 
 def test_a_process_that_holds_no_root_lock_starts_no_sweep(
@@ -199,3 +212,70 @@ def test_a_running_api_sweeps_and_stops_sweeping_when_it_shuts_down(
         assert is_run_history_sweep_running()
 
     assert not is_run_history_sweep_running()
+
+
+def test_a_sweep_reaching_the_composition_root_still_stops(
+    monkeypatch: pytest.MonkeyPatch, default_storage: Mapping[str, object]
+) -> None:
+    """Each deletion reads the runner from the composition root, so the sweep thread takes
+    the root's lock. A stop that held that lock while it waited would wait out its whole
+    timeout and leave the thread running into the shutdown that follows."""
+    _use_config(monkeypatch, default_storage, {"sweep_seconds": _A_SHORT_INTERVAL})
+    start_root_lock()
+    about_to_read_the_root = _sweep_through_the_composition_root(monkeypatch)
+    start_run_history_sweep()
+    assert about_to_read_the_root.wait(timeout=TIMEOUT_SECONDS)
+
+    stop_run_history_sweep()
+
+    assert not is_run_history_sweep_running()
+
+
+def _sweep_through_the_composition_root(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """A sweep that says it is about to read the runner, waits long enough for the stop to
+    start, and then reads it. The order is what the test needs: the sweep must ask for the
+    root's lock while the stop holds it."""
+    about_to_read_the_root = threading.Event()
+    engine = get_workflow_runs()
+    assert engine is not None
+
+    def discard_through_the_root(*arguments: object, **keywords: object) -> list[str]:
+        about_to_read_the_root.set()
+        time.sleep(_LONG_ENOUGH_FOR_THE_STOP_TO_START)
+        get_runner()
+        return []
+
+    monkeypatch.setattr(engine, "discard_expired_runs", discard_through_the_root)
+    return about_to_read_the_root
+
+
+def test_a_sweep_that_outlives_its_stop_is_logged(
+    monkeypatch: pytest.MonkeyPatch, default_storage: Mapping[str, object]
+) -> None:
+    """The shutdown goes on to stop the runner and the persistence that the sweep still
+    holds, so a sweep that outlives its stop must not pass in silence."""
+    _use_config(monkeypatch, default_storage, {"sweep_seconds": _A_SHORT_INTERVAL})
+    start_root_lock()
+    monkeypatch.setattr(run_history, "_STOP_SECONDS", _A_SHORT_INTERVAL)
+    started = _sweep_that_outlives_its_stop(monkeypatch)
+    start_run_history_sweep()
+    assert started.wait(timeout=TIMEOUT_SECONDS)
+
+    with _capturing("tz_ps_composer.run_history") as captured:
+        stop_run_history_sweep()
+
+    assert any("still running" in message for message in captured.messages)
+
+
+def _sweep_that_outlives_its_stop(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    started = threading.Event()
+    engine = get_workflow_runs()
+    assert engine is not None
+
+    def discard_slowly(*arguments: object, **keywords: object) -> list[str]:
+        started.set()
+        time.sleep(_LONGER_THAN_THE_STOP_WAIT)
+        return []
+
+    monkeypatch.setattr(engine, "discard_expired_runs", discard_slowly)
+    return started
