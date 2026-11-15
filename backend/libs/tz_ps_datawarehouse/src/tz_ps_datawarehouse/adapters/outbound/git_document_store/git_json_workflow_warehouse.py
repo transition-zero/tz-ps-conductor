@@ -42,11 +42,15 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         return f"{_REF_PREFIX}/{project_segment}/{name_segment}/current"
 
     def _delete_record(self, key: WorkflowKey, path: Path) -> None:
-        super()._delete_record(key, path)
+        """The ref goes first, the opposite order to ``_write_document``. A cascade that
+        stops here retries by listing documents, so a document removed first would leave a
+        ref nothing goes back for, and the next add at this key would commit onto the
+        deleted workflow's history."""
         ref = self._build_ref(key)
         held = _git.find_ref_sha(self._root, ref)
         if held is not None:
             _git.update_refs(self._root, [_git.RefUpdate(ref, _git.UNBORN, held)])
+        super()._delete_record(key, path)
 
     def _build_ref(self, key: WorkflowKey) -> str:
         return self.build_current_ref(encode_project_segment(key.project), encode_segment(key.name))
