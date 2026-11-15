@@ -238,7 +238,11 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         with record_lock(old_path):
             document = _parse(old_path)
             moved = document.model_copy(update={"project": new_project})
-            self._write_document(moved)
+            # A stop between the write and the delete leaves both documents, and a save can
+            # advance the destination before the roll-forward runs again. So a move that
+            # finds the destination there leaves it alone and only clears the source.
+            if not self._build_path(WorkflowKey(new_project, key.name)).exists():
+                self._write_document(moved)
             self._delete_record(key, old_path)
 
     def _build_path(self, key: WorkflowKey) -> Path:
