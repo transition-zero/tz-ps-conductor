@@ -25,7 +25,11 @@ function RootComponent() {
 				<ProductTips />
 				<RunEndTracking />
 				<SubmitOnModEnter />
-				<Toaster position="bottom-left" closeButton />
+				<Toaster
+					position="bottom-left"
+					offset={{ bottom: 96, left: 24 }}
+					closeButton
+				/>
 			</TooltipProvider>
 		</ThemeProvider>
 	);
