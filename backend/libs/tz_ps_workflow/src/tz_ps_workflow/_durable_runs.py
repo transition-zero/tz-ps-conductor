@@ -63,9 +63,28 @@ class WorkflowEngine:
         ):
             return False
         prefix = ObjectKey(build_run_prefix(run.run_id))
-        for key in list(self._object_store.iterate_keys_under(prefix)):
-            self._object_store.discard(key)
+        kept = self._discard_each_key_under(prefix)
+        if kept:
+            logger.error(
+                "the sweep could not discard %d object(s) of the workflow run %s, and the "
+                "listing of a later sweep leaves out a run that is marked deleted, so they "
+                "stay until someone removes them",
+                kept,
+                run.run_id,
+            )
         return True
+
+    def _discard_each_key_under(self, prefix: ObjectKey) -> int:
+        """Answers how many objects it could not discard. One key that raises must not stop
+        the keys after it, nor the runs after this one."""
+        kept = 0
+        for key in list(self._object_store.iterate_keys_under(prefix)):
+            try:
+                self._object_store.discard(key)
+            except Exception:
+                logger.exception("the sweep could not discard the object %s", key)
+                kept += 1
+        return kept
 
     def find_missing_step_package(self, run_id: str) -> str | None:
         registry = discover_steps()
