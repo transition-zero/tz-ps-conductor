@@ -39,7 +39,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._run_ends import build_run_end
-from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._step_outputs import OutputTypes, StepOutputs
 from tz_ps_workflow._stored_code import hash_module_text, write_module_text
 
 from tz_ps_composer.dependencies import (
@@ -217,6 +217,66 @@ def test_only_a_recorded_step_goes_through_the_recorder(
     assert get_workflow_run_store().get(run_id).status is WorkflowRunStatus.SUCCEEDED
 
 
+def _build_doubling(counted: types.ModuleType) -> Workflow:
+    body = (
+        LoopBody()
+        .add_step("double", counted.double, LoopInput(), path=Var("path"))
+        .set_finished_when(Output("double") > 5.0, value=Output("double"))
+    )
+    return (
+        Workflow("doubling")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_step("add", counted.add_one, Var("start"), path=Var("path"))
+        .add_loop_until("doubles", body=body, max_passes=5)
+    )
+
+
+def test_the_output_of_each_pass_and_of_its_loop_goes_through_the_recorder_after_the_pass(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    text = build_module_text(_build_doubling(counted)._graph, "doubling.py")
+    _store_code(text)
+    run_id = _create_run(text, {"start": 1.0, "path": str(tmp_path / "calls.txt")})
+    recorder = _KeepingRecorder()
+
+    # Act
+    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(run_id, recorder)
+
+    # Assert
+    assert list(recorder.kept) == [
+        "doubles/1/double",
+        "doubles/1",
+        "doubles/2/double",
+        "doubles/2",
+        "doubles",
+    ]
+    assert get_workflow_run(run_id).get_step_output("doubles/1") == 4.0
+
+
+def test_a_replay_writes_no_output_of_a_pass_or_of_its_loop(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    text = build_module_text(_build_doubling(counted)._graph, "doubling.py")
+    _store_code(text)
+    values: dict[str, object] = {"start": 1.0, "path": str(tmp_path / "calls.txt")}
+    recorder = _KeepingRecorder()
+    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+        _create_run(text, values), recorder
+    )
+
+    # Act
+    replayed = _create_run(text, values)
+    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(replayed, recorder)
+
+    # Assert
+    assert get_workflow_run_store().get(replayed).status is WorkflowRunStatus.SUCCEEDED
+    written = get_object_store().iterate_keys_under(ObjectKey(f"workflow-run/{replayed}"))
+    assert list(written) == []
+
+
 def test_the_recorder_keeps_the_json_record_of_each_output_and_never_the_output(
     counted: types.ModuleType, tmp_path: Path
 ) -> None:
@@ -231,7 +291,8 @@ def test_the_recorder_keeps_the_json_record_of_each_output_and_never_the_output(
 
     # Assert
     assert all(isinstance(record, str) for record in recorder.kept.values())
-    outputs = StepOutputs(run_id, get_object_store(), {"double": float, "halve": float})
+    output_types = OutputTypes({"double": float, "halve": float}, {})
+    outputs = StepOutputs(run_id, get_object_store(), output_types)
     read_back = {
         key: outputs.load_output(key, str(record)) for key, record in recorder.kept.items()
     }

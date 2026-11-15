@@ -7,6 +7,7 @@ import numbers
 import pkgutil
 import types
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final, Union, get_args, get_origin
 
@@ -15,6 +16,8 @@ from tz_ps_models import HandoverKeys, ObjectKey
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_composer import Network
+from tz_ps_workflow._loops import LoopResult
+from tz_ps_workflow._step_keys import is_pass_number, parse_step_key
 from tz_ps_workflow._step_objects import (
     build_handover_keys,
     build_handover_keys_with_run_values,
@@ -42,6 +45,10 @@ _FIELDS: Final = "fields"
 
 _PLAIN: Final = "plain"
 
+_LOOP_RESULT: Final = "loop_result"
+
+_IS_CONVERGED: Final = "is_converged"
+
 # A model's own config refuses a second one, so the annotation sits inside a tuple.
 _ARBITRARY_TYPES: Final = ConfigDict(arbitrary_types_allowed=True)
 
@@ -50,18 +57,31 @@ _ANY: Final[TypeAdapter[Any]] = TypeAdapter(Any)
 _UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
 
 
+@dataclass(frozen=True)
+class OutputTypes:
+    """``outputs`` holds, by id, the return type of each step and the output type of each
+    loop, and ``passed`` holds, by the id of each loop, the type that it passes from pass to
+    pass."""
+
+    outputs: Mapping[str, object]
+    passed: Mapping[str, object]
+
+    def get_output_type(self, step_key: str) -> Any:
+        *owners, last = parse_step_key(step_key)
+        if is_pass_number(last):
+            return self.passed[owners[-1]]
+        return self.outputs[last]
+
+
 class StepOutputs:
-    """The output of each RECORD step of one run, under
+    """The output of each RECORD step, each pass and each loop of one run, under
     ``workflow-run/<run_id>/<step key>/recorded/``: each ``Network`` as a handover, and the
     rest as one JSON object. Nothing is pickled."""
 
-    def __init__(
-        self, run_id: str, object_store: ObjectStore, output_types: Mapping[str, object]
-    ) -> None:
-        """``output_types`` holds the return type of each step, by step id."""
+    def __init__(self, run_id: str, object_store: ObjectStore, output_types: OutputTypes) -> None:
         self._run_id = run_id
         self._object_store = object_store
-        self._output_types: dict[str, Any] = dict(output_types)
+        self._output_types = output_types
 
     def write_output(self, step_key: str, output: object) -> str:
         """Answers the JSON record that it wrote, which ``load_output`` reads back."""
@@ -93,8 +113,7 @@ class StepOutputs:
         return _normalise_number(output, self._get_output_type(step_key))
 
     def _get_output_type(self, step_key: str) -> Any:
-        # Only a step of this run's workflow keeps an output, and its last key part is its id.
-        return self._output_types[step_key.rsplit("/", 1)[-1]]
+        return self._output_types.get_output_type(step_key)
 
     def _read_record(self, step_key: str) -> str:
         key = ObjectKey(f"{self._build_prefix(step_key)}/{_RECORD_FILE}")
@@ -124,9 +143,14 @@ def _build_adapter(output_type: Any) -> TypeAdapter[tuple[Any]]:
 
 
 def _build_not_recorded_error(step_key: str) -> StepOutputNotRecordedError:
+    if is_pass_number(parse_step_key(step_key)[-1]):
+        return StepOutputNotRecordedError(
+            f"the pass {step_key!r} has no recorded output: a pass keeps one when it ends, and a "
+            "run from an earlier release keeps none"
+        )
     return StepOutputNotRecordedError(
-        f"the step {step_key!r} has no recorded output: a RECOMPUTE step keeps none, and a "
-        "RECORD step keeps one when it answers"
+        f"the step {step_key!r} has no recorded output: a RECOMPUTE step keeps none, a RECORD "
+        "step keeps one when it answers, and a loop keeps one when it ends"
     )
 
 
@@ -137,7 +161,15 @@ def _write_value(value: object, declared_type: Any, prefix: str) -> JsonValue:
         return {_NETWORK: _write_network(value, prefix)}
     if isinstance(value, BaseModel):
         return {_MODEL: _write_model(value, declared_type, prefix)}
+    if isinstance(value, LoopResult):
+        return {_LOOP_RESULT: _write_loop_result(value, declared_type, prefix)}
     return {_PLAIN: serialize_plain_value(value, f"the step output at {prefix!r}")}
+
+
+def _write_loop_result(result: LoopResult[object], declared_type: Any, prefix: str) -> JsonValue:
+    (value_type,) = get_args(declared_type)
+    value = _write_value(result.value, value_type, f"{prefix}/{_VALUE}")
+    return {_VALUE: value, _IS_CONVERGED: result.is_converged}
 
 
 def _write_network(network: Network, prefix: str) -> JsonValue:
@@ -221,10 +253,17 @@ def _load_value(node: JsonValue, output_type: Any) -> object:
     if kind == _NETWORK:
         return Network.load_handover(HandoverKeys.model_validate(held))
     if kind == _MODEL:
-        assert isinstance(held, Mapping)
         return _load_model(held, output_type)
+    if kind == _LOOP_RESULT:
+        return _load_loop_result(held, output_type)
     (plain,) = _build_adapter(output_type).validate_python((held,))
     return plain
+
+
+def _load_loop_result(held: JsonValue, output_type: Any) -> LoopResult[object]:
+    assert isinstance(held, Mapping) and isinstance(held[_IS_CONVERGED], bool)
+    (value_type,) = get_args(output_type)
+    return LoopResult(_load_value(held[_VALUE], value_type), held[_IS_CONVERGED])
 
 
 def _load_field(node: JsonValue, output_type: Any, attributes: tuple[str, ...]) -> object:
@@ -248,9 +287,10 @@ def _get_model_field(held: JsonValue, output_type: Any, name: str) -> tuple[Json
     return fields[name], model_class.model_fields[name].annotation
 
 
-def _load_model(node: Mapping[str, JsonValue], output_type: Any) -> BaseModel:
+def _load_model(node: JsonValue, output_type: Any) -> BaseModel:
     """Does not validate, as a field validator must not run a second time and a field is
     stored by its name, not by its alias."""
+    assert isinstance(node, Mapping)
     class_name, fields = node[_CLASS], node[_FIELDS]
     assert isinstance(class_name, str) and isinstance(fields, Mapping)
     model_class = _get_model_class(class_name, output_type)
