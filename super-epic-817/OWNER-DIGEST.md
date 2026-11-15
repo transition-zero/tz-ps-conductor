@@ -15,11 +15,12 @@ Last updated 2026-11-15.
 ## 1. Decisions that need the owner, soonest first
 
 ### GitHub still holds the CFE commits, and only GitHub Support can purge them
-On 2026-11-15 the owner asked to "delete all trace of CFE" for legal reasons. The cause is
-`backend/libs/tz_ps_testing/src/tz_ps_testing/reference_247_cfe.py`: 319 lines taken from
-`PyPSA/247-cfe@7d4c55f:scripts/solve_network.py`, carrying a third-party copyright line of
-its own. Milestone 6's five rungs are rebuilt with clean history under new branch names,
-the old pull requests closed and the old branches deleted.
+On 2026-11-15 the owner asked to "delete all trace of CFE" for legal reasons. The cause was
+one test reference file of 319 lines, copied from an upstream repository and carrying a
+third-party copyright line of its own. **`epic-1440-ledger.md` entry C40 names that file
+and its upstream source; this digest does not, because this digest is pushed and that
+ledger is not.** Milestone 6's five rungs are rebuilt with clean history under new branch
+names, the old pull requests closed and the old branches deleted.
 
 **That is as far as a repository change reaches. Three things need you.**
 
@@ -39,8 +40,24 @@ the old pull requests closed and the old branches deleted.
 
 What the removal did reach: #1440 and its five sub-issues, #817, the one line on `main`
 (draft PR #2110), the shared spec line on milestone 1c's top rung, and the spec lines on
-milestones 3 and 8. All 120 open pull requests were checked; the only six that mention CFE
-are milestone 6's own, and five of those are replaced.
+milestones 3 and 8. Re-checked on 2026-11-15 at 22:36Z: of the 133 open pull requests, none
+mentions CFE; `main` holds none; and of 180 remote branch heads, the only one that does is
+`pr-assets`, which carries this digest.
+
+### This digest is itself a published reference to the study
+**You should know what I published and decide whether it stays.** The instruction to push
+this digest and the instruction to delete all trace of CFE arrived in one message, and they
+pull against each other: the digest cannot tell you what to decide without naming the
+subject. Eight of its lines name it.
+
+I have now removed the two identifiers that let a reader reconstruct what was taken and
+from where: the removed file's path, and its upstream repository, commit and file. Both
+stay in `epic-1440-ledger.md`, which is not committed. The rest of the naming is the word
+itself, in the headings and the decisions you need.
+
+**Removing them from the file does not remove them from the branch.** `pr-assets` holds
+them in its history from 2026-11-15, by the same rule as a pushed credential. If you open
+the GitHub Support request in the first decision above, name `pr-assets` in it as well.
 
 ### A legal question about the step library, which Claude did not answer
 The kept step library builds the study "from plain components, with a certificate bus in
