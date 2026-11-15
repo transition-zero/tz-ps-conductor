@@ -457,7 +457,7 @@ collect step needs a Python name that the verb rule allows.
   `ConditionStep.branch_input`.
 - **Option B: the word "sweep": `add_sweep`, `SweepBody`, `SweepInput`, `SweepValue`,
   `run_sweep`, `<id>_sweep`.** No name is near `Branch`. Cost: #817 says "branches", and
-  milestone 6 runs branches for CFE targets, which is not a sweep in the usual sense.
+  milestone 6 runs branches for supply targets, which is not a sweep in the usual sense.
 - **Option C: Option A, with `collect` as a new step verb.** The step is `collect_report`,
   beside `check`, `tally` and `slice`. Cost: a new row that the table says a verb must earn;
   `build_` already holds the meaning.
@@ -490,7 +490,7 @@ later epic and not made here. By Claude, on the owner's instruction.
 Each option reads its tuple from a literal in the code, as milestone 2 does.
 
 **Decided:** Option B. The generated body reads as plain Python with named parameters, and
-a set of more than one value needs no change later; milestone 6 sweeps a CFE target beside
+a set of more than one value needs no change later; milestone 6 sweeps a supply target beside
 a price. By Claude, on the owner's instruction.
 
 ### 3. How a replay finds the steps of parallel branches — **Decided**
