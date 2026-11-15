@@ -191,3 +191,23 @@ def test_a_delete_of_a_project_with_workflows_answers_409_project_has_workflows(
 
     assert answered.status_code == 409
     assert answered.json()["type"].endswith("/project-has-workflows")
+
+
+@pytest.mark.parametrize(
+    ("verb", "path", "body"),
+    [
+        ("post", _WORKFLOWS, {"title": "A\x00B", "workflow": _FORM}),
+        ("post", _WORKFLOWS, {"title": "A", "description": "A\x00B", "workflow": _FORM}),
+    ],
+    ids=["title", "description"],
+)
+def test_a_create_whose_stored_text_holds_the_nul_character_answers_422(
+    client: TestClient, verb: str, path: str, body: dict[str, Any]
+) -> None:
+    """Every stored text is checked at the request, so a NUL never reaches the warehouse,
+    where it would be a 500 from the model that stores it."""
+    del verb
+
+    answered = post(client, path, body)
+
+    assert answered.status_code == 422, answered.text
