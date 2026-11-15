@@ -7,6 +7,7 @@ import {
 import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListWorkflowRunNodesMockHandler } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
 import {
 	project,
@@ -510,12 +511,26 @@ test("the editor marks no node while the run is of another version", async () =>
 			}),
 		),
 	);
-	seedSolveDraft();
+	// The draft began on v1, and the stored workflow has moved on to v2. The graph on
+	// screen is the v1 draft, so a run of v2 is a run of another version, whatever version
+	// the stored workflow has reached.
+	localStorage.setItem(
+		draftKey("Demo", "new"),
+		JSON.stringify({
+			workflow: {
+				name: "new",
+				variables: [],
+				steps: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+			},
+			layout: {},
+			baseVersionId: "v1",
+		}),
+	);
 
 	// Act
 	renderEditorInRouter({
 		runId: "run-1",
-		runVersionId: "v1",
+		runVersionId: "v2",
 		currentVersionId: "v2",
 	});
 
@@ -577,3 +592,37 @@ test("the status poll stops when the run ends", () => {
 		false,
 	);
 });
+
+test("the editor says when the statuses could not be refreshed", async () => {
+	// Arrange
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowRunNodesMockHandler(
+			workflowRunNodes({
+				status: "running",
+				nodes: [workflowRunNode("solve", { status: "running" })],
+				passes: [],
+			}),
+		),
+	);
+	seedSolveDraft();
+	renderEditorInRouter({ runId: "run-1" });
+	await screen.findByText("Running");
+
+	// Act
+	server.use(
+		http.get("*/workflow-runs/:id/nodes", () =>
+			HttpResponse.json({}, { status: 500 }),
+		),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(/statuses could not be refreshed/, undefined, {
+			timeout: 10_000,
+		}),
+	).toBeVisible();
+	expect(screen.getByText("Running")).toBeVisible();
+	// The poll runs every 5 seconds, so this test waits longer than the default 5.
+}, 20_000);
