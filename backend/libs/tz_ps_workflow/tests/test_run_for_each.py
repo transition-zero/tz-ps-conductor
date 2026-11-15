@@ -314,9 +314,9 @@ def test_a_pass_with_an_infeasible_step_has_the_row_infeasible_and_its_pass_stat
     ]
     assert rows["count"].status is StepStatus.SUCCEEDED
     assert run.list_pass_statuses() == [
-        PassState("count", (1,), NodeStatus.INFEASIBLE, "the supply 2.0 is below the load 5.0"),
-        PassState("count", (2,), NodeStatus.INFEASIBLE, "the supply 3.0 is below the load 5.0"),
-        PassState("count", (3,), NodeStatus.SUCCEEDED),
+        PassState("count", (1,), NodeStatus.INFEASIBLE, "the supply 2.0 is below the load 5.0", 1),
+        PassState("count", (2,), NodeStatus.INFEASIBLE, "the supply 3.0 is below the load 5.0", 2),
+        PassState("count", (3,), NodeStatus.SUCCEEDED, item=3),
     ]
 
 
@@ -384,8 +384,8 @@ def test_each_pass_of_a_loop_over_a_list_answers_a_state_for_each_node_and_for_t
         ),
     ]
     assert passes == [
-        PassState("count", (1,), NodeStatus.SUCCEEDED),
-        PassState("count", (2,), NodeStatus.SUCCEEDED),
+        PassState("count", (1,), NodeStatus.SUCCEEDED, item=5),
+        PassState("count", (2,), NodeStatus.SUCCEEDED, item=3),
     ]
 
 
@@ -415,7 +415,10 @@ def test_a_pass_that_runs_no_step_answers_the_status_of_its_row(
         NodeState("count/3/if-large", "if-large", (3,), NodeStatus.SUCCEEDED),
         NodeState("count/3/add", "add", (3,), NodeStatus.SKIPPED),
     ]
-    assert passes == [PassState("count", (number,), NodeStatus.SUCCEEDED) for number in (1, 2, 3)]
+    assert passes == [
+        PassState("count", (number,), NodeStatus.SUCCEEDED, item=item)
+        for number, item in [(1, 5), (2, 7), (3, 1)]
+    ]
 
 
 def test_a_loop_over_a_list_that_failed_in_pass_2_answers_no_node_of_pass_3(
@@ -440,8 +443,8 @@ def test_a_loop_over_a_list_that_failed_in_pass_2_answers_no_node_of_pass_3(
         ("count/2/add", NodeStatus.FAILED),
     ]
     assert passes == [
-        PassState("count", (1,), NodeStatus.SUCCEEDED),
-        PassState("count", (2,), NodeStatus.FAILED, "the amount -3 is below 0"),
+        PassState("count", (1,), NodeStatus.SUCCEEDED, item=5),
+        PassState("count", (2,), NodeStatus.FAILED, "the amount -3 is below 0", -3),
     ]
 
 

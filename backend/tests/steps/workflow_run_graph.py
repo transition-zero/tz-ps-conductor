@@ -12,7 +12,13 @@ import pytest
 from pydantic import JsonValue
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import NetworkRef, VersionId, WorkflowRunRequest
-from tz_ps_testing.workflow_runs import RAISE_GAS_FORM, build_raise_gas_workflow, write_run_code
+from tz_ps_testing.workflow_runs import (
+    RAISE_GAS_FORM,
+    TEN_YEARS_FORM,
+    build_raise_gas_workflow,
+    build_ten_years_workflow,
+    write_run_code,
+)
 from tz_ps_testing.workflow_steps import (
     calculate_component_count,
     load,
@@ -26,6 +32,7 @@ from tests.steps.framework_description import FrameworkReadContext, _first_etag,
 from tests.steps.workflow_run_reads import (
     WorkflowRunReadsContext,
     _build_run_url,
+    _read_item,
     _read_rows,
     create_workflow_run,
 )
@@ -35,6 +42,11 @@ _RAISE_GAS_VALUES: Final[dict[str, JsonValue]] = {
     "base": {"project": "Demo", "name": "short-of-supply", "version_id": "9a3f11"},
     "step_mw": 20.0,
     "max_passes": 10,
+}
+
+_TEN_YEARS_VALUES: Final[dict[str, JsonValue]] = {
+    "base": {"project": "Demo", "name": "seville-ten-years", "version_id": "4b7e20"},
+    "load_growth": 1.05,
 }
 
 _FOREIGN_CODE: Final = """\
@@ -105,6 +117,23 @@ def _(
 ) -> None:
     code = _build_code(build_raise_gas_workflow(), tmp_path)
     stored = _StoredRun(label, project, "raise-gas", code, _RAISE_GAS_VALUES)
+    _store_run(workflow_run_reads_context, workflow_run_graph_context, stored)
+
+
+@given(
+    parsers.parse(
+        'workflow run "{label}" of the ten-years workflow is stored in project "{project}"'
+    )
+)
+def _(
+    workflow_run_reads_context: WorkflowRunReadsContext,
+    workflow_run_graph_context: WorkflowRunGraphContext,
+    tmp_path: Path,
+    label: str,
+    project: str,
+) -> None:
+    code = _build_code(build_ten_years_workflow(), tmp_path)
+    stored = _StoredRun(label, project, "ten-years", code, _TEN_YEARS_VALUES)
     _store_run(workflow_run_reads_context, workflow_run_graph_context, stored)
 
 
@@ -230,6 +259,12 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert workflow == RAISE_GAS_FORM, workflow
 
 
+@then("the graph holds the JSON form of the ten-years workflow")
+def _(lifecycle_context: LifecycleContext) -> None:
+    workflow = _body(lifecycle_context)["workflow"]
+    assert workflow == TEN_YEARS_FORM, workflow
+
+
 @then(parsers.parse('the graph holds the code that workflow run "{label}" stored'))
 def _(
     lifecycle_context: LifecycleContext,
@@ -290,7 +325,12 @@ def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
 def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     passes: list[dict[str, Any]] = _body(lifecycle_context)["passes"]
     expected = [
-        {**row, "passes": _read_passes(row["passes"]), "detail": row["detail"] or None}
+        {
+            **row,
+            "passes": _read_passes(row["passes"]),
+            "detail": row["detail"] or None,
+            "item": _read_item(row),
+        }
         for row in _read_rows(datatable)
     ]
     assert passes == expected, passes

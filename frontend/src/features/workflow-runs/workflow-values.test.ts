@@ -23,6 +23,7 @@ test.each<[string, WorkflowValue, string]>([
 	],
 	["an output", { $output: "load", attributes: [] }, "load"],
 	["the loop input", { $loop_input: {} }, "loop input"],
+	["the loop item", { $loop_item: {} }, "loop item"],
 	["a set", { $set: 5 }, "= 5"],
 	["an add", { $add: { $var: "step_mw" } }, "+ step_mw"],
 	["a scale", { $scale: 1.1 }, "× 1.1"],

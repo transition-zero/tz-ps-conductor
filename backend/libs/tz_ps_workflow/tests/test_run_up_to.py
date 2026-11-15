@@ -469,6 +469,6 @@ def test_a_stopped_run_answers_a_state_for_each_node_and_each_pass(
         NodeState("after", "after", (), NodeStatus.NOT_STARTED),
     ]
     assert passes == [
-        PassState("count", (1,), NodeStatus.SUCCEEDED),
-        PassState("count", (2,), NodeStatus.STOPPED),
+        PassState("count", (1,), NodeStatus.SUCCEEDED, item=5),
+        PassState("count", (2,), NodeStatus.STOPPED, item=3),
     ]

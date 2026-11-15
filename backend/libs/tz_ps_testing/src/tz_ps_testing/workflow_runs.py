@@ -109,6 +109,57 @@ RAISE_GAS_FORM: Final[dict[str, JsonValue]] = {
 }
 
 
+# The JSON form of build_ten_years_workflow(). The sample of the POST in
+# docs/specs/2026-11-11-workflow-loop-over-a-list-design.md also gives each input that a step
+# reads by default, and leaves out an empty "attributes" and the framework of "base".
+TEN_YEARS_FORM: Final[dict[str, JsonValue]] = {
+    "name": "ten-years",
+    "variables": [
+        {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
+        {"name": "load_growth", "type": "float", "default": 1.05},
+    ],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {"kind": "step", "id": "years-of-base", "step": "workflow.list_years"},
+        {
+            "kind": "for_each",
+            "id": "years",
+            "start": {"$output": "load", "attributes": []},
+            "items": {"$output": "years-of-base", "attributes": []},
+            "body": [
+                {
+                    "kind": "step",
+                    "id": "cut-year",
+                    "step": "workflow.slice_year",
+                    "keywords": {"year": {"$loop_item": {}}},
+                },
+                {"kind": "step", "id": "solve", "step": "workflow.solve"},
+                {
+                    "kind": "step",
+                    "id": "carry",
+                    "step": "workflow.add_built_assets",
+                    "input": {"$loop_input": {}},
+                    "keywords": {
+                        "solved": {"$output": "solve", "attributes": ["network"]},
+                        "year": {"$loop_item": {}},
+                    },
+                },
+                {
+                    "kind": "step",
+                    "id": "grow-load",
+                    "step": "workflow.change",
+                    "keywords": {
+                        "component_type": "Load",
+                        "name": "demand",
+                        "p_set": {"$scale": {"$var": "load_growth"}},
+                    },
+                },
+            ],
+        },
+    ],
+}
+
+
 def create_run_project() -> Project:
     return Project.create(RUN_PROJECT)
 

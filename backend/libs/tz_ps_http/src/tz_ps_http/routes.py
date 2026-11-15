@@ -3763,6 +3763,7 @@ def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
         passes=list(loop_pass.passes),
         status=loop_pass.status,
         detail=loop_pass.detail,
+        item=loop_pass.item,
     )
 
 

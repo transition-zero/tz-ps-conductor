@@ -4,6 +4,7 @@ the run id of each run that a scenario names in ``workflow_run_reads_context``."
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
@@ -14,6 +15,7 @@ from typing import Any, Final
 from uuid import uuid4
 
 import pytest
+from pydantic import JsonValue
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunRequest, WorkflowRunStatus
 
@@ -77,7 +79,14 @@ def _build_step(row: dict[str, str]) -> StepRecord:
         error_type=row["error_type"] or None,
         error_message=row["error_message"] or None,
         detail=row["detail"] or None,
+        item=_read_item(row),
     )
+
+
+def _read_item(row: dict[str, str]) -> JsonValue:
+    """An empty or absent cell is no item."""
+    text = row.get("item", "")
+    return json.loads(text) if text else None
 
 
 def _read_rows(datatable: list[list[str]]) -> list[dict[str, str]]:

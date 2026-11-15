@@ -71,7 +71,7 @@ export interface WorkflowRun {
   project: string | null;
   status: WorkflowRunStatus;
   /**
-     * Why the run failed before a step could run, what a live run waits for, or `cancel requested` while a live run waits to stop.
+     * Why the run failed before a step could run, what a live run waits for, `cancel requested` while a live run waits to stop, or the step key after which a stopped run stopped, as `after 'years/7'`.
      * @nullable
      */
   note: string | null;
