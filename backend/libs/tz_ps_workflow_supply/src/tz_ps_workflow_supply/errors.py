@@ -26,3 +26,8 @@ class ConsumerNotFoundError(SupplyError): ...
 
 
 class NoContractedGeneratorError(SupplyError): ...
+
+
+class UnreportablePremiumError(SupplyError):
+    """The numbers a cost premium needs are not all there: the base solve answered no
+    objective, or the solved network answers none, or the consumer takes no energy."""

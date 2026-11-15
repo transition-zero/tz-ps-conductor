@@ -17,7 +17,13 @@ supply = "tz_ps_workflow_supply.steps"
 [dependency-groups]
 # The equality test solves both forms of the supply target in plain PyPSA, so the solver
 # runtime is a test dependency of this package alone.
-dev = ["pandas>=3.0.5", "pypsa==1.4.0", "highspy>=1.11", "tz-ps-testing"]
+dev = [
+  "pandas>=3.0.5",
+  "pypsa==1.4.0",
+  "highspy>=1.11",
+  "tz-ps-solver-pypsa",
+  "tz-ps-testing",
+]
 
 [build-system]
 requires = ["hatchling"]
