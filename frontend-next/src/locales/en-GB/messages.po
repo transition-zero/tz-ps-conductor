@@ -1049,14 +1049,6 @@ msgid "Row {number} could not be read."
 msgstr "Row {number} could not be read."
 
 #: src/lib/csv.ts
-msgid "Row {number} has too few columns."
-msgstr "Row {number} has too few columns."
-
-#: src/lib/csv.ts
-msgid "Row {number} has too many columns."
-msgstr "Row {number} has too many columns."
-
-#: src/lib/csv.ts
 msgid "Row {number}: a quoted value has text after its closing quote."
 msgstr "Row {number}: a quoted value has text after its closing quote."
 

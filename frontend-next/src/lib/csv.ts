@@ -99,10 +99,6 @@ function parseProblem({ code, row }: Papa.ParseError): string {
 			return t(
 				i18n,
 			)`Row ${number}: a quoted value has text after its closing quote.`;
-		case "TooFewFields":
-			return t(i18n)`Row ${number} has too few columns.`;
-		case "TooManyFields":
-			return t(i18n)`Row ${number} has too many columns.`;
 		default:
 			return t(i18n)`Row ${number} could not be read.`;
 	}
