@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
+from tz_ps_workflow.errors import NotGeneratedCodeError
 
 from tests.steps.api_client import build_client_on, create_project, get, post, put
 
@@ -211,3 +212,37 @@ def test_a_create_whose_stored_text_holds_the_nul_character_answers_422(
     answered = post(client, path, body)
 
     assert answered.status_code == 422, answered.text
+
+
+def test_a_restore_of_code_that_no_longer_parses_answers_the_version_it_wrote(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The restore writes a version and then reads the code back to answer. A step package
+    that has gone since costs the JSON form, never the write, so the modeller must not get
+    an error for a version that is stored."""
+    # Arrange
+    first = _create(client).json()
+    second = client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": _FORM},
+        headers={"If-Match": f'"{first["version"]["version_id"]}"'},
+    ).json()
+
+    def _refuse(_text: str) -> object:
+        raise NotGeneratedCodeError(1, 1, "its step package is gone")
+
+    monkeypatch.setattr("tz_ps_workflow._project_workflows.parse_generated_text", _refuse)
+
+    # Act
+    answered = client.post(
+        f"{_WORKFLOW}/versions/{first['version']['version_id']}:restore",
+        json={},
+        headers={"If-Match": f'"{second["version"]["version_id"]}"'},
+    )
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    body = answered.json()
+    assert body["version"]["version_number"] == 3
+    assert body["workflow"] is None
+    assert "step package" in body["unreadable_reason"]
