@@ -167,16 +167,15 @@ function NumberInput({
 	id,
 	value,
 	unit,
-	invalid,
 	label,
 	className,
+	"aria-invalid": ariaInvalid,
 	"aria-describedby": describedBy,
 	onChange,
 }: {
 	id: string;
 	value: string;
 	unit: string;
-	invalid: boolean;
 	label?: string;
 	className?: string;
 	"aria-invalid"?: boolean | "true" | "false";
@@ -189,7 +188,7 @@ function NumberInput({
 				id={id}
 				value={value}
 				inputMode="decimal"
-				aria-invalid={invalid}
+				aria-invalid={ariaInvalid}
 				aria-describedby={describedBy}
 				aria-label={label}
 				className="h-full text-end tabular-nums"
@@ -275,6 +274,8 @@ export function BulkCostCalculatorPanel({
 	);
 }
 
+const NOT_A_NUMBER = "Enter a number.";
+
 interface PartState {
 	key: number;
 	overnight: string;
@@ -315,13 +316,14 @@ function PartFields({
 	const fields = (
 		<>
 			<Row label="Overnight cost" htmlFor={`${id}-overnight`}>
-				<NumberInput
-					id={`${id}-overnight`}
-					value={part.overnight}
-					unit={choice === undefined ? "" : `${currency}/${choice.unit}`}
-					invalid={invalid.overnight}
-					onChange={(overnight) => onChange({ overnight })}
-				/>
+				<FieldControl error={invalid.overnight ? NOT_A_NUMBER : undefined}>
+					<NumberInput
+						id={`${id}-overnight`}
+						value={part.overnight}
+						unit={choice === undefined ? "" : `${currency}/${choice.unit}`}
+						onChange={(overnight) => onChange({ overnight })}
+					/>
+				</FieldControl>
 			</Row>
 			<Row label="Amount in">
 				<Choice
@@ -349,25 +351,29 @@ function PartFields({
 				</Row>
 			)}
 			<Row label="Lifetime" htmlFor={`${id}-lifetime`}>
-				<NumberInput
-					id={`${id}-lifetime`}
-					value={part.lifetime}
-					unit="years"
-					invalid={invalid.lifetime}
-					onChange={(lifetime) => onChange({ lifetime })}
-				/>
+				<FieldControl error={invalid.lifetime ? NOT_A_NUMBER : undefined}>
+					<NumberInput
+						id={`${id}-lifetime`}
+						value={part.lifetime}
+						unit="years"
+						onChange={(lifetime) => onChange({ lifetime })}
+					/>
+				</FieldControl>
 			</Row>
 			<Row label="FOM" htmlFor={`${id}-fom`}>
 				<div className="flex min-w-0 flex-col gap-1">
-					<NumberInput
-						id={`${id}-fom`}
-						value={part.fom}
-						unit={
-							part.fomKind === "percent" ? "% a year" : `${enteredUnit} a year`
-						}
-						invalid={invalid.fom}
-						onChange={(fom) => onChange({ fom })}
-					/>
+					<FieldControl error={invalid.fom ? NOT_A_NUMBER : undefined}>
+						<NumberInput
+							id={`${id}-fom`}
+							value={part.fom}
+							unit={
+								part.fomKind === "percent"
+									? "% a year"
+									: `${enteredUnit} a year`
+							}
+							onChange={(fom) => onChange({ fom })}
+						/>
+					</FieldControl>
 					<Choice
 						label="FOM as"
 						value={part.fomKind}
@@ -493,23 +499,18 @@ function Calculator({
 					: `${SCALE_WORDS[part.scale]}${currency}/${choice.unit}`,
 		};
 	});
-	const of = (index: number, what: string) =>
-		multi ? `${what} of part ${index + 1}` : what;
-	const firstInvalid = Number.isNaN(rateValue)
-		? "the discount rate"
-		: read
-				.flatMap((entry, index) => [
-					...(Number.isNaN(entry.overnight)
-						? [of(index, "the overnight cost")]
-						: []),
-					...(Number.isNaN(entry.lifetime) ? [of(index, "the lifetime")] : []),
-					...(Number.isNaN(entry.fom) ? [of(index, "FOM")] : []),
-				])
-				.at(0);
+	const anyInvalid =
+		Number.isNaN(rateValue) ||
+		read.some(
+			(entry) =>
+				Number.isNaN(entry.overnight) ||
+				Number.isNaN(entry.lifetime) ||
+				Number.isNaN(entry.fom),
+		);
 	const usesMaxHours = read.some((entry) => entry.choice?.byMaxHours === true);
 	const rowDependent = (perKm && lengthLabel !== undefined) || usesMaxHours;
 	const inputs: CostInputs | undefined =
-		firstInvalid === undefined &&
+		!anyInvalid &&
 		rateValue !== undefined &&
 		read.every(
 			(entry) => entry.overnight !== undefined && entry.lifetime !== undefined,
@@ -536,14 +537,13 @@ function Calculator({
 				}
 			: undefined;
 	const result = inputs === undefined ? undefined : calculateCost(inputs);
-	const problem =
-		firstInvalid !== undefined
-			? `Enter a number for ${firstInvalid}.`
-			: result !== undefined && "error" in result
-				? result.error
-				: perKm && length !== undefined && !(length.km > 0)
-					? `Set ${length.label} to use a cost per km; it is ${formatNumber(length.km)} km.`
-					: undefined;
+	const problem = anyInvalid
+		? undefined
+		: result !== undefined && "error" in result
+			? result.error
+			: perKm && length !== undefined && !(length.km > 0)
+				? `Set ${length.label} to use a cost per km; it is ${formatNumber(length.km)} km.`
+				: undefined;
 	const usable =
 		result !== undefined && !("error" in result) && problem === undefined
 			? result
@@ -602,6 +602,7 @@ function Calculator({
 			<div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
 				<Row label="Discount rate" htmlFor={`${id}-rate`}>
 					<FieldControl
+						error={Number.isNaN(rateValue) ? NOT_A_NUMBER : undefined}
 						warning={
 							rateValue !== undefined && rateValue > 1
 								? `${formatNumber(rateValue)} is ${formatNumber(rateValue * 100)} %. For 5 %, enter 0.05.`
@@ -613,7 +614,6 @@ function Calculator({
 							value={rate}
 							unit="per unit"
 							label="Discount rate (per unit)"
-							invalid={Number.isNaN(rateValue)}
 							onChange={setRate}
 						/>
 					</FieldControl>

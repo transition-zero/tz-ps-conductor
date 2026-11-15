@@ -854,3 +854,26 @@ test("a type with no Max Hours offers only per kW and per MW", async () => {
 	expect(panel.getByRole("button", { name: "kW" })).toBeVisible();
 	expect(panel.queryByRole("button", { name: /Max Hours/ })).toBeNull();
 });
+
+test("an invalid lifetime in part 2 is the error of part 2's Lifetime control only", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("storage_units");
+	const sheet = await openEdit("ES1-battery");
+	const panel = await openCalculator(sheet);
+	await enterCost(panel, { overnight: "170", lifetime: "10" });
+	const storage = await addPart(panel);
+
+	// Act
+	await typeInto(storage, "Lifetime", "abc");
+
+	// Assert
+	expect(
+		storage.getByRole("textbox", { name: "Lifetime" }),
+	).toHaveAccessibleDescription("Enter a number.");
+	const first = within(panel.getByRole("group", { name: "Part 1" }));
+	expect(
+		first.getByRole("textbox", { name: "Lifetime" }),
+	).toHaveAccessibleDescription("");
+	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
+});
