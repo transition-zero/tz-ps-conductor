@@ -21,10 +21,26 @@ On 2026-11-15 the owner asked to "delete all trace of CFE" for legal reasons. Th
 its own. Milestone 6's five rungs are rebuilt with clean history under new branch names,
 the old pull requests closed and the old branches deleted.
 
-**That is as far as a repository change reaches.** The old commits stay reachable by their
-SHA on GitHub until GitHub garbage-collects them, and the closed pull requests keep their
-diffs and CodeRabbit's quotations of the code. This is the same rule as a pushed
-credential in the root `CLAUDE.md`. **Open a GitHub Support request to purge them.**
+**That is as far as a repository change reaches. Three things need you.**
+
+1. **The old commits stay on GitHub**, reachable by their SHA until GitHub
+   garbage-collects them, and the closed pull requests keep their diffs and CodeRabbit's
+   quotations of the code. This is the same rule as a pushed credential in the root
+   `CLAUDE.md`. **Open a GitHub Support request to purge them.**
+2. **GitHub keeps the edit history of an issue.** #1440's old body, and the old titles of
+   #1440, #2029, #2032 and #2033, stay visible to anyone with write access, under "edited"
+   on each issue. No API deletes a revision. **A person deletes one in the browser.**
+3. **#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
+   mentions. **It was left untouched on purpose.** It is another person's document, it is
+   substantially about the study rather than merely citing it, and a scrub would destroy
+   the record rather than remove a reference. Deleting a GitHub issue cannot be undone.
+   **Delete it, transfer it to a private repository, or leave it: that is your call.**
+   #817 no longer links to it.
+
+What the removal did reach: #1440 and its five sub-issues, #817, the one line on `main`
+(draft PR #2110), the shared spec line on milestone 1c's top rung, and the spec lines on
+milestones 3 and 8. All 120 open pull requests were checked; the only six that mention CFE
+are milestone 6's own, and five of those are replaced.
 
 ### A legal question about the step library, which Claude did not answer
 The kept step library builds the study "from plain components, with a certificate bus in
