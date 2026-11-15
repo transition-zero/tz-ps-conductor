@@ -143,8 +143,10 @@ const ARROW = { type: MarkerType.ArrowClosed, width: 16, height: 16 };
 
 const DASHED = { strokeDasharray: "4 4" };
 
+// xyflow's own stylesheet sets `outline: none` on `.react-flow__node.selectable:focus-visible`,
+// which beats a Tailwind utility, so the width and the colour are marked important.
 const FOCUS_RING =
-	"rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+	"rounded-md focus-visible:outline-2! focus-visible:outline-offset-2 focus-visible:outline-ring!";
 
 interface Size {
 	width: number;
