@@ -31,22 +31,30 @@ names, the old pull requests closed and the old branches deleted.
 2. **GitHub keeps the edit history of an issue.** #1440's old body, and the old titles of
    #1440, #2029, #2032 and #2033, stay visible to anyone with write access, under "edited"
    on each issue. No API deletes a revision. **A person deletes one in the browser.**
-3. **Nineteen issue comments still name the study, and I did not delete them.** The bodies
-   and titles were cleaned; the comments were not. I found them on 2026-11-15 at 22:44Z by
-   scanning every comment of all 400 issues, not only the bodies.
+3. **Eight issue comments still name the study, and I did not delete them.** The bodies and
+   titles were cleaned; the comments were not. I found them on 2026-11-15 at 22:44Z by
+   scanning every comment of all 400 issues, not only the bodies. Counted again at 22:57Z,
+   after milestone 3 rewrote two of its own:
 
-   | Issue | Comments holding the name | Of which name the upstream source |
+   | Issue | Comments naming it | Of which name the upstream source |
    |---|---|---|
-   | #1440 | 13 | 4, one of them CodeRabbit's |
-   | #1437 | 6 | 0 |
+   | #1440 | 7 of its 13 | 4, one of them CodeRabbit's |
+   | #1437 | 1 of its 8 | 0, and that one is CodeRabbit's |
 
-   The four on #1440 are the ones that matter, because they name the upstream repository
-   the file was copied from, which is the identifier I removed from this digest above.
-   **I left all nineteen alone on purpose, and the choice is yours.** Deleting a comment
-   removes it and its edit history, which editing does not, but it destroys the milestone 6
-   decision record on the epic itself. That is the same trade you already face on #478, and
-   deleting a comment cannot be undone. `epic-1440-ledger.md` holds the same record locally,
-   so deleting loses nothing that is not kept elsewhere.
+   The four on #1440 are the ones that matter, because they name the upstream repository the
+   file was copied from, which is the identifier I removed from this digest above.
+
+   **Two things to know before you choose.** Rewriting a comment does not remove the old
+   text: GitHub keeps a comment's edit history exactly as it keeps an issue's, so milestone
+   3's two rewrites are clean to a reader and still readable under "edited". Only deletion
+   removes a comment and its history. And a comment by CodeRabbit belongs to that account,
+   not to us; two of the eight are its own quotations of our text.
+
+   **I left all eight alone on purpose, and the choice is yours.** Deletion is the only
+   thing that works, it destroys the milestone 6 decision record on the epic itself, and it
+   cannot be undone. That is the same trade you already face on #478.
+   `epic-1440-ledger.md` holds the same record locally, so deleting loses nothing that is
+   not kept elsewhere.
 4. **#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
    mentions. **It was left untouched on purpose.** It is another person's document, it is
    substantially about the study rather than merely citing it, and a scrub would destroy
