@@ -2,7 +2,7 @@
 name = "tz-ps-workflow-supply"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
-# The workflow steps of a hourly supply study: the consumer, its contracted supply, and the
+# The workflow steps of a hourly supply study: the consumer, its CONTRACTED, and the
 # numbers the study reports.
 dependencies = [
     "numpy>=2",
