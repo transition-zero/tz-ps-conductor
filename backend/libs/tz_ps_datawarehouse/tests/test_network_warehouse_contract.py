@@ -1761,6 +1761,25 @@ class TestDelete:
         # Assert
         assert not stored.exists(KEY)
 
+    def test_a_run_s_version_on_the_import_s_version_refuses_the_import_s_delete(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.delete(KEY)
+        read = stored.add(_network(), "imported", authoring_import_id="import-1").version_id
+        stored.update(
+            KEY,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT)),
+            "results",
+            status=NetworkStatus.SUCCEEDED,
+            parent_version_id=read,
+        )
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.delete(KEY, expected_version_id=read, expected_import_id="import-1")
+        assert stored.exists(KEY)
+
     def test_the_other_networks_of_the_project_are_kept(self, stored: NetworkWarehouse) -> None:
         # Arrange
         other = NetworkKey(project=KEY.project, name="other")

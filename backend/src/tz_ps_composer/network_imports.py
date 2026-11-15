@@ -273,7 +273,9 @@ class NetworkImports:
     def _delete_saved_network(self, import_id: str, request: ImportRequest) -> None:
         """Every version the check read is this import's, which writes one, so the delete
         is guarded on the last and on this import having written it; a version written
-        between the two, or a network deleted and added again under the name, is kept."""
+        between the two, or a network deleted and added again under the name, is kept.
+        The current version alone is enough: a version added to the import's moves the
+        current version from it, as a run's save does from the version it built on."""
         try:
             versions = self._read_versions(request)
             saved, foreign = _find_version_writers(import_id, versions)
