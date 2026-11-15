@@ -13,4 +13,7 @@ test("toasts sit above the footer of a dialog or sheet", async () => {
 	// Assert
 	const toaster = document.querySelector<HTMLElement>("[data-sonner-toaster]");
 	expect(toaster?.style.getPropertyValue("--offset-bottom")).toBe("96px");
+	expect(toaster?.style.getPropertyValue("--mobile-offset-bottom")).toBe(
+		"96px",
+	);
 });

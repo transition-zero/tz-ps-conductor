@@ -28,6 +28,7 @@ function RootComponent() {
 				<Toaster
 					position="bottom-left"
 					offset={{ bottom: 96, left: 24 }}
+					mobileOffset={{ bottom: 96, left: 24 }}
 					closeButton
 				/>
 			</TooltipProvider>
