@@ -37,14 +37,23 @@ class Workflow(WorkflowBuilder):
         *,
         project: str,
         solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
+        up_to: str | None = None,
         **values: object,
     ) -> WorkflowRun:
         """Answers once the store holds the run, which can still be queued. ``project`` must
         name a project that exists, and not the unassigned project. A variable with no value
         takes its default. ``solve_params`` holds, under a framework's name, the params each
         ``solve`` of a network on that framework takes for an option that the step leaves
-        unchosen."""
-        return run_workflow(self._graph, RunArguments(project, values, solve_params or {}))
+        unchosen.
+
+        ``up_to`` is the key of a step, a pass or a loop, as ``years/7`` or ``years/7/solve``.
+        The run ends ``stopped`` after it, and so does each pass and each loop around it. A cancel
+        before then, or an end of that row that ends the run, ends it as with no ``up_to``. A run
+        that never reaches it runs to its end. A key that names no step, loop or pass of the
+        workflow raises ``StepKeyNotFoundError`` before anything runs, and a pass number beyond
+        its loop's passes fails the loop when it starts."""
+        arguments = RunArguments(project, values, solve_params or {}, up_to)
+        return run_workflow(self._graph, arguments)
 
     def copy(self) -> Workflow:
         # Safe to share: the graph is frozen, and every builder call copies the values it takes.

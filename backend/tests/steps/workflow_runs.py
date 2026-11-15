@@ -277,6 +277,16 @@ def _(workflow_run_context: WorkflowRunContext) -> None:
     _run_to_end(workflow_run_context, _build_raise_each())
 
 
+@when(parsers.parse('the raise-each workflow runs up to "{step_key}"'))
+def _(workflow_run_context: WorkflowRunContext, step_key: str) -> None:
+    _run_to_end(workflow_run_context, _build_raise_each(), up_to=step_key)
+
+
+@when(parsers.parse('the raise-gas workflow runs up to "{step_key}"'))
+def _(workflow_run_context: WorkflowRunContext, step_key: str) -> None:
+    _run_to_end(workflow_run_context, _build_raise_gas(), up_to=step_key)
+
+
 @when(parsers.parse("the price-check workflow runs to its end with a gas price of {price:g}"))
 def _(workflow_run_context: WorkflowRunContext, price: float) -> None:
     _run_to_end(workflow_run_context, _build_price_check(), gas_price=price)

@@ -677,8 +677,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   neither, and pydantic would write each as `null`. A dict with a tuple key fails the step
   the same way, as JSON writes the key `(1, 2)` as the string `"1,2"`.
 - **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
-  warehouse's database (PostgreSQL revisions 0004, 0006 and 0008), and in `jobs.sqlite` for
-  every other kind (SQLite revisions 0012 to 0016 and 0018). The `workflow_runs`,
+  warehouse's database, and in `jobs.sqlite` for every other kind. The `workflow_runs`,
   `workflow_steps` and `executor_heartbeats` tables are behind `WorkflowRunStore` and `ExecutorHeartbeatStore`,
   built by `build_workflow_run_store(storage)` and `build_heartbeat_store(storage)`, and
   reached through `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged

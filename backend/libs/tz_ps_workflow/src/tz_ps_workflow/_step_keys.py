@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import re
 from typing import Final
 
 _SEPARATOR: Final = "/"
+_PASS_NUMBER: Final = re.compile(r"[1-9][0-9]*")
 
 
 def build_pass_key(loop_key: str, pass_number: int) -> str:
@@ -30,3 +32,11 @@ def find_pass_number(step_key: str, loop_key: str) -> int | None:
     if not step_key.startswith(prefix):
         return None
     return int(step_key.removeprefix(prefix).split(_SEPARATOR, 1)[0])
+
+
+def parse_step_key(step_key: str) -> list[str]:
+    return step_key.split(_SEPARATOR)
+
+
+def is_pass_number(part: str) -> bool:
+    return _PASS_NUMBER.fullmatch(part) is not None

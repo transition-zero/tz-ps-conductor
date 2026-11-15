@@ -32,6 +32,7 @@ class NodeStatus(StrEnum):
     NOT_CONVERGED = "not_converged"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    STOPPED = "stopped"
     SKIPPED = "skipped"
 
 

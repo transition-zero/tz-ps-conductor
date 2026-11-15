@@ -158,6 +158,7 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", String, nullable=True),
     Column("workflow_name", String, nullable=True),
+    Column("up_to_step_key", String, nullable=True),
 )
 
 EXECUTOR_HEARTBEATS = Table(
