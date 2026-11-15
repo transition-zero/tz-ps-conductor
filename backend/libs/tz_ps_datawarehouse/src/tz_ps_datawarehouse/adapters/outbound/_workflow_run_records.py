@@ -106,9 +106,23 @@ def validate_claimed_run(
 ) -> WorkflowRunRecord:
     """The run the key already holds, when it ran the same request. Answering the first run
     for another request would answer for something other than what was asked for."""
-    if claimed.request != request:
+    if _build_comparable(claimed.request) != _build_comparable(request):
         raise IdempotencyConflictError(idempotency_key)
     return claimed
+
+
+def _build_comparable(request: WorkflowRunRequest) -> tuple[object, ...]:
+    """The request in the form the store holds it, because Python compares ``True`` equal to
+    ``1`` while the stored JSON keeps them apart."""
+    return (
+        request.project,
+        request.workflow_name,
+        request.workflow_version_id,
+        request.code_hash,
+        serialize_values(request.values),
+        serialize_steps(request.steps),
+        serialize_solve_params(request.solve_params),
+    )
 
 
 def parse_workflow_run_or_none(row: Row[Any]) -> WorkflowRunRecord | None:
