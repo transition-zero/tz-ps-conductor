@@ -11,6 +11,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tz_ps_testing.child_pytest import build_child_pytest_environment
 from tz_ps_testing.paths import BACKEND
 
 pytestmark = pytest.mark.mutation_kit
@@ -163,12 +164,10 @@ tests = ["tests/"]
 def _run_kit(
     settings: Path, *arguments: str, variables: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    # An inherited `-n` loads xdist into mutmut's forked pytest, which aborts on macOS.
-    inherited = {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
     return subprocess.run(
         [sys.executable, "-m", "ci_scripts.mutation_kit", "--settings", str(settings), *arguments],
         cwd=BACKEND,
-        env=inherited | (variables or {}),
+        env=build_child_pytest_environment(**(variables or {})),
         capture_output=True,
         text=True,
         check=False,

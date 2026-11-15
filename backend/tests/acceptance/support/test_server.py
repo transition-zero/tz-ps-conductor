@@ -1,5 +1,4 @@
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -7,6 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
+from tz_ps_testing.child_pytest import build_child_pytest_environment
 from tz_ps_testing.paths import BACKEND
 
 from tests.acceptance.dsl.root import Dsl
@@ -19,17 +19,13 @@ _ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
 
 def _run_probe(output: Path, *arguments: str) -> list[dict[str, Any]]:
     """Runs the probe's two scenarios in a pytest of their own, with its coverage data
-    under `output`, so it never touches the data of a run that measures this one. The probe
-    leaves out `PYTEST_ADDOPTS`, whose `-n` would spread one worker's scenarios over several."""
-    inherited = {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
+    under `output`, so it never touches the data of a run that measures this one."""
     result = subprocess.run(
         [sys.executable, "-m", "pytest", _PROBE, "-p", "no:cacheprovider", *arguments],
         cwd=BACKEND,
-        env={
-            **inherited,
-            OUTPUT_VARIABLE: str(output),
-            "COVERAGE_FILE": str(output / ".coverage"),
-        },
+        env=build_child_pytest_environment(
+            **{OUTPUT_VARIABLE: str(output), "COVERAGE_FILE": str(output / ".coverage")}
+        ),
         capture_output=True,
         text=True,
         check=False,

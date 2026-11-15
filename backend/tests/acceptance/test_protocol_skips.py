@@ -1,8 +1,8 @@
-import os
 import subprocess
 import sys
 
 import pytest
+from tz_ps_testing.child_pytest import build_child_pytest_environment
 from tz_ps_testing.paths import BACKEND
 
 from tests.acceptance.drivers.factory import PROTOCOL_VARIABLE
@@ -14,7 +14,7 @@ def _run_probe(protocol: str) -> list[str]:
     result = subprocess.run(
         [sys.executable, "-m", "pytest", _PROBE, "-rs", "-p", "no:cacheprovider"],
         cwd=BACKEND,
-        env={**os.environ, PROTOCOL_VARIABLE: protocol},
+        env=build_child_pytest_environment(**{PROTOCOL_VARIABLE: protocol}),
         capture_output=True,
         text=True,
         check=False,

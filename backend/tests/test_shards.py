@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import yaml
+from tz_ps_testing.child_pytest import build_child_pytest_environment
 from tz_ps_testing.paths import BACKEND, REPOSITORY
 
 _SUITE = "tests/test_python_versions.py"
@@ -20,6 +21,7 @@ def _collect(*arguments: str) -> list[str]:
         [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
         + list(arguments),
         cwd=BACKEND,
+        env=build_child_pytest_environment(),
         capture_output=True,
         text=True,
         check=True,

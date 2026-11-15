@@ -1,9 +1,9 @@
-import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from tz_ps_testing.child_pytest import build_child_pytest_environment
 from tz_ps_testing.paths import BACKEND
 
 from tests.acceptance.drivers.factory import (
@@ -64,7 +64,7 @@ def test_the_python_protocol_builds_drivers_and_starts_no_server(tmp_path: Path)
 
 def test_an_unknown_protocol_stops_the_suite_before_any_test_runs() -> None:
     # Arrange
-    environment = {**os.environ, PROTOCOL_VARIABLE: "cli"}
+    environment = build_child_pytest_environment(**{PROTOCOL_VARIABLE: "cli"})
 
     # Act
     result = subprocess.run(
