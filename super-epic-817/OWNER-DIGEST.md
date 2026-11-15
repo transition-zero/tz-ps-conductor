@@ -101,10 +101,33 @@ draft pull requests on seven correctly based stacks. Five epics built in full: m
   and how to run it backwards.
 - **#1847 and #1849** are finished on one joined stack, on the owner's instruction of
   2026-11-15: "One big stack is better than waiting for something else to merge in first."
-  An integration branch merges milestone 2's top rung into milestone 5's top rung, and the
-  two remaining rungs build on it. `epic-1436-ledger.md` entry C41 holds the options
-  rejected.
+  Three pull requests: **#2111** joins milestone 2's stack onto milestone 5's, **#2127**
+  adds the run route's `up_to`, `from_run_id` and `from_step_key` with the four refusals of
+  decision 7, and **#2128** saves and runs the ten-year workflow in the service with a real
+  restart during year 5.
+
+  **The join was the hard part, and not for the reason expected.** It is where four
+  milestones' handovers fall due at once, because no single branch held both halves of any
+  of them. It exposed five defects, of which two were mine: two migration chains claiming
+  the same revision ids, two homes for `Cells`, and an HTTP form reader that could not read
+  a loop over a list, could not read a network variable, and knew none of six expression
+  and loop markers. One of its own tests was written to stay red until a later milestone
+  answered it. `epic-1436-ledger.md` entries C41 to C51 hold the detail.
 - **Still blocked:** milestone 4's #2004, on milestone 1c, by design.
+
+### Two things about this run's evidence that the next person should not assume away
+
+- **CI has never run the backend test suite on any stacked rung.**
+  `.github/workflows/backend.yml:70` skips the `tests` job for a draft pull request whose
+  base is not `main`, which every rung of every stack is. Checked on four stack heads: all
+  `skipped`. The only backend evidence for 123 open pull requests is the local run each
+  workspace did and reported. This is the repository's design, not a fault, but it means a
+  green checks page on a rung says nothing about its tests.
+- **Three workspaces stalled for hours and nothing raised it.** Milestones 4 and 5 sat
+  still for eleven hours and milestone 8 for three, each because a turn ended with no
+  pacemaker. What found it was not idleness, which can be a workspace correctly waiting its
+  turn, but the review rotation moving past them: another epic had already written that
+  neither had asked for four hours and taken their window.
 
 **Nothing merges until the milestone 1c stack lands.** Every stack is ultimately based on
 it or on `main`.
