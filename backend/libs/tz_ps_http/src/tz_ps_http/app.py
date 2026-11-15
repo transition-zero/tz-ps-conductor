@@ -65,7 +65,11 @@ from tz_ps_runner import (
 )
 from tz_ps_workflow import (
     DuplicateStepNameError,
+    EarlierOutputNotFoundError,
+    EarlierRunNotEndedError,
+    EarlierRunOfAnotherWorkflowError,
     InvalidRunValuesError,
+    StepKeyNotFoundError,
     StepPackageBrokenError,
     UnannouncedStepModuleError,
     UnknownStepError,
@@ -698,6 +702,16 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     StepPackageBrokenError: _STEP_NOT_AVAILABLE,
     DuplicateStepNameError: _STEP_NOT_AVAILABLE,
     WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
+    StepKeyNotFoundError: Problem(
+        422, "step-key-not-found", "Step key names no step, loop or pass of the workflow"
+    ),
+    EarlierRunOfAnotherWorkflowError: Problem(
+        422, "earlier-run-of-another-workflow", "Earlier run is a run of another workflow"
+    ),
+    EarlierRunNotEndedError: Problem(409, "earlier-run-not-ended", "Earlier run has not ended"),
+    EarlierOutputNotFoundError: Problem(
+        422, "earlier-output-not-found", "Earlier run holds no output that the start needs"
+    ),
     ProjectHasWorkflowsError: Problem(409, "project-has-workflows", "Project still has workflows"),
     WorkflowNameMismatchError: Problem(422, "validation-failed", "Validation failed"),
     InvalidWorkflowError: Problem(

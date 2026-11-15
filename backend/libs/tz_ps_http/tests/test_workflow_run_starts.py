@@ -1,0 +1,68 @@
+"""The fields that start a run of part of a workflow, and the refusals of #1436 decision 7.
+
+The engine's own behaviour is covered by `workflow_run_up_to_a_step.feature` and
+`workflow_run_from_a_step.feature`. What is covered here is the HTTP layer the route adds:
+the body that carries the start, and the problem each refusal answers.
+"""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+from tz_ps_http.app import _PROBLEM_BY_ERROR
+from tz_ps_http.schemas import WorkflowRunCreate
+from tz_ps_workflow import (
+    EarlierOutputNotFoundError,
+    EarlierRunNotEndedError,
+    EarlierRunOfAnotherWorkflowError,
+    StepKeyNotFoundError,
+)
+
+
+def test_a_body_with_no_start_runs_the_whole_workflow() -> None:
+    asked = WorkflowRunCreate()
+
+    assert (asked.up_to, asked.from_run_id, asked.from_step_key) == (None, None, None)
+
+
+def test_a_body_may_name_the_step_to_stop_after_on_its_own() -> None:
+    asked = WorkflowRunCreate(up_to="years/7")
+
+    assert (asked.up_to, asked.from_run_id) == ("years/7", None)
+
+
+def test_a_body_names_the_earlier_run_and_the_step_it_starts_from_together() -> None:
+    asked = WorkflowRunCreate(from_run_id="run-1", from_step_key="years/8")
+
+    assert (asked.from_run_id, asked.from_step_key) == ("run-1", "years/8")
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        pytest.param({"from_run_id": "run-1"}, id="the run without the step"),
+        pytest.param({"from_step_key": "years/8"}, id="the step without the run"),
+    ],
+)
+def test_one_of_the_earlier_run_and_its_step_without_the_other_is_refused(
+    given: dict[str, str],
+) -> None:
+    with pytest.raises(ValidationError, match="given together or not at all"):
+        WorkflowRunCreate.model_validate(given)
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "slug"),
+    [
+        (StepKeyNotFoundError, 422, "step-key-not-found"),
+        (EarlierRunOfAnotherWorkflowError, 422, "earlier-run-of-another-workflow"),
+        (EarlierRunNotEndedError, 409, "earlier-run-not-ended"),
+        (EarlierOutputNotFoundError, 422, "earlier-output-not-found"),
+    ],
+)
+def test_each_refusal_of_a_run_from_a_step_answers_its_own_problem(
+    error: type[Exception], status: int, slug: str
+) -> None:
+    problem = _PROBLEM_BY_ERROR[error]
+
+    assert (problem.status, problem.slug) == (status, slug)

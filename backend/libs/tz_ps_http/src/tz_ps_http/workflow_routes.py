@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, Header, Path, Response, status
 from fastapi import Body as RequestBody
 from tz_ps_datawarehouse import WorkflowChangedError, WorkflowRunStore
 from tz_ps_models import VersionId, WorkflowVersionInfo
-from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
+from tz_ps_workflow import ProjectWorkflows, StoredWorkflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow.errors import WorkflowError
 
 from tz_ps_http import schemas
@@ -131,11 +131,31 @@ def create_workflow_run(
 ) -> schemas.WorkflowRun:
     stored = _open_at_the_version_the_modeller_saw(_get_workflows(project), name, if_match)
     asked = body or schemas.WorkflowRunCreate()
-    run = stored.run(
-        solve_params=asked.solve_params, idempotency_key=idempotency_key, **asked.values
-    )
+    run = _start_run(stored, asked, idempotency_key)
     response.headers["Location"] = f"{API_PREFIX}/workflow-runs/{run.run_id}"
     return build_workflow_run_resource(store.get(run.run_id))
+
+
+def _start_run(
+    stored: StoredWorkflow, asked: schemas.WorkflowRunCreate, idempotency_key: str | None
+) -> WorkflowRun:
+    """A body that names an earlier run starts from a step of it, and the schema already
+    refuses one of ``from_run_id`` and ``from_step_key`` without the other."""
+    if asked.from_run_id is None or asked.from_step_key is None:
+        return stored.run(
+            solve_params=asked.solve_params,
+            idempotency_key=idempotency_key,
+            up_to=asked.up_to,
+            **asked.values,
+        )
+    return stored.run_from(
+        get_workflow_run(asked.from_run_id),
+        asked.from_step_key,
+        up_to=asked.up_to,
+        solve_params=asked.solve_params,
+        idempotency_key=idempotency_key,
+        **asked.values,
+    )
 
 
 def _open_at_the_version_the_modeller_saw(

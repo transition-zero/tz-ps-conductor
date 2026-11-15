@@ -63,4 +63,19 @@ export interface WorkflowRunCreate {
   values?: WorkflowRunCreateValues;
   /** Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. */
   solve_params?: WorkflowRunCreateSolveParams;
+  /**
+     * The key of the step, the pass or the loop that the run stops after, as `years/7` or `years/7/solve`. The run reads `stopped`, and so does each pass and each loop around it. A run that never reaches the key runs to its end.
+     * @nullable
+     */
+  up_to?: string | null;
+  /**
+     * The earlier run that this run starts from. Given with `from_step_key` or not at all. Each RECORD step, pass and loop before the start reuses the output that the earlier run recorded, and each RECOMPUTE step runs again. A variable the body leaves out takes the value the earlier run gave it.
+     * @nullable
+     */
+  from_run_id?: string | null;
+  /**
+     * The key of the step, the pass or the loop the run starts from, as `years/8`. Given with `from_run_id` or not at all.
+     * @nullable
+     */
+  from_step_key?: string | null;
 }

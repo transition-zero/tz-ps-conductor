@@ -40,7 +40,11 @@ from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._stop_keys import validate_start_key, validate_stop_key
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
-from tz_ps_workflow.errors import EarlierRunNotEndedError, TypeMismatchError
+from tz_ps_workflow.errors import (
+    EarlierRunNotEndedError,
+    EarlierRunOfAnotherWorkflowError,
+    TypeMismatchError,
+)
 
 
 @dataclass(frozen=True)
@@ -67,10 +71,15 @@ class RunFromArguments:
 
 
 def run_workflow_from(
-    graph: WorkflowGraph, earlier: object, arguments: RunFromArguments
+    graph: WorkflowGraph,
+    earlier: object,
+    arguments: RunFromArguments,
+    *,
+    idempotency_key: str | None = None,
 ) -> WorkflowRun:
     store = get_workflow_run_store()
     record = _get_ended_record(store, earlier)
+    _validate_same_workflow(record, graph)
     step_key = validate_start_key(graph, arguments.step_key)
     start = load_run_start(store, graph, earlier_run_id=record.run_id, step_key=step_key)
     outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
@@ -88,7 +97,16 @@ def run_workflow_from(
         up_to=arguments.up_to,
         start=start,
     )
-    return run_workflow(graph, run_arguments)
+    return run_workflow(graph, run_arguments, idempotency_key=idempotency_key)
+
+
+def _validate_same_workflow(record: WorkflowRunRecord, graph: WorkflowGraph) -> None:
+    if record.request.workflow_name != graph.name:
+        raise EarlierRunOfAnotherWorkflowError(
+            f"the earlier run {record.run_id!r} is a run of the workflow "
+            f"{record.request.workflow_name!r}, and a run from a step reuses the outputs of a "
+            f"run of {graph.name!r}"
+        )
 
 
 def _get_ended_record(store: WorkflowRunStore, earlier: object) -> WorkflowRunRecord:

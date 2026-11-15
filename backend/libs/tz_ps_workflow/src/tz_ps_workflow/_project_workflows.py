@@ -27,7 +27,12 @@ from tz_ps_composer import Project
 from tz_ps_composer.dependencies import get_object_store, get_warehouse
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._launch import RunArguments, run_workflow
+from tz_ps_workflow._launch import (
+    RunArguments,
+    RunFromArguments,
+    run_workflow,
+    run_workflow_from,
+)
 from tz_ps_workflow._module_parser import parse_generated_text
 from tz_ps_workflow._names import build_python_name, validate_workflow_name
 from tz_ps_workflow._run import WorkflowRun
@@ -54,6 +59,7 @@ class StoredWorkflow:
         *,
         solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
         idempotency_key: str | None = None,
+        up_to: str | None = None,
         **values: object,
     ) -> WorkflowRun:
         """Start a run of this version, in this workflow's own project. The HTTP route calls
@@ -71,8 +77,29 @@ class StoredWorkflow:
             values,
             solve_params or {},
             workflow_version_id=self.version.version_id,
+            up_to=up_to,
         )
         return run_workflow(self._version_graph, arguments, idempotency_key=idempotency_key)
+
+    def run_from(
+        self,
+        earlier: WorkflowRun,
+        step_key: str,
+        /,
+        *,
+        up_to: str | None = None,
+        solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
+        idempotency_key: str | None = None,
+        **values: object,
+    ) -> WorkflowRun:
+        """Start a run of this version from the step, the pass or the loop that ``step_key``
+        names, reusing what ``earlier`` recorded before it. ``Workflow.run_from`` holds the
+        rules. This call adds that the run is of this stored version, and that ``earlier``
+        must be a run of this workflow."""
+        arguments = RunFromArguments(step_key, values, solve_params, up_to)
+        return run_workflow_from(
+            self._version_graph, earlier, arguments, idempotency_key=idempotency_key
+        )
 
 
 @dataclass(frozen=True)

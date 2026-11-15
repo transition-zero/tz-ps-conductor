@@ -936,12 +936,23 @@ class WorkflowRun(BaseModel):
 
 class WorkflowRunCreate(BaseModel):
     """``values`` holds the value of each variable of the workflow, as JSON. A variable the
-    body leaves out takes the workflow's own default."""
+    body leaves out takes the workflow's own default. ``up_to`` names the step, the pass or
+    the loop the run stops after. ``from_run_id`` with ``from_step_key`` start the run from a
+    step of an earlier run, reusing what that run recorded before it (#1436 decision 7)."""
 
     model_config = ConfigDict(extra="forbid")
 
     values: dict[str, JsonValue] = {}
     solve_params: dict[str, dict[str, JsonValue]] = {}
+    up_to: str | None = None
+    from_run_id: str | None = None
+    from_step_key: str | None = None
+
+    @model_validator(mode="after")
+    def _check_the_start_is_whole(self) -> WorkflowRunCreate:
+        if (self.from_run_id is None) != (self.from_step_key is None):
+            raise ValueError("from_run_id and from_step_key are given together or not at all")
+        return self
 
 
 class WorkflowRunPage(BaseModel):
