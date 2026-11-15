@@ -5,6 +5,7 @@ import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/mode
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import { useMemo, useState } from "react";
 import { UndoButton, useUndoHistory } from "#/features/components/undo-history";
+import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
 import { FlowGraph } from "#/lib/flow/flow-graph";
 import type { FlowPlace } from "#/lib/flow/flow-layout";
@@ -70,15 +71,18 @@ export function WorkflowEditorPage({
 		useWorkflowDraft(project, NEW_WORKFLOW) ?? buildEmptyDraft(NEW_WORKFLOW);
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
 	const { data } = useQuery(stepListQueryOptions());
-	const { data: runNodes } = useQuery(runNodesQueryOptions(runId));
+	const nodesRead = useQuery(runNodesQueryOptions(runId));
 	const [passes, setPasses] = useState<Record<string, number>>({});
 	// An edit during a run makes a new version, and the run carries on with its own, so the
-	// statuses of a run of another version belong to steps that are no longer these.
+	// statuses of a run of another version belong to steps that are no longer these. The
+	// graph on screen is the draft, so the version to compare is the one the draft began on,
+	// never the version the stored workflow has since reached.
+	const openVersionId = draft.baseVersionId;
 	const isRunOfThisVersion =
 		runVersionId === undefined ||
-		currentVersionId === undefined ||
-		runVersionId === currentVersionId;
-	const statuses = isRunOfThisVersion ? runNodes : undefined;
+		openVersionId === undefined ||
+		runVersionId === openVersionId;
+	const statuses = isRunOfThisVersion ? nodesRead.data : undefined;
 	const descriptions = useMemo(
 		() => byStepName(data?.items ?? []),
 		[data?.items],
@@ -110,8 +114,13 @@ export function WorkflowEditorPage({
 					<RunVersionBanner
 						runId={runId}
 						runVersionId={runVersionId}
-						currentVersionId={currentVersionId}
+						currentVersionId={openVersionId}
 					/>
+				)}
+				{statuses !== undefined && (
+					<RefreshFailed reads={[nodesRead]}>
+						The statuses could not be refreshed. They show the last answer.
+					</RefreshFailed>
 				)}
 				<DraftVersionBanner
 					draftVersionId={draft.baseVersionId}
