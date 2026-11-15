@@ -10,7 +10,9 @@ from tz_ps_workflow import HourlySeries, step
 
 from tz_ps_composer import ComponentHandle, Network
 from tz_ps_workflow_supply._consumer import ConsumerPlan, ConsumerSettings, NewComponent
+from tz_ps_workflow_supply._import_share import CarrierSets, GridShare
 from tz_ps_workflow_supply._names import ConsumerNames
+from tz_ps_workflow_supply._results import build_consumer_results
 from tz_ps_workflow_supply._templates import (
     BatteryTemplate,
     get_node_load,
@@ -71,6 +73,47 @@ def add_consumer(
     _add_components(net, components)
     net.constraints = [*net.constraints, *constraints]
     return net
+
+
+@step(
+    name="supply.calculate_import_share",
+    version=1,
+    label="Grid import share",
+    group="Calculate",
+    description=(
+        "Works out the share of each hour's grid import that comes from the carriers the "
+        "study counts."
+    ),
+)
+def calculate_import_share(
+    solved: Network,
+    node: str,
+    consumer: str,
+    counted_carriers: list[str],
+    other_carriers: list[str],
+) -> HourlySeries:
+    """``counted_carriers`` name the carriers of the grid whose output the study counts.
+    ``other_carriers`` name the rest, and supply of one is read from Links alone."""
+    share = GridShare(solved, node, consumer, CarrierSets.build(counted_carriers, other_carriers))
+    return HourlySeries(
+        timesteps=solved.timesteps, values=tuple(float(value) for value in share.calculate_share())
+    )
+
+
+@step(
+    name="supply.calculate_consumer_results",
+    version=1,
+    label="Consumer results",
+    group="Calculate",
+    description=(
+        "Works out the capacity the consumer built of each technology, and the premium it "
+        "pays over the base solve, in EUR for each MWh it takes."
+    ),
+)
+def calculate_consumer_results(
+    solved: Network, base_objective: float | None, consumer: str
+) -> dict[str, float]:
+    return build_consumer_results(solved, base_objective, consumer)
 
 
 @step(
