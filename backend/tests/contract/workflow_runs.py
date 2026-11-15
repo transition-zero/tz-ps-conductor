@@ -169,6 +169,16 @@ def test_a_retry_with_one_idempotency_key_answers_the_first_run(client: TestClie
     assert answered.json()["id"] == first.json()["id"]
 
 
+def test_an_empty_idempotency_key_is_refused_by_the_header_guard(client: TestClient) -> None:
+    """The store raises EmptyIdempotencyKeyError, which no problem type maps, so an empty
+    header must never reach it. `Header(min_length=1)` is what stops it."""
+    _store_workflow(client)
+
+    answered = _start(client, headers={"Idempotency-Key": ""})
+
+    assert answered.status_code == 422, answered.text
+
+
 def test_a_key_used_for_another_request_answers_409_idempotency_conflict(
     client: TestClient,
 ) -> None:
