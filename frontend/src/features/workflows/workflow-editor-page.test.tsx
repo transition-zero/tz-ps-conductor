@@ -1,8 +1,18 @@
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRouter,
+	RouterProvider,
+} from "@tanstack/react-router";
 import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListWorkflowRunNodesMockHandler } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
 import { expect, test, vi } from "vitest";
 import {
 	project,
+	workflowRunGraph,
+	workflowRunNode,
+	workflowRunNodes,
 	workflowStepDescription,
 	workflowStepPage,
 } from "#/test/fixtures";
@@ -19,6 +29,7 @@ import { server } from "#/test/server";
 import { ThemeProvider } from "#/ui/components/theme-provider";
 import { draftKey } from "./workflow-draft-store";
 import { WorkflowEditorPage } from "./workflow-editor-page";
+import { runNodesQueryOptions } from "./workflow-run-statuses";
 
 const EDITOR = "/projects/Demo/workflows/new";
 
@@ -486,4 +497,139 @@ test("discarding the draft from the banner empties it", async () => {
 
 	// Assert
 	await waitFor(() => expect(readDraft()).toBeUndefined());
+});
+
+function seedSolveDraft() {
+	localStorage.setItem(
+		draftKey("Demo", "new"),
+		JSON.stringify({
+			workflow: {
+				name: "new",
+				variables: [],
+				steps: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+			},
+			layout: {},
+		}),
+	);
+}
+
+function renderEditorInRouter(props: {
+	runId?: string;
+	runVersionId?: string;
+	currentVersionId?: string;
+}) {
+	const router = createRouter({
+		routeTree: createRootRoute({
+			component: () => (
+				<ThemeProvider>
+					<WorkflowEditorPage project="Demo" {...props} />
+				</ThemeProvider>
+			),
+		}),
+		history: createMemoryHistory(),
+	});
+	return renderWithQuery(<RouterProvider router={router} />);
+}
+
+test("the editor marks a node with the status of the run", async () => {
+	// Arrange
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowRunNodesMockHandler(
+			workflowRunNodes({
+				status: "running",
+				nodes: [workflowRunNode("solve", { status: "running" })],
+				passes: [],
+			}),
+		),
+	);
+	seedSolveDraft();
+
+	// Act
+	renderEditorInRouter({ runId: "run-1" });
+
+	// Assert
+	expect(await screen.findByText("Running")).toBeVisible();
+});
+
+test("the editor marks no node while the run is of another version", async () => {
+	// Arrange
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowRunNodesMockHandler(
+			workflowRunNodes({
+				status: "running",
+				nodes: [workflowRunNode("solve", { status: "running" })],
+				passes: [],
+			}),
+		),
+	);
+	seedSolveDraft();
+
+	// Act
+	renderEditorInRouter({
+		runId: "run-1",
+		runVersionId: "v1",
+		currentVersionId: "v2",
+	});
+
+	// Assert
+	expect(await screen.findByText(/another version/)).toBeVisible();
+	// findBy waits, so this fails if the status arrives late rather than never.
+	await expect(screen.findByText("Running")).rejects.toThrow();
+});
+
+test("a pass the modeller selects sets the statuses of the body's nodes", async () => {
+	// Arrange
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowRunNodesMockHandler(workflowRunNodes()),
+	);
+	localStorage.setItem(
+		draftKey("Demo", "new"),
+		JSON.stringify({
+			workflow: workflowRunGraph("run-1").workflow,
+			layout: {},
+		}),
+	);
+	renderEditorInRouter({ runId: "run-1" });
+	// A loop draws collapsed, and its strip of passes is inside it.
+	await fireEvent.click(
+		await screen.findByRole("button", {
+			name: "Expand Loop until (raise-loop)",
+		}),
+	);
+	const loop = await screen.findByRole("group", {
+		name: /Loop until \(raise-loop\)/,
+	});
+	const passes = within(loop).getByRole("group", { name: "Passes" });
+
+	// Act
+	await fireEvent.click(
+		within(passes).getByRole("button", { name: "Pass 1: Infeasible" }),
+	);
+
+	// Assert
+	expect(
+		within(passes).getByRole("button", { pressed: true }),
+	).toHaveAccessibleName("Pass 1: Infeasible");
+});
+
+test("the status poll stops when the run ends", () => {
+	// Arrange
+	const { refetchInterval } = runNodesQueryOptions("run-1");
+	const poll = refetchInterval as (argument: {
+		state: { data: { status: string } | undefined; error: unknown };
+	}) => number | false;
+
+	// Act and assert
+	expect(
+		poll({ state: { data: { status: "running" }, error: null } }),
+	).toBeGreaterThan(0);
+	expect(poll({ state: { data: { status: "succeeded" }, error: null } })).toBe(
+		false,
+	);
 });
