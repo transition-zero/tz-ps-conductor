@@ -13,6 +13,12 @@ const HEIGHT = 1080;
 const CAPTION = 150;
 const TITLE_SECONDS = 4;
 const RESULTS_SECONDS = 8;
+const MIN_RESULTS_CARD_SECONDS = 4;
+// The results card's heading and margins; the table gets the rest of the frame.
+const RESULTS_HEADING = 160;
+const MAX_FONT = 34;
+const MIN_FONT = 22;
+const ROW_LINE = 1.2;
 const MIN_SHOT_SECONDS = 2;
 const MAX_CLIP_SECONDS = 15;
 // A caption stays up long enough to read at about 150 words a minute.
@@ -59,14 +65,35 @@ function highlight(box: Box | null, place: ReturnType<typeof frame>): string {
 	return `<div class="hl" style="left:${place.left + box.x * place.scale - pad}px;top:${box.y * place.scale - pad}px;width:${box.width * place.scale + 2 * pad}px;height:${box.height * place.scale + 2 * pad}px"></div>`;
 }
 
-function resultsTable(results: Result[]): string {
+// A table's height is its rows times their line, two paddings and a border; the padding is
+// a quarter of the font.
+function rowHeight(font: number): number {
+	return font * (ROW_LINE + 0.5) + 1;
+}
+
+function resultsTable(results: Result[], font: number): string {
 	const rows = results
 		.map(
 			(r) =>
 				`<tr><td>${escape(r.quantity)}</td><td>${escape(r.shown)}</td><td>${r.expected.toLocaleString("en-GB", { maximumSignificantDigits: 12 })}</td><td>${r.matches ? "Yes" : "No"}</td></tr>`,
 		)
 		.join("");
-	return `<table><tr><th>Quantity</th><th>UI</th><th>Expected</th><th>Match</th></tr>${rows}</table>`;
+	return `<table style="font-size:${font}px;line-height:${ROW_LINE};--pad:${font / 4}px"><tr><th>Quantity</th><th>UI</th><th>Expected</th><th>Match</th></tr>${rows}</table>`;
+}
+
+// Cards of equal length, each sized to fill the frame up to MAX_FONT; as many cards as
+// it takes to keep the font at MIN_FONT or more.
+export function resultsCards(results: Result[]): { rows: Result[]; font: number }[] {
+	const room = HEIGHT - RESULTS_HEADING;
+	const capacity = Math.floor(room / rowHeight(MIN_FONT)) - 1;
+	const cards = Math.max(1, Math.ceil(results.length / capacity));
+	const each = Math.ceil(results.length / cards);
+	const fit = (room / (each + 1) - 1) / (ROW_LINE + 0.5);
+	const font = Math.min(MAX_FONT, Math.floor(fit));
+	return Array.from({ length: cards }, (_, i) => ({
+		rows: results.slice(i * each, (i + 1) * each),
+		font,
+	}));
 }
 
 export function scenes(
@@ -121,10 +148,15 @@ export function scenes(
 		}
 	});
 
-	out.push({
-		start: at,
-		duration: RESULTS_SECONDS,
-		html: `<section class="card"><h2>Results</h2>${resultsTable(record.results)}</section>`,
+	const cards = resultsCards(record.results);
+	const each = Math.max(MIN_RESULTS_CARD_SECONDS, RESULTS_SECONDS / cards.length);
+	cards.forEach((card, i) => {
+		out.push({
+			start: at,
+			duration: each,
+			html: `<section class="card"><h2>Results${cards.length > 1 ? ` (${i + 1} of ${cards.length})` : ""}</h2>${resultsTable(card.rows, card.font)}</section>`,
+		});
+		at += each;
 	});
 	return out;
 }
@@ -160,8 +192,8 @@ video { z-index: 0; }
 .card h1 { font-size: 80px; margin: 0 0 24px; }
 .card h2 { font-size: 64px; margin: 0 0 32px; }
 .card p { font-size: 40px; color: #cbd5e1; margin: 0; }
-table { font-size: 34px; border-collapse: collapse; margin: 0 auto; }
-th, td { padding: 10px 28px; border-bottom: 1px solid #334155; text-align: left; }
+table { border-collapse: collapse; margin: 0 auto; }
+th, td { padding: var(--pad) 28px; border-bottom: 1px solid #334155; text-align: left; }
 </style>
 </head>
 <body>

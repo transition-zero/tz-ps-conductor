@@ -196,7 +196,9 @@ Create the `walkthrough` label once if `gh label list` lacks it:
 
 1. `node $skill/compose.ts --run $run/out --to $run/video --title "<page title>" --subtitle "Built with <short sha>, <d MMM yyyy>"`
    writes a hyperframes project: a title card, each shot under its caption with its
-   control ringed, each clip step as recorded motion, then the results.
+   control ringed, each clip step as recorded motion, then the results. A long results table is split
+   across cards ("Results (1 of 2)") so every row stays in the frame at a readable size;
+   do not edit the font in `index.html`.
 2. In `$run/video`: `npx --yes hyperframes@<version> lint`, which must report no errors
    (its `nested_structure_needs_subcomposition` warnings are about the editor's
    timeline, not the render). Then
