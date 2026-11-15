@@ -57,10 +57,10 @@ def _calculate_premium(solved: Network, base_objective: float | None, names: Buy
     """The system cost the buyer adds, over the energy it takes: the branch's objective
     less the base solve's, over the buyer's demand. ``add_buyer`` takes the buyer's load
     out of the node's, so both solves carry the same total load."""
-    if base_objective is None:
+    if base_objective is None or not math.isfinite(base_objective):
         raise UnreportablePremiumError(
-            "the base solve answered no objective, so the cost premium of "
-            f"{names.buyer!r} cannot be worked out"
+            f"the base solve answered the objective {base_objective!r}, so the cost "
+            f"premium of {names.buyer!r} cannot be worked out"
         )
     objective = float(solved.objective)
     demand = _calculate_demand(solved, names)
