@@ -72,14 +72,21 @@ artifact of a rebased base: the base branch tip is the merge base, and the diff 
 this head is 314 files and 21,301 insertions. That is what joining milestone 2's whole
 stack onto milestone 5's amounts to in one rung.
 
-**So #2111 has no CodeRabbit review and no CI test run**, the second because CI skips the
-`tests` job for a draft whose base is not `main`. Its only evidence is the local runs
-quoted on the pull request.
+**The content is not unreviewed, though the join is.** What #2111 carries is milestone 2's
+eight rungs, and each one is its own open pull request that CodeRabbit has reviewed:
+#1853, #1865, #1868, #1874, #1875, #1881, #1882 and #1896, 10 to 42 files each, every one
+labelled `merge-risk:minimal` or `merge-risk:low`. Those labels may predate later changes
+to those branches, for the reason the trap table below gives.
+
+So what has never been reviewed is the join itself: the merge resolutions, and the handover
+code written so the two halves meet. #2111 also gets no CI test run, because CI skips the
+`tests` job for a draft whose base is not `main`.
 
 The two rungs above it are small, 11 files and 6 files, and CodeRabbit can review both.
 
-**Your call:** split the join into rungs under 150 files each, or accept that this one rung
-carries local evidence alone. Splitting it is not a small job, and the slicing of a stack
+**Your call:** split the join into rungs under 150 files each, or accept it on the review
+its eight parts already had plus the local runs quoted on the pull request. Splitting is
+not a small job, it would largely re-review reviewed content, and the slicing of a stack
 belongs to whoever sliced it.
 
 ### `epic:approved` was added by Claude, not the owner
