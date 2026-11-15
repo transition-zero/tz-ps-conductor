@@ -305,3 +305,34 @@ def test_start_up_and_shut_down_costs_are_stored_apart_and_opex_still_holds_them
     assert [value for _, value in per_timestep] == pytest.approx(
         [0.0, 300.0, 0.0, 300.0], abs=SOLVE_NOISE
     )
+
+
+@requires_pypsa
+@pytest.mark.parametrize("name", ["start_up_cost", "shut_down_cost"])
+def test_a_component_that_is_not_committable_has_zero_start_up_and_shut_down_cost_rows(
+    solve_in_memory: Callable[[NetworkModel], NetworkHandover], name: str
+) -> None:
+    # Arrange
+    model = _build_network(
+        {"component_type": "Generator", "name": "unit", "bus": "b", "p_nom": 50.0},
+        "marginal_cost",
+        1.0,
+    )
+
+    # Act
+    solved = solve_in_memory(model)
+
+    # Assert
+    with open_connection(solved, None) as connection:
+        rows = connection.execute(
+            "SELECT component_name, timestep_index IS NULL, count(*), sum(value) "
+            "FROM read_parquet('handover://run_values') WHERE name = ? "
+            "GROUP BY ALL ORDER BY ALL",
+            [name],
+        ).fetchall()
+    assert rows == [
+        ("backup", False, 4, 0.0),
+        ("backup", True, 1, 0.0),
+        ("unit", False, 4, 0.0),
+        ("unit", True, 1, 0.0),
+    ]
