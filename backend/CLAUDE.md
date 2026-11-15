@@ -626,12 +626,20 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `WorkflowRunRequest.steps` recorded or newer (`StepRegistry.can_run`). SQLite revision 0014
   adds the beats, the run's `executor_id` and its `steps`.
 - **No step writes a network version but the built-in `save`.** The engine wraps every
-  step call in `tz_ps_composer.save_refusal.set_save_refusal`, and each of `Project`'s
-  three write paths raises `NetworkSaveRefusedError` while a reason is set. The `save`
-  step lifts it with `set_save_refusal(None)` around its own write; a new write path on
-  `Project` needs the same guard. The slot is a context variable, so it reaches an
-  `asyncio.to_thread` call and not a bare `threading.Thread` a step starts (epic #1440,
-  decision 7).
+  step call in `tz_ps_composer.save_refusal.set_save_refusal`, and every `Project` call
+  that writes a version raises `NetworkSaveRefusedError` while a reason is set: the three
+  save paths, and `restore_version`, `update_components`, `write_series`,
+  `update_constraints`, `update_derived_values` and `slice_timesteps`. A step reaches all
+  of them through `net.project`, so a new write path on `Project` needs the same guard.
+  `restore_version` takes it after its current-version early return, because restoring the
+  current version writes nothing. The `save` step lifts the refusal with
+  `set_save_refusal(None)` around its own write (epic #1440, decision 7).
+- **The save refusal stops an accidental write, not a deliberate one.** Two ways past it,
+  and neither is a fault to fix. The slot is a context variable, so it reaches an
+  `asyncio.to_thread` call and not a bare `threading.Thread` a step starts. And
+  `set_save_refusal` is public, so a step can clear the refusal around a write of its own.
+  A private token would not close that: step code can read whatever token the module
+  holds. A step library must do neither.
 - **`run.cancel()` stops a run before its next step** (#966 decision 5).
   `WorkflowRunStore.record_cancel_request` marks a live run, and the engine reads the mark
   in the store before each step, so a cancel works from any process; SQLite revision 0015
