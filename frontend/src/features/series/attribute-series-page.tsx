@@ -55,6 +55,7 @@ import {
 	type DataGridMenuItem,
 	type GridCell,
 } from "#/lib/data-grid";
+import { degreesOf, displayUnit, inDegrees } from "#/lib/display-unit";
 import { formatCount, plural } from "#/lib/format-number";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Badge } from "#/ui/components/badge";
@@ -369,7 +370,7 @@ export function AttributeSeriesPage({
 					</Badge>
 					<span>
 						{[
-							field?.unit,
+							field && displayUnit(field),
 							`${formatCount(networkRead.timesteps?.length ?? 0)} timesteps`,
 						]
 							.filter(Boolean)
@@ -805,6 +806,7 @@ function SeriesSetBoard({
 				component: body.name,
 				held: read?.series[body.name] ?? drafted[body.name],
 				fallback: isOutput ? undefined : fallbackOf(field, body[attribute]),
+				degrees: inDegrees(field),
 			})),
 		[components, read, drafted, field, attribute, isOutput],
 	);
@@ -840,11 +842,13 @@ function SeriesSetBoard({
 					: [
 							{
 								name: component,
-								values: withEditedValues(values, edits[component] ?? {}),
+								values: inDegrees(field)
+									? degreesOf(withEditedValues(values, edits[component] ?? {}))
+									: withEditedValues(values, edits[component] ?? {}),
 							},
 						];
 			}),
-		[read, drafted, components, edits],
+		[read, drafted, components, edits, field],
 	);
 	const intoDraft = (component: string) => (values: ExtendedFloat[]) => {
 		const at = draft?.baseVersion ?? network.version_id;
@@ -910,6 +914,12 @@ function SeriesSetBoard({
 								</Button>
 							),
 						}),
+					...(inDegrees(field) && {
+						exportValue: (row: TimestepRow) =>
+							row.cells[component]?.radians ??
+							row.cells[component]?.text ??
+							null,
+					}),
 					valueGetter: ({ data }) => data?.cells[component]?.text,
 					cellRenderer: ValueCell,
 					numeric: true,
