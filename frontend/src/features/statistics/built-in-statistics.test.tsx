@@ -159,6 +159,30 @@ describe("Built-in statistics", () => {
 		]);
 	});
 
+	test("a measure with no value in any row is left out of the table", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures(() =>
+			measures({}, [
+				OPTIMAL_CAPACITY,
+				{ ...SUPPLY, name: "optimal_energy_capacity", rows: [] },
+				SUPPLY,
+			]),
+		);
+
+		// Act
+		await renderPage();
+		const table = await findGrid();
+
+		// Assert
+		expect(headersOf(table)).toEqual([
+			"Component type",
+			"Component",
+			"Optimal CapacityGW",
+			"SupplyTWh",
+		]);
+	});
+
 	test("the key columns are narrow enough for eleven measures to fit at 1440 px, and a measure's name wraps rather than being cut", async () => {
 		// Arrange
 		arrangeRun();
@@ -445,8 +469,8 @@ describe("Built-in statistics", () => {
 		// Assert
 		expect(screen.getByText("supply is still being computed.")).toBeVisible();
 		expect(rowsOf(table)).toEqual([
-			["Generator", "ES1-ccgt", "3.6", "—"],
-			["Generator", "ES1-solar", "6.912", "—"],
+			["Generator", "ES1-ccgt", "3.6"],
+			["Generator", "ES1-solar", "6.912"],
 		]);
 	});
 
