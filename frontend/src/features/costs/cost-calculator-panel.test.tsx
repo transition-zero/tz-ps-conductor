@@ -3,6 +3,7 @@ import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/mod
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
@@ -98,9 +99,11 @@ const HOURLY_YEAR = generateTimesteps({
 function arrange({
 	timesteps = HOURLY_YEAR,
 	descriptions = DESCRIPTIONS,
+	objective,
 }: {
 	timesteps?: string[];
 	descriptions?: Record<string, ComponentTypeDescription>;
+	objective?: number;
 } = {}) {
 	const sent: unknown[] = [];
 	const iberia = network("Iberia 2035", "iberia-base", {
@@ -133,6 +136,14 @@ function arrange({
 				HttpResponse.json(componentPage(SAVED[String(params.type)] ?? [])),
 		),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+		getGetNetworkSnapshotWeightingsMockHandler({
+			version_id: "v-8",
+			weightings: {
+				objective: timesteps.map(() => objective ?? 1),
+				generators: timesteps.map(() => 1),
+				stores: timesteps.map(() => 1),
+			},
+		}),
 		http.post(
 			"*/projects/:project/networks/:name/components\\:batch",
 			async ({ request }) => {
@@ -360,31 +371,54 @@ test("a network with no time axis warns that the horizon is one snapshot", async
 	expect(breakdown(panel)).toContain("Model horizon× 1 / 8,760");
 });
 
-test("an axis that steps every 3 hours notes that PyPSA counts each timestep as one hour", async () => {
+const THREE_HOURLY_YEAR = generateTimesteps({
+	start: "2030-01-01T00:00",
+	connector: "for",
+	length: "1",
+	lengthUnit: "years",
+	until: "",
+	every: "3",
+	unit: "hours",
+});
+
+test("an axis that steps every 3 hours, weighted 1, notes that the objective weightings add up to 2,920 hours", async () => {
 	// Arrange
-	arrange({
-		timesteps: generateTimesteps({
-			start: "2030-01-01T00:00",
-			connector: "for",
-			length: "1",
-			lengthUnit: "years",
-			until: "",
-			every: "3",
-			unit: "hours",
-		}),
-	});
+	arrange({ timesteps: THREE_HOURLY_YEAR });
 	await renderComponentGrid();
 	const sheet = await openAdd();
 
 	// Act
 	const panel = await openCalculator(sheet);
+	await enterCost(panel);
 
 	// Assert
 	expect(
-		panel.getByText(
-			"The axis steps every 3 hours, but PyPSA counts each timestep as one hour, so the horizon is 2,920 / 8,760.",
+		await panel.findByText(
+			"The axis steps every 3 hours, but the objective weightings add up to 2,920 hours, so the horizon is 2,920 / 8,760.",
 		),
 	).toBeVisible();
+	expect(breakdown(panel)).toContain("Model horizon× 2,920 / 8,760");
+});
+
+test("an axis that steps every 3 hours, weighted 3, scales by its weighted hours and has no note", async () => {
+	// Arrange
+	arrange({ timesteps: THREE_HOURLY_YEAR, objective: 3 });
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	await waitFor(() =>
+		expect(breakdown(panel)).toContain("Model horizon× 8,760 / 8,760"),
+	);
+	expect(panel.queryByText(/objective weightings add up/)).toBeNull();
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
+		"130102.87016055314",
+	);
 });
 
 test("an hourly axis has no note on the step", async () => {
@@ -397,7 +431,7 @@ test("an hourly axis has no note on the step", async () => {
 	const panel = await openCalculator(sheet);
 
 	// Assert
-	expect(panel.queryByText(/counts each timestep as one hour/)).toBeNull();
+	expect(panel.queryByText(/objective weightings add up/)).toBeNull();
 });
 
 test("a field that already has a value shows what the result replaces", async () => {

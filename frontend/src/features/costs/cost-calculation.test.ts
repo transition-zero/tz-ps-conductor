@@ -130,9 +130,9 @@ test("per km multiplies the annual cost by the length", () => {
 	expect(result.value).toBeCloseTo(15612344.419266377, 6);
 });
 
-test("the horizon scales the cost by timesteps over 8760", () => {
+test("the horizon scales the cost by its hours over 8760", () => {
 	// Act
-	const result = costOf({ timesteps: 168 });
+	const result = costOf({ hours: 168 });
 
 	// Assert
 	expect(result.horizon).toBeCloseTo(168 / 8760, 12);

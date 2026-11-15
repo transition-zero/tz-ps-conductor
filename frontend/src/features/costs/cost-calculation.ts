@@ -18,8 +18,8 @@ export interface CostInputs {
 	parts: readonly CostPart[];
 	lengthKm?: number;
 	maxHours?: number;
-	// Omitted when the horizon is switched off.
-	timesteps?: number;
+	// The hours the solve covers; omitted when the horizon is switched off.
+	hours?: number;
 }
 
 export interface PartResult {
@@ -52,6 +52,19 @@ export function significant(value: number): number {
 // PyPSA solves a network with no time axis over one snapshot.
 export function snapshotCount(timesteps: readonly string[]): number {
 	return Math.max(timesteps.length, 1);
+}
+
+// PyPSA weighs each snapshot's operating cost by its objective weighting, so the solve
+// covers their sum in hours. Without one weighting per timestep, each counts as one hour.
+export function horizonHours(
+	timesteps: readonly string[],
+	objective: readonly number[] | undefined,
+): number {
+	return objective !== undefined &&
+		timesteps.length > 0 &&
+		objective.length === timesteps.length
+		? objective.reduce((sum, weight) => sum + weight, 0)
+		: snapshotCount(timesteps);
 }
 
 export function unitChoices(
@@ -111,8 +124,7 @@ export function calculateCost(inputs: CostInputs): CostResult {
 	}
 	const annual = parts.reduce((sum, part) => sum + part.annual, 0);
 	const perRow = annual * (inputs.lengthKm ?? 1);
-	const horizon =
-		inputs.timesteps === undefined ? 1 : inputs.timesteps / HOURS_A_YEAR;
+	const horizon = inputs.hours === undefined ? 1 : inputs.hours / HOURS_A_YEAR;
 	const value = perRow * horizon;
 	if (!Number.isFinite(value)) {
 		return { error: "The cost is too large." };

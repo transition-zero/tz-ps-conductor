@@ -14,7 +14,7 @@ PyPSA's examples (for example [3-node capacity expansion](https://github.com/PyP
 2. **Fixed O&M (FOM):** as % of overnight cost per year (as technology-data tables give it), or as an absolute amount per unit per year. It is added into the one `capital_cost`.
 3. **Unit scaling:** the cost is entered per kW or per MW (per kWh or per MWh for a Store), times units, thousands or millions, and converted to the target field's `unit`. The currency is a label only; it is never converted.
 4. **Per km:** for a type with a `length` field (Line, Link), the cost is per unit per km and is multiplied by the component's `length`.
-5. **Model horizon:** the annual cost is multiplied by `timesteps / 8760`, shown as its own line with a switch, on by default.
+5. **Model horizon:** the annual cost is multiplied by `hours / 8760`, where `hours` is the sum of the network's objective snapshot weighting (one hour a timestep when it has none), shown as its own line with a switch, on by default.
 6. **Parts:** "Add a part" adds a part with its own overnight cost, unit, lifetime and FOM; the parts' annuities sum into the one `capital_cost`. The discount rate, per km and the model horizon apply to the whole sum. For a type with a `max_hours` field (StorageUnit) a part's unit may also be per kWh or per MWh times Max Hours, read from the component's own value (each row's, in bulk). The first part is the one whose unit, lifetime, FOM and the rate are remembered.
 7. **Apply to selected rows:** on the component grid, the calculator writes one draft edit per selected row, each with its own `length` in per-km mode.
 
@@ -23,7 +23,7 @@ The calculator writes a plain `capital_cost` number. The result updates as the u
 ```
 annual   = overnight × unit_factor × (annuity(r, n) + FOM%)          or  … × annuity(r, n) + FOM_abs × unit_factor
 per row  = annual × length_km                                         (per-km mode only)
-written  = per row × timesteps / 8760                                 (horizon switch on)
+written  = per row × hours / 8760                                     (horizon switch on)
 ```
 
 The panel shows each factor as a line of the breakdown, and warns, without blocking, when:
@@ -39,7 +39,7 @@ The last discount rate, lifetime, units and FOM are remembered in this browser, 
 ## Why this is not trivial
 
 - **PyPSA 1.3 already has its own annuity.** `overnight_cost` takes precedence over `capital_cost` (`pypsa/data/component_attrs/generators.csv`, the `overnight_cost` row), and `periodized_cost` scales it by `nyears` (`pypsa/costs.py`, `periodized_cost`). A calculator that writes `capital_cost` on a component with `overnight_cost` set has no effect, hence the warning.
-- **`capital_cost` is the cost for the modelled horizon, not per year.** The solver sets no snapshot weightings (none appear in `backend/libs` or the contract), so PyPSA counts each timestep as one hour, and a one-week network charged the annual figure pays 52 years of capacity cost in one week.
+- **`capital_cost` is the cost for the modelled horizon, not per year.** PyPSA weighs each snapshot's operating cost by its objective weighting, so the solve covers their sum in hours, and a one-week network charged the annual figure pays 52 years of capacity cost in one week.
 - **Three entry points with three ways to write:**
   - The Add sheet holds its texts in `useState` (`features/components/add/add-component-sheet.tsx:164`), and a field sees only its own text (`add-component-sheet.tsx:273`). Per-km and the `overnight_cost` warning need the sibling texts passed down.
   - The cell editor commits through `context.edit(row, field.name, value)` (`features/components/grid/editors.tsx:226-235`), with the row's draft body in reach (`editors.tsx:228`). Its popup must keep Enter and Escape from reaching AG Grid (`editors.tsx:146-163`).
@@ -92,6 +92,8 @@ The time axis can step by more than an hour (`features/networks/timesteps.ts:6`,
 **Recommendation:** A. The calculator must agree with the solver; the note keeps the mismatch visible.
 
 **Decided:** A, `timesteps / 8760` with a note when the step is not an hour, by @jdunkerley in the design session (2026-10-16).
+
+**Revisited once snapshot weightings arrived (#2107):** the horizon is the sum of the objective weighting over 8760, read from `GET …/snapshot-weightings`, so a 3-hourly year weighted 3 is a full year. The note shows only when that sum differs from the axis's span in hours, and names the sum.
 
 ### 6. Precision of the written value — **Decided**
 
@@ -155,7 +157,7 @@ No backend, contract or SDK change.
 | Add sheet: 2000 per kW, 5 %, 30 y on a full-year network fills `capital_cost` with 130,103, and Save sends it | `add-component-sheet` test through `renderWithRouter` |
 | Horizon: a 168-step network shows ×168/8760 and scales the value; the switch off writes the annual value | as above |
 | `overnight_cost` set on the component shows the warning | as above |
-| A 3-hourly axis shows the one-hour-per-timestep note; an existing value shows "Replaces …"; the value is written to 6 significant figures | as above |
+| A 3-hourly axis weighted 1 notes that the objective weightings add up to 2,920 hours, and weighted 3 scales by 8,760 / 8,760 with no note; an existing value shows "Replaces …"; the value is written to 6 significant figures | as above |
 | No button on a `capital_cost` holding a curve | as above |
 | Remembered inputs reopen per type, and the panel still works when `localStorage` throws | panel test |
 | A stub helper the page gives shows its button in the Add sheet and the cell editor, and its value is written | `field-helper` test |

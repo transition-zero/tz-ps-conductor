@@ -32,8 +32,8 @@ import { ToggleGroup, ToggleGroupItem } from "#/ui/components/toggle-group";
 import {
 	type CostInputs,
 	calculateCost,
+	horizonHours,
 	significant,
-	snapshotCount,
 	type UnitChoice,
 	unitChoices,
 } from "./cost-calculation";
@@ -51,6 +51,8 @@ interface SharedProps {
 	type: string;
 	field: FieldDescription;
 	timesteps: readonly string[];
+	// One per timestep; undefined until read, or for a framework that declares none.
+	objective?: readonly number[];
 }
 
 export interface CostCalculatorProps extends SharedProps {
@@ -125,19 +127,33 @@ function withUnit(text: string, unit: string): string {
 	return unit === "" ? text : `${text} ${unit}`;
 }
 
-function stepNote(timesteps: readonly string[]): string | undefined {
+const UNIT_HOURS: Partial<Record<string, number>> = {
+	minutes: 1 / 60,
+	hours: 1,
+	days: 24,
+};
+
+function stepNote(
+	timesteps: readonly string[],
+	hours: number,
+): string | undefined {
 	if (timesteps.length < 2) {
 		return undefined;
 	}
 	const span = axisStep(timesteps);
-	if (span?.every === "1" && span.unit === "hours") {
+	const unitHours = span === undefined ? undefined : UNIT_HOURS[span.unit];
+	if (
+		span !== undefined &&
+		unitHours !== undefined &&
+		Math.abs(timesteps.length * Number(span.every) * unitHours - hours) < 1e-6
+	) {
 		return undefined;
 	}
 	const axis =
 		span === undefined
 			? "The axis is irregular"
 			: `The axis steps ${stepWords(span.every, span.unit)}`;
-	return `${axis}, but PyPSA counts each timestep as one hour, so the horizon is ${formatNumber(timesteps.length)} / 8,760.`;
+	return `${axis}, but the objective weightings add up to ${formatNumber(hours)} hours, so the horizon is ${formatNumber(hours)} / 8,760.`;
 }
 
 function Row({
@@ -249,11 +265,12 @@ export function CostCalculatorPanel({
 	type,
 	field,
 	timesteps,
+	objective,
 	...props
 }: CostCalculatorProps) {
 	return (
 		<Calculator
-			shared={{ framework, type, field, timesteps }}
+			shared={{ framework, type, field, timesteps, objective }}
 			target={{ kind: "one", props }}
 		/>
 	);
@@ -264,11 +281,12 @@ export function BulkCostCalculatorPanel({
 	type,
 	field,
 	timesteps,
+	objective,
 	...props
 }: BulkCostCalculatorProps) {
 	return (
 		<Calculator
-			shared={{ framework, type, field, timesteps }}
+			shared={{ framework, type, field, timesteps, objective }}
 			target={{ kind: "many", props }}
 		/>
 	);
@@ -415,7 +433,7 @@ function PartFields({
 }
 
 function Calculator({
-	shared: { framework, type, field, timesteps },
+	shared: { framework, type, field, timesteps, objective },
 	target,
 }: {
 	shared: SharedProps;
@@ -454,7 +472,8 @@ function Calculator({
 	const [rate, setRate] = useState(remembered?.rate ?? "");
 	const [perKm, setPerKm] = useState(false);
 	const [horizonOn, setHorizonOn] = useState(true);
-	const note = useMemo(() => stepNote(timesteps), [timesteps]);
+	const hours = horizonHours(timesteps, objective);
+	const note = useMemo(() => stepNote(timesteps, hours), [timesteps, hours]);
 	const multi = parts.length > 1;
 
 	const addPart = () => {
@@ -482,7 +501,6 @@ function Calculator({
 		setParts((previous) => previous.filter((part) => part.key !== key));
 	};
 
-	const count = snapshotCount(timesteps);
 	const rateValue = readNumber(rate);
 	const read = parts.map((part) => {
 		const choice = choices.find((option) => option.label === part.per);
@@ -533,7 +551,7 @@ function Calculator({
 						: many !== undefined
 							? { maxHours: 1 }
 							: {}),
-					...(horizonOn ? { timesteps: count } : {}),
+					...(horizonOn ? { hours } : {}),
 				}
 			: undefined;
 	const result = inputs === undefined ? undefined : calculateCost(inputs);
@@ -749,7 +767,7 @@ function Calculator({
 								</Label>
 							</span>
 							<span>
-								{horizonOn ? `× ${formatNumber(count)} / 8,760` : "Annual"}
+								{horizonOn ? `× ${formatNumber(hours)} / 8,760` : "Annual"}
 							</span>
 						</li>
 						<Line

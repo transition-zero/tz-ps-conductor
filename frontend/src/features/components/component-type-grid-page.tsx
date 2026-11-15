@@ -14,6 +14,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import {
 	getGetNetworkSeriesIndexQueryOptions,
+	getGetNetworkSnapshotWeightingsQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
@@ -452,6 +453,10 @@ export function ComponentTypeGridPage({
 	const costField = fields.find((field) =>
 		costCalculatorHelper.offers(field, type),
 	);
+	const weightings = useQuery({
+		...getGetNetworkSnapshotWeightingsQueryOptions(project, network),
+		enabled: costField !== undefined,
+	});
 	const costLength = fields.find((field) => field.name === "length");
 	const costMaxHours = fields.find((field) => field.name === "max_hours");
 	const costRows = useMemo(
@@ -598,6 +603,7 @@ export function ComponentTypeGridPage({
 										? {}
 										: { maxHoursLabel: costMaxHours.display_name })}
 									timesteps={networkRead.timesteps ?? NONE}
+									objective={weightings.data?.weightings.objective}
 									onApply={(writes) => {
 										const values = new Map(
 											writes.map(({ key, value }) => [key, value]),

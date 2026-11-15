@@ -3,6 +3,7 @@ import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/mod
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
 	getListNetworksMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
@@ -93,11 +94,17 @@ const HOURLY_YEAR = generateTimesteps({
 	unit: "hours",
 });
 
-function arrange() {
+function arrange({
+	timesteps = HOURLY_YEAR,
+	objective = 1,
+}: {
+	timesteps?: string[];
+	objective?: number;
+} = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-8",
 		component_counts: { links: 7, buses: 1, storage_units: 4 },
-		timesteps: HOURLY_YEAR,
+		timesteps,
 	});
 	server.use(
 		getListProjectsMockHandler(
@@ -124,11 +131,15 @@ function arrange() {
 			version_id: "v-8",
 			series: { links: { capital_cost: { L7: 3 } } },
 		}),
+		getGetNetworkSnapshotWeightingsMockHandler({
+			version_id: "v-8",
+			weightings: { objective: timesteps.map(() => objective) },
+		}),
 	);
 }
 
-async function renderLinks() {
-	arrange();
+async function renderLinks(network: Parameters<typeof arrange>[0] = {}) {
+	arrange(network);
 	await renderComponentGrid("links");
 	await screen.findByTestId(gridTestId.rowNode("L1"));
 }
@@ -267,6 +278,30 @@ test("without per km every selected link gets the same value", async () => {
 			L1: { capital_cost: 130102.87016055314 },
 			L2: { capital_cost: 130102.87016055314 },
 			L4: { capital_cost: 130102.87016055314 },
+		}),
+	);
+});
+
+test("on a 3-hourly axis weighted 3, every selected link gets the full-year cost", async () => {
+	// Arrange
+	await renderLinks({
+		timesteps: HOURLY_YEAR.filter((_, index) => index % 3 === 0),
+		objective: 3,
+	});
+	await select("L1", "L2");
+	const panel = await openCalculator();
+	await enterCost(panel);
+
+	// Act
+	await userEvent.click(
+		panel.getByRole("button", { name: "Apply to 2 selected" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			L1: { capital_cost: 130102.87016055314 },
+			L2: { capital_cost: 130102.87016055314 },
 		}),
 	);
 });
