@@ -142,3 +142,7 @@ path = "libs/tz_ps_solver_support"
 [[packages]]
 name = "tz_ps_workflow"
 path = "libs/tz_ps_workflow"
+
+[[packages]]
+name = "tz_ps_workflow_cfe"
+path = "libs/tz_ps_workflow_cfe"
