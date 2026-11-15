@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Final
+from unittest.mock import patch
 
 import pytest
 import tz_ps_pypsa
@@ -82,6 +84,37 @@ def test_the_sweep_discards_the_outputs_of_a_run_unused_since_the_limit() -> Non
 
     assert deleted == [run.run_id]
     assert _list_keys_of(run.run_id) == []
+
+
+def test_a_discard_that_raises_leaves_every_other_object_gone_and_names_the_run() -> None:
+    """The listing of the sweep leaves out a run that is marked deleted, so no later sweep
+    reaches what this one could not discard. The run stays marked, because a read of a run
+    whose objects are half gone must still raise ``StepOutputExpiredError``."""
+    run = _run_load(_save_one_bus())
+    object_store = get_object_store()
+    first = _list_keys_of(run.run_id)[0]
+    discard = object_store.discard
+
+    def _discard_but_one(key: ObjectKey) -> None:
+        if key == ObjectKey(first):
+            raise OSError("the object store is unreachable")
+        discard(key)
+
+    # The service turns off propagation for its own loggers, so caplog reads nothing.
+    said: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: said.append(record.getMessage())  # type: ignore[method-assign]
+    logger = logging.getLogger("tz_ps_workflow._durable_runs")
+    logger.addHandler(handler)
+    try:
+        with patch.object(object_store, "discard", _discard_but_one):
+            deleted = _build_engine().discard_unused_outputs(_build_limit(run.run_id))
+    finally:
+        logger.removeHandler(handler)
+
+    assert deleted == [run.run_id]
+    assert _list_keys_of(run.run_id) == [first]
+    assert any(run.run_id in message for message in said)
 
 
 def test_the_sweep_leaves_the_outputs_of_a_live_run_of_any_age() -> None:
