@@ -54,6 +54,7 @@
  */
 
 /**
- * Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen.
+ * Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. A run from a step of an earlier run reuses that run's when this is left out, and clears them when this is an empty object.
+ * @nullable
  */
-export type WorkflowRunCreateSolveParams = { [key: string]: unknown };
+export type WorkflowRunCreateSolveParams = { [key: string]: unknown } | null;

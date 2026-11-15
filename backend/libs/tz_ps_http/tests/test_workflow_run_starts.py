@@ -66,3 +66,10 @@ def test_each_refusal_of_a_run_from_a_step_answers_its_own_problem(
     problem = _PROBLEM_BY_ERROR[error]
 
     assert (problem.status, problem.slug) == (status, slug)
+
+
+def test_solve_params_left_out_is_not_the_same_as_an_empty_object() -> None:
+    """A run from a step reuses the earlier run's solve params when the engine is given
+    ``None``. A default of ``{}`` would clear them, and the body could not ask to reuse."""
+    assert WorkflowRunCreate().solve_params is None
+    assert WorkflowRunCreate(solve_params={}).solve_params == {}

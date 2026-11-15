@@ -61,7 +61,10 @@ import type { WorkflowRunCreateValues } from './workflowRunCreateValues.ts';
 export interface WorkflowRunCreate {
   /** The value of each variable of the workflow, as JSON. A variable of type NetworkRef takes an object of `project`, `name` and an optional `version_id`, which must be the network's current version. */
   values?: WorkflowRunCreateValues;
-  /** Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. */
+  /**
+     * Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. A run from a step of an earlier run reuses that run's when this is left out, and clears them when this is an empty object.
+     * @nullable
+     */
   solve_params?: WorkflowRunCreateSolveParams;
   /**
      * The key of the step, the pass or the loop that the run stops after, as `years/7` or `years/7/solve`. The run reads `stopped`, and so does each pass and each loop around it. A run that never reaches the key runs to its end.
