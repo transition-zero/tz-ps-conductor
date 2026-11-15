@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import ClassVar, Self
 
 from tz_ps_workflow._arguments import StepArguments, build_step_call
+from tz_ps_workflow._branch_steps import DEFAULT_MAX_PARALLEL, BranchList, build_branches_step
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._condition_steps import BRANCH_INPUT, Branches, build_condition_step
 from tz_ps_workflow._graph import FinishCheck, Step, iterate_steps
@@ -16,7 +17,7 @@ from tz_ps_workflow._loop_steps import (
     build_loop_step,
 )
 from tz_ps_workflow._loops import OnLimit
-from tz_ps_workflow._references import LoopInput, Output, Reference
+from tz_ps_workflow._references import BranchStart, LoopInput, Output, Reference
 from tz_ps_workflow.errors import DuplicateStepError
 
 
@@ -83,6 +84,25 @@ class StepBlock(ABC):
         self._add_built_step(build_for_each_step(loop_id, loop_list, body._list_items()))
         return self
 
+    def add_branches(
+        self,
+        branches_id: str,
+        /,
+        *,
+        over: Mapping[str, tuple[object, ...]],
+        body: BranchBody,
+        max_parallel: int | Reference = DEFAULT_MAX_PARALLEL,
+        start: Reference | None = None,
+    ) -> Self:
+        """``over`` names each branch value and holds one tuple of one value for each branch;
+        branch ``n`` reads the ``n``th value of each with ``BranchValue(<name>)``.
+        ``BranchStart()`` in the body reads the network that every branch starts from. With no
+        ``start``, that is the output of the step before the branches."""
+        first = self._find_previous_output() if start is None else start
+        branch_list = BranchList(first, over, max_parallel)
+        self._add_built_step(build_branches_step(branches_id, branch_list, body._list_items()))
+        return self
+
     def _find_previous_output(self) -> Reference | None:
         steps = self._list_steps()
         return Output(steps[-1].step_id) if steps else self._first_input
@@ -138,3 +158,23 @@ class LoopBody(StepBlock):
     def _add_built_step(self, step: Step) -> None:
         validate_new_ids("the loop body", self._list_steps(), step)
         self._items = (*self._items, step)
+
+
+class BranchBody(StepBlock):
+    """The steps that every branch of a branches step runs. ``Branch`` is a different thing:
+    it holds one path of a condition."""
+
+    _first_input: ClassVar[Reference | None] = BranchStart()
+
+    def __init__(self) -> None:
+        self._steps: tuple[Step, ...] = ()
+
+    def _list_items(self) -> tuple[Step | FinishCheck, ...]:
+        return self._steps
+
+    def _list_steps(self) -> tuple[Step, ...]:
+        return self._steps
+
+    def _add_built_step(self, step: Step) -> None:
+        validate_new_ids("the branch body", self._steps, step)
+        self._steps = (*self._steps, step)

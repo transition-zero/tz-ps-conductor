@@ -20,6 +20,7 @@ from tz_ps_workflow._conditions import (
 )
 from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._graph import (
+    BranchesStep,
     ForEachStep,
     LoopStep,
     Step,
@@ -48,6 +49,7 @@ _WORKFLOW_MODULE: Final = "tz_ps_workflow"
 
 _LOOP_UNTIL_NAMES: Final = ("Finished", "NextPass", "loop_until")
 _FOR_EACH_NAME: Final = "for_each"
+_RUN_BRANCHES_NAME: Final = "run_branches"
 
 
 def list_import_sections(graph: WorkflowGraph) -> tuple[_Section, _Section]:
@@ -91,6 +93,8 @@ def _iterate_step_imports(step: Step) -> Iterator[tuple[str, str]]:
         yield from _iterate_loop_step_imports(step)
     elif isinstance(step, ForEachStep):
         yield _WORKFLOW_MODULE, _FOR_EACH_NAME
+    elif isinstance(step, BranchesStep):
+        yield _WORKFLOW_MODULE, _RUN_BRANCHES_NAME
     for value in iterate_step_values(step):
         yield from _iterate_value_imports(value)
 
@@ -114,8 +118,17 @@ def _iterate_three_valued_imports(condition: Condition | Reference) -> Iterator[
 
 
 def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
+    """Only a branches step writes its output type, as the return of its body function; a
+    loop's output type is named nowhere in the module."""
     loop_types = build_loop_types(graph)
-    for annotation in (*loop_types.passed.values(), *loop_types.items.values()):
+    values = (held for by_name in loop_types.branch_values.values() for held in by_name.values())
+    returns = (loop_types.outputs[step_id] for step_id in loop_types.branch_values)
+    for annotation in (
+        *loop_types.passed.values(),
+        *loop_types.items.values(),
+        *returns,
+        *values,
+    ):
         yield from iterate_annotation_imports(annotation)
 
 

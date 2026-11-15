@@ -3,7 +3,7 @@ that other packages read."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from inspect import Parameter
 from typing import TypeAlias
@@ -105,9 +105,30 @@ class ForEachStep:
     steps: tuple[Step, ...]
 
 
-Step: TypeAlias = StepCall | ConditionStep | LoopStep | ForEachStep
+@dataclass(frozen=True)
+class BranchesStep:
+    """Branches: ``over`` names each branch value and holds one tuple of values for each
+    name, so branch ``n`` takes the ``n``th member of every tuple. Every branch starts from
+    ``start`` and runs ``steps``. ``max_parallel`` is an int or a reference."""
+
+    step_id: str
+    start: Reference
+    over: Mapping[str, tuple[object, ...]]
+    max_parallel: object
+    steps: tuple[Step, ...]
+
+    @property
+    def branch_count(self) -> int:
+        """Every tuple of ``over`` holds this many values, which the builder checks."""
+        return len(next(iter(self.over.values())))
+
+
+Step: TypeAlias = StepCall | ConditionStep | LoopStep | ForEachStep | BranchesStep
 
 Loop: TypeAlias = LoopStep | ForEachStep
+
+# A step whose body is a function of its own, with one row for each of its numbered runs.
+BodyStep: TypeAlias = LoopStep | ForEachStep | BranchesStep
 
 
 @dataclass(frozen=True)
@@ -125,7 +146,7 @@ class WorkflowGraph:
             raise VariableNotFoundError(f"the workflow {self.name!r} has no variable {name!r}")
         return variable
 
-    def list_loop_variables(self, loop: Loop) -> list[Variable]:
+    def list_loop_variables(self, loop: BodyStep) -> list[Variable]:
         """The variables that the loop's pass reads, also through a loop inside it, in the order
         of ``add_variable``."""
         values = (
@@ -146,12 +167,21 @@ def iterate_steps(steps: Iterable[Step]) -> Iterator[Step]:
         yield step
         if isinstance(step, ConditionStep):
             yield from iterate_steps((*step.then, *step.otherwise))
-        elif isinstance(step, LoopStep | ForEachStep):
+        elif isinstance(step, LoopStep | ForEachStep | BranchesStep):
             yield from iterate_steps(step.steps)
 
 
 def iterate_loops(steps: Iterable[Step]) -> Iterator[Loop]:
     return (step for step in iterate_steps(steps) if isinstance(step, LoopStep | ForEachStep))
+
+
+def iterate_body_steps(steps: Iterable[Step]) -> Iterator[BodyStep]:
+    """Every step at every level whose body is a function of its own."""
+    return (
+        step
+        for step in iterate_steps(steps)
+        if isinstance(step, LoopStep | ForEachStep | BranchesStep)
+    )
 
 
 def iterate_steps_in_pass(steps: Iterable[Step]) -> Iterator[Step]:
@@ -171,6 +201,14 @@ def iterate_loops_in_pass(steps: Iterable[Step]) -> Iterator[Loop]:
     )
 
 
+def iterate_body_steps_in_pass(steps: Iterable[Step]) -> Iterator[BodyStep]:
+    return (
+        step
+        for step in iterate_steps_in_pass(steps)
+        if isinstance(step, LoopStep | ForEachStep | BranchesStep)
+    )
+
+
 def iterate_step_values(step: Step) -> Iterator[object]:
     """Each reference and plain value that the step names at its own level."""
     if isinstance(step, StepCall):
@@ -179,11 +217,15 @@ def iterate_step_values(step: Step) -> Iterator[object]:
         yield from iterate_condition_sides(step.condition)
     elif isinstance(step, ForEachStep):
         yield from (step.start, step.items)
+    elif isinstance(step, BranchesStep):
+        yield step.start
+        yield step.max_parallel
+        yield from (value for values in step.over.values() for value in values)
     else:
         yield from (step.start, step.max_passes, *iterate_finish_check_values(step))
 
 
-def iterate_finish_check_values(loop: Loop) -> Iterator[object]:
+def iterate_finish_check_values(loop: BodyStep) -> Iterator[object]:
     checks = loop.finish_checks if isinstance(loop, LoopStep) else ()
     for check in checks:
         yield from (*iterate_condition_sides(check.condition), check.value)

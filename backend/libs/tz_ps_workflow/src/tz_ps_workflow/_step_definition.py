@@ -42,6 +42,16 @@ def is_recorded_step(function: object) -> bool:
     return definition is not None and definition.recovery is Recovery.RECORD
 
 
+# The built-in step that writes a version. A step of another package that writes one cannot be
+# told apart from any other step.
+SAVE_STEP_NAME: Final = "workflow.save"
+
+
+def is_save_step(function: object) -> bool:
+    definition = find_step_definition(function)
+    return definition is not None and definition.name == SAVE_STEP_NAME
+
+
 def is_step_defined_in(value: object, module: str) -> bool:
     return (
         inspect.isfunction(value)

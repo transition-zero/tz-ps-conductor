@@ -23,6 +23,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import (
     Absolute,
+    BranchesStep,
     Comparison,
     ConditionStep,
     Division,
@@ -181,6 +182,11 @@ class _NodeBuilder:
                 return self._build_for_each_node(item, read_by_default)
             case FinishCheck():
                 return _build_finished_when_node(item)
+            case BranchesStep():
+                raise UnconvertibleGraphError(
+                    f"the branches step {item.step_id!r} has no form in the JSON workflow yet; "
+                    "issue #2028 of epic #1437 adds the kind 'branches'"
+                )
             case _:
                 assert_never(item)
 

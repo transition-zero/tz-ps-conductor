@@ -55,6 +55,10 @@ def _parse_list(node: ast.List, names: FunctionNames) -> list[object]:
     return [parse_value(element, names) for element in node.elts]
 
 
+def _parse_tuple(node: ast.Tuple, names: FunctionNames) -> tuple[object, ...]:
+    return tuple(parse_value(element, names) for element in node.elts)
+
+
 def _parse_dict(node: ast.Dict, names: FunctionNames) -> dict[object, object]:
     entries = [
         (_parse_key(key, value, names), parse_value(value, names))
@@ -207,6 +211,7 @@ _VALUE_PARSERS: Final[dict[type[ast.expr], Callable[..., object]]] = {
     ast.Constant: _parse_constant,
     ast.UnaryOp: _parse_negative,
     ast.List: _parse_list,
+    ast.Tuple: _parse_tuple,
     ast.Dict: _parse_dict,
     ast.Name: _parse_name,
     ast.Attribute: _parse_attribute,
