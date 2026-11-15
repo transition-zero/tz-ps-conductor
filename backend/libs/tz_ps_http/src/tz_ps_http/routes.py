@@ -673,7 +673,7 @@ def write_network_timesteps(
         info = projects.get(project).update_timesteps(
             name,
             body.timesteps,
-            title="replace timesteps",
+            title=body.title or "replace timesteps",
             description=_build_request_note(request),
             expected_version_id=if_match,
             snapshot_weightings=(
@@ -711,7 +711,7 @@ def write_network_constraints(
         info = projects.get(project).update_constraints(
             name,
             [_build_custom_constraint(sent) for sent in body.constraints],
-            title="replace constraints",
+            title=body.title or "replace constraints",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -770,7 +770,7 @@ def write_network_snapshot_weightings(
         info = projects.get(project).update_snapshot_weightings(
             name,
             _build_weighting_values(body.weightings),
-            title="replace snapshot weightings",
+            title=body.title or "replace snapshot weightings",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -811,7 +811,7 @@ def write_network_derived_values(
         info = projects.get(project).update_derived_values(
             name,
             [DerivedValue.model_validate(sent.model_dump()) for sent in body.derived_values],
-            title="replace derived values",
+            title=body.title or "replace derived values",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )

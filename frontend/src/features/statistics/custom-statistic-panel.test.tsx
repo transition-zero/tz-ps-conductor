@@ -476,6 +476,7 @@ test("Save writes the list, closes the panel and shows the new row", async () =>
 					description: "",
 				},
 			],
+			title: "Add custom statistic Total",
 		},
 	]);
 	await waitFor(() =>
@@ -575,7 +576,12 @@ test("Delete in the panel asks first, then writes the list without the statistic
 	expect(
 		await screen.findByText("Deleted custom statistic Mean price."),
 	).toBeVisible();
-	expect(state.written).toEqual([{ derived_values: [FACTOR] }]);
+	expect(state.written).toEqual([
+		{
+			derived_values: [FACTOR],
+			title: "Delete custom statistic Mean price",
+		},
+	]);
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", { name: "Edit custom statistic" }),

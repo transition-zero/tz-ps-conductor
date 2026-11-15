@@ -276,7 +276,10 @@ function CustomStatisticForm({
 					written = await write.mutateAsync({
 						project,
 						name: networkName,
-						data: { derived_values: derivedValues },
+						data: {
+							derived_values: derivedValues,
+							title: `${editing === undefined ? "Add" : "Edit"} custom statistic ${next.name}`,
+						},
 					});
 				} catch (error) {
 					const problem = readProblem(error);

@@ -75,7 +75,10 @@ export function CustomStatistics({
 		const written = await write.mutateAsync({
 			project: network.project,
 			name: network.name,
-			data: { derived_values: saved.filter((one) => one.name !== name) },
+			data: {
+				derived_values: saved.filter((one) => one.name !== name),
+				title: `Delete custom statistic ${name}`,
+			},
 		});
 		await followVersion(
 			network.project,

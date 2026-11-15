@@ -259,7 +259,7 @@ test("a network with no custom statistics says so and offers Add custom statisti
 	).toBeEnabled();
 });
 
-test("Add custom statistic writes the whole list with the version's If-Match", async () => {
+test("Add custom statistic writes the whole list with the version's If-Match, titled by what it adds", async () => {
 	// Arrange
 	const state = serveDerivedValues([FACTOR]);
 	const { dialog } = await openAddDialog();
@@ -277,7 +277,13 @@ test("Add custom statistic writes the whole list with the version's If-Match", a
 		await screen.findByText("Saved custom statistic Mean price."),
 	).toBeInTheDocument();
 	expect(state.written).toEqual([
-		{ ifMatch: '"v-7"', body: { derived_values: [FACTOR, PRICE] } },
+		{
+			ifMatch: '"v-7"',
+			body: {
+				derived_values: [FACTOR, PRICE],
+				title: "Add custom statistic Mean price",
+			},
+		},
 	]);
 	await waitFor(() =>
 		expect(
@@ -286,7 +292,7 @@ test("Add custom statistic writes the whole list with the version's If-Match", a
 	);
 });
 
-test("editing a custom statistic replaces it in place", async () => {
+test("editing a custom statistic replaces it in place, titled by its name", async () => {
 	// Arrange
 	const state = serveDerivedValues([FACTOR, PRICE]);
 	const section = await openPage();
@@ -319,12 +325,13 @@ test("editing a custom statistic replaces it in place", async () => {
 					},
 					PRICE,
 				],
+				title: "Edit custom statistic Wind capacity factor",
 			},
 		},
 	]);
 });
 
-test("deleting a custom statistic writes the list without it", async () => {
+test("deleting a custom statistic writes the list without it, titled by its name", async () => {
 	// Arrange
 	const state = serveDerivedValues([FACTOR, PRICE]);
 	const section = await openPage();
@@ -345,7 +352,13 @@ test("deleting a custom statistic writes the list without it", async () => {
 		await screen.findByText("Deleted custom statistic Wind capacity factor."),
 	).toBeInTheDocument();
 	expect(state.written).toEqual([
-		{ ifMatch: '"v-7"', body: { derived_values: [PRICE] } },
+		{
+			ifMatch: '"v-7"',
+			body: {
+				derived_values: [PRICE],
+				title: "Delete custom statistic Wind capacity factor",
+			},
+		},
 	]);
 });
 

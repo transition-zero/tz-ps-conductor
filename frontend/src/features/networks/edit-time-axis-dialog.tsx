@@ -369,7 +369,7 @@ function ReplaceForm({
 					await write.mutateAsync({
 						project: network.project,
 						name: network.name,
-						data: { timesteps: labels },
+						data: { timesteps: labels, title: "Edit time axis" },
 					});
 				} catch (error) {
 					const problem = readProblem(error);

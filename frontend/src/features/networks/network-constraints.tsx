@@ -232,7 +232,10 @@ export function NetworkConstraints({
 						const written = await write.mutateAsync({
 							project: network.project,
 							name: network.name,
-							data: { constraints: remaining },
+							data: {
+								constraints: remaining,
+								title: `Delete constraint ${name}`,
+							},
 						});
 						await followVersion(
 							network.project,

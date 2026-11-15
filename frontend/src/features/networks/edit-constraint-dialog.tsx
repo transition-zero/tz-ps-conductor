@@ -174,7 +174,10 @@ function ConstraintForm({
 					written = await write.mutateAsync({
 						project,
 						name: networkName,
-						data: { constraints },
+						data: {
+							constraints,
+							title: `${editing === undefined ? "Add" : "Edit"} constraint ${next.name}`,
+						},
 					});
 				} catch (error) {
 					const problem = readProblem(error);

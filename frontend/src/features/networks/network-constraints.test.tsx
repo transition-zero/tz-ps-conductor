@@ -147,7 +147,7 @@ test("a network with no constraints says so and offers Add constraint", async ()
 	expect(section.getByRole("button", { name: "Add constraint" })).toBeEnabled();
 });
 
-test("Add constraint writes the whole list with the version's If-Match", async () => {
+test("Add constraint writes the whole list with the version's If-Match, titled by what it adds", async () => {
 	// Arrange
 	const state = serveConstraints([CHARGE]);
 	const section = await openPage();
@@ -172,6 +172,7 @@ test("Add constraint writes the whole list with the version's If-Match", async (
 			ifMatch: '"v-7"',
 			body: {
 				constraints: [CHARGE, { ...CAP, description: "" }],
+				title: "Add constraint Gas cap",
 			},
 		},
 	]);
@@ -181,7 +182,7 @@ test("Add constraint writes the whole list with the version's If-Match", async (
 	).toBeInTheDocument();
 });
 
-test("Editing a constraint replaces it in place", async () => {
+test("Editing a constraint replaces it in place, titled by its name", async () => {
 	// Arrange
 	const state = serveConstraints([CHARGE, CAP]);
 	const section = await openPage();
@@ -214,12 +215,13 @@ test("Editing a constraint replaces it in place", async () => {
 					},
 					CAP,
 				],
+				title: "Edit constraint Battery sizes",
 			},
 		},
 	]);
 });
 
-test("Deleting a constraint, once confirmed, writes the list without it", async () => {
+test("Deleting a constraint, once confirmed, writes the list without it, titled by its name", async () => {
 	// Arrange
 	const state = serveConstraints([CHARGE, CAP]);
 	const section = await openPage();
@@ -237,7 +239,10 @@ test("Deleting a constraint, once confirmed, writes the list without it", async 
 		await screen.findByText("Deleted constraint Gas cap."),
 	).toBeInTheDocument();
 	expect(state.written).toEqual([
-		{ ifMatch: '"v-7"', body: { constraints: [CHARGE] } },
+		{
+			ifMatch: '"v-7"',
+			body: { constraints: [CHARGE], title: "Delete constraint Gas cap" },
+		},
 	]);
 	await waitFor(() => expect(section.queryByText("Gas cap")).toBeNull());
 });
