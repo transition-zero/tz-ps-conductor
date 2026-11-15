@@ -9,7 +9,12 @@ from typing import Any, cast
 import pytest
 from tz_ps_testing.paths import BACKEND
 
-from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate, Reference
+from tests.acceptance.dsl.templates import (
+    TEMPLATES,
+    BuiltTemplate,
+    Reference,
+    TemplateComponent,
+)
 
 
 def _load() -> ModuleType:
@@ -80,3 +85,33 @@ def test_every_recorded_value_is_reproduced_on_the_current_pins() -> None:
 
     # Assert
     assert differences == {name: [] for name in differences}
+
+
+def test_a_zero_price_bus_and_an_idle_generator_are_computed_not_dropped() -> None:
+    # Arrange
+    references = _load()
+    attributes: dict[str, Any] = {"bus": "b", "p_nom": 5.0}
+    template = BuiltTemplate(
+        framework="pypsa",
+        snapshots=2,
+        spacing_hours=1,
+        components=(
+            TemplateComponent("Bus", "b", {}),
+            TemplateComponent("Load", "l", {"bus": "b", "p_set": 1.0}),
+            TemplateComponent("Generator", "free", {**attributes, "marginal_cost": 0.0}),
+            TemplateComponent("Generator", "idle", {**attributes, "marginal_cost": 10.0}),
+        ),
+        reference=Reference(
+            derived_values={
+                ("mean(marginal_price)", "Bus", "b"): (0.0,),
+                ("load_weighted_price", "Bus", "b"): (0.0,),
+                ("capacity_factor", "Generator", "idle"): (0.0,),
+            }
+        ),
+    )
+
+    # Act
+    differences = references.list_differences(template)
+
+    # Assert
+    assert differences == []

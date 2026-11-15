@@ -127,15 +127,13 @@ def _derived(
 ) -> tuple[float, ...]:
     statistics = network.statistics
     if expression == "capacity_factor":
-        return (
-            float(statistics.capacity_factor(round=0, groupby=False).loc[(component_type, name)]),
-        )
+        return (float(statistics.capacity_factor(**_STATISTICS).loc[(component_type, name)]),)
     if expression == "curtailment":
         frame = statistics.curtailment(groupby_time=False, **_STATISTICS)
         series = frame.loc[(component_type, name)] * network.snapshot_weightings.generators
         return tuple(float(value) for value in series)
     weighting = {"mean(marginal_price)": "time", "load_weighted_price": "load"}[expression]
-    return (float(statistics.prices(weighting=weighting, round=0).loc[name]),)
+    return (float(statistics.prices(weighting=weighting, round=0, drop_zero=False).loc[name]),)
 
 
 def compute_reference(template: BuiltTemplate) -> Reference:
@@ -152,7 +150,10 @@ def compute_reference(template: BuiltTemplate) -> Reference:
         objective=None if recorded.objective is None else float(base.objective),
         prices={
             bus: tuple(
-                float(v) for v in base.statistics.prices(groupby_time=False, round=0).loc[bus]
+                float(v)
+                for v in base.statistics.prices(groupby_time=False, round=0, drop_zero=False).loc[
+                    bus
+                ]
             )
             for bus in recorded.prices
         },
