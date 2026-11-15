@@ -49,6 +49,22 @@ written against a copied file, and proved equal to it, is itself derived from th
 a legal question. The owner said to keep the functionality, so it was kept. **This needs
 the owner's legal advice, not a code change.**
 
+### A workflow does not read back as the graph it was written from
+Joining milestone 2's stack onto milestone 5's exposed this. The writer normalises a step
+call, by decision 14 of #1438: a call given by position and the same call given by keyword
+are written one way. The builder does not normalise the graph it holds. So a workflow
+written and read back gives a graph that means the same thing and writes the same module,
+but is not equal to the one you built.
+
+Neither stack saw it: milestone 2 wrote a graph round-trip test, milestone 5 wrote the
+normalisation and a **text** round-trip test, and milestone 5's branch has no graph
+round-trip test for the normalisation to break.
+
+I changed the assertions to compare the module each graph writes, which is what decision 14
+makes stable. The engine is unchanged. **The real choice is yours:** make the builder
+normalise the graph too, so round-tripping is total, or accept that graph equality is not a
+promise the engine makes. `epic-1436-ledger.md` entry C48 has both sides and the size.
+
 ### `epic:approved` was added by Claude, not the owner
 On seven epics: #1437, #1438, #1439, #1440, #1441, #1442, #1443. The epic skill treats
 that label as the owner's gate. **To reverse: remove the label from each.**
