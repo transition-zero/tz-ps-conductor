@@ -73,3 +73,10 @@ def test_solve_params_left_out_is_not_the_same_as_an_empty_object() -> None:
     ``None``. A default of ``{}`` would clear them, and the body could not ask to reuse."""
     assert WorkflowRunCreate().solve_params is None
     assert WorkflowRunCreate(solve_params={}).solve_params == {}
+
+
+def test_a_value_may_not_be_named_up_to() -> None:
+    """The route expands `values` as keywords beside `up_to`, so a value of that name would
+    collide and raise TypeError. The reserved set grew with the field."""
+    with pytest.raises(ValidationError):
+        WorkflowRunCreate(values={"up_to": "years/7"})

@@ -133,6 +133,44 @@ def test_a_network_variable_that_names_a_network_no_project_holds_is_one_failure
     assert [failure.variable for failure in refused.value.failures] == ["base", "step_mw"]
 
 
+def test_a_keyed_retry_answers_the_first_run_after_the_network_advances(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A retry under one key must answer the first run. The values, including the pinned
+    network version, are built before the key is checked, so a network that advanced
+    between the two calls made the retry look like a different request."""
+    # Arrange
+    stored = _store(workflows)
+    first = stored.run(base=base, idempotency_key="retry-1")
+    network = Project.get(RUN_PROJECT).get_network(_NETWORK)
+    network.save(title="v2")
+
+    # Act
+    retried = stored.run(base=base, idempotency_key="retry-1")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_a_keyed_retry_naming_a_version_answers_the_first_run_after_it_stops_being_current(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The second case: the start named the version explicitly. Resolving first refused the
+    retry outright, because a stored run must use the current version, so the retry never
+    reached the key at all."""
+    # Arrange
+    stored = _store(workflows)
+    pinned = base.model_copy(update={"version_id": _read_current_version(base)})
+    first = stored.run(base=pinned, idempotency_key="retry-2")
+    Project.get(RUN_PROJECT).get_network(_NETWORK).save(title="v2")
+
+    # Act
+    retried = stored.run(base=pinned, idempotency_key="retry-2")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
 def test_a_run_of_a_stored_workflow_runs_to_its_end(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:

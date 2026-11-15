@@ -62,7 +62,7 @@ export interface WorkflowRunCreate {
   /** The value of each variable of the workflow, as JSON. A variable of type NetworkRef takes an object of `project`, `name` and an optional `version_id`, which must be the network's current version. */
   values?: WorkflowRunCreateValues;
   /**
-     * Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. A run from a step of an earlier run reuses that run's when this is left out, and clears them when this is an empty object.
+     * Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. A framework's entry is an object, so a scalar under a framework name is refused. A run from a step of an earlier run reuses that run's when this is left out, and clears them when this is an empty object.
      * @nullable
      */
   solve_params?: WorkflowRunCreateSolveParams;
