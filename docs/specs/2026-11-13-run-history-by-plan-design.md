@@ -211,7 +211,7 @@ version with plain PyPSA. Two things it needs do not exist:
 - **A project stores no workflow.** The warehouse has a `workflow_run_store`, which holds
   runs, and no store for a workflow. Milestone 4 (#1438) adds one.
 - **No route starts a workflow run.** The contract has no `POST` under `workflow-runs` or
-  `workflows`, and a run starts only from Python, through `run_workflow`. Milestone 5
+  `workflows`, and a run starts only from Python, through `Workflow.run`. Milestone 5
   (#1439) adds `POST /api/projects/{project}/workflows/{name}/runs`.
 
 Both rules of #817 are proved without the notebook, in
