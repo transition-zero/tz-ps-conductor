@@ -22,7 +22,7 @@ and its upstream source; this digest does not, because this digest is pushed and
 ledger is not.** Milestone 6's five rungs are rebuilt with clean history under new branch
 names, the old pull requests closed and the old branches deleted.
 
-**That is as far as a repository change reaches. Three things need you.**
+**That is as far as a repository change reaches. Four things need you.**
 
 1. **The old commits stay on GitHub**, reachable by their SHA until GitHub
    garbage-collects them, and the closed pull requests keep their diffs and CodeRabbit's
@@ -31,7 +31,23 @@ names, the old pull requests closed and the old branches deleted.
 2. **GitHub keeps the edit history of an issue.** #1440's old body, and the old titles of
    #1440, #2029, #2032 and #2033, stay visible to anyone with write access, under "edited"
    on each issue. No API deletes a revision. **A person deletes one in the browser.**
-3. **#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
+3. **Nineteen issue comments still name the study, and I did not delete them.** The bodies
+   and titles were cleaned; the comments were not. I found them on 2026-11-15 at 22:44Z by
+   scanning every comment of all 400 issues, not only the bodies.
+
+   | Issue | Comments holding the name | Of which name the upstream source |
+   |---|---|---|
+   | #1440 | 13 | 4, one of them CodeRabbit's |
+   | #1437 | 6 | 0 |
+
+   The four on #1440 are the ones that matter, because they name the upstream repository
+   the file was copied from, which is the identifier I removed from this digest above.
+   **I left all nineteen alone on purpose, and the choice is yours.** Deleting a comment
+   removes it and its edit history, which editing does not, but it destroys the milestone 6
+   decision record on the epic itself. That is the same trade you already face on #478, and
+   deleting a comment cannot be undone. `epic-1440-ledger.md` holds the same record locally,
+   so deleting loses nothing that is not kept elsewhere.
+4. **#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
    mentions. **It was left untouched on purpose.** It is another person's document, it is
    substantially about the study rather than merely citing it, and a scrub would destroy
    the record rather than remove a reference. Deleting a GitHub issue cannot be undone.
