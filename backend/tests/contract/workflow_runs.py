@@ -169,6 +169,16 @@ def test_a_retry_with_one_idempotency_key_answers_the_first_run(client: TestClie
     assert answered.json()["id"] == first.json()["id"]
 
 
+def test_a_value_named_for_a_run_keyword_is_refused_not_a_500(client: TestClient) -> None:
+    """The route expands `values` as keywords beside `solve_params` and `idempotency_key`,
+    so a body value of either name collides and raises TypeError before any validation."""
+    _store_workflow(client)
+
+    answered = _start(client, {"values": {"solve_params": {}}})
+
+    assert answered.status_code == 422, answered.text
+
+
 def test_an_empty_idempotency_key_is_refused_by_the_header_guard(client: TestClient) -> None:
     """The store raises EmptyIdempotencyKeyError, which no problem type maps, so an empty
     header must never reach it. `Header(min_length=1)` is what stops it."""

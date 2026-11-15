@@ -3190,10 +3190,13 @@ components:
         solve_params:
           type: object
           default: {}
-          additionalProperties: true
+          additionalProperties:
+            type: object
+            additionalProperties: true
           description: >-
             Under a framework's name, the params each solve of a network on that framework
-            takes for an option that the step leaves unchosen.
+            takes for an option that the step leaves unchosen. A framework's entry is an
+            object, so a scalar under a framework name is refused.
 
     WorkflowRunStatus:
       type: string
