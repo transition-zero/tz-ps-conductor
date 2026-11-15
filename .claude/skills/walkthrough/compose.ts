@@ -78,7 +78,7 @@ function resultsTable(results: Result[], font: number): string {
 				`<tr><td>${escape(r.quantity)}</td><td>${escape(r.shown)}</td><td>${r.expected.toLocaleString("en-GB", { maximumSignificantDigits: 12 })}</td><td>${r.matches ? "Yes" : "No"}</td></tr>`,
 		)
 		.join("");
-	return `<table style="font-size:${font}px;line-height:${ROW_LINE};--pad:${font / 4}px"><tr><th>Quantity</th><th>UI</th><th>Expected</th><th>Match</th></tr>${rows}</table>`;
+	return `<table style="font-size:${font}px;line-height:${ROW_LINE};--pad:${font / 4}px"><colgroup><col style="width:50%"><col style="width:18%"><col style="width:20%"><col style="width:12%"></colgroup><tr><th>Quantity</th><th>UI</th><th>Expected</th><th>Match</th></tr>${rows}</table>`;
 }
 
 // Cards of equal length, each sized to fill the frame up to MAX_FONT; as many cards as
@@ -192,8 +192,8 @@ video { z-index: 0; }
 .card h1 { font-size: 80px; margin: 0 0 24px; }
 .card h2 { font-size: 64px; margin: 0 0 32px; }
 .card p { font-size: 40px; color: #cbd5e1; margin: 0; }
-table { border-collapse: collapse; margin: 0 auto; }
-th, td { padding: var(--pad) 28px; border-bottom: 1px solid #334155; text-align: left; }
+table { border-collapse: collapse; margin: 0 auto; table-layout: fixed; width: 1600px; }
+th, td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: var(--pad) 28px; border-bottom: 1px solid #334155; text-align: left; }
 </style>
 </head>
 <body>

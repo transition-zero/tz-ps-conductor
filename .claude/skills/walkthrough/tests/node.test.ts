@@ -256,3 +256,22 @@ test("a long results table is split across cards, each with every row inside the
 	assert.equal(rows, 43);
 	assert.ok(cards.length > 1);
 });
+
+test("a very long quantity label stays on one line in a fixed-width table", () => {
+	// Arrange
+	const results = [
+		{ quantity: "q".repeat(430), shown: "1", value: 1, expected: 1, matches: true },
+	];
+
+	// Act
+	const html = composition(scenes(record({ results }), "T", "S"));
+
+	// Assert
+	const rule = html.match(/\n(th, td \{[^}]*\})/)?.[1] ?? "";
+	assert.match(rule, /white-space: nowrap/);
+	assert.match(rule, /overflow: hidden/);
+	assert.match(rule, /text-overflow: ellipsis/);
+	const table = html.match(/\n(table \{[^}]*\})/)?.[1] ?? "";
+	assert.match(table, /table-layout: fixed/);
+	assert.ok(Number(table.match(/width: (\d+)px/)?.[1]) <= 1920);
+});
