@@ -32,4 +32,5 @@ Feature: A workflow that sweeps a capacity over branches, and collects a report
     When the gas sweep of 90, 110, 130 and 150 MW runs to its end
     And the report of "table" of that run is read over the API
     Then the API answers 200
+    And the report is served as application/json
     And the report over the API holds 4 rows, and the row "sweep/1" holds no value
