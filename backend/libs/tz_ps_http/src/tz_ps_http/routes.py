@@ -148,6 +148,7 @@ from tz_ps_composer.dependencies import (
     get_workflow_run_store,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.expression_checks import validate_constraints
 from tz_ps_composer.measures_backfill import read_measure_status
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
@@ -489,7 +490,7 @@ def create_network(
     network.timesteps = body.timesteps
     network.description = body.description
     network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
-    network.model.validate_constraints()
+    validate_constraints(network.model)
     owner.save_network(network, title="create network", description=_build_request_note(request))
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
@@ -4067,9 +4068,9 @@ def cancel_workflow_run(
     responses={**schemas.build_problem_responses(404, 422), **_NOT_MODIFIED},
     tags=["workflow-runs"],
     description=(
-        "One page of the steps and the loops that the run started, in the order that the run "
-        "first recorded each. The ETag is a digest of the page, so a poll with `If-None-Match` "
-        "answers 304 while nothing on the page changed."
+        "One page of the steps, the loops and the passes that the run started, in the order "
+        "that the run first recorded each. The ETag is a digest of the page, so a poll with "
+        "`If-None-Match` answers 304 while nothing on the page changed."
     ),
 )
 def list_workflow_run_steps(
@@ -4205,6 +4206,7 @@ def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
         passes=list(loop_pass.passes),
         status=loop_pass.status,
         detail=loop_pass.detail,
+        item=loop_pass.item,
     )
 
 
@@ -4221,6 +4223,8 @@ def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
         started_at=step.started_at,
         finished_at=step.finished_at,
         detail=step.reason,
+        item=step.item,
+        reused_from_run_id=step.reused_from_run_id,
     )
 
 

@@ -112,8 +112,8 @@ class WorkflowRunStore(Protocol):
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
     ) -> RecordResult:
         """Ends a live run that ``held_by`` still runs. A process that another took the run from
-        gets CONFLICT. No recorded end is ever replaced. ``note`` says why a run failed before
-        any step could. Raises ValueError when ``status`` is not an end, and NulCharacterError
+        gets CONFLICT. No recorded end is ever replaced. ``note`` says why a run failed where no
+        step's row says it. Raises ValueError when ``status`` is not an end, and NulCharacterError
         when ``note`` holds the NUL character, writing nothing either way."""
         ...
 

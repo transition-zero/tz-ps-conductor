@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
 
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentType, ConstraintQuantity, ConstraintVocabulary
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 

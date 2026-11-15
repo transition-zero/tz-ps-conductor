@@ -30,6 +30,7 @@ _NO_INPUT_FIELDS: dict[str, str | None] = {
     "input_framework": None,
     "input_topology_key": None,
     "input_series_key": None,
+    "input_run_values_key": None,
 }
 
 
@@ -49,6 +50,7 @@ def _serialize_input_fields(input: RunInput) -> dict[str, str | None]:
         "input_framework": input.framework,
         "input_topology_key": input.keys.topology,
         "input_series_key": input.keys.series,
+        "input_run_values_key": input.keys.run_values,
     }
 
 
@@ -58,6 +60,7 @@ def serialize_run_target(target: RunTarget) -> dict[str, str | None]:
         "target_kind": target.kind,
         "target_topology_key": None if keys is None else keys.topology,
         "target_series_key": None if keys is None else keys.series,
+        "target_run_values_key": None if keys is None else keys.run_values,
     }
 
 
@@ -71,7 +74,9 @@ def _build_input_fields(row: Row[Any]) -> dict[str, object]:
     if row.input_kind == _HANDOVER_KIND:
         return {
             "framework": row.input_framework,
-            "keys": _build_keys(row.input_topology_key, row.input_series_key),
+            "keys": _build_keys(
+                row.input_topology_key, row.input_series_key, row.input_run_values_key
+            ),
         }
     network = {
         "project": row.network_project,
@@ -87,9 +92,17 @@ def build_run_target(row: Row[Any]) -> RunTarget:
 
 def _build_target_fields(row: Row[Any]) -> dict[str, object]:
     if row.target_kind == _HANDOVER_KIND:
-        return {"keys": _build_keys(row.target_topology_key, row.target_series_key)}
+        return {
+            "keys": _build_keys(
+                row.target_topology_key, row.target_series_key, row.target_run_values_key
+            )
+        }
     return {}
 
 
-def _build_keys(topology: str, series: str) -> HandoverKeys:
-    return HandoverKeys(topology=ObjectKey(topology), series=ObjectKey(series))
+def _build_keys(topology: str, series: str, run_values: str | None) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(topology),
+        series=ObjectKey(series),
+        run_values=None if run_values is None else ObjectKey(run_values),
+    )

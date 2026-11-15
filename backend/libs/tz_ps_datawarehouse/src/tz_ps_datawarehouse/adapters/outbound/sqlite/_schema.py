@@ -47,9 +47,11 @@ RUNS = Table(
     Column("input_framework", String, nullable=True),
     Column("input_topology_key", String, nullable=True),
     Column("input_series_key", String, nullable=True),
+    Column("input_run_values_key", String, nullable=True),
     Column("target_kind", String, nullable=False),
     Column("target_topology_key", String, nullable=True),
     Column("target_series_key", String, nullable=True),
+    Column("target_run_values_key", String, nullable=True),
     Column("solve_params_json", Text, nullable=False),
     # A run stored before methods ran its framework's default method; revision 0017 says
     # which.
@@ -167,6 +169,9 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", String, nullable=True),
     Column("workflow_name", String, nullable=True),
+    Column("up_to_step_key", String, nullable=True),
+    Column("from_run_id", String, nullable=True),
+    Column("from_step_key", String, nullable=True),
     Column("workflow_version_id", String, nullable=True),
     Column("idempotency_key", String, nullable=True),
     Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
@@ -198,5 +203,7 @@ WORKFLOW_STEPS = Table(
     Column("error_type", String, nullable=True),
     Column("error_message", Text, nullable=True),
     Column("detail", Text, nullable=True),
+    Column("item", Text, nullable=True),
+    Column("reused_from_run_id", String, nullable=True),
     UniqueConstraint("run_id", "step_key"),
 )

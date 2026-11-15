@@ -361,9 +361,11 @@ RUNS = Table(
     Column("input_framework", Text, nullable=True),
     Column("input_topology_key", Text, nullable=True),
     Column("input_series_key", Text, nullable=True),
+    Column("input_run_values_key", Text, nullable=True),
     Column("target_kind", Text, nullable=False),
     Column("target_topology_key", Text, nullable=True),
     Column("target_series_key", Text, nullable=True),
+    Column("target_run_values_key", Text, nullable=True),
     Column("solve_params_json", Text, nullable=False),
     # A run stored before methods ran its framework's default method; revision 0007 says
     # which.
@@ -466,6 +468,9 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", Text, nullable=True),
     Column("workflow_name", Text, nullable=True),
+    Column("up_to_step_key", Text, nullable=True),
+    Column("from_run_id", Text, nullable=True),
+    Column("from_step_key", Text, nullable=True),
     Column("workflow_version_id", Text, nullable=True),
     Column("idempotency_key", Text, nullable=True),
     Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
@@ -490,6 +495,8 @@ WORKFLOW_STEPS = Table(
     Column("error_type", Text, nullable=True),
     Column("error_message", Text, nullable=True),
     Column("detail", Text, nullable=True),
+    Column("item", Text, nullable=True),
+    Column("reused_from_run_id", Text, nullable=True),
     UniqueConstraint("run_id", "step_key"),
 )
 

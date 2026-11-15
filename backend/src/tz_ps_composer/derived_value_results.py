@@ -5,26 +5,19 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from tz_ps_datawarehouse import RunValuesNotKeptError
+from tz_ps_datawarehouse.solved_network import HandoverRunValues
 from tz_ps_expressions import (
-    AttributeFacts,
-    AttributeKind,
-    Cells,
     ConstraintCheckError,
     ConstraintSyntaxError,
     DivisionByZeroError,
-    Filter,
-    FilterOperator,
     Measure,
     Number,
     ParsedConstraint,
-    Quantity,
-    Selection,
     Sense,
-    ValueLookup,
     build_constraint_shape,
     build_derived_shape,
     calculate_derived_value,
@@ -41,12 +34,28 @@ from tz_ps_models import (
     DerivedValue,
     DerivedValueResult,
     ExpressionMode,
+    FloatArray,
+    NetworkModel,
     RunValuesQuery,
     RunValueTable,
     SeriesIdentity,
     SeriesSelection,
+    ValueKind,
+    parse_network_without_series,
 )
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    Cells,
+    Filter,
+    FilterOperator,
+    Quantity,
+    Selection,
+    ValueLookup,
+)
+from tz_ps_models.framework import get_framework_or_fallback
 
+from tz_ps_composer.errors import RunValuesNotHeldError
 from tz_ps_composer.series_patch import SeriesChangeStaging, _apply_limits
 
 if TYPE_CHECKING:
@@ -188,6 +197,78 @@ class VersionValues:
             values[row] = group.total if group.values is None else group.values
             is_held[row] = True
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
+
+
+def build_version_values(
+    document: Mapping[str, Any],
+    read_series: SeriesReader,
+    read_run_values: RunValuesReader,
+    *,
+    is_solved: bool = True,
+) -> VersionValues | None:
+    """``document`` is in the form that ``NetworkModel.serialize_with_series_lengths``
+    writes. The lookup reads it without its series, so a network in memory and the same
+    network saved give the same cells."""
+    model = parse_network_without_series(document)
+    framework = get_framework_or_fallback(model.framework_name)
+    lookup = framework.find_value_lookup(model)
+    if lookup is None:
+        return None
+    return VersionValues(
+        lookup,
+        len(model.timesteps),
+        read_series,
+        read_run_values,
+        is_solved=is_solved,
+        metadata=model.metadata,
+        snapshot_weightings=model.build_snapshot_weightings(),
+        energy_weighting_name=framework.energy_weighting_name,
+    )
+
+
+def build_network_values(
+    model: NetworkModel, run_values: HandoverRunValues | None
+) -> VersionValues | None:
+    """What a calculation reads of a network in memory. Without ``run_values`` a measure
+    raises RunValuesNotHeldError."""
+    document = model.serialize_with_series_lengths()
+    return build_version_values(
+        document,
+        lambda selection: _build_held_series(model, selection),
+        _build_run_values_reader(model, document, run_values),
+    )
+
+
+def _build_run_values_reader(
+    model: NetworkModel, document: Mapping[str, Any], run_values: HandoverRunValues | None
+) -> RunValuesReader:
+    if run_values is None:
+        return lambda query: _read_held_run_values(model, query)
+    return lambda query: run_values.read_table(document, query)
+
+
+def _build_held_series(
+    model: NetworkModel, selection: SeriesSelection
+) -> dict[SeriesIdentity, FloatArray]:
+    return {
+        identity: parameter.values
+        for component in model.components
+        for parameter in component.parameters
+        if parameter.value_kind is ValueKind.SERIES
+        and selection.is_selected(
+            identity := SeriesIdentity(
+                component.component_type, component.name, parameter.attribute
+            )
+        )
+    }
+
+
+def _read_held_run_values(model: NetworkModel, query: RunValuesQuery) -> RunValueTable:
+    measures = ", ".join(repr(name) for name in sorted(query.names))
+    raise RunValuesNotHeldError(
+        f"the network {model.name!r} holds no run values, so the measure {measures} cannot be "
+        "read from it"
+    )
 
 
 def build_derived_value_results(

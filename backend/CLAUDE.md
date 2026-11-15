@@ -382,8 +382,7 @@ section keeps only what none of them states.
   `detail` may be reworded. The route answers an `ETag`, a digest of the body, and
   `Cache-Control: no-cache`.
 - **The constraint check reads no series.** `constraints:check` and `PUT …/constraints`
-  check a model built without its series, so a framework's `check_constraints` and
-  `count_constraint_matches` must read none.
+  check a model built without its series, so a framework's lookup must read none.
 
 ### Domain model
 
@@ -564,7 +563,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
 - **A run is a durable workflow, `run_workflow_durably(run_id)`, on the run queue of the
   process that submits it, `tz-ps-workflow-run:<executor id>`.** `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with
   no version becomes the current version, a saved `Network` becomes the version it holds,
-  and a `Network` with unsaved changes is `UnsavedNetworkError`), writes the text
+  a `Network` with unsaved changes is `UnsavedNetworkError`, and a network of another
+  framework than its network variable's is `FrameworkMismatchError`), writes the text
   `build_module_text` gives to `workflow-code/<code hash>.py` in the object store, creates
   the record, submits the run through `get_workflow_run_executor()`, and answers a
   `WorkflowRun` at once. The workflow's id is `workflow-run:<run_id>`, and it calls the
@@ -594,11 +594,13 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   makes DBOS's own pool the loop's default, and `run_to_end` puts a pool of its own back
   before the loop closes, or the close shuts DBOS down and waits on its own thread.
   `get_current_step` gives a built-in step its run id and step key.
-- **Only a RECORD step goes through the recorder.** A RECOMPUTE step runs again on a
-  replay. The recorder gets a function that runs the step and writes its output with
+- **Only a RECORD step, and the end of each pass and each loop, go through the recorder.** A
+  RECOMPUTE step runs again on a replay. The recorder gets a function that runs the step and writes its output with
   `StepOutputs.write_output`, and records what that answers: the JSON record, never the
   output. When the step ran in this attempt, the engine passes on the output itself; on a
-  replay it reads the record back with `StepOutputs.load_output`, and writes nothing.
+  replay it reads the record back with `StepOutputs.load_output`, and writes nothing. Either
+  way a numpy number of a step that declares `float` or `int` comes as Python's own
+  (`StepOutputs.normalise_output`), so a division by zero in a condition raises.
   `DbosStepRecorder` passes `StepOptions(name=<step key>)`, so a replay that meets another
   step at a recorded place raises. **DBOS pickles a RECORD step's error,** and reads it back
   on a replay, so an error that pickle cannot carry there and back reaches the recorder as a
@@ -692,7 +694,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   step's end goes to the store. Each `Network` in the output becomes a handover under
   `.../recorded/value/`, with one more part for each model field around it, as
   `.../recorded/value/network/`. Every other value is JSON. Each node of the object is
-  tagged `network`, `model` or `plain`, and `run.get_step_output(step_key)` reads it back
+  tagged `network`, `model`, `plain` or `loop_result`, and `run.get_step_output(step_key)` reads it back
   through the step's return type, so a tuple, an Enum member and a frozen model come back
   as they were. A `model` node is `{"class": "<module>.<qualname>", "fields": {...}}`. The
   read builds the member of the return type that has that class, with `model_construct`,
@@ -701,25 +703,33 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   is built only when it is a subclass of a member. A class defined in a function, or one
   that is not such a subclass, raises `UnreadableOutputError` at the read. A parametrised
   generic model such as `Gen[int]` fails the step with `UnsupportedValueError` unless it is
-  a member, as no import resolves the `[int]` in its name. Nothing is pickled. A step that kept no output, a RECOMPUTE step or one that failed, raises
+  a member, as no import resolves the `[int]` in its name. Nothing is pickled.
+  A step that kept no output, a RECOMPUTE step or one that failed, raises
   `StepOutputNotRecordedError`. A plain value holds only finite floats, so an infinity or a
-  NaN in a RECORD step's output fails the step with `UnsupportedValueError`: JSON holds
+  NaN in a RECORD step's output fails the step with `UnsupportedValueError`, and in a pass's
+  output fails the pass, also when a RECOMPUTE step gave it: JSON holds
   neither, and pydantic would write each as `null`. A dict with a tuple key fails the step
   the same way, as JSON writes the key `(1, 2)` as the string `"1,2"`.
 - **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
-  warehouse's database (PostgreSQL revisions 0004 and 0006), and in `jobs.sqlite` for every
-  other kind (SQLite revisions 0012 to 0016). The `workflow_runs`, `workflow_steps` and
-  `executor_heartbeats` tables are behind `WorkflowRunStore` and `ExecutorHeartbeatStore`,
+  warehouse's database, and in `jobs.sqlite` for every other kind. The `workflow_runs`,
+  `workflow_steps` and `executor_heartbeats` tables are behind `WorkflowRunStore` and `ExecutorHeartbeatStore`,
   built by `build_workflow_run_store(storage)` and `build_heartbeat_store(storage)`, and
   reached through `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged
-  and left out of `list_steps`. `record_steps` writes 100 rows in one statement on SQLite,
-  because a row binds 8 values and an old SQLite takes 999, and 4,000 on PostgreSQL, because
-  asyncpg takes 32,767.
-- **`loop_until` runs the passes in the module's own thread, and a loop has a row of its
-  own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
+  and left out of `list_steps`.
+- **`loop_until` and `for_each` run the passes in the module's own thread, and a loop has a
+  row of its own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
   `OnLimit.STOP` loop raises the private `PassLimitReachedError`, which ends every loop
   around it as `not_converged` and the run as `not_converged`; the rows of the last pass
-  stay. A pass limit below 1 is `InvalidPassLimitError`, checked when the loop starts.
+  stay. A pass limit below 1 is `InvalidPassLimitError`, and an empty list of items is
+  `EmptyLoopItemsError`, each checked when the loop starts.
+- **A run recorded before the rows of passes has no pass row,** so `list_pass_statuses`
+  reads each of its passes as `not_started`.
+- **A run from a step names the objects of the earlier run, and copies none** (decision 9 of
+  `docs/specs/2026-11-11-workflow-loop-over-a-list-design.md`). So a deletion of step
+  outputs, or of runs, must keep an output while a `reused` row of another run names it in
+  `reused_from_run_id`. A run from before `APPLICATION_VERSION` 14 kept no output of a pass
+  or a loop, so `run_from` refuses a start that needs one: a start after one of its loops, or
+  in any pass but the first.
 - **`solve` is a handover run of the runner, and writes no version.** It calls
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
   does, before it writes the input. The input and the target are under
@@ -733,6 +743,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   the run's `solve_params` for the network's framework (decision 32 of the design). The run
   keys them by the registered framework name, because a stored network can spell it in
   another case (`pypsa` for `PyPSA`).
+- **A test of a name or a shape in an expression at `add_step` imports its framework
+  package,** such as `tz_ps_pypsa`. Discovery is off in the test process, so without the
+  import the order of the tests decides if the check reads more than the syntax.
 - **A step whose output is a `FeasibilityReport` with `is_feasible` False is `infeasible`,**
   and its `StepRecord.detail` holds the reason. `SolveResult` is the one such output.
 - **A change is a plain value of a step argument, and a `NetworkRef` is a plain value.**
@@ -740,7 +753,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   generated module writes as `Add(step_mw)`. `StepCall.list_values` gives a change's value
   after the change, so the read set, the loop variables and the imports see the reference
   inside it. A `NetworkRef` is written as `NetworkRef(project=..., name=...)`, so
-  `as_new_network` can name a network that does not exist yet; a `NetworkRef` variable
+  `as_new_network` can name a network that does not exist yet; a network variable
   cannot, because a run pins it.
 - **`Workflow.load_module` reads a generated module back into its graph.** It takes any
   layout and refuses every other module with `NotGeneratedCodeError`, whose `line` and
@@ -760,8 +773,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   announces.** `discover_step_modules` reads the entry points once per process and imports
   nothing, and `discover_steps` imports those modules and no other. Before it imports any
   module, the parser refuses a line `from M import ...` unless an entry point announces `M`,
-  or `M` is `tz_ps_models` (`NetworkRef`), `tz_ps_composer` (`Network`) or `tz_ps_workflow`
-  (`Finished`, `LoopResult`, `NextPass`, `OnLimit`, `loop_until`). From an announced module
+  or `_WORKFLOW_NAMES` in `_import_parser.py` names `M`. From an announced module
   it takes a step that the module defines, or a class that the module holds. A run refuses a
   step of any other module with `UnknownStepError`, so the two refuse the same modules.
 
@@ -992,9 +1004,11 @@ test skips it (owner, 2026-10-23).
 **Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
 of the domain, so it takes no row.
 
-**Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
-of a function that has the `@step` decorator, and of no other function. A step that leads
-with a verb of the table keeps the meaning of that row.
+**Step verbs:** `check`, `tally`, `slice`. Each names a stage of a workflow, so it may lead
+the name of a function that has the `@step` decorator, and of no other function. A step that
+leads with a verb of the table keeps the meaning of that row. A `slice` step answers a new
+network that holds one part of the time axis of its input, and leaves the input as it is; it
+raises when that part holds no timestep.
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
 there is nothing that can be absent. The column answers one question only: what the call
@@ -1247,6 +1261,14 @@ above and stand as they are.
 - **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
   `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
   part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
+- **`for_each` keeps its name.** A generated module calls it to run a loop over a list, as in
+  `for_each(years_pass, start=..., items=..., id="years")`, so it reads as part of the
+  workflow, as `loop_until` does. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
+- **`LoopPass.previous` keeps its name, and so do `Not`, `All` and `Any` of
+  `tz_ps_workflow.three_valued`.** A generated module calls them in a loop test, as in
+  `previous_wind_mw = current_pass.previous("wind-mw")` and `if Not(change < tolerance):`,
+  so the test reads as the fluent test that it came from.
+  `tests/test_function_verbs.py` names each in `_EXCEPTIONS`.
 - **`bind_arguments` keeps its name.** It gives each argument of a step call under the name
   of its parameter, as `inspect.Signature.bind` does. But each entry of a `**` parameter
   comes under its own name. Decision 21 of

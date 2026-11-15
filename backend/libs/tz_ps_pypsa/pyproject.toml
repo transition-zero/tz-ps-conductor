@@ -6,7 +6,6 @@ dependencies = [
     "numpy>=2",
     "pandas>=3.0.5",
     "pydantic>=2.12",
-    "tz-ps-expressions",
     "tz-ps-models",
 ]
 
@@ -24,7 +23,6 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_pypsa"]
 
 [tool.uv.sources]
-tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }
 
 [tool.pytest.ini_options]

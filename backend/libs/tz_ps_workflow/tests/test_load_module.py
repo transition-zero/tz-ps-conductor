@@ -3,13 +3,19 @@ from __future__ import annotations
 import random
 import sys
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import NetworkRef, VersionId
+from tz_ps_testing.workflow_runs import (
+    WIND_MW,
+    build_cut_gas_workflow,
+    build_fixed_passes_workflow,
+    build_three_valued_workflow,
+)
 from tz_ps_testing.workflow_steps import (
     Fuel,
     Retirement,
@@ -36,13 +42,17 @@ from tz_ps_workflow import (
     NotGeneratedCodeError,
     OnLimit,
     Output,
+    Previous,
     StepPackageBrokenError,
     TypeMismatchError,
     UnknownArgumentError,
+    UnknownFrameworkError,
+    UnsupportedVariableTypeError,
     Var,
     Workflow,
 )
 from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._module_parser import parse_module_text
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow.steps import (
@@ -51,20 +61,33 @@ from tz_ps_workflow.steps import (
     OnInfeasible,
     Scale,
     Set,
+    calculate,
     check_predicate,
     load,
     save,
     solve,
     update_component,
+    update_constraint,
 )
 
 _InstallStepPackage = Callable[..., None]
+
+# Python's default; jedi, which a notebook test loads, raises it to 3000 for its whole worker.
+_DEFAULT_RECURSION_LIMIT = 1000
+
+
+@pytest.fixture(autouse=True)
+def _pin_the_default_recursion_limit() -> Iterator[None]:
+    held = sys.getrecursionlimit()
+    sys.setrecursionlimit(_DEFAULT_RECURSION_LIMIT)
+    yield
+    sys.setrecursionlimit(held)
 
 
 def _build_raise_gas_loop(max_passes: int = 10) -> Workflow:
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=max_passes)
         .add_step("load", load, Var("base"))
@@ -100,10 +123,31 @@ def _build_raise_gas() -> Workflow:
 def _build_cheap_gas() -> Workflow:
     return (
         Workflow("cheap-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_fuel_cost, carrier="gas", cost_per_mwh=35.0)
         .add_step("solve", solve)
+    )
+
+
+def _build_network_variables() -> Workflow:
+    """Two frameworks, a fixed version as a default, and a network variable that a pass
+    reads."""
+    pinned = NetworkRef(project="Demo", name="one-bus", version_id=VersionId("v3"))
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+        .add_step("keep", save, Output("solve").network, as_new_version_of=Var("base"))
+        .add_step("cheaper", set_fuel_cost, LoopInput(), carrier="gas", cost_per_mwh=30.0)
+    )
+    return (
+        Workflow("network-variables")
+        .add_network_variable("base", framework="pypsa", default=pinned)
+        .add_network_variable("other", framework="calliope", default=pinned)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("cheaper-loop", max_passes=3, body=body)
+        .add_step("load-other", load, Var("other"))
     )
 
 
@@ -114,7 +158,7 @@ def _build_cap_gas() -> Branch:
 def _build_price_check() -> Workflow:
     return (
         Workflow("price-check")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("gas_price", float)
         .add_step("load", load, Var("base"))
         .add_condition(
@@ -127,7 +171,7 @@ def _build_price_check() -> Workflow:
 def _build_strict_check() -> Workflow:
     return (
         Workflow("strict-check")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("max_cost", float, default=100.0)
         .add_variable("fuel", Fuel, default=Fuel.GAS)
         .add_step("load", load, Var("base"))
@@ -169,7 +213,7 @@ def _build_nested_conditions() -> Workflow:
     )
     return (
         Workflow("nested")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("gas_price", float)
         .add_variable("is_strict", bool)
         .add_step("load", load, Var("base"))
@@ -208,7 +252,7 @@ def _build_nested_loops() -> Workflow:
     )
     return (
         Workflow("nested-loops")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("cost", float, default=5.0)
         .add_step("load", load, Var("base"))
@@ -221,7 +265,7 @@ def _build_loop_in_a_branch() -> Workflow:
     body = _build_raise(Set(30.0)).set_finished_when(Var("is_short"), value=Output("raise"))
     return (
         Workflow("loop-in-a-branch")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("is_short", bool)
         .add_step("load", load, Var("base"))
         .add_condition(
@@ -252,7 +296,7 @@ def _build_condition_in_a_body() -> Workflow:
     )
     return (
         Workflow("condition-in-a-body")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("is_short", bool)
         .add_variable("step_mw", float, default=20.0)
         .add_step("load", load, Var("base"))
@@ -267,7 +311,7 @@ def _build_keep_going() -> Workflow:
     wait = LoopBody().set_finished_when(Var("factor") > 1.0, value=LoopInput())
     return (
         Workflow("keep-going")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("factor", float, default=1.5)
         .add_step("load", load, Var("base"))
         .add_loop_until("raise-loop", body=body, max_passes=3, on_limit=OnLimit.CONTINUE)
@@ -292,7 +336,7 @@ def _build_model_loop() -> Workflow:
     wait = LoopBody().set_finished_when(Var("is_done"), value=LoopInput())
     return (
         Workflow("model-loop")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("is_done", bool, default=True)
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
@@ -340,7 +384,7 @@ _PLAIN_VALUES: tuple[object, ...] = (
 
 
 def _build_plain_values() -> Workflow:
-    workflow = Workflow("plain-values").add_variable("base", NetworkRef)
+    workflow = Workflow("plain-values").add_network_variable("base", framework="pypsa")
     workflow.add_step("load", load, Var("base"))
     for number, value in enumerate(_PLAIN_VALUES, start=1):
         workflow.add_step(f"value-{number}", set_description, description=value)
@@ -350,7 +394,7 @@ def _build_plain_values() -> Workflow:
 def _build_retire_coal() -> Workflow:
     return (
         Workflow("retire-coal-and-raise-the-cost-of-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("gas_cost_per_mwh", float, default=50.0)
         .add_variable("fuel", Fuel, default=Fuel.GAS)
         .add_variable("title", str, default="Coal retired")
@@ -381,6 +425,31 @@ def _build_retire_coal() -> Workflow:
     )
 
 
+def _build_right_brackets() -> Workflow:
+    """A subtraction right of a subtraction and a division right of a division, each of which
+    keeps its brackets."""
+    wind = Output("wind-mw")
+    tolerance = Var("tolerance")
+    test = All(
+        tolerance - (wind - Previous(wind)) < tolerance,
+        wind / (tolerance / Previous(wind)) > 1.0,
+    )
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .add_step("wind-mw", calculate, Output("solve").network, expression=WIND_MW)
+        .set_finished_when(test, value=Output("solve").network)
+        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(0.5))
+    )
+    return (
+        Workflow("right-brackets")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("tolerance", float, default=0.01)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("cut-loop", body=body, max_passes=3)
+    )
+
+
 _LONG_NAME = (
     "a-workflow-with-a-name-so-long-that-its-entry-function-cannot-fit-on-one-line-of-the-module"
 )
@@ -398,8 +467,13 @@ _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "model_loop.py": _build_model_loop,
     "plain_values.py": _build_plain_values,
     "retire_coal.py": _build_retire_coal,
+    "cut_gas.py": build_cut_gas_workflow,
+    "fixed_passes.py": build_fixed_passes_workflow,
+    "three_valued.py": build_three_valued_workflow,
+    "right_brackets.py": _build_right_brackets,
+    "network_variables.py": _build_network_variables,
     "empty.py": lambda: Workflow("empty"),
-    "long_name.py": lambda: Workflow(_LONG_NAME).add_variable("base", NetworkRef),
+    "long_name.py": lambda: Workflow(_LONG_NAME).add_network_variable("base", framework="pypsa"),
 }
 
 
@@ -430,6 +504,19 @@ def test_every_construct_of_the_grammar_reads_back_to_an_equal_file(
     assert second == first
 
 
+@pytest.mark.parametrize("file_name", sorted(_SAMPLES))
+def test_every_construct_of_the_grammar_reads_back_to_the_graph_that_it_was_written_from(
+    file_name: str,
+) -> None:
+    """Two graphs can generate the same file, such as ``a - (b - c)`` and ``a - b - c`` when
+    the brackets are lost."""
+    graph = _SAMPLES[file_name]()._graph
+
+    parsed = parse_module_text(build_module_text(graph, file_name))
+
+    assert parsed.graph == graph
+
+
 _FLAGS = (Var("is_strict"), Var("is_late"), Output("estimate").is_feasible)
 
 
@@ -457,7 +544,7 @@ def _build_random_condition(chooser: random.Random, depth: int) -> Condition | R
 def _build_random_workflow(chooser: random.Random, number: int) -> Workflow:
     return (
         Workflow(f"random-{number}")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("is_strict", bool, default=False)
         .add_variable("is_late", bool, default=False)
         .add_variable("year", int, default=2030)
@@ -483,9 +570,11 @@ def test_random_conditions_read_back_to_an_equal_file(tmp_path: Path) -> None:
 
 _RAISE_GAS = """\
 # raise_gas.py, generated by tz_ps_workflow
+from typing import Annotated
+
 from tz_ps_composer import Network
 from tz_ps_models import NetworkRef
-from tz_ps_workflow import Finished, NextPass, loop_until
+from tz_ps_workflow import Finished, NextPass, OfFramework, loop_until
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
@@ -498,7 +587,11 @@ from tz_ps_workflow.steps import (
 )
 
 
-def raise_gas(base: NetworkRef, step_mw: float = 20.0, max_passes: int = 10) -> None:
+def raise_gas(
+    base: Annotated[NetworkRef, OfFramework("pypsa")],
+    step_mw: float = 20.0,
+    max_passes: int = 10,
+) -> None:
     load_output = load(base, id="load")
     check_gas_output = check_predicate(
         load_output,
@@ -531,12 +624,15 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
 
 _CHEAP_GAS = """\
 # cheap_gas.py, generated by tz_ps_workflow
+from typing import Annotated
+
 from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import set_fuel_cost
+from tz_ps_workflow import OfFramework
 from tz_ps_workflow.steps import load, solve
 
 
-def cheap_gas(base: NetworkRef) -> None:
+def cheap_gas(base: Annotated[NetworkRef, OfFramework("pypsa")]) -> None:
     load_output = load(base, id="load")
     cheap_gas_output = set_fuel_cost(load_output, carrier="gas", cost_per_mwh=35.0, id="cheap-gas")
     solve(cheap_gas_output, id="solve")
@@ -544,12 +640,15 @@ def cheap_gas(base: NetworkRef) -> None:
 
 _PRICE_CHECK = """\
 # price_check.py, generated by tz_ps_workflow
+from typing import Annotated
+
 from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import set_fuel_cost
+from tz_ps_workflow import OfFramework
 from tz_ps_workflow.steps import load, solve
 
 
-def price_check(base: NetworkRef, gas_price: float) -> None:
+def price_check(base: Annotated[NetworkRef, OfFramework("pypsa")], gas_price: float) -> None:
     load_output = load(base, id="load")
     if gas_price > 50.0:
         if_expensive_output = set_fuel_cost(
@@ -564,12 +663,136 @@ def price_check(base: NetworkRef, gas_price: float) -> None:
 """
 
 
+_CUT_GAS = """\
+# cut_gas.py, generated by tz_ps_workflow
+from typing import Annotated
+
+from tz_ps_composer import Network
+from tz_ps_models import NetworkRef
+from tz_ps_workflow import Finished, LoopPass, NextPass, OfFramework, loop_until
+from tz_ps_workflow.steps import (
+    Scale,
+    add_constraint,
+    calculate,
+    load,
+    remove_constraint,
+    save,
+    solve,
+    update_constraint,
+)
+
+
+def cut_gas(
+    base: Annotated[NetworkRef, OfFramework("pypsa")],
+    cut: float = 0.5,
+    tolerance: float = 0.01,
+    max_passes: int = 10,
+) -> None:
+    load_output = load(base, id="load")
+    add_cap_output = add_constraint(
+        load_output,
+        name="gas-cap",
+        expression='sum(Generator[carrier="gas"].p) <= 1800',
+        id="add-cap",
+    )
+    cut_loop_output = loop_until(
+        cut_loop_pass,
+        start=add_cap_output,
+        max_passes=max_passes,
+        id="cut-loop",
+        cut=cut,
+        tolerance=tolerance,
+    )
+    calculate(
+        cut_loop_output,
+        expression='sum(Generator[carrier="gas"].p) / sum(Load.p_set)',
+        id="gas-share",
+    )
+    uncap_output = remove_constraint(cut_loop_output, name="gas-cap", id="uncap")
+    save(uncap_output, as_new_version_of=base, id="save-uncapped")
+
+
+def cut_loop_pass(
+    loop_input: Network,
+    current_pass: LoopPass,
+    cut: float,
+    tolerance: float,
+) -> Finished[Network] | NextPass[Network]:
+    solve_output = solve(loop_input, id="solve")
+    wind_mw_output = calculate(
+        solve_output.network,
+        expression='sum(Generator[carrier="wind"].p_nom)',
+        id="wind-mw",
+    )
+    previous_wind_mw = current_pass.previous("wind-mw")
+    if abs(wind_mw_output - previous_wind_mw) / previous_wind_mw < tolerance:
+        return Finished(solve_output.network)
+    lower_output = update_constraint(loop_input, name="gas-cap", bound=Scale(cut), id="lower")
+    return NextPass(lower_output)
+"""
+
+_THREE_VALUED = """\
+# three_valued.py, generated by tz_ps_workflow
+from typing import Annotated
+
+from tz_ps_composer import Network
+from tz_ps_models import NetworkRef
+from tz_ps_workflow import Finished, LoopPass, NextPass, OfFramework, loop_until
+from tz_ps_workflow.steps import Scale, calculate, load, solve, update_constraint
+from tz_ps_workflow.three_valued import All, Any, Not
+
+
+def three_valued(
+    base: Annotated[NetworkRef, OfFramework("pypsa")],
+    tolerance: float = 0.01,
+    passes: int = 3,
+) -> None:
+    load_output = load(base, id="load")
+    loop_until(
+        cut_loop_pass,
+        start=load_output,
+        max_passes=10,
+        id="cut-loop",
+        tolerance=tolerance,
+        passes=passes,
+    )
+
+
+def cut_loop_pass(
+    loop_input: Network,
+    current_pass: LoopPass,
+    tolerance: float,
+    passes: int,
+) -> Finished[Network] | NextPass[Network]:
+    solve_output = solve(loop_input, id="solve")
+    wind_mw_output = calculate(
+        solve_output.network,
+        expression='sum(Generator[carrier="wind"].p_nom)',
+        id="wind-mw",
+    )
+    previous_wind_mw = current_pass.previous("wind-mw")
+    previous_solve_is_feasible = current_pass.previous("solve", "is_feasible")
+    if Any(
+        lambda: All(
+            lambda: Not((wind_mw_output - previous_wind_mw) / (previous_wind_mw - 1.0) > tolerance),
+            lambda: previous_solve_is_feasible != solve_output.is_feasible,
+        ),
+        lambda: current_pass.number >= passes,
+    ):
+        return Finished(solve_output.network)
+    lower_output = update_constraint(loop_input, name="gas-cap", bound=Scale(0.5), id="lower")
+    return NextPass(lower_output)
+"""
+
+
 @pytest.mark.parametrize(
     ("build", "file_name", "expected"),
     [
         (_build_raise_gas, "raise_gas.py", _RAISE_GAS),
         (_build_cheap_gas, "cheap_gas.py", _CHEAP_GAS),
         (_build_price_check, "price_check.py", _PRICE_CHECK),
+        (build_cut_gas_workflow, "cut_gas.py", _CUT_GAS),
+        (build_three_valued_workflow, "three_valued.py", _THREE_VALUED),
     ],
 )
 def test_the_samples_that_these_tests_edit_are_the_generated_modules(
@@ -595,8 +818,8 @@ def _find_line(text: str, part: str) -> int:
 _HAND_EDITS = (
     ("cost_per_mwh=35.0", "cost_per_mwh=40.0"),
     (
-        "def cheap_gas(base: NetworkRef) -> None:\n",
-        "def cheap_gas(base: NetworkRef) -> None:  # the gas price of 2026\n",
+        'def cheap_gas(base: Annotated[NetworkRef, OfFramework("pypsa")]) -> None:\n',
+        'def cheap_gas(base: Annotated[NetworkRef, OfFramework("pypsa")]) -> None:  # 2026\n',
     ),
     (
         "from tz_ps_workflow.steps import load, solve\n",
@@ -622,7 +845,7 @@ def test_load_module_reads_a_hand_edit_inside_the_grammar_and_warns_about_each_c
     (tmp_path / "edited" / "cheap_gas.py").write_text(edited, encoding="utf-8")
     (
         Workflow("cheap-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_fuel_cost, carrier="gas", cost_per_mwh=40.0)
         .add_step("count", calculate_component_count, Output("cheap-gas"), "Generator")
@@ -640,7 +863,7 @@ def test_load_module_reads_a_hand_edit_inside_the_grammar_and_warns_about_each_c
     assert (tmp_path / "edited" / "cheap_gas.py").read_text(encoding="utf-8") == expected
     assert len(caught) == 1
     message = str(caught[0].message)
-    assert f"line {_find_line(edited, 'price of')}: # the gas price of 2026" in message
+    assert f"line {_find_line(edited, '# 2026')}: # 2026" in message
     assert f"line {_find_line(edited, '# count the')}: # count the generators" in message
     assert "generated by" not in message
 
@@ -652,8 +875,12 @@ from tz_ps_workflow.steps import (
 )
 from tz_ps_testing.workflow_steps import set_fuel_cost
 from tz_ps_workflow.steps import solve
+from tz_ps_workflow import OfFramework
 from tz_ps_models import NetworkRef
-def cheap_gas(base: NetworkRef)->None:
+from typing import Annotated
+def cheap_gas(base: Annotated[
+    NetworkRef, OfFramework('pypsa'),
+])->None:
     load_output=load(base, id='load')
     cheap_gas_output = set_fuel_cost(
         load_output, carrier='ga' "s", cost_per_mwh=3.5e1, id="cheap-gas",
@@ -668,11 +895,13 @@ from tz_ps_workflow.steps import (
     load,
 )
 from tz_ps_workflow.steps import Add, update_component, check_predicate, ComponentId
-from tz_ps_workflow import loop_until, Finished, NextPass
+from tz_ps_workflow import loop_until, Finished, NextPass, OfFramework
 from tz_ps_workflow.steps import solve, OnInfeasible
+from typing import Annotated
 from tz_ps_models import NetworkRef
 from tz_ps_composer import Network
-def raise_gas(base: NetworkRef, step_mw: float=2e1, max_passes: int=10)->None:
+def raise_gas(base: Annotated[NetworkRef, OfFramework("py" 'psa')], step_mw: float=2e1,
+              max_passes: int=10)->None:
     load_output=load(base, id='load')
     check_gas_output = check_predicate(
         load_output, has_component=ComponentId(
@@ -713,22 +942,27 @@ def test_load_module_takes_any_layout_of_the_generated_code(tmp_path: Path, file
 
 @dataclass(frozen=True)
 class _Edit:
-    """``at`` starts where the refusal points, and is found once in the edited text."""
+    """``at`` starts where the refusal points, and is found once in the edited text. ``says`` is
+    a part of the refusal's message, for a part that the comparison with the generated module
+    also refuses at the same place."""
 
     sample: str
     old: str
     new: str
     at: str
     more: tuple[tuple[str, str], ...] = ()
+    says: str = ""
 
     def build_text(self) -> str:
         return _apply_edits(self.sample, ((self.old, self.new), *self.more))
 
 
 _HEADER = "# cheap_gas.py, generated by tz_ps_workflow\n"
-_FIRST_IMPORT = "from tz_ps_models import NetworkRef\n"
+_FIRST_IMPORT = "from typing import Annotated\n"
+_NETWORK_REF_IMPORT = "from tz_ps_models import NetworkRef\n"
 _STEPS_IMPORT = "from tz_ps_workflow.steps import load, solve\n"
-_DEF = "def cheap_gas(base: NetworkRef) -> None:\n"
+_DEF = 'def cheap_gas(base: Annotated[NetworkRef, OfFramework("pypsa")]) -> None:\n'
+_ANNOTATION = 'Annotated[NetworkRef, OfFramework("pypsa")]'
 _LOAD = '    load_output = load(base, id="load")\n'
 _SOLVE = '    solve(cheap_gas_output, id="solve")\n'
 _TEST = "    if gas_price > 50.0:\n"
@@ -754,6 +988,37 @@ _SOLVE_AND_STOP = (
 )
 
 _OTHER_PYTHON: dict[str, _Edit] = {
+    "a network type of three parts": _Edit(
+        _CHEAP_GAS,
+        _ANNOTATION,
+        'Annotated[NetworkRef, OfFramework("pypsa"), OfFramework("pypsa")]',
+        "Annotated[NetworkRef, OfFramework",
+    ),
+    "a network type with its framework first": _Edit(
+        _CHEAP_GAS, _ANNOTATION, 'Annotated[OfFramework("pypsa"), NetworkRef]', "Annotated[Of"
+    ),
+    "a framework with a keyword": _Edit(
+        _CHEAP_GAS,
+        _ANNOTATION,
+        'Annotated[NetworkRef, OfFramework("pypsa", name="pypsa")]',
+        "Annotated[",
+    ),
+    "a network type of another class": _Edit(
+        _CHEAP_GAS,
+        _ANNOTATION,
+        'Annotated[str, OfFramework("pypsa")]',
+        "Annotated[",
+        more=((_NETWORK_REF_IMPORT, ""),),
+    ),
+    "a framework of two strings": _Edit(
+        _CHEAP_GAS, _ANNOTATION, 'Annotated[NetworkRef, OfFramework("py", "psa")]', "Annotated["
+    ),
+    "a framework that is not a string": _Edit(
+        _CHEAP_GAS, _ANNOTATION, "Annotated[NetworkRef, OfFramework(1)]", "Annotated["
+    ),
+    "a framework read from a variable": _Edit(
+        _CHEAP_GAS, _ANNOTATION, "Annotated[NetworkRef, OfFramework(base)]", "Annotated["
+    ),
     "a pass function above the workflow function": _Edit(
         _RAISE_GAS,
         f"{_ENTRY_FUNCTION}{_PASS_FUNCTION}",
@@ -791,7 +1056,10 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         _CHEAP_GAS, _STEPS_IMPORT, "from tz_ps_workflow.steps import *\n", "*\n"
     ),
     "a name that the workflow modules do not give": _Edit(
-        _CHEAP_GAS, _FIRST_IMPORT, "from tz_ps_models import NetworkRef, VersionId\n", "VersionId"
+        _CHEAP_GAS,
+        _NETWORK_REF_IMPORT,
+        "from tz_ps_models import NetworkRef, VersionId\n",
+        "VersionId",
     ),
     "a function of a step module that is not a step": _Edit(
         _CHEAP_GAS,
@@ -820,16 +1088,28 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     "no function": _Edit(_CHEAP_GAS, _CHEAP_GAS.removeprefix(_HEADER), "", "# cheap_gas.py"),
     "an async entry function": _Edit(_CHEAP_GAS, _DEF, f"async {_DEF}", "async def"),
     "a parameter that only a keyword can give": _Edit(
-        _CHEAP_GAS, _DEF, "def cheap_gas(*, base: NetworkRef) -> None:\n", "def cheap_gas(*"
+        _CHEAP_GAS,
+        _DEF,
+        'def cheap_gas(*, base: Annotated[NetworkRef, OfFramework("pypsa")]) -> None:\n',
+        "def cheap_gas(*",
     ),
     "a variable with no annotation": _Edit(
-        _CHEAP_GAS, _DEF, "def cheap_gas(base: NetworkRef, cost) -> None:\n", "cost) ->"
+        _CHEAP_GAS,
+        _DEF,
+        'def cheap_gas(base: Annotated[NetworkRef, OfFramework("pypsa")], cost) -> None:\n',
+        "cost) ->",
     ),
     "a variable of a type that is not a name": _Edit(
-        _CHEAP_GAS, _DEF, "def cheap_gas(base: NetworkRef | None) -> None:\n", "NetworkRef | None"
+        _CHEAP_GAS,
+        _DEF,
+        'def cheap_gas(base: Annotated[NetworkRef, OfFramework("pypsa")] | None) -> None:\n',
+        'Annotated[NetworkRef, OfFramework("pypsa")] | None',
     ),
     "a variable of a type that the module does not import": _Edit(
-        _CHEAP_GAS, _DEF, "def cheap_gas(base: NetworkRef, fuel: Fuel) -> None:\n", "Fuel)"
+        _CHEAP_GAS,
+        _DEF,
+        'def cheap_gas(base: Annotated[NetworkRef, OfFramework("pypsa")], fuel: Fuel) -> None:\n',
+        "Fuel)",
     ),
     "a docstring in the entry function": _Edit(
         _CHEAP_GAS, _DEF, f'{_DEF}    """Cheap gas."""\n', '"""Cheap gas."""'
@@ -970,7 +1250,11 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         "raise_loop_pass, start=raise_loop_output",
     ),
     "a loop with no pass limit": _Edit(
-        _RAISE_GAS, "        max_passes=max_passes,\n", "", "loop_until("
+        _RAISE_GAS,
+        "        max_passes=max_passes,\n",
+        "",
+        "loop_until(",
+        says="loop_until takes max_passes=",
     ),
     "a pass whose input has another name": _Edit(
         _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(net: Network, step_mw: float)", "net:"
@@ -1050,7 +1334,10 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     ),
     "a type parameter": _Edit(_CHEAP_GAS, "def cheap_gas(", "def cheap_gas[T](", "T]("),
     "a class that the generator imports from another module": _Edit(
-        _CHEAP_GAS, _FIRST_IMPORT, "from tz_ps_workflow.steps import NetworkRef\n", "NetworkRef\n"
+        _CHEAP_GAS,
+        _NETWORK_REF_IMPORT,
+        "from tz_ps_workflow.steps import NetworkRef\n",
+        "NetworkRef\n",
     ),
     "an id that is not the last keyword": _Edit(
         _CHEAP_GAS,
@@ -1095,10 +1382,77 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         "if_expensive_output.x",
     ),
     "a name that the module uses and does not import": _Edit(
-        _RAISE_GAS, "from tz_ps_composer import Network\n", "", "from tz_ps_models"
+        _RAISE_GAS, "from tz_ps_composer import Network\n", "", _FIRST_IMPORT
     ),
     "a loop that does not pass a variable that its pass reads": _Edit(
         _RAISE_GAS, "        step_mw=step_mw,\n", "", "loop_until("
+    ),
+    "an addition in a test": _Edit(
+        _CUT_GAS,
+        "abs(wind_mw_output - previous_wind_mw)",
+        "abs(wind_mw_output + previous_wind_mw)",
+        "wind_mw_output + previous_wind_mw",
+    ),
+    "a floor division in a test": _Edit(
+        _CUT_GAS, "/ previous_wind_mw < tolerance", "// previous_wind_mw < tolerance", "abs("
+    ),
+    "abs of two values": _Edit(
+        _CUT_GAS,
+        "abs(wind_mw_output - previous_wind_mw)",
+        "abs(wind_mw_output, previous_wind_mw)",
+        "abs(",
+    ),
+    "arithmetic on plain values alone": _Edit(
+        _CUT_GAS, "/ previous_wind_mw < tolerance", "/ (1.0 - 2.0) < tolerance", "1.0 - 2.0"
+    ),
+    "a read of the pass before of a number": _Edit(
+        _CUT_GAS,
+        'current_pass.previous("wind-mw")',
+        "current_pass.previous(1)",
+        "current_pass.previous(1)",
+    ),
+    "a read of the pass before of no step": _Edit(
+        _CUT_GAS,
+        'current_pass.previous("wind-mw")',
+        "current_pass.previous()",
+        "current_pass.previous()",
+    ),
+    "a read of the pass before with a keyword": _Edit(
+        _CUT_GAS,
+        'current_pass.previous("wind-mw")',
+        'current_pass.previous("wind-mw", field="p_nom")',
+        'current_pass.previous("wind-mw", field',
+    ),
+    "a field of the pass other than its number": _Edit(
+        _THREE_VALUED,
+        "current_pass.number >= passes",
+        "current_pass.loop_key >= passes",
+        "current_pass.loop_key",
+        says="a test reads current_pass.number alone of the pass",
+    ),
+    "Not of two conditions": _Edit(
+        _THREE_VALUED, "> tolerance),", "> tolerance, passes > 1),", "Not((wind"
+    ),
+    "a join of one condition": _Edit(
+        _THREE_VALUED, "        lambda: current_pass.number >= passes,\n", "", "Any("
+    ),
+    "a join with a keyword": _Edit(
+        _THREE_VALUED,
+        "        lambda: current_pass.number >= passes,\n",
+        "        lambda: current_pass.number >= passes,\n        also=lambda: passes > 1,\n",
+        "Any(",
+    ),
+    "a condition of a join that is not a lambda": _Edit(
+        _THREE_VALUED,
+        "lambda: previous_solve_is_feasible",
+        "previous_solve_is_feasible",
+        "previous_solve_is_feasible != ",
+    ),
+    "a lambda with a parameter": _Edit(
+        _THREE_VALUED,
+        "lambda: current_pass.number",
+        "lambda passed: current_pass.number",
+        "lambda passed",
     ),
 }
 
@@ -1123,6 +1477,7 @@ def test_the_parser_refuses_a_module_that_holds_any_other_python_at_its_first_su
     position = (refusal.value.line, refusal.value.column)
     assert position == _find_position(text, edit.at), str(refusal.value)
     assert str(refusal.value).startswith(f"line {position[0]}, column {position[1]}: ")
+    assert edit.says in str(refusal.value)
 
 
 @pytest.mark.parametrize("limit", _RECURSION_LIMITS)
@@ -1176,6 +1531,27 @@ def test_a_refusal_counts_the_column_in_characters(tmp_path: Path) -> None:
 
 
 _CAUSED: dict[str, tuple[_Edit, type[Exception]]] = {
+    "a network variable of a plain NetworkRef": (
+        _Edit(
+            _CHEAP_GAS,
+            _ANNOTATION,
+            "NetworkRef",
+            "base: NetworkRef",
+            more=(
+                ("from typing import Annotated\n\n", ""),
+                ("from tz_ps_workflow import OfFramework\n", ""),
+            ),
+        ),
+        UnsupportedVariableTypeError,
+    ),
+    "a network variable with a blank framework": (
+        _Edit(_CHEAP_GAS, 'OfFramework("pypsa")', 'OfFramework(" ")', "base: Annotated"),
+        MalformedNameError,
+    ),
+    "a network variable of a framework that nothing registers": (
+        _Edit(_CHEAP_GAS, 'OfFramework("pypsa")', 'OfFramework("pyspa")', "base: Annotated"),
+        UnknownFrameworkError,
+    ),
     "a value of the wrong type": (
         _Edit(_CHEAP_GAS, "cost_per_mwh=35.0", 'cost_per_mwh="35"', "set_fuel_cost(load_output"),
         TypeMismatchError,
@@ -1369,12 +1745,15 @@ def {function}(net: Network, cost_per_mwh: float) -> Network:
 
 _COSTS = """\
 # costs.py, generated by tz_ps_workflow
+from typing import Annotated
+
 from announced_costs.steps import set_cost
 from tz_ps_models import NetworkRef
+from tz_ps_workflow import OfFramework
 from tz_ps_workflow.steps import load
 
 
-def costs(base: NetworkRef) -> None:
+def costs(base: Annotated[NetworkRef, OfFramework("pypsa")]) -> None:
     load_output = load(base, id="load")
     set_cost(load_output, cost_per_mwh=1.0, id="cost")
 """
@@ -1411,7 +1790,7 @@ def test_the_parser_refuses_an_import_of_a_function_that_no_entry_point_announce
         Workflow.load_module(tmp_path / "costs.py")
 
     # Assert
-    assert (refusal.value.line, refusal.value.column) == (5, 1)
+    assert (refusal.value.line, refusal.value.column) == (8, 1)
     assert "tz_ps_workflow.steps entry point" in str(refusal.value)
     assert "announced_costs" not in sys.modules
     assert "unannounced_costs" not in sys.modules
@@ -1443,12 +1822,15 @@ def set_cost(net: Network, cost_per_mwh: float) -> Network:
 
 _CHAINED = """\
 # chained.py, generated by tz_ps_workflow
+from typing import Annotated
+
 from chained_steps.steps import build_chain, set_cost
 from tz_ps_models import NetworkRef
+from tz_ps_workflow import OfFramework
 from tz_ps_workflow.steps import load
 
 
-def chained(base: NetworkRef) -> None:
+def chained(base: Annotated[NetworkRef, OfFramework("pypsa")]) -> None:
     load_output = load(base, id="load")
     chain_output = build_chain(load_output, id="chain")
     set_cost(load_output, cost_per_mwh=chain_output{links}.cost_per_mwh, id="cost")

@@ -225,10 +225,13 @@ def test_the_statuses_show_the_solve_of_pass_3_as_running_while_it_runs(
     assert statuses == [
         ("add", StepStatus.SUCCEEDED),
         ("raise-loop", StepStatus.RUNNING),
+        ("raise-loop/1", StepStatus.SUCCEEDED),
         ("raise-loop/1/solve", StepStatus.SUCCEEDED),
         ("raise-loop/1/raise", StepStatus.SUCCEEDED),
+        ("raise-loop/2", StepStatus.SUCCEEDED),
         ("raise-loop/2/solve", StepStatus.SUCCEEDED),
         ("raise-loop/2/raise", StepStatus.SUCCEEDED),
+        ("raise-loop/3", StepStatus.RUNNING),
         ("raise-loop/3/solve", StepStatus.RUNNING),
     ]
 

@@ -86,7 +86,8 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 16: run_scheduled_job joins, which a process on 15 has not registered.
 # 17: ImportOutcome, the recorded result of import_durably's import step, gains dropped_warnings.
 # 18: PyPSA provides optimal_energy_capacity and installed_energy_capacity.
-APPLICATION_VERSION = "18"
+# 19: run_workflow_durably records the output of each pass and each loop, as a step of its own.
+APPLICATION_VERSION = "19"
 
 _SUFFIX_LENGTH = 8
 

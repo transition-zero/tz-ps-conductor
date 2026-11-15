@@ -311,7 +311,7 @@ export function workflowRunGraph(
 		workflow: {
 			name: "raise-gas",
 			variables: [
-				{ name: "base", type: "NetworkRef" },
+				{ name: "base", type: "NetworkRef", framework: "pypsa" },
 				{ name: "step_mw", type: "float", default: 20.0 },
 				{ name: "max_passes", type: "int", default: 10 },
 			],
@@ -419,6 +419,8 @@ export function workflowRunStep(
 		started_at: "2026-11-20T09:00:02Z",
 		finished_at: "2026-11-20T09:00:03Z",
 		detail: null,
+		item: null,
+		reused_from_run_id: null,
 		...overrides,
 	};
 }
@@ -454,6 +456,7 @@ export function workflowRunPass(
 		passes,
 		status: "succeeded",
 		detail: null,
+		item: null,
 		...overrides,
 	};
 }

@@ -10,10 +10,18 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
-import numpy.typing as npt
+from tz_ps_models.expressions import (
+    AttributeKind,
+    Cells,
+    ExpressionLookup,
+    FloatGrid,
+    HeldGrid,
+    Quantity,
+    Selection,
+    Weighting,
+)
 
 from tz_ps_expressions._checks import (
-    ConstraintLookup,
     build_derived_shape,
     calculate_hours,
     is_one_name,
@@ -33,15 +41,9 @@ from tz_ps_expressions._tree import (
     Number,
     Operation,
     Operator,
-    Quantity,
-    Selection,
 )
 from tz_ps_expressions.errors import DivisionByZeroError
-from tz_ps_expressions.kinds import AttributeKind
 from tz_ps_expressions.measures import CURRENCY, Measure, find_measure
-
-FloatGrid = npt.NDArray[np.float64]
-HeldGrid = npt.NDArray[np.bool_]
 
 _SOLVED_SUFFIX = "_opt"
 
@@ -70,53 +72,6 @@ that lacks one is a gap."""
 
 
 @dataclass(frozen=True)
-class Weighting:
-    name: str | None
-    values: FloatGrid
-
-
-@dataclass(frozen=True)
-class Cells:
-    """``values`` and ``is_held`` are two-dimensional: a row per component, or one row
-    where there is no component dimension, and a column per timestep, or one column where
-    there is no time dimension."""
-
-    values: FloatGrid
-    is_held: HeldGrid
-    """False where a cell holds no value."""
-    components: tuple[str, ...] | None
-    """The name of each row, or None where there is no component dimension."""
-    component_types: tuple[str, ...] = ()
-    """The type of each row's component, where there is a component dimension."""
-    has_time: bool = False
-    hours: int | None = None
-    """How many times each value counts the hours its timestep stands for: 1 for an energy,
-    such as a measure, and 0 for a power, such as an output attribute. None where there is
-    no time dimension."""
-    weighting: Weighting | None = None
-    """What a sum over time multiplies a value of ``hours`` 0 by, and what a mean or a count
-    over time counts. None where there is no time dimension."""
-    once: FloatGrid | None = None
-    """The part of each value of ``hours`` 1 that is not multiplied by ``weighting``, which a
-    mean over time divides by the number of timesteps, not by the weighting. None where
-    there is none."""
-
-    def calculate_totals(self) -> list[float | None]:
-        """Each row's sum over time, as ``sum`` adds it up, or its one cell where there is no
-        time dimension. None for a row that holds no cell, or whose ``hours`` a sum over time
-        refuses."""
-        scale = _build_sum_scale(self)
-        totals: list[float | None] = []
-        for values, is_held in zip(self.values, self.is_held, strict=True):
-            if scale is None or not is_held.any():
-                totals.append(None)
-                continue
-            with np.errstate(all="ignore"):
-                totals.append(float(np.sum((values * scale)[is_held])))
-        return totals
-
-
-@dataclass(frozen=True)
 class _Taken:
     """The cells an enclosing ``where`` takes from the value being built. Only a taken cell
     can divide by zero."""
@@ -126,17 +81,7 @@ class _Taken:
     has_time: bool
 
 
-class ValueLookup(ConstraintLookup, Protocol):
-    """What a framework tells a calculation about its attributes and one network."""
-
-    def read_value(self, component_type: str, name: str, attribute: str) -> object:
-        """The value the component holds in its document, or the framework's default where
-        it holds none; None where there is neither, or no such component. A series held
-        apart from the document is not read here."""
-        ...
-
-
-class ValueSource(ConstraintLookup, Protocol):
+class ValueSource(ExpressionLookup, Protocol):
     """What the calculation reads of one solved version."""
 
     @property
@@ -361,8 +306,8 @@ class _Calculation:
         axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
         keeps_time = cells.has_time and 1 not in axes
         ones = np.ones(cells.values.shape[1])
-        weights = ones if keeps_time else _find_weights(cells)
-        scale = ones if keeps_time else _build_sum_scale(cells)
+        weights = ones if keeps_time else cells.find_weights()
+        scale = ones if keeps_time else cells.build_sum_scale()
         count = np.where(cells.is_held, weights, 0.0).sum(axis=axes, keepdims=True)
         once = None if cells.once is None else np.where(cells.is_held, cells.once, 0.0)
         summed_once = None if once is None else once.sum(axis=axes, keepdims=True)
@@ -657,23 +602,6 @@ def _build_one_name(cells: Cells) -> Cells:
         component_types=(),
         once=None,
     )
-
-
-def _find_weights(cells: Cells) -> FloatGrid:
-    return np.ones(cells.values.shape[1]) if cells.weighting is None else cells.weighting.values
-
-
-def _build_sum_scale(cells: Cells) -> FloatGrid | None:
-    """What a sum over time multiplies each timestep's value by: the weighting for a power,
-    1 for an energy, and None for a value that is neither."""
-    if not cells.has_time:
-        return np.ones(cells.values.shape[1])
-    match cells.hours:
-        case 0:
-            return _find_weights(cells)
-        case 1 | None:
-            return np.ones(cells.values.shape[1])
-    return None
 
 
 def _build_combined_weighting(left: Weighting | None, right: Weighting | None) -> Weighting | None:

@@ -65,8 +65,9 @@ class NewVersionTarget(BaseModel):
 
 
 class HandoverTarget(BaseModel):
-    """A run replaces the network at ``keys``, and a write that fails discards both objects,
-    also when ``keys`` held a network before."""
+    """A run replaces the network at ``keys``, with the solve's run values where ``keys``
+    names them, and a write that fails discards every object, also when ``keys`` held a
+    network before."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

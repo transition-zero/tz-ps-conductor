@@ -23,6 +23,7 @@ class WorkflowRunStatus(StrEnum):
     NOT_CONVERGED = "not_converged"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    STOPPED = "stopped"
 
     @property
     def is_terminal(self) -> bool:
@@ -36,11 +37,20 @@ class StepStatus(StrEnum):
     NOT_CONVERGED = "not_converged"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    STOPPED = "stopped"
+    REUSED = "reused"
+
+
+def _validate_storable_item(item: JsonValue) -> JsonValue:
+    _validate_storable_json(item)
+    return item
 
 
 class StepRecord(BaseModel):
     """``error_type`` and ``error_message`` are set on a failed step alone, and ``detail``,
-    the reason a solve was not feasible, on an infeasible step alone."""
+    the reason a solve was not feasible, on an infeasible step alone. ``item`` is the item of a
+    pass of a loop over a list, as JSON, on the row of that pass alone. ``reused_from_run_id``
+    names the run whose recorded output a reused row reads, on a reused row alone."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -51,6 +61,8 @@ class StepRecord(BaseModel):
     error_type: StorableText | None = None
     error_message: StorableText | None = None
     detail: StorableText | None = None
+    item: Annotated[JsonValue, AfterValidator(_validate_storable_item)] = None
+    reused_from_run_id: StorableText | None = None
 
     @property
     def reason(self) -> str | None:
@@ -123,7 +135,10 @@ class WorkflowRunRequest(BaseModel):
     the stored module does not. ``solve_params`` holds the run's solve params under the name
     that each framework registers. ``project`` and ``workflow_name`` are ``None`` on a run
     that the store held before it recorded them, and ``workflow_version_id`` is ``None``
-    on a run of a workflow that no project stores."""
+    on a run of a workflow that no project stores. ``up_to_step_key`` names the step, the
+    pass or the loop that the run stops after, and is ``None`` for a run of all its steps.
+    ``from_run_id`` and ``from_step_key`` name the earlier run and the step, the pass or the
+    loop that a run from a step starts from, and are ``None`` for a run of all its steps."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -136,6 +151,9 @@ class WorkflowRunRequest(BaseModel):
     solve_params: Annotated[
         Mapping[str, Mapping[str, JsonValue]], AfterValidator(_validate_storable_solve_params)
     ] = {}
+    up_to_step_key: StorableText | None = None
+    from_run_id: StorableText | None = None
+    from_step_key: StorableText | None = None
 
     @model_validator(mode="after")
     def _validate_a_version_names_its_workflow(self) -> WorkflowRunRequest:
@@ -150,8 +168,9 @@ class WorkflowRunRequest(BaseModel):
 
 
 class WorkflowRunState(BaseModel):
-    """``note`` says why a run failed before any step could, for example because its stored
-    code is not generated code, or what a live run waits for."""
+    """``note`` says why a run failed where no step's row says it, for example because its
+    stored code is not generated code or a condition divides by zero, where a stopped run
+    stopped, as ``after 'years/7'``, or what a live run waits for."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

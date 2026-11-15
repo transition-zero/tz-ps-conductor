@@ -9,6 +9,17 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
+import tz_ps_workflow.steps
+from tz_ps_workflow import LoopBody, LoopInput, LoopItem, Output, Var, Workflow
+from tz_ps_workflow.steps import (
+    Scale,
+    add_built_assets,
+    list_years,
+    load,
+    slice_year,
+    solve,
+    update_component,
+)
 
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
@@ -47,6 +58,10 @@ def add_to_one(value: float = 1.0, /, **amounts: float) -> float:
 def add_count(value: float, *names: str, **amounts: float) -> float:
     return value + len(names) + sum(amounts.values())
 """
+
+
+@pytest.fixture(autouse=True)
+def frameworks_of_network_variables(registered_frameworks: None) -> None: ...
 
 
 @pytest.fixture
@@ -147,6 +162,44 @@ def _write_module(site: Path, module: str, source: str) -> None:
         folder.mkdir(exist_ok=True)
         (folder / "__init__.py").touch()
     site.joinpath(*packages, f"{leaf}.py").write_text(source, encoding="utf-8")
+
+
+@pytest.fixture
+def year_steps() -> types.ModuleType:
+    return tz_ps_workflow.steps
+
+
+@pytest.fixture
+def ten_years() -> Workflow:
+    """The proving workflow of docs/specs/2026-11-11-workflow-loop-over-a-list-design.md."""
+    body = (
+        LoopBody()
+        .add_step("cut-year", slice_year, LoopInput(), year=LoopItem())
+        .add_step("solve", solve)
+        .add_step(
+            "carry",
+            add_built_assets,
+            LoopInput(),
+            Output("solve").network,
+            year=LoopItem(),
+        )
+        .add_step(
+            "grow-load",
+            update_component,
+            Output("carry"),
+            "Load",
+            "demand",
+            p_set=Scale(Var("load_growth")),
+        )
+    )
+    return (
+        Workflow("ten-years")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("load_growth", float, default=1.05)
+        .add_step("load", load, Var("base"))
+        .add_step("years-of-base", list_years, Output("load"))
+        .add_for_each("years", start=Output("load"), items=Output("years-of-base"), body=body)
+    )
 
 
 @pytest.fixture

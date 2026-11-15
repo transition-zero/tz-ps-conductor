@@ -7,10 +7,10 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType, PortFamily
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import (
     ComponentModelFramework,
     Framework,
@@ -346,6 +346,27 @@ def test_the_revision_moves_with_what_the_framework_describes_and_only_with_it()
     # Assert
     assert revisions[0] == revisions[1]
     assert revisions[0] != revisions[2]
+
+
+# ---------------------------------------------------------------------------
+# Framework build years
+# ---------------------------------------------------------------------------
+
+
+def test_a_framework_with_no_build_years_retires_nothing_and_carries_nothing() -> None:
+    # Arrange
+    framework = MockFramework("stub")
+    network = NetworkModel(name="years", framework_name="stub")
+
+    # Act
+    answers = (
+        framework.supports_build_years,
+        framework.list_retired_assets(network, 2025),
+        framework.build_carried_assets(network, 2025),
+    )
+
+    # Assert
+    assert answers == (False, [], [])
 
 
 # ---------------------------------------------------------------------------

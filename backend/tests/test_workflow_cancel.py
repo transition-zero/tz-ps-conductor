@@ -81,7 +81,7 @@ def test_a_cancel_during_a_solve_stops_the_solve_and_runs_no_later_step(
     base = _save_enough_supply()
     workflow = (
         Workflow("solve-and-save")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
         .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))

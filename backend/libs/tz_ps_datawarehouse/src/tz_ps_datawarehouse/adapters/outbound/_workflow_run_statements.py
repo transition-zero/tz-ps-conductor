@@ -32,6 +32,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    serialize_item,
     serialize_solve_params,
     serialize_steps,
     serialize_values,
@@ -50,7 +51,15 @@ clause of a partial unique index. Both databases write the same text, so the ind
 ``build_live_run_of_workflow_query`` cannot drift apart."""
 
 # Each field of a step but started_at, which keeps the time the step first started.
-_REPLACED_STEP_FIELDS: Final = ("status", "finished_at", "error_type", "error_message", "detail")
+_REPLACED_STEP_FIELDS: Final = (
+    "status",
+    "finished_at",
+    "error_type",
+    "error_message",
+    "detail",
+    "item",
+    "reused_from_run_id",
+)
 
 type UpsertInsert = PostgresqlInsert | SqliteInsert
 
@@ -88,6 +97,9 @@ class WorkflowRunStatements:
             values_json=serialize_values(run.request.values),
             steps_json=serialize_steps(run.request.steps),
             solve_params_json=serialize_solve_params(run.request.solve_params),
+            up_to_step_key=run.request.up_to_step_key,
+            from_run_id=run.request.from_run_id,
+            from_step_key=run.request.from_step_key,
             status=run.status.value,
             created_at=self._serialize_time(run.created_at),
             executor_id=run.executor_id,
@@ -268,6 +280,7 @@ class WorkflowRunStatements:
             **step.model_dump(mode="json"),
             "started_at": self._serialize_time(step.started_at),
             "finished_at": None if finished_at is None else self._serialize_time(finished_at),
+            "item": serialize_item(step.item),
         }
 
     def _build_now(self) -> object:

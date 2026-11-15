@@ -13,7 +13,6 @@ import pytest
 from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -30,6 +29,7 @@ from tz_ps_models import (
     SeriesSupport,
     ValueType,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 

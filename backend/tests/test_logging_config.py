@@ -300,6 +300,24 @@ class TestLogContext:
         line = f"{_OUR_TIMESTAMP} WARNING {_LOGGER_NAME} \\[run=run-1 job=job-1\\] in an attempt"
         assert re.fullmatch(line, log_path.read_text(encoding="utf-8").strip())
 
+    def test_a_record_made_in_a_step_of_a_workflow_run_names_the_run_and_the_step_before_a_solve(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        log_path = _configure_a_file_at_info(tmp_path)
+
+        # Act
+        with (
+            set_log_context(workflow_run="workflow-run-1", step="years/2/solve"),
+            set_log_context(run="run-1", job="job-1"),
+        ):
+            logging.getLogger(_LOGGER_NAME).warning("in a solve of a step")
+
+        # Assert
+        context = "workflow_run=workflow-run-1 step=years/2/solve run=run-1 job=job-1"
+        line = f"{_OUR_TIMESTAMP} WARNING {_LOGGER_NAME} \\[{context}\\] in a solve of a step"
+        assert re.fullmatch(line, log_path.read_text(encoding="utf-8").strip())
+
     def test_a_record_made_after_a_context_names_no_id(self, tmp_path: Path) -> None:
         # Arrange
         log_path = _configure_a_file_at_info(tmp_path)

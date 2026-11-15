@@ -1,6 +1,6 @@
 """A handover is one network in the object store, as two objects: a JSON document that
-holds the topology, and a parquet table that holds the series. A solve's output handover
-holds a third, the parquet table of its run values in ``RUN_VALUES_COLUMNS``.
+holds the topology, and a parquet table that holds the series. A handover of a solved
+network can hold a third, the parquet table of its run values in ``RUN_VALUES_COLUMNS``.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ class NetworkHandover:
 
     @property
     def run_values(self) -> StoredObject | None:
-        """None for an input handover: only a solve writes run values."""
+        """None for a handover that names no run values, such as a solve's input."""
         return self._run_values
 
     def open_topology_for_read(self) -> SeekableBinaryStream:

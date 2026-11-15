@@ -58,9 +58,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     parse_network_no_series,
-    parse_network_without_series,
 )
-from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.snapshot_weightings import (
     OBJECTIVE_WEIGHTING,
     build_kept_snapshot_weightings,
@@ -74,6 +72,7 @@ from tz_ps_composer.derived_value_results import (
     VersionValues,
     build_derived_value_results,
     build_reference_preview,
+    build_version_values,
     read_staged_series,
 )
 from tz_ps_composer.errors import (
@@ -83,6 +82,12 @@ from tz_ps_composer.errors import (
     SeriesNotFoundError,
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
+)
+from tz_ps_composer.expression_checks import (
+    build_constraint_check,
+    list_derived_value_problems,
+    validate_constraints,
+    validate_derived_values,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.network_without_series_values import NetworkWithoutSeriesValues
@@ -516,21 +521,12 @@ class Project:
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
         record = stored.record
-        model = parse_network_without_series(stored.document)
-        framework = get_framework_or_fallback(record.framework_name)
-        lookup = framework.find_value_lookup(model)
-        if lookup is None:
-            return None
         read_at = record.version.version_id
-        return VersionValues(
-            lookup,
-            len(record.timesteps),
+        return build_version_values(
+            stored.document,
             lambda selection: self._read_result_series(record, selection),
             lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
             is_solved=record.version.status is NetworkStatus.SUCCEEDED,
-            metadata=model.metadata,
-            snapshot_weightings=model.build_snapshot_weightings(),
-            energy_weighting_name=framework.energy_weighting_name,
         )
 
     def _read_result_series(
@@ -1123,7 +1119,7 @@ class Project:
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)
         model = _build_model_for_check(stored).model_copy(update={"constraints": constraints})
-        model.validate_constraints()
+        validate_constraints(model)
         return self._warehouse.networks.update(
             key,
             ConstraintsChange(model.constraints),
@@ -1159,7 +1155,7 @@ class Project:
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)
         model = _build_model_for_check(stored).model_copy(update={"derived_values": derived_values})
-        model.validate_derived_values()
+        validate_derived_values(model)
         return self._warehouse.networks.update(
             key,
             DerivedValuesChange(model.derived_values),
@@ -1211,7 +1207,7 @@ class Project:
         networks, as a save would, warnings included, and write nothing. No series is read.
         Raises ConstraintsNotSupportedError for a framework that takes none."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return _build_model_for_check(stored).check_constraints(constraints)
+        return build_constraint_check(_build_model_for_check(stored), constraints)
 
     def list_derived_value_problems(
         self, name: str, derived_values: Sequence[DerivedValue]
@@ -1219,7 +1215,7 @@ class Project:
         """Check ``derived_values`` against the current version of one of this project's
         networks, as a save would, warnings included, and write nothing. No series is read."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return _build_model_for_check(stored).list_derived_value_problems(derived_values)
+        return list_derived_value_problems(_build_model_for_check(stored), derived_values)
 
     def slice_timesteps(
         self,

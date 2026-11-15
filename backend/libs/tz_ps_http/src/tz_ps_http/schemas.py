@@ -18,7 +18,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import AttributeKind, find_measure
+from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -50,6 +50,7 @@ from tz_ps_models import (
 from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow.graph import NodeStatus
@@ -1039,6 +1040,8 @@ class WorkflowRunStep(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     detail: str | None
+    item: JsonValue
+    reused_from_run_id: str | None
 
 
 class WorkflowRunStepPage(BaseModel):
@@ -1071,6 +1074,7 @@ class WorkflowRunPass(BaseModel):
     passes: list[int]
     status: NodeStatus
     detail: str | None
+    item: JsonValue
 
 
 class WorkflowRunNodes(BaseModel):

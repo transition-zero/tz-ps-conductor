@@ -8,11 +8,24 @@ from tz_ps_workflow.errors import MalformedNameError, ReservedNameError
 
 LOOP_INPUT_NAME: Final = "loop_input"
 
+LOOP_ITEM_NAME: Final = "loop_item"
+
+CURRENT_PASS_NAME: Final = "current_pass"
+
+# The method and the field of LoopPass that a loop test reads.
+PREVIOUS_METHOD_NAME: Final = "previous"
+PASS_NUMBER_NAME: Final = "number"
+
+ABS_NAME: Final = "abs"
+
+_PREVIOUS_PREFIX: Final = "previous_"
+
 # The keywords of Workflow.run and of StoredWorkflow.run, so a variable of one of these
 # names could not be given. A keyword added to either call belongs here too.
-_RUN_KEYWORDS: Final = frozenset({"project", "solve_params", "idempotency_key"})
+_RUN_KEYWORDS: Final = frozenset({"project", "solve_params", "idempotency_key", "up_to"})
 
 _OUTPUT_SUFFIX: Final = "_output"
+_PASS_SUFFIX: Final = "_pass"
 _HYPHENATED: Final = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 _UNDERSCORED: Final = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 
@@ -75,5 +88,16 @@ def _validate_not_keyword(kind: str, name: str, python_name: str) -> None:
         raise ReservedNameError(f"the {kind} {name!r} becomes the Python keyword {python_name!r}")
 
 
+def build_previous_name(step_id: str, attributes: tuple[str, ...]) -> str:
+    """The name of what a step, or a field of its output, gave in the pass before, as
+    ``previous_wind_mw``."""
+    return "_".join((f"{_PREVIOUS_PREFIX}{build_python_name(step_id)}", *attributes))
+
+
 def build_pass_name(loop_id: str) -> str:
-    return f"{build_python_name(loop_id)}_pass"
+    return f"{build_python_name(loop_id)}{_PASS_SUFFIX}"
+
+
+def parse_pass_name(pass_name: str) -> str:
+    """The id of the loop whose pass function ``build_pass_name`` names."""
+    return parse_python_name(pass_name.removesuffix(_PASS_SUFFIX))

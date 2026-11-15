@@ -37,6 +37,11 @@ def find_step_definition(function: object) -> StepDefinition | None:
     return definition if isinstance(definition, StepDefinition) else None
 
 
+def is_recorded_step(function: object) -> bool:
+    definition = find_step_definition(function)
+    return definition is not None and definition.recovery is Recovery.RECORD
+
+
 def is_step_defined_in(value: object, module: str) -> bool:
     return (
         inspect.isfunction(value)

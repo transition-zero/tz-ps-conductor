@@ -19,7 +19,14 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self, overload
 import numpy as np
 from pydantic import JsonValue, ValidationError
 from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig
-from tz_ps_datawarehouse.solved_network import read_network_handover, write_network_handover
+from tz_ps_datawarehouse.solved_network import (
+    HandoverRunValues,
+    find_handover_run_values,
+    read_network_handover,
+    write_handover_run_values,
+    write_network_handover,
+)
+from tz_ps_expressions import calculate_derived_value, parse_derived_value
 from tz_ps_models import (
     OBJECTIVE,
     AttributeFailure,
@@ -59,6 +66,7 @@ from tz_ps_models import (
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.constraints import normalise_constraints
 from tz_ps_models.derived_values import normalise_derived_values
+from tz_ps_models.expressions import Cells
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
@@ -79,13 +87,20 @@ from tz_ps_composer.dependencies import (
     get_object_store,
     get_runner,
 )
+from tz_ps_composer.derived_value_results import build_network_values
 from tz_ps_composer.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
+    DerivedValuesNotSupportedError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
     NetworkNotSolvedError,
     TimestepsHaveSeriesError,
+)
+from tz_ps_composer.expression_checks import (
+    remove_refused_constraints,
+    validate_constraints,
+    validate_derived_values,
 )
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
@@ -204,6 +219,9 @@ class Network:
     # None for a network built in memory, which falls back to the shared factory.
     _projects: ProjectFactory | None
 
+    # Set only by `load_handover`.
+    _run_values: HandoverRunValues | None
+
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         if isinstance(framework, str):
             _get_registered(framework)
@@ -220,6 +238,7 @@ class Network:
         new_self._version_info = None
         new_self._saved_digest = ""
         new_self._projects = None
+        new_self._run_values = None
         return new_self
 
     def __eq__(self, other: object) -> bool:
@@ -241,6 +260,7 @@ class Network:
         """
         framework = _get_registered(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network, name=name)
+        remove_refused_constraints(inner_model)
         return cls._build_around(inner_model)
 
     @classmethod
@@ -299,8 +319,8 @@ class Network:
         """
         self._model.validate_values()
         self._model.validate_snapshot_weightings()
-        self._model.validate_constraints()
-        self._model.validate_derived_values()
+        validate_constraints(self._model)
+        validate_derived_values(self._model)
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
@@ -417,6 +437,25 @@ class Network:
                 )
             raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
         return float(self._model.metadata.get(OBJECTIVE, math.nan))
+
+    def calculate_derived_value(self, expression: str) -> Cells:
+        """The cells that ``Project.calculate_derived_values`` gives for ``expression`` on this
+        network saved, read from this object and no warehouse. A measure reads the run values
+        that ``load_handover`` keeps, and raises RunValuesNotHeldError without them. A save
+        keeps no run values, so only the version that a run of this network wrote gives the
+        same measure.
+
+        Raises NetworkNotSolvedError unless the status is SUCCEEDED,
+        DerivedValuesNotSupportedError for a framework that cannot calculate one, and
+        ConstraintSyntaxError, ConstraintCheckError or DivisionByZeroError (tz_ps_expressions)
+        for an expression that it refuses.
+        """
+        if self._model.status is not NetworkStatus.SUCCEEDED:
+            raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
+        values = build_network_values(self._model, self._find_run_values())
+        if values is None:
+            raise DerivedValuesNotSupportedError(self.framework_name)
+        return calculate_derived_value(parse_derived_value(expression), values, self.framework_name)
 
     def build_frame(self, component_type: str | type[ComponentModel]) -> pd.DataFrame:
         """One row per component of the type, indexed by name, with a column per
@@ -1247,15 +1286,31 @@ class Network:
         return SolveRun(runner.solve(request, idempotency_key=idempotency_key), runner)
 
     def write_handover(self, keys: HandoverKeys) -> None:
-        """At ``keys`` in the shared object store, in the format a solve reads."""
-        write_network_handover(self._model, _build_shared_handover(keys), _read_duckdb_limits())
+        """At ``keys`` in the shared object store, in the format a solve reads, with the run
+        values of this network where ``keys`` names run values."""
+        handover = _build_shared_handover(keys)
+        write_network_handover(self._model, handover, _read_duckdb_limits())
+        write_handover_run_values(self._find_run_values(), handover)
 
     @classmethod
     def load_handover(cls, keys: HandoverKeys) -> Network:
         """On whatever framework the handover names, as a stored network loads, and at no
-        version."""
+        version. The network keeps the run values that the handover holds."""
         handover = _build_shared_handover(keys)
-        return cls._build_around(read_network_handover(handover, _read_duckdb_limits()))
+        limits = _read_duckdb_limits()
+        network = cls._build_around(read_network_handover(handover, limits))
+        network._run_values = find_handover_run_values(handover, limits)
+        return network
+
+    @property
+    def has_run_values(self) -> bool:
+        return self._find_run_values() is not None
+
+    def _find_run_values(self) -> HandoverRunValues | None:
+        """An edit clears the results, so the run values go with them."""
+        if self._model.status is not NetworkStatus.SUCCEEDED:
+            return None
+        return self._run_values
 
     def _validate_solve(
         self,

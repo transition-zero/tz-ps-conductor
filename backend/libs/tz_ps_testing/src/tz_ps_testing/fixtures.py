@@ -103,6 +103,17 @@ def announce(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
 
 
 @pytest.fixture
+def registered_frameworks() -> None:
+    """``registry_without_discovery`` leaves both out until a test imports their packages."""
+    from tz_ps_calliope import CalliopeFramework
+    from tz_ps_models.framework import Framework
+    from tz_ps_pypsa import PyPSAFramework
+
+    Framework.register(PyPSAFramework())
+    Framework.register(CalliopeFramework())
+
+
+@pytest.fixture
 def object_store() -> ObjectStore:
     """The in-memory object store, so a suite gets it without naming an adapter."""
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore

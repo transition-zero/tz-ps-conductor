@@ -45,6 +45,7 @@ from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import (
     WorkflowConditionNode,
     WorkflowFinishedWhenNode,
+    WorkflowForEachNode,
     WorkflowForm,
     WorkflowLoopUntilNode,
     WorkflowNode,
@@ -122,6 +123,8 @@ def _add_node(
             _add_loop_node(block, node, catalog, place)
         case WorkflowFinishedWhenNode():
             _add_finished_when_node(block, node, catalog, place)
+        case WorkflowForEachNode():
+            _add_for_each_node(block, node, catalog, place)
         case _:
             assert_never(node)
 
@@ -174,6 +177,21 @@ def _add_loop_node(
             node.id, body=body, max_passes=max_passes, on_limit=node.on_limit
         ),
         place,
+    )
+
+
+def _add_for_each_node(
+    block: Workflow | Branch | LoopBody,
+    node: WorkflowForEachNode,
+    catalog: _StepCatalog,
+    place: str,
+) -> None:
+    items = _build_value(node.items, Any, f"{place}.items")
+    start = None if node.start is MISSING else _build_value(node.start, Any, f"{place}.start")
+    body = LoopBody()
+    _add_block(body, node.body, catalog, f"{place}.body")
+    _run_builder_call(
+        lambda: block.add_for_each(node.id, items=items, body=body, start=start), place
     )
 
 

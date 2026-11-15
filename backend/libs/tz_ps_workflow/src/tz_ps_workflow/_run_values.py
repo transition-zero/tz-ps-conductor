@@ -50,6 +50,19 @@ def build_stored_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -
     return values
 
 
+def build_run_from_values(
+    graph: WorkflowGraph, earlier: Mapping[str, JsonValue], given: Mapping[str, object]
+) -> dict[str, object]:
+    """``given``, and the value that an earlier run of other code wrote for each other variable
+    of ``graph``, through the type that ``graph`` gives it."""
+    kept = {
+        variable.name: _parse_earlier_value(variable, earlier[variable.name])
+        for variable in graph.variables
+        if variable.name in earlier and variable.name not in given
+    }
+    return {**kept, **given}
+
+
 def serialize_run_values(
     graph: WorkflowGraph, values: Mapping[str, object]
 ) -> dict[str, JsonValue]:
@@ -71,6 +84,16 @@ def parse_run_values(
 
 def _build_adapter(variable: Variable) -> TypeAdapter[Any]:
     return TypeAdapter(variable.value_type)
+
+
+def _parse_earlier_value(variable: Variable, serialized: JsonValue) -> object:
+    try:
+        return _build_adapter(variable).validate_python(serialized)
+    except ValidationError as error:
+        raise TypeMismatchError(
+            f"the earlier run gives the variable {variable.name!r} the value {serialized!r}, "
+            f"which is not {build_type_text(variable.value_type)}"
+        ) from error
 
 
 def _serialize_value(variable: Variable, value: object) -> JsonValue:

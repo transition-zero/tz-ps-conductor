@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Iterator
 from enum import Enum
 from typing import Final, TypeAlias
@@ -8,61 +9,114 @@ from typing import Final, TypeAlias
 from pydantic import BaseModel
 
 from tz_ps_workflow._changes import AttributeChange
+from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._conditions import (
+    THREE_VALUED_FUNCTIONS,
+    All,
+    Any,
+    Not,
+    is_three_valued,
+    iterate_condition_parts,
+)
+from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._graph import (
+    ForEachStep,
     LoopStep,
     Step,
     StepCall,
+    Variable,
     WorkflowGraph,
+    has_loop_pass_read,
     iterate_step_values,
     iterate_steps,
 )
+from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._modules import find_public_module
+from tz_ps_workflow._references import Reference
 from tz_ps_workflow._type_code import iterate_annotation_imports
 from tz_ps_workflow._validation import build_loop_types
 from tz_ps_workflow._values import build_written_fields
 
 _NaturalKey: TypeAlias = tuple[tuple[int, int], ...]
+_Section: TypeAlias = list[tuple[str, list[str]]]
+
+ANNOTATED: Final = "Annotated"
+_TYPING_MODULE: Final = "typing"
 
 _WORKFLOW_MODULE: Final = "tz_ps_workflow"
-_LOOP_NAMES: Final = ("Finished", "NextPass", "loop_until")
+
+_LOOP_UNTIL_NAMES: Final = ("Finished", "NextPass", "loop_until")
+_FOR_EACH_NAME: Final = "for_each"
 
 
-def list_imports(graph: WorkflowGraph) -> list[tuple[str, list[str]]]:
-    """Each module and the names it gives, in the order ruff's isort writes them."""
+def list_import_sections(graph: WorkflowGraph) -> tuple[_Section, _Section]:
+    """The standard library's modules, then every other module, each with the names it gives,
+    in the order ruff's isort writes them."""
     names_by_module: dict[str, set[str]] = {}
     for module, name in iterate_imported_names(graph):
         names_by_module.setdefault(module, set()).add(name)
-    return [
+    imports = [
         (module, sorted(names_by_module[module], key=_build_member_sort_key))
         for module in sorted(names_by_module, key=_build_module_sort_key)
     ]
+    standard = [entry for entry in imports if _is_standard_module(entry[0])]
+    return standard, [entry for entry in imports if not _is_standard_module(entry[0])]
 
 
 def iterate_imported_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     for variable in graph.variables:
-        yield from _iterate_type_import(variable.value_type)
-        yield from _iterate_value_imports(variable.default)
+        yield from _iterate_variable_imports(variable)
     for step in iterate_steps(graph.steps):
         yield from _iterate_step_imports(step)
     yield from _iterate_loop_imports(graph)
 
 
+def _iterate_variable_imports(variable: Variable) -> Iterator[tuple[str, str]]:
+    yield from _iterate_type_import(variable.value_type)
+    if variable.framework is not None:
+        yield _TYPING_MODULE, ANNOTATED
+        yield from _iterate_type_import(OfFramework)
+    yield from _iterate_value_imports(variable.default)
+
+
+def _is_standard_module(module: str) -> bool:
+    return module.split(".", 1)[0] in sys.stdlib_module_names
+
+
 def _iterate_step_imports(step: Step) -> Iterator[tuple[str, str]]:
     if isinstance(step, StepCall):
         yield step.function.__module__, step.function.__name__
-    elif isinstance(step, LoopStep) and step.on_limit is not OnLimit.STOP:
-        yield from _iterate_value_imports(step.on_limit)
+    elif isinstance(step, LoopStep):
+        yield from _iterate_loop_step_imports(step)
+    elif isinstance(step, ForEachStep):
+        yield _WORKFLOW_MODULE, _FOR_EACH_NAME
     for value in iterate_step_values(step):
         yield from _iterate_value_imports(value)
 
 
+def _iterate_loop_step_imports(loop: LoopStep) -> Iterator[tuple[str, str]]:
+    yield from ((_WORKFLOW_MODULE, name) for name in _LOOP_UNTIL_NAMES)
+    if loop.on_limit is not OnLimit.STOP:
+        yield from _iterate_value_imports(loop.on_limit)
+    if has_loop_pass_read(loop):
+        yield from _iterate_type_import(LoopPass)
+    for check in loop.finish_checks:
+        if is_three_valued(check.condition):
+            yield from _iterate_three_valued_imports(check.condition)
+
+
+def _iterate_three_valued_imports(condition: Condition | Reference) -> Iterator[tuple[str, str]]:
+    for part in iterate_condition_parts(condition):
+        if isinstance(part, All | Any | Not):
+            function = THREE_VALUED_FUNCTIONS[type(part)]
+            yield function.__module__, function.__name__
+
+
 def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     loop_types = build_loop_types(graph)
-    if loop_types:
-        yield from ((_WORKFLOW_MODULE, name) for name in _LOOP_NAMES)
-    for loop_type in loop_types.values():
-        yield from iterate_annotation_imports(loop_type)
+    for annotation in (*loop_types.passed.values(), *loop_types.items.values()):
+        yield from iterate_annotation_imports(annotation)
 
 
 def _iterate_type_import(value_type: type) -> Iterator[tuple[str, str]]:

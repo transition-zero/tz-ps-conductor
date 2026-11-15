@@ -62,8 +62,8 @@ STATEMENTS: Final = WorkflowRunStatements(
     build_postgresql_insert,
 )
 
-# asyncpg takes at most 32,767 parameters in one statement, and a step row takes eight.
-_STEPS_PER_STATEMENT: Final = 4_000
+# asyncpg takes at most 32,767 parameters in one statement, and a step row takes ten.
+_STEPS_PER_STATEMENT: Final = 3_000
 
 
 def build_postgresql_workflow_run_store(started: LoopBoundEngine) -> WorkflowRunStore:
