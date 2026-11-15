@@ -282,6 +282,8 @@ class Project:
         current = self._warehouse.networks.get_record(key).version
         if version_id == current.version_id:
             return current
+        # After the early return: restoring the current version writes nothing.
+        validate_save_is_allowed()
         restored = self._warehouse.networks.get_version(key, version_id=version_id)
         restored.network.clear_results()
         return self._warehouse.networks.update(
@@ -326,6 +328,7 @@ class Project:
         """Write ``change``, built against ``parent_version_id``, as a new version of one of
         this project's networks. No series value is read or written. Raises what
         ``NetworkWarehouse.update`` raises for a ``ComponentsChange``."""
+        validate_save_is_allowed()
         return self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             change,
@@ -621,6 +624,7 @@ class Project:
         SeriesChangeRefusedError when the content holds a series this network cannot
         take.
         """
+        validate_save_is_allowed()
         key = NetworkKey(project=self.name, name=name)
         staging = self._build_staging(
             self._warehouse.networks.get_record(key).framework_name, staging_id
@@ -1068,6 +1072,7 @@ class Project:
         anything is written. The write is guarded on the version checked, so a change
         landing in between raises VersionConflictError.
         """
+        validate_save_is_allowed()
         key = NetworkKey(project=self.name, name=name)
         stored = self._warehouse.networks.get_document(key)
         current = stored.record.version.version_id
@@ -1104,6 +1109,7 @@ class Project:
         InvalidDerivedValuesError, before anything is written. The write is guarded on the
         version checked, as ``update_constraints``'s is.
         """
+        validate_save_is_allowed()
         key = NetworkKey(project=self.name, name=name)
         stored = self._warehouse.networks.get_document(key)
         current = stored.record.version.version_id
@@ -1160,6 +1166,7 @@ class Project:
         Raises TimestepsSliceRefusedError, before anything is written, for a label not on
         the axis, a repeated or out-of-order label, or an empty ``keep``.
         """
+        validate_save_is_allowed()
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:

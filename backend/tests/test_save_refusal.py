@@ -7,6 +7,7 @@ own earlier run.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -81,3 +82,50 @@ def test_the_reason_goes_back_when_the_block_ends(saved_network: Network) -> Non
             validate_save_is_allowed()
 
     validate_save_is_allowed()
+
+
+def test_restoring_an_earlier_version_is_refused_while_a_reason_is_set(
+    saved_network: Network,
+) -> None:
+    """A step reaches Project through ``net.project``, and a restore writes a new current
+    version, so the base would move without this guard."""
+    saved_network.add_component("Bus", "second")
+    saved_network.save(title="v2")
+    project = Project.get("Demo")
+    first = project.list_versions("one-bus")[0].version_id
+
+    with set_save_refusal(_REASON), pytest.raises(NetworkSaveRefusedError):
+        project.restore_version("one-bus", first)
+
+    assert project.get_network_record("one-bus").version.version_number == 2
+
+
+def test_restoring_the_current_version_writes_nothing_and_is_allowed(
+    saved_network: Network,
+) -> None:
+    """A restore of the current version writes nothing, so the guard must not refuse it."""
+    project = Project.get("Demo")
+    current = project.get_network_record("one-bus").version.version_id
+
+    with set_save_refusal(_REASON):
+        answered = project.restore_version("one-bus", current)
+
+    assert answered.version_id == current
+
+
+def test_every_project_writer_that_moves_the_version_is_refused(saved_network: Network) -> None:
+    """Each of these writes a new current version, so a step must reach none of them."""
+    project = Project.get("Demo")
+    before = project.get_network_record("one-bus").version.version_number
+
+    calls: tuple[Callable[[], object], ...] = (
+        lambda: project.update_constraints("one-bus", [], title="constraints"),
+        lambda: project.update_derived_values("one-bus", [], title="derived"),
+        lambda: project.slice_timesteps("one-bus", ["t0"], title="sliced"),
+    )
+    with set_save_refusal(_REASON):
+        for call in calls:
+            with pytest.raises(NetworkSaveRefusedError):
+                call()
+
+    assert project.get_network_record("one-bus").version.version_number == before
