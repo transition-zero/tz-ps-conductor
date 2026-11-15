@@ -85,10 +85,20 @@ Moderate, not an unfinished one. The owner may disagree with the push-back.
 **Any CI status this run reported through `gh pr checks` may be stale**, including the
 figures quoted for #1910 on 2026-11-12.
 
-## 3. The machine's own test failures, not this run's
-Two `test_warehouse_memory.py` bounds, and two legacy-PostgreSQL `httpx.ReadTimeout`
-failures where the real read takes 9.34s against a 5s client default. All reproduce on
-`origin/main`. Three workspaces hit them independently.
+## 3. Defects on `main` itself, not this run's
+
+- **`make lint` cannot pass for anyone.** The pre-commit hook `pr-steward-tests` fails with
+  28 jq syntax errors, "unexpected :, expecting end of file". Proved against `origin/main`
+  at `676056ae4` by running that hook alone, and on a stack top that touches no pr-steward
+  file. If your `make lint` fails there, it is not your branch. The CI `lint` job would fail
+  on `main`'s own content if it ran, and it is skipped on every stacked draft.
+- **Two `test_warehouse_memory.py` bounds**, and two legacy-PostgreSQL `httpx.ReadTimeout`
+  failures where the real read takes 9.34s against a 5s client default. All reproduce on
+  `origin/main`. Three workspaces hit them independently.
+
+I saw the first of these myself at 11:00Z, in #1936's own description, and read it as one
+machine's `jq` build being fussy. It is not: it reproduces on `main` for anyone. A failure
+blamed on the local toolchain deserves one check against `main` before it is written off.
 
 ## 4. What exists now
 57 sub-issues designed and created across seven epics that had none, built as stacked
