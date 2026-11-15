@@ -123,6 +123,12 @@ draft pull requests on seven correctly based stacks. Five epics built in full: m
   a loop over a list, could not read a network variable, and knew none of six expression
   and loop markers. One of its own tests was written to stay red until a later milestone
   answered it. `epic-1436-ledger.md` entries C41 to C51 hold the detail.
+
+  **A rebase below the join detaches it from its own base.** Milestone 5 rebased its
+  stack twice on 2026-11-15, and each time all seven of its commits came back under new
+  SHAs, so the join held none of them and all three rungs were merged again and
+  re-checked. Expect that cost after every rebase below this stack.
+
 - **Still blocked:** milestone 4's #2004, on milestone 1c, by design.
 
 ### Two things about this run's evidence that the next person should not assume away
