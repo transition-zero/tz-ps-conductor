@@ -107,6 +107,10 @@ class ProjectWorkflows:
         graph = parse_generated_text(self._read_code(record.version))
         return _build_stored(record, Workflow._build_around(graph))
 
+    def get_record(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
+        """The version facts alone, which read whether or not the code still parses."""
+        return self.warehouse.get(self._build_key(name), version_id=version_id)
+
     def read_code(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> str:
         """The stored module's text, which reads whether or not it still parses."""
         record = self.warehouse.get(self._build_key(name), version_id=version_id)
@@ -125,16 +129,19 @@ class ProjectWorkflows:
         *,
         expected_version_id: VersionId,
         title: str | None = None,
-    ) -> StoredWorkflow:
-        """Store the code of ``version_id`` as a new version on top of the current one."""
-        record = self.warehouse.restore_version(
+    ) -> WorkflowRecord:
+        """Store the code of ``version_id`` as a new version on top of the current one.
+
+        Answers the version facts alone, and never parses the code. The write has already
+        happened by then, so a step package that has gone since would otherwise raise for
+        a version that is stored. ``open`` reads it back when the caller wants the builder.
+        """
+        return self.warehouse.restore_version(
             self._build_key(name),
             version_id,
             expected_version_id=expected_version_id,
             title=title,
         )
-        graph = parse_generated_text(self._read_code(record.version))
-        return _build_stored(record, Workflow._build_around(graph))
 
     def copy(
         self,
