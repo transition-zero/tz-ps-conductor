@@ -168,6 +168,7 @@ mypy_path = [
     "libs/tz_ps_solver_calliope/src",
     "libs/tz_ps_expressions/src",
     "libs/tz_ps_workflow/src",
+    "libs/tz_ps_workflow_supply/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so requires-python
 # stays the only place that names a version.
@@ -235,6 +236,7 @@ root_packages = [
     "tz_ps_solver_calliope",
     "tz_ps_expressions",
     "tz_ps_workflow",
+    "tz_ps_workflow_supply",
 ]
 
 # The adapters are the library's own business: a consumer naming one binds a
@@ -249,6 +251,7 @@ source_modules = [
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_workflow",
+    "tz_ps_workflow_supply",
     "tz_ps_runner",
     "tz_ps_durable_runner",
     "tz_ps_testing",
@@ -274,6 +277,7 @@ source_modules = [
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_workflow",
+    "tz_ps_workflow_supply",
     "tz_ps_runner",
     "tz_ps_durable_runner",
     "tz_ps_testing",
@@ -298,7 +302,8 @@ type = "layers"
 layers = [
     "tz_ps_testing",
     "tz_ps_app",
-    "tz_ps_http",
+    # A step library and the HTTP adapter are peers: neither knows the other.
+    "tz_ps_http | tz_ps_workflow_supply",
     "tz_ps_workflow",
     "tz_ps_composer",
     "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_solver_calliope | tz_ps_reader_calliope | tz_ps_runner | tz_ps_durable_runner",
@@ -470,6 +475,7 @@ source = [
     "tz_ps_solver_calliope",
     "tz_ps_expressions",
     "tz_ps_workflow",
+    "tz_ps_workflow_supply",
 ]
 branch = true
 # On Python 3.14 coverage.py defaults to sys.monitoring, whose Python callbacks analyse
@@ -504,3 +510,4 @@ tz-ps-solver-support = { workspace = true }
 tz-ps-solver-calliope = { workspace = true }
 tz-ps-expressions = { workspace = true }
 tz-ps-workflow = { workspace = true }
+tz-ps-workflow-supply = { workspace = true }

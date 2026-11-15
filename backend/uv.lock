@@ -33,6 +33,7 @@ members = [
     "tz-ps-solver-support",
     "tz-ps-testing",
     "tz-ps-workflow",
+    "tz-ps-workflow-supply",
 ]
 
 [[package]]
@@ -3444,6 +3445,7 @@ dependencies = [
     { name = "tz-ps-http" },
     { name = "tz-ps-models" },
     { name = "tz-ps-pypsa" },
+    { name = "tz-ps-workflow-supply" },
     { name = "uvicorn" },
 ]
 
@@ -3461,6 +3463,7 @@ requires-dist = [
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
+    { name = "tz-ps-workflow-supply", editable = "libs/tz_ps_workflow_supply" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 
@@ -4164,6 +4167,41 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "ruff", specifier = ">=0.16.2" },
+    { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
+]
+
+[[package]]
+name = "tz-ps-workflow-supply"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_workflow_supply" }
+dependencies = [
+    { name = "numpy" },
+    { name = "tz-ps-composer-backend" },
+    { name = "tz-ps-models" },
+    { name = "tz-ps-workflow" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "highspy" },
+    { name = "pandas" },
+    { name = "pypsa" },
+    { name = "tz-ps-testing" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=2" },
+    { name = "tz-ps-composer-backend", editable = "." },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-workflow", editable = "libs/tz_ps_workflow" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "highspy", specifier = ">=1.11" },
+    { name = "pandas", specifier = ">=3.0.5" },
+    { name = "pypsa", specifier = "==1.4.0" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 

@@ -8,6 +8,8 @@ dependencies = [
     "tz-ps-http",
     "tz-ps-models",
     "tz-ps-pypsa",
+    # The deployment decides which step libraries the image carries.
+    "tz-ps-workflow-supply",
     "fastapi>=0.142.2",
     "uvicorn>=0.30",
 ]
@@ -36,6 +38,7 @@ tz-ps-http = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }
+tz-ps-workflow-supply = { workspace = true }
 tz-ps-runner = { workspace = true }
 tz-ps-testing = { workspace = true }
 

@@ -1,0 +1,37 @@
+[project]
+name = "tz-ps-workflow-supply"
+version = "0.1.0"
+requires-python = ">=3.13,<3.15"
+# The workflow steps of a hourly supply study: the consumer, its contracted supply, and the
+# numbers the study reports.
+dependencies = [
+    "numpy>=2",
+    "tz-ps-composer-backend",
+    "tz-ps-models",
+    "tz-ps-workflow",
+]
+
+[project.entry-points."tz_ps_workflow.steps"]
+supply = "tz_ps_workflow_supply.steps"
+
+[dependency-groups]
+# The equality test solves both forms of the supply target in plain PyPSA, so the solver
+# runtime is a test dependency of this package alone.
+dev = ["pandas>=3.0.5", "pypsa==1.4.0", "highspy>=1.11", "tz-ps-testing"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_workflow_supply"]
+
+[tool.uv.sources]
+tz-ps-composer-backend = { workspace = true }
+tz-ps-models = { workspace = true }
+tz-ps-testing = { workspace = true }
+tz-ps-workflow = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
