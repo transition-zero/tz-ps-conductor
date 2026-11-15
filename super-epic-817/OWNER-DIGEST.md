@@ -14,7 +14,7 @@ Last updated 2026-11-15.
 
 ## 1. Decisions that need the owner, soonest first
 
-### GitHub still holds the CFE commits, and only GitHub Support can purge them
+### The CFE removal: what is clean, what is not, and the one request that covers it
 On 2026-11-15 the owner asked to "delete all trace of CFE" for legal reasons. The cause was
 one test reference file of 319 lines, copied from an upstream repository and carrying a
 third-party copyright line of its own. **`epic-1440-ledger.md` entry C40 names that file
@@ -22,85 +22,65 @@ and its upstream source; this digest does not, because this digest is pushed and
 ledger is not.** Milestone 6's five rungs are rebuilt with clean history under new branch
 names, the old pull requests closed and the old branches deleted.
 
-**That is as far as a repository change reaches. Six things need you.**
-
-1. **The old commits stay on GitHub**, reachable by their SHA until GitHub
-   garbage-collects them, and the closed pull requests keep their diffs and CodeRabbit's
-   quotations of the code. This is the same rule as a pushed credential in the root
-   `CLAUDE.md`. **Open a GitHub Support request to purge them.**
-2. **GitHub keeps the edit history of an issue.** #1440's old body, and the old titles of
-   #1440, #2029, #2032 and #2033, stay visible to anyone with write access, under "edited"
-   on each issue. No API deletes a revision. **A person deletes one in the browser.**
-3. **Eight issue comments still name the study, and I did not delete them.** The bodies and
-   titles were cleaned; the comments were not. I found them on 2026-11-15 at 22:44Z by
-   scanning every comment of all 400 issues, not only the bodies. Counted again at 22:57Z,
-   after milestone 3 rewrote two of its own:
-
-   | Issue | Comments naming it | Of which name the upstream source |
-   |---|---|---|
-   | #1440 | 7 of its 13 | 4, one of them CodeRabbit's |
-   | #1437 | 1 of its 8 | 0, and that one is CodeRabbit's |
-
-   The four on #1440 are the ones that matter, because they name the upstream repository the
-   file was copied from, which is the identifier I removed from this digest above.
-
-   **Two things to know before you choose.** Rewriting a comment does not remove the old
-   text: GitHub keeps a comment's edit history exactly as it keeps an issue's, so milestone
-   3's two rewrites are clean to a reader and still readable under "edited". Only deletion
-   removes a comment and its history. And a comment by CodeRabbit belongs to that account,
-   not to us; two of the eight are its own quotations of our text.
-
-   **I left all eight alone on purpose, and the choice is yours.** Deletion is the only
-   thing that works, it destroys the milestone 6 decision record on the epic itself, and it
-   cannot be undone. That is the same trade you already face on #478.
-   `epic-1440-ledger.md` holds the same record locally, so deleting loses nothing that is
-   not kept elsewhere.
-4. **The acronym also survives where no file or comment scan looks: commit messages and
-   one branch name.** Milestone 3 found the first of these; I then scanned every commit
-   message reachable from a remote branch. **None names the upstream source**, so nothing
-   here reconstructs what was copied. Six message lines carry the acronym:
-
-   | Where | What | Why it is awkward to change |
-   |---|---|---|
-   | `origin/pr-assets`, one commit | my own subject naming the CFE actions you must take | rewriting it rewrites the branch that holds this digest |
-   | ten branches of milestone 8's stack, one commit | `ISSUE 1986: Name milestone 6 by its new name, not by CFE` | the commit that did part of the removal names the term in doing so; rewriting it rewrites ten live branches and detaches their reviews |
-   | the branch name `chore/no-ticket-remove-cfe-reference` | open as #2110 | a branch is renamed by pushing a new one and retargeting the pull request, which is cheap |
-
-   **I changed none of them.** The branch rename is the only cheap one and it is still a
-   rewrite of a pull request under review. If you open the GitHub Support request, these
-   are in the same history it covers.
-
-5. **The sharpest surface is inline review comments, which quote the code itself.** I
-   scanned the inline comments of all 1,126 pull requests, an endpoint separate from issue
-   comments. Nineteen name the study and **seven name the upstream source**, the identifier
-   this digest no longer carries. Every one quotes the file it hangs on.
-
-   | Pull request | State | Comments naming it | Naming the upstream source | File quoted |
-   |---|---|---|---|---|
-   | #2047 | closed | 6 | 4, three of them CodeRabbit's | the removed library's share calculation |
-   | #2039 | **open** | 10 | 3, one of them CodeRabbit's | the study's design document, whose filename held the term |
-   | #2045 | closed | 3 | 0 | the removed step library |
-
-   **The files themselves are gone.** I checked #2039's branch head: no file of that name,
-   and no reference in its content. What persists is GitHub's stored review comments and
-   their quoted diff, which no repository change reaches.
-
-   Three of the seven are ours and can be deleted through the API. Four are CodeRabbit's
-   and belong to that account. **I deleted none.** Given these quote the code and name its
-   source, they are the strongest case for the GitHub Support request in decision 1.
-
-6. **#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
-   mentions. **It was left untouched on purpose.** It is another person's document, it is
-   substantially about the study rather than merely citing it, and a scrub would destroy
-   the record rather than remove a reference. Deleting a GitHub issue cannot be undone.
-   **Delete it, transfer it to a private repository, or leave it: that is your call.**
-   #817 no longer links to it.
-
-What the removal did reach: #1440 and its five sub-issues, #817, the one line on `main`
+**What the removal did reach:** #1440 and its five sub-issues, #817, the one line on `main`
 (draft PR #2110), the shared spec line on milestone 1c's top rung, and the spec lines on
-milestones 3 and 8. Re-checked on 2026-11-15 at 22:36Z: of the 133 open pull requests, none
-mentions CFE; `main` holds none; and of 180 remote branch heads, the only one that does is
-`pr-assets`, which carries this digest.
+milestones 3 and 8.
+
+**The repository is clean. Six surfaces outside it are not.** Each was found by widening the
+search, not by repeating it, and each is invisible to the scan before it. "Names the source"
+means it carries the upstream repository identifier, which is what reconstructs the copy;
+the rest carry the acronym alone.
+
+| Surface | Scanned | Still names it | Names the source | Whose |
+|---|---|---|---|---|
+| Repository content | `main`, 133 open pull requests, 180 branch heads | none | none | ours |
+| Issue bodies and titles | cleaned on 2026-11-15 | none, but each edit is kept under "edited" | in the kept revisions | ours |
+| Issue comments | every comment of 400 issues | 8 | 4 | 2 CodeRabbit's |
+| Commit messages | every commit reachable from a remote branch | 6 lines, plus 1 branch name | **none** | ours |
+| Inline review comments | every inline comment of 1,126 pull requests | 19 | **7** | 4 CodeRabbit's |
+| Pull request bodies | every pull request of every state | 3, all closed | 3 | ours |
+
+**One request covers all of it.** Everything above lives in GitHub's own storage, which no
+repository change reaches: old commits stay reachable by SHA until garbage collection,
+closed pull requests keep their diffs, and comments keep their edit history.
+**Open a GitHub Support request to purge them, and name `pr-assets` in it as well** (see the
+next decision). This is the same rule as a pushed credential in the root `CLAUDE.md`.
+
+**Three things you can do yourself, and what each costs.**
+
+1. **The inline review comments are the sharpest, because they quote the code.** They hang
+   on #2047 (closed, 6 naming it, 4 the source), #2039 (**open**, 10 and 3) and #2045
+   (closed, 3 and 0), and each quotes the file it sits on. The files themselves are gone:
+   #2039's branch head holds no such file and no reference. Three of the seven that name
+   the source are ours and the API deletes them; four are CodeRabbit's and belong to that
+   account.
+2. **Deleting an issue comment is the only thing that truly removes one.** Rewriting leaves
+   the original under "edited", which is why milestone 3's two rewrites read clean and are
+   still readable. But deletion destroys the milestone 6 decision record on the epic, and
+   cannot be undone. `epic-1440-ledger.md` holds that record locally, so nothing is lost
+   that is not kept elsewhere.
+3. **The three closed pull request bodies are the cheapest to edit** and the edit history
+   keeps the original, so the gain is partial, as everywhere here.
+
+**What I changed, and what I left.** I trimmed this digest, and milestone 3 rewrote two of
+its own comments. I deleted nothing: every deletion above is irreversible, and several of
+the records are CodeRabbit's or carry the project's own decision history. **The commit
+messages I left for a further reason:** one of the six sits on ten live branches of
+milestone 8's stack, and rewriting it detaches their reviews. The sixth is the branch name
+`chore/no-ticket-remove-cfe-reference`, open as #2110, which is renamed cheaply by pushing
+a new branch and retargeting the pull request.
+
+**One trap worth naming.** Two of the six surfaces hold the term only because of the removal
+itself: a commit subject reading `Name milestone 6 by its new name, not by CFE`, and
+comments describing what was removed. Writing about a removal is the easiest way to
+reintroduce the term.
+
+### #478 is another person's document, and it was left alone
+**#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
+mentions. It is another person's document, it is substantially about the study rather than
+merely citing it, and a scrub would destroy the record rather than remove a reference.
+Deleting a GitHub issue cannot be undone. **Delete it, transfer it to a private repository,
+or leave it: that is your call.** #817 no longer links to it.
 
 ### This digest is itself a published reference to the study
 **You should know what I published and decide whether it stays.** The instruction to push
