@@ -32,12 +32,27 @@ class OutputSweep:
     interval_seconds: float
     step_output_seconds: float
     swept_at: float = 0.0
+    thread: threading.Thread | None = None
 
     def is_due(self, now: float) -> bool:
         return now - self.swept_at >= self.interval_seconds
 
     def build_limit(self) -> datetime:
         return datetime.now(UTC) - timedelta(seconds=self.step_output_seconds)
+
+    def is_running(self) -> bool:
+        return self.thread is not None and self.thread.is_alive()
+
+    def start(self, sweep: Callable[[], None]) -> None:
+        """A cycle beats the heartbeat before it sweeps, so a sweep that ran in line and took
+        longer than ``takeover_seconds`` would let another process take over the runs of this
+        one."""
+        self.thread = threading.Thread(target=sweep, name="output-sweep", daemon=True)
+        self.thread.start()
+
+    def wait(self, timeout: float) -> None:
+        if self.thread is not None:
+            self.thread.join(timeout)
 
 
 @dataclass(frozen=True)
@@ -73,9 +88,17 @@ class TakeOver:
         ``tz_ps_runner.handover.discard_orphan_handovers`` says why."""
         if self.workflow_runs is None or not self.output_sweep.is_due(now):
             return
+        if self.output_sweep.is_running():
+            return
         self.output_sweep.swept_at = now
+        self.output_sweep.start(self._sweep_unused_outputs)
+
+    def _sweep_unused_outputs(self) -> None:
+        runs = self.workflow_runs
+        if runs is None:
+            return
         try:
-            deleted = self.workflow_runs.discard_unused_outputs(self.output_sweep.build_limit())
+            deleted = runs.discard_unused_outputs(self.output_sweep.build_limit())
         except Exception:
             logger.exception("the sweep of unused step outputs failed")
             return
@@ -190,6 +213,7 @@ class TakeOverLoop:
     def stop(self) -> None:
         self._stopped.set()
         self._thread.join(timeout=_STOP_SECONDS)
+        self._output_sweep.wait(_STOP_SECONDS)
 
     def _run(self) -> None:
         while not self._stopped.is_set():

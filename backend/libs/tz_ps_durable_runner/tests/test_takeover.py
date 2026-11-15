@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -103,6 +104,64 @@ def _build_sweeping_take_over(swept: _SweptRuns, sweep: OutputSweep) -> TakeOver
         stranded_run_ids=set(),
         output_sweep=sweep,
     )
+
+
+_A_SLOW_SWEEP = 3.0
+
+
+class _BlockingSweptRuns(_SweptRuns):
+    """A sweep that holds until the test releases it. The wait is bounded, so a cycle that
+    sweeps in line fails the test instead of hanging it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
+        super().discard_unused_outputs(unused_since)
+        self.started.set()
+        self.release.wait(timeout=_A_SLOW_SWEEP)
+        return []
+
+
+def test_a_slow_sweep_does_not_hold_the_cycle_that_beats_the_heartbeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cycle beats before it sweeps, so a sweep longer than takeover_seconds would let
+    another process take over this one's running workflows."""
+    monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
+    swept = _BlockingSweptRuns()
+    sweep = OutputSweep(interval_seconds=0.0, step_output_seconds=_A_WEEK)
+    take_over = _build_sweeping_take_over(swept, sweep)
+
+    try:
+        take_over.run_cycle()
+
+        assert swept.started.wait(timeout=5.0) is True
+        assert sweep.is_running() is True
+    finally:
+        swept.release.set()
+        sweep.wait(timeout=5.0)
+
+
+def test_a_cycle_starts_no_second_sweep_while_one_still_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
+    swept = _BlockingSweptRuns()
+    sweep = OutputSweep(interval_seconds=0.0, step_output_seconds=_A_WEEK)
+    take_over = _build_sweeping_take_over(swept, sweep)
+
+    try:
+        take_over.run_cycle()
+        assert swept.started.wait(timeout=5.0) is True
+        take_over.run_cycle()
+
+        assert len(swept.limits) == 1
+    finally:
+        swept.release.set()
+        sweep.wait(timeout=5.0)
 
 
 def test_the_cycle_sweeps_unused_step_outputs_once_in_each_interval(
