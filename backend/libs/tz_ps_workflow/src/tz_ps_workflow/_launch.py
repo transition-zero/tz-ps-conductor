@@ -4,8 +4,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
-from tz_ps_datawarehouse import ReservedProjectError, WorkflowRunStore
+from tz_ps_datawarehouse import IdempotencyConflictError, ReservedProjectError, WorkflowRunStore
 from tz_ps_models import (
+    NetworkRef,
     RequiredStep,
     StepRecord,
     WorkflowRunRecord,
@@ -110,6 +111,10 @@ def run_workflow(
     anything runs, and answers once the store holds the run and the durable runtime has it. A
     key the store already holds answers that run, and this call submits nothing."""
     project = _validate_project(arguments.project)
+    held = _find_run_already_held(idempotency_key)
+    if held is not None and idempotency_key is not None:
+        _validate_retry_matches(held, graph, arguments, idempotency_key)
+        return _build_handle(get_workflow_run_store(), held.run_id)
     up_to_step_key = validate_stop_key(graph, arguments.up_to)
     steps = _build_required_steps(graph)
     values = _build_values(graph, arguments)
@@ -206,6 +211,69 @@ def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
     stored = load_stored_run(record, get_object_store())
     outputs = _build_handle_outputs(store, record, stored.graph)
     return RunContents(stored.graph, stored.values, stored.solve_params, outputs)
+
+
+def _validate_retry_matches(
+    held: WorkflowRunRecord,
+    graph: WorkflowGraph,
+    arguments: RunArguments,
+    idempotency_key: str,
+) -> None:
+    """A key answers its first run only for the same request. The comparison leaves out what
+    resolution decides, the pinned version of a ``NetworkRef`` and a variable the body omits,
+    because those move between a start and its retry without the caller changing anything."""
+    stored_values = dict(held.request.values)
+    given = {
+        name: _build_comparable_value(value)
+        for name, value in arguments.values.items()
+        if name in stored_values
+    }
+    differs = any(
+        _build_comparable_value(stored_values[name]) != value for name, value in given.items()
+    )
+    if differs or _build_retry_identity(held) != _build_asked_identity(graph, arguments):
+        raise IdempotencyConflictError(idempotency_key)
+
+
+def _build_comparable_value(value: object) -> object:
+    """A ``NetworkRef`` without the version resolution pins, so the same reference compares
+    equal before and after the network advances."""
+    if isinstance(value, NetworkRef):
+        return (value.project, value.name)
+    if isinstance(value, Mapping) and {"project", "name"} <= set(value):
+        return (value["project"], value["name"])
+    return value
+
+
+def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
+    request = held.request
+    return (
+        request.project,
+        request.workflow_name,
+        request.workflow_version_id,
+        {name: dict(params) for name, params in request.solve_params.items()},
+    )
+
+
+def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tuple[object, ...]:
+    return (
+        arguments.project,
+        graph.name,
+        arguments.workflow_version_id,
+        {
+            name: dict(params)
+            for name, params in build_run_solve_params(arguments.solve_params).items()
+        },
+    )
+
+
+def _find_run_already_held(idempotency_key: str | None) -> WorkflowRunRecord | None:
+    """The run a key already holds, read before the values are resolved. A ``NetworkRef``
+    with no version pins whatever is current when it is resolved, so resolving first makes a
+    retry look like a different request once the network has moved on."""
+    if idempotency_key is None:
+        return None
+    return get_workflow_run_store().find_by_idempotency_key(idempotency_key)
 
 
 def _build_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[str, object]:

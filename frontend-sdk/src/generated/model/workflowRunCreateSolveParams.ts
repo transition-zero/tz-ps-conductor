@@ -54,6 +54,6 @@
  */
 
 /**
- * Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen.
+ * Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. A framework's entry is an object, so a scalar under a framework name is refused.
  */
-export type WorkflowRunCreateSolveParams = { [key: string]: unknown };
+export type WorkflowRunCreateSolveParams = {[key: string]: { [key: string]: unknown }};

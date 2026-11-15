@@ -61,6 +61,6 @@ import type { WorkflowRunCreateValues } from './workflowRunCreateValues.ts';
 export interface WorkflowRunCreate {
   /** The value of each variable of the workflow, as JSON. A variable of type NetworkRef takes an object of `project`, `name` and an optional `version_id`, which must be the network's current version. */
   values?: WorkflowRunCreateValues;
-  /** Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. */
+  /** Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. A framework's entry is an object, so a scalar under a framework name is refused. */
   solve_params?: WorkflowRunCreateSolveParams;
 }
