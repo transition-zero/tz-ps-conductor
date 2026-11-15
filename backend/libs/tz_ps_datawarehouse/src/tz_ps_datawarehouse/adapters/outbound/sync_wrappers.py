@@ -511,6 +511,11 @@ class SyncWorkflowRunStore:
             )
         )
 
+    def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
+        return self._loop_thread.run_until_complete(
+            self._store.find_by_idempotency_key(idempotency_key)
+        )
+
     def get(self, run_id: str) -> WorkflowRunRecord:
         return self._loop_thread.run_until_complete(self._store.get(run_id))
 
