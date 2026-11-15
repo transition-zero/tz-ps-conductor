@@ -377,6 +377,7 @@ def get_import_executor() -> ImportExecutor:
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _workflow_runs
+    global _run_history_sweep
     with _lock:
         try:
             stop_run_history_sweep()
