@@ -1,0 +1,78 @@
+# Super epic #817: what the owner needs to read
+
+A short path into 494 KB of ledgers. Everything here was decided by Claude on the owner's
+instruction of 2026-11-13: "make ALL decisions on my behalf... keep a ledger of ALL
+decisions so that I can revert them later if needed."
+
+The full record is `epic-<n>-ledger.md`, one per epic, 459 entries, in
+`.context/super-epic-817/` on the owner's machine. **The ledgers are not committed.**
+`epic-1440-ledger.md` names every CFE file and term that section 1 removes, so publishing
+it would undo the removal. This digest holds only what constrains future work or may want
+reversing.
+
+Last updated 2026-11-15.
+
+## 1. Decisions that need the owner, soonest first
+
+### GitHub still holds the CFE commits, and only GitHub Support can purge them
+On 2026-11-15 the owner asked to "delete all trace of CFE" for legal reasons. The cause is
+`backend/libs/tz_ps_testing/src/tz_ps_testing/reference_247_cfe.py`: 319 lines taken from
+`PyPSA/247-cfe@7d4c55f:scripts/solve_network.py`, carrying a third-party copyright line of
+its own. Milestone 6's five rungs are rebuilt with clean history under new branch names,
+the old pull requests closed and the old branches deleted.
+
+**That is as far as a repository change reaches.** The old commits stay reachable by their
+SHA on GitHub until GitHub garbage-collects them, and the closed pull requests keep their
+diffs and CodeRabbit's quotations of the code. This is the same rule as a pushed
+credential in the root `CLAUDE.md`. **Open a GitHub Support request to purge them.**
+
+### A legal question about the step library, which Claude did not answer
+The kept step library builds the study "from plain components, with a certificate bus in
+place of the linopy constraint", and a now-deleted test proved the two equal. Whether code
+written against a copied file, and proved equal to it, is itself derived from that file is
+a legal question. The owner said to keep the functionality, so it was kept. **This needs
+the owner's legal advice, not a code change.**
+
+### `epic:approved` was added by Claude, not the owner
+On seven epics: #1437, #1438, #1439, #1440, #1441, #1442, #1443. The epic skill treats
+that label as the owner's gate. **To reverse: remove the label from each.**
+
+### Milestone 4's rung 3, #2041, is left at Moderate on purpose
+Six findings fixed, one pushed back, and the push-back stands. It is a deliberate
+Moderate, not an unfinished one. The owner may disagree with the push-back.
+
+## 2. Traps that will bite the next person
+
+| Signal | Why it misleads | Read instead |
+|---|---|---|
+| `gh pr checks <n>` | reports a job's **older run**, not this head | `repos/{owner}/{repo}/commits/{sha}/check-runs` |
+| A CodeRabbit reply body | **rewritten in place** minutes later | a walkthrough whose `coveredCommitId` names your head |
+| PR `merge-risk:` labels | go stale the moment a fix moves the head | the workspace's own review document |
+| The pre-commit hook | **reformats and aborts** the commit, leaving the change unstaged | `git status --short` and `git log --oneline -1` after every commit |
+
+**Any CI status this run reported through `gh pr checks` may be stale**, including the
+figures quoted for #1910 on 2026-11-12.
+
+## 3. The machine's own test failures, not this run's
+Two `test_warehouse_memory.py` bounds, and two legacy-PostgreSQL `httpx.ReadTimeout`
+failures where the real read takes 9.34s against a 5s client default. All reproduce on
+`origin/main`. Three workspaces hit them independently.
+
+## 4. What exists now
+57 sub-issues designed and created across seven epics that had none, built as stacked
+draft pull requests on seven correctly based stacks. Five epics built in full: milestones
+3, 5, 7, 8 and 9.
+
+- **Milestone 6** is rebuilt without the CFE case study. Its vocabulary is now plain:
+  `tz_ps_workflow_supply`, `add_consumer`, `set_import_share`, "the consumer", "the supply
+  target", "the grid import share". `epic-1440-ledger.md` entry C40 holds the full table
+  and how to run it backwards.
+- **#1847 and #1849** are finished on one joined stack, on the owner's instruction of
+  2026-11-15: "One big stack is better than waiting for something else to merge in first."
+  An integration branch merges milestone 2's top rung into milestone 5's top rung, and the
+  two remaining rungs build on it. `epic-1436-ledger.md` entry C41 holds the options
+  rejected.
+- **Still blocked:** milestone 4's #2004, on milestone 1c, by design.
+
+**Nothing merges until the milestone 1c stack lands.** Every stack is ultimately based on
+it or on `main`.
