@@ -148,6 +148,40 @@ def test_a_pass_limit_of_the_wrong_type_names_the_loop_and_its_parameter() -> No
     assert _find_place(refusal) == ("raise-loop", "max_passes")
 
 
+def test_a_pass_limit_below_one_names_the_loop_and_its_parameter() -> None:
+    workflow = _build_loaded_workflow()
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+    )
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_loop_until("raise-loop", max_passes=0, body=body)
+
+    assert _find_place(refusal) == ("raise-loop", "max_passes")
+
+
+def test_a_pass_limit_that_is_a_literal_of_the_wrong_type_names_its_parameter() -> None:
+    # The wrong-type test above passes a Var, which the graph check places. A literal never
+    # reaches that check, so it is placed by the builder or not at all.
+    workflow = _build_loaded_workflow()
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+    )
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_loop_until(
+            "raise-loop",
+            max_passes="three",  # type: ignore[arg-type]
+            body=body,
+        )
+
+    assert _find_place(refusal) == ("raise-loop", "max_passes")
+
+
 def test_a_loop_with_no_stop_condition_names_the_loop() -> None:
     workflow = _build_loaded_workflow()
 
