@@ -24,7 +24,6 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -37,17 +36,11 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_record_path,
     record_lock,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
-    has_json_project,
-)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
-    JsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import StoredNetwork
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -178,9 +171,17 @@ class NetworkMirror:
 
 class ProjectMirror:
     def __init__(self, root: Path) -> None:
+        # The git adapter, not the plain JSON one: building this finishes a pending rename,
+        # and the only move of a workflow's git ref is the one its adapter makes. With the
+        # JSON adapter the roll-forward moves the document and strands the ref.
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_rename import (
+            build_git_workflows,
+        )
+
         self._root = root
-        workflows = JsonWorkflowWarehouse(root, partial(has_json_project, root))
-        self._warehouse = JsonProjectWarehouse(root, JsonNetworkWarehouse(root), workflows)
+        self._warehouse = JsonProjectWarehouse(
+            root, JsonNetworkWarehouse(root), build_git_workflows(root)
+        )
 
     @contextmanager
     def hold(self, name: str) -> Iterator[None]:

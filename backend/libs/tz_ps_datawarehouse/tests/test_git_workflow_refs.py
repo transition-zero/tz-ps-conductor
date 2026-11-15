@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _json_rename
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     encode_segment,
@@ -67,3 +69,32 @@ def test_a_delete_stopped_after_its_document_leaves_no_ref_for_a_later_add(
 
     # Assert
     assert _git.find_ref_sha(tmp_path, ref) is None
+
+
+def test_a_roll_forward_moves_a_workflows_git_ref_to_the_new_project(tmp_path: Path) -> None:
+    """Building ``ProjectMirror`` finishes a pending rename. It must finish it with the git
+    adapter: the JSON one moves the document and strands the ref, so the git backend then
+    lists no workflow under the new name."""
+    # Arrange
+    workflows = _open(tmp_path)
+    workflows.add(_save("a" * 64, "First"))
+    moved = WorkflowKey("Zenith", _KEY.name)
+    old_ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(_KEY.project), encode_segment(_KEY.name)
+    )
+    new_ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(moved.project), encode_segment(moved.name)
+    )
+    _json_rename.write_intent(
+        tmp_path,
+        _json_rename.RenameIntent(
+            old=_KEY.project, new=moved.project, renamed_at=datetime.now(UTC)
+        ),
+    )
+
+    # Act
+    ProjectMirror(tmp_path)
+
+    # Assert
+    assert _git.find_ref_sha(tmp_path, old_ref) is None
+    assert _git.find_ref_sha(tmp_path, new_ref) is not None
