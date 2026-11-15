@@ -179,5 +179,6 @@ WORKFLOW_STEPS = Table(
     Column("error_type", String, nullable=True),
     Column("error_message", Text, nullable=True),
     Column("detail", Text, nullable=True),
+    Column("item", Text, nullable=True),
     UniqueConstraint("run_id", "step_key"),
 )

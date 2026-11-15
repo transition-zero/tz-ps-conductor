@@ -25,6 +25,7 @@ from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunRecord, WorkflowRunStatus
 
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    serialize_item,
     serialize_solve_params,
     serialize_steps,
     serialize_values,
@@ -34,7 +35,14 @@ from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter
 _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNING.value)
 
 # Each field of a step but started_at, which keeps the time the step first started.
-_REPLACED_STEP_FIELDS: Final = ("status", "finished_at", "error_type", "error_message", "detail")
+_REPLACED_STEP_FIELDS: Final = (
+    "status",
+    "finished_at",
+    "error_type",
+    "error_message",
+    "detail",
+    "item",
+)
 
 type UpsertInsert = PostgresqlInsert | SqliteInsert
 
@@ -212,6 +220,7 @@ class WorkflowRunStatements:
             **step.model_dump(mode="json"),
             "started_at": self._serialize_time(step.started_at),
             "finished_at": None if finished_at is None else self._serialize_time(finished_at),
+            "item": serialize_item(step.item),
         }
 
     def _build_now(self) -> object:

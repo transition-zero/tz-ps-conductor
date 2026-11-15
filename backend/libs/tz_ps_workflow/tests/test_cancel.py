@@ -127,6 +127,7 @@ def test_a_cancel_in_a_pass_ends_the_loop_as_cancelled(held: types.ModuleType) -
     assert list_step_keys_and_statuses(run) == [
         ("add", StepStatus.SUCCEEDED),
         ("raise-loop", StepStatus.CANCELLED),
+        ("raise-loop/1", StepStatus.CANCELLED),
         ("raise-loop/1/hold", StepStatus.SUCCEEDED),
     ]
 

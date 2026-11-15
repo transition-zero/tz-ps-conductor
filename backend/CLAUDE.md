@@ -630,8 +630,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   in the store before each step, so a cancel works from any process; SQLite revision 0015
   adds it. A step that runs when the cancel comes, such as a solve, runs to its end and
   keeps its output. The private `RunCancelledError` then ends the run as `cancelled`, and
-  each loop around the step as `cancelled`. Until then `get_status()` reads `running, cancel
-  requested`. A cancel of a run that has ended changes nothing.
+  each loop and each pass around the step as `cancelled`. Until then `get_status()` reads
+  `running, cancel requested`. A cancel of a run that has ended changes nothing.
 - **`get_workflow_run(run_id)` is a handle to a run that any process started.** It starts
   the durable runtime and reads the record. The first read of `values`, of a step output or
   of the node or pass statuses reads the stored module and rebuilds the values and the output
@@ -677,19 +677,22 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   neither, and pydantic would write each as `null`. A dict with a tuple key fails the step
   the same way, as JSON writes the key `(1, 2)` as the string `"1,2"`.
 - **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
-  warehouse's database (PostgreSQL revisions 0004 and 0006), and in `jobs.sqlite` for every
-  other kind (SQLite revisions 0012 to 0016). The `workflow_runs`, `workflow_steps` and
-  `executor_heartbeats` tables are behind `WorkflowRunStore` and `ExecutorHeartbeatStore`,
+  warehouse's database (PostgreSQL revisions 0004, 0006 and 0008), and in `jobs.sqlite` for
+  every other kind (SQLite revisions 0012 to 0016 and 0018). The `workflow_runs`,
+  `workflow_steps` and `executor_heartbeats` tables are behind `WorkflowRunStore` and `ExecutorHeartbeatStore`,
   built by `build_workflow_run_store(storage)` and `build_heartbeat_store(storage)`, and
   reached through `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged
   and left out of `list_steps`. `record_steps` writes 100 rows in one statement on SQLite,
-  because a row binds 8 values and an old SQLite takes 999, and 4,000 on PostgreSQL, because
+  because a row binds 9 values and an old SQLite takes 999, and 3,000 on PostgreSQL, because
   asyncpg takes 32,767.
-- **`loop_until` runs the passes in the module's own thread, and a loop has a row of its
-  own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
+- **`loop_until` and `for_each` run the passes in the module's own thread, and a loop has a
+  row of its own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
   `OnLimit.STOP` loop raises the private `PassLimitReachedError`, which ends every loop
   around it as `not_converged` and the run as `not_converged`; the rows of the last pass
-  stay. A pass limit below 1 is `InvalidPassLimitError`, checked when the loop starts.
+  stay. A pass limit below 1 is `InvalidPassLimitError`, and an empty list of items is
+  `EmptyLoopItemsError`, each checked when the loop starts.
+- **A run recorded before the rows of passes has no pass row,** so `list_pass_statuses`
+  reads each of its passes as `not_started`.
 - **`solve` is a handover run of the runner, and writes no version.** It calls
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
   does, before it writes the input. The input and the target are under

@@ -288,6 +288,30 @@ def test_a_step_record_reads_back_with_every_field(store: WorkflowRunStore) -> N
     assert store.list_steps(_RUN) == [failed, infeasible]
 
 
+@pytest.mark.parametrize(
+    "item",
+    [
+        pytest.param(2025, id="int"),
+        pytest.param(0.5, id="float"),
+        pytest.param("2025", id="text of a number"),
+        pytest.param(True, id="bool"),
+        pytest.param({"project": "Demo", "name": "short-of-supply"}, id="object"),
+    ],
+)
+def test_the_row_of_a_pass_reads_back_with_its_item(store: WorkflowRunStore, item: object) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    running = _build_running("years/1").model_copy(update={"item": item})
+    store.record_steps(_RUN, [running])
+    ended = running.model_copy(update={"status": StepStatus.SUCCEEDED, "finished_at": _ENDED})
+
+    # Act
+    store.record_steps(_RUN, [ended])
+
+    # Assert
+    assert store.list_steps(_RUN) == [ended]
+
+
 def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
     store: WorkflowRunStore,
 ) -> None:
@@ -303,6 +327,21 @@ def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
 
     # Assert
     assert store.list_steps(_RUN) == [replayed.model_copy(update={"started_at": _STARTED})]
+
+
+def test_a_running_pass_is_replaced_with_the_item_of_the_later_row(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("years/1").model_copy(update={"item": 2025})])
+    replayed = _build_ended("years/1", StepStatus.SUCCEEDED, item=2026)
+
+    # Act
+    store.record_steps(_RUN, [replayed])
+
+    # Assert
+    assert store.list_steps(_RUN) == [replayed]
 
 
 def test_a_step_that_ended_is_never_replaced(store: WorkflowRunStore) -> None:
@@ -353,7 +392,7 @@ def test_a_batch_larger_than_one_statement_takes_is_recorded_in_order(
     store: WorkflowRunStore,
 ) -> None:
     """SQLite takes 32766 bound values in one statement, asyncpg 32767, and a step row binds
-    8."""
+    9."""
     # Arrange
     store.create(_RUN, _REQUEST, executor_id="executor-1")
     steps = [_build_running(f"raise-loop/{number}/raise") for number in range(1, 5001)]

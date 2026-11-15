@@ -19,7 +19,8 @@ from tz_ps_models import (
     WorkflowRunStatus,
 )
 from tz_ps_testing.workflow_runs import get_finished_run
-from tz_ps_workflow import Branch, LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
+from tz_ps_testing.workflow_steps import list_amounts
+from tz_ps_workflow import Branch, LoopBody, LoopInput, LoopItem, Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
@@ -45,6 +46,8 @@ _GAS_PRICE: Final = 50.0
 _FIRST_GAS_MW: Final = 30.0
 _STEP_MW: Final = 20.0
 _GAS: Final = ComponentKey(component_type="Generator", name="gas")
+_RAISES_MW: Final = [20.0, 20.0, 40.0, 20.0]
+_PASS_ROW_KEY: Final = re.compile(r".+/\d+")
 _LOG_LINES: Final = 1000
 
 # Each pass solves the network of the step before it, so a whole loop is five PyPSA solves.
@@ -109,6 +112,21 @@ def _build_raise_gas() -> Workflow:
             ),
         )
         .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _build_raise_each() -> Workflow:
+    body = (
+        LoopBody()
+        .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
+        .add_step("raise", update_component, LoopInput(), "Generator", "gas", p_nom=Add(LoopItem()))
+    )
+    return (
+        Workflow("raise-each")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("amounts", list_amounts, amounts=_RAISES_MW)
+        .add_for_each("raise-each", start=Output("load"), items=Output("amounts"), body=body)
     )
 
 
@@ -206,6 +224,20 @@ def _list_quoted(text: str) -> list[str]:
     return re.findall(r'"([^"]*)"', text)
 
 
+def _list_numbers(text: str) -> list[float]:
+    return [float(number) for number in re.findall(r"\d+(?:\.\d+)?", text)]
+
+
+def _read_rows(datatable: list[list[str]]) -> list[dict[str, str]]:
+    header, *rows = datatable
+    return [dict(zip(header, row, strict=True)) for row in rows]
+
+
+def _list_pass_rows(context: WorkflowRunContext, loop_id: str) -> list[StepRecord]:
+    pattern = re.compile(rf"{re.escape(loop_id)}/\d+")
+    return [record for record in _list_records(context) if pattern.fullmatch(record.step_key)]
+
+
 def _get_current_version() -> Network:
     return Project.get(_PROJECT).get_network(_NETWORK)
 
@@ -238,6 +270,11 @@ def _(workflow_run_context: WorkflowRunContext) -> None:
 @when(parsers.parse("the raise-gas workflow runs to its end with a pass limit of {limit:d}"))
 def _(workflow_run_context: WorkflowRunContext, limit: int) -> None:
     _run_to_end(workflow_run_context, _build_raise_gas(), max_passes=limit)
+
+
+@when("the raise-each workflow runs to its end")
+def _(workflow_run_context: WorkflowRunContext) -> None:
+    _run_to_end(workflow_run_context, _build_raise_each())
 
 
 @when(parsers.parse("the price-check workflow runs to its end with a gas price of {price:g}"))
@@ -323,6 +360,43 @@ def _(workflow_run_context: WorkflowRunContext, number: int, status: str, gas_mw
     assert _get_record(workflow_run_context, _build_solve_key(number)).status is StepStatus(status)
     result = _get_solve_result(workflow_run_context, _build_solve_key(number))
     assert result.network.model.find_value(_GAS, "p_nom") == pytest.approx(gas_mw, abs=1e-6), result
+
+
+@then(parsers.parse('the solves of the passes of "{loop_id}" read {amounts} MW of gas'))
+def _(workflow_run_context: WorkflowRunContext, loop_id: str, amounts: str) -> None:
+    solves = [
+        record
+        for record in _list_records(workflow_run_context)
+        if record.step_key.startswith(f"{loop_id}/") and record.step_key.endswith("/solve")
+    ]
+    gas = [_read_solved_gas_and_status(workflow_run_context, record)[0] for record in solves]
+    assert gas == pytest.approx(_list_numbers(amounts), abs=1e-6), gas
+
+
+@then(parsers.parse('the passes of "{loop_id}" have these rows'))
+def _(workflow_run_context: WorkflowRunContext, loop_id: str, datatable: list[list[str]]) -> None:
+    rows = [
+        {
+            "pass": record.step_key.rsplit("/", 1)[1],
+            "status": record.status.value,
+            "item": record.item,
+        }
+        for record in _list_pass_rows(workflow_run_context, loop_id)
+    ]
+    expected = [{**row, "item": float(row["item"])} for row in _read_rows(datatable)]
+    assert rows == expected, rows
+
+
+@then("the status of each pass of the run is the status of its row")
+def _(workflow_run_context: WorkflowRunContext) -> None:
+    rows = {
+        record.step_key: record.status.value
+        for record in _list_records(workflow_run_context)
+        if _PASS_ROW_KEY.fullmatch(record.step_key)
+    }
+    passes = _get_run(workflow_run_context).list_pass_statuses()
+    answered = {f"{state.loop_key}/{state.passes[-1]}": state.status.value for state in passes}
+    assert rows and answered == rows, (answered, rows)
 
 
 @then(parsers.parse('the step "{step_key}" did not run'))

@@ -11,6 +11,7 @@ from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
     ForEachStep,
+    Loop,
     LoopStep,
     Step,
     StepCall,
@@ -55,9 +56,9 @@ def list_node_statuses(
     the run did not take its path, and ``not_started`` in all other cases. A condition has no
     record, and answers ``succeeded`` when the run went through it. When both paths of a
     condition can run with no record, a condition in either path answers ``succeeded``. The
-    engine writes some records late, so the answer shows only what the records show. A pass
-    that runs no step writes no record, so it gets no state, and a loop can show fewer passes
-    than it ran."""
+    engine writes some records late, so the answer shows only what the records show. Each pass
+    writes a row of its own, but a run from before those rows shows no pass that ran no
+    step."""
     walk = _Walk({record.step_key: record for record in step_records})
     top = _TOP.build_gone_past_place() if run_status is WorkflowRunStatus.SUCCEEDED else _TOP
     return list(walk.iterate_block(graph.steps, top))
@@ -126,28 +127,19 @@ class _Walk:
         match step:
             case StepCall():
                 yield self._build_state(step.step_id, place, place.unrecorded_status)
-            case ForEachStep():
-                yield from self._iterate_for_each(step, place)
-            case LoopStep():
+            case LoopStep() | ForEachStep():
                 yield from self._iterate_loop(step, place)
             case ConditionStep():
                 yield from self._iterate_condition(step, place)
 
-    def _iterate_for_each(self, loop: ForEachStep, place: _Place) -> Iterator[NodeState]:
-        """This version runs no pass of a loop over a list, so the loop gives its body for
-        pass 1."""
-        yield self._build_state(loop.step_id, place, place.unrecorded_status)
-        pass_place = place.build_pass_place(place.build_step_key(loop.step_id), 1)
-        yield from self.iterate_block(loop.steps, pass_place)
-
-    def _iterate_loop(self, loop: LoopStep, place: _Place) -> Iterator[NodeState]:
+    def _iterate_loop(self, loop: Loop, place: _Place) -> Iterator[NodeState]:
         yield self._build_state(loop.step_id, place, place.unrecorded_status)
         *earlier, last = self._list_pass_places(loop, place)
         for pass_place in earlier:
             yield from self.iterate_block(loop.steps, pass_place.build_gone_past_place())
         yield from self._iterate_last_pass(loop, last)
 
-    def _list_pass_places(self, loop: LoopStep, place: _Place) -> list[_Place]:
+    def _list_pass_places(self, loop: Loop, place: _Place) -> list[_Place]:
         """Pass 1 when no record has a pass yet, so a loop that has not started gives its body."""
         loop_key = place.build_step_key(loop.step_id)
         last_pass = max(self._list_pass_numbers(loop_key), default=1)
@@ -155,14 +147,14 @@ class _Walk:
             last_pass += 1
         return [place.build_pass_place(loop_key, number) for number in range(1, last_pass + 1)]
 
-    def _is_finished_in_later_pass(self, loop: LoopStep, place: _Place) -> bool:
+    def _is_finished_in_later_pass(self, loop: Loop, place: _Place) -> bool:
         """A record after the "finished when" test shows that the test ended the loop in a
         later pass, which wrote no record."""
-        _, after = _build_blocks_around_finish_check(loop.body)
+        _, after = _build_blocks_around_finish_check(_list_body(loop))
         is_converged = self._find_status(place.loop_key) is StepStatus.SUCCEEDED
         return is_converged and self._holds_record(after, place)
 
-    def _iterate_last_pass(self, loop: LoopStep, place: _Place) -> Iterator[NodeState]:
+    def _iterate_last_pass(self, loop: Loop, place: _Place) -> Iterator[NodeState]:
         """A loop records ``not_converged`` after its last pass ends, unless a loop inside
         that pass stopped the run."""
         status = self._find_status(place.loop_key)
@@ -173,28 +165,25 @@ class _Walk:
         else:
             yield from self.iterate_block(loop.steps, place)
 
-    def _iterate_finished_pass(self, loop: LoopStep, place: _Place) -> Iterator[NodeState]:
-        """The "finished when" test ended the loop in this pass, so no step after it ran."""
-        before, after = _build_blocks_around_finish_check(loop.body)
+    def _iterate_finished_pass(self, loop: Loop, place: _Place) -> Iterator[NodeState]:
+        """The loop ended in this pass, so the run went past each step before a "finished when"
+        test, and no step after the test ran."""
+        before, after = _build_blocks_around_finish_check(_list_body(loop))
         finished = place.build_gone_past_place()
         yield from self.iterate_block(before, finished)
         yield from self.iterate_block(after, finished.build_skipped_place())
 
-    def _holds_stopped_loop(self, loop: LoopStep, place: _Place) -> bool:
+    def _holds_stopped_loop(self, loop: Loop, place: _Place) -> bool:
         inner_loops = iterate_loops_in_pass(loop.steps)
-        return any(
-            self._has_stopped_run(inner, place)
-            for inner in inner_loops
-            if isinstance(inner, LoopStep)
-        )
+        return any(self._has_stopped_run(inner, place) for inner in inner_loops)
 
-    def _has_stopped_run(self, loop: LoopStep, place: _Place) -> bool:
+    def _has_stopped_run(self, loop: Loop, place: _Place) -> bool:
         """At its pass limit only a ``STOP`` loop stops the run, but every loop passes on the
         stop of a loop inside it."""
         if self._find_status(place.build_step_key(loop.step_id)) is not StepStatus.NOT_CONVERGED:
             return False
         last = self._list_pass_places(loop, place)[-1]
-        return loop.on_limit is OnLimit.STOP or self._holds_stopped_loop(loop, last)
+        return _is_stopped_at_limit(loop) or self._holds_stopped_loop(loop, last)
 
     def _iterate_condition(self, condition: ConditionStep, place: _Place) -> Iterator[NodeState]:
         then = _Path(condition.then, self._holds_record(condition.then, place))
@@ -240,6 +229,14 @@ def _can_run_without_record(steps: Iterable[Step]) -> bool:
         and (_can_run_without_record(step.then) or _can_run_without_record(step.otherwise))
         for step in steps
     )
+
+
+def _list_body(loop: Loop) -> Sequence[Step | FinishCheck]:
+    return loop.body if isinstance(loop, LoopStep) else loop.steps
+
+
+def _is_stopped_at_limit(loop: Loop) -> bool:
+    return isinstance(loop, LoopStep) and loop.on_limit is OnLimit.STOP
 
 
 def _build_blocks_around_finish_check(
