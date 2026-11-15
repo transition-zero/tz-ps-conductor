@@ -24,7 +24,8 @@ Feature: PyPSA runs a power flow, and a run whose timesteps do not all converge 
     When a run is submitted for "acme"/"grid" with method "pf"
     And the run is polled until it reaches a terminal state
     And the run's log is read
-    Then the log holds a pypsa line containing "Performing non-linear load-flow"
+    Then the log holds a pypsa line containing "Performing non-linear load-flow on AC sub-network 0 for snapshots"
+    And the log holds 0 pypsa lines containing "object at"
     And the log holds a pypsa line containing "Power flow did not converge"
     And the log holds 1 composer lines containing "sub-network 0: 2 of 3 timesteps converged, at most 3 iterations"
     And the log holds 1 composer lines containing "t1, sub-network 0: did not converge after"

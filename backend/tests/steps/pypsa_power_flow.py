@@ -108,8 +108,8 @@ def _(lifecycle_context: LifecycleContext, source: str, fragment: str) -> None:
     assert any(line["source"] == source and fragment in line["text"] for line in lines), lines
 
 
-@then(parsers.parse('the log holds {count:d} composer lines containing "{fragment}"'))
-def _(lifecycle_context: LifecycleContext, count: int, fragment: str) -> None:
+@then(parsers.parse('the log holds {count:d} {source} lines containing "{fragment}"'))
+def _(lifecycle_context: LifecycleContext, count: int, source: str, fragment: str) -> None:
     lines = _body(lifecycle_context)["lines"]
-    matching = [line for line in lines if line["source"] == "composer" and fragment in line["text"]]
+    matching = [line for line in lines if line["source"] == source and fragment in line["text"]]
     assert len(matching) == count, lines
