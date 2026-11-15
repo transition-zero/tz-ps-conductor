@@ -178,3 +178,7 @@ class NotGeneratedCodeError(WorkflowError):
 class StepExitedError(WorkflowError):
     """Takes the place of a step's ``SystemExit`` or ``KeyboardInterrupt``, which would stop
     the run's event loop if it left the step's task."""
+
+
+class TimestepsMismatchError(WorkflowError):
+    """The time labels of an ``HourlySeries`` are not the ones it is read against."""
