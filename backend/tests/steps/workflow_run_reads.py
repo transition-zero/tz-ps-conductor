@@ -69,8 +69,9 @@ def _build_run_url(context: WorkflowRunReadsContext, label: str) -> str:
     return f"/api/workflow-runs/{_get_run_id(context, label)}"
 
 
-def _build_step(row: dict[str, str]) -> StepRecord:
+def _build_step(context: WorkflowRunReadsContext, row: dict[str, str]) -> StepRecord:
     status = StepStatus(row["status"])
+    reused_from = row.get("reused_from_run_id", "")
     return StepRecord(
         step_key=row["step_key"],
         status=status,
@@ -80,6 +81,7 @@ def _build_step(row: dict[str, str]) -> StepRecord:
         error_message=row["error_message"] or None,
         detail=row["detail"] or None,
         item=_read_item(row),
+        reused_from_run_id=_get_run_id(context, reused_from) if reused_from else None,
     )
 
 
@@ -150,7 +152,7 @@ def _(
     label: str,
     datatable: list[list[str]],
 ) -> None:
-    steps = [_build_step(row) for row in _read_rows(datatable)]
+    steps = [_build_step(workflow_run_reads_context, row) for row in _read_rows(datatable)]
     get_workflow_run_store().record_steps(_get_run_id(workflow_run_reads_context, label), steps)
 
 
@@ -331,6 +333,26 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     listed = [
         {"step_key": step["step_key"], "status": step["status"], "detail": step["detail"] or ""}
+        for step in _body(lifecycle_context)["items"]
+    ]
+    assert listed == _read_rows(datatable), listed
+
+
+@then("the step listing reads the item and the earlier run of each step")
+def _(
+    lifecycle_context: LifecycleContext,
+    workflow_run_reads_context: WorkflowRunReadsContext,
+    datatable: list[list[str]],
+) -> None:
+    labels = {run_id: label for label, run_id in workflow_run_reads_context.run_ids.items()}
+    listed = [
+        {
+            "step_key": step["step_key"],
+            "item": "" if step["item"] is None else json.dumps(step["item"]),
+            "reused from": (
+                "" if step["reused_from_run_id"] is None else labels[step["reused_from_run_id"]]
+            ),
+        }
         for step in _body(lifecycle_context)["items"]
     ]
     assert listed == _read_rows(datatable), listed

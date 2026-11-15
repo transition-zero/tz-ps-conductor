@@ -411,6 +411,8 @@ export function workflowRunStep(
 		started_at: "2026-11-20T09:00:02Z",
 		finished_at: "2026-11-20T09:00:03Z",
 		detail: null,
+		item: null,
+		reused_from_run_id: null,
 		...overrides,
 	};
 }
