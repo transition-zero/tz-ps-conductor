@@ -22,7 +22,7 @@ and its upstream source; this digest does not, because this digest is pushed and
 ledger is not.** Milestone 6's five rungs are rebuilt with clean history under new branch
 names, the old pull requests closed and the old branches deleted.
 
-**That is as far as a repository change reaches. Four things need you.**
+**That is as far as a repository change reaches. Five things need you.**
 
 1. **The old commits stay on GitHub**, reachable by their SHA until GitHub
    garbage-collects them, and the closed pull requests keep their diffs and CodeRabbit's
@@ -55,7 +55,22 @@ names, the old pull requests closed and the old branches deleted.
    cannot be undone. That is the same trade you already face on #478.
    `epic-1440-ledger.md` holds the same record locally, so deleting loses nothing that is
    not kept elsewhere.
-4. **#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
+4. **The acronym also survives where no file or comment scan looks: commit messages and
+   one branch name.** Milestone 3 found the first of these; I then scanned every commit
+   message reachable from a remote branch. **None names the upstream source**, so nothing
+   here reconstructs what was copied. Six message lines carry the acronym:
+
+   | Where | What | Why it is awkward to change |
+   |---|---|---|
+   | `origin/pr-assets`, one commit | my own subject naming the CFE actions you must take | rewriting it rewrites the branch that holds this digest |
+   | ten branches of milestone 8's stack, one commit | `ISSUE 1986: Name milestone 6 by its new name, not by CFE` | the commit that did part of the removal names the term in doing so; rewriting it rewrites ten live branches and detaches their reviews |
+   | the branch name `chore/no-ticket-remove-cfe-reference` | open as #2110 | a branch is renamed by pushing a new one and retargeting the pull request, which is cheap |
+
+   **I changed none of them.** The branch rename is the only cheap one and it is still a
+   rewrite of a pull request under review. If you open the GitHub Support request, these
+   are in the same history it covers.
+
+5. **#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
    mentions. **It was left untouched on purpose.** It is another person's document, it is
    substantially about the study rather than merely citing it, and a scrub would destroy
    the record rather than remove a reference. Deleting a GitHub issue cannot be undone.
