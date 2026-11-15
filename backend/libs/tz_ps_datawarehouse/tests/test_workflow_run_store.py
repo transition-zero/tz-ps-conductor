@@ -950,6 +950,29 @@ def test_a_key_used_for_another_request_is_refused(store: WorkflowRunStore) -> N
         )
 
 
+def test_a_retry_whose_value_is_1_does_not_match_a_run_created_with_true(
+    store: WorkflowRunStore,
+) -> None:
+    """Python compares ``True`` equal to ``1``, so comparing the requests themselves would
+    answer the boolean run for a numeric retry. The stored JSON keeps the two apart."""
+    # Arrange
+    store.create(
+        _RUN,
+        _REQUEST.model_copy(update={"values": {"input": True}}),
+        executor_id="executor-1",
+        idempotency_key=_KEY,
+    )
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        store.create(
+            "another",
+            _REQUEST.model_copy(update={"values": {"input": 1}}),
+            executor_id="executor-1",
+            idempotency_key=_KEY,
+        )
+
+
 def test_an_empty_idempotency_key_is_refused_and_writes_nothing(store: WorkflowRunStore) -> None:
     # Act, Assert
     with pytest.raises(EmptyIdempotencyKeyError):
