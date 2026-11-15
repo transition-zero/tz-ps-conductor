@@ -299,9 +299,26 @@ interface GroupRow {
 
 const groupRowId = (row: GroupRow) => row.key;
 
+// One scale per unit, so columns in the same unit read side by side in the same prefix.
+function scalesByUnit(
+	measures: readonly MeasureValues[],
+	totals: readonly Map<string, number>[],
+) {
+	const cellsByUnit = new Map<string, number[]>();
+	measures.forEach(({ unit }, index) => {
+		const cells = cellsByUnit.get(unit) ?? [];
+		cells.push(...(totals[index]?.values() ?? []));
+		cellsByUnit.set(unit, cells);
+	});
+	return new Map(
+		[...cellsByUnit].map(([unit, cells]) => [unit, scaleFor(unit, cells)]),
+	);
+}
+
 function MeasuresGrid({ measures }: { measures: Measures }) {
 	const { columns, rows } = useMemo(() => {
 		const { keys, rows, totals } = tabulate(measures);
+		const scales = scalesByUnit(measures.measures, totals);
 		return {
 			columns: [
 				...keys.map((key, index) =>
@@ -313,7 +330,10 @@ function MeasuresGrid({ measures }: { measures: Measures }) {
 					}),
 				),
 				...measures.measures.map((measure, index) => {
-					const scale = scaleFor(measure.unit, totals[index]?.values() ?? []);
+					const scale = scales.get(measure.unit) ?? {
+						unit: measure.unit,
+						divisor: 1,
+					};
 					return valueColumn<GroupRow>({
 						colId: `measure:${measure.name}`,
 						headerName: measureLabel(measure.name),

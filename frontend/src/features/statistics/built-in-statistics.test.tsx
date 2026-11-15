@@ -206,6 +206,40 @@ describe("Built-in statistics", () => {
 		]);
 	});
 
+	test("measures in one unit share one scale, the one the largest of their values takes", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures(() =>
+			measures({}, [
+				{
+					name: "optimal_energy_capacity",
+					unit: "MWh",
+					dimensions: ["components"],
+					rows: [{ group: CCGT, total: 3_000_000, values: null }],
+				},
+				{
+					name: "installed_energy_capacity",
+					unit: "MWh",
+					dimensions: ["components"],
+					rows: [{ group: CCGT, total: 900, values: null }],
+				},
+			]),
+		);
+
+		// Act
+		await renderPage();
+		const table = await findGrid();
+
+		// Assert
+		expect(headersOf(table)).toEqual([
+			"Component type",
+			"Component",
+			"Optimal Energy CapacityTWh",
+			"Installed Energy CapacityTWh",
+		]);
+		expect(rowsOf(table)).toEqual([["Generator", "ES1-ccgt", "3", "0.0009"]]);
+	});
+
 	test("a measure in a word unit shows it as it is, unscaled", async () => {
 		// Arrange
 		arrangeRun();
