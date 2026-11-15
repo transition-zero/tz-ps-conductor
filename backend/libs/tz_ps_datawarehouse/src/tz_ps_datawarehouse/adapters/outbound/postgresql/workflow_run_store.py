@@ -125,6 +125,13 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
             raise cause
         raise_logged(logger, refusal, cause)
 
+    async def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
+        validate_idempotency_key(idempotency_key)
+        async with self._engine.connect() as connection:
+            found = await connection.execute(STATEMENTS.build_claimed_run_query(idempotency_key))
+            row = found.one_or_none()
+        return None if row is None else build_workflow_run(row)
+
     async def _find_claimed(
         self, request: WorkflowRunRequest, idempotency_key: str | None
     ) -> WorkflowRunRecord | None:
