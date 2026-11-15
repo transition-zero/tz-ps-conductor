@@ -260,14 +260,25 @@ def test_the_report_is_equal_to_the_reference(base: Network) -> None:
 
 def test_the_share_of_each_pass_reaches_the_pass_after_it(base: Network) -> None:
     """Pass 1 counts the grid as fully dirty, as `247-cfe` does, and pass 2 solves with
-    the share that pass 1 measured."""
+    the share that pass 1 measured.
+
+    The share reaches the solve as the import link's ``efficiency2``, so that is what the
+    last pass's network must carry. Asserting the types alone would hold even with
+    ``set-share`` dropped from the loop, and then the test would not watch what it names.
+    """
     run = _run_the_study(base)
 
     first = run.get_step_output("cfe-loop/1/share")
+    last = run.get_step_output(f"cfe-loop/{PASSES}/solve")
 
     assert isinstance(first, HourlySeries)
     assert any(value > 0.0 for value in first.values)
-    assert isinstance(run.get_step_output(f"cfe-loop/{PASSES}/solve"), SolveResult)
+    assert isinstance(last, SolveResult)
+    solved_with = last.network.get_component_handle("Link", f"{CFE_BUYER} import")
+    assert np.allclose(
+        np.asarray(solved_with.find_value("efficiency2"), dtype=float),
+        np.asarray(first.values, dtype=float),
+    )
 
 
 def test_the_base_network_is_the_same_at_the_end_as_at_the_start(base: Network) -> None:
