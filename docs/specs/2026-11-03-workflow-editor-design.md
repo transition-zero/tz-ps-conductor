@@ -30,8 +30,8 @@ In scope:
 
 Out of scope, and the milestone that adds it:
 
-- a loop over a list: milestone 2. Branches and a collect step: milestone 3. The 24/7 CFE
-  study: milestone 6. Each of those milestones adds its node kinds to the editor;
+- a loop over a list: milestone 2. Branches and a collect step: milestone 3. The hourly
+  supply study: milestone 6. Each of those milestones adds its node kinds to the editor;
 - the preview of a step output, and the save of a step output to the warehouse: milestone 7;
 - the note about the plan, and run history by plan: milestone 9;
 - pages for the history of a workflow: no milestone yet. Milestone 4 gives these over HTTP;
