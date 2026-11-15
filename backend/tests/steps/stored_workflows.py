@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.workflow_forms import build_workflow_form
+from tz_ps_testing.workflow_runs import build_ten_years_workflow
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow.steps import (
@@ -29,6 +30,8 @@ from tz_ps_workflow.steps import (
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 _FILE_NAME = "raise_gas.py"
+
+_TEN_YEARS_FILE_NAME = "ten_years.py"
 
 
 @dataclass
@@ -91,6 +94,22 @@ def _create(context: LifecycleContext, project: str, name: str) -> None:
     del name
     context.response = _client(context).post(
         _workflows_url(project), json={"title": "Raise gas by 20 MW", "workflow": _build_form()}
+    )
+
+
+@when(
+    parsers.parse('the proving workflow of milestone 2 is saved as "{name}" in project "{project}"')
+)
+def _(lifecycle_context: LifecycleContext, name: str, project: str) -> None:
+    del name
+    lifecycle_context.response = _client(lifecycle_context).post(
+        _workflows_url(project),
+        json={
+            "title": "Solve the data centre one year at a time",
+            "workflow": build_workflow_form(build_ten_years_workflow()._graph).model_dump(
+                mode="json"
+            ),
+        },
     )
 
 
@@ -191,6 +210,13 @@ def _(lifecycle_context: LifecycleContext, name: str, project: str) -> None:
 @then("the stored code is the text the fluent API writes for that workflow")
 def _(lifecycle_context: LifecycleContext) -> None:
     expected = build_module_text(build_raise_gas()._graph, _FILE_NAME)
+
+    assert _body(lifecycle_context)["code"] == expected
+
+
+@then("the stored code is the text the fluent API writes for the ten-year workflow")
+def _(lifecycle_context: LifecycleContext) -> None:
+    expected = build_module_text(build_ten_years_workflow()._graph, _TEN_YEARS_FILE_NAME)
 
     assert _body(lifecycle_context)["code"] == expected
 
