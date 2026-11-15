@@ -307,7 +307,9 @@ function scalesByUnit(
 	const cellsByUnit = new Map<string, number[]>();
 	measures.forEach(({ unit }, index) => {
 		const cells = cellsByUnit.get(unit) ?? [];
-		cells.push(...(totals[index]?.values() ?? []));
+		for (const total of totals[index]?.values() ?? []) {
+			cells.push(total);
+		}
 		cellsByUnit.set(unit, cells);
 	});
 	return new Map(

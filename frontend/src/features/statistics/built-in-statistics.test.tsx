@@ -240,6 +240,33 @@ describe("Built-in statistics", () => {
 		expect(rowsOf(table)).toEqual([["Generator", "ES1-ccgt", "3", "0.0009"]]);
 	});
 
+	test("a measure with a very large number of groups still tabulates", async () => {
+		// Arrange
+		arrangeRun();
+		const groups = 200_000;
+		arrangeMeasures(() =>
+			measures({}, [
+				{
+					name: "optimal_capacity",
+					unit: "MW",
+					dimensions: ["components"],
+					rows: Array.from({ length: groups }, (_, index) => ({
+						group: { component_type: "Generator", component: `g${index}` },
+						total: 3_000_000,
+						values: null,
+					})),
+				},
+			]),
+		);
+
+		// Act
+		await renderPage();
+		const table = await findGrid();
+
+		// Assert
+		expect(headersOf(table)).toContain("Optimal CapacityTW");
+	});
+
 	test("a measure in a word unit shows it as it is, unscaled", async () => {
 		// Arrange
 		arrangeRun();
