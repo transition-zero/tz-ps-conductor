@@ -159,8 +159,18 @@ class _Walk:
         branches_key = place.build_step_key(step.step_id)
         for number in range(FIRST_BRANCH, step.branch_count + FIRST_BRANCH):
             yield from self.iterate_block(
-                step.steps, self._build_pass_place(place, branches_key, number)
+                step.steps, self._build_branch_place(place, branches_key, number)
             )
+
+    def _build_branch_place(self, place: _Place, branches_key: str, number: int) -> _Place:
+        """A branch that succeeded ran its whole body, so a condition at its end that wrote no
+        record was still reached. Only a branches step does this: a loop's last pass may stop
+        part way through its body, and its place must not say the run went past."""
+        branch_place = self._build_pass_place(place, branches_key, number)
+        row = build_pass_row_key(branches_key, number)
+        if self._find_status(row) is StepStatus.SUCCEEDED:
+            return branch_place.build_gone_past_place()
+        return branch_place
 
     def _iterate_loop(self, loop: Loop, place: _Place) -> Iterator[NodeState]:
         yield self._build_state(loop.step_id, place, place.unrecorded_status)

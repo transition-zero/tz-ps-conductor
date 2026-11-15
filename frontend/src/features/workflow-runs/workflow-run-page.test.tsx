@@ -1236,6 +1236,101 @@ test("a loop over a list draws as a group with its start and its items, and hold
 	).toBeInTheDocument();
 });
 
+function gridPriceSweepGraph(): WorkflowRunGraph {
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{
+			kind: "branches",
+			id: "sweep",
+			over: { price: [80, 120] },
+			max_parallel: 4,
+			body: [
+				{
+					kind: "step",
+					id: "set-price",
+					step: "workflow.update_component",
+					keywords: { marginal_cost: { $branch_value: "price" } },
+				},
+				{ kind: "step", id: "solve", step: "workflow.solve" },
+			],
+		},
+	];
+	graph.step_descriptions = {
+		...graph.step_descriptions,
+		"workflow.update_component": stepDescription("Update component"),
+	};
+	return graph;
+}
+
+function sweepNodes(statuses: NodeStatus[]): WorkflowRunNodes {
+	return workflowRunNodes({
+		status: "partially_succeeded",
+		nodes: [
+			workflowRunNode("load"),
+			workflowRunNode("sweep", { status: "partially_succeeded" }),
+			...statuses.flatMap((status, index) =>
+				["set-price", "solve"].map((stepId) =>
+					workflowRunNode(stepId, {
+						step_key: `sweep/${index + 1}/${stepId}`,
+						passes: [index + 1],
+						status,
+					}),
+				),
+			),
+		],
+		passes: statuses.map((status, index) => ({
+			loop_key: "sweep",
+			passes: [index + 1],
+			status,
+			detail: null,
+			item: { price: index === 0 ? 80 : 120 },
+		})),
+	});
+}
+
+test("a branches step draws as a group with its branch values, and holds its body below the branch start", async () => {
+	// Arrange
+	answerRun(gridPriceSweepGraph());
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const sweep = within(node("Branches (sweep)"));
+	expect(sweep.getAllByRole("term").map((term) => term.textContent)).toEqual([
+		"price",
+		"max_parallel",
+	]);
+	const body = [
+		"Branch start",
+		"Update component (set-price)",
+		"Solve (solve)",
+	].map(boxNamed);
+	expect(isTopToBottom(body)).toBe(true);
+	expect(
+		body.map((box) => isInside(box, boxNamed("Branches (sweep)"))),
+	).toEqual([true, true, true]);
+});
+
+test("the strip of a branches step shows one branch for each set of values, in the colour of its status", async () => {
+	// Arrange
+	answerRun(gridPriceSweepGraph());
+	answerNodes(sweepNodes(["succeeded", "failed"]));
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const dots = within(passesOf("Branches (sweep)")).getAllByRole("button");
+	expect(dots.map(toneOf)).toEqual(["success", "danger"]);
+});
+
 test("the strip of a loop over a list shows one pass for each item, each with its item, in the colour of its status", async () => {
 	// Arrange
 	answerRun(tenYearsGraph());

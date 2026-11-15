@@ -8,10 +8,12 @@ import pytest
 from tz_ps_models import StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_workflow import (
+    Branch,
     BranchBody,
     BranchResults,
     BranchStart,
     BranchValue,
+    Equal,
     Output,
     ReportNotFoundError,
     StepKeyInBranchError,
@@ -574,6 +576,46 @@ def test_each_branch_has_a_node_state_for_each_step_of_its_body(
         "sweep/4/price-step",
     ]
     assert [state.passes for state in body] == [(1,), (2,), (3,), (4,)]
+
+
+def test_a_condition_at_the_end_of_a_branch_that_succeeded_answers_succeeded(
+    branch_steps: types.ModuleType,
+) -> None:
+    """The branch ran its whole body, so its trailing condition was reached even though the
+    path it took wrote no record. Without that, the run page shows the condition as not
+    started under a branch that plainly finished."""
+    # Arrange: the branches of 80 and 120 succeed and take the empty path, which writes no
+    # record; 160 and 200 fail before the condition, so the run ends partially succeeded.
+    body = (
+        BranchBody()
+        .add_step(
+            "price-step",
+            branch_steps.refuse_a_high_price,
+            BranchStart(),
+            price=BranchValue("price"),
+        )
+        .add_condition(
+            "is-dear",
+            Equal(BranchValue("price"), 999.0),
+            then=Branch().add_step("note", branch_steps.tally_at_once, price=BranchValue("price")),
+            otherwise=Branch(),
+        )
+    )
+    workflow = (
+        Workflow("sweep")
+        .add_variable("base", float, default=0.0)
+        .add_step("load", branch_steps.start_at, Var("base"))
+        .add_branches("sweep", over={"price": _PRICES}, max_parallel=4, body=body)
+    )
+
+    # Act
+    run = _run(workflow)
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.PARTIALLY_SUCCEEDED
+    by_key = {state.step_key: state for state in run.list_node_statuses()}
+    assert by_key["sweep/1/is-dear"].status.value == "succeeded"
+    assert by_key["sweep/2/is-dear"].status.value == "succeeded"
 
 
 def test_each_branch_has_a_pass_state_with_its_values_and_its_status(
