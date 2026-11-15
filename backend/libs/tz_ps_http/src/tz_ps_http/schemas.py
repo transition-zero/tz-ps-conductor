@@ -938,12 +938,15 @@ class WorkflowRunCreate(BaseModel):
     """``values`` holds the value of each variable of the workflow, as JSON. A variable the
     body leaves out takes the workflow's own default. ``up_to`` names the step, the pass or
     the loop the run stops after. ``from_run_id`` with ``from_step_key`` start the run from a
-    step of an earlier run, reusing what that run recorded before it (#1436 decision 7)."""
+    step of an earlier run, reusing what that run recorded before it (#1436 decision 7).
+
+    A body that leaves ``solve_params`` out reuses the earlier run's, and one that gives an
+    empty object clears them, so the two cannot share a default."""
 
     model_config = ConfigDict(extra="forbid")
 
     values: dict[str, JsonValue] = {}
-    solve_params: dict[str, dict[str, JsonValue]] = {}
+    solve_params: dict[str, dict[str, JsonValue]] | None = None
     up_to: str | None = None
     from_run_id: str | None = None
     from_step_key: str | None = None

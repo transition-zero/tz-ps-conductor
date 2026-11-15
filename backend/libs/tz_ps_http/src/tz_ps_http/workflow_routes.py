@@ -140,7 +140,11 @@ def _start_run(
     stored: StoredWorkflow, asked: schemas.WorkflowRunCreate, idempotency_key: str | None
 ) -> WorkflowRun:
     """A body that names an earlier run starts from a step of it, and the schema already
-    refuses one of ``from_run_id`` and ``from_step_key`` without the other."""
+    refuses one of ``from_run_id`` and ``from_step_key`` without the other.
+
+    ``solve_params`` goes on as ``None`` when the body leaves it out, because a run from a
+    step then reuses the earlier run's.
+    """
     if asked.from_run_id is None or asked.from_step_key is None:
         return stored.run(
             solve_params=asked.solve_params,
