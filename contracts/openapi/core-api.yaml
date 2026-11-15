@@ -2847,10 +2847,19 @@ components:
     WorkflowRunStatus:
       type: string
       description: >-
-        `not_converged` is a run that stopped at the pass limit of a loop before the
-        loop finished. `stopped` is a run that ended after the step key that its request
-        named as the last to run.
-      enum: [queued, running, succeeded, not_converged, failed, cancelled, stopped]
+        `partially_succeeded` is a run that reached its end with one or more branches of a
+        branches step that did not succeed. `not_converged` is a run that stopped at the
+        pass limit of a loop before the loop finished. `stopped` is a run that ended after
+        the step key that its request named as the last to run.
+      enum:
+        - queued
+        - running
+        - succeeded
+        - partially_succeeded
+        - not_converged
+        - failed
+        - cancelled
+        - stopped
 
     WorkflowRunPage:
       type: object
@@ -2923,11 +2932,23 @@ components:
     StepStatus:
       type: string
       description: >-
-        `infeasible` is a step whose solve was not feasible. `not_converged` is a loop
-        that stopped at its pass limit. `stopped` is a loop, or a pass, around the step
-        after which a stopped run stopped. `reused` is a step, a pass or a loop of a run
-        from a step that gives the recorded output of an earlier run, and runs nothing.
-      enum: [running, succeeded, infeasible, not_converged, failed, cancelled, stopped, reused]
+        `not_started` is a branch of a branches step that waits for a slot. `infeasible` is
+        a step whose solve was not feasible. `partially_succeeded` is a branches step with
+        one or more branches that did not succeed. `not_converged` is a loop that stopped
+        at its pass limit. `stopped` is a loop, or a pass, around the step after which a
+        stopped run stopped. `reused` is a step, a pass or a loop of a run from a step that
+        gives the recorded output of an earlier run, and runs nothing.
+      enum:
+        - not_started
+        - running
+        - succeeded
+        - partially_succeeded
+        - infeasible
+        - not_converged
+        - failed
+        - cancelled
+        - stopped
+        - reused
 
     WorkflowRunStepPage:
       type: object
@@ -3267,6 +3288,7 @@ components:
         - not_started
         - running
         - succeeded
+        - partially_succeeded
         - infeasible
         - not_converged
         - failed

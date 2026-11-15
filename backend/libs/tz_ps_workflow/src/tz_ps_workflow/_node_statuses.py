@@ -33,6 +33,7 @@ class NodeStatus(StrEnum):
     NOT_STARTED = "not_started"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
+    PARTIALLY_SUCCEEDED = "partially_succeeded"
     INFEASIBLE = "infeasible"
     NOT_CONVERGED = "not_converged"
     FAILED = "failed"

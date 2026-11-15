@@ -38,6 +38,22 @@ class Estimate(BaseModel):
     network: Network
 
 
+class Reading(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    label: str
+    net: Network
+
+
+class Readings(BaseModel):
+    """A tuple of models, each holding a network, which decision 8 of #1437 makes an output
+    type."""
+
+    model_config = ConfigDict(frozen=True)
+
+    readings: tuple[Reading, ...]
+
+
 @step(name="testing.load", version=1)
 def load(version: NetworkRef) -> Network:
     project = Project.get(version.project)
@@ -141,6 +157,32 @@ def build_network_ref(net: Network) -> NetworkRef:
 @step(name="testing.estimate", version=1, recovery=Recovery.RECOMPUTE)
 def build_estimate(net: Network) -> Estimate:
     return Estimate(is_feasible=True, objective=0.0, network=net)
+
+
+@step(name="testing.read_each_label", version=1)
+def read_each_label(net: Network, *labels: str) -> Readings:
+    """One reading for each label, each holding a network of its own under that name."""
+    return Readings(readings=tuple(_build_reading(net, label) for label in labels))
+
+
+def _build_reading(net: Network, label: str) -> Reading:
+    copy = Network(name=label, framework=net.framework_name)
+    copy.timesteps = net.timesteps
+    for component in net.list_components("Bus"):
+        copy.add_component("Bus", component.name)
+    return Reading(label=label, net=copy)
+
+
+@step(name="testing.group_each_label", version=1)
+def build_label_groups(net: Network, *labels: str) -> tuple[tuple[Network, ...], ...]:
+    """A tuple of tuples of networks, which the output check accepts."""
+    return tuple((_build_reading(net, label).net,) for label in labels)
+
+
+@step(name="testing.find_each_label", version=1)
+def find_each_label(net: Network, *labels: str) -> tuple[Network, ...] | None:
+    """Declares the union of a tuple of networks and None, which the output check accepts."""
+    return tuple(_build_reading(net, label).net for label in labels) or None
 
 
 @step(name="testing.keep_solve_result", version=1)
