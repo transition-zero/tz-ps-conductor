@@ -79,6 +79,7 @@ from tz_ps_composer.expression_checks import (
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_composer.save_refusal import validate_save_is_allowed
 from tz_ps_composer.series_csv import WideSeriesCsv
 from tz_ps_composer.series_patch import (
     SeriesChangeStaging,
@@ -281,6 +282,8 @@ class Project:
         current = self._warehouse.networks.get_record(key).version
         if version_id == current.version_id:
             return current
+        # After the early return: restoring the current version writes nothing.
+        validate_save_is_allowed()
         restored = self._warehouse.networks.get_version(key, version_id=version_id)
         restored.network.clear_results()
         return self._warehouse.networks.update(
@@ -325,6 +328,7 @@ class Project:
         """Write ``change``, built against ``parent_version_id``, as a new version of one of
         this project's networks. No series value is read or written. Raises what
         ``NetworkWarehouse.update`` raises for a ``ComponentsChange``."""
+        validate_save_is_allowed()
         return self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             change,
@@ -620,6 +624,7 @@ class Project:
         SeriesChangeRefusedError when the content holds a series this network cannot
         take.
         """
+        validate_save_is_allowed()
         key = NetworkKey(project=self.name, name=name)
         staging = self._build_staging(
             self._warehouse.networks.get_record(key).framework_name, staging_id
@@ -1067,6 +1072,7 @@ class Project:
         anything is written. The write is guarded on the version checked, so a change
         landing in between raises VersionConflictError.
         """
+        validate_save_is_allowed()
         key = NetworkKey(project=self.name, name=name)
         stored = self._warehouse.networks.get_document(key)
         current = stored.record.version.version_id
@@ -1103,6 +1109,7 @@ class Project:
         InvalidDerivedValuesError, before anything is written. The write is guarded on the
         version checked, as ``update_constraints``'s is.
         """
+        validate_save_is_allowed()
         key = NetworkKey(project=self.name, name=name)
         stored = self._warehouse.networks.get_document(key)
         current = stored.record.version.version_id
@@ -1159,6 +1166,7 @@ class Project:
         Raises TimestepsSliceRefusedError, before anything is written, for a label not on
         the axis, a repeated or out-of-order label, or an empty ``keep``.
         """
+        validate_save_is_allowed()
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:
@@ -1224,6 +1232,7 @@ class Project:
         """The rule of a run's save: the version becomes current only while
         ``parent_version_id`` is still current, and it never raises VersionConflictError. A
         replay of ``authored_by`` answers the version it saved."""
+        validate_save_is_allowed()
         network.validate()
         return self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
@@ -1237,6 +1246,7 @@ class Project:
     ) -> VersionInfo:
         """Leaves ``network`` as it was. A replay of ``authored_by`` answers the version it
         saved; any other holder of ``name`` raises NetworkAlreadyExistsError."""
+        validate_save_is_allowed()
         network.validate()
         copied = network.model.model_copy()
         copied.project_name = self.name
@@ -1277,6 +1287,7 @@ class Project:
         parent_version_id: VersionId | None,
         expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
+        validate_save_is_allowed()
         if isinstance(network, NetworkWithoutSeriesValues):
             # A whole save of it would write each stand-in over its stored series.
             raise SeriesValuesNotReadError(
