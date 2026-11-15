@@ -157,18 +157,18 @@ for version in workflows.list_versions("raise-gas"):
 # 1 Raise gas by 20 MW None 3f9a1c0e
 # 2 Add a note None 8b27d4aa
 
-earlier = workflows.open("raise-gas", version_id=first.version_id)
+earlier = workflows.open("raise-gas", version_id=first.version.version_id)
 restored = workflows.restore_version(
-    "raise-gas", first.version_id, expected_version_id=second.version_id
+    "raise-gas", first.version.version_id, expected_version_id=second.version.version_id
 )                                                                # version 3, code of version 1
-copy = workflows.copy("raise-gas", to_name="raise-gas-fast", version_id=first.version_id)
+copy = workflows.copy("raise-gas", to_name="raise-gas-fast", version_id=first.version.version_id)
 ```
 
 A save from the copy that the modeller opened before version 3 raises
 `WorkflowChangedError`:
 
 ```python
-workflows.save(stored.workflow, title="Late edit", expected_version_id=second.version_id)
+workflows.save(stored.workflow, title="Late edit", expected_version_id=second.version.version_id)
 # WorkflowChangedError: the workflow 'raise-gas' of the project 'Demo' changed after you
 # opened version '...'; it is now at version '...'. Reload it, and make the edit again.
 ```
@@ -482,7 +482,9 @@ The principle of #817 is "fluent API first". `Project` is in `tz_ps_composer`, b
   and `copy`. `open` answers a `StoredWorkflow` holding a `Workflow` and a
   `WorkflowVersionInfo`. The read is `open`, not `get`, because `ProjectWorkflows.get`
   already names the project's workflows, as `Project.get` and `Project.get_network` are
-  named apart. A notebook
+  named apart. `restore_version` answers the `WorkflowRecord` alone and never parses the
+  code: its write has already happened, so a step package that has gone since would
+  otherwise raise for a version that is stored. A notebook
   and an HTTP route call the same methods. It reaches the warehouse and the object store
   through the composition root, as `run_workflow` does (`_launch.py:10-16`).
 - **Option B: text methods on `Project`,** with `Workflow.build_code()` and
