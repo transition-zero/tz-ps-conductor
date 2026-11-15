@@ -22,7 +22,7 @@ and its upstream source; this digest does not, because this digest is pushed and
 ledger is not.** Milestone 6's five rungs are rebuilt with clean history under new branch
 names, the old pull requests closed and the old branches deleted.
 
-**That is as far as a repository change reaches. Five things need you.**
+**That is as far as a repository change reaches. Six things need you.**
 
 1. **The old commits stay on GitHub**, reachable by their SHA until GitHub
    garbage-collects them, and the closed pull requests keep their diffs and CodeRabbit's
@@ -70,7 +70,26 @@ names, the old pull requests closed and the old branches deleted.
    rewrite of a pull request under review. If you open the GitHub Support request, these
    are in the same history it covers.
 
-5. **#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
+5. **The sharpest surface is inline review comments, which quote the code itself.** I
+   scanned the inline comments of all 1,126 pull requests, an endpoint separate from issue
+   comments. Nineteen name the study and **seven name the upstream source**, the identifier
+   this digest no longer carries. Every one quotes the file it hangs on.
+
+   | Pull request | State | Comments naming it | Naming the upstream source | File quoted |
+   |---|---|---|---|---|
+   | #2047 | closed | 6 | 4, three of them CodeRabbit's | the removed library's share calculation |
+   | #2039 | **open** | 10 | 3, one of them CodeRabbit's | the study's design document, whose filename held the term |
+   | #2045 | closed | 3 | 0 | the removed step library |
+
+   **The files themselves are gone.** I checked #2039's branch head: no file of that name,
+   and no reference in its content. What persists is GitHub's stored review comments and
+   their quoted diff, which no repository change reaches.
+
+   Three of the seven are ours and can be deleted through the API. Four are CodeRabbit's
+   and belong to that account. **I deleted none.** Given these quote the code and name its
+   source, they are the strongest case for the GitHub Support request in decision 1.
+
+6. **#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
    mentions. **It was left untouched on purpose.** It is another person's document, it is
    substantially about the study rather than merely citing it, and a scrub would destroy
    the record rather than remove a reference. Deleting a GitHub issue cannot be undone.
