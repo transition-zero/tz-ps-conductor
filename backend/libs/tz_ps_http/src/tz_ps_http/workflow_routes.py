@@ -155,10 +155,10 @@ def restore_workflow_version(
 ) -> schemas.StoredWorkflow:
     workflows = _get_workflows(project)
     expected = _get_if_match(name, if_match)
-    stored = workflows.restore_version(
+    record = workflows.restore_version(
         name, VersionId(version_id), expected_version_id=expected, title=body.title
     )
-    return _build_answer(workflows, stored, response)
+    return _read(workflows, record.key.name, record.version.version_id, response)
 
 
 @router.post(
