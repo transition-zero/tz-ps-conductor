@@ -1007,23 +1007,23 @@ class StoredWorkflow(BaseModel):
 class StoredWorkflowCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: str
-    description: str = ""
+    title: StorableText
+    description: StorableText = ""
     workflow: WorkflowForm
 
 
 class StoredWorkflowUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: str
-    description: str = ""
+    title: StorableText
+    description: StorableText = ""
     workflow: WorkflowForm
 
 
 class StoredWorkflowRestore(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: str | None = None
+    title: StorableText | None = None
 
 
 class StoredWorkflowCopy(BaseModel):
@@ -1031,7 +1031,7 @@ class StoredWorkflowCopy(BaseModel):
 
     name: str
     version_id: str | None = None
-    title: str | None = None
+    title: StorableText | None = None
 
 
 class WorkflowRunStep(BaseModel):
