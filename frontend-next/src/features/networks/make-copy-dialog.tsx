@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
 import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
@@ -13,12 +13,15 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getListProjectsQueryKey,
-	listProjects,
 	useCreateProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useState } from "react";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { UNASSIGNED } from "@/features/projects/constants";
+import {
+	allProjectsQueryOptions,
+	nextProjectName,
+} from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -44,23 +47,6 @@ import { toast } from "@/ui/toast";
 
 type Source = { project: string; name: string; versionId?: string };
 
-const allProjectsQueryOptions = () =>
-	queryOptions({
-		queryKey: [getListProjectsQueryKey()[0], "all"],
-		queryFn: async ({ signal }) => {
-			const items: Project[] = [];
-			for (;;) {
-				const page = await listProjects(
-					{ sort: "-last_updated_at", limit: 200, offset: items.length },
-					{ signal },
-				);
-				items.push(...page.items);
-				if (page.items.length === 0 || items.length >= page.total)
-					return { items };
-			}
-		},
-	});
-
 export function MakeCopyDialog() {
 	const { t } = useLingui();
 	const source = useMakeCopy((state) => state.source);
@@ -81,7 +67,7 @@ export function MakeCopyDialog() {
 							<DialogDescription>{source.name}</DialogDescription>
 						</DialogHeader>
 						<MakeCopyLoader
-							key={`${source.project}/${source.name}`}
+							key={`${source.project}/${source.name}/${source.versionId ?? ""}`}
 							source={source}
 							onSubmittingChange={setSubmitting}
 							onDone={close}
@@ -105,6 +91,15 @@ function MakeCopyLoader(props: FormProps) {
 	const projects = useQuery(allProjectsQueryOptions());
 	const versions = useQuery(getListNetworkVersionsQueryOptions(project, name));
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	if (projects.data && versions.data && network.data)
+		return (
+			<MakeCopyForm
+				{...props}
+				projects={projects.data.items}
+				versions={versions.data.items}
+				current={network.data.version_id ?? ""}
+			/>
+		);
 	const error = projects.error ?? versions.error ?? network.error;
 	if (error)
 		return (
@@ -112,16 +107,7 @@ function MakeCopyLoader(props: FormProps) {
 				{problemOf(error)?.detail ?? t`Could not load this network. Try again.`}
 			</p>
 		);
-	if (!projects.data || !versions.data || !network.data)
-		return <Skeleton className="h-44 rounded-sm" />;
-	return (
-		<MakeCopyForm
-			{...props}
-			projects={projects.data.items}
-			versions={versions.data.items}
-			current={network.data.version_id ?? ""}
-		/>
-	);
+	return <Skeleton className="h-44 rounded-sm" />;
 }
 
 function MakeCopyForm({
@@ -144,10 +130,9 @@ function MakeCopyForm({
 	const [taken, setTaken] = useState<string>();
 	const [problem, setProblem] = useState<string>();
 
-	const newProject = t`New Project 1`;
-	const owned = projects
-		.map((project) => project.name)
-		.filter((name) => name !== UNASSIGNED);
+	const names = projects.map((project) => project.name);
+	const owned = names.filter((name) => name !== UNASSIGNED);
+	const newProject = nextProjectName(t`New Project`, names);
 	const choices =
 		owned.length === 0
 			? [newProject]
@@ -180,7 +165,9 @@ function MakeCopyForm({
 							if (!(error instanceof ApiError && error.status === 409))
 								throw error;
 						});
-					void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
+					void queryClient.invalidateQueries({
+						queryKey: getListProjectsQueryKey(),
+					});
 				}
 				const copy = await copyNetwork.mutateAsync({
 					project: source.project,
@@ -206,9 +193,13 @@ function MakeCopyForm({
 			} catch (error) {
 				const detail =
 					problemOf(error)?.detail ?? t`Could not make the copy. Try again.`;
-				if (error instanceof ApiError && error.status === 409) {
-					if (form.state.values.name.trim() === name) setTaken(detail);
-				} else setProblem(detail);
+				if (
+					error instanceof ApiError &&
+					error.status === 409 &&
+					form.state.values.name.trim() === name
+				)
+					setTaken(detail);
+				else setProblem(detail);
 			} finally {
 				onSubmittingChange(false);
 			}

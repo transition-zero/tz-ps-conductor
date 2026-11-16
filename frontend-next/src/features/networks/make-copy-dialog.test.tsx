@@ -19,6 +19,7 @@ import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { allProjectsQueryOptions } from "@/features/projects/utils";
 import {
 	act,
 	renderWithRouter,
@@ -383,6 +384,96 @@ test("a taken name shows the server's refusal on the name field and keeps the di
 		"gb already has a network named base · copy.",
 	);
 	expect(dialog.getByLabelText("Name")).toBeInvalid();
+});
+
+test("a failed refetch of the projects keeps the form and what was typed", async () => {
+	// Arrange
+	const { dialog, queryClient } = await openFromRow();
+	await userEvent.clear(dialog.getByLabelText("Name"));
+	await userEvent.type(dialog.getByLabelText("Name"), "kept");
+	server.use(
+		http.get("*/projects", () =>
+			HttpResponse.json({ status: 500, detail: "down" }, { status: 500 }),
+		),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: allProjectsQueryOptions().queryKey,
+		}),
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+	// Assert
+	expect(
+		queryClient.getQueryState(allProjectsQueryOptions().queryKey)?.status,
+	).toBe("error");
+	expect(dialog.getByLabelText("Name")).toHaveValue("kept");
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("opening the same network at another version over a touched form proposes that version", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/projects" });
+	act(() =>
+		useMakeCopy
+			.getState()
+			.open({ project: "gb", name: "base", versionId: "id2" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	);
+	await userEvent.type(await dialog.findByLabelText("Name"), " edited");
+
+	// Act
+	act(() =>
+		useMakeCopy
+			.getState()
+			.open({ project: "gb", name: "base", versionId: "id1" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByLabelText("From version")).toHaveTextContent(
+			"v1 · Initial version",
+		),
+	);
+});
+
+test("a taken name answered after the name changed shows the refusal, not on the new name", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.post("*/projects/gb/networks/base\\:copy", async () => {
+			await answered;
+			return HttpResponse.json(
+				{ status: 409, detail: "gb already has a network named base · copy." },
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	const { dialog } = await openFromRow();
+	const name = dialog.getByLabelText("Name");
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
+	await userEvent.clear(name);
+	await userEvent.type(name, "renamed");
+
+	// Act
+	answer();
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"gb already has a network named base · copy.",
+	);
+	expect(name).toBeValid();
+	expect(name).toHaveValue("renamed");
 });
 
 test("a version a run saved after the current one is listed above it, and the copy still proposes the current one", async () => {

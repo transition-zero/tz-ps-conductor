@@ -2,8 +2,6 @@ import { act } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import type * as Zustand from "zustand";
 
-export * from "zustand";
-
 const actual = await vi.importActual<typeof Zustand>("zustand");
 const resets = new Set<() => void>();
 
