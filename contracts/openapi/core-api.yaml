@@ -1618,6 +1618,14 @@ components:
             The new axis's snapshot weightings, as `SnapshotWeightings.weightings`
             takes them. Left out, each weighting is 1 at every new snapshot. With
             the axis the network already holds, they replace its weightings.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace timesteps`.
 
     WeightingValuesByName:
       type: object
@@ -1643,6 +1651,14 @@ components:
             The network's new snapshot weightings, replacing every one it holds. Each
             value must be a finite number of 0 or more; `"NaN"` and `"Infinity"` are
             accepted on the wire only to be refused with the snapshot they are at.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace snapshot weightings`.
 
     NetworkSnapshotWeightings:
       type: object
@@ -1671,6 +1687,14 @@ components:
             The network's new custom constraints, replacing every one it holds, kept
             in the order given. Their names must be distinct, ignoring case. Empty
             removes them all.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace constraints`.
 
     NetworkDerivedValues:
       type: object
@@ -1684,6 +1708,14 @@ components:
             The network's new derived values, replacing every one it holds, kept in
             the order given. Their names must be distinct, ignoring case. Empty
             removes them all.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace derived values`.
 
     ConstraintCheck:
       type: object
@@ -2439,6 +2471,11 @@ components:
         name:
           type: string
           description: The key a run's `solve_params` chooses this option under.
+        label:
+          type: [string, 'null']
+          description: >-
+            What a client shows for the option. Null when the framework declares none,
+            and the client shows `name`.
         value_type: {$ref: '#/components/schemas/SolveOptionType'}
         default:
           description: >-
@@ -3069,6 +3106,13 @@ components:
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ImportStatus'}
+        phase:
+          oneOf:
+            - $ref: '#/components/schemas/ImportPhase'
+            - type: 'null'
+          description: >-
+            What a running import is doing: `reading` the file, then `saving` the
+            network. Null unless `status` is `running`.
         project:
           type: string
           description: The project the network goes into; `_unassigned` for none.
@@ -3095,8 +3139,9 @@ components:
           type: [string, 'null']
           format: date-time
           description: >-
-            When the import succeeded or failed. Null until it does. An import that
-            failed before it started has this and no `started_at`.
+            When the import succeeded, failed or was cancelled. Null until it does. An
+            import that failed or was cancelled before it started has this and no
+            `started_at`.
         error:
           type: [string, 'null']
           description: >-
@@ -3145,7 +3190,15 @@ components:
 
     ImportStatus:
       type: string
-      enum: [queued, running, succeeded, failed]
+      description: >-
+        `cancelled` is an import `cancel_import` stopped; it saved no network, and any
+        network it had saved is deleted, unless another write added a version to that
+        network after the cancel, which keeps it.
+      enum: [queued, running, succeeded, failed, cancelled]
+
+    ImportPhase:
+      type: string
+      enum: [reading, saving]
 
     NetworkExport:
       type: object
@@ -4447,9 +4500,10 @@ paths:
       operationId: get_import
       summary: Get an import's status.
       description: |
-        Poll this until `status` is `succeeded` or `failed`. A succeeded import
+        Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+        `phase` says whether it reads the file or saves the network. A succeeded import
         carries the network it wrote; a failed one says why. The uploaded file is
-        deleted either way.
+        deleted in every case.
       responses:
         '200':
           description: The import.
@@ -4458,6 +4512,40 @@ paths:
               schema: {$ref: '#/components/schemas/NetworkImport'}
         '404':
           description: Import not found (`import-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /imports/{id}:cancel:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    post:
+      tags: [imports]
+      operationId: cancel_import
+      summary: Cancel a queued or running import.
+      description: >-
+        The import reads as `cancelled` at once, with no `phase`. A queued import never
+        starts. A running one stops before its next step and deletes any network it
+        saved, so the name is free again, which is why the answer is 202. The uploaded
+        file is deleted. Cancelling a cancelled import changes nothing and answers 202
+        again.
+      responses:
+        '202':
+          description: The import, cancelled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkImport'}
+        '404':
+          description: Import not found (`import-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            The import succeeded or failed, so its outcome stands and nothing was
+            cancelled (`import-finished`). Or the import saved its network and another
+            write has since added a version to it, so nothing was cancelled, the network
+            stays and the import runs on (`import-finished`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

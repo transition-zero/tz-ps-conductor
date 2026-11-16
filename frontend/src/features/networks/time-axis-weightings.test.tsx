@@ -27,6 +27,7 @@ const PYPSA_WEIGHTINGS = ["objective", "generators", "stores"] as const;
 interface Written {
 	ifMatch: string | null;
 	weightings: Record<string, unknown[]>;
+	title?: string;
 }
 
 function givenNetwork(
@@ -89,7 +90,11 @@ function givenNetwork(
 		getWriteNetworkSnapshotWeightingsMockHandler(async ({ request }) => {
 			const ifMatch = request.headers.get("If-Match");
 			const body = (await request.json()) as Written;
-			state.written.push({ ifMatch, weightings: body.weightings });
+			state.written.push({
+				ifMatch,
+				weightings: body.weightings,
+				title: body.title,
+			});
 			state.weightings = Object.fromEntries(
 				names.map((name) => [
 					name,
@@ -191,6 +196,7 @@ test("The modeller sets one weighting for every snapshot", async () => {
 				generators: [1, 1, 1, 1],
 				stores: [1, 1, 1, 1],
 			},
+			title: "Set snapshot weightings",
 		},
 	]);
 });
@@ -226,6 +232,7 @@ test("The modeller sets every weighting from the snapshot spacing", async () => 
 				generators: [1, 2, 3, 3],
 				stores: [1, 2, 3, 3],
 			},
+			title: "Set snapshot weightings from spacing",
 		},
 	]);
 });
