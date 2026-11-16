@@ -9,7 +9,7 @@ export const OUTCOMES = [
 ] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
-export const IMPORT_OUTCOMES = ["succeeded", "failed"] as const;
+export const IMPORT_OUTCOMES = ["succeeded", "failed", "cancelled"] as const;
 export type ImportOutcome = (typeof IMPORT_OUTCOMES)[number];
 
 export const SAVE_KINDS = [

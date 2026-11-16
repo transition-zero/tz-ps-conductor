@@ -9,6 +9,7 @@ export function bulkRows(
 	rows: readonly DraftRow[],
 	field: FieldDescription,
 	lengthField: FieldDescription | undefined,
+	maxHoursField: FieldDescription | undefined,
 	series: TypeSeries,
 ): BulkRow[] {
 	const editable = editableIn(field, { series });
@@ -22,6 +23,14 @@ export function bulkRows(
 		lengthSet:
 			lengthField !== undefined &&
 			finiteIn(row.body, lengthField.name) !== undefined,
+		maxHours:
+			maxHoursField === undefined
+				? 0
+				: (finiteIn(row.body, maxHoursField.name) ??
+					(Number(maxHoursField.default) || 0)),
+		maxHoursSet:
+			maxHoursField !== undefined &&
+			finiteIn(row.body, maxHoursField.name) !== undefined,
 		overnightCostSet: finiteIn(row.body, "overnight_cost") !== undefined,
 		...(editable(row)
 			? {}

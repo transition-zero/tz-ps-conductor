@@ -50,7 +50,14 @@ export function selectItems(
 		: items;
 }
 
-export function optionLabel(name: string): string {
+export function optionLabel(
+	options: readonly SolveOption[],
+	name: string,
+): string {
+	const option = options.find((each) => each.name === name);
+	if (option?.label != null) {
+		return option.label;
+	}
 	const words = name.replaceAll("_", " ");
 	return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -138,7 +145,7 @@ export function blockedBy(
 		const current =
 			other === undefined ? undefined : currentValue(other, choice);
 		if (!condition.values.some((value) => value === current)) {
-			return `Applies only when the ${optionLabel(condition.option).toLowerCase()} is ${condition.values.join(" or ")}.`;
+			return `Applies only when the ${optionLabel(options, condition.option).toLowerCase()} is ${condition.values.join(" or ")}.`;
 		}
 	}
 	return undefined;
