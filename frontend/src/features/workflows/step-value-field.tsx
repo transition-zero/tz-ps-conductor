@@ -32,7 +32,7 @@ export interface StepValueFieldProps {
 
 export function StepValueField(props: StepValueFieldProps) {
 	const id = useId();
-	const note = noteFor(props.type.kind, props.references);
+	const note = noteFor(props);
 	if (note !== undefined) {
 		return (
 			<FieldRow id={id} label={props.label} isLabelled={false}>
@@ -222,19 +222,26 @@ function ModelControl({
 	);
 }
 
-function noteFor(
-	kind: WorkflowStepValueType["kind"],
-	references: readonly string[] | undefined,
-): string | undefined {
-	if (kind === "network") {
+// A reference the workflow no longer has a variable for keeps its control, or the step
+// holds a name the modeller cannot see and cannot clear.
+function noteFor({
+	type,
+	value,
+	references,
+}: StepValueFieldProps): string | undefined {
+	if (type.kind === "network") {
 		return READS_A_NETWORK;
 	}
-	if (kind === "network_ref") {
-		return references === undefined || references.length === 0
+	if (type.kind === "network_ref") {
+		return (references ?? []).length === 0 && readReferenceName(value) === null
 			? READS_A_NETWORK
 			: undefined;
 	}
-	return kind === "unknown" ? NO_CONTROL : undefined;
+	return type.kind === "unknown" ? NO_CONTROL : undefined;
+}
+
+function readReferenceName(value: unknown): string | null {
+	return (value as { $var?: string } | null)?.$var ?? null;
 }
 
 // A step such as `save` takes exactly one of two references, so an optional one must be
@@ -256,7 +263,9 @@ function ReferenceControl({
 	value: unknown;
 	onChange: (value: unknown) => void;
 }) {
-	const held = (value as { $var?: string } | null)?.$var ?? null;
+	const held = readReferenceName(value);
+	const shown =
+		held !== null && !names.includes(held) ? [...names, held] : names;
 	return (
 		<Select
 			value={held}
@@ -267,7 +276,7 @@ function ReferenceControl({
 			</SelectTrigger>
 			<SelectContent>
 				{isOptional && <SelectItem value={NO_REFERENCE}>None</SelectItem>}
-				{names.map((name) => (
+				{shown.map((name) => (
 					<SelectItem key={name} value={name}>
 						{name}
 					</SelectItem>

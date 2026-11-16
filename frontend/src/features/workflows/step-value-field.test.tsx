@@ -15,10 +15,12 @@ function HeldField({
 	type,
 	first,
 	onChange,
+	references,
 }: {
 	type: WorkflowStepValueType;
 	first: unknown;
 	onChange: (value: unknown) => void;
+	references?: readonly string[];
 }) {
 	const [value, setValue] = useState(first);
 	return (
@@ -27,6 +29,7 @@ function HeldField({
 			label="Held"
 			type={type}
 			value={value}
+			references={references}
 			onChange={(next) => {
 				setValue(next);
 				onChange(next);
@@ -368,4 +371,24 @@ test("an attribute row shows the change the caller restores under the same name"
 			),
 		).toHaveTextContent("$scale"),
 	);
+});
+
+test("a reference whose variable is gone can still be cleared", async () => {
+	// Arrange
+	const onChange = vi.fn();
+	renderWithQuery(
+		<HeldField
+			type={{ kind: "network_ref", is_optional: true }}
+			first={{ $var: "base" }}
+			onChange={onChange}
+			references={[]}
+		/>,
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Held" }));
+	await userEvent.click(await screen.findByRole("option", { name: "None" }));
+
+	// Assert
+	expect(onChange).toHaveBeenLastCalledWith(null);
 });
