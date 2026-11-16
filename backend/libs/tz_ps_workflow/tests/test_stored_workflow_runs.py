@@ -7,10 +7,11 @@ from types import ModuleType
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import WorkflowRunInProgressError
+from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunInProgressError
 from tz_ps_models import NetworkRef, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
+    EarlierRunOfAnotherWorkflowError,
     InvalidRunValuesError,
     ProjectWorkflows,
     StoredWorkflow,
@@ -312,3 +313,56 @@ def test_a_step_that_this_process_does_not_install_is_refused_before_the_run_is_
     with pytest.raises(UnknownStepError):
         stored.run(base=base)
     assert get_workflow_run_store().list() == []
+
+
+def test_a_keyed_retry_with_a_different_stop_is_a_different_request(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The identity a key is compared on left out the start and the stop, so a retry that
+    asked to stop somewhere else answered the first run instead of refusing."""
+    # Arrange
+    stored = _store(workflows)
+    get_finished_run(stored.run(base=base, idempotency_key="stop-1"))
+
+    # Act and assert
+    with pytest.raises(IdempotencyConflictError):
+        stored.run(base=base, up_to="load", idempotency_key="stop-1")
+
+
+def test_a_run_from_another_project_workflow_of_the_same_name_is_refused(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """Two projects can each hold a workflow of one name. The check compared the name alone,
+    so the other project's run passed it, and the new run was then recorded under that
+    project rather than this one."""
+    # Arrange
+    Project.create("Other")
+    other = ProjectWorkflows.get("Other").add(_build(), title="First")
+    elsewhere = get_finished_run(other.run(base=base))
+    stored = _store(workflows)
+
+    # Act and assert
+    with pytest.raises(EarlierRunOfAnotherWorkflowError):
+        stored.run_from(elsewhere, "save", base=base)
+
+
+def test_a_run_from_an_earlier_version_is_recorded_on_the_version_it_runs(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The run took its version from the earlier run, so a start from a version 1 run on a
+    version 2 workflow ran version 2's graph and recorded version 1."""
+    # Arrange
+    first = _store(workflows)
+    earlier = get_finished_run(first.run(base=base))
+    second = workflows.save(
+        _build().add_variable("note", str, default=""),
+        title="Second",
+        expected_version_id=first.version.version_id,
+    )
+
+    # Act
+    run = second.run_from(earlier, "save", base=base)
+
+    # Assert
+    record = get_workflow_run_store().get(run.run_id)
+    assert record.request.workflow_version_id == second.version.version_id

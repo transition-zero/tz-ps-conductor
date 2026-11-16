@@ -80,3 +80,11 @@ def test_a_value_may_not_be_named_up_to() -> None:
     collide and raise TypeError. The reserved set grew with the field."""
     with pytest.raises(ValidationError):
         WorkflowRunCreate(values={"up_to": "years/7"})
+
+
+def test_the_four_body_fields_that_may_be_null_are_typed_for_it() -> None:
+    """OpenAPI 3.1 has no `nullable` keyword, so a schema that means null says so in its
+    type. These four accept null, and the generated client must say `| null`."""
+    asked = WorkflowRunCreate(solve_params=None, up_to=None, from_run_id=None, from_step_key=None)
+
+    assert (asked.solve_params, asked.up_to) == (None, None)
