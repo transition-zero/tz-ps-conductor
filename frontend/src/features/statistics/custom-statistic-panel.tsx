@@ -42,6 +42,7 @@ import { ExpressionReference } from "#/features/networks/expression-reference";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { syntaxRefusal } from "#/lib/expressions/syntax";
 import { shortId } from "#/lib/short-id";
+import { versionTitle } from "#/lib/version-title";
 import {
 	Alert,
 	AlertAction,
@@ -276,7 +277,14 @@ function CustomStatisticForm({
 					written = await write.mutateAsync({
 						project,
 						name: networkName,
-						data: { derived_values: derivedValues },
+						data: {
+							derived_values: derivedValues,
+							title: versionTitle(
+								editing === undefined ? "Add" : "Edit",
+								"custom statistic",
+								next.name,
+							),
+						},
 					});
 				} catch (error) {
 					const problem = readProblem(error);

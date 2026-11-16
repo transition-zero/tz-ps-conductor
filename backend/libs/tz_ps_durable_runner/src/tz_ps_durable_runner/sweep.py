@@ -9,6 +9,9 @@ and one whose workflow an older version wrote will never be recovered; the impor
 runs either again, since its staged file is still on disk. One whose workflow ended
 without recording an outcome is failed. The export sweep treats an export the same way,
 since the version it writes is still stored.
+
+A cancelled import whose outcome step failed every attempt leaves the network it saved;
+``discard_networks_of_cancelled_imports`` deletes it under the outcome step's own guard.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
     Job,
+    NetworkImport,
     Outcome,
     RecordResult,
 )
@@ -176,6 +180,33 @@ def _submit_stranded(jobs: _StrandedJobs, pending: list[_PendingJob]) -> list[st
             submitted[0],
         )
     return submitted
+
+
+def discard_networks_of_cancelled_imports(store: ImportStore, steps: ImportSteps) -> list[str]:
+    """Reads only the cancelled imports not yet marked cleaned up. One whose workflow can
+    still run is left to its outcome step: its save may not have happened yet, so finding
+    no network here would mark it cleaned up too soon."""
+    discarded = []
+    for cancelled in store.list_cancelled_to_clean_up():
+        if _can_still_run(cancelled):
+            continue
+        try:
+            steps.discard_cancelled_network(cancelled.import_id)
+        except Exception:
+            # One import must not stop the server from starting; the next start-up tries again.
+            logger.exception(
+                "the sweep could not discard the network of import %r", cancelled.import_id
+            )
+            continue
+        discarded.append(cancelled.import_id)
+    return discarded
+
+
+def _can_still_run(cancelled: NetworkImport) -> bool:
+    if cancelled.workflow_id is None:
+        return False
+    status = DBOS.get_workflow_status(cancelled.workflow_id)
+    return status is not None and _is_recoverable(status)
 
 
 def _submit_stranded_job(jobs: _StrandedJobs, pending: _PendingJob) -> bool:

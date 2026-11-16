@@ -61,4 +61,10 @@ export interface NetworkDerivedValues {
      * removes them all.
      */
   derived_values: DerivedValue[];
+  /**
+     * The saved version's title. A blank title, or one with a line break, is rejected with 422, since a version keeps only its title's first line. Left out, the title is `replace derived values`.
+     * @minLength 1
+     * @pattern ^[^\r\n]*$
+     */
+  title?: string;
 }

@@ -380,7 +380,8 @@ time axes: whatever is not per timestep. Each network's latest derived values ar
 
 - **Option A: each measure declares a base unit** (MW, MWh, currency, currency/MWh), and an
   output takes its unit from the field metadata (`parameter.py:177`). The API returns units
-  and never converts. The app scales with k, M, G or T per column; exports keep base units.
+  and never converts. The app scales with k, M, G or T per column, and columns of one unit in the built-in
+  statistics table share one scale; exports keep base units.
   "currency" stays generic.
 
 **Decided:** A, by @jdunkerley in chat (2026-10-27). Calliope's word units are shown as they

@@ -119,7 +119,7 @@ function SetWeightings({
 					await write.mutateAsync({
 						project: network.project,
 						name: network.name,
-						data: { weightings: sent },
+						data: { weightings: sent, title: "Set snapshot weightings" },
 					});
 				} catch (error) {
 					const problem = readProblem(error);
