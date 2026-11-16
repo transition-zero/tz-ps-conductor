@@ -20,17 +20,8 @@ from tz_ps_solver_pypsa.statics import (
 )
 from tz_ps_solver_support import SolvedNetwork
 
-_DISPATCH_COMPONENTS: tuple[dict[str, Any], ...] = (
-    {"component_type": "Bus", "name": "zone_1"},
-    {
-        "component_type": "Generator",
-        "name": "gas",
-        "bus": "zone_1",
-        "p_nom": 100.0,
-        "marginal_cost": 50.0,
-    },
-    {"component_type": "Load", "name": "demand", "bus": "zone_1", "p_set": 30.0},
-)
+from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
+from tests.steps.api_client import build_component_bodies
 
 
 @dataclass
@@ -61,7 +52,7 @@ def _(vocabulary_context: VocabularyContext) -> None:
 @given("a single-snapshot dispatch network")
 def _(vocabulary_context: VocabularyContext) -> None:
     network = NetworkModel(name="baseline", framework_name=tz_ps_pypsa.FRAMEWORK_NAME)
-    for attributes in _DISPATCH_COMPONENTS:
+    for attributes in build_component_bodies(SINGLE_SNAPSHOT_DISPATCH):
         # Splatted rather than passed as keywords: ComponentModel carries its attributes
         # as extras, which a keyword call cannot express to the type checker.
         network.add_or_replace(ComponentModel(**attributes))

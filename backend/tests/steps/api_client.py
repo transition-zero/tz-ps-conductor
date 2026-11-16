@@ -19,6 +19,7 @@ from tz_ps_http.app import build_app
 from tz_ps_http.routes import JSON_MEDIA_TYPE
 from tz_ps_models import HandoverKeys, ObjectKey
 
+from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH, BuiltTemplate
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
@@ -31,69 +32,6 @@ OBJECTIVE = 1500.0
 SNAPSHOT = "now"
 SNAPSHOTS = (SNAPSHOT, "later")
 DISPATCH_PER_SNAPSHOT = (30.0, 20.0)
-
-# One bus carrying a 30 MW load and a 100 MW generator priced at 50, so the objective is
-# 30 * 50 and the generator is dispatched to 30 MW.
-DISPATCH_COMPONENTS: tuple[dict[str, Any], ...] = (
-    {"component_type": "Bus", "name": "zone_1"},
-    {
-        "component_type": "Generator",
-        "name": "gas",
-        "bus": "zone_1",
-        "p_nom": 100.0,
-        "marginal_cost": 50.0,
-    },
-    {"component_type": "Load", "name": "demand", "bus": "zone_1", "p_set": 30.0},
-)
-
-EXPANSION_OBJECTIVE = 1800.0
-EXPANSION_CAPACITY = 30.0
-
-# The same bus and 30 MW load, with the generator's capacity left to the solver at 10 per
-# MW, so it builds 30 MW and the objective is 30 * 50 + 30 * 10.
-EXPANSION_COMPONENTS: tuple[dict[str, Any], ...] = (
-    {"component_type": "Bus", "name": "zone_1"},
-    {
-        "component_type": "Generator",
-        "name": "gas",
-        "bus": "zone_1",
-        "p_nom_extendable": True,
-        "capital_cost": 10.0,
-        "marginal_cost": 50.0,
-    },
-    {"component_type": "Load", "name": "demand", "bus": "zone_1", "p_set": 30.0},
-)
-
-COUPLED_OBJECTIVE = 1000.0
-COUPLED_PORT_FLOW = -5.0
-
-# An electrolyser taking power to hydrogen and recovering waste heat: a third port,
-# which PyPSA grows per network instance. 10 MW of hydrogen at 0.5 efficiency draws
-# 20 MW, so the objective is 20 * 50, and the heat port carries 0.25 * 20.
-COUPLED_COMPONENTS: tuple[dict[str, Any], ...] = (
-    {"component_type": "Bus", "name": "zone_1"},
-    {"component_type": "Bus", "name": "h2"},
-    {"component_type": "Bus", "name": "heat"},
-    {
-        "component_type": "Generator",
-        "name": "gas",
-        "bus": "zone_1",
-        "p_nom": 100.0,
-        "marginal_cost": 50.0,
-    },
-    {"component_type": "Load", "name": "d_h2", "bus": "h2", "p_set": 10.0},
-    {"component_type": "Load", "name": "d_heat", "bus": "heat", "p_set": 5.0},
-    {
-        "component_type": "Link",
-        "name": "electrolyser",
-        "bus0": "zone_1",
-        "bus1": "h2",
-        "bus2": "heat",
-        "p_nom": 100.0,
-        "efficiency": 0.5,
-        "efficiency2": 0.25,
-    },
-)
 
 _TERMINAL = ("succeeded", "failed", "cancelled")
 
@@ -225,10 +163,19 @@ def add_components(
     ]
 
 
+def build_component_bodies(template: BuiltTemplate) -> tuple[dict[str, Any], ...]:
+    return tuple(
+        {"component_type": component.component_type, "name": component.name, **component.attributes}
+        for component in template.components
+    )
+
+
 def add_dispatch_components(
     client: TestClient, project: str = PROJECT, network: str = NETWORK
 ) -> list[Response]:
-    return add_components(client, DISPATCH_COMPONENTS, project, network)
+    return add_components(
+        client, build_component_bodies(SINGLE_SNAPSHOT_DISPATCH), project, network
+    )
 
 
 def build_handover_keys(prefix: str) -> HandoverKeys:
