@@ -30,7 +30,7 @@ from tests.steps.network_file_uploads import (
 )
 from tests.support.waits import wait_until
 
-_TERMINAL_EXPORT_STATUSES = ("succeeded", "failed")
+_TERMINAL_EXPORT_STATUSES = ("succeeded", "failed", "cancelled")
 _CURRENT_VERSION = "current"
 _BREAKS_BEFORE_THE_WHOLE_FILE = "before the whole file is sent"
 _BREAKS_AT_THE_END = "as the end of the response is sent"
@@ -46,6 +46,10 @@ class HeldExports:
 
     def submit_export(self, export_id: str) -> None:
         self.export_ids.append(export_id)
+
+    def cancel_export(self, export_id: str) -> None:
+        if export_id in self.export_ids:
+            self.export_ids.remove(export_id)
 
 
 @dataclass

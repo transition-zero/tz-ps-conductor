@@ -83,3 +83,20 @@ def test_the_objects_of_an_export_the_store_never_held_are_deleted(
 
     # Assert
     assert (discarded, _list_held(space)) == (["unknown-export"], [])
+
+
+def test_a_cancelled_export_loses_what_its_own_clean_up_left(
+    space: ExportSpace, store: ExportStore
+) -> None:
+    """An outcome step that never ran leaves a cancelled export's file for this sweep."""
+    # Arrange
+    export_id = store.submit(_REQUEST).export_id
+    store.mark_running(export_id)
+    store.mark_cancelled(export_id)
+    _write_objects(space, export_id)
+
+    # Act
+    discarded = discard_ended_export_objects(space, store)
+
+    # Assert
+    assert (discarded, _list_held(space)) == ([export_id], [])

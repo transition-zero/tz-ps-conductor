@@ -16,9 +16,11 @@ from tz_ps_models import (
     ExportFailureReason,
     ExportOutcome,
     ExportRequest,
+    ExportStatus,
     FailureReason,
     NetworkExport,
     NetworkKey,
+    RecordResult,
     VersionId,
 )
 from tz_ps_ports import (
@@ -26,6 +28,8 @@ from tz_ps_ports import (
     NetworkFileFormat,
     ObjectNotFoundError,
     SeekableBinaryStream,
+    SolveCancellation,
+    SolveCancelledError,
     SolveError,
     build_log_context,
 )
@@ -33,6 +37,7 @@ from tz_ps_runner import ExportFileRecord
 
 from tz_ps_composer.errors import (
     ExportFileGoneError,
+    ExportFinishedError,
     ExportNotSucceededError,
     UnknownExportFormatError,
 )
@@ -53,8 +58,9 @@ _DISPATCH_DETAIL = "the export could not be queued to run"
 
 
 class ExportFileWriter(Protocol):
-    def write_file(self, record: ExportFileRecord) -> None:
-        """Raises ``SolveError`` with the reason the write failed."""
+    def write_file(self, record: ExportFileRecord, cancellation: SolveCancellation) -> None:
+        """Raises ``SolveError`` with the reason the write failed, and
+        ``SolveCancelledError`` once ``cancellation`` answers True."""
         ...
 
 
@@ -105,13 +111,35 @@ class NetworkExports:
     def discard_file(self, export_id: str) -> None:
         self.space.discard_file(export_id)
 
-    def mark_running(self, export_id: str) -> None:
-        self.store.mark_running(export_id)
+    def cancel(self, export_id: str) -> NetworkExport:
+        """A cancelled export is answered as it is. Raises ``ExportNotFoundError`` for an
+        unknown export, and ``ExportFinishedError`` for one that succeeded or failed. A
+        running export stops its write, and nothing it left in the object store is kept."""
+        status = self.store.mark_cancelled(export_id)
+        if status is not ExportStatus.CANCELLED:
+            raise ExportFinishedError(export_id, f"it has {status.value}")
+        cancelled = self.store.get(export_id)
+        try:
+            self.executor.cancel_export(export_id)
+        except Exception:
+            logger.exception("the executor could not take export %r off its queue", export_id)
+        self.space.discard_objects(export_id)
+        return cancelled
 
-    def write_export_file(self, export_id: str) -> ExportOutcome:
+    def mark_running(self, export_id: str) -> ExportStatus:
+        status = self.store.mark_running(export_id)
+        if status is not ExportStatus.RUNNING:
+            self.space.discard_objects(export_id)
+        return status
+
+    def write_export_file(self, export_id: str) -> ExportOutcome | None:
         request = self.store.get(export_id).request
         try:
             self._write_file(export_id, request)
+        except SolveCancelledError:
+            logger.info("export %r was cancelled while it wrote its file", export_id)
+            self.space.discard_objects(export_id)
+            return None
         except Exception as failure:
             return _build_failure(export_id, failure)
         return ExportOutcome.build_success(self.space.build_file_key(export_id))
@@ -129,10 +157,13 @@ class NetworkExports:
             file_key=self.space.build_file_key(export_id),
             log_context=build_log_context(),
         )
-        self.exporter.write_file(record)
+        self.exporter.write_file(record, _ExportCancellation(self.store, export_id))
 
     def record_outcome(self, export_id: str, outcome: ExportOutcome) -> None:
-        self.store.record_outcome(export_id, outcome)
+        if self.store.record_outcome(export_id, outcome) is RecordResult.CANCELLED:
+            # The write may have finished before the cancel landed, so its file goes too.
+            self.space.discard_objects(export_id)
+            return
         self.space.discard_input(export_id)
 
     def _submit_to_the_executor(self, submitted: NetworkExport) -> NetworkExport:
@@ -146,6 +177,24 @@ class NetworkExports:
             self.record_outcome(submitted.export_id, failure)
             return self.store.get(submitted.export_id)
         return submitted
+
+
+@dataclass(frozen=True)
+class _ExportCancellation:
+    """What the write step gives the export process, so a cancel recorded anywhere stops
+    the write."""
+
+    store: ExportStore
+    export_id: str
+
+    def is_cancelled(self) -> bool:
+        try:
+            return self.store.get(self.export_id).status is ExportStatus.CANCELLED
+        except Exception:
+            logger.warning(
+                "could not read whether export %r is cancelled", self.export_id, exc_info=True
+            )
+            return False
 
 
 def _build_failure(export_id: str, failure: Exception) -> ExportOutcome:

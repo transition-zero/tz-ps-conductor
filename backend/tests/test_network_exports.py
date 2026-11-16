@@ -13,6 +13,7 @@ import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
 from tz_ps_datawarehouse import NetworkNotFoundError
 from tz_ps_models import (
     ExportFailureReason,
+    ExportOutcome,
     ExportRequest,
     ExportStatus,
     FailureReason,
@@ -20,12 +21,13 @@ from tz_ps_models import (
     ObjectKey,
     VersionId,
 )
-from tz_ps_ports import SolveError
+from tz_ps_ports import SolveCancellation, SolveCancelledError, SolveError
 from tz_ps_runner import ExportFileRecord
 
 from tests.support.waits import wait_until
 from tz_ps_composer import Network, NetworkNotSavedError, Project, UnknownExportFormatError
 from tz_ps_composer.dependencies import build_network_exports, get_object_store
+from tz_ps_composer.errors import ExportFinishedError
 from tz_ps_composer.network_exports import NetworkExports
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "example_3.nc"
@@ -35,13 +37,20 @@ _PYPSA_NETCDF = "pypsa-netcdf"
 @dataclass
 class _HeldExports:
     export_ids: list[str] = field(default_factory=list)
+    cancelled: list[str] = field(default_factory=list)
 
     def submit_export(self, export_id: str) -> None:
         self.export_ids.append(export_id)
 
+    def cancel_export(self, export_id: str) -> None:
+        self.cancelled.append(export_id)
+
 
 class _RefusingExecutor:
     def submit_export(self, export_id: str) -> None:
+        raise RuntimeError("the queue is down")
+
+    def cancel_export(self, export_id: str) -> None:
         raise RuntimeError("the queue is down")
 
 
@@ -49,7 +58,7 @@ class _RefusingExecutor:
 class _FailingExporter:
     failure: Exception
 
-    def write_file(self, record: ExportFileRecord) -> None:
+    def write_file(self, record: ExportFileRecord, cancellation: SolveCancellation) -> None:
         raise self.failure
 
 
@@ -80,7 +89,15 @@ def _read_the_file(key: ObjectKey, directory: Path) -> pypsa.Network:
 
 def _run_the_write(exports: NetworkExports, export_id: str) -> None:
     exports.mark_running(export_id)
-    exports.record_outcome(export_id, exports.write_export_file(export_id))
+    outcome = exports.write_export_file(export_id)
+    assert outcome is not None, "the write was cancelled"
+    exports.record_outcome(export_id, outcome)
+
+
+def _write_and_read_the_failure(exports: NetworkExports, export_id: str) -> ExportOutcome:
+    outcome = exports.write_export_file(export_id)
+    assert outcome is not None, "the write was cancelled"
+    return outcome
 
 
 def test_a_submitted_export_names_the_current_version_and_the_file_name(
@@ -195,7 +212,7 @@ def test_a_version_gone_before_the_write_fails_the_export_as_version_not_found(
     export_id = _submit_directly(exports, version_id=VersionId("no-such-version"))
 
     # Act
-    outcome = exports.write_export_file(export_id)
+    outcome = _write_and_read_the_failure(exports, export_id)
 
     # Assert
     assert outcome.failure_reason is ExportFailureReason.VERSION_NOT_FOUND
@@ -208,7 +225,7 @@ def test_a_format_gone_before_the_write_fails_the_export_as_unknown_file_format(
     export_id = _submit_directly(exports, version_id=iberia, format="nonesuch-netcdf")
 
     # Act
-    outcome = exports.write_export_file(export_id)
+    outcome = _write_and_read_the_failure(exports, export_id)
 
     # Assert
     assert outcome.failure_reason is ExportFailureReason.UNKNOWN_FILE_FORMAT
@@ -229,10 +246,124 @@ def test_a_write_the_process_refuses_fails_with_the_reason_it_gave(
     export_id = _submit_directly(failing, version_id=iberia)
 
     # Act
-    outcome = failing.write_export_file(export_id)
+    outcome = _write_and_read_the_failure(failing, export_id)
 
     # Assert
     assert (outcome.failure_reason, outcome.detail) == (expected, "no")
+
+
+def _list_objects(export_id: str) -> list[ObjectKey]:
+    return list(get_object_store().iterate_keys_under(ObjectKey(f"exports/{export_id}")))
+
+
+def test_a_cancelled_export_reads_cancelled_and_leaves_nothing_in_the_object_store(
+    exports: NetworkExports, held: _HeldExports, iberia: VersionId
+) -> None:
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    exports.mark_running(export_id)
+
+    # Act
+    cancelled = exports.cancel(export_id)
+
+    # Assert
+    assert cancelled.status is ExportStatus.CANCELLED
+    assert exports.get(export_id).outcome is None
+    assert (held.cancelled, _list_objects(export_id)) == ([export_id], [])
+
+
+def test_the_outcome_of_a_cancelled_export_is_dropped_with_the_file_it_wrote(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    """A write that finished before the cancel landed leaves a file for the outcome step."""
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    exports.mark_running(export_id)
+    written = _write_and_read_the_failure(exports, export_id)
+    exports.cancel(export_id)
+
+    # Act
+    exports.record_outcome(export_id, written)
+
+    # Assert
+    assert exports.get(export_id).status is ExportStatus.CANCELLED
+    assert _list_objects(export_id) == []
+
+
+def test_a_cancelled_export_never_starts_and_its_objects_go(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    exports.cancel(export_id)
+
+    # Act
+    status = exports.mark_running(export_id)
+
+    # Assert
+    assert status is ExportStatus.CANCELLED
+    assert _list_objects(export_id) == []
+
+
+def test_a_write_a_cancel_stopped_records_no_outcome_and_leaves_nothing(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    stopped = replace(exports, exporter=_FailingExporter(SolveCancelledError()))
+    export_id = stopped.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    stopped.mark_running(export_id)
+
+    # Act
+    outcome = stopped.write_export_file(export_id)
+
+    # Assert
+    assert outcome is None
+    assert _list_objects(export_id) == []
+
+
+def test_a_succeeded_export_is_not_cancelled(exports: NetworkExports, iberia: VersionId) -> None:
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    _run_the_write(exports, export_id)
+
+    # Act / Assert
+    with pytest.raises(ExportFinishedError):
+        exports.cancel(export_id)
+
+
+def test_a_failed_export_is_not_cancelled(exports: NetworkExports, iberia: VersionId) -> None:
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    exports.record_outcome(
+        export_id, ExportOutcome.build_failure(ExportFailureReason.UNKNOWN, "no")
+    )
+
+    # Act / Assert
+    with pytest.raises(ExportFinishedError):
+        exports.cancel(export_id)
+
+
+def test_an_export_is_cancelled_though_the_executor_refuses_the_cancel(
+    iberia: VersionId,
+) -> None:
+    # Arrange
+    exports = build_network_exports(_RefusingExecutor())
+    export_id = exports.store.submit(
+        ExportRequest(
+            project="acme",
+            name="iberia",
+            version_id=iberia,
+            framework="PyPSA",
+            format=_PYPSA_NETCDF,
+            file_name="iberia.nc",
+        )
+    ).export_id
+
+    # Act
+    cancelled = exports.cancel(export_id)
+
+    # Assert
+    assert cancelled.status is ExportStatus.CANCELLED
 
 
 def test_a_network_exports_the_version_it_holds_through_the_shared_runtime(

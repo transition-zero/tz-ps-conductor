@@ -43,8 +43,14 @@ class ExportStore(Protocol):
         finished, and a repeated start keeps the first ``started_at``."""
         ...
 
+    def mark_cancelled(self, export_id: str) -> ExportStatus:
+        """Ends a queued or running export as cancelled, with no outcome, and answers the
+        status it holds after the call. A finished export is left as it is."""
+        ...
+
     def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
-        """No recorded outcome is ever replaced."""
+        """No recorded outcome is ever replaced. ``CANCELLED`` means a cancel ended the
+        export first, which is no fault."""
         ...
 
 
@@ -66,5 +72,7 @@ class AsyncExportStore(Protocol):
     async def list_pending_dispatches(self) -> list[NetworkExport]: ...
 
     async def mark_running(self, export_id: str) -> ExportStatus: ...
+
+    async def mark_cancelled(self, export_id: str) -> ExportStatus: ...
 
     async def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult: ...

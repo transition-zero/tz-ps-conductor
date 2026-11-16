@@ -366,6 +366,43 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 - A request for a file that is gone answers 410 `export-file-gone`, and the frontend
   offers to export again.
 
+### 14. Cancelling an export: **Decided**
+
+Added for #2154, after the epic's other parts were built. It mirrors the cancel of an
+import, #1946 (PR #1960), so the two jobs read alike.
+
+- **Option A: a cancel route, as an import has.** `POST /exports/{id}:cancel`
+  (`cancel_export`) answers the export with 202. `ExportStatus` gains `cancelled`.
+- **Option B: no cancel.** A user waits out an export of a large network.
+
+**Decided:** A, by @thomaschristopherking (2026-11-16).
+
+- `ExportStore.mark_cancelled` ends a queued or a running export as `cancelled`, with no
+  outcome. A finished export is left as it is, and the route answers 409
+  `export-finished`. Cancelling a cancelled export answers 202 again and changes nothing.
+- `ExportStore.record_outcome` answers `RecordResult.CANCELLED` for a cancelled export, as
+  the run store and the import store do, so an outcome a cancel refused is dropped.
+- **A running export's write stops.** The write step gives the export process a
+  cancellation that reads the export's status, as a solve's attempt reads its job's
+  (`tz_ps_runner.worker`), so `LocalProcessExporter` kills the child at its next poll
+  (`durable.cancel_poll_seconds`) and raises `SolveCancelledError`. The write step then
+  answers no outcome, and the workflow records none.
+- **Nothing a cancelled export wrote is kept.** Each of these deletes every object under
+  `exports/<id>/`, the input handover and the file alike: the cancel itself, the mark that
+  answers anything but `running`, the write step a cancel stopped, an outcome step the
+  store refused, and the start-up sweep (`discard_ended_export_objects`), which now counts
+  a cancelled export as ended. The sweep is what finishes a cancel whose own clean-up
+  never ran.
+- **Only an enqueued workflow is cancelled in DBOS.** `DbosExportExecutor.cancel_export`
+  cancels the workflow only while it waits in the queue with no recorded step, as
+  `DbosImportExecutor.cancel_import` does. A workflow that has run must keep running: its
+  outcome step is what deletes the file the write made.
+- **An export has no phase.** An import reports `reading` then `saving`, because it reads
+  a file and then saves a network in two steps; an export has one working step, so there
+  is nothing to report between the start and the end.
+- `frontend/` ends its poll on `cancelled` (`settleJob`), and the export's toast offers
+  Cancel while the export runs.
+
 ## Changes by package
 
 - `backend/libs/tz_ps_files_pypsa` (new, from `tz_ps_reader_pypsa`): the reader;
@@ -438,3 +475,10 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 | The dialogs offer only importable formats | `frontend` test: a capabilities body with one format shows only that format |
 | The menu shows one export item for each format of the framework | `frontend` test: no items when no format can export |
 | The desktop app saves the file | Manual check in the desktop app: the save dialog opens, and the file opens in PyPSA |
+| A queued export is cancelled, and never starts | BDD scenario, HTTP: 202, the export reads `cancelled` and never started, and nothing is left on its queue |
+| A running export's write stops on a cancel | BDD scenario, HTTP: the write is held until it reads the cancel, the workflow ends, and the export keeps no object |
+| An export waiting behind another is cancelled with its workflow | BDD scenario, HTTP: the second export's DBOS workflow reads `CANCELLED` |
+| A finished export is not cancelled | BDD scenario, HTTP: 409 `export-finished`, and its file still downloads |
+| An outcome a cancel refused is dropped, with the file it wrote | `tz_ps_composer` test and the store contract suite on every backend |
+| The start-up sweep finishes a cancel's clean-up | Unit test of the sweep: a cancelled export with a file loses it |
+| The export's toast offers Cancel | `frontend` test: Cancel calls the route, and the outcome says the export was cancelled |

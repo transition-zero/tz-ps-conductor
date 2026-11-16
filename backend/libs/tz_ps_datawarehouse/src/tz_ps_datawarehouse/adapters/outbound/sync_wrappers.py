@@ -521,6 +521,9 @@ class SyncExportStore:
     def mark_running(self, export_id: str) -> ExportStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(export_id))
 
+    def mark_cancelled(self, export_id: str) -> ExportStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_cancelled(export_id))
+
     def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
         return self._loop_thread.run_until_complete(self._store.record_outcome(export_id, outcome))
 

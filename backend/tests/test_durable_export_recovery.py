@@ -42,10 +42,10 @@ class RecordingExportSteps:
         self._exports = exports
         self._state_dir = state_dir
 
-    def mark_running(self, export_id: str) -> None:
-        self._exports.mark_running(export_id)
+    def mark_running(self, export_id: str) -> ExportStatus:
+        return self._exports.mark_running(export_id)
 
-    def write_export_file(self, export_id: str) -> ExportOutcome:
+    def write_export_file(self, export_id: str) -> ExportOutcome | None:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("recovered\n")
         return self._exports.write_export_file(export_id)

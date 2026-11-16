@@ -16,6 +16,7 @@ class ExportStatus(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class ExportFailureReason(StrEnum):

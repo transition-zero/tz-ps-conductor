@@ -16,6 +16,8 @@ export interface ToastEnd {
 export interface ProgressToast {
 	pending(message: string, step?: ToastEnd): void;
 	succeed(message: string, end?: ToastEnd): void;
+	// An end that is neither, such as work the user stopped.
+	finish(message: string, end?: ToastEnd): void;
 	fail(message: string, end?: ToastEnd): void;
 	dismiss(): void;
 }
@@ -30,6 +32,9 @@ export function progressToast(): ProgressToast {
 		},
 		succeed(message, end = {}) {
 			id = toast.success(message, { id, ...end });
+		},
+		finish(message, end = {}) {
+			id = toast(message, { id, ...end });
 		},
 		fail(message, end = {}) {
 			id = toast.error(message, { id, ...end });

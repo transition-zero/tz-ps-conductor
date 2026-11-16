@@ -91,6 +91,7 @@ from tz_ps_composer import (
 )
 from tz_ps_composer.errors import (
     ExportFileGoneError,
+    ExportFinishedError,
     ExportNotSucceededError,
     NetworkNotSolvedError,
 )
@@ -614,6 +615,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownFileFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
     UnknownExportFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
     ExportNotSucceededError: Problem(409, "export-not-succeeded", "Export has no file"),
+    ExportFinishedError: Problem(409, "export-finished", "Export has finished"),
     ExportFileGoneError: Problem(410, "export-file-gone", "Export file is gone"),
     UnknownMethodError: Problem(422, "unknown-method", "Unknown method"),
     CorruptRecordError: Problem(

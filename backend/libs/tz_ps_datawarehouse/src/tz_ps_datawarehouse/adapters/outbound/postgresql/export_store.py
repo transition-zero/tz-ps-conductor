@@ -117,6 +117,13 @@ class PostgresqlExportStore(AsyncExportStore):
         logger.info("export %r is running", export_id)
         return ExportStatus.RUNNING
 
+    async def mark_cancelled(self, export_id: str) -> ExportStatus:
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(_STATEMENTS.build_cancel(export_id))).rowcount:
+                return (await _get_export(connection, export_id)).status
+        logger.info("export %r is cancelled", export_id)
+        return ExportStatus.CANCELLED
+
     async def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
         advance = _STATEMENTS.build_outcome(export_id, outcome)
         async with self._engine.begin() as connection:

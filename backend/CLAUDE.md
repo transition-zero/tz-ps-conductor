@@ -793,7 +793,15 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
   `tz_ps_composer.export_process`), so the API process never imports a framework's library.
 - **An export's objects are deleted by an action, never by a clock:** its input when the
   outcome is recorded, and every object of each ended export by the start-up sweep
-  (`discard_ended_export_objects`), which runs before the durable runtime starts.
+  (`discard_ended_export_objects`), which runs before the durable runtime starts. A
+  cancelled export counts as ended, so that sweep also finishes a cancel's clean-up.
+- **A cancel is recorded before its workflow is cancelled,** as a run's is.
+  `NetworkExports.cancel` calls `ExportStore.mark_cancelled`, then
+  `ExportExecutor.cancel_export`, then deletes every object under `exports/<id>/`.
+  `DbosExportExecutor` cancels the DBOS workflow only while it waits in the queue with no
+  recorded step: a workflow that has run must keep running, because its outcome step is
+  what deletes the file the write made. A running export's write stops instead at its next
+  cancel poll, through the cancellation the write step gives the export process.
 
 ### Results
 

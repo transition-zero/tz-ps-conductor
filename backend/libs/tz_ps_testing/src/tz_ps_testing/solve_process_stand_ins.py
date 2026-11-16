@@ -433,3 +433,18 @@ def build_an_export_that_raises(
     failure: BaseException, record: ExportFileRecord, directory: Path, log: SolverLog
 ) -> PreparedExport:
     return PreparedExport(functools.partial(_raise_now, failure), record)
+
+
+def _write_until_killed(heartbeat: Path) -> None:
+    while True:
+        with heartbeat.open("a") as file:
+            file.write(".")
+        time.sleep(_BEAT_SECONDS)
+
+
+def build_an_export_that_beats_into(
+    heartbeat: Path, record: ExportFileRecord, directory: Path, log: SolverLog
+) -> PreparedExport:
+    """Writes to ``heartbeat`` until something kills the process, so a test can see that a
+    cancel stopped the write."""
+    return PreparedExport(functools.partial(_write_until_killed, heartbeat), record)

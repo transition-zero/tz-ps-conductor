@@ -1,5 +1,6 @@
 import { apiUrl } from "@tz-ps-composer/sdk/client";
 import {
+	cancelExport,
 	exportNetwork,
 	getExport,
 	getGetExportFileUrl,
@@ -7,7 +8,7 @@ import {
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import type { NetworkExport } from "@tz-ps-composer/sdk/generated/model/networkExport";
 import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
-import { readProblem } from "#/features/forms/problem";
+import { readProblem, toastProblem } from "#/features/forms/problem";
 import { type ProgressToast, progressToast } from "#/lib/progress-toast";
 import { downloadFile } from "#/lib/save-file";
 import { settleJob } from "#/lib/settle-job";
@@ -36,10 +37,23 @@ export async function exportInBackground(
 		});
 		return;
 	}
+	shown.pending(`Exporting ${name}.`, {
+		action: { label: "Cancel", onClick: () => void stopExport(accepted) },
+	});
 	try {
 		land(await settleJob(accepted, getExport), shown);
 	} catch (error) {
 		shown.fail(lostExportWords(error));
+	}
+}
+
+// Its own toast for a refusal: the click closed the progress toast, and the poll shows
+// the outcome of a cancel the server took.
+async function stopExport(accepted: NetworkExport): Promise<void> {
+	try {
+		await cancelExport(accepted.id);
+	} catch (error) {
+		toastProblem(error, `Could not cancel the export of ${accepted.name}.`);
 	}
 }
 
@@ -58,6 +72,10 @@ function land(exported: NetworkExport, shown: ProgressToast) {
 	if (exported.status === "succeeded") {
 		downloadFile(apiUrl(getGetExportFileUrl(exported.id)), exported.file_name);
 		shown.succeed(`Exported ${exported.file_name}.`);
+		return;
+	}
+	if (exported.status === "cancelled") {
+		shown.finish(`The export of ${exported.name} was cancelled.`);
 		return;
 	}
 	shown.fail(`Could not export ${exported.name}.`, {

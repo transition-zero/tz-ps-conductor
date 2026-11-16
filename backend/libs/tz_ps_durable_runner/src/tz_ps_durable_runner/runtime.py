@@ -19,6 +19,7 @@ from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
     ExportOutcome,
+    ExportStatus,
     FailureReason,
     ImportOutcome,
     Outcome,
@@ -93,7 +94,9 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 17: ImportOutcome, the recorded result of import_durably's import step, gains dropped_warnings.
 # 18: PyPSA provides optimal_energy_capacity and installed_energy_capacity.
 # 19: export_durably joins, which a process on 18 has not registered.
-APPLICATION_VERSION = "19"
+# 20: export_durably's mark-running step answers the export's status, and its write step
+#     answers None for a cancel, where a process on 19 recorded neither.
+APPLICATION_VERSION = "20"
 
 _SUFFIX_LENGTH = 8
 
@@ -532,19 +535,22 @@ def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
 
 @DBOS.workflow()
 def export_durably(export_id: str) -> None:
-    """Takes the id alone: a replay reads the request and the stored version again."""
-    _mark_export_running(export_id)
+    """Takes the id alone: a replay reads the request and the stored version again. A cancel
+    is read before the write and while it runs, and stops the export there."""
+    if _mark_export_running(export_id) is not ExportStatus.RUNNING:
+        return
     outcome = _write_export_file(export_id)
-    _record_export_outcome(export_id, outcome)
+    if outcome is not None:
+        _record_export_outcome(export_id, outcome)
 
 
 @DBOS.step()
-def _mark_export_running(export_id: str) -> None:
-    _get_export_steps().mark_running(export_id)
+def _mark_export_running(export_id: str) -> ExportStatus:
+    return _get_export_steps().mark_running(export_id)
 
 
 @DBOS.step()
-def _write_export_file(export_id: str) -> ExportOutcome:
+def _write_export_file(export_id: str) -> ExportOutcome | None:
     return _get_export_steps().write_export_file(export_id)
 
 
