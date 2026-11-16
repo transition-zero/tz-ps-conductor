@@ -67,6 +67,7 @@ msgstr "A project of that name already exists."
 msgid "About {label}"
 msgstr "About {label}"
 
+#: src/features/networks/network-menu.tsx
 #: src/features/projects/project-card.tsx
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
@@ -148,6 +149,8 @@ msgstr "Build your first network"
 msgid "Buses"
 msgstr "Buses"
 
+#: src/components/confirm-delete-dialog.tsx
+#: src/components/rename-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/runs/solve-form.tsx
 #: src/features/shell/feedback-form.tsx
@@ -213,6 +216,14 @@ msgstr "Could not cancel the solve. Try again."
 msgid "Could not create the project. Try again."
 msgstr "Could not create the project. Try again."
 
+#: src/features/networks/network-menu.tsx
+msgid "Could not delete the network. Try again."
+msgstr "Could not delete the network. Try again."
+
+#: src/features/projects/project-card.tsx
+msgid "Could not delete the project. Try again."
+msgstr "Could not delete the project. Try again."
+
 #: src/features/home/home-section.tsx
 msgid "Could not load this section."
 msgstr "Could not load this section."
@@ -220,6 +231,14 @@ msgstr "Could not load this section."
 #: src/features/runs/solve-form.tsx
 msgid "Could not read the solve options. Solve with the defaults."
 msgstr "Could not read the solve options. Solve with the defaults."
+
+#: src/features/networks/network-menu.tsx
+msgid "Could not rename the network. Try again."
+msgstr "Could not rename the network. Try again."
+
+#: src/features/projects/project-card.tsx
+msgid "Could not rename the project. Try again."
+msgstr "Could not rename the project. Try again."
 
 #: src/features/shell/restore-version.tsx
 msgid "Could not restore the version. Try again."
@@ -249,9 +268,26 @@ msgstr "Date filter input"
 msgid "Default"
 msgstr "Default"
 
+#: src/components/confirm-delete-dialog.tsx
+msgid "Delete"
+msgstr "Delete"
+
+#: src/components/confirm-delete-dialog.tsx
+msgid "Delete {name}?"
+msgstr "Delete {name}?"
+
 #: src/features/projects/project-card.tsx
 msgid "Delete project…"
 msgstr "Delete project…"
+
+#: src/features/networks/network-menu.tsx
+msgid "Delete…"
+msgstr "Delete…"
+
+#: src/features/networks/network-menu.tsx
+#: src/features/projects/project-card.tsx
+msgid "Deleted {name}"
+msgstr "Deleted {name}"
 
 #: src/features/projects/new-project-dialog.tsx
 msgid "Description"
@@ -424,6 +460,7 @@ msgstr "Like"
 msgid "Lines"
 msgstr "Lines"
 
+#: src/features/networks/network-menu.tsx
 #: src/features/shell/crumbs.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Make a copy…"
@@ -450,6 +487,7 @@ msgstr "More ways to make a network"
 msgid "Move to project…"
 msgstr "Move to project…"
 
+#: src/components/rename-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/runs/option-rows.tsx
@@ -626,9 +664,27 @@ msgstr "Recent runs"
 msgid "Remove option {number}"
 msgstr "Remove option {number}"
 
+#: src/components/rename-dialog.tsx
+msgid "Rename"
+msgstr "Rename"
+
+#: src/components/rename-dialog.tsx
+msgid "Rename network"
+msgstr "Rename network"
+
+#: src/components/rename-dialog.tsx
+msgid "Rename project"
+msgstr "Rename project"
+
+#: src/features/networks/network-menu.tsx
 #: src/features/projects/project-card.tsx
 msgid "Rename…"
 msgstr "Rename…"
+
+#: src/features/networks/network-menu.tsx
+#: src/features/projects/project-card.tsx
+msgid "Renamed to {to}"
+msgstr "Renamed to {to}"
 
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
@@ -723,6 +779,18 @@ msgstr "The solve is writing its results, so it was not cancelled."
 msgid "Theme"
 msgstr "Theme"
 
+#: src/components/confirm-delete-dialog.tsx
+msgid "This cannot be undone. The network and all its versions are removed."
+msgstr "This cannot be undone. The network and all its versions are removed."
+
+#: src/components/confirm-delete-dialog.tsx
+msgid "This cannot be undone. The project and its description are removed."
+msgstr "This cannot be undone. The project and its description are removed."
+
+#: src/components/confirm-delete-dialog.tsx
+msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
+msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
+
 #. placeholder {0}: i18n.number(n)
 #: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
@@ -731,6 +799,10 @@ msgstr "This solves v{0}, the current version of {name}."
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
+
+#: src/components/confirm-delete-dialog.tsx
+msgid "Type {typed} to confirm"
+msgstr "Type {typed} to confirm"
 
 #: src/features/projects/project-name.tsx
 msgid "Unassigned"

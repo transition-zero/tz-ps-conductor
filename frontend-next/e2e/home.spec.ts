@@ -134,3 +134,55 @@ test("New project creates a project and opens it, and Home then lists it", async
 			.getByRole("link", { name: new RegExp(`^${project}`) }),
 	).toContainText("0 networks");
 });
+
+test("a network is renamed and deleted from its row, and its project deleted from its card", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { project, network } = await solvedNetwork(request);
+	const renamed = `${network}-2030`;
+	await page.goto("/");
+	const networks = page.getByRole("region", { name: "Networks" });
+
+	// Act
+	await networks
+		.getByRole("button", { name: `Actions for ${network}` })
+		.click();
+	await page.getByRole("menuitem", { name: "Rename…" }).click();
+	const rename = page.getByRole("dialog", { name: "Rename network" });
+	await rename.getByLabel("Name").fill(renamed);
+	await rename.getByRole("button", { name: "Rename" }).click();
+
+	// Assert
+	await expect(networks.getByRole("link", { name: renamed })).toBeVisible();
+
+	// Act
+	await networks
+		.getByRole("button", { name: `Actions for ${renamed}` })
+		.click();
+	await page.getByRole("menuitem", { name: "Delete…" }).click();
+	await page
+		.getByRole("dialog", { name: `Delete ${renamed}?` })
+		.getByRole("button", { name: "Delete" })
+		.click();
+
+	// Assert
+	await expect(networks.getByRole("link", { name: renamed })).toBeHidden();
+
+	// Act
+	const card = page
+		.getByRole("region", { name: "Projects" })
+		.getByRole("link", { name: new RegExp(`^${project}`) });
+	await card.hover();
+	await page.getByRole("button", { name: `Actions for ${project}` }).click();
+	await page.getByRole("menuitem", { name: "Delete project…" }).click();
+	await page
+		.getByRole("dialog", { name: `Delete ${project}?` })
+		.getByRole("button", { name: "Delete" })
+		.click();
+
+	// Assert
+	await expect(card).toBeHidden();
+	await expect(page).toHaveURL("/");
+});

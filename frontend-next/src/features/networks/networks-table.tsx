@@ -8,6 +8,7 @@ import {
 	type DataGridColumn,
 } from "@/components/data-grid";
 import { LastSolve } from "@/features/networks/last-solve";
+import { NetworkMenu } from "@/features/networks/network-menu";
 import { UNASSIGNED } from "@/features/projects/constants";
 import { ProjectName } from "@/features/projects/project-name";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -62,11 +63,15 @@ function CountCell({ data, value, column }: Cell<number>) {
 			to="/projects/$project/networks/$name/components/$type"
 			params={{ project: data.project, name: data.name, type }}
 			title={titles[type]}
-			className="-mx-2 inline-block rounded-md px-2 py-1 leading-5 underline-offset-2 hover:bg-accent hover:underline"
+			className="-mx-2 inline-block rounded-md px-2 py-1 align-middle leading-5 underline-offset-2 hover:bg-accent hover:underline"
 		>
 			{i18n.number(value ?? 0)}
 		</Link>
 	);
+}
+
+function ActionsCell({ data }: Cell) {
+	return data ? <NetworkMenu network={data} /> : null;
 }
 
 function LastSolveCell({ data }: Cell) {
@@ -135,7 +140,15 @@ export function NetworksTable({ networks }: { networks: NetworkSummary[] }) {
 				width: 150,
 				cellRenderer: UpdatedCell,
 			},
-			{ ...PLAIN, colId: "actions", headerName: "", width: 48, minWidth: 48 },
+			{
+				...PLAIN,
+				colId: "actions",
+				headerName: "",
+				width: 48,
+				minWidth: 48,
+				cellClass: "flex items-center justify-center px-0!",
+				cellRenderer: ActionsCell,
+			},
 		];
 	}, [t, i18n]);
 
