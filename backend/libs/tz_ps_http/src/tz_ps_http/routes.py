@@ -698,7 +698,7 @@ def write_network_timesteps(
         info = projects.get(project).update_timesteps(
             name,
             body.timesteps,
-            title="replace timesteps",
+            title=body.title or "replace timesteps",
             description=_build_request_note(request),
             expected_version_id=if_match,
             snapshot_weightings=(
@@ -736,7 +736,7 @@ def write_network_constraints(
         info = projects.get(project).update_constraints(
             name,
             [_build_custom_constraint(sent) for sent in body.constraints],
-            title="replace constraints",
+            title=body.title or "replace constraints",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -795,7 +795,7 @@ def write_network_snapshot_weightings(
         info = projects.get(project).update_snapshot_weightings(
             name,
             _build_weighting_values(body.weightings),
-            title="replace snapshot weightings",
+            title=body.title or "replace snapshot weightings",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -836,7 +836,7 @@ def write_network_derived_values(
         info = projects.get(project).update_derived_values(
             name,
             [DerivedValue.model_validate(sent.model_dump()) for sent in body.derived_values],
-            title="replace derived values",
+            title=body.title or "replace derived values",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -3568,6 +3568,25 @@ def get_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schema
     return _build_import_resource(imports.get(import_id), imports.projects)
 
 
+@router.post(
+    "/imports/{id}:cancel",
+    operation_id="cancel_import",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.NetworkImport,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["imports"],
+    description=(
+        "Cancel a queued or running import. The import reads as `cancelled` at once; a "
+        "running one stops before its next step and deletes any network it saved, which is "
+        "why the answer is 202. Cancelling a cancelled import changes nothing. An import "
+        "that succeeded or failed, or whose saved network holds a version another write "
+        "added, is refused with 409 `import-finished`."
+    ),
+)
+def cancel_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schemas.NetworkImport:
+    return _build_import_resource(imports.cancel(import_id), imports.projects)
+
+
 # -- exports -----------------------------------------------------------------
 
 OCTET_STREAM_MEDIA_TYPE = "application/octet-stream"
@@ -3729,6 +3748,7 @@ def _build_import_resource(
     return schemas.NetworkImport(
         id=imported.import_id,
         status=imported.status,
+        phase=imported.phase,
         project=serialize_project_name(request.project),
         name=request.name,
         framework=request.framework,

@@ -6,14 +6,18 @@ export function SubtitledHeader({
 	subtitle,
 	hint,
 	end,
+	wrap = false,
 }: CustomInnerHeaderProps & {
 	subtitle?: string;
 	hint?: string;
 	end?: ReactNode;
+	wrap?: boolean;
 }) {
 	const title = (
 		<span className="flex min-w-0 flex-col leading-tight" title={hint}>
-			<span className="truncate">{displayName}</span>
+			<span className={wrap ? "whitespace-normal text-[11px]" : "truncate"}>
+				{displayName}
+			</span>
 			{subtitle !== undefined && (
 				<span className="truncate text-[11px] text-muted-foreground">
 					{subtitle}

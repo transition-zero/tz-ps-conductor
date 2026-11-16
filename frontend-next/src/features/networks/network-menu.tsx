@@ -1,0 +1,109 @@
+import { useLingui } from "@lingui/react/macro";
+import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
+import {
+	useDeleteNetwork,
+	useUpdateNetwork,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { useState } from "react";
+import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { RenameDialog } from "@/components/rename-dialog";
+import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { problemOf } from "@/lib/errors";
+import { Button } from "@/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu";
+import { CopyIcon, EllipsisIcon, PencilIcon, Trash2Icon } from "@/ui/icons";
+import { toast } from "@/ui/toast";
+
+export function NetworkMenu({ network }: { network: NetworkSummary }) {
+	const { t } = useLingui();
+	const [sheet, setSheet] = useState<"rename" | "delete">();
+	const updateNetwork = useUpdateNetwork();
+	const deleteNetwork = useDeleteNetwork();
+	const refresh = useRefreshLists();
+	const { project, name } = network;
+
+	const rename = async (to: string) => {
+		try {
+			await updateNetwork.mutateAsync({ project, name, data: { name: to } });
+		} catch (error) {
+			void refresh();
+			return (
+				problemOf(error)?.detail ?? t`Could not rename the network. Try again.`
+			);
+		}
+		toast.add({ title: t`Renamed to ${to}`, type: "success" });
+		void refresh();
+	};
+
+	const remove = async () => {
+		try {
+			await deleteNetwork.mutateAsync({ project, name });
+		} catch (error) {
+			void refresh();
+			return (
+				problemOf(error)?.detail ?? t`Could not delete the network. Try again.`
+			);
+		}
+		toast.add({ title: t`Deleted ${name}`, type: "success" });
+		void refresh();
+	};
+
+	return (
+		<>
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					render={
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label={t`Actions for ${name}`}
+						/>
+					}
+				>
+					<EllipsisIcon />
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end" className="w-48">
+					<DropdownMenuItem onClick={() => setSheet("rename")}>
+						<PencilIcon />
+						{t`Rename…`}
+					</DropdownMenuItem>
+					<DropdownMenuItem
+						onClick={() => useMakeCopy.getState().open({ project, name })}
+					>
+						<CopyIcon />
+						{t`Make a copy…`}
+					</DropdownMenuItem>
+					<DropdownMenuSeparator />
+					<DropdownMenuItem
+						variant="destructive"
+						onClick={() => setSheet("delete")}
+					>
+						<Trash2Icon />
+						{t`Delete…`}
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<RenameDialog
+				open={sheet === "rename"}
+				onOpenChange={() => setSheet(undefined)}
+				kind="network"
+				name={name}
+				onRename={rename}
+			/>
+			<ConfirmDeleteDialog
+				open={sheet === "delete"}
+				onOpenChange={() => setSheet(undefined)}
+				kind="network"
+				name={name}
+				onDelete={remove}
+			/>
+		</>
+	);
+}

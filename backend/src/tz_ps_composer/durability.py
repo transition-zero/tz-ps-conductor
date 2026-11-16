@@ -19,6 +19,7 @@ from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
     build_workflows_url,
+    discard_networks_of_cancelled_imports,
     mark_stranded_jobs_failed,
     start_durable_runtime,
     stop_durable_runtime,
@@ -65,13 +66,13 @@ def start_durable_runner(
 ) -> Runner:
     """Starting also fails whatever jobs the previous process left with no workflow to
     run them, which is what a bump of the pinned application version leaves behind,
-    submits again the imports and exports it stopped before enqueueing, and fails those
-    whose workflow ended without an outcome. Before any of that it deletes what each ended
-    export left in the object store, its file included. It then queues the measures
-    backfill, which gives each run the measures its framework declares and its version
-    lacks, unless ``submits_measures_backfill`` is False: a caller that waits on a backfill
-    submits its own, since a second one queued behind the start-up's finds nothing left
-    to do."""
+    submits again the imports and exports it stopped before enqueueing, fails those whose
+    workflow ended without an outcome, and deletes the network a cancelled import saved and
+    its outcome step did not delete. Before any of that it deletes what each ended export
+    left in the object store, its file included. It then queues the measures backfill,
+    which gives each run the measures its framework declares and its version lacks, unless
+    ``submits_measures_backfill`` is False: a caller that waits on a backfill submits its
+    own, since a second one queued behind the start-up's finds nothing left to do."""
     handover = HandoverSpace(
         dependencies.object_store, build_solved_network_writer(dependencies.storage)
     )
@@ -105,6 +106,7 @@ def start_durable_runner(
     mark_stranded_jobs_failed(dependencies.runs, runner)
     submit_stranded_imports(dependencies.import_store, dependencies.imports)
     submit_stranded_exports(dependencies.export_store, dependencies.exports)
+    discard_networks_of_cancelled_imports(dependencies.import_store, dependencies.imports)
     discard_orphan_handovers(handover, dependencies.runs)
     if submits_measures_backfill:
         _submit_the_measures_backfill(dependencies.networks)

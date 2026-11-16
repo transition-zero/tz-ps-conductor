@@ -7,7 +7,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration
 from tz_ps_datawarehouse.adapters.outbound.sqlite.import_store import SqliteImportStore
 from tz_ps_models import ImportRequest
 
-_REVISION_BEFORE_THE_FORMAT = "0020"
+_REVISION_BEFORE_THE_FORMAT = "0022"
 
 
 def _configuration(database_url: str) -> Config:

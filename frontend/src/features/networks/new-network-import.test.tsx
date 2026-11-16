@@ -1314,6 +1314,35 @@ test("a landed import sends network_imported once, succeeded, with no name", asy
 	});
 });
 
+test("an import cancelled elsewhere stops polling, reads as cancelled, and sends network_imported once, cancelled", async () => {
+	// Arrange
+	pollEveryTick();
+	const track = startUserpilot();
+	arrangeImport(
+		QUEUED,
+		networkImport("i-1", {
+			status: "cancelled",
+			finished_at: "2026-10-09T09:00:02Z",
+		}),
+	);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"The import was cancelled.",
+	);
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "cancelled",
+	});
+});
+
 test("a failed import sends network_imported once, failed, with its reason", async () => {
 	// Arrange
 	pollEveryTick();

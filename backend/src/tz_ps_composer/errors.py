@@ -183,6 +183,13 @@ class FileTooLargeError(ComposerError):
         self.max_bytes = max_bytes
 
 
+class ImportFinishedError(ComposerError):
+    def __init__(self, import_id: str, reason: str) -> None:
+        super().__init__(f"import {import_id!r} cannot be cancelled: {reason}")
+        self.import_id = import_id
+        self.reason = reason
+
+
 class StorageRootInUseError(ComposerError):
     def __init__(self, root: Path) -> None:
         super().__init__(

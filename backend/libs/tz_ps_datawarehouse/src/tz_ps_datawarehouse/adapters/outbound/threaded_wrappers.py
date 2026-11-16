@@ -305,8 +305,19 @@ class ThreadedNetworkWarehouse:
             self._networks.rename, key, new_name, expected_version_id=expected_version_id
         )
 
-    async def delete(self, key: NetworkKey) -> None:
-        await to_thread(self._networks.delete, key)
+    async def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
+        await to_thread(
+            self._networks.delete,
+            key,
+            expected_version_id=expected_version_id,
+            expected_import_id=expected_import_id,
+        )
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         await to_thread(self._networks.delete_version, key, version_id)
@@ -441,8 +452,20 @@ class ThreadedImportStore:
     async def list_pending_dispatches(self) -> list[NetworkImport]:
         return await to_thread(self._store.list_pending_dispatches)
 
+    async def list_cancelled_to_clean_up(self) -> list[NetworkImport]:
+        return await to_thread(self._store.list_cancelled_to_clean_up)
+
     async def mark_running(self, import_id: str) -> ImportStatus:
         return await to_thread(self._store.mark_running, import_id)
+
+    async def mark_saving(self, import_id: str) -> ImportStatus:
+        return await to_thread(self._store.mark_saving, import_id)
+
+    async def mark_cancelled(self, import_id: str) -> ImportStatus:
+        return await to_thread(self._store.mark_cancelled, import_id)
+
+    async def mark_cleaned_up(self, import_id: str) -> None:
+        await to_thread(self._store.mark_cleaned_up, import_id)
 
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return await to_thread(self._store.record_outcome, import_id, outcome)

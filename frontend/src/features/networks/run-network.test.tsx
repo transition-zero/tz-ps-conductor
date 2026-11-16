@@ -2457,6 +2457,22 @@ test("Run… puts Method on top at the default method, with that method's option
 	expect(dialog.queryByLabelText("X tol")).not.toBeInTheDocument();
 });
 
+test("an option shows the label the server gave it, and its name where it gave none", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+
+	// Act
+	await choose(dialog, "Method", "Power flow");
+
+	// Assert
+	expect(await dialog.findByLabelText("Tolerance")).toBeVisible();
+	expect(dialog.queryByLabelText("X tol")).not.toBeInTheDocument();
+	expect(dialog.getByRole("checkbox", { name: "Use seed" })).toBeVisible();
+});
+
 test("Method's help button shows the chosen method's description", async () => {
 	// Arrange
 	arrangeNetwork();
@@ -2625,8 +2641,8 @@ test("a repeat of the same method and options is refused, while another method o
 	expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled();
 
 	// Act
-	await userEvent.clear(dialog.getByLabelText("X tol"));
-	await userEvent.type(dialog.getByLabelText("X tol"), "0.001");
+	await userEvent.clear(dialog.getByLabelText("Tolerance"));
+	await userEvent.type(dialog.getByLabelText("Tolerance"), "0.001");
 
 	// Assert
 	expect(

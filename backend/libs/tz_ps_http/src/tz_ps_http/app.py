@@ -66,6 +66,7 @@ from tz_ps_composer import (
     CurrentVersionCannotBeDeletedError,
     DuplicateComponentError,
     FileTooLargeError,
+    ImportFinishedError,
     InvalidComponentAttributesError,
     LastVersionError,
     MalformedSeriesChangeError,
@@ -633,6 +634,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     UnsupportedImportFileError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     FileTooLargeError: Problem(413, "file-too-large", "File too large"),
+    ImportFinishedError: Problem(409, "import-finished", "Import has finished"),
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"
     ),

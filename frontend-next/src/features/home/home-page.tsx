@@ -1,15 +1,28 @@
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { NewProjectDialog } from "@/features/projects/new-project-dialog";
 import { useScrolledPast } from "@/hooks/use-scrolled-past";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { FolderPlusIcon } from "@/ui/icons";
 import { NewNetworkButton } from "./new-network-button";
-import { RecentProjects } from "./recent-projects";
+import { RecentNetworks, recentNetworksQueryOptions } from "./recent-networks";
+import { RecentProjects, recentProjectsQueryOptions } from "./recent-projects";
 import { RecentRuns } from "./recent-runs";
+import { StartCards } from "./start-cards";
+import { isShownProject } from "./utils";
 
 export function HomePage() {
 	const { t } = useLingui();
 	const scrolledPast = useScrolledPast();
+	const [creatingProject, setCreatingProject] = useState(false);
+	const networks = useQuery(recentNetworksQueryOptions()).data;
+	const projects = useQuery(recentProjectsQueryOptions()).data;
+	const firstVisit =
+		networks?.items.length === 0 &&
+		projects !== undefined &&
+		!projects.items.some(isShownProject);
 
 	return (
 		<div>
@@ -32,7 +45,11 @@ export function HomePage() {
 					</h1>
 					<div className="flex items-center gap-3">
 						<NewNetworkButton />
-						<Button variant="outline" disabled className="bg-card">
+						<Button
+							variant="outline"
+							className="bg-card"
+							onClick={() => setCreatingProject(true)}
+						>
 							<FolderPlusIcon />
 							{t`New project`}
 						</Button>
@@ -40,9 +57,20 @@ export function HomePage() {
 				</div>
 			</header>
 			<div className="mx-auto flex max-w-7xl flex-col gap-10 px-8 pb-8">
-				<RecentRuns />
-				<RecentProjects />
+				{firstVisit ? (
+					<StartCards />
+				) : (
+					<>
+						<RecentRuns />
+						<RecentProjects />
+						<RecentNetworks />
+					</>
+				)}
 			</div>
+			<NewProjectDialog
+				open={creatingProject}
+				onOpenChange={setCreatingProject}
+			/>
 		</div>
 	);
 }
