@@ -213,9 +213,17 @@ machine's `jq` build being fussy. It is not: it reproduces on `main` for anyone.
 blamed on the local toolchain deserves one check against `main` before it is written off.
 
 ## 4. What exists now
-57 sub-issues designed and created across seven epics that had none, built as stacked
-draft pull requests on seven correctly based stacks. Five epics built in full: milestones
-3, 5, 7, 8 and 9.
+**66 sub-issues** designed and created across seven epics that had none, built as stacked
+draft pull requests on seven correctly based stacks. **The building is finished.** Sixty-five
+sub-issues have an open rung, and the sixty-sixth, #2035 of milestone 6, is recorded as
+blocked by that epic's own brief rather than built.
+
+**Three milestones are reviewed in full**, meaning every rung has had a CodeRabbit review
+and every finding is answered: **milestone 4** (eight rungs, 17 findings), **milestone 9**
+(eight rungs, six rated Low and two Minimal) and **milestone 3** (eight rungs, 23 inline
+threads and none unresolved). The other five are in review. Four rungs have never been
+reviewed at all: #2037 and #2044 of milestone 7, #2077 of milestone 5, and #2079 of
+milestone 8, which CodeRabbit has refused three times for rate limits.
 
 - **Milestone 6** is rebuilt without the CFE case study. Its vocabulary is now plain:
   `tz_ps_workflow_supply`, `add_consumer`, `set_import_share`, "the consumer", "the supply
@@ -269,6 +277,16 @@ draft pull requests on seven correctly based stacks. Five epics built in full: m
   `skipped`. The only backend evidence for 123 open pull requests is the local run each
   workspace did and reported. This is the repository's design, not a fault, but it means a
   green checks page on a rung says nothing about its tests.
+
+  Milestone 3 counted the whole picture on its own stack: **3 of 12 checks run and 9 skip**
+  on a draft whose base is not `main`, and the nine are tests, lint, maintainability, e2e,
+  check and trufflehog. Each pull request body says so. So "reviewed in full" above means
+  reviewed, and it does not mean tested in CI.
+- **Some workspaces apply no `merge-risk` label on purpose, so its absence proves nothing.**
+  Milestone 3 applies none, because a label goes stale the moment a fix moves a head and its
+  last round moved three heads. Its verdicts are in the inline threads and in
+  `epic-1437-review.md`. Judge a rung by a walkthrough comment carrying a `coveredCommitId`
+  that matches its head, never by the label or by its absence.
 - **Three workspaces stalled for hours and nothing raised it.** Milestones 4 and 5 sat
   still for eleven hours and milestone 8 for three, each because a turn ended with no
   pacemaker. What found it was not idleness, which can be a workspace correctly waiting its
