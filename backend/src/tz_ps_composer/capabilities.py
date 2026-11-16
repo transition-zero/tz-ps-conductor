@@ -25,7 +25,7 @@ class Capability:
 
 
 @dataclass(frozen=True)
-class AdvertisedFormat:
+class SupportedFileFormat:
     format: str
     framework: str
     title: str
@@ -36,7 +36,7 @@ class AdvertisedFormat:
 
 @dataclass(frozen=True)
 class NetworkFilesCapability(Capability):
-    formats: tuple[AdvertisedFormat, ...]
+    formats: tuple[SupportedFileFormat, ...]
 
 
 @dataclass(frozen=True)
@@ -84,17 +84,17 @@ def build_run_measures(keeps_run_values: bool) -> Capability:
 
 
 def build_network_files(formats: Iterable[NetworkFileFormat]) -> NetworkFilesCapability:
-    advertised = tuple(
+    supported = tuple(
         found
-        for found in map(_build_advertised_format, formats)
+        for found in map(_build_supported_file_format, formats)
         if found.can_import or found.can_export
     )
-    if advertised:
+    if supported:
         return NetworkFilesCapability(
             True,
             CapabilityReason.CONFIGURED,
             "This server can import or export each of these network files.",
-            advertised,
+            supported,
         )
     return NetworkFilesCapability(
         False,
@@ -105,8 +105,8 @@ def build_network_files(formats: Iterable[NetworkFileFormat]) -> NetworkFilesCap
     )
 
 
-def _build_advertised_format(file_format: NetworkFileFormat) -> AdvertisedFormat:
-    return AdvertisedFormat(
+def _build_supported_file_format(file_format: NetworkFileFormat) -> SupportedFileFormat:
+    return SupportedFileFormat(
         format=file_format.format,
         framework=file_format.framework,
         title=file_format.title,

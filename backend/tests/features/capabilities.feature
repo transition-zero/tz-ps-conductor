@@ -120,8 +120,8 @@ Feature: What this server can do
     When the capabilities are read
     Then the network file format "example-netcdf" can import and cannot export
 
-  Scenario: A format whose class only reads files that are not safe to upload is not listed
-    Given an installed file package that advertises a format "example-yaml" whose class only reads files that are not safe to upload
+  Scenario: A format whose class only reads files that name other files is not listed
+    Given an installed file package that advertises a format "example-yaml" whose class only reads files that name other files
     And a running API against an empty versioned warehouse
     When the capabilities are read
     Then the API answers 200

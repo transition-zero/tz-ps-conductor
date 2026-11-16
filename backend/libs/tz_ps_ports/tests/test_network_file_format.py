@@ -18,7 +18,7 @@ class _Described:
     framework = "Example"
     title = "Example NetCDF"
     file_extension = ".nc"
-    is_upload_safe = True
+    is_self_contained = True
 
 
 class _Reader(_Described):
@@ -35,7 +35,7 @@ class _ReaderWithoutATitle:
     format = "example-netcdf"
     framework = "Example"
     file_extension = ".nc"
-    is_upload_safe = True
+    is_self_contained = True
 
     def read(self, path: Path) -> Any:
         return path

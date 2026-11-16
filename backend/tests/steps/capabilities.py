@@ -72,7 +72,7 @@ def _install_format_package(
 
 
 def _build_format_class(file_format: str, members: str) -> str:
-    is_upload_safe = not file_format.endswith("-yaml")
+    is_self_contained = not file_format.endswith("-yaml")
     extension = ".yaml" if file_format.endswith("-yaml") else ".nc"
     header = textwrap.dedent(
         f"""\
@@ -81,7 +81,7 @@ def _build_format_class(file_format: str, members: str) -> str:
             framework = "Example"
             title = "Example"
             file_extension = {extension!r}
-            is_upload_safe = {is_upload_safe!r}
+            is_self_contained = {is_self_contained!r}
         """
     )
     return header + members
@@ -90,7 +90,7 @@ def _build_format_class(file_format: str, members: str) -> str:
 @given(
     parsers.re(
         r'an installed file package that advertises a format "(?P<file_format>[^"]+)" whose class '
-        r"(?P<ability>reads and writes|only reads|only reads files that are not safe to upload)$"
+        r"(?P<ability>reads and writes|only reads|only reads files that name other files)$"
     )
 )
 def _(

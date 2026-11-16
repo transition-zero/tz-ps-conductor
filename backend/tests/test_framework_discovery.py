@@ -298,7 +298,7 @@ def test_importing_or_loading_a_network_by_framework_name_discovers_the_framewor
             framework = "PyPSA"
             title = "PyPSA NetCDF"
             file_extension = ".nc"
-            is_upload_safe = True
+            is_self_contained = True
 
             def read(self, path):
                 return pypsa.Network(str(path))

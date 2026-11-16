@@ -58,7 +58,7 @@ def _list_mistyped_attributes(advertised: NetworkFileFormat) -> list[str]:
 
 
 def can_import_over_http(file_format: NetworkFileFormat) -> bool:
-    return isinstance(file_format, NetworkFileReader) and file_format.is_upload_safe
+    return isinstance(file_format, NetworkFileReader) and file_format.is_self_contained
 
 
 def can_export(file_format: NetworkFileFormat) -> bool:

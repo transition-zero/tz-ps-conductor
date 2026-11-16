@@ -12,7 +12,7 @@ class CalliopeNetCDF:
     framework = "Calliope"
     title = "Calliope NetCDF"
     file_extension = ".nc"
-    is_upload_safe = True
+    is_self_contained = True
 
     def read(self, path: Path) -> ReadModel:
         return read_netcdf_model(path)
@@ -24,7 +24,7 @@ class CalliopeYaml:
     title = "Calliope model.yaml"
     file_extension = ".yaml"
     # Calliope reads every file that a model.yaml names, anywhere on the disk.
-    is_upload_safe = False
+    is_self_contained = False
 
     def read(self, path: Path) -> ReadModel:
         # Imported here, not at the top, so the API process does not import Calliope.

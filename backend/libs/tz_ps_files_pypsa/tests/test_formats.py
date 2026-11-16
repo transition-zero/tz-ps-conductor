@@ -17,7 +17,7 @@ def test_the_pypsa_netcdf_format_is_described_once() -> None:
         described.framework,
         described.title,
         described.file_extension,
-        described.is_upload_safe,
+        described.is_self_contained,
     ) == ("pypsa-netcdf", "PyPSA", "PyPSA NetCDF", ".nc", True)
 
 

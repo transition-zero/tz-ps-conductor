@@ -24,7 +24,7 @@ class NetworkFileFormat(Protocol):
     title: str
     file_extension: str
     """With its leading dot, as ``".nc"``."""
-    is_upload_safe: bool
+    is_self_contained: bool
     """False when a read can open other files that the file names."""
 
 

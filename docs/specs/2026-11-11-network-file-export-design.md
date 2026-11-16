@@ -212,7 +212,7 @@ class NetworkFileFormat(Protocol):
     framework: str         # "PyPSA"
     title: str             # "PyPSA NetCDF"
     file_extension: str    # ".nc"
-    is_upload_safe: bool   # False for calliope-yaml (decision 11)
+    is_self_contained: bool   # False for calliope-yaml (decision 11)
 
 class NetworkFileReader(NetworkFileFormat, Protocol):
     def read(self, path: Path) -> Any: ...
@@ -225,7 +225,7 @@ class PyPSANetCDF:     # in tz_ps_files_pypsa; implements both
     framework = "PyPSA"
     title = "PyPSA NetCDF"
     file_extension = ".nc"
-    is_upload_safe = True
+    is_self_contained = True
     def read(self, path: Path) -> Any: ...
     def write(self, model: NetworkModel, path: Path) -> None: ...
 ```
@@ -337,7 +337,7 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 **Decided:** A, by @thomaschristopherking ([answers](https://github.com/transition-zero/tz-ps-composer/issues/1659#issuecomment-6802824542)).
 
 - A second format, `calliope-yaml`, implements `NetworkFileReader` only, and has
-  `is_upload_safe = False`. The HTTP import refuses YAML
+  `is_self_contained = False`. The HTTP import refuses YAML
   (`backend/src/tz_ps_composer/network_imports.py:150-154`), because a `model.yaml` makes
   Calliope read every file that it names.
 - `GET /capabilities` does not list it. A notebook still reads a `model.yaml` through

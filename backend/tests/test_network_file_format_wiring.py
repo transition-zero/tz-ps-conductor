@@ -123,7 +123,7 @@ class _MistypedFormat:
     framework = "Example"
     title = "Example"
     file_extension = ".nc"
-    is_upload_safe = True
+    is_self_contained = True
 
 
 class _Mistyped:

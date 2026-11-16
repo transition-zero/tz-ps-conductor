@@ -29,7 +29,7 @@ def test_each_calliope_format_is_described_once(
         file_format.framework,
         file_format.title,
         file_format.file_extension,
-        file_format.is_upload_safe,
+        file_format.is_self_contained,
     ) == described
 
 

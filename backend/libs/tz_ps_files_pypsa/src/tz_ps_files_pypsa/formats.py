@@ -11,7 +11,7 @@ class PyPSANetCDF:
     framework = "PyPSA"
     title = "PyPSA NetCDF"
     file_extension = ".nc"
-    is_upload_safe = True
+    is_self_contained = True
 
     def read(self, path: Path) -> ReadNetwork:
         return load_pypsa_network(path)
