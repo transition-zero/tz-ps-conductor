@@ -567,7 +567,6 @@ msgstr "New network"
 msgid "New project"
 msgstr "New project"
 
-#: src/features/networks/make-copy-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
 msgid "New Project"
 msgstr "New Project"
@@ -840,10 +839,6 @@ msgstr "To"
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
-
-#: src/features/projects/project-name.tsx
-msgid "Unassigned"
-msgstr "Unassigned"
 
 #: src/features/networks/networks-table.tsx
 msgid "Updated"

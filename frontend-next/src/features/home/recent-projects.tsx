@@ -13,7 +13,6 @@ import {
 	HomeSectionHeader,
 	HomeSectionTitle,
 } from "./home-section";
-import { isShownProject } from "./utils";
 
 const MAX_PROJECTS = 6;
 const PLACEHOLDERS = Array.from({ length: 3 }, (_, i) => `project-${i}`);
@@ -27,7 +26,7 @@ export const recentProjectsQueryOptions = () =>
 export function RecentProjects() {
 	const { t } = useLingui();
 	const { data, error } = useQuery(recentProjectsQueryOptions());
-	const shown = data?.items.filter(isShownProject).slice(0, MAX_PROJECTS);
+	const shown = data?.items.slice(0, MAX_PROJECTS);
 	if (shown?.length === 0) return null;
 	return (
 		<HomeSection>
