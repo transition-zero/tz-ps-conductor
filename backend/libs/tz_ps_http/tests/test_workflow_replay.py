@@ -254,15 +254,15 @@ def test_a_refusal_of_the_builder_names_the_path_in_the_form() -> None:
 def test_an_annotated_tuple_parameter_converts_as_a_plain_one_does() -> None:
     """``get_annotations`` keeps the ``Annotated`` wrapper, so a dispatch on ``get_origin``
     sees ``Annotated`` and skips every conversion branch."""
-    converted = workflow_replay._convert(["a", "b"], Annotated[tuple[str, str], Field()])
+    converted = workflow_replay._build_conversion(["a", "b"], Annotated[tuple[str, str], Field()])
 
-    assert converted == workflow_replay._convert(["a", "b"], tuple[str, str])
+    assert converted == workflow_replay._build_conversion(["a", "b"], tuple[str, str])
 
 
 def test_an_annotated_enum_parameter_converts_as_a_plain_one_does() -> None:
-    converted = workflow_replay._convert("continue", Annotated[OnInfeasible, Field()])
+    converted = workflow_replay._build_conversion("continue", Annotated[OnInfeasible, Field()])
 
-    assert converted == workflow_replay._convert("continue", OnInfeasible)
+    assert converted == workflow_replay._build_conversion("continue", OnInfeasible)
 
 
 def test_a_list_of_models_converts_each_member() -> None:
@@ -270,7 +270,7 @@ def test_a_list_of_models_converts_each_member() -> None:
     builder then refused the whole list."""
     given: JsonValue = [{"component_type": "Generator", "name": "gas"}]
 
-    converted = workflow_replay._convert(given, list[ComponentId])
+    converted = workflow_replay._build_conversion(given, list[ComponentId])
 
     assert converted.is_converted
     assert converted.value == [ComponentId(component_type="Generator", name="gas")]
