@@ -142,6 +142,14 @@ def test_the_unassigned_project_takes_a_description(projects: ProjectWarehouse) 
     assert projects.get("").project.description == "old work"
 
 
+def test_create_refuses_the_unassigned_project_before_anything_read_it(
+    projects: ProjectWarehouse,
+) -> None:
+    # Act
+    with pytest.raises(ProjectAlreadyExistsError):
+        projects.create(ProjectModel(name=""))
+
+
 def test_the_unassigned_project_can_be_deleted_when_it_holds_no_networks(
     projects: ProjectWarehouse,
 ) -> None:
