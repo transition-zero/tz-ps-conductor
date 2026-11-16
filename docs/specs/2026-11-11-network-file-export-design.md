@@ -340,8 +340,9 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
   `is_self_contained = False`. The HTTP import refuses YAML
   (`backend/src/tz_ps_composer/network_imports.py:150-154`), because a `model.yaml` makes
   Calliope read every file that it names.
-- `GET /capabilities` does not list it. A notebook still reads a `model.yaml` through
-  `Network.load_network_file`.
+- `GET /capabilities` lists it with `can_import` and `can_export` false, so a client can
+  tell a file it refuses from a file nothing reads. A notebook still reads a `model.yaml`
+  through `Network.load_network_file`.
 
 ### 12. The names of the file packages: **Decided**
 
@@ -417,7 +418,7 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 | --- | --- |
 | An installed file package's format is in `GET /capabilities` | BDD scenario, HTTP: the body lists `pypsa-netcdf` with `can_import` and `can_export` |
 | `can_import` and `can_export` follow the Protocols that a class implements | BDD scenario, HTTP: a test package that advertises a reader-only class shows `can_export` false, and is gone when it is removed |
-| `calliope-yaml` is not in the list | BDD scenario, HTTP, `@calliope` |
+| `calliope-yaml` is in the list, and imports and exports nothing | BDD scenario, HTTP, `@calliope` |
 | A PyPSA export opens in PyPSA and holds the version | `tz_ps_files_pypsa` test: write a network, open it with `pypsa.Network`, compare components, inputs, series and timesteps |
 | A PyPSA export keeps the constraints across a new import | BDD scenario: import a file with constraints, export it, import the export, compare the constraints |
 | A solved PyPSA version exports its results and objective | `tz_ps_files_pypsa` test: `p_nom_opt`, `p` and `objective` are in the file |
