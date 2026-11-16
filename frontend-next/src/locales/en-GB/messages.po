@@ -47,6 +47,10 @@ msgstr "{name} changed since you opened this, and could not be read again."
 msgid "{name} changed since you opened this, so nothing was solved."
 msgstr "{name} changed since you opened this, so nothing was solved."
 
+#: src/features/projects/new-project-dialog.tsx
+msgid "{name} created"
+msgstr "{name} created"
+
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
@@ -54,6 +58,10 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 #: src/features/runs/run-status-label.tsx
 msgid "{s}s"
 msgstr "{s}s"
+
+#: src/features/projects/new-project-dialog.tsx
+msgid "A project of that name already exists."
+msgstr "A project of that name already exists."
 
 #: src/features/runs/help-tooltip.tsx
 msgid "About {label}"
@@ -140,6 +148,7 @@ msgstr "Build your first network"
 msgid "Buses"
 msgstr "Buses"
 
+#: src/features/projects/new-project-dialog.tsx
 #: src/features/runs/solve-form.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
@@ -200,6 +209,10 @@ msgstr "Copy a network…"
 msgid "Could not cancel the solve. Try again."
 msgstr "Could not cancel the solve. Try again."
 
+#: src/features/projects/new-project-dialog.tsx
+msgid "Could not create the project. Try again."
+msgstr "Could not create the project. Try again."
+
 #: src/features/home/home-section.tsx
 msgid "Could not load this section."
 msgstr "Could not load this section."
@@ -215,6 +228,10 @@ msgstr "Could not restore the version. Try again."
 #: src/features/runs/solve-form.tsx
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
+
+#: src/features/projects/new-project-dialog.tsx
+msgid "Create project"
+msgstr "Create project"
 
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
@@ -235,6 +252,10 @@ msgstr "Default"
 #: src/features/projects/project-card.tsx
 msgid "Delete project…"
 msgstr "Delete project…"
+
+#: src/features/projects/new-project-dialog.tsx
+msgid "Description"
+msgstr "Description"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Dislike"
@@ -430,6 +451,7 @@ msgid "Move to project…"
 msgstr "Move to project…"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/new-project-dialog.tsx
 #: src/features/runs/option-rows.tsx
 msgid "Name"
 msgstr "Name"
@@ -468,8 +490,13 @@ msgid "New network"
 msgstr "New network"
 
 #: src/features/home/home-page.tsx
+#: src/features/projects/new-project-dialog.tsx
 msgid "New project"
 msgstr "New project"
+
+#: src/features/projects/new-project-dialog.tsx
+msgid "New Project"
+msgstr "New Project"
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
@@ -761,6 +788,10 @@ msgstr "Visualisation"
 #: src/features/shell/feedback-form.tsx
 msgid "What happened, and what did you expect?"
 msgstr "What happened, and what did you expect?"
+
+#: src/features/projects/new-project-dialog.tsx
+msgid "What question this project answers."
+msgstr "What question this project answers."
 
 #: src/features/shell/feedback-form.tsx
 msgid "What would you like to be able to do?"

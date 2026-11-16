@@ -1,5 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { NewProjectDialog } from "@/features/projects/new-project-dialog";
 import { useScrolledPast } from "@/hooks/use-scrolled-past";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -14,6 +16,7 @@ import { isShownProject } from "./utils";
 export function HomePage() {
 	const { t } = useLingui();
 	const scrolledPast = useScrolledPast();
+	const [creatingProject, setCreatingProject] = useState(false);
 	const networks = useQuery(recentNetworksQueryOptions()).data;
 	const projects = useQuery(recentProjectsQueryOptions()).data;
 	const firstVisit =
@@ -42,7 +45,11 @@ export function HomePage() {
 					</h1>
 					<div className="flex items-center gap-3">
 						<NewNetworkButton />
-						<Button variant="outline" disabled className="bg-card">
+						<Button
+							variant="outline"
+							className="bg-card"
+							onClick={() => setCreatingProject(true)}
+						>
 							<FolderPlusIcon />
 							{t`New project`}
 						</Button>
@@ -60,6 +67,10 @@ export function HomePage() {
 					</>
 				)}
 			</div>
+			<NewProjectDialog
+				open={creatingProject}
+				onOpenChange={setCreatingProject}
+			/>
 		</div>
 	);
 }
