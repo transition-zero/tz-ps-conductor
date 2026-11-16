@@ -110,6 +110,24 @@ function label(at: number): string {
 	return `${iso.slice(0, 10)} ${iso.slice(11, 16)}${seconds === "00" ? "" : `:${seconds}`}`;
 }
 
+/** A label in the app's form, `YYYY-MM-DD HH:MM`, with seconds only when not zero; text that is not a plain label is returned as it is. */
+export function timestepLabel(value: string): string {
+	const at = parseLabel(value);
+	if (at === undefined) {
+		return value;
+	}
+	const fraction = LABEL.exec(value)?.[7];
+	return fraction === undefined
+		? label(at)
+		: `${new Date(at).toISOString().slice(0, 19).replace("T", " ")}.${fraction}`;
+}
+
+/** Equal for two labels `isSameTimestep` counts the same, so a set of labels can be matched in one pass. */
+export function timestepKey(value: string): string {
+	const at = parseLabel(value);
+	return at === undefined ? value : `${at}.${fractionOf(value)}`;
+}
+
 /** Whether two axes name the same timesteps: by text, or as the same date and time in any form. */
 export function isSameTimestep(first: string, second: string): boolean {
 	if (first === second) {

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from tests.steps.api_client import build_client, build_client_on
 from tests.steps.api_lifecycle import LifecycleContext, _body, _start
 from tests.steps.framework_description import FrameworkReadContext, _first_etag, _send
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
+from tz_ps_composer import dependencies
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 CAPABILITIES_URL = "/api/capabilities"
@@ -28,6 +30,19 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
     _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
+@given(
+    parsers.parse(
+        "a running API whose config names no warehouse kind and holds the warehouse settings "
+        "{settings}, on a machine without git"
+    )
+)
+def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, settings: str) -> None:
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name: None if name == "git" else which(name))
+    storage = {"warehouse_settings": json.loads(settings)}
+    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, storage))
 
 
 @given("a running API whose config names no warehouse kind, on a machine with git")
@@ -60,7 +75,7 @@ def _(
 ) -> None:
     storage = {
         "warehouse_kind": WarehouseKind.POSTGRESQL.value,
-        "warehouse_url": request.getfixturevalue("postgresql_url"),
+        "warehouse_settings": {"url": request.getfixturevalue("postgresql_url")},
     }
     _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, storage))
 
@@ -79,7 +94,7 @@ def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkRead
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
 ) -> None:
     client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
@@ -118,3 +133,34 @@ def _(lifecycle_context: LifecycleContext, reason: str) -> None:
 @then(parsers.parse('the run measures detail is "{detail}"'))
 def _(lifecycle_context: LifecycleContext, detail: str) -> None:
     assert _body(lifecycle_context)["run_measures"]["detail"] == detail
+
+
+@given("a running API against an empty versioned warehouse, with no workflow engine")
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+) -> None:
+    """No package announces the engine, as an image without `tz-ps-workflow` leaves it."""
+    monkeypatch.setattr(dependencies, "discover_workflow_runs", lambda *_: None)
+    _start(
+        lifecycle_context,
+        build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend["versioned"]),
+    )
+
+
+@then(parsers.parse('workflow runs are available, because "{reason}"'))
+def _(lifecycle_context: LifecycleContext, reason: str) -> None:
+    runs = _body(lifecycle_context)["workflow_runs"]
+    assert (runs["is_available"], runs["reason"]) == (True, reason), runs
+
+
+@then(parsers.parse('workflow runs are not available, because "{reason}"'))
+def _(lifecycle_context: LifecycleContext, reason: str) -> None:
+    runs = _body(lifecycle_context)["workflow_runs"]
+    assert (runs["is_available"], runs["reason"]) == (False, reason), runs
+
+
+@then(parsers.parse('the workflow runs detail is "{detail}"'))
+def _(lifecycle_context: LifecycleContext, detail: str) -> None:
+    assert _body(lifecycle_context)["workflow_runs"]["detail"] == detail

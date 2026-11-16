@@ -3,7 +3,7 @@ guard on the current version."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, NamedTuple, Protocol
@@ -64,6 +64,7 @@ class VersionFields:
     timesteps: tuple[str, ...]
     constraints: tuple[Mapping[str, Any], ...]
     derived_values: tuple[Mapping[str, Any], ...]
+    snapshot_weightings: Mapping[str, Sequence[float]] | None
     authoring_run_id: str | None = None
     authoring_attempt_id: str | None = None
     restored_from: VersionId | None = None
@@ -255,6 +256,7 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "timesteps": list(fields.timesteps),
         "constraints": [dict(constraint) for constraint in fields.constraints],
         "derived_values": [dict(held) for held in fields.derived_values],
+        "snapshot_weightings": _serialize_snapshot_weightings(fields.snapshot_weightings),
         "authoring_run_id": fields.authoring_run_id,
         "authoring_attempt_id": fields.authoring_attempt_id,
         "restored_from": fields.restored_from,
@@ -262,6 +264,15 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "authoring_import_id": fields.authoring_import_id,
         **_serialize_authoring_step(fields.authoring_step),
     }
+
+
+def _serialize_snapshot_weightings(
+    weightings: Mapping[str, Sequence[float]] | None,
+) -> dict[str, list[float]] | None:
+    """NULL while every weighting is 1, as a version saved before the column holds."""
+    if not weightings:
+        return None
+    return {name: list(values) for name, values in weightings.items()}
 
 
 def _serialize_authoring_step(step: AuthoringStep | None) -> dict[str, str]:
@@ -354,6 +365,8 @@ async def update_current_version(
             NETWORK.c.network_id == network.network_id,
             NETWORK.c.current_version_number == expected,
         )
-        .values(current_version_number=written.version_number)
+        .values(
+            current_version_number=written.version_number, current_created_at=written.created_at
+        )
     )
     return bool((await connection.execute(statement)).rowcount)

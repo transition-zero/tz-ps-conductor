@@ -68,6 +68,7 @@ import type {
   Framework,
   FrameworkMeasures,
   FrameworkPage,
+  RunMethodPage,
   SolveOptionPage,
   StandardTypePage,
   WorkflowStepPage
@@ -79,6 +80,7 @@ import {
   getGetFrameworkMeasuresResponseMock,
   getGetFrameworkResponseMock,
   getListFrameworkComponentTypesResponseMock,
+  getListFrameworkMethodsResponseMock,
   getListFrameworkSolveOptionsResponseMock,
   getListFrameworkStandardTypesResponseMock,
   getListFrameworksResponseMock,
@@ -172,6 +174,18 @@ export const getListFrameworkSolveOptionsMockHandler = (overrideResponse?: Solve
   }, options)
 }
 
+export const getListFrameworkMethodsMockHandler = (overrideResponse?: RunMethodPage | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<RunMethodPage> | RunMethodPage), options?: RequestHandlerOptions) => {
+  return http.get<{ framework: string }>('*/frameworks/:framework/methods', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListFrameworkMethodsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getGetFrameworkConstraintVocabularyMockHandler = (overrideResponse?: ConstraintVocabulary | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<ConstraintVocabulary> | ConstraintVocabulary), options?: RequestHandlerOptions) => {
   return http.get<{ framework: string }>('*/frameworks/:framework/constraint-vocabulary', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
 
@@ -203,6 +217,7 @@ export const getRegistryMock = () => [
   getGetFrameworkComponentTypeMockHandler(),
   getListFrameworkStandardTypesMockHandler(),
   getListFrameworkSolveOptionsMockHandler(),
+  getListFrameworkMethodsMockHandler(),
   getGetFrameworkConstraintVocabularyMockHandler(),
   getGetFrameworkMeasuresMockHandler()
 ]

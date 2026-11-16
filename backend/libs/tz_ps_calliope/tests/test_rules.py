@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import pytest
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.rules import list_network_problems
 from tz_ps_models import ComponentModel, NetworkModel
+from tz_ps_models.errors import InvalidNetworkValuesError
 
 from tz_ps_composer import Network
 
@@ -123,3 +125,51 @@ def test_a_custom_tech_input_naming_nodes_is_reported() -> None:
     )
 
     assert _locate(network) == ["Tech.ccgt.custom_cap[nodes=north]"]
+
+
+_TWO_TIMESTEPS = ["2020-01-01 00:00", "2020-01-01 01:00"]
+
+
+@pytest.mark.parametrize("weights", [[1.0, 5.0], 5.0], ids=["series", "constant"])
+def test_a_timestep_weight_other_than_1_is_refused(weights: float | list[float]) -> None:
+    network = Network("model", "calliope")
+    network.timesteps = _TWO_TIMESTEPS
+    network.add_component("Global", "global", timestep_weights=weights)
+
+    with pytest.raises(InvalidNetworkValuesError) as refused:
+        network.validate()
+
+    assert [(problem.location, problem.message) for problem in refused.value.problems] == [
+        ("Global.global.timestep_weights", "a Calliope network weighs every timestep 1")
+    ]
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    [{"timestep_weights": [1.0, 1.0]}, {"timestep_weights": 1.0}, {}],
+    ids=["series", "constant", "absent"],
+)
+def test_timestep_weights_of_1_pass(attributes: dict[str, object]) -> None:
+    network = Network("model", "calliope")
+    network.timesteps = _TWO_TIMESTEPS
+    network.add_component("Global", "global", **attributes)
+
+    assert _locate(network) == []
+
+
+@pytest.mark.parametrize("weights", ["1", True], ids=["text", "boolean"])
+def test_a_generic_global_holding_timestep_weights_of_another_kind_is_reported(
+    weights: object,
+) -> None:
+    model = NetworkModel(name="model", framework_name="calliope")
+    model.set_components(
+        [
+            ComponentModel.model_validate(
+                {"component_type": "Global", "name": "global", "timestep_weights": weights}
+            )
+        ]
+    )
+
+    assert [problem.location for problem in list_network_problems(model)] == [
+        "Global.global.timestep_weights"
+    ]

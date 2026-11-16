@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 import inspect
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -29,6 +29,14 @@ _KEYWORDLESS_KINDS: Final = {
 class StepArguments:
     positional: tuple[object, ...]
     keywords: dict[str, object]
+
+
+@dataclass(frozen=True)
+class WrittenCall:
+    """The one form a generated call takes."""
+
+    positional: tuple[object, ...]
+    keywords: tuple[tuple[str, object], ...]
 
 
 @dataclass(frozen=True)
@@ -68,6 +76,67 @@ def bind_arguments(step_call: StepCall) -> dict[str, object]:
     signature = inspect.signature(step_call.function)
     bound = _build_bound_arguments(signature, step_call)
     return dict(_iterate_named_values(signature, bound))
+
+
+def build_written_call(call: StepCall) -> WrittenCall:
+    """Binds the call to the step's signature, so two calls that differ only in the form of
+    their arguments are written one way: see decision 14 of #1438."""
+    signature = inspect.signature(call.function)
+    bound = _build_bound_arguments(signature, call)
+    last = _find_last_positional_index(signature, bound)
+    places = {name: index for index, name in enumerate(signature.parameters)}
+    positional = _build_positional_values(signature, bound, places, last)
+    return WrittenCall(positional, _build_keyword_values(signature, bound, places, last))
+
+
+def _find_last_positional_index(signature: inspect.Signature, bound: inspect.BoundArguments) -> int:
+    """The last parameter written by position. A positional-only parameter must be, and so
+    must every parameter before a ``*`` parameter the call gives members for, or a keyword
+    argument would come before a positional one. Otherwise only the input is."""
+    parameters = list(signature.parameters.values())
+    for index, parameter in reversed(list(enumerate(parameters))):
+        if parameter.kind is inspect.Parameter.VAR_POSITIONAL and bound.arguments.get(
+            parameter.name
+        ):
+            return index
+        if parameter.kind is inspect.Parameter.POSITIONAL_ONLY:
+            return index
+    return 0 if parameters and parameters[0].kind in _POSITIONAL else -1
+
+
+def _build_positional_values(
+    signature: inspect.Signature,
+    bound: inspect.BoundArguments,
+    places: Mapping[str, int],
+    last: int,
+) -> tuple[object, ...]:
+    values: list[object] = []
+    for name, value in bound.arguments.items():
+        if places[name] > last:
+            continue
+        if signature.parameters[name].kind is inspect.Parameter.VAR_POSITIONAL:
+            values.extend(value)
+        else:
+            values.append(value)
+    return tuple(values)
+
+
+def _build_keyword_values(
+    signature: inspect.Signature,
+    bound: inspect.BoundArguments,
+    places: Mapping[str, int],
+    last: int,
+) -> tuple[tuple[str, object], ...]:
+    """A ``**`` entry comes last, in name order, so the order of a client's JSON object never
+    reaches the text."""
+    named: list[tuple[str, object]] = []
+    entries: dict[str, object] = {}
+    for name, value in bound.arguments.items():
+        if signature.parameters[name].kind is inspect.Parameter.VAR_KEYWORD:
+            entries = dict(value)
+        elif places[name] > last:
+            named.append((name, value))
+    return (*named, *sorted(entries.items()))
 
 
 def iterate_bound_arguments(call: StepCall) -> Iterator[BoundArgument]:

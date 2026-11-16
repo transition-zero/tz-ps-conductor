@@ -278,6 +278,7 @@ def test_a_replayed_submission_of_the_solve_gets_the_same_run(tmp_path: Path) ->
     prefix = f"workflow-run/{run.run_id}/solve"
     framework = Project.get("Demo").get_network("one-bus").framework_name
     request = RunRequest(
+        method="optimize",
         input=HandoverInput(framework=framework, keys=build_handover_keys(f"{prefix}/input")),
         target=HandoverTarget(keys=build_handover_keys_with_run_values(f"{prefix}/output")),
     )
@@ -374,6 +375,7 @@ def _submit_the_solve_before_targets_named_run_values(run_id: str) -> str:
     network = Project.get("Demo").get_network("one-bus")
     network.write_handover(build_handover_keys(f"{prefix}/input"))
     request = RunRequest(
+        method="optimize",
         input=HandoverInput(
             framework=network.framework_name, keys=build_handover_keys(f"{prefix}/input")
         ),

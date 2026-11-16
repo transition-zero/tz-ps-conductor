@@ -87,6 +87,7 @@ import type {
   ListRunsParams,
   MeasureQuery,
   NetworkDerivedValues,
+  NetworkMethodPage,
   Run,
   RunComparison,
   RunComparisonQuery,
@@ -120,6 +121,235 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
+export const getListNetworkMethodsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/methods`
+}
+
+/**
+ * Each method the network's framework declares, in the order
+ * list_framework_methods lists them, with whether a run of it can start from
+ * the network's latest version. A method that cannot names, as its `reason`,
+ * the first of its preconditions the version does not meet: the same slug
+ * create_run refuses a run of that method with (`method-not-applicable`).
+ * @summary Say which methods can run on the network's latest version.
+ */
+export const listNetworkMethods = async (project: string,
+    name: string, options?: Parameters<typeof customFetch>[1]): Promise<NetworkMethodPage> => {
+
+  return customFetch<NetworkMethodPage>(getListNetworkMethodsUrl(project,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListNetworkMethodsQueryKey = (project: string,
+    name: string,) => {
+    return [
+    `/projects/${project}/networks/${name}/methods`
+    ] as const;
+    }
+
+
+export const getListNetworkMethodsQueryOptions = <TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListNetworkMethodsQueryKey(project,name);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listNetworkMethods>>> = ({ signal }) => listNetworkMethods(project,name, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListNetworkMethodsQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworkMethods>>>
+export type ListNetworkMethodsQueryError = ErrorType<Error>
+
+
+/**
+ * Each method the network's framework declares, in the order
+ * list_framework_methods lists them, with whether a run of it can start from
+ * the network's latest version. A method that cannot names, as its `reason`,
+ * the first of its preconditions the version does not meet: the same slug
+ * create_run refuses a run of that method with (`method-not-applicable`).
+ * @summary Say which methods can run on the network's latest version.
+ */
+export function useListNetworkMethods<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listNetworkMethods>>,
+          TError,
+          Awaited<ReturnType<typeof listNetworkMethods>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each method the network's framework declares, in the order
+ * list_framework_methods lists them, with whether a run of it can start from
+ * the network's latest version. A method that cannot names, as its `reason`,
+ * the first of its preconditions the version does not meet: the same slug
+ * create_run refuses a run of that method with (`method-not-applicable`).
+ * @summary Say which methods can run on the network's latest version.
+ */
+export function useListNetworkMethods<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listNetworkMethods>>,
+          TError,
+          Awaited<ReturnType<typeof listNetworkMethods>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each method the network's framework declares, in the order
+ * list_framework_methods lists them, with whether a run of it can start from
+ * the network's latest version. A method that cannot names, as its `reason`,
+ * the first of its preconditions the version does not meet: the same slug
+ * create_run refuses a run of that method with (`method-not-applicable`).
+ * @summary Say which methods can run on the network's latest version.
+ */
+export function useListNetworkMethods<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each method the network's framework declares, in the order
+ * list_framework_methods lists them, with whether a run of it can start from
+ * the network's latest version. A method that cannot names, as its `reason`,
+ * the first of its preconditions the version does not meet: the same slug
+ * create_run refuses a run of that method with (`method-not-applicable`).
+ * @summary Say which methods can run on the network's latest version.
+ */
+export function useListNetworkMethods<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListNetworkMethodsQueryOptions(project,name,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListNetworkMethodsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListNetworkMethodsQueryKey(project,name);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listNetworkMethods>>> = ({ signal }) => listNetworkMethods(project,name, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListNetworkMethodsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworkMethods>>>
+export type ListNetworkMethodsSuspenseQueryError = ErrorType<Error>
+
+
+/**
+ * Each method the network's framework declares, in the order
+ * list_framework_methods lists them, with whether a run of it can start from
+ * the network's latest version. A method that cannot names, as its `reason`,
+ * the first of its preconditions the version does not meet: the same slug
+ * create_run refuses a run of that method with (`method-not-applicable`).
+ * @summary Say which methods can run on the network's latest version.
+ */
+export function useListNetworkMethodsSuspense<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each method the network's framework declares, in the order
+ * list_framework_methods lists them, with whether a run of it can start from
+ * the network's latest version. A method that cannot names, as its `reason`,
+ * the first of its preconditions the version does not meet: the same slug
+ * create_run refuses a run of that method with (`method-not-applicable`).
+ * @summary Say which methods can run on the network's latest version.
+ */
+export function useListNetworkMethodsSuspense<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each method the network's framework declares, in the order
+ * list_framework_methods lists them, with whether a run of it can start from
+ * the network's latest version. A method that cannot names, as its `reason`,
+ * the first of its preconditions the version does not meet: the same slug
+ * create_run refuses a run of that method with (`method-not-applicable`).
+ * @summary Say which methods can run on the network's latest version.
+ */
+export function useListNetworkMethodsSuspense<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each method the network's framework declares, in the order
+ * list_framework_methods lists them, with whether a run of it can start from
+ * the network's latest version. A method that cannot names, as its `reason`,
+ * the first of its preconditions the version does not meet: the same slug
+ * create_run refuses a run of that method with (`method-not-applicable`).
+ * @summary Say which methods can run on the network's latest version.
+ */
+export function useListNetworkMethodsSuspense<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListNetworkMethodsSuspenseQueryOptions(project,name,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getCreateRunUrl = (project: string,
     name: string,) => {
 
@@ -144,9 +374,11 @@ export const getCreateRunUrl = (project: string,
  * run and starts no further attempt; submit again without the key to run
  * the network once more.
  *
- * The optional body's `solve_params` chooses how the network is solved, from
- * the options list_framework_solve_options publishes for its framework. Left
- * out, or empty, the run is solved with the framework's defaults.
+ * The optional body's `method` names one of the methods list_framework_methods
+ * publishes for its framework; left out, the run takes the framework's default
+ * method. Its `solve_params` chooses how the network is solved, from that
+ * method's options. Left out, or empty, the run is solved with the method's
+ * defaults.
  *
  * Send an `If-Match` naming the version to solve, as the confirmation that
  * led to the run showed it. While that version is still the network's
@@ -221,6 +453,31 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateRunMutationVariables = {project: string;name: string;data?: RunCreate}
 
     /**
+ * Queues an optimisation run for the network and returns
+ * immediately with the run's id. Poll GET /runs/{id} until the
+ * status is terminal, then retrieve GET /runs/{id}/results.
+ *
+ * A run is the solve itself, not one attempt at it: a retried attempt
+ * reports under the same id, and results attach to the run.
+ *
+ * Send an Idempotency-Key to make a retry safe: a replay returns 202 and
+ * the original run rather than queueing a second one. The body carries
+ * that run's current status, so a replay is not a byte-for-byte repeat of
+ * the first response. A replay of a run that failed returns that failed
+ * run and starts no further attempt; submit again without the key to run
+ * the network once more.
+ *
+ * The optional body's `method` names one of the methods list_framework_methods
+ * publishes for its framework; left out, the run takes the framework's default
+ * method. Its `solve_params` chooses how the network is solved, from that
+ * method's options. Left out, or empty, the run is solved with the method's
+ * defaults.
+ *
+ * Send an `If-Match` naming the version to solve, as the confirmation that
+ * led to the run showed it. While that version is still the network's
+ * current version the run solves it, and the run's `network.version_id`
+ * names it; otherwise the answer is 412 and no run is queued. Left out, the
+ * run solves whatever version is current when the request is read.
  * @summary Submit an asynchronous optimisation run.
  */
 export const useCreateRun = <TError = ErrorType<Error>,
@@ -301,6 +558,15 @@ export type ListRunsQueryResult = NonNullable<Awaited<ReturnType<typeof listRuns
 export type ListRunsQueryError = ErrorType<Error>
 
 
+/**
+ * One page of the runs, newest first. `project` keeps one project's runs, and
+ * `network` beside it one network's. A run is listed under the names its network
+ * has now: a project or network renamed since the run was submitted lists it under
+ * the new name and no longer under the old. A run keeps the names it was submitted
+ * under in its own body, and a run whose network has since been deleted is still
+ * listed, under the names it last had.
+ * @summary List the runs this deployment is tracking.
+ */
 export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
  params: undefined |  ListRunsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -311,6 +577,15 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One page of the runs, newest first. `project` keeps one project's runs, and
+ * `network` beside it one network's. A run is listed under the names its network
+ * has now: a project or network renamed since the run was submitted lists it under
+ * the new name and no longer under the old. A run keeps the names it was submitted
+ * under in its own body, and a run whose network has since been deleted is still
+ * listed, under the names it last had.
+ * @summary List the runs this deployment is tracking.
+ */
 export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
  params?: ListRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -321,14 +596,28 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One page of the runs, newest first. `project` keeps one project's runs, and
+ * `network` beside it one network's. A run is listed under the names its network
+ * has now: a project or network renamed since the run was submitted lists it under
+ * the new name and no longer under the old. A run keeps the names it was submitted
+ * under in its own body, and a run whose network has since been deleted is still
+ * listed, under the names it last had.
+ * @summary List the runs this deployment is tracking.
+ */
 export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
  params?: ListRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * One page of the runs, newest first. `project` keeps one project's runs, and
+ * `network` beside it one network's. A run is listed under the names its network
+ * has now: a project or network renamed since the run was submitted lists it under
+ * the new name and no longer under the old. A run keeps the names it was submitted
+ * under in its own body, and a run whose network has since been deleted is still
+ * listed, under the names it last had.
  * @summary List the runs this deployment is tracking.
  */
-
 export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
  params?: ListRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -368,22 +657,54 @@ export type ListRunsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof 
 export type ListRunsSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * One page of the runs, newest first. `project` keeps one project's runs, and
+ * `network` beside it one network's. A run is listed under the names its network
+ * has now: a project or network renamed since the run was submitted lists it under
+ * the new name and no longer under the old. A run keeps the names it was submitted
+ * under in its own body, and a run whose network has since been deleted is still
+ * listed, under the names it last had.
+ * @summary List the runs this deployment is tracking.
+ */
 export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
  params: undefined |  ListRunsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
- params?: ListRunsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One page of the runs, newest first. `project` keeps one project's runs, and
+ * `network` beside it one network's. A run is listed under the names its network
+ * has now: a project or network renamed since the run was submitted lists it under
+ * the new name and no longer under the old. A run keeps the names it was submitted
+ * under in its own body, and a run whose network has since been deleted is still
+ * listed, under the names it last had.
+ * @summary List the runs this deployment is tracking.
+ */
 export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
  params?: ListRunsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * One page of the runs, newest first. `project` keeps one project's runs, and
+ * `network` beside it one network's. A run is listed under the names its network
+ * has now: a project or network renamed since the run was submitted lists it under
+ * the new name and no longer under the old. A run keeps the names it was submitted
+ * under in its own body, and a run whose network has since been deleted is still
+ * listed, under the names it last had.
  * @summary List the runs this deployment is tracking.
  */
-
+export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
+ params?: ListRunsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One page of the runs, newest first. `project` keeps one project's runs, and
+ * `network` beside it one network's. A run is listed under the names its network
+ * has now: a project or network renamed since the run was submitted lists it under
+ * the new name and no longer under the old. A run keeps the names it was submitted
+ * under in its own body, and a run whose network has since been deleted is still
+ * listed, under the names it last had.
+ * @summary List the runs this deployment is tracking.
+ */
 export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
  params?: ListRunsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -479,6 +800,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CompareRunsMutationVariables = {data: RunComparisonQuery}
 
     /**
+ * Reads each run's measures as `POST /runs/{id}/measures:query` does and its
+ * network's current derived values as `GET /runs/{id}/derived-values` does,
+ * then lines them up by name, derived values ignoring case. Writes nothing.
  * @summary Compare the measures and derived values of completed runs.
  */
 export const useCompareRuns = <TError = ErrorType<Error>,
@@ -546,6 +870,7 @@ export type GetRunQueryResult = NonNullable<Awaited<ReturnType<typeof getRun>>>
 export type GetRunQueryError = ErrorType<Error>
 
 
+/** @summary Get a run's status. */
 export function useGetRun<TData = Awaited<ReturnType<typeof getRun>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRun>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -556,6 +881,7 @@ export function useGetRun<TData = Awaited<ReturnType<typeof getRun>>, TError = E
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a run's status. */
 export function useGetRun<TData = Awaited<ReturnType<typeof getRun>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRun>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -566,14 +892,12 @@ export function useGetRun<TData = Awaited<ReturnType<typeof getRun>>, TError = E
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a run's status. */
 export function useGetRun<TData = Awaited<ReturnType<typeof getRun>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRun>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get a run's status.
- */
-
+/** @summary Get a run's status. */
 export function useGetRun<TData = Awaited<ReturnType<typeof getRun>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRun>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -613,22 +937,22 @@ export type GetRunSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof ge
 export type GetRunSuspenseQueryError = ErrorType<Error>
 
 
+/** @summary Get a run's status. */
 export function useGetRunSuspense<TData = Awaited<ReturnType<typeof getRun>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRun>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a run's status. */
 export function useGetRunSuspense<TData = Awaited<ReturnType<typeof getRun>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRun>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a run's status. */
 export function useGetRunSuspense<TData = Awaited<ReturnType<typeof getRun>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRun>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get a run's status.
- */
-
+/** @summary Get a run's status. */
 export function useGetRunSuspense<TData = Awaited<ReturnType<typeof getRun>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRun>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -708,6 +1032,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CancelRunMutationVariables = {id: string}
 
     /**
+ * The run reads as `cancelled` at once, and starts no further attempt and writes no result version. A solve that runs now stops within a second or so, which is why the answer is 202. Cancelling a cancelled run changes nothing and answers 202 again.
  * @summary Cancel a queued or running run.
  */
 export const useCancelRun = <TError = ErrorType<Error>,
@@ -797,6 +1122,13 @@ export type GetRunLogInfiniteQueryResult = NonNullable<Awaited<ReturnType<typeof
 export type GetRunLogInfiniteQueryError = ErrorType<Error>
 
 
+/**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
+ * @summary Read the solver's output for a run, from a cursor.
+ */
 export function useGetRunLogInfinite<TData = InfiniteData<Awaited<ReturnType<typeof getRunLog>>, GetRunLogParams['after']>, TError = ErrorType<Error>>(
  id: string,
     params: undefined |  GetRunLogParams, options: { query:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData, QueryKey, GetRunLogParams['after']>> & Pick<
@@ -808,6 +1140,13 @@ export function useGetRunLogInfinite<TData = InfiniteData<Awaited<ReturnType<typ
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
+ * @summary Read the solver's output for a run, from a cursor.
+ */
 export function useGetRunLogInfinite<TData = InfiniteData<Awaited<ReturnType<typeof getRunLog>>, GetRunLogParams['after']>, TError = ErrorType<Error>>(
  id: string,
     params?: GetRunLogParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData, QueryKey, GetRunLogParams['after']>> & Pick<
@@ -819,15 +1158,25 @@ export function useGetRunLogInfinite<TData = InfiniteData<Awaited<ReturnType<typ
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
+ * @summary Read the solver's output for a run, from a cursor.
+ */
 export function useGetRunLogInfinite<TData = InfiniteData<Awaited<ReturnType<typeof getRunLog>>, GetRunLogParams['after']>, TError = ErrorType<Error>>(
  id: string,
     params?: GetRunLogParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData, QueryKey, GetRunLogParams['after']>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
  * @summary Read the solver's output for a run, from a cursor.
  */
-
 export function useGetRunLogInfinite<TData = InfiniteData<Awaited<ReturnType<typeof getRunLog>>, GetRunLogParams['after']>, TError = ErrorType<Error>>(
  id: string,
     params?: GetRunLogParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData, QueryKey, GetRunLogParams['after']>>, request?: SecondParameter<typeof customFetch>}
@@ -869,6 +1218,13 @@ export type GetRunLogQueryResult = NonNullable<Awaited<ReturnType<typeof getRunL
 export type GetRunLogQueryError = ErrorType<Error>
 
 
+/**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
+ * @summary Read the solver's output for a run, from a cursor.
+ */
 export function useGetRunLog<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
  id: string,
     params: undefined |  GetRunLogParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>> & Pick<
@@ -880,6 +1236,13 @@ export function useGetRunLog<TData = Awaited<ReturnType<typeof getRunLog>>, TErr
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
+ * @summary Read the solver's output for a run, from a cursor.
+ */
 export function useGetRunLog<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
  id: string,
     params?: GetRunLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>> & Pick<
@@ -891,15 +1254,25 @@ export function useGetRunLog<TData = Awaited<ReturnType<typeof getRunLog>>, TErr
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
+ * @summary Read the solver's output for a run, from a cursor.
+ */
 export function useGetRunLog<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
  id: string,
     params?: GetRunLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
  * @summary Read the solver's output for a run, from a cursor.
  */
-
 export function useGetRunLog<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
  id: string,
     params?: GetRunLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -941,25 +1314,49 @@ export type GetRunLogSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof
 export type GetRunLogSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
+ * @summary Read the solver's output for a run, from a cursor.
+ */
 export function useGetRunLogSuspense<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
  id: string,
     params: undefined |  GetRunLogParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetRunLogSuspense<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
- id: string,
-    params?: GetRunLogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
+ * @summary Read the solver's output for a run, from a cursor.
+ */
 export function useGetRunLogSuspense<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
  id: string,
     params?: GetRunLogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
  * @summary Read the solver's output for a run, from a cursor.
  */
-
+export function useGetRunLogSuspense<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
+ id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
+ * @summary Read the solver's output for a run, from a cursor.
+ */
 export function useGetRunLogSuspense<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
  id: string,
     params?: GetRunLogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -1033,6 +1430,7 @@ export type GetRunResultsQueryResult = NonNullable<Awaited<ReturnType<typeof get
 export type GetRunResultsQueryError = ErrorType<Error>
 
 
+/** @summary Get a completed run's objective and output series. */
 export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1043,6 +1441,7 @@ export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a completed run's objective and output series. */
 export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1053,14 +1452,12 @@ export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a completed run's objective and output series. */
 export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get a completed run's objective and output series.
- */
-
+/** @summary Get a completed run's objective and output series. */
 export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -1100,22 +1497,22 @@ export type GetRunResultsSuspenseQueryResult = NonNullable<Awaited<ReturnType<ty
 export type GetRunResultsSuspenseQueryError = ErrorType<Error>
 
 
+/** @summary Get a completed run's objective and output series. */
 export function useGetRunResultsSuspense<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a completed run's objective and output series. */
 export function useGetRunResultsSuspense<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a completed run's objective and output series. */
 export function useGetRunResultsSuspense<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get a completed run's objective and output series.
- */
-
+/** @summary Get a completed run's objective and output series. */
 export function useGetRunResultsSuspense<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -1192,6 +1589,13 @@ export type GetRunDerivedValuesQueryResult = NonNullable<Awaited<ReturnType<type
 export type GetRunDerivedValuesQueryError = ErrorType<Error>
 
 
+/**
+ * The network's current derived values, worked out from the results of the
+ * run, so a formula edited since shows on every past run. A derived value
+ * that cannot be worked out on the run's version, such as one naming a
+ * measure the server does not keep, answers its problem in place of a value.
+ * @summary The network's current derived values, worked out from a run's results.
+ */
 export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1202,6 +1606,13 @@ export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunD
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The network's current derived values, worked out from the results of the
+ * run, so a formula edited since shows on every past run. A derived value
+ * that cannot be worked out on the run's version, such as one naming a
+ * measure the server does not keep, answers its problem in place of a value.
+ * @summary The network's current derived values, worked out from a run's results.
+ */
 export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1212,14 +1623,24 @@ export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunD
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The network's current derived values, worked out from the results of the
+ * run, so a formula edited since shows on every past run. A derived value
+ * that cannot be worked out on the run's version, such as one naming a
+ * measure the server does not keep, answers its problem in place of a value.
+ * @summary The network's current derived values, worked out from a run's results.
+ */
 export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The network's current derived values, worked out from the results of the
+ * run, so a formula edited since shows on every past run. A derived value
+ * that cannot be worked out on the run's version, such as one naming a
+ * measure the server does not keep, answers its problem in place of a value.
  * @summary The network's current derived values, worked out from a run's results.
  */
-
 export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -1259,22 +1680,46 @@ export type GetRunDerivedValuesSuspenseQueryResult = NonNullable<Awaited<ReturnT
 export type GetRunDerivedValuesSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * The network's current derived values, worked out from the results of the
+ * run, so a formula edited since shows on every past run. A derived value
+ * that cannot be worked out on the run's version, such as one naming a
+ * measure the server does not keep, answers its problem in place of a value.
+ * @summary The network's current derived values, worked out from a run's results.
+ */
 export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The network's current derived values, worked out from the results of the
+ * run, so a formula edited since shows on every past run. A derived value
+ * that cannot be worked out on the run's version, such as one naming a
+ * measure the server does not keep, answers its problem in place of a value.
+ * @summary The network's current derived values, worked out from a run's results.
+ */
 export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The network's current derived values, worked out from the results of the
+ * run, so a formula edited since shows on every past run. A derived value
+ * that cannot be worked out on the run's version, such as one naming a
+ * measure the server does not keep, answers its problem in place of a value.
  * @summary The network's current derived values, worked out from a run's results.
  */
-
+export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The network's current derived values, worked out from the results of the
+ * run, so a formula edited since shows on every past run. A derived value
+ * that cannot be worked out on the run's version, such as one naming a
+ * measure the server does not keep, answers its problem in place of a value.
+ * @summary The network's current derived values, worked out from a run's results.
+ */
 export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -1374,6 +1819,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CalculateRunDerivedValuesMutationVariables = {id: string;data: NetworkDerivedValues}
 
     /**
+ * Works out the derived values sent from the results of the run, as
+ * `GET /runs/{id}/derived-values` works out the network's own, and saves
+ * nothing. A derived value that cannot be worked out answers its problem in
+ * place of a value, worded and positioned as `…/derived-values:check` words
+ * it. `is_live` says whether the network is small enough to work out on each
+ * pause in typing.
  * @summary Work out derived values that are not saved against a run's results.
  */
 export const useCalculateRunDerivedValues = <TError = ErrorType<Error>,
@@ -1468,6 +1919,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type QueryRunMeasuresMutationVariables = {id: string;data: MeasureQuery}
 
     /**
+ * Sums the measures the run's solve computed per component into the groups
+ * the body names, keeping the components its filters match, and answers
+ * each measure with its unit. A run whose solve computed no measures
+ * answers each measure with no rows, and `measures_computing` names each
+ * one the measures backfill is still to compute, or `measures_unavailable`
+ * each one it could not work out, with why. Writes nothing.
  * @summary Query the measures a completed run computed, grouped and filtered.
  */
 export const useQueryRunMeasures = <TError = ErrorType<Error>,

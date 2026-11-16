@@ -79,12 +79,18 @@ class VersionValues:
         *,
         is_solved: bool = True,
         metadata: Mapping[str, object] | None = None,
+        snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
+        energy_weighting_name: str | None = None,
     ) -> None:
         self.is_solved = is_solved
         """Whether the version holds a successful solve's results."""
         self._metadata = metadata or {}
         self._lookup = lookup
         self._timestep_count = timestep_count
+        self._snapshot_weightings = snapshot_weightings or {}
+        """Every weighting the framework declares, as ``build_snapshot_weightings`` gives
+        them."""
+        self.energy_weighting_name = energy_weighting_name
         self._read_series = read_series
         self._read_run_values = read_run_values
 
@@ -98,11 +104,6 @@ class VersionValues:
         return self._lookup.list_matches(quantity)
 
     @property
-    def timestep_weights(self) -> npt.NDArray[np.float64]:
-        """Every timestep stands for one hour until a network stores its weightings."""
-        return np.ones(self._timestep_count)
-
-    @property
     def objective(self) -> float | None:
         """The stored objective plus the constant a run that sets
         ``include_objective_constant`` holds apart, so the whole objective either way."""
@@ -110,6 +111,11 @@ class VersionValues:
         if objective is None:
             return None
         return objective + (_as_number(self._metadata.get(OBJECTIVE_CONSTANT)) or 0.0)
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name is None or name not in self._snapshot_weightings:
+            return np.ones(self._timestep_count)
+        return np.asarray(self._snapshot_weightings[name], dtype=np.float64)
 
     def read_values(
         self,
@@ -204,7 +210,8 @@ def build_version_values(
     writes. The lookup reads it without its series, so a network in memory and the same
     network saved give the same cells."""
     model = parse_network_without_series(document)
-    lookup = get_framework_or_fallback(model.framework_name).find_value_lookup(model)
+    framework = get_framework_or_fallback(model.framework_name)
+    lookup = framework.find_value_lookup(model)
     if lookup is None:
         return None
     return VersionValues(
@@ -214,6 +221,8 @@ def build_version_values(
         read_run_values,
         is_solved=is_solved,
         metadata=model.metadata,
+        snapshot_weightings=model.build_snapshot_weightings(),
+        energy_weighting_name=framework.energy_weighting_name,
     )
 
 
@@ -397,10 +406,13 @@ def _build_first_cells(
             ),
         )
     cells = calculate_derived_value(quantity, values, framework_name)
-    return Cells(
-        cells.values[:, :limit],
-        cells.is_held[:, :limit],
-        cells.components,
-        cells.component_types,
-        cells.has_time,
+    weighting = cells.weighting
+    return replace(
+        cells,
+        values=cells.values[:, :limit],
+        is_held=cells.is_held[:, :limit],
+        once=None if cells.once is None else cells.once[:, :limit],
+        weighting=None
+        if weighting is None
+        else replace(weighting, values=weighting.values[:limit]),
     )

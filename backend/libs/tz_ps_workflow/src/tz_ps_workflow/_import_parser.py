@@ -33,8 +33,9 @@ class ImportedName:
 FINISHED: Final = ImportedName("tz_ps_workflow", "Finished", Finished)
 NEXT_PASS: Final = ImportedName("tz_ps_workflow", "NextPass", NextPass)
 LOOP_PASS: Final = ImportedName("tz_ps_workflow", "LoopPass", LoopPass)
-# The parser reads a loop_until call by its name alone, so it needs no object.
+# The parser reads a loop call by its name alone, so it needs no object.
 LOOP_UNTIL: Final = ImportedName("tz_ps_workflow", "loop_until", None)
+FOR_EACH: Final = ImportedName("tz_ps_workflow", "for_each", None)
 
 # Each name that the generator imports from a module that is not a step module.
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
@@ -48,6 +49,7 @@ _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
         "NextPass": NEXT_PASS,
         "OfFramework": ImportedName("tz_ps_workflow", "OfFramework", OfFramework),
         "OnLimit": ImportedName("tz_ps_workflow", "OnLimit", OnLimit),
+        "for_each": FOR_EACH,
         "loop_until": LOOP_UNTIL,
     },
     three_valued.__name__: {
@@ -97,10 +99,11 @@ class _ImportCheck:
                 statement, "a generated module names each module in full"
             )
         if module not in self.announced and module not in _WORKFLOW_NAMES:
-            raise self.source.build_refusal(
+            raise self.source.build_unannounced_module_refusal(
                 statement,
                 f"no {STEP_ENTRY_POINT_GROUP} entry point announces the module {module!r}, and a "
                 "generated module imports steps from an announced module alone",
+                module,
             )
         return module
 

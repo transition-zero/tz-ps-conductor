@@ -62,7 +62,7 @@ from tz_ps_composer.errors import (
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.network import Network
 from tz_ps_composer.network_imports import NetworkImports
-from tz_ps_composer.project import Project, ProjectFactory
+from tz_ps_composer.project import Project, ProjectFactory, TimestepsSliceSummary
 from tz_ps_composer.release import get_release
 from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
 
@@ -78,6 +78,7 @@ __all__ = [
     "ProjectFactory",
     "SeriesItem",
     "SeriesWriteSummary",
+    "TimestepsSliceSummary",
     "SeriesStagingSpace",
     "ImportStagingSpace",
     "NetworkImports",

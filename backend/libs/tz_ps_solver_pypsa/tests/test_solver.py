@@ -25,6 +25,7 @@ from tz_ps_models import (
     ComponentKey,
     FailureReason,
     Framework,
+    InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
     LogLine,
     LogSource,
@@ -137,6 +138,19 @@ def test_export_carries_a_per_timestep_series_over() -> None:
 
 
 @requires_pypsa
+def test_export_refuses_a_weighting_whose_count_is_not_the_snapshot_count() -> None:
+    # Arrange
+    model = _single_bus_network(generator_capacity=2000)
+    model.timesteps = ("2024-01-01", "2024-01-02")
+    model.set_snapshot_weightings({"objective": [3.0, 3.0]})
+    model.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")
+
+    # Act / Assert
+    with pytest.raises(InvalidSnapshotWeightingsError, match="2 values for 3 snapshots"):
+        build_pypsa_network(model)
+
+
+@requires_pypsa
 @pytest.mark.parametrize("component_type", ["Link", "Process"])
 @pytest.mark.parametrize("attribute", ["start_up_cost", "shut_down_cost"])
 def test_a_commitment_cost_series_reaches_the_runtime_network(
@@ -190,6 +204,7 @@ def _request_for(model: NetworkModel) -> SolveRequest:
         NetworkHandover(
             store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
         ),
+        method="optimize",
     )
 
 
@@ -417,6 +432,7 @@ def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
         {},
         source,
         NetworkHandover(store, topology=ObjectKey("out/topology.json"), series=series),
+        method="optimize",
     )
 
     # DuckDB wraps a failure raised inside the filesystem, and neither the wrapper type
@@ -495,7 +511,7 @@ def test_the_solver_is_released_before_the_output_handover_is_written(
     output = NetworkHandover(watching_store, topology=written[0], series=written[1])
 
     # Act
-    _solver().solve(SolveRequest("run-1", {}, source, output))
+    _solver().solve(SolveRequest("run-1", {}, source, output, method="optimize"))
 
     # Assert
     assert [watching_store.alive_at_write[key] for key in written] == [[], []]
@@ -522,7 +538,7 @@ def test_the_solver_is_released_before_the_output_handover_is_written_with_a_cus
     )
 
     # Act
-    _solver().solve(SolveRequest("run-1", {}, source, output))
+    _solver().solve(SolveRequest("run-1", {}, source, output, method="optimize"))
 
     # Assert
     assert [watching_store.alive_at_write[key] for key in written] == [[], []]
@@ -1007,7 +1023,7 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
     # Arrange
     params: dict[str, Any] = {
         "solver": "highs",
-        "method": "ipm",
+        "algorithm": "ipm",
         "threads": 1,
         "crossover": False,
         "time_limit": 60,
@@ -1098,7 +1114,7 @@ def test_a_real_solve_with_linearized_unit_commitment_passes_the_option_to_pypsa
 def test_the_chosen_method_and_threads_reach_highs(tmp_path: Path) -> None:
     # Act
     log = _solve_with(
-        {"method": "ipm", "threads": 1, "solver_options": {"presolve": "off"}}, tmp_path
+        {"algorithm": "ipm", "threads": 1, "solver_options": {"presolve": "off"}}, tmp_path
     )
 
     # Assert
@@ -1109,7 +1125,7 @@ def test_the_chosen_method_and_threads_reach_highs(tmp_path: Path) -> None:
 @requires_pypsa
 def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     # Act
-    log = _solve_with({"method": "ipm", "threads": 1}, tmp_path)
+    log = _solve_with({"algorithm": "ipm", "threads": 1}, tmp_path)
 
     # Assert
     assert log.lines[0].source is LogSource.COMPOSER
@@ -1379,7 +1395,7 @@ def highs_without_ipm(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
-def test_a_method_the_installed_highs_refuses_is_not_offered() -> None:
+def test_an_algorithm_the_installed_highs_refuses_is_not_offered() -> None:
     # Arrange
     declared = Framework.get(FRAMEWORK_NAME).solve_options
 
@@ -1387,12 +1403,12 @@ def test_a_method_the_installed_highs_refuses_is_not_offered() -> None:
     offered = _solver().build_solve_options(declared)
 
     # Assert
-    assert offered.get_option("method").allowed_values == ("simplex", "hipo", "pdlp")
+    assert offered.get_option("algorithm").allowed_values == ("simplex", "hipo", "pdlp")
 
 
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
-def test_the_method_description_names_only_the_methods_offered() -> None:
+def test_the_algorithm_description_names_only_the_algorithms_offered() -> None:
     # Arrange
     declared = Framework.get(FRAMEWORK_NAME).solve_options
 
@@ -1400,24 +1416,24 @@ def test_the_method_description_names_only_the_methods_offered() -> None:
     offered = _solver().build_solve_options(declared)
 
     # Assert
-    assert offered.get_option("method").description == (
-        "The HiGHS method: simplex, the HiPO interior point (hipo) or first-order PDLP (pdlp). "
+    assert offered.get_option("algorithm").description == (
+        "The HiGHS algorithm: simplex, the HiPO interior point (hipo) or first-order PDLP (pdlp). "
         "Left unchosen, HiGHS chooses."
     )
 
 
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
-def test_a_method_the_installed_highs_refuses_is_refused_before_the_solve() -> None:
+def test_an_algorithm_the_installed_highs_refuses_is_refused_before_the_solve() -> None:
     # Arrange
     offered = _solver().build_solve_options(Framework.get(FRAMEWORK_NAME).solve_options)
 
     # Act
     with pytest.raises(InvalidSolveParamsError) as refused:
-        offered.validate_params({"method": "ipm"})
+        offered.validate_params({"algorithm": "ipm"})
 
     # Assert
-    assert [failure.param for failure in refused.value.failures] == ["method"]
+    assert [failure.param for failure in refused.value.failures] == ["algorithm"]
 
 
 @requires_pypsa
@@ -1489,8 +1505,100 @@ def test_a_solve_by_another_solver_reports_its_own_outcome(
     assert raised.value.reason is FailureReason.INFEASIBLE
 
 
-def test_a_solve_that_reaches_its_time_limit_has_timed_out() -> None:
-    assert _as_failure_reason("time_limit") is FailureReason.TIMED_OUT
+@requires_pypsa
+@pytest.mark.parametrize(
+    ("condition", "reason"),
+    [
+        ("time_limit", FailureReason.TIMED_OUT),
+        ("iteration_limit", FailureReason.SOLVER_ERROR),
+        ("terminated_by_limit", FailureReason.SOLVER_ERROR),
+        ("suboptimal", FailureReason.SOLVER_ERROR),
+        ("imprecise", FailureReason.SOLVER_ERROR),
+    ],
+)
+def test_a_solve_that_stops_short_of_optimal_with_a_solution_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, condition: str, reason: FailureReason
+) -> None:
+    # Arrange
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    optimize = OptimizationAccessor.__call__
+
+    def stop_short(self: OptimizationAccessor, **kwargs: Any) -> tuple[str, str]:
+        # linopy answers "ok" for each of these conditions, with the solution assigned.
+        optimize(self, **kwargs)
+        return "ok", condition
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", stop_short)
+    request = _request_for(_single_bus_network(generator_capacity=2000))
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert raised.value.reason is reason
+
+
+def _unit_commitment_network() -> NetworkModel:
+    """Twelve committable generators over a day, which HiGHS stops at a gap of a few
+    percent under a tolerance of 50%. The numbers are arbitrary but spread out: a smaller or
+    more regular network solves to a gap of 0% at the root, and then tests nothing."""
+    hours = range(24)
+    generators = [
+        {
+            "component_type": "Generator",
+            "name": f"gen_{index}",
+            "bus": "zone_1",
+            "p_nom": 60 + 37 * ((index * 5) % 11),
+            "p_min_pu": 0.25 + 0.05 * ((index * 3) % 7),
+            "marginal_cost": 10 + 1.7 * ((index * 7) % 13),
+            "start_up_cost": 300 + 410 * ((index * 11) % 9),
+            "min_up_time": 1 + index % 4,
+            "min_down_time": 1 + (index * 3) % 4,
+            "committable": True,
+        }
+        for index in range(12)
+    ]
+    return NetworkModel.model_validate(
+        {
+            "name": "unit-commitment",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": tuple(f"h{hour}" for hour in hours),
+            "components": [
+                {"component_type": "Bus", "name": "zone_1"},
+                {
+                    "component_type": "Load",
+                    "name": "load_1",
+                    "bus": "zone_1",
+                    "p_set": [
+                        900 + 600 * math.sin(hour / 24 * 2 * math.pi) + 97 * ((hour * 7) % 5)
+                        for hour in hours
+                    ],
+                },
+                *generators,
+            ],
+        }
+    )
+
+
+@requires_pypsa
+def test_a_mip_that_stops_at_its_gap_succeeds(tmp_path: Path) -> None:
+    # Arrange
+    log = _KeptLog()
+    request = replace(_request_for(_unit_commitment_network()), params={"mip_gap": 0.5}, log=log)
+
+    # Act
+    written = _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    gaps = [
+        line.text.split()[1]
+        for line in log.lines
+        if line.source is LogSource.SOLVER and line.text.strip().startswith("Gap ")
+    ]
+    assert _topology_of(written)["status"] == "succeeded"
+    assert gaps != [] and gaps[-1] != "0%"
 
 
 def test_another_solver_is_named_and_given_no_highs_option() -> None:
@@ -1498,7 +1606,7 @@ def test_another_solver_is_named_and_given_no_highs_option() -> None:
     arguments = build_optimize_arguments(
         {
             "solver": "gurobi",
-            "method": "ipm",
+            "algorithm": "ipm",
             "threads": 4,
             "crossover": True,
             "time_limit": 60,

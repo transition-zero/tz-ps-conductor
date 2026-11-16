@@ -15,8 +15,10 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
+import { act } from "react";
 import { expect, test } from "vitest";
+import { readDraft, writeDraft } from "#/features/components/draft/store";
 import { CHECK_DELAY_MS } from "#/features/networks/constraint-check";
 import { colouredText, expressionOf } from "#/test/expression";
 import {
@@ -59,7 +61,10 @@ interface Sent {
 	body: unknown;
 }
 
-function serveDerivedValues(derivedValues: DerivedValue[] | undefined) {
+function serveDerivedValues(
+	derivedValues: DerivedValue[] | undefined,
+	parent: string | null = "v-7",
+) {
 	const state = {
 		network: network("Iberia 2035", "iberia-base", {
 			version_id: "v-7",
@@ -79,7 +84,9 @@ function serveDerivedValues(derivedValues: DerivedValue[] | undefined) {
 				version_id: "v-8",
 				derived_values: body.derived_values,
 			};
-			return HttpResponse.json(version(8, "Saved custom statistics"));
+			return HttpResponse.json(
+				version(8, "Saved custom statistics", { parent_version_id: parent }),
+			);
 		}),
 	);
 	return state;
@@ -447,6 +454,31 @@ test("a shape error elsewhere in the expression, such as supply(Generator.p), sh
 	);
 });
 
+test("a measure called on a type it has no rows for is refused as it is typed", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async () => {
+			await delay("infinite");
+			return { derived_values: [] };
+		}),
+	);
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Price",
+		expression: "load_weighted_price(Generator)",
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			/`load_weighted_price` takes only components of `Bus`\.$/,
+		),
+	);
+});
+
 test("a warning from the check shows below the expression", async () => {
 	// Arrange
 	serveDerivedValues([]);
@@ -550,7 +582,7 @@ test("the custom statistic editor offers a Calliope measure and the run-level bu
 					"total_timestep_weight",
 					"unitless",
 					[],
-					"The sum of the timestep weightings.",
+					"The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.",
 				),
 			],
 		}),
@@ -583,6 +615,9 @@ test("the custom statistic editor offers every component type, and a type's resu
 		expect(optionLabels()).toEqual([
 			"Generator",
 			"GlobalConstraint",
+			"optimal_energy_capacityMWh",
+			"installed_energy_capacityMWh",
+			"load_weighted_pricecurrency/MWh",
 			"total_timestep_weightunitless",
 		]),
 	);
@@ -1267,4 +1302,201 @@ test("typing fast sends one check and reads each named type's fields once", asyn
 	server.events.removeAllListeners("request:start");
 	expect(checked).toEqual(["sum(Generator.p) + sum(Bus.v_nom)"]);
 	expect([...read].sort()).toEqual(["buses", "generators"]);
+});
+
+const EDIT = {
+	op: "update",
+	type: "generators",
+	name: "ES1-ccgt",
+	patch: { p_nom: 3600 },
+	before: { p_nom: 3300 },
+} as const;
+
+function draftOn(baseVersion: string) {
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", { baseVersion, entries: [EDIT] }),
+	);
+}
+
+test("a custom statistic save moves a pending draft onto the new version", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR]);
+	draftOn("v-7");
+	const { dialog } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Mean price",
+		unit: "currency/MWh",
+		expression: PRICE.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved custom statistic Mean price.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("a custom statistic delete moves a pending draft onto the new version", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR, PRICE]);
+	draftOn("v-7");
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Wind capacity factor" }),
+	);
+	const confirm = await screen.findByRole("alertdialog", {
+		name: "Delete Wind capacity factor?",
+	});
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Delete custom statistic" }),
+	);
+	await screen.findByText("Deleted custom statistic Wind capacity factor.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("on storage that keeps no history, a custom statistic save moves a pending draft on the version it replaced", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR], null);
+	draftOn("v-7");
+	const { dialog } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Mean price",
+		unit: "currency/MWh",
+		expression: PRICE.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved custom statistic Mean price.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("on storage that keeps no history, a custom statistic delete moves a pending draft on the version it replaced", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR, PRICE], null);
+	draftOn("v-7");
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Wind capacity factor" }),
+	);
+	const confirm = await screen.findByRole("alertdialog", {
+		name: "Delete Wind capacity factor?",
+	});
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Delete custom statistic" }),
+	);
+	await screen.findByText("Deleted custom statistic Wind capacity factor.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("a custom statistic save whose version has another parent than the draft's base leaves the draft on the version it was made on", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR], "v-6");
+	draftOn("v-7");
+	const { dialog } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Mean price",
+		unit: "currency/MWh",
+		expression: PRICE.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved custom statistic Mean price.");
+
+	// Assert
+	expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-7");
+});
+
+test("closing a sheet whose expression was changed asks to discard, and Keep editing keeps it open", async () => {
+	// Arrange
+	serveDerivedValues([PRICE]);
+	serveTypes();
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Edit Mean price" }),
+	);
+	const sheet = await screen.findByRole("dialog", {
+		name: "Edit custom statistic",
+	});
+	const box = within(sheet).getByLabelText("Expression");
+	await userEvent.click(box);
+	await userEvent.paste("1");
+	await userEvent.tab();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	const ask = await screen.findByRole("alertdialog", {
+		name: "Discard changes?",
+	});
+	await userEvent.click(
+		within(ask).getByRole("button", { name: "Keep editing" }),
+	);
+	await waitFor(() =>
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+	);
+	expect(
+		screen.getByRole("dialog", { name: "Edit custom statistic" }),
+	).toBeInTheDocument();
+	expect(box).toHaveValue(`${PRICE.expression}1`);
+
+	// Act
+	await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Discard",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+});
+
+test("typing and then undoing closes the sheet without asking", async () => {
+	// Arrange
+	serveDerivedValues([PRICE]);
+	serveTypes();
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Edit Mean price" }),
+	);
+	const sheet = await screen.findByRole("dialog", {
+		name: "Edit custom statistic",
+	});
+	const box = within(sheet).getByLabelText("Expression");
+	await userEvent.click(box);
+	await userEvent.keyboard("{End}1{Backspace}");
+	await userEvent.tab();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 });

@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import logging
 import math
 import operator
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, ClassVar, Final
@@ -21,6 +22,7 @@ from tz_ps_models import (
     UnpinnedNetworkError,
 )
 from tz_ps_models.values import is_series_value
+from tz_ps_runner import RunFinishedError, RunWritingResultsError, SolveRun
 
 from tz_ps_composer import ComponentHandle, Network, Project
 from tz_ps_workflow._changes import AttributeChange
@@ -31,13 +33,21 @@ from tz_ps_workflow._constraints import (
     get_bound,
     get_constraint_index,
 )
-from tz_ps_workflow._engine import get_current_step
+from tz_ps_workflow._engine import CurrentStep, RunCancelledError, get_current_step
 from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
 from tz_ps_workflow._solve_handovers import SolveHandovers, build_solve_handovers
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
+from tz_ps_workflow._year_steps import (
+    build_carried_copies,
+    build_network_copy,
+    get_timesteps_in_year,
+    parse_timestep_year,
+    validate_build_years_framework,
+    validate_new_components,
+)
 from tz_ps_workflow.errors import (
     AttributeHasSeriesError,
     CheckFailedError,
@@ -49,7 +59,12 @@ from tz_ps_workflow.errors import (
     UnsetAttributeError,
 )
 
+logger = logging.getLogger(__name__)
+
 _SAVE_TITLE: Final = "workflow save"
+
+# How often a solve step looks for a cancel of its run while it waits.
+_CANCEL_POLL_SECONDS: Final = 1.0
 
 
 @dataclass(frozen=True)
@@ -209,6 +224,64 @@ def remove_constraint(net: Network, name: str) -> Network:
 
 
 @step(
+    name="workflow.list_years",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="List years",
+    group="Model",
+    description="Gives each calendar year of the network's time axis, in the order of the axis.",
+)
+def list_years(net: Network) -> tuple[int, ...]:
+    validate_build_years_framework(net.framework)
+    return tuple(dict.fromkeys(parse_timestep_year(timestep) for timestep in net.timesteps))
+
+
+@step(
+    name="workflow.slice_year",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Slice year",
+    group="Model",
+    description=(
+        "Gives a new network that holds only the timesteps of one calendar year, and no fixed "
+        "asset whose life does not include that year."
+    ),
+)
+def slice_year(net: Network, year: int) -> Network:
+    """Leaves ``net`` as it is, because the carry of the same pass reads it later."""
+    framework = validate_build_years_framework(net.framework)
+    kept = get_timesteps_in_year(net, year)
+    sliced = build_network_copy(net)
+    sliced.slice_timesteps(kept)
+    for retired in framework.list_retired_assets(sliced.model, year):
+        sliced.remove_component(retired.component_type, retired.name)
+    return sliced
+
+
+@step(
+    name="workflow.add_built_assets",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Add built assets",
+    group="Model",
+    description=(
+        "Adds to the network a fixed copy of each asset that the solve of one year built, named "
+        "for the year, with the capacity that it built and that year as its build year."
+    ),
+)
+def add_built_assets(net: Network, solved: Network, year: int) -> Network:
+    """Changes ``net`` in place. Each copy takes its series from ``net``, so it holds a value for
+    each timestep of the axis of ``net``. Adds nothing when ``net`` holds the name of a copy."""
+    framework = validate_build_years_framework(net.framework)
+    carried_assets = framework.build_carried_assets(solved.model, year)
+    copies = build_carried_copies(net, carried_assets, year)
+    validate_new_components(net, copies)
+    for copy in copies:
+        net.add_component(copy)
+    return net
+
+
+@step(
     name="workflow.calculate",
     version=1,
     label="Calculate",
@@ -262,7 +335,8 @@ async def _run_solve(
     except IdempotencyConflictError:
         # A process from before a solve's target named run values submitted this step's run.
         run = await asyncio.to_thread(submit, target=handovers.target_without_run_values)
-    outcome = (await run).find_outcome()
+    await _solve_unless_cancelled(run, get_current_step())
+    outcome = run.find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
     return run.run_id, outcome
@@ -291,6 +365,44 @@ def save(
     if as_new_network is not None and as_new_version_of is None:
         return _save_as_new_network(net, as_new_network, title, authored_by)
     raise SaveTargetError("save takes exactly one of as_new_version_of and as_new_network")
+
+
+async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
+    """Waits for the network run, and cancels it when the workflow run is cancelled, so a
+    cancel does not wait out a long solve (decision 6 of #1439)."""
+    solving = asyncio.ensure_future(_run_to_its_end(run))
+    try:
+        while True:
+            await asyncio.wait({solving}, timeout=_CANCEL_POLL_SECONDS)
+            if solving.done():
+                await solving
+                return
+            if await asyncio.to_thread(current.is_cancel_requested):
+                await _cancel_the_solve(solving, run, current.step_key)
+                return
+    finally:
+        # ``asyncio.wait`` does not stop the task it watches, so a cancel of this step from
+        # outside, such as a take-over, would leave the solve task polling the runner.
+        solving.cancel()
+
+
+async def _cancel_the_solve(solving: Awaitable[None], run: SolveRun, step_key: str) -> None:
+    """Cancels the network run and raises, so the step reads cancelled and the run ends
+    cancelled. A run that refuses the cancel runs to its end, which decision 6 of #1439
+    keeps: its result stands, and the run stops before the next step. A run refuses when it
+    began to write its results, and when it finished between the last check and this call."""
+    try:
+        await asyncio.to_thread(run.cancel)
+    except (RunWritingResultsError, RunFinishedError) as refusal:
+        logger.info("the run refused the cancel, so its result stands: %s", refusal)
+        await solving
+        return
+    await solving
+    raise RunCancelledError(f"the run was cancelled while the step {step_key!r} was solving")
+
+
+async def _run_to_its_end(run: SolveRun) -> None:
+    await run
 
 
 def _build_solve_result(

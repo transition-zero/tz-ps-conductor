@@ -3,18 +3,27 @@ from functools import cache
 from typing import Any
 
 from tz_ps_models import (
+    CarriedAsset,
+    ComponentKey,
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
     NetworkModel,
+    RunMethod,
     SolveOptions,
     StandardType,
 )
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
 
-from tz_ps_pypsa._constants import FRAMEWORK_NAME
+from tz_ps_pypsa._constants import (
+    ENERGY_WEIGHTING_NAME,
+    FRAMEWORK_NAME,
+    SNAPSHOT_WEIGHTING_NAMES,
+)
+from tz_ps_pypsa.build_years import build_carried_assets, list_retired_assets
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
+from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
 from tz_ps_pypsa.parameters import list_parameter_types
@@ -42,6 +51,18 @@ class PyPSAFramework(Framework):
         return PYPSA_SOLVE_OPTIONS
 
     @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return PYPSA_METHODS
+
+    @property
+    def snapshot_weighting_names(self) -> tuple[str, ...]:
+        return SNAPSHOT_WEIGHTING_NAMES
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return ENERGY_WEIGHTING_NAME
+
+    @property
     def supports_constraints(self) -> bool:
         return True
 
@@ -54,6 +75,16 @@ class PyPSAFramework(Framework):
 
     def find_constraint_lookup(self, network: NetworkModel | None) -> NetworkLookup:
         return NetworkLookup(network)
+
+    @property
+    def supports_build_years(self) -> bool:
+        return True
+
+    def list_retired_assets(self, network: NetworkModel, year: int) -> list[ComponentKey]:
+        return list_retired_assets(network, year)
+
+    def build_carried_assets(self, solved: NetworkModel, year: int) -> list[CarriedAsset]:
+        return build_carried_assets(solved, year)
 
     def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
         return _list_standard_types(self.get_component_type(component_type).name)

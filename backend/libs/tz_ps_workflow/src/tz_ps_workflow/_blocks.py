@@ -8,7 +8,13 @@ from tz_ps_workflow._arguments import StepArguments, build_step_call
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._condition_steps import BRANCH_INPUT, Branches, build_condition_step
 from tz_ps_workflow._graph import FinishCheck, Step, iterate_steps
-from tz_ps_workflow._loop_steps import LoopLimit, build_finish_check, build_loop_step
+from tz_ps_workflow._loop_steps import (
+    LoopLimit,
+    LoopList,
+    build_finish_check,
+    build_for_each_step,
+    build_loop_step,
+)
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._references import LoopInput, Output, Reference
 from tz_ps_workflow.errors import DuplicateStepError, set_refusal_place
@@ -59,6 +65,22 @@ class StepBlock(ABC):
         limit = LoopLimit(max_passes, on_limit)
         step = build_loop_step(loop_id, self._find_previous_output(), body._list_items(), limit)
         self._add_built_step(step)
+        return self
+
+    def add_for_each(
+        self,
+        loop_id: str,
+        /,
+        *,
+        items: Reference,
+        body: LoopBody,
+        start: Reference | None = None,
+    ) -> Self:
+        """``LoopItem()`` in the body reads the item of the pass. With no ``start``, the first
+        pass reads the output of the step before the loop."""
+        first = self._find_previous_output() if start is None else start
+        loop_list = LoopList(first, items)
+        self._add_built_step(build_for_each_step(loop_id, loop_list, body._list_items()))
         return self
 
     def _find_previous_output(self) -> Reference | None:

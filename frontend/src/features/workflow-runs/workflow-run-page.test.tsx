@@ -756,6 +756,8 @@ test.each<[NodeStatus, string, Tone]>([
 	["not_converged", "Not converged", "warning"],
 	["failed", "Failed", "danger"],
 	["cancelled", "Cancelled", "neutral"],
+	["stopped", "Stopped", "halted"],
+	["reused", "Reused", "info"],
 	["skipped", "Skipped", "muted"],
 ])(
 	"a node that is %s shows %s on it, in the %s tone",
@@ -1134,6 +1136,197 @@ test("the poll of the statuses stops after an answer that the next poll cannot c
 	// Assert
 	expect(reads).toBe(2);
 	expect(screen.getByText(REFRESH_FAILED)).toBeVisible();
+});
+
+test("a stopped run shows Stopped in its header, in its own tone", async () => {
+	// Arrange
+	answerRunReads(workflowRun(ID, { status: "stopped" }));
+	server.use(getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)));
+	answerNodes(workflowRunNodes({ status: "stopped", nodes: [], passes: [] }));
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(toneOf(screen.getByText("Stopped"))).toBe("halted");
+});
+
+// The proving workflow of the loop over a list, cut to two steps in its body.
+function tenYearsGraph(): WorkflowRunGraph {
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{ kind: "step", id: "years-of-base", step: "workflow.list_years" },
+		{
+			kind: "for_each",
+			id: "years",
+			start: { $output: "load", attributes: [] },
+			items: { $output: "years-of-base", attributes: [] },
+			body: [
+				{
+					kind: "step",
+					id: "cut-year",
+					step: "workflow.slice_year",
+					keywords: { year: { $loop_item: {} } },
+				},
+				{ kind: "step", id: "solve", step: "workflow.solve" },
+			],
+		},
+	];
+	graph.step_descriptions = {
+		...graph.step_descriptions,
+		"workflow.list_years": stepDescription("List years"),
+		"workflow.slice_year": stepDescription("Slice year"),
+	};
+	return graph;
+}
+
+function yearsNodes(
+	passes: { status: NodeStatus; item: number }[],
+): WorkflowRunNodes {
+	return workflowRunNodes({
+		status: "succeeded",
+		nodes: [
+			workflowRunNode("load"),
+			workflowRunNode("years-of-base"),
+			workflowRunNode("years"),
+			...passes.flatMap(({ status }, index) =>
+				["cut-year", "solve"].map((stepId) =>
+					workflowRunNode(stepId, {
+						step_key: `years/${index + 1}/${stepId}`,
+						passes: [index + 1],
+						status,
+					}),
+				),
+			),
+		],
+		passes: passes.map(({ status, item }, index) =>
+			workflowRunPass("years", [index + 1], { status, item }),
+		),
+	});
+}
+
+test("a loop over a list draws as a group with its start and its items, and holds its body below the loop input", async () => {
+	// Arrange
+	answerRun(tenYearsGraph());
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const loop = within(node("For each (years)"));
+	expect(loop.getAllByRole("term").map((term) => term.textContent)).toEqual([
+		"start",
+		"items",
+	]);
+	expect(
+		loop.getAllByRole("definition").map((value) => value.textContent),
+	).toEqual(["load", "years-of-base"]);
+	const body = ["Loop input", "Slice year (cut-year)", "Solve (solve)"].map(
+		boxNamed,
+	);
+	expect(isTopToBottom(body)).toBe(true);
+	expect(
+		body.map((box) => isInside(box, boxNamed("For each (years)"))),
+	).toEqual([true, true, true]);
+	expect(
+		within(node("Slice year (cut-year)")).getByText("loop item"),
+	).toBeVisible();
+	expect(
+		screen.getByRole("img", { name: "Load (load) to For each (years)" }),
+	).toBeInTheDocument();
+});
+
+test("the strip of a loop over a list shows one pass for each item, each with its item, in the colour of its status", async () => {
+	// Arrange
+	answerRun(tenYearsGraph());
+	answerNodes(
+		yearsNodes([
+			{ status: "reused", item: 2025 },
+			{ status: "reused", item: 2026 },
+			{ status: "succeeded", item: 2027 },
+		]),
+	);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const dots = within(passesOf("For each (years)")).getAllByRole("button");
+	expect(dots.map((dot) => dot.getAttribute("aria-label"))).toEqual([
+		"Pass 1 (2025): Reused",
+		"Pass 2 (2026): Reused",
+		"Pass 3 (2027): Succeeded",
+	]);
+	expect(dots.map(toneOf)).toEqual(["info", "info", "success"]);
+	expect(selectedPassOf("For each (years)")).toHaveAccessibleName(
+		"Pass 3 (2027): Succeeded",
+	);
+});
+
+test("a reused pass that the modeller selects shows each node of its body as reused", async () => {
+	// Arrange
+	answerRun(tenYearsGraph());
+	answerNodes(
+		yearsNodes([
+			{ status: "reused", item: 2025 },
+			{ status: "succeeded", item: 2026 },
+		]),
+	);
+	await openRunPage();
+
+	// Act
+	await userEvent.click(
+		within(passesOf("For each (years)")).getByRole("button", {
+			name: "Pass 1 (2025): Reused",
+		}),
+	);
+
+	// Assert
+	expect(
+		within(node("Slice year (cut-year)")).getByText("Reused"),
+	).toBeVisible();
+	expect(within(node("Solve (solve)")).getByText("Reused")).toBeVisible();
+});
+
+test("before a loop over a list starts, its strip shows no pass, and its body shows not started", async () => {
+	// Arrange
+	answerRun(tenYearsGraph());
+	answerNodes(
+		workflowRunNodes({
+			status: "running",
+			nodes: [
+				workflowRunNode("load"),
+				workflowRunNode("years-of-base", { status: "running" }),
+				workflowRunNode("years", { status: "not_started" }),
+				...["cut-year", "solve"].map((stepId) =>
+					workflowRunNode(stepId, {
+						step_key: `years/1/${stepId}`,
+						passes: [1],
+						status: "not_started",
+					}),
+				),
+			],
+			passes: [],
+		}),
+	);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(within(passesOf("For each (years)")).queryAllByRole("button")).toEqual(
+		[],
+	);
+	expect(
+		within(node("Slice year (cut-year)")).getByText("Not started"),
+	).toBeVisible();
+	expect(within(node("Solve (solve)")).getByText("Not started")).toBeVisible();
 });
 
 test("the header shows the status of the run and its time, which counts while the run is in flight", async () => {

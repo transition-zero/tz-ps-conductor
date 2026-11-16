@@ -38,6 +38,10 @@ def build_pypsa_network(model: NetworkModel) -> pypsa.Network:
         # Before the components: pypsa aligns a series input against the snapshots the
         # network holds when the component is added, and invents one when it has none.
         network.set_snapshots(list(model.timesteps))
+    model.validate_snapshot_weightings()
+    # The model holds only the weightings that are not 1, and PyPSA starts each at 1.
+    for name, values in model.snapshot_weightings.items():
+        network.snapshot_weightings[name] = list(values)
     for component in model.components:
         # metadata is a dynamic attribute bag; pypsa.add types each field individually.
         network.add(component.component_type, component.name, **_build_pypsa_arguments(component))
@@ -87,7 +91,7 @@ def build_solved_network(
     model: NetworkModel, solved: pypsa.Network, outcome: SolveMeasurements
 ) -> SolvedNetwork:
     """Read back only what the solve produced, driven by the framework's output fields."""
-    declared_types = _build_component_types_by_name(model)
+    declared_types = build_component_types_by_name(model)
     return SolvedNetwork(
         document=_build_output_document(model, solved, declared_types, outcome),
         frames=tuple(_build_solved_frames(declared_types, solved)),
@@ -117,7 +121,7 @@ def _build_output_document(
     )
 
 
-def _build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
+def build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
     framework = Framework.get(model.framework_name)
     return {
         name: framework.get_component_type(name)

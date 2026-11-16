@@ -9,6 +9,7 @@ import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/n
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getCheckNetworkDerivedValuesMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
 	getNetworksMock,
 	getPreviewNetworkExpressionMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
@@ -21,12 +22,14 @@ import {
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
+	getListFrameworkMethodsMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworksMockHandler,
 	getRegistryMock,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
+	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
 	getRunsMock,
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
@@ -44,10 +47,12 @@ import {
 	componentTypeDescription,
 	framework,
 	frameworkPage,
+	networkMethods,
 	project,
 	projectPage,
 	pypsaConstraintVocabulary,
 	pypsaMeasures,
+	pypsaMethods,
 	pypsaSolveOptions,
 	runPage,
 	workflowPage,
@@ -114,8 +119,23 @@ export const server = setupServer(
 		value: null,
 		problem: null,
 	}),
+	// The generated weightings have random names and lengths, and the time axis lists
+	// each one.
+	getGetNetworkSnapshotWeightingsMockHandler({
+		version_id: "v-1",
+		weightings: {},
+	}),
 	// The generated options have random names and types; these are PyPSA's.
 	getListFrameworkSolveOptionsMockHandler(pypsaSolveOptions()),
+	getListFrameworkMethodsMockHandler(pypsaMethods()),
+	// The generated availability is random; on a network with no results every
+	// method runs but the fix methods.
+	getListNetworkMethodsMockHandler(
+		networkMethods({
+			fix_optimal_capacities: "has_results",
+			fix_optimal_dispatch: "has_results",
+		}),
+	),
 	// The generated results hold random constraints, and the Constraints list shows
 	// them; a network with no solve answers this.
 	http.get("*/projects/:project/networks/:name/results", () =>

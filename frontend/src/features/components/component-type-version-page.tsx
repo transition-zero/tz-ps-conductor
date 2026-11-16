@@ -40,14 +40,17 @@ import {
 import { componentColumns, fillToWidth } from "./grid/columns";
 import {
 	defaultColumns,
+	defaultOutputs,
 	gridFields,
 	inDeclaredOrder,
 	NO_SERIES,
+	zeroCostNotes,
 } from "./grid/grid-fields";
 import { type GridScope, GridScopeContext } from "./grid/grid-scope";
 import { outputKeysOf, outputsBeside } from "./grid/output-values";
 import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
 import {
+	defaultStatistics,
 	useStatisticFields,
 	useStatisticValues,
 	withStatistics,
@@ -134,7 +137,11 @@ export function ComponentTypeVersionPage({
 	const bodies = saved.items;
 	const solved = saved.outputs?.status === "succeeded";
 	const runId = solved ? (shown.results_run_id ?? undefined) : undefined;
-	const statisticFields = useStatisticFields(framework, shown.derived_values);
+	const statisticFields = useStatisticFields(
+		framework,
+		description.component_type,
+		shown.derived_values,
+	);
 	const gridded = useMemo(
 		() =>
 			gridFields(description, bodies, {
@@ -167,11 +174,10 @@ export function ComponentTypeVersionPage({
 					{ series, tokens },
 					false,
 				),
-				...fields
-					.filter((field) => field.is_output && field.default_rank !== null)
-					.map((field) => field.name),
+				...defaultOutputs(fields, bodies),
+				...defaultStatistics(description.component_type),
 			]),
-		[fields, bodies, series, gridWidth, tokens],
+		[fields, bodies, series, gridWidth, tokens, description],
 	);
 	const [chosen, choose] = useColumnChoice(
 		framework,
@@ -219,6 +225,10 @@ export function ComponentTypeVersionPage({
 		[],
 	);
 	const seriesField = fields.find((field) => field.name === seriesOf?.field);
+	const headerNotes = useMemo(
+		() => zeroCostNotes(fields, bodies, series),
+		[fields, bodies, series],
+	);
 	const scope = useMemo<GridScope>(
 		() => ({
 			fields,
@@ -231,6 +241,7 @@ export function ComponentTypeVersionPage({
 				openSeries,
 				version,
 				outputs: shownOutputs,
+				headerNotes,
 			},
 		}),
 		[
@@ -243,6 +254,7 @@ export function ComponentTypeVersionPage({
 			openSeries,
 			version,
 			shownOutputs,
+			headerNotes,
 		],
 	);
 	const columns = useMemo(

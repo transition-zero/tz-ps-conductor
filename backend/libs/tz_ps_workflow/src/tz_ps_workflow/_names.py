@@ -8,6 +8,8 @@ from tz_ps_workflow.errors import MalformedNameError, ReservedNameError
 
 LOOP_INPUT_NAME: Final = "loop_input"
 
+LOOP_ITEM_NAME: Final = "loop_item"
+
 CURRENT_PASS_NAME: Final = "current_pass"
 
 # The method and the field of LoopPass that a loop test reads.
@@ -18,8 +20,9 @@ ABS_NAME: Final = "abs"
 
 _PREVIOUS_PREFIX: Final = "previous_"
 
-# The keywords of Workflow.run, so a variable of one of these names could not be given.
-_RUN_KEYWORDS: Final = frozenset({"project", "solve_params"})
+# The keywords of Workflow.run and of StoredWorkflow.run, so a variable of one of these
+# names could not be given. A keyword added to either call belongs here too.
+_RUN_KEYWORDS: Final = frozenset({"project", "solve_params", "idempotency_key", "up_to"})
 
 _OUTPUT_SUFFIX: Final = "_output"
 _PASS_SUFFIX: Final = "_pass"

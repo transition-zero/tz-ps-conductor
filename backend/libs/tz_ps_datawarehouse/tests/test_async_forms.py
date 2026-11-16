@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWorkflowRunStore,
+    AsyncWorkflowWarehouse,
     DurableRunStore,
     ExecutorHeartbeatStore,
     ImportStore,
@@ -29,6 +30,7 @@ from tz_ps_datawarehouse import (
     StorageTimeoutError,
     WarehouseKind,
     WorkflowRunStore,
+    WorkflowWarehouse,
     build_async_run_store,
     build_async_warehouse,
 )
@@ -46,6 +48,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
     PostgresqlWorkflowRunStore,
 )
@@ -56,12 +59,14 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
     SyncWorkflowRunStore,
+    SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
+    ThreadedWorkflowWarehouse,
 )
 from tz_ps_models import (
     NetworkKey,
@@ -77,6 +82,7 @@ from tz_ps_models import (
 KEY = NetworkKey(project="acme", name="baseline")
 
 _REQUEST = RunRequest(
+    method="optimize",
     input=StoredVersionInput(
         network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
     ),
@@ -117,7 +123,10 @@ class TestEachBackendAnswersThroughItsAsyncForm:
     ) -> None:
         # Arrange
         warehouse = build_async_warehouse(
-            StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(url=postgresql_url),
+            )
         )
         network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
 
@@ -161,7 +170,8 @@ class TestEachBackendAnswersThroughItsAsyncForm:
         """Its connections open on the caller's loop, so no call crosses to a thread."""
         # Arrange
         storage = StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_settings=PostgresqlSettings(url=postgresql_url),
         )
         before = _count_event_loop_threads()
 
@@ -185,7 +195,9 @@ def _build_storage(
     if kind is not WarehouseKind.POSTGRESQL:
         return StorageConfig(root_path=str(root), warehouse_kind=kind)
     url = request.getfixturevalue("postgresql_url")
-    return StorageConfig(root_path=str(root), warehouse_kind=kind, warehouse_url=url)
+    return StorageConfig(
+        root_path=str(root), warehouse_kind=kind, warehouse_settings=PostgresqlSettings(url=url)
+    )
 
 
 class _LoopRecordingProjects:
@@ -572,6 +584,7 @@ def _list_shapes(port: type) -> dict[str, tuple[inspect.Signature, bool]]:
 _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (NetworkWarehouse, AsyncNetworkWarehouse),
     (ProjectWarehouse, AsyncProjectWarehouse),
+    (WorkflowWarehouse, AsyncWorkflowWarehouse),
     (DurableRunStore, AsyncDurableRunStore),
     (WorkflowRunStore, AsyncWorkflowRunStore),
     (ExecutorHeartbeatStore, AsyncExecutorHeartbeatStore),
@@ -581,9 +594,11 @@ _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
 _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (SyncNetworkWarehouse, NetworkWarehouse),
     (SyncProjectWarehouse, ProjectWarehouse),
+    (SyncWorkflowWarehouse, WorkflowWarehouse),
     (SyncDurableRunStore, DurableRunStore),
     (ThreadedNetworkWarehouse, AsyncNetworkWarehouse),
     (ThreadedProjectWarehouse, AsyncProjectWarehouse),
+    (ThreadedWorkflowWarehouse, AsyncWorkflowWarehouse),
     (ThreadedDurableRunStore, AsyncDurableRunStore),
     (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
     (PostgresqlProjectWarehouse, AsyncProjectWarehouse),

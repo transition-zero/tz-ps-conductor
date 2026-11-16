@@ -10,6 +10,21 @@ updates:
       github-actions:
         patterns: ["*"]
 
+  # Base images pinned by tag and digest in the root Dockerfile.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      # Bumped by hand: the runtime image's Python is the backend's floor, which
+      # backend/tests/test_python_versions.py holds every shipped build to.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
   # Backend Python dependencies (uv reads pyproject.toml + uv.lock).
   - package-ecosystem: "uv"
     directory: "/backend"

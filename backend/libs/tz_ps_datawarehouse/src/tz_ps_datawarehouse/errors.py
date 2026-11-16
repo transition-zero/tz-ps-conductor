@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, SeriesIdentity, VersionId
+from tz_ps_models import NetworkKey, SeriesIdentity, VersionId, WorkflowKey
 
 
 class NetworkNotFoundError(KeyError):
@@ -42,7 +42,10 @@ class RunValuesNotKeptError(RuntimeError):
 
 
 class VersionNotFoundError(KeyError):
-    def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
+    """``key`` names a network or a stored workflow: one fact has one slug, so a
+    workflow's missing version is reported as a network's is (decision 6 of #1438)."""
+
+    def __init__(self, key: NetworkKey | WorkflowKey, version_id: VersionId) -> None:
         super().__init__(
             f"no version {version_id!r} for project {key.project!r}, name {key.name!r}"
         )
@@ -62,6 +65,38 @@ class VersionConflictError(RuntimeError):
         super().__init__(
             f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
             f"to {found!r} while the write was being prepared"
+        )
+        self.key = key
+        self.expected = expected
+        self.found = found
+
+
+class WorkflowNotFoundError(KeyError):
+    def __init__(self, key: WorkflowKey) -> None:
+        super().__init__(f"no workflow for project {key.project!r}, name {key.name!r}")
+        self.key = key
+
+
+class WorkflowAlreadyExistsError(KeyError):
+    def __init__(self, key: WorkflowKey) -> None:
+        super().__init__(f"workflow already exists for project {key.project!r}, name {key.name!r}")
+        self.key = key
+
+
+class WorkflowChangedError(RuntimeError):
+    """Raised when a workflow moved on between the read a write derived from and the write
+    itself. The detail ends with the remedy, because milestone 4 has no frontend to write
+    one: decision 6 of #1438.
+
+    Not a KeyError, as ``VersionConflictError`` is not: both versions exist, and the write
+    is refused by a precondition.
+    """
+
+    def __init__(self, key: WorkflowKey, expected: VersionId, found: VersionId) -> None:
+        super().__init__(
+            f"the workflow {key.name!r} of the project {key.project!r} changed after you "
+            f"opened version {expected!r}; it is now at version {found!r}. Reload it, and "
+            "make the edit again."
         )
         self.key = key
         self.expected = expected
@@ -96,6 +131,18 @@ class ProjectHasNetworksError(RuntimeError):
         )
         self.name = name
         self.network_count = network_count
+
+
+class ProjectHasWorkflowsError(RuntimeError):
+    """Raised by delete() when a project still has workflows. A slug of its own, not
+    ``project-has-networks``: each must say what the client has to remove."""
+
+    def __init__(self, name: str, workflow_count: int) -> None:
+        super().__init__(
+            f"project {name!r} still has {workflow_count} workflow(s) and cannot be deleted"
+        )
+        self.name = name
+        self.workflow_count = workflow_count
 
 
 class ReservedProjectError(RuntimeError):
@@ -203,6 +250,15 @@ class StorageUnwritableError(RuntimeError):
         self.path = path
 
 
+class DamagedIndexFileError(RuntimeError):
+    def __init__(self, path: Path) -> None:
+        super().__init__(
+            f"the network index file {path} is damaged and cannot be moved aside; it is a cache"
+            " that git can build again, so it is safe to delete"
+        )
+        self.path = path
+
+
 class StorageTimeoutError(TimeoutError):
     def __init__(self) -> None:
         super().__init__("a warehouse call did not finish within its time limit")
@@ -238,6 +294,21 @@ class WorkflowRunAlreadyExistsError(KeyError):
         self.run_id = run_id
 
 
+class WorkflowRunInProgressError(RuntimeError):
+    """Raised when a stored workflow already has a queued or running run. Not a KeyError, as
+    ``WorkflowChangedError`` is not: the write is refused by a precondition, and both the
+    workflow and the live run exist. The detail ends with the remedy, as decision 3 of #1439
+    asks."""
+
+    def __init__(self, key: WorkflowKey, run_id: str) -> None:
+        super().__init__(
+            f"the workflow {key.name!r} of the project {key.project!r} has the run "
+            f"{run_id!r} in progress. Wait for it to end, or cancel it."
+        )
+        self.key = key
+        self.run_id = run_id
+
+
 class IdempotencyConflictError(RuntimeError):
     """Deliberately not a KeyError: the key is known and present — the operation is
     refused by a state precondition, not a missing or duplicate key.
@@ -265,8 +336,8 @@ class GitNotInstalledError(RuntimeError):
     def __init__(self, git_path: str | None = None) -> None:
         if git_path is not None:
             super().__init__(
-                f'storage.git_path is "{git_path}", which is not an executable this process '
-                "can run as git, and the GIT warehouse backend needs one"
+                f'storage.warehouse_settings.git_path is "{git_path}", which is not an '
+                "executable this process can run as git, and the GIT warehouse backend needs one"
             )
             return
         super().__init__(
@@ -337,3 +408,27 @@ class ComponentsChangeRefusedError(ValueError):
         )
         self.key = key
         self.reasons = tuple(reasons)
+
+
+class UnknownWarehouseKindError(ValueError):
+    """A ``ValueError``, so ``StorageConfig`` reports it as a validation error."""
+
+    def __init__(self, kind: str, installed: Sequence[str]) -> None:
+        super().__init__(
+            f"no installed warehouse declares the kind {kind!r}; the installed kinds are "
+            f"{', '.join(installed) or 'none'}"
+        )
+        self.kind = kind
+        self.installed = tuple(installed)
+
+
+class DuplicateWarehouseKindError(ValueError):
+    """A ``ValueError``, so ``StorageConfig`` reports it as a validation error."""
+
+    def __init__(self, kind: str, entry_points: Sequence[str]) -> None:
+        super().__init__(
+            f"more than one installed warehouse declares the kind {kind!r}: "
+            f"{', '.join(entry_points)}"
+        )
+        self.kind = kind
+        self.entry_points = tuple(entry_points)

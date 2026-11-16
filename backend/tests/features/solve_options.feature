@@ -12,7 +12,7 @@ Feature: Choosing how a run is solved
     When the solve options of framework "pypsa" are read
     Then the API answers 200
     And option "solver" is a string defaulting to "highs", offering the solvers licensed here
-    And option "method" offers simplex, ipm and pdlp, the methods the locked HiGHS accepts, and applies only when "solver" is "highs"
+    And option "algorithm" offers simplex, ipm and pdlp, the algorithms the locked HiGHS accepts, and applies only when "solver" is "highs"
     And option "solver_options" accepts only these keys, and applies only when "solver" is "highs"
       | key                          |
       | presolve                     |
@@ -25,6 +25,7 @@ Feature: Choosing how a run is solved
       | mip_feasibility_tolerance    |
       | mip_abs_gap                  |
       | random_seed                  |
+      | qp_regularization_value      |
     And option "pass_names_to_solver" is a boolean defaulting to false
     And option "limits_as_bounds" is a boolean defaulting to false
     And option "sparse_kirchhoff" is a boolean defaulting to true
@@ -33,7 +34,7 @@ Feature: Choosing how a run is solved
     And the options are listed in this order
       | name                       |
       | solver                     |
-      | method                     |
+      | algorithm                  |
       | threads                    |
       | crossover                  |
       | time_limit                 |
@@ -65,12 +66,12 @@ Feature: Choosing how a run is solved
   Scenario: A run keeps the solve params it was submitted with
     Given a running API whose solver reports an objective of "1500.0" in 2.5 seconds
     And project "acme" holds network "baseline" with the dispatch components
-    When a run is submitted for "acme"/"baseline" with solve params '{"method": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
+    When a run is submitted for "acme"/"baseline" with solve params '{"algorithm": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
     Then the API answers 202
-    And the run reads solve params '{"method": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
+    And the run reads solve params '{"algorithm": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
     When the run is polled until it reaches a terminal state
     Then the run succeeded
-    And the run reads solve params '{"method": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
+    And the run reads solve params '{"algorithm": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
     And the run is listed with the solve params it reads
 
   Scenario: A run submitted with no choice keeps no solve params
@@ -104,7 +105,7 @@ Feature: Choosing how a run is solved
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     Then the run succeeded
-    When a run is submitted for "acme"/"baseline" with solve params '{"method": "ipm"}'
+    When a run is submitted for "acme"/"baseline" with solve params '{"algorithm": "ipm"}'
     Then the API answers 202
     When the run is polled until it reaches a terminal state
     Then the run succeeded
@@ -123,7 +124,8 @@ Feature: Choosing how a run is solved
     Examples:
       | params                               | location                                  |
       | {"solver": "no-such-solver"}         | body.solve_params.solver                  |
-      | {"method": "barrier"}                | body.solve_params.method                  |
+      | {"algorithm": "barrier"}             | body.solve_params.algorithm               |
+      | {"method": "ipm"}                    | body.solve_params.method                  |
       | {"threads": 0}                       | body.solve_params.threads                 |
       | {"threads": true}                    | body.solve_params.threads                 |
       | {"time_limit": "an hour"}            | body.solve_params.time_limit              |
@@ -135,10 +137,10 @@ Feature: Choosing how a run is solved
   Scenario: Every refused solve param is listed in one answer
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
-    When a run is submitted for "acme"/"baseline" with solve params '{"method": "barrier", "threads": -1, "colour": "blue"}'
+    When a run is submitted for "acme"/"baseline" with solve params '{"algorithm": "barrier", "threads": -1, "colour": "blue"}'
     Then the API answers 422
     And the problem is a "invalid-solve-params"
-    And the refusal locates "body.solve_params.colour", "body.solve_params.method", "body.solve_params.threads" in that order
+    And the refusal locates "body.solve_params.algorithm", "body.solve_params.colour", "body.solve_params.threads" in that order
 
   Scenario: A raw solver option that could write to the server's disk is refused, and no run starts
     Given a running API against an empty warehouse

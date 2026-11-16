@@ -22,7 +22,7 @@ stored body, which is where listing reads it from.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
@@ -42,8 +42,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectAlias,
     ProjectModel,
@@ -65,6 +67,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.errors import ReservedProjectError
+from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, WorkflowWarehouse
 
 RESERVED_PROJECT = ""
 
@@ -81,6 +84,7 @@ async def _stop_nothing_async() -> None:
 class Warehouse:
     networks: NetworkWarehouse
     projects: ProjectWarehouse
+    workflows: WorkflowWarehouse
     stop: Callable[[], None] = _stop_nothing
     """Ends what the backend started for this warehouse, such as a connection pool. Never
     raises; no call to either half may follow it."""
@@ -90,6 +94,7 @@ class Warehouse:
 class AsyncWarehouse:
     networks: AsyncNetworkWarehouse
     projects: AsyncProjectWarehouse
+    workflows: AsyncWorkflowWarehouse
     stop: Callable[[], Awaitable[None]] = _stop_nothing_async
     """As ``Warehouse.stop``, on the event loop the warehouse was used on."""
 
@@ -101,6 +106,15 @@ class SolveResult:
     authored_by: RunAttempt
     handover: NetworkHandover | None = None
     """The solve's output, or None for a solve that produced no results."""
+
+
+@dataclass(frozen=True)
+class InputsChange:
+    """The content of a version a run authored by changing inputs: the solve's output
+    handover holds the changed inputs, and the version holds no results."""
+
+    authored_by: RunAttempt
+    handover: NetworkHandover
 
 
 @dataclass(frozen=True)
@@ -152,6 +166,14 @@ class ConstraintsChange:
 
 
 @dataclass(frozen=True)
+class SnapshotWeightingsChange:
+    """The content of a version a person authored by replacing the snapshot weightings. A
+    name left out is 1 at every snapshot."""
+
+    snapshot_weightings: Mapping[str, Sequence[float]]
+
+
+@dataclass(frozen=True)
 class DerivedValuesChange:
     """The content of a version a person authored by replacing the derived values. It is
     no change to the inputs, so the version keeps its parent's results."""
@@ -185,9 +207,11 @@ class ComponentsChange:
 VersionContent: TypeAlias = (
     NetworkModel
     | SolveResult
+    | InputsChange
     | StepSave
     | TimestepsChange
     | ConstraintsChange
+    | SnapshotWeightingsChange
     | DerivedValuesChange
     | ComponentsChange
     | None
@@ -210,7 +234,7 @@ def validate_update_arguments(
     )
     if not carries_numbers and status is None:
         raise ValueError("an update must carry content, a status, or both")
-    is_authored = isinstance(content, SolveResult | StepSave)
+    is_authored = isinstance(content, SolveResult | InputsChange | StepSave)
     if is_authored and parent_version_id == VersionId.LATEST:
         raise ValueError("an authored version must name the parent_version_id its run read")
     if is_authored and expected_version_id is not None:
@@ -479,7 +503,7 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of seven
+        ``content`` says where the new version's content comes from, in one of ten
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
         document. A ``StepSave`` is stored as it stands too, under the rule of a run's
         save below. A ``SolveResult`` is a run's version: its handover names two objects in
@@ -488,11 +512,17 @@ class NetworkWarehouse(Protocol):
         solve's numbers as this one's; none of those numbers becomes a Python object,
         because an implementer copies parquet to parquet. A ``SolveResult`` with no
         handover is the parent with its outputs dropped and nothing added, which is how a
-        solve that produced no results reaches the network. A ``TimestepsChange`` is
-        the parent cut to the timesteps it keeps, every series with it, again with the
-        outputs dropped; parquet is filtered and renumbered parquet to parquet, and
-        indexes that are empty, not strictly increasing or past the parent's axis raise
-        ValueError before anything is written. A ``DerivedValuesChange`` is the parent's
+        solve that produced no results reaches the network. An ``InputsChange`` is a run's
+        version too, written under the same rules as a ``SolveResult``: the parent with
+        its outputs dropped, and each input its handover holds for a component the parent
+        holds written in place of the parent's value, a constant as a field of its
+        component, as an edit writes one. It takes no output, no metadata and
+        no run values from the handover, and reports ``NetworkStatus.NOT_RUN``, because the
+        run wrote no results; its parquet is copied parquet to parquet. A
+        ``TimestepsChange`` is the parent cut to the timesteps it keeps, every series with it,
+        again with the outputs dropped; parquet is filtered and renumbered parquet to
+        parquet, and indexes that are empty, not strictly increasing or past the parent's
+        axis raise ValueError before anything is written. A ``DerivedValuesChange`` is the parent's
         document with its derived values replaced and everything else kept, its outputs,
         its run values, its metadata and its status included, so the parent's results stay
         the results of the new version; nothing a series holds is read or written, and a
@@ -500,7 +530,11 @@ class NetworkWarehouse(Protocol):
         ValueError before anything is written. A ``ConstraintsChange`` is the parent's
         document with its constraints replaced and its outputs dropped; the parent's input
         partitions are carried as they are, neither read nor written again, and a name held
-        twice raises ValueError before anything is written. A ``ComponentsChange`` is the
+        twice raises ValueError before anything is written. A ``SnapshotWeightingsChange``
+        is the parent's document with its snapshot weightings replaced and its outputs
+        dropped, its input partitions carried as a ``ConstraintsChange`` carries them; a
+        value that is not a number raises InvalidSnapshotWeightingsError before anything is
+        written. A ``ComponentsChange`` is the
         parent's document with its outputs dropped, each component it removes taken out with
         its series, each component it puts written in place of any the parent holds under
         that key, and the network description it names; a put component holds the input
@@ -532,9 +566,9 @@ class NetworkWarehouse(Protocol):
         only while that version is still the current one, and raises
         VersionConflictError otherwise, whatever ``parent_version_id`` names. Both
         adapters honour it, ``NON_VERSIONED`` included, and make the comparison and the
-        write one step. A ``SolveResult`` or a ``StepSave`` takes none, because a run's
-        save never conflicts, and ``VersionId.LATEST`` is refused, because no stored
-        version has it.
+        write one step. A ``SolveResult``, an ``InputsChange`` or a ``StepSave`` takes none,
+        because a run's save never conflicts, and ``VersionId.LATEST`` is refused, because
+        no stored version has it.
 
         For a backend that keeps version genealogy, the write is guarded on what the
         record held when this call read it, so a caller never overwrites a version
@@ -604,6 +638,7 @@ class NetworkWarehouse(Protocol):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
@@ -622,6 +657,15 @@ class NetworkWarehouse(Protocol):
         series names a component the network has not got, names an attribute the
         framework does not let carry a series, is not as long as the network's timesteps,
         or does not index those timesteps 0 to n-1.
+
+        ``components_change`` is applied to the current version first, as ``update``
+        applies one, and the two make one version. The series are then checked against,
+        and compared with, the document that change makes: a series names a component by
+        its name after the change, may name one the change puts, and is refused for one it
+        removes. A series the change carries under a renamed component's key is compared
+        and replaced under that key. A components change that removes, puts or describes
+        anything always writes a version; one that does none of these is no change. One
+        that does not fit raises ComponentsChangeRefusedError, before anything is written.
 
         ``expected_version_id`` guards the tip as ``update``'s does when a version is
         written. A change that changes nothing against the current version writes
@@ -929,18 +973,25 @@ class NetworkWarehouse(Protocol):
         """Whether a network record currently exists for this key."""
         ...
 
+    def list_summaries(
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> NetworkSummaryPage:
+        """A page of every project's networks at their current versions.
+
+        Ties in ``order`` break by project, then name, where the reserved project sorts
+        as ``_unassigned`` and names compare by code point. ``total`` counts every
+        network, not only the page.
+        """
+        ...
+
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
     def list_aliases(self) -> list[NetworkAlias]:
         """Every rename of a network, in the order they were recorded."""
-        ...
-
-    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        """The same networks as ``list``, with each one's record-level facts.
-
-        One pass over the stored records: a caller must not have to follow up with
-        ``get_record`` or ``list_versions`` per network.
-        """
         ...
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
@@ -1021,6 +1072,7 @@ class AsyncNetworkWarehouse(Protocol):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult: ...
@@ -1117,8 +1169,12 @@ class AsyncNetworkWarehouse(Protocol):
 
     async def list_aliases(self) -> list[NetworkAlias]: ...
 
-    async def list_records(
-        self, project: str | ProjectModel | None = None
-    ) -> list[NetworkRecord]: ...
+    async def list_summaries(
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> NetworkSummaryPage: ...
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]: ...

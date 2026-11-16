@@ -22,8 +22,10 @@ from tz_ps_models import (
     NetworkImport,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     Outcome,
     ProjectAlias,
@@ -41,18 +43,25 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    WorkflowCopiedFrom,
+    WorkflowKey,
+    WorkflowRecord,
+    WorkflowSave,
+    WorkflowVersionInfo,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
     SeriesWriteResult,
     VersionContent,
 )
+from tz_ps_datawarehouse.workflow_warehouse import WorkflowWarehouse
 
 
 class ThreadedProjectWarehouse:
@@ -158,6 +167,7 @@ class ThreadedNetworkWarehouse:
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
@@ -166,6 +176,7 @@ class ThreadedNetworkWarehouse:
             key,
             change,
             title,
+            components_change=components_change,
             description=description,
             expected_version_id=expected_version_id,
         )
@@ -307,8 +318,10 @@ class ThreadedNetworkWarehouse:
     async def list_aliases(self) -> list[NetworkAlias]:
         return await to_thread(self._networks.list_aliases)
 
-    async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        return await to_thread(self._networks.list_records, project)
+    async def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        return await to_thread(self._networks.list_summaries, order, limit=limit, offset=offset)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         return await to_thread(self._networks.list, project)
@@ -325,6 +338,9 @@ class ThreadedDurableRunStore:
 
     async def get(self, run_id: str) -> Run:
         return await to_thread(self._store.get, run_id)
+
+    async def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        return await to_thread(self._store.find_run_by_idempotency_key, idempotency_key)
 
     async def get_view(self, run_id: str) -> RunView:
         return await to_thread(self._store.get_view, run_id)
@@ -431,3 +447,53 @@ class ThreadedImportStore:
 
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return await to_thread(self._store.record_outcome, import_id, outcome)
+
+
+class ThreadedWorkflowWarehouse:
+    def __init__(self, workflows: WorkflowWarehouse) -> None:
+        self._workflows = workflows
+
+    async def add(
+        self, workflow: WorkflowSave, *, copied_from: WorkflowCopiedFrom | None = None
+    ) -> WorkflowRecord:
+        return await to_thread(self._workflows.add, workflow, copied_from=copied_from)
+
+    async def save(
+        self, workflow: WorkflowSave, *, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        return await to_thread(
+            self._workflows.save, workflow, expected_version_id=expected_version_id
+        )
+
+    async def get(
+        self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST
+    ) -> WorkflowRecord:
+        return await to_thread(self._workflows.get, key, version_id=version_id)
+
+    async def exists(self, key: WorkflowKey) -> bool:
+        return await to_thread(self._workflows.exists, key)
+
+    async def list(self, project: str | None = None) -> Sequence[WorkflowRecord]:
+        return await to_thread(self._workflows.list, project)
+
+    async def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
+        return await to_thread(self._workflows.list_versions, key)
+
+    async def delete(self, key: WorkflowKey) -> None:
+        await to_thread(self._workflows.delete, key)
+
+    async def restore_version(
+        self,
+        key: WorkflowKey,
+        version_id: VersionId,
+        *,
+        expected_version_id: VersionId,
+        title: str | None = None,
+    ) -> WorkflowRecord:
+        return await to_thread(
+            self._workflows.restore_version,
+            key,
+            version_id,
+            expected_version_id=expected_version_id,
+            title=title,
+        )

@@ -8,6 +8,7 @@ on, so neither drifts.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import time
@@ -48,7 +49,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkStatus,
+    NetworkSummary,
+    NetworkSummaryPage,
     Parameter,
     ParameterType,
     ProjectModel,
@@ -768,9 +772,6 @@ class TestTheConstraintsAreStored:
         # Assert
         assert networks.get_version(KEY).network.constraints == (CAP, FLOOR)
         assert networks.get_record(KEY).constraints == (CAP, FLOOR)
-        assert [record.constraints for record in networks.list_records(KEY.project)] == [
-            (CAP, FLOOR)
-        ]
 
     def test_each_version_reads_its_own(
         self, stored: NetworkWarehouse, keeps_every_version: bool
@@ -1200,15 +1201,15 @@ class TestGetRecord:
         # Assert
         assert record.component_counts == {"Bus": 2, "bus": 1}
 
-    def test_a_listed_record_counts_the_components_too(self, stored: NetworkWarehouse) -> None:
+    def test_a_listed_summary_counts_the_components_too(self, stored: NetworkWarehouse) -> None:
         # Arrange
         stored.update(KEY, _with_components(("Generator", "gas")), "add")
 
         # Act
-        (record,) = stored.list_records(KEY.project)
+        (summary,) = stored.list_summaries(limit=10).items
 
         # Assert
-        assert record.component_counts == {"Generator": 1}
+        assert summary.component_counts == {"Generator": 1}
 
     def test_a_component_with_a_blank_type_is_not_counted(self, stored: NetworkWarehouse) -> None:
         # Arrange
@@ -2381,3 +2382,310 @@ class TestAStepNamesTheNetworkItCreated:
 
     def test_a_network_a_person_created_names_no_step(self, stored: NetworkWarehouse) -> None:
         assert stored.get_version(KEY).version.authoring_step is None
+
+
+class _Tools(NamedTuple):
+    networks: NetworkWarehouse
+    projects: ProjectWarehouse
+    record_run: Callable[[str], None]
+    build_solved_handover: Callable[..., Any]
+    renames_networks: bool
+
+
+def _add_network(tools: _Tools, project: str, name: str) -> NetworkKey:
+    if not tools.projects.exists(project):
+        tools.projects.create(ProjectModel(name=project))
+    network = NetworkModel(project_name=project, name=name, framework_name="pypsa")
+    tools.networks.add(network, "create network")
+    return NetworkKey(project, name)
+
+
+def _change_nothing(tools: _Tools) -> None:
+    return None
+
+
+def _solve_a_network(tools: _Tools) -> None:
+    tools.record_run(RUN)
+    key = NetworkKey("acme", "early")
+    parent = tools.networks.get_version(key).version.version_id
+    solved = tools.build_solved_handover(prefix="handover/job-1/output")
+    result = SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT), solved.handover)
+    tools.networks.update(key, result, "results", parent_version_id=parent)
+
+
+def _rename_a_network(tools: _Tools) -> None:
+    if tools.renames_networks:
+        tools.networks.rename(NetworkKey("acme", "early"), "renamed")
+
+
+def _copy_a_network(tools: _Tools) -> None:
+    if not tools.projects.exists("zeta"):
+        tools.projects.create(ProjectModel(name="zeta"))
+    network = NetworkModel(project_name="zeta", name="copy", framework_name="pypsa")
+    source = tools.networks.get_record(NetworkKey("acme", "early")).version.version_id
+    copied_from = CopiedFrom(project="acme", network="early", version_id=source)
+    tools.networks.add(network, "copy", copied_from=copied_from)
+
+
+def _restore_a_version(tools: _Tools) -> None:
+    key = NetworkKey("acme", "early")
+    first = tools.networks.get_record(key).version.version_id
+    tools.networks.update(key, _network(), "add wind")
+    tools.networks.update(key, _network(), "restore", restored_from=first)
+
+
+def _delete_a_network(tools: _Tools) -> None:
+    tools.networks.delete(NetworkKey("acme", "early"))
+
+
+_CHANGES = [
+    pytest.param(_change_nothing, id="unchanged"),
+    pytest.param(_solve_a_network, id="after-a-solve"),
+    pytest.param(_rename_a_network, id="after-a-rename"),
+    pytest.param(_copy_a_network, id="after-a-copy"),
+    pytest.param(_restore_a_version, id="after-a-restore"),
+    pytest.param(_delete_a_network, id="after-a-delete"),
+]
+
+
+@pytest.fixture()
+def tools(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    record_run: Callable[[str], None],
+    build_solved_handover: Callable[..., Any],
+    renames_networks: bool,
+) -> _Tools:
+    return _Tools(networks, projects, record_run, build_solved_handover, renames_networks)
+
+
+def _add_the_listed_networks(tools: _Tools) -> None:
+    for project, name in [("zeta", "central"), ("acme", "later"), ("acme", "early")]:
+        _add_network(tools, project, name)
+
+
+def _read_every_summary(networks: NetworkWarehouse) -> list[NetworkSummary]:
+    page = networks.list_summaries(limit=100)
+    assert page.total == len(page.items)
+    return list(page.items)
+
+
+def _list_keys_in_name_order(networks: NetworkWarehouse) -> list[NetworkKey]:
+    return sorted(networks.list(), key=lambda key: (key.project or "_unassigned", key.name))
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_sorts_by_project_then_name(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+    change(tools)
+
+    # Act
+    page = tools.networks.list_summaries(NetworkOrder.NAME, limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+
+
+def test_list_summaries_sorts_by_project_then_name_unchanged(tools: _Tools) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+
+    # Act
+    page = tools.networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("acme", "early"),
+        NetworkKey("acme", "later"),
+        NetworkKey("zeta", "central"),
+    ]
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_sorts_the_unassigned_project_as_its_token(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    for project, name in [("Beta", "solo"), ("", "loose"), ("acme", "early")]:
+        _add_network(tools, project, name)
+    change(tools)
+
+    # Act
+    page = tools.networks.list_summaries(NetworkOrder.NAME, limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+
+
+def test_list_summaries_sorts_the_unassigned_project_as_its_token_unchanged(
+    tools: _Tools,
+) -> None:
+    # Arrange
+    for project, name in [("Beta", "solo"), ("", "loose"), ("acme", "early")]:
+        _add_network(tools, project, name)
+
+    # Act
+    page = tools.networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("Beta", "solo"),
+        NetworkKey("", "loose"),
+        NetworkKey("acme", "early"),
+    ]
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_lists_the_newest_update_first(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+    change(tools)
+    time.sleep(1.1)  # git dates a commit to the whole second
+    newest = _add_network(tools, "zeta", "newest")
+
+    # Act
+    page = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_FIRST, limit=100)
+
+    # Assert
+    assert page.items[0].key == newest
+    updated = [summary.updated_at for summary in page.items]
+    assert updated == sorted(updated, reverse=True)
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_breaks_a_tie_by_project_then_name(
+    tools: _Tools,
+    change: Callable[[_Tools], None],
+    records_a_rename_version: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    if not records_a_rename_version:
+        pytest.skip("only git dates every save to the same second")
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "1767225600 +0000")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "1767225600 +0000")
+    _add_the_listed_networks(tools)
+    change(tools)
+
+    # Act
+    page = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_FIRST, limit=100)
+
+    # Assert
+    assert len({summary.updated_at for summary in page.items}) == 1
+    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_pages_and_counts_every_network(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+    change(tools)
+    every = _read_every_summary(tools.networks)
+
+    # Act
+    page = tools.networks.list_summaries(NetworkOrder.NAME, limit=1, offset=1)
+
+    # Assert
+    assert page == NetworkSummaryPage(items=(every[1],), total=len(every))
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_answers_the_summary_fields(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+    change(tools)
+
+    # Act
+    summaries = _read_every_summary(tools.networks)
+
+    # Assert
+    records = [tools.networks.get_record(summary.key) for summary in summaries]
+    assert summaries == [
+        NetworkSummary(
+            key=record.key,
+            framework_name=record.framework_name,
+            created_at=record.created_at,
+            updated_at=record.version.created_at,
+            version_id=record.version.version_id,
+            status=record.version.status,
+            component_counts=record.component_counts,
+            snapshot_count=len(record.timesteps),
+        )
+        for record in records
+    ]
+
+
+def test_list_summaries_of_an_empty_warehouse(networks: NetworkWarehouse) -> None:
+    assert networks.list_summaries(limit=50) == NetworkSummaryPage(items=(), total=0)
+
+
+def test_list_summaries_leaves_out_an_unreadable_network(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    corrupt_a_network: Callable[[NetworkKey], None],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    tools = _Tools(networks, projects, lambda run_id: None, lambda **_: None, False)
+    _add_network(tools, "acme", "baseline")
+    _add_network(tools, "acme", "central")
+    corrupt_a_network(NetworkKey("acme", "baseline"))
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        page = networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey("acme", "central")]
+    assert page.total == 1
+    assert any(
+        record.levelno == logging.WARNING and "left network" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+MALFORMED_BASELINE_DOCUMENTS = [
+    pytest.param(None, id="null-network"),
+    pytest.param(
+        {"project_name": "acme", "name": "baseline", "framework_name": "pypsa", "components": [1]},
+        id="number-component",
+    ),
+    pytest.param(
+        {
+            "project_name": "acme",
+            "name": "baseline",
+            "framework_name": "pypsa",
+            "components": ["x"],
+        },
+        id="string-component",
+    ),
+]
+
+
+@pytest.mark.parametrize("document", MALFORMED_BASELINE_DOCUMENTS)
+def test_list_summaries_leaves_out_a_malformed_network(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    overwrite_a_network_document: Callable[[NetworkKey, Any], None],
+    document: Any,
+) -> None:
+    # Arrange
+    tools = _Tools(networks, projects, lambda run_id: None, lambda **_: None, False)
+    _add_network(tools, "acme", "baseline")
+    _add_network(tools, "acme", "central")
+    overwrite_a_network_document(NetworkKey("acme", "baseline"), document)
+
+    # Act
+    page = networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey("acme", "central")]

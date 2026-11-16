@@ -245,7 +245,7 @@ def _(unregister_framework: Callable[[str], None], name: str) -> None:
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
 ) -> None:
     client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
@@ -314,7 +314,7 @@ def _(
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
     name: str,
 ) -> None:
@@ -900,6 +900,11 @@ def _(lifecycle_context: LifecycleContext, objective: float) -> None:
     assert _body(lifecycle_context)["objective"] == objective
 
 
+@then("the results report no objective")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["objective"] is None
+
+
 @then(parsers.parse("the snapshots are {labels}"))
 def _(lifecycle_context: LifecycleContext, labels: str) -> None:
     expected = [label.strip().strip('"') for label in labels.split(",")]
@@ -998,6 +1003,31 @@ def _(lifecycle_context: LifecycleContext, name: str, declared: str) -> None:
         "/api/projects/acme/networks/baseline/components/buses",
         {"component_type": declared, "name": name},
     )
+
+
+def _post_bus_body(lifecycle_context: LifecycleContext, body: bytes, media_type: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).post(
+        "/api/projects/acme/networks/baseline/components/buses",
+        content=body,
+        headers={"Content-Type": media_type},
+    )
+
+
+@when(parsers.parse('a bus named "{name}" is posted in "{media_type}"'))
+def _(lifecycle_context: LifecycleContext, name: str, media_type: str) -> None:
+    body = json.dumps({"component_type": "Bus", "name": name})
+    _post_bus_body(lifecycle_context, body.encode("utf-8"), media_type)
+
+
+@when(parsers.parse('a malformed body is posted in "{media_type}"'))
+def _(lifecycle_context: LifecycleContext, media_type: str) -> None:
+    _post_bus_body(lifecycle_context, b"{", media_type)
+
+
+@then(parsers.parse("the response is served as {media_type}"))
+def _(lifecycle_context: LifecycleContext, media_type: str) -> None:
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.headers["content-type"].startswith(media_type)
 
 
 @given(parsers.parse('network "{network}" of project "{project}" holds bus "{bus}"'))

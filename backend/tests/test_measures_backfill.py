@@ -56,11 +56,14 @@ HELD = "supply"
 EVERY_MEASURE = (
     "optimal_capacity",
     "installed_capacity",
+    "optimal_energy_capacity",
+    "installed_energy_capacity",
     "supply",
     "withdrawal",
     "capex",
     "opex",
     "revenue",
+    "load_weighted_price",
 )
 
 
@@ -77,7 +80,9 @@ def _store(name: str) -> NetworkRef:
 
 def _solve(runner: Runner, network: NetworkRef) -> str:
     run_id = runner.solve(
-        RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+        RunRequest(
+            method="optimize", input=StoredVersionInput(network=network), target=NewVersionTarget()
+        )
     )
     wait_until(lambda: runner.find_outcome(run_id) is not None, "the solve's outcome")
     assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)

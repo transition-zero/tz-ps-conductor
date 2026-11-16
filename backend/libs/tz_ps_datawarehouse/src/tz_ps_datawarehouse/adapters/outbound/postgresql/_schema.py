@@ -19,10 +19,18 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    case,
+    collate,
     false,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from tz_ps_models import UNASSIGNED_PROJECT_TOKEN
+
+from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
+    LIVE_RUN_OF_A_STORED_WORKFLOW,
+)
 
 METADATA = MetaData(
     naming_convention={
@@ -60,13 +68,24 @@ NETWORK = Table(
     "network",
     METADATA,
     Column("network_id", BigInteger, Identity(always=True), primary_key=True),
-    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
+    # Null once the network is deleted: no read finds it, and a scheduled job removes its rows.
+    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=True),
     Column("name", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("current_version_number", Integer, nullable=False),
     # The number the last save took; a save takes the next, so a deleted number stays unused.
     Column("last_version_number", Integer, nullable=False),
+    # The created_at of the version that current_version_number names.
+    Column("current_created_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("project_id", "name"),
+)
+
+Index("ix_network_current_created_at", NETWORK.c.current_created_at.desc(), NETWORK.c.network_id)
+Index("ix_network_project_current_created_at", NETWORK.c.project_id, NETWORK.c.current_created_at)
+Index("ix_network_project_name_c", NETWORK.c.project_id, collate(NETWORK.c.name, "C"))
+Index(
+    "ix_project_sort_name_c",
+    collate(case((PROJECT.c.name == "", UNASSIGNED_PROJECT_TOKEN), else_=PROJECT.c.name), "C"),
 )
 
 VERSION = Table(
@@ -106,6 +125,7 @@ VERSION = Table(
     Column("timesteps", ARRAY(Text), nullable=False),
     Column("constraints", JSONB, nullable=False),
     Column("derived_values", JSONB, nullable=False),
+    Column("snapshot_weightings", JSONB, nullable=True),
     Column("keyframe_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(
@@ -123,6 +143,9 @@ VERSION = Table(
     ),
     UniqueConstraint("network_id", "authoring_attempt_id"),
     Index(None, "ancestors", postgresql_using="gin"),
+    # Each delete of a version or a keyframe looks up the rows that name it through these.
+    Index(None, "network_id", "parent_version_number"),
+    Index(None, "keyframe_id", "network_id"),
 )
 
 
@@ -163,6 +186,46 @@ def _removal(name: str, removed: str) -> Table:
         Index(None, "network_id", "removed_in"),
     )
 
+
+WORKFLOW = Table(
+    "workflow",
+    METADATA,
+    Column("workflow_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
+    Column("name", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    # The current version is always the last: a workflow's history is one straight line.
+    Column("current_version_number", Integer, nullable=False),
+    Column("current_version_id", Text, nullable=False),
+    UniqueConstraint("project_id", "name"),
+)
+
+Index("ix_workflow_project_name_c", WORKFLOW.c.project_id, collate(WORKFLOW.c.name, "C"))
+
+WORKFLOW_VERSION = Table(
+    "workflow_version",
+    METADATA,
+    Column(
+        "workflow_id",
+        BigInteger,
+        ForeignKey("workflow.workflow_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("version_number", Integer, primary_key=True),
+    Column("version_id", Text, nullable=False),
+    Column("title", Text, nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    # Names the module in the object store; the warehouse never reads the code itself.
+    Column("code_hash", Text, nullable=False),
+    Column("parent_version_id", Text, nullable=True),
+    Column("author", Text, nullable=True),
+    Column("restored_from", Text, nullable=True),
+    Column("copied_from_project", Text, nullable=True),
+    Column("copied_from_workflow", Text, nullable=True),
+    Column("copied_from_version_id", Text, nullable=True),
+    UniqueConstraint("workflow_id", "version_id"),
+)
 
 COMPONENT = Table(
     "component",
@@ -304,12 +367,17 @@ RUNS = Table(
     Column("target_series_key", Text, nullable=True),
     Column("target_run_values_key", Text, nullable=True),
     Column("solve_params_json", Text, nullable=False),
+    # A run stored before methods ran its framework's default method; revision 0007 says
+    # which.
+    Column("method", Text, nullable=False, server_default="optimize"),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("finished_at", DateTime(timezone=True), nullable=True),
     Column("output_version_id", Text, nullable=True),
     # Text, so an objective no float can hold keeps its ExtendedFloat sentinel.
     Column("objective", Text, nullable=True),
     Column("solve_seconds", Double, nullable=True),
+    # A JSON array of a success's warnings; null for none.
+    Column("warnings", Text, nullable=True),
     Column("idempotency_key", Text, nullable=True, unique=True),
     Index(None, "network_project", "network_name"),
 )
@@ -379,6 +447,7 @@ IMPORTS = Table(
     Column("load_failure_reason", Text, nullable=True),
     # JSON text, as on SQLite, so both read it with one codec.
     Column("warnings", Text, nullable=True),
+    Column("dropped_warnings", Integer, nullable=False, server_default="0"),
 )
 
 WORKFLOW_RUNS = Table(
@@ -399,6 +468,19 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", Text, nullable=True),
     Column("workflow_name", Text, nullable=True),
+    Column("up_to_step_key", Text, nullable=True),
+    Column("from_run_id", Text, nullable=True),
+    Column("from_step_key", Text, nullable=True),
+    Column("workflow_version_id", Text, nullable=True),
+    Column("idempotency_key", Text, nullable=True),
+    Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
+    Index(
+        "ux_workflow_runs_live_workflow",
+        "project",
+        "workflow_name",
+        unique=True,
+        postgresql_where=text(LIVE_RUN_OF_A_STORED_WORKFLOW),
+    ),
 )
 
 WORKFLOW_STEPS = Table(
@@ -413,6 +495,8 @@ WORKFLOW_STEPS = Table(
     Column("error_type", Text, nullable=True),
     Column("error_message", Text, nullable=True),
     Column("detail", Text, nullable=True),
+    Column("item", Text, nullable=True),
+    Column("reused_from_run_id", Text, nullable=True),
     UniqueConstraint("run_id", "step_key"),
 )
 

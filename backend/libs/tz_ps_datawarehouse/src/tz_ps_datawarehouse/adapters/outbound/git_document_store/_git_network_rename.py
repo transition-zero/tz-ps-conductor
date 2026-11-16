@@ -21,6 +21,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _json
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
     NetworkRenameIntent,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index_sync import (
+    CurrentNetworkIndex,
+    NetworkSegments,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_aliases_path,
     encode_project_segment,
@@ -74,7 +78,9 @@ def list_intents(root: Path, project: str | None = None) -> list[NetworkRenameIn
     return [_read_intent(root, sha) for _, sha in _git.list_refs(root, prefix)]
 
 
-def rename_every_pending_network(root: Path, project: str | None = None) -> None:
+def rename_every_pending_network(
+    root: Path, project: str | None = None, *, index: CurrentNetworkIndex
+) -> None:
     """Only those in ``project``, when given. Call with no lock held."""
     for listed in list_intents(root, project):
         with (
@@ -84,7 +90,7 @@ def rename_every_pending_network(root: Path, project: str | None = None) -> None
             sha = _git.find_ref_sha(root, build_intent_ref(listed.old_key))
             if sha is None:
                 continue
-            _rename_or_discard(root, _read_intent(root, sha), sha)
+            _rename_or_discard(root, _read_intent(root, sha), sha, index)
         logger.warning(
             "finished the rename of network %r to %r (project %r)",
             listed.old,
@@ -93,7 +99,9 @@ def rename_every_pending_network(root: Path, project: str | None = None) -> None
         )
 
 
-def _rename_or_discard(root: Path, intent: NetworkRenameIntent, intent_sha: str) -> None:
+def _rename_or_discard(
+    root: Path, intent: NetworkRenameIntent, intent_sha: str, index: CurrentNetworkIndex
+) -> None:
     """Call under the locks ``rename`` takes."""
     old_current = f"{_build_namespace(intent.old_key)}/current"
     new_current = f"{_build_namespace(intent.new_key)}/current"
@@ -111,10 +119,16 @@ def _rename_or_discard(root: Path, intent: NetworkRenameIntent, intent_sha: str)
             intent.project,
         )
         return
-    rename(root, intent, intent_sha=intent_sha)
+    rename(root, intent, index=index, intent_sha=intent_sha)
 
 
-def rename(root: Path, intent: NetworkRenameIntent, *, intent_sha: str | None = None) -> str:
+def rename(
+    root: Path,
+    intent: NetworkRenameIntent,
+    *,
+    index: CurrentNetworkIndex,
+    intent_sha: str | None = None,
+) -> str:
     """Call under the project lock and ``_json_network_rename.build_rename_lock``, with git
     holding ``intent.old_key`` and not ``intent.new_key``. ``intent_sha`` is an intent ref
     already written, for a rename being finished; None starts one. Only a rename that
@@ -137,9 +151,18 @@ def rename(root: Path, intent: NetworkRenameIntent, *, intent_sha: str | None = 
             *([] if starting else [_build_intent_deletion(intent, written)]),
         ],
     )
+    _write_the_moved_row(index, intent, commit_sha)
     if starting:
         _update_the_alias_stamp(root, *_record_the_restamp(root, intent, written))
     return commit_sha
+
+
+def _write_the_moved_row(
+    index: CurrentNetworkIndex, intent: NetworkRenameIntent, commit_sha: str
+) -> None:
+    project = encode_project_segment(intent.project)
+    index.delete_network(NetworkSegments(project, encode_segment(intent.old)))
+    index.save_network_from_git(NetworkSegments(project, encode_segment(intent.new)), commit_sha)
 
 
 def _update_a_stopped_stamp(root: Path, intent: NetworkRenameIntent, intent_sha: str) -> None:

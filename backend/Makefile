@@ -32,16 +32,16 @@ test:
 # traceback for that. Serial, not -n auto: interleaved worker output would make
 # the Given/When/Then report unreadable.
 test-bdd:
-	uv run pytest tests/test_features.py -vv --gherkin-terminal-reporter
+	uv run pytest tests/test_features.py tests/acceptance -vv --gherkin-terminal-reporter
 
 # The acceptance scenarios on PostgreSQL, as the `bdd-postgresql` CI job runs them.
 test-bdd-postgresql:
-	uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n auto
+	uv run pytest tests/test_features.py tests/acceptance --versioned-warehouse=postgresql -n auto
 
 coverage:
 	uv run pytest --cov -n auto
 
-# The PyPSA coverage ports, which CI leaves out. Run on demand; update
+# The PyPSA coverage notebooks, which CI leaves out. Run on demand; update
 # docs/examples/pypsa/COVERAGE.md only when a gap closes or changes. Its "Run the
 # assessment" says how.
 pypsa-coverage:

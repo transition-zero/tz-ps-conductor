@@ -10,7 +10,8 @@ from __future__ import annotations
 import ast
 import json
 import re
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,7 @@ def _notebooks() -> list[Path]:
 def _list_notebook_params() -> list[Any]:
     """Each notebook as a test case. A Calliope notebook solves through Calliope, so it is
     a Calliope test. A PyPSA notebook is not marked for pypsa, so a host without pypsa
-    still fails it. A PyPSA coverage port is marked, and tests/conftest.py skips it unless
+    still fails it. A PyPSA coverage notebook is marked, and tests/conftest.py skips it unless
     --pypsa-coverage is given."""
     return [
         pytest.param(
@@ -46,6 +47,8 @@ def _list_notebook_params() -> list[Any]:
 
 def _build_marks(notebook: Path) -> tuple[Any, ...]:
     if _is_pypsa_coverage_port(notebook):
+        if notebook.parent.name in _WEIGHTED_PORTS:
+            return (pytest.mark.pypsa_coverage, pytest.mark.pypsa_weightings)
         return (pytest.mark.pypsa_coverage,)
     if _is_calliope_example(notebook):
         return (pytest.mark.calliope,)
@@ -60,6 +63,20 @@ def _is_pypsa_coverage_port(notebook: Path) -> bool:
     # example-3 predates the coverage report and stays in CI.
     parts = notebook.relative_to(_EXAMPLES).parts
     return parts[0] == "pypsa" and parts[1] != "example-3"
+
+
+# The coverage ports whose only gap was snapshot weightings. Each solves with a weighting
+# other than 1, so each fails if a PyPSA solve stops using the weightings. CI's
+# `pypsa-weightings` job runs them; the other ports run on demand only.
+_WEIGHTED_PORTS = (
+    "capacity-expansion-planning-single-node",
+    "islanded-methanol-production",
+    "demand-elasticity",
+    "generation-investment-screening-curve",
+    "modular-expansion",
+    "maintenance-scheduling",
+    "transport-delay",
+)
 
 
 def test_there_is_at_least_one_example_to_run() -> None:
@@ -94,6 +111,16 @@ def test_only_the_pypsa_coverage_ports_wait_for_the_flag() -> None:
         if notebook.parent.name != "example-3"
     }
     assert len(marked) == 39
+
+
+def test_only_the_weighted_pypsa_ports_are_marked_pypsa_weightings() -> None:
+    marked = {
+        Path(str(param.values[0])).relative_to(_EXAMPLES).parent.as_posix()
+        for param in _list_notebook_params()
+        if any(mark.name == "pypsa_weightings" for mark in param.marks)
+    }
+
+    assert marked == {f"pypsa/{port}" for port in _WEIGHTED_PORTS}
 
 
 @pytest.mark.parametrize("notebook", _list_notebook_params())
@@ -443,22 +470,32 @@ def test_the_calliope_example_imports_no_calliope_and_suppresses_no_type() -> No
 
 _RAISE_GAS = _EXAMPLES / "workflow" / "raise_the_gas_until_the_solve_is_feasible.ipynb"
 _CUT_GAS = _EXAMPLES / "workflow" / "cut_the_gas_until_the_wind_capacity_settles.ipynb"
+_TEN_YEARS = _EXAMPLES / "workflow" / "solve_the_data_centre_one_year_at_a_time.ipynb"
 _WORKFLOW_EXAMPLES = [
     pytest.param(_RAISE_GAS, id="raise-gas"),
     pytest.param(_CUT_GAS, id="cut-gas"),
+    pytest.param(_TEN_YEARS, id="ten-years"),
 ]
 
 
 @dataclass(frozen=True)
 class _PlainPypsaRule:
+    """``numbers`` holds a value of the proving data that the notebook must keep, beside the
+    tolerances."""
+
     tolerances: dict[str, float]
     comparisons: tuple[frozenset[str], ...]
     quantities: str
     loop_texts: tuple[str, ...]
+    numbers: dict[str, float] = field(default_factory=dict)
 
     @property
     def wrong_tolerances(self) -> str:
         return f"the notebook does not set the tolerances {self.tolerances}"
+
+    @property
+    def wrong_numbers(self) -> str:
+        return f"the notebook does not set the numbers {self.numbers}"
 
     @property
     def no_comparison(self) -> str:
@@ -506,6 +543,33 @@ _CUT_GAS_RULE = _PlainPypsaRule(
         "within their tolerances, and the path of the condition"
     ),
     loop_texts=("import pypsa", ".optimize(", "extra_functionality", ".model.add_constraints("),
+)
+# The "Done when" of milestone 2 in docs/specs/2026-11-11-workflow-loop-over-a-list-design.md,
+# with the comparison of decision 13 and the grid of decision 14.
+_TEN_YEARS_RULE = _PlainPypsaRule(
+    tolerances={
+        name: _PYPSA_TOLERANCES[name]
+        for name in ("OBJECTIVE_TOLERANCE_EUR", "CAPACITY_TOLERANCE_MW")
+    },
+    numbers={"GRID_MW": 90.0},
+    comparisons=(
+        frozenset({"objective_gaps", "OBJECTIVE_TOLERANCE_EUR"}),
+        frozenset({"capacity_gaps", "CAPACITY_TOLERANCE_MW"}),
+        frozenset({"asset_gaps", "CAPACITY_TOLERANCE_MW"}),
+        frozenset({"workflow_asset_names", "reference_asset_names"}),
+        frozenset({"build_years", "reference_build_years"}),
+        frozenset({"first_year_battery_mw", "MINIMUM_BATTERY_MW"}),
+        frozenset({"battery_2025_passes", "reference_battery_2025_passes", "BATTERY_2025_PASSES"}),
+        frozenset({"reused_passes", "FROM_PASS"}),
+        frozenset({"solved_steps", "YEAR_COUNT", "FROM_PASS"}),
+    ),
+    quantities=(
+        "the objective and the built solar and battery of each year within their tolerances, "
+        "the name, the capacity, the build year and the lifetime of each asset of each year, "
+        "the battery that year 1 built, the years that hold 'battery-2025', and the passes "
+        "that the run from year 8 reuses and solves"
+    ),
+    loop_texts=("import pypsa", ".optimize("),
 )
 _WRONG_TOLERANCES = _RAISE_GAS_RULE.wrong_tolerances
 _NO_COMPARISON = _RAISE_GAS_RULE.no_comparison
@@ -566,22 +630,26 @@ def _list_framework_problems(cells_before_plain_loop: list[str]) -> list[str]:
 
 
 def _list_tolerance_problems(cells: list[str], rule: _PlainPypsaRule) -> list[str]:
-    is_each_tolerance_set = _parse_assigned_tolerances(cells, rule) == rule.tolerances
-    return [] if is_each_tolerance_set else [rule.wrong_tolerances]
+    problems = []
+    if _parse_assigned_numbers(cells, rule.tolerances) != rule.tolerances:
+        problems.append(rule.wrong_tolerances)
+    if _parse_assigned_numbers(cells, rule.numbers) != rule.numbers:
+        problems.append(rule.wrong_numbers)
+    return problems
 
 
 def _list_comparison_problems(cells: list[str], rule: _PlainPypsaRule) -> list[str]:
     return [] if _is_each_comparison_asserted(cells, rule) else [rule.no_comparison]
 
 
-def _parse_assigned_tolerances(cells: list[str], rule: _PlainPypsaRule) -> dict[str, object]:
+def _parse_assigned_numbers(cells: list[str], wanted: Mapping[str, float]) -> dict[str, object]:
     return {
         target.id: node.value.value
         for source in cells
         for node in ast.walk(ast.parse(source))
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
         for target in node.targets
-        if isinstance(target, ast.Name) and target.id in rule.tolerances
+        if isinstance(target, ast.Name) and target.id in wanted
     }
 
 
@@ -595,6 +663,7 @@ def _is_each_comparison_asserted(cells: list[str], rule: _PlainPypsaRule) -> boo
     [
         pytest.param(_RAISE_GAS, _RAISE_GAS_RULE, id="raise-gas"),
         pytest.param(_CUT_GAS, _CUT_GAS_RULE, id="cut-gas"),
+        pytest.param(_TEN_YEARS, _TEN_YEARS_RULE, id="ten-years"),
     ],
 )
 def test_a_workflow_example_checks_its_answer_against_plain_pypsa(
@@ -670,6 +739,38 @@ def test_the_plain_pypsa_check_flags_a_cut_gas_example_that_drops_a_comparison(
 
     assert any(opening in source for source in cells), f"no line opens with {opening!r}"
     assert _list_plain_pypsa_problems(dropped, _CUT_GAS_RULE) == [_CUT_GAS_RULE.no_comparison]
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        pytest.param("assert max(objective_gaps) <=", id="objective"),
+        pytest.param("assert max(capacity_gaps) <=", id="capacity"),
+        pytest.param("assert max(asset_gaps) <=", id="asset-capacity"),
+        pytest.param("assert workflow_asset_names == reference_asset_names", id="asset-names"),
+        pytest.param("assert build_years == reference_build_years", id="build-years"),
+        pytest.param("assert first_year_battery_mw >", id="first-battery"),
+        pytest.param("assert battery_2025_passes ==", id="retirement"),
+        pytest.param("assert reused_passes ==", id="reused-passes"),
+        pytest.param("assert len(solved_steps) ==", id="solved-steps"),
+    ],
+)
+def test_the_plain_pypsa_check_flags_a_ten_years_example_that_drops_a_comparison(
+    opening: str,
+) -> None:
+    cells = _read_code_cells(_TEN_YEARS)
+    dropped = [_replace_assertion(source, opening) for source in cells]
+
+    assert any(opening in source for source in cells), f"no line opens with {opening!r}"
+    assert _list_plain_pypsa_problems(dropped, _TEN_YEARS_RULE) == [_TEN_YEARS_RULE.no_comparison]
+
+
+def test_the_plain_pypsa_check_flags_a_ten_years_example_that_moves_the_grid() -> None:
+    cells = _read_code_cells(_TEN_YEARS)
+    raised = [source.replace("GRID_MW = 90.0", "GRID_MW = 100.0") for source in cells]
+
+    assert raised != cells, "no cell sets GRID_MW = 90.0"
+    assert _list_plain_pypsa_problems(raised, _TEN_YEARS_RULE) == [_TEN_YEARS_RULE.wrong_numbers]
 
 
 def _keep_tolerance_lines(source: str) -> str:

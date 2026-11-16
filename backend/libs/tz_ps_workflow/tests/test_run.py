@@ -335,7 +335,7 @@ def test_a_project_that_does_not_exist_is_refused_before_anything_runs(
 
     # Assert
     assert _list_stored_modules() == []
-    assert get_workflow_run_store().list_unowned_runs(()) == []
+    assert get_workflow_run_store().list_unowned_runs(since=math.inf) == []
 
 
 def test_the_unassigned_project_is_refused_before_anything_runs(
@@ -350,7 +350,7 @@ def test_the_unassigned_project_is_refused_before_anything_runs(
 
     # Assert
     assert _list_stored_modules() == []
-    assert get_workflow_run_store().list_unowned_runs(()) == []
+    assert get_workflow_run_store().list_unowned_runs(since=math.inf) == []
 
 
 def test_a_value_of_another_type_is_refused(steps: types.ModuleType) -> None:
@@ -501,11 +501,15 @@ def test_a_loop_runs_its_passes_from_1_until_its_stop_condition_holds(
     assert list_step_keys_and_statuses(run) == [
         ("first", StepStatus.SUCCEEDED),
         ("count", StepStatus.SUCCEEDED),
+        ("count/1", StepStatus.SUCCEEDED),
         ("count/1/add", StepStatus.SUCCEEDED),
+        ("count/2", StepStatus.SUCCEEDED),
         ("count/2/add", StepStatus.SUCCEEDED),
+        ("count/3", StepStatus.SUCCEEDED),
         ("count/3/add", StepStatus.SUCCEEDED),
         ("write", StepStatus.SUCCEEDED),
     ]
+    assert all(record.item is None for record in run.list_step_statuses())
     assert written.read_text(encoding="utf-8") == "5.0"
 
 
@@ -530,7 +534,9 @@ def test_a_loop_at_its_pass_limit_ends_the_run_as_not_converged_and_keeps_its_la
     assert list_step_keys_and_statuses(run) == [
         ("first", StepStatus.SUCCEEDED),
         ("count", StepStatus.NOT_CONVERGED),
+        ("count/1", StepStatus.SUCCEEDED),
         ("count/1/add", StepStatus.SUCCEEDED),
+        ("count/2", StepStatus.SUCCEEDED),
         ("count/2/add", StepStatus.SUCCEEDED),
     ]
     assert not written.exists()
@@ -609,14 +615,21 @@ def test_a_loop_inside_a_loop_keys_each_step_with_the_pass_of_each_loop(
     assert [key for key, _ in list_step_keys_and_statuses(run)] == [
         "first",
         "outer",
+        "outer/1",
         "outer/1/inner",
+        "outer/1/inner/1",
         "outer/1/inner/1/add",
+        "outer/1/inner/2",
         "outer/1/inner/2/add",
         "outer/1/double",
+        "outer/2",
         "outer/2/inner",
+        "outer/2/inner/1",
         "outer/2/inner/1/add",
         "outer/2/double",
+        "outer/3",
         "outer/3/inner",
+        "outer/3/inner/1",
         "outer/3/inner/1/add",
         "outer/3/double",
         "write",
@@ -668,6 +681,7 @@ def test_a_step_that_fails_in_a_pass_fails_its_loop_and_the_run(
     assert list_step_keys_and_statuses(run) == [
         ("first", StepStatus.SUCCEEDED),
         ("count", StepStatus.FAILED),
+        ("count/1", StepStatus.FAILED),
         ("count/1/fail", StepStatus.FAILED),
     ]
 

@@ -10,8 +10,11 @@ from tz_ps_ports import ObjectStore
 from tz_ps_workflow import (
     All,
     Any,
+    Branch,
+    Equal,
     LoopBody,
     LoopInput,
+    LoopItem,
     Not,
     NotEqual,
     Output,
@@ -26,12 +29,15 @@ from tz_ps_workflow.steps import (
     ComponentId,
     OnInfeasible,
     Scale,
+    add_built_assets,
     add_constraint,
     calculate,
     check_predicate,
+    list_years,
     load,
     remove_constraint,
     save,
+    slice_year,
     solve,
     update_component,
     update_constraint,
@@ -98,6 +104,57 @@ RAISE_GAS_FORM: Final[dict[str, JsonValue]] = {
             "id": "save",
             "step": "workflow.save",
             "keywords": {"as_new_version_of": {"$var": "base"}},
+        },
+    ],
+}
+
+
+# The JSON form of build_ten_years_workflow(). The sample of the POST in
+# docs/specs/2026-11-11-workflow-loop-over-a-list-design.md also gives each input that a step
+# reads by default, and leaves out an empty "attributes" and the framework of "base".
+TEN_YEARS_FORM: Final[dict[str, JsonValue]] = {
+    "name": "ten-years",
+    "variables": [
+        {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
+        {"name": "load_growth", "type": "float", "default": 1.05},
+    ],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {"kind": "step", "id": "years-of-base", "step": "workflow.list_years"},
+        {
+            "kind": "for_each",
+            "id": "years",
+            "start": {"$output": "load", "attributes": []},
+            "items": {"$output": "years-of-base", "attributes": []},
+            "body": [
+                {
+                    "kind": "step",
+                    "id": "cut-year",
+                    "step": "workflow.slice_year",
+                    "keywords": {"year": {"$loop_item": {}}},
+                },
+                {"kind": "step", "id": "solve", "step": "workflow.solve"},
+                {
+                    "kind": "step",
+                    "id": "carry",
+                    "step": "workflow.add_built_assets",
+                    "input": {"$loop_input": {}},
+                    "keywords": {
+                        "solved": {"$output": "solve", "attributes": ["network"]},
+                        "year": {"$loop_item": {}},
+                    },
+                },
+                {
+                    "kind": "step",
+                    "id": "grow-load",
+                    "step": "workflow.change",
+                    "keywords": {
+                        "component_type": "Load",
+                        "name": "demand",
+                        "p_set": {"$scale": {"$var": "load_growth"}},
+                    },
+                },
+            ],
         },
     ],
 }
@@ -218,6 +275,52 @@ def build_three_valued_workflow() -> Workflow:
         .add_variable("passes", int, default=3)
         .add_step("load", load, Var("base"))
         .add_loop_until("cut-loop", body=body, max_passes=10)
+    )
+
+
+def build_ten_years_workflow() -> Workflow:
+    """The proving workflow of docs/specs/2026-11-11-workflow-loop-over-a-list-design.md."""
+    cut = LoopBody().add_step("cut-year", slice_year, LoopInput(), year=LoopItem())
+    return _build_ten_years(_add_the_steps_after_the_cut(cut, Output("cut-year")))
+
+
+def build_raised_2032_workflow() -> Workflow:
+    """The design's hand edit of the proving workflow: a condition after the cut raises the
+    load of the 2032 solve alone by 20%."""
+    raise_2032 = Branch().add_step(
+        "raise-2032", update_component, Output("cut-year"), "Load", "demand", p_set=Scale(1.2)
+    )
+    cut = (
+        LoopBody()
+        .add_step("cut-year", slice_year, LoopInput(), year=LoopItem())
+        .add_condition("if-2032", Equal(LoopItem(), 2032), then=raise_2032, otherwise=Branch())
+    )
+    return _build_ten_years(_add_the_steps_after_the_cut(cut, Output("if-2032")))
+
+
+def _build_ten_years(body: LoopBody) -> Workflow:
+    return (
+        Workflow("ten-years")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("load_growth", float, default=1.05)
+        .add_step("load", load, Var("base"))
+        .add_step("years-of-base", list_years, Output("load"))
+        .add_for_each("years", start=Output("load"), items=Output("years-of-base"), body=body)
+    )
+
+
+def _add_the_steps_after_the_cut(body: LoopBody, solved: Output) -> LoopBody:
+    return (
+        body.add_step("solve", solve, solved)
+        .add_step("carry", add_built_assets, LoopInput(), Output("solve").network, year=LoopItem())
+        .add_step(
+            "grow-load",
+            update_component,
+            Output("carry"),
+            "Load",
+            "demand",
+            p_set=Scale(Var("load_growth")),
+        )
     )
 
 

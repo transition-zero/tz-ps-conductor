@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
@@ -11,7 +13,7 @@ from tz_ps_models import (
 from tz_ps_runner import JobStatus, SolveRun
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
-from tests.support.waits import wait_until
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import get_object_store
 from tz_ps_composer.errors import RunValuesNotHeldError
 from tz_ps_composer.network import Network
@@ -47,8 +49,10 @@ def _build_network() -> Network:
 
 
 def _wait_for(run: SolveRun) -> SolveRun:
-    wait_until(lambda: run.find_outcome() is not None, "the solve into the handover")
-    return run
+    async def wait() -> SolveRun:
+        return await run
+
+    return asyncio.run(asyncio.wait_for(wait(), timeout=TIMEOUT_SECONDS))
 
 
 def test_a_network_written_as_a_handover_loads_back_as_it_was() -> None:
@@ -78,6 +82,23 @@ def test_a_solve_into_a_handover_writes_the_solved_network_and_saves_no_version(
     assert solved.model.metadata[OBJECTIVE] == pytest.approx(1300.0)
     assert network.version is None
     assert "Demo" not in [project.name for project in Project.list_projects()]
+
+
+def test_a_solve_into_a_handover_replayed_under_its_key_leaves_the_input_as_the_run_read_it() -> (
+    None
+):
+    # Arrange
+    first = _build_network()
+    run = _wait_for(first.solve_into_handover(input=_INPUT, target=_TARGET, idempotency_key="k"))
+    replayed = _build_network()
+    replayed.add_component("Generator", "wind", bus="bus", p_nom=30.0)
+
+    # Act
+    again = replayed.solve_into_handover(input=_INPUT, target=_TARGET, idempotency_key="k")
+
+    # Assert
+    assert again.run_id == run.run_id
+    assert Network.load_handover(_INPUT) == first
 
 
 def test_a_solve_into_a_handover_refuses_undeclared_params_before_it_writes_the_input() -> None:

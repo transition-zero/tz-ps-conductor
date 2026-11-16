@@ -514,7 +514,9 @@ def test_every_construct_of_the_grammar_reads_back_to_the_graph_that_it_was_writ
 
     parsed = parse_module_text(build_module_text(graph, file_name))
 
-    assert parsed.graph == graph
+    # A call given by position and the same call given by keyword are written one way
+    # (#1438 decision 14), so two graphs compare by the module each one writes.
+    assert build_module_text(parsed.graph, file_name) == build_module_text(graph, file_name)
 
 
 _FLAGS = (Var("is_strict"), Var("is_late"), Output("estimate").is_feasible)
@@ -612,7 +614,13 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
     solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
     if solve_output.is_feasible:
         return Finished(solve_output.network)
-    raise_output = update_component(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
+    raise_output = update_component(
+        loop_input,
+        component_type="Generator",
+        name="gas",
+        p_nom=Add(step_mw),
+        id="raise",
+    )
     return NextPass(raise_output)
 """
 
@@ -823,7 +831,7 @@ _HAND_EDITS = (
     (
         '    solve(cheap_gas_output, id="solve")\n',
         "    # count the generators before the solve\n"
-        '    calculate_component_count(cheap_gas_output, "Generator", id="count")\n'
+        '    calculate_component_count(cheap_gas_output, component_type="Generator", id="count")\n'
         '    solve(cheap_gas_output, id="solve")\n',
     ),
 )
@@ -910,7 +918,7 @@ def raise_loop_pass(loop_input: Network,
     if (solve_output.is_feasible):
         return Finished((solve_output.network))
     raise_output = update_component(
-        loop_input, "Gene" "rator", "gas", p_nom=Add(step_mw), id="raise")
+        loop_input, component_type="Gene" "rator", name="gas", p_nom=Add(step_mw), id="raise")
     return NextPass(raise_output)
 """
 
@@ -1244,13 +1252,17 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         "raise_loop_pass, start=raise_loop_output",
     ),
     "a loop with no pass limit": _Edit(
-        _RAISE_GAS, "        max_passes=max_passes,\n", "", "loop_until("
+        _RAISE_GAS,
+        "        max_passes=max_passes,\n",
+        "",
+        "loop_until(",
+        says="loop_until takes max_passes=",
     ),
     "a pass whose input has another name": _Edit(
         _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(net: Network, step_mw: float)", "net:"
     ),
     "a pass that reads a variable it does not take": _Edit(
-        _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(loop_input: Network)", "step_mw), id"
+        _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(loop_input: Network)", "step_mw),"
     ),
     "a pass that does not end with NextPass": _Edit(
         _RAISE_GAS,

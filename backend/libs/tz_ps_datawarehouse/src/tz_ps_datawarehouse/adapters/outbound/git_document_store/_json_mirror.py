@@ -27,9 +27,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import AuthoringStep, NetworkKey, ProjectRecord, SeriesIdentity
+from tz_ps_models import AuthoringStep, NetworkKey, SeriesIdentity
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -170,8 +171,17 @@ class NetworkMirror:
 
 class ProjectMirror:
     def __init__(self, root: Path) -> None:
+        # The git adapter, not the plain JSON one: building this finishes a pending rename,
+        # and the only move of a workflow's git ref is the one its adapter makes. With the
+        # JSON adapter the roll-forward moves the document and strands the ref.
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_rename import (
+            build_git_workflows,
+        )
+
         self._root = root
-        self._warehouse = JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
+        self._warehouse = JsonProjectWarehouse(
+            root, JsonNetworkWarehouse(root), build_git_workflows(root)
+        )
 
     @contextmanager
     def hold(self, name: str) -> Iterator[None]:
@@ -179,8 +189,8 @@ class ProjectMirror:
         with record_lock(build_project_record_path(self._root, name)):
             yield
 
-    def save_project(self, record: ProjectRecord) -> int:
-        """Call under ``hold(record.project.name)``. Returns the mirror's resulting
+    def save_project(self, stored: StoredProject) -> int:
+        """Call under ``hold(stored.project.name)``. Returns the mirror's resulting
         mtime, for the caller to record as this write's publish marker -
         JsonProjectWarehouse has no version concept of its own to read one off, unlike
         NetworkMirror.save_network.
@@ -191,9 +201,9 @@ class ProjectMirror:
         guard may sit on this path.
         """
         self._warehouse._write_record(
-            record.project, created_at=record.created_at, updated_at=record.updated_at
+            stored.project, created_at=stored.created_at, updated_at=stored.updated_at
         )
-        return build_project_record_path(self._root, record.project.name).stat().st_mtime_ns
+        return build_project_record_path(self._root, stored.project.name).stat().st_mtime_ns
 
     def discard_project(self, name: str) -> None:
         """Call under ``hold(name)``. See ``NetworkMirror.discard_network``."""

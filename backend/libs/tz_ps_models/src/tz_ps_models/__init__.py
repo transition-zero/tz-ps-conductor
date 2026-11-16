@@ -1,5 +1,6 @@
 import logging
 
+from tz_ps_models.build_years import CarriedAsset
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
     ComponentKey,
@@ -42,17 +43,21 @@ from tz_ps_models.errors import (
     InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
+    InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
     MalformedParameterError,
+    MethodNotApplicableError,
     ModelsError,
     NulCharacterError,
     PartialNetworkError,
+    PartYearInvestmentWarning,
     SeriesLengthMismatchError,
     SolveParamFailure,
     UndeclaredComponentWarning,
     UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    UnknownMethodError,
     UnpinnedNetworkError,
     UnsupportedFrameworkWarning,
     ValueCountError,
@@ -90,7 +95,10 @@ from tz_ps_models.network import (
     NetworkKey,
     NetworkMetadata,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
+    NetworkSummary,
+    NetworkSummaryPage,
     NetworkVersion,
     build_component_page_document,
     build_document_with_constraints,
@@ -157,9 +165,17 @@ from tz_ps_models.run import (
     StoredVersionInput,
 )
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
+from tz_ps_models.run_method import (
+    MethodAvailability,
+    MethodPrecondition,
+    MethodWrites,
+    RunMethod,
+)
 from tz_ps_models.run_result import (
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
+    PF_MAX_ERROR,
+    PF_NOT_CONVERGED,
     RESULTS_RUN_ID,
     SOLVE_TIME,
     CellRow,
@@ -189,6 +205,7 @@ from tz_ps_models.run_values import (
     RunValuesQuery,
     RunValueTable,
 )
+from tz_ps_models.run_warning import RunWarning, RunWarningType, build_run_warnings
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
@@ -197,6 +214,7 @@ from tz_ps_models.series_table import (
     SeriesSelection,
     SolvedSeriesFile,
 )
+from tz_ps_models.snapshot_weightings import PartYearInvestment
 from tz_ps_models.solve_options import (
     SolveOption,
     SolveOptionCondition,
@@ -212,6 +230,13 @@ from tz_ps_models.types import (
     validate_storable_text,
 )
 from tz_ps_models.version import AuthoringStep, CopiedFrom, VersionId, VersionInfo
+from tz_ps_models.workflow import (
+    WorkflowCopiedFrom,
+    WorkflowKey,
+    WorkflowRecord,
+    WorkflowSave,
+    WorkflowVersionInfo,
+)
 from tz_ps_models.workflow_run import (
     RequiredStep,
     StepRecord,
@@ -238,7 +263,10 @@ __all__ = [
     "NetworkDiff",
     "NetworkAwaitingSeries",
     "NetworkMetadata",
+    "NetworkOrder",
     "NetworkRecord",
+    "NetworkSummary",
+    "NetworkSummaryPage",
     "NetworkDocument",
     "NetworkVersion",
     "normalise_timesteps",
@@ -259,6 +287,7 @@ __all__ = [
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
     "validate_project_name",
+    "CarriedAsset",
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",
@@ -301,6 +330,7 @@ __all__ = [
     "InvalidComponentSelectionError",
     "InvalidConstraintsError",
     "InvalidDerivedValuesError",
+    "InvalidSnapshotWeightingsError",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "InvalidSolveParamsError",
@@ -316,8 +346,15 @@ __all__ = [
     "SeriesLengthMismatchError",
     "UnknownAttributeError",
     "UnknownComponentTypeError",
+    "PartYearInvestmentWarning",
     "UndeclaredComponentWarning",
     "UnknownFrameworkError",
+    "UnknownMethodError",
+    "MethodNotApplicableError",
+    "MethodAvailability",
+    "MethodPrecondition",
+    "MethodWrites",
+    "RunMethod",
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",
@@ -339,6 +376,11 @@ __all__ = [
     "ValueType",
     "VersionId",
     "VersionInfo",
+    "WorkflowCopiedFrom",
+    "WorkflowKey",
+    "WorkflowRecord",
+    "WorkflowSave",
+    "WorkflowVersionInfo",
     "WorkflowRunStatus",
     "WorkflowRunRecord",
     "WorkflowRunRequest",
@@ -353,6 +395,8 @@ __all__ = [
     "RecordResult",
     "OBJECTIVE",
     "OBJECTIVE_CONSTANT",
+    "PF_MAX_ERROR",
+    "PF_NOT_CONVERGED",
     "RESULTS_RUN_ID",
     "SOLVE_TIME",
     "RUN_VALUES_COLUMNS",
@@ -374,6 +418,7 @@ __all__ = [
     "GlobalConstraintResult",
     "Dimension",
     "build_constraint_binding_key",
+    "build_run_warnings",
     "build_constraint_dual_key",
     "build_constraint_slack_key",
     "build_constraint_value_key",
@@ -398,6 +443,8 @@ __all__ = [
     "RunAttempt",
     "RunInput",
     "RunMeasurements",
+    "RunWarning",
+    "RunWarningType",
     "RunTarget",
     "RunView",
     "HandoverInput",
@@ -419,4 +466,5 @@ __all__ = [
     "list_negative_capacities",
     "list_unresolved_references",
     "NegativeCapacity",
+    "PartYearInvestment",
 ]

@@ -1,0 +1,294 @@
+"""The write direction of the JSON form: a document replayed as builder calls.
+
+The round trip is the subject. A form is built from a workflow, replayed, and the form of
+the replayed workflow compared with the first: anything the replay drops or changes shows
+as a difference.
+"""
+
+from __future__ import annotations
+
+import ast
+import inspect
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Annotated, get_args
+
+import pytest
+from pydantic import Field, JsonValue
+from tz_ps_http import workflow_forms, workflow_replay
+from tz_ps_http.errors import InvalidWorkflowError
+from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepNode, build_workflow_form
+from tz_ps_http.workflow_replay import build_workflow
+from tz_ps_workflow import All, Branch, LoopBody, LoopInput, Not, Output, Var, Workflow
+from tz_ps_workflow import Any as AnyOf
+from tz_ps_workflow.graph import LoopStep, StepCall
+from tz_ps_workflow.steps import (
+    Add,
+    ComponentId,
+    OnInfeasible,
+    Scale,
+    Set,
+    check_predicate,
+    load,
+    save,
+    solve,
+    update_component,
+)
+
+pytestmark = pytest.mark.usefixtures("registered_frameworks")
+
+
+def _build_raise_gas() -> Workflow:
+    return (
+        Workflow("raise-gas")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("step_mw", float, default=20.0)
+        .add_variable("max_passes", int, default=10)
+        .add_step("load", load, Var("base"))
+        .add_step(
+            "check-gas",
+            check_predicate,
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
+        .add_loop_until(
+            "raise-loop",
+            max_passes=Var("max_passes"),
+            body=(
+                LoopBody()
+                .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
+                .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+                .add_step(
+                    "raise",
+                    update_component,
+                    LoopInput(),
+                    component_type="Generator",
+                    name="gas",
+                    p_nom=Add(Var("step_mw")),
+                )
+            ),
+        )
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _build_every_marker() -> Workflow:
+    """One workflow that makes the form write every marker and node kind it can, beside
+    the loop and the references that `raise-gas` covers."""
+    return (
+        Workflow("every-marker")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_short", bool, default=False)
+        .add_variable("cut", float, default=0.5)
+        .add_step("load", load, Var("base"))
+        .add_condition(
+            "is-gas",
+            All(Var("is_short"), Not(AnyOf(Var("is_short"), Var("cut") < 1.0))),
+            then=Branch().add_step(
+                "set", update_component, component_type="Generator", name="gas", p_max_pu=Set(1.0)
+            ),
+            otherwise=Branch().add_step(
+                "scale",
+                update_component,
+                component_type="Generator",
+                name="gas",
+                p_nom=Scale(Var("cut")),
+            ),
+        )
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _get_step_node(form: WorkflowForm, index: int) -> WorkflowStepNode:
+    node = form.steps[index]
+    assert isinstance(node, WorkflowStepNode)
+    return node
+
+
+def _find_call(steps: Sequence[object], step_id: str) -> StepCall:
+    found = next(step for step in steps if getattr(step, "step_id", None) == step_id)
+    assert isinstance(found, StepCall)
+    return found
+
+
+def _find_loop(workflow: Workflow, step_id: str) -> LoopStep:
+    found = next(step for step in workflow._graph.steps if step.step_id == step_id)
+    assert isinstance(found, LoopStep)
+    return found
+
+
+def _replay(workflow: Workflow) -> WorkflowForm:
+    form = build_workflow_form(workflow._graph)
+    return build_workflow_form(build_workflow(form)._graph)
+
+
+@pytest.mark.parametrize(
+    "build", [_build_raise_gas, _build_every_marker], ids=["raise-gas", "every-marker"]
+)
+def test_a_form_replays_into_a_workflow_whose_form_is_equal(build: object) -> None:
+    workflow = build()  # type: ignore[operator]
+
+    assert _replay(workflow) == build_workflow_form(workflow._graph)
+
+
+def _list_markers(value: object) -> set[str]:
+    if isinstance(value, dict):
+        return {key for key in value if key.startswith("$")} | {
+            marker for held in value.values() for marker in _list_markers(held)
+        }
+    if isinstance(value, list):
+        return {marker for held in value for marker in _list_markers(held)}
+    return set()
+
+
+@pytest.mark.inspects_code
+def test_the_replay_knows_every_marker_the_form_can_write() -> None:
+    """The handover to a later milestone. Milestone 1c adds `$difference`,
+    `$relative_difference` and `$pass_number` to the form; this fails, naming each, until
+    the replay knows them.
+
+    The markers are read from `workflow_forms`'s own source rather than from a sample
+    workflow, so a marker no sample reaches is caught too.
+    """
+    written = _list_written_markers()
+
+    assert written - workflow_replay.KNOWN_MARKERS == set()
+    assert written, "no marker was found in the source, so this test proves nothing"
+
+
+def _list_written_markers() -> set[str]:
+    """Every `"$..."` literal in the module that writes the form."""
+    source = Path(inspect.getfile(workflow_forms)).read_text(encoding="utf-8")
+    return {
+        node.value
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and node.value.startswith("$")
+    }
+
+
+def test_the_replay_knows_every_node_kind_the_form_can_write() -> None:
+    kinds = {
+        get_args(node.model_fields["kind"].annotation)[0]
+        for node in (
+            workflow_forms.WorkflowStepNode,
+            workflow_forms.WorkflowConditionNode,
+            workflow_forms.WorkflowLoopUntilNode,
+            workflow_forms.WorkflowFinishedWhenNode,
+        )
+    }
+
+    assert kinds == {"step", "condition", "loop_until", "finished_when"}
+
+
+def test_a_json_object_becomes_the_model_its_parameter_is_annotated_with() -> None:
+    form = build_workflow_form(_build_raise_gas()._graph)
+
+    replayed = build_workflow(form)
+
+    check = _find_call(replayed._graph.steps, "check-gas")
+    assert dict(check.keywords)["has_component"] == ComponentId(
+        component_type="Generator", name="gas"
+    )
+
+
+def test_a_string_becomes_the_enum_member_its_parameter_is_annotated_with() -> None:
+    form = build_workflow_form(_build_raise_gas()._graph)
+
+    replayed = build_workflow(form)
+
+    solve_step = _find_call(_find_loop(replayed, "raise-loop").body, "solve")
+    assert dict(solve_step.keywords)["on_infeasible"] is OnInfeasible.CONTINUE
+
+
+def test_a_whole_number_becomes_a_float_where_the_parameter_is_annotated_float() -> None:
+    """Strict pydantic lets an int stand for a float, so the builder would hold 20 and the
+    generated code would read `step_mw=20`, not `step_mw=20.0`."""
+    form = build_workflow_form(_build_raise_gas()._graph)
+    form.variables[1].default = 20  # as a JSON client writes 20.0
+
+    replayed = build_workflow(form)
+
+    default = replayed._graph.get_variable("step_mw").default
+    assert isinstance(default, float)
+    assert default == 20.0
+
+
+def test_a_step_this_server_does_not_install_is_refused_at_its_path() -> None:
+    form = build_workflow_form(_build_raise_gas()._graph)
+    _get_step_node(form, 0).step = "nobody.loads"
+
+    with pytest.raises(InvalidWorkflowError) as refusal:
+        build_workflow(form)
+
+    assert refusal.value.location == "steps.0.step"
+
+
+def test_a_variable_type_this_server_does_not_know_is_refused_at_its_path() -> None:
+    form = build_workflow_form(_build_raise_gas()._graph)
+    form.variables[0].type = "Spaceship"
+
+    with pytest.raises(InvalidWorkflowError) as refusal:
+        build_workflow(form)
+
+    assert refusal.value.location == "variables.0.type"
+
+
+def test_a_marker_this_server_does_not_know_is_refused() -> None:
+    form = build_workflow_form(_build_raise_gas()._graph)
+    _get_step_node(form, 0).input = {"$teleport": "base"}
+
+    with pytest.raises(InvalidWorkflowError, match="marker"):
+        build_workflow(form)
+
+
+def test_a_refusal_of_the_builder_names_the_path_in_the_form() -> None:
+    form = build_workflow_form(_build_raise_gas()._graph)
+    _get_step_node(form, 0).input = {"$var": "absent"}
+
+    with pytest.raises(InvalidWorkflowError) as refusal:
+        build_workflow(form)
+
+    assert refusal.value.location == "steps.0"
+
+
+def test_an_annotated_tuple_parameter_converts_as_a_plain_one_does() -> None:
+    """``get_annotations`` keeps the ``Annotated`` wrapper, so a dispatch on ``get_origin``
+    sees ``Annotated`` and skips every conversion branch."""
+    converted = workflow_replay._build_conversion(["a", "b"], Annotated[tuple[str, str], Field()])
+
+    assert converted == workflow_replay._build_conversion(["a", "b"], tuple[str, str])
+
+
+def test_an_annotated_enum_parameter_converts_as_a_plain_one_does() -> None:
+    converted = workflow_replay._build_conversion("continue", Annotated[OnInfeasible, Field()])
+
+    assert converted == workflow_replay._build_conversion("continue", OnInfeasible)
+
+
+def test_a_list_of_models_converts_each_member() -> None:
+    """A list annotation whose member is a model left its members as dictionaries, and the
+    builder then refused the whole list."""
+    given: JsonValue = [{"component_type": "Generator", "name": "gas"}]
+
+    converted = workflow_replay._build_conversion(given, list[ComponentId])
+
+    assert converted.is_converted
+    assert converted.value == [ComponentId(component_type="Generator", name="gas")]
+
+
+def test_a_float_default_too_large_for_a_float_is_a_located_refusal() -> None:
+    """``float(10**400)`` raises OverflowError, which would leave build_workflow raising
+    something other than its documented InvalidWorkflowError."""
+    form = WorkflowForm.model_validate(
+        {
+            "name": "sample",
+            "variables": [{"name": "big", "type": "float", "default": 10**400}],
+            "steps": [],
+        }
+    )
+
+    with pytest.raises(InvalidWorkflowError) as refusal:
+        workflow_replay.build_workflow(form)
+
+    assert "big" in str(refusal.value.location) or "big" in str(refusal.value)

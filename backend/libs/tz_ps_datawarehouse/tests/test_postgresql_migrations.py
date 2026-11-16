@@ -26,6 +26,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     migrate_to_head,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import METADATA, VALUE
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 
 SPINE_TABLES = {"project", "project_alias", "network", "version"}
 LINEAGE_TABLES = {"component", "component_removal", "value", "value_removal"}
@@ -34,6 +35,7 @@ STAGING_TABLES = {"staging_value"}
 RUN_STORE_TABLES = {"runs", "jobs", "run_log_lines", "run_log_restarts"}
 IMPORT_STORE_TABLES = {"imports"}
 WORKFLOW_RUN_STORE_TABLES = {"workflow_runs", "workflow_steps", "executor_heartbeats"}
+WORKFLOW_TABLES = {"workflow", "workflow_version"}
 ALEMBIC_VERSION = "alembic_version"
 EVERY_TABLE = (
     SPINE_TABLES
@@ -43,6 +45,7 @@ EVERY_TABLE = (
     | RUN_STORE_TABLES
     | IMPORT_STORE_TABLES
     | WORKFLOW_RUN_STORE_TABLES
+    | WORKFLOW_TABLES
     | {ALEMBIC_VERSION}
 )
 _BLOCKED_SECONDS = 0.5
@@ -86,8 +89,21 @@ def test_migrate_takes_a_fresh_database_from_no_tables_to_every_table(
     assert _list_tables(postgresql_url) == EVERY_TABLE
 
 
+COLLATED_INDEXES = {
+    "ix_network_project_name_c",
+    "ix_project_sort_name_c",
+    "ix_workflow_project_name_c",
+}
+"""Alembic cannot compare an index on a COLLATE expression."""
+
+
+def _is_compared(item: Any, name: str | None, type_: str, is_reflected: bool, _: Any) -> bool:
+    return not (type_ == "index" and name in COLLATED_INDEXES)
+
+
 def _compare_with_the_schema(connection: Connection) -> list[Any]:
-    return list(compare_metadata(MigrationContext.configure(connection), METADATA))
+    context = MigrationContext.configure(connection, opts={"include_object": _is_compared})
+    return list(compare_metadata(context, METADATA))
 
 
 async def _read_the_difference(engine: AsyncEngine) -> list[Any]:
@@ -131,7 +147,10 @@ def test_the_run_store_migrates_a_fresh_database_with_the_warehouse_under_one_ve
 ) -> None:
     # Act
     build_run_store(
-        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_settings=PostgresqlSettings(url=postgresql_url),
+        )
     )
 
     # Assert
@@ -231,8 +250,9 @@ def test_no_module_of_the_package_creates_tables_outside_a_migration() -> None:
 
 _INSERT_NETWORK = text(
     "INSERT INTO network (project_id, name, created_at, current_version_number,"
-    " last_version_number)"
-    " SELECT project_id, :name, now(), 1, 1 FROM project WHERE name = '' RETURNING network_id"
+    " last_version_number, current_created_at)"
+    " SELECT project_id, :name, now(), 1, 1, now() FROM project WHERE name = ''"
+    " RETURNING network_id"
 )
 _INSERT_KEYFRAME = text(
     "INSERT INTO keyframe (network_id, version_number) VALUES (:network_id, :number)"

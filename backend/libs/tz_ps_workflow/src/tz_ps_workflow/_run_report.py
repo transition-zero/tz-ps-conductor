@@ -5,11 +5,14 @@ import threading
 from concurrent.futures import Future
 from datetime import UTC, datetime
 
+from pydantic import JsonValue
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunState, WorkflowRunStatus
 from tz_ps_models.types import normalise_storable_text
 
+from tz_ps_workflow._pass_ends import build_pass_end
 from tz_ps_workflow._step_errors import find_error_type
+from tz_ps_workflow._step_keys import is_step_key_in_pass
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +78,18 @@ class RunReport:
         if cancelled:
             self._store.record_steps(self._run_id, cancelled)
 
+    def get_step(self, step_key: str) -> StepRecord:
+        with self._lock:
+            return self._steps[step_key]
+
+    def list_steps(self) -> list[StepRecord]:
+        with self._lock:
+            return list(self._steps.values())
+
+    def list_failed_steps(self) -> list[StepRecord]:
+        with self._lock:
+            return [step for step in self._steps.values() if step.status is StepStatus.FAILED]
+
     def write_steps(self) -> None:
         with self._write_lock:
             unwritten = self._list_unwritten()
@@ -87,6 +102,22 @@ class RunReport:
         with self._lock:
             self._set_step(record)
 
+    def record_pass_started(self, pass_row_key: str, item: JsonValue) -> None:
+        record = StepRecord(
+            step_key=pass_row_key, status=StepStatus.RUNNING, started_at=_build_now(), item=item
+        )
+        with self._lock:
+            self._set_step(record)
+
+    def record_pass_ended(self, pass_row_key: str, ended: StepStatus) -> None:
+        with self._lock:
+            end = build_pass_end(self._list_steps_in_pass(pass_row_key), ended)
+            fields = {"status": end.status, "finished_at": _build_now(), "detail": end.detail}
+            self._set_step(self._steps[pass_row_key].model_copy(update=fields))
+
+    def _list_steps_in_pass(self, pass_row_key: str) -> list[StepRecord]:
+        return [step for key, step in self._steps.items() if is_step_key_in_pass(key, pass_row_key)]
+
     def record_step_succeeded(self, step_key: str) -> None:
         self._update_step(step_key, status=StepStatus.SUCCEEDED, finished_at=_build_now())
 
@@ -98,8 +129,16 @@ class RunReport:
             detail=None if detail is None else normalise_storable_text(detail),
         )
 
-    def record_step_not_converged(self, step_key: str) -> None:
-        self._update_step(step_key, status=StepStatus.NOT_CONVERGED, finished_at=_build_now())
+    def record_row_reused(self, row_key: str, reused_from_run_id: str) -> None:
+        self._update_step(
+            row_key,
+            status=StepStatus.REUSED,
+            finished_at=_build_now(),
+            reused_from_run_id=reused_from_run_id,
+        )
+
+    def record_step_ended(self, step_key: str, ended: StepStatus) -> None:
+        self._update_step(step_key, status=ended, finished_at=_build_now())
 
     def record_step_cancelled(self, step_key: str) -> None:
         self._update_step(step_key, status=StepStatus.CANCELLED, finished_at=_build_now())

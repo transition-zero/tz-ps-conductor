@@ -1,0 +1,536 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
+	getListNetworkVersionsMockHandler,
+	getRestoreNetworkVersionMockHandler,
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { delay, HttpResponse, http } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const NETWORK = "/projects/gb/networks/zonal";
+const TITLES = [
+	"Initial version",
+	"CO₂ cap 14,000 t",
+	"Cheaper batteries",
+	"CO₂ cap 2,000 t",
+	"CO₂ cap 10,000 t",
+];
+
+let versions: NetworkVersion[];
+let versionReads: number;
+let networkReads: number;
+
+function version(number: number, title: string): NetworkVersion {
+	return {
+		version_id: `id${number}`,
+		version_number: number,
+		title,
+		created_at: "2026-11-01T00:00:00Z",
+	};
+}
+
+function capabilities(networkHistory: boolean) {
+	const capability = {
+		is_available: networkHistory,
+		reason: networkHistory ? "configured" : "storage-keeps-no-measures",
+		detail: "",
+	} as const;
+	return getGetCapabilitiesMockHandler({
+		network_history: capability,
+		run_measures: capability,
+		workflow_runs: capability,
+	});
+}
+
+beforeEach(() => {
+	versions = TITLES.map((title, index) => version(index + 1, title));
+	versionReads = 0;
+	networkReads = 0;
+	server.use(
+		getGetNetworkMockHandler(({ params }) => {
+			networkReads += 1;
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: String(params.name),
+				framework: "PyPSA",
+				version_id: versions.at(-1)?.version_id,
+			});
+		}),
+		getGetNetworkVersionMockHandler(
+			({ params }) =>
+				versions.find(
+					(v) => v.version_id === params.versionId,
+				) as NetworkVersion,
+		),
+		getListNetworkVersionsMockHandler(() => {
+			versionReads += 1;
+			return { items: versions };
+		}),
+		capabilities(true),
+	);
+});
+
+function badge() {
+	return within(screen.getByRole("banner")).getByRole("button", {
+		name: /^Version \d+/,
+	});
+}
+
+async function openMenu() {
+	await screen.findByText(/^V\d/);
+	await userEvent.click(badge());
+	return within(await screen.findByRole("menu"));
+}
+
+function itemTexts(menu: ReturnType<typeof within>) {
+	return menu
+		.getAllByRole("menuitem")
+		.map((item: HTMLElement) => item.textContent);
+}
+
+// Each restore adds the next version, titled as the server titles one the request
+// leaves untitled. Returns what each request sent.
+function restoreSucceeds() {
+	const sent: { ifMatch: string | null; title?: string }[] = [];
+	server.use(
+		getRestoreNetworkVersionMockHandler(async ({ request, params }) => {
+			const { title } = await request.json();
+			sent.push({ ifMatch: request.headers.get("If-Match"), title });
+			const restored = versions.find((v) => v.version_id === params.versionId);
+			versions = [
+				...versions,
+				version(
+					versions.length + 1,
+					title ?? `Restore v${restored?.version_number}: ${restored?.title}`,
+				),
+			];
+			return versions.at(-1) as NetworkVersion;
+		}),
+	);
+	return sent;
+}
+
+test("the badge's menu lists the current version, then the 8 newest others newest first", async () => {
+	// Arrange
+	versions = Array.from({ length: 11 }, (_, i) => version(i + 1, `Edit ${i}`));
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const menu = await openMenu();
+	await menu.findByRole("menuitem", { name: /v10/ });
+
+	// Assert
+	expect(itemTexts(menu)).toEqual([
+		"v11Edit 10",
+		...[10, 9, 8, 7, 6, 5, 4, 3].map((n) => `v${n}Edit ${n - 1}`),
+		"Open History",
+		"Make a copy…",
+	]);
+});
+
+test("Filter versions keeps the recent versions whose number or title match", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openMenu();
+	await menu.findByRole("menuitem", { name: /Initial version/ });
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter versions" }),
+		"co₂ CAP",
+	);
+
+	// Assert
+	expect(itemTexts(menu)).toEqual([
+		"v5CO₂ cap 10,000 t",
+		"v4CO₂ cap 2,000 t",
+		"v2CO₂ cap 14,000 t",
+		"Open History",
+		"Make a copy…",
+	]);
+});
+
+test("the version list is read only once the badge's menu opens", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("V5");
+	expect(versionReads).toBe(0);
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	expect(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	).toBeVisible();
+	expect(versionReads).toBeGreaterThan(0);
+});
+
+test("a filter no recent version matches keeps the current version and says so", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openMenu();
+	await menu.findByRole("menuitem", { name: /Initial version/ });
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter versions" }),
+		"hydro",
+	);
+
+	// Assert
+	expect(await menu.findByText("No versions match “hydro”")).toBeVisible();
+	expect(itemTexts(menu)).toEqual([
+		"v5CO₂ cap 10,000 t",
+		"Open History",
+		"Make a copy…",
+	]);
+});
+
+test("a filter only the current version matches lists it and no message", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openMenu();
+	await menu.findByRole("menuitem", { name: /Initial version/ });
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter versions" }),
+		"v5",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(itemTexts(menu)).toEqual([
+			"v5CO₂ cap 10,000 t",
+			"Open History",
+			"Make a copy…",
+		]),
+	);
+	expect(menu.queryByText(/No versions match/)).toBeNull();
+});
+
+test.each([
+	["/map", "/versions/id1/map"],
+	["/versions", "/versions/id1"],
+])("picking v1 from %s opens %s", async (from, to) => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}${from}`,
+	});
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}${to}`),
+	);
+});
+
+test("picking v1 in the badge menu opens it read-only with Restore in the row", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	);
+
+	// Assert
+	expect(await screen.findByText("V1 · Read-only")).toBeVisible();
+	expect(router.state.location.pathname).toBe(`${NETWORK}/versions/id1`);
+	expect(
+		screen.getByRole("button", { name: "Restore this version…" }),
+	).toBeVisible();
+});
+
+test("Make a copy… is disabled", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	expect(
+		await menu.findByRole("menuitem", { name: "Make a copy…" }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/id1/map`,
+	});
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	);
+	const dialog = within(await screen.findByRole("dialog"));
+	expect(
+		dialog.getByText(
+			"v1 is saved as a new version on top of v5. v5 stays in History.",
+		),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v6")).toBeVisible();
+	expect(
+		screen.getByText("zonal is back to how v1 was. v5 stays in History."),
+	).toBeVisible();
+	expect(sent).toEqual([{ ifMatch: '"id5"', title: undefined }]);
+	expect(router.state.location.pathname).toBe(NETWORK);
+	expect(await screen.findByText("V6")).toBeVisible();
+});
+
+test("the dialog closes as soon as the restore lands, before the network is read again", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	server.use(
+		getGetNetworkMockHandler(async ({ params }) => {
+			if (sent.length > 0) await delay("infinite");
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: String(params.name),
+				framework: "PyPSA",
+				version_id: versions.at(-1)?.version_id,
+			});
+		}),
+	);
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v6")).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Restore v1?" })).toBeNull(),
+	);
+});
+
+// The first restore is refused because someone saved v6 meanwhile; any later one
+// succeeds. Returns each request's If-Match.
+function refuseOnce(type: string, status: number) {
+	const ifMatches: (string | null)[] = [];
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/versions/:versionId\\:restore",
+			({ request }) => {
+				ifMatches.push(request.headers.get("If-Match"));
+				if (ifMatches.length > 1) {
+					versions = [...versions, version(versions.length + 1, "Restored")];
+					return HttpResponse.json(versions.at(-1));
+				}
+				versions = [...versions, version(6, "Someone else's")];
+				return HttpResponse.json(
+					{ type, title: "Refused", status },
+					{ status },
+				);
+			},
+		),
+	);
+	return ifMatches;
+}
+
+const STALE =
+	"Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it.";
+
+async function openRestore() {
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id1` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	);
+	const dialog = within(await screen.findByRole("dialog"));
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Restore" })).toBeEnabled(),
+	);
+	return dialog;
+}
+
+test.each([
+	["/problems/precondition-failed", 412],
+	["/problems/version-conflict", 409],
+	["about:blank", 412],
+])(
+	"a %s refusal keeps the dialog open with the alert and refetches the network",
+	async (type, status) => {
+		// Arrange
+		const ifMatches = refuseOnce(type, status);
+		const dialog = await openRestore();
+		const before = networkReads;
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+		// Assert
+		expect(await dialog.findByRole("alert")).toHaveTextContent(STALE);
+		expect(screen.getByRole("dialog")).toBeVisible();
+		expect(networkReads).toBeGreaterThan(before);
+		expect(
+			await dialog.findByText(
+				"v1 is saved as a new version on top of v6. v6 stays in History.",
+			),
+		).toBeVisible();
+		await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+		expect(await screen.findByText("Saved v7")).toBeVisible();
+		expect(ifMatches).toEqual(['"id5"', '"id6"']);
+	},
+);
+
+test("Cancel after a refusal reopens the dialog without the alert", async () => {
+	// Arrange
+	refuseOnce("/problems/precondition-failed", 412);
+	const dialog = await openRestore();
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await userEvent.click(
+		screen.getByRole("button", { name: "Restore this version…" }),
+	);
+
+	// Assert
+	expect(
+		within(await screen.findByRole("dialog")).queryByRole("alert"),
+	).toBeNull();
+});
+
+test("Restore waits for the current version before it can be pressed", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name/versions/id5", async () => {
+			await delay("infinite");
+			return HttpResponse.json(versions[4]);
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id1` });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	);
+
+	// Assert
+	const dialog = within(await screen.findByRole("dialog"));
+	expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+	expect(dialog.queryByText(/on top of/)).toBeNull();
+});
+
+test("a second click on Restore while the first is sending sends nothing", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/versions/:versionId\\:restore",
+			async ({ request }) => {
+				sent.push({ ifMatch: request.headers.get("If-Match") });
+				await delay(300);
+				versions = [...versions, version(6, "Restored")];
+				return HttpResponse.json(versions.at(-1));
+			},
+		),
+	);
+	const dialog = await openRestore();
+	const restore = dialog.getByRole("button", { name: "Restore" });
+
+	// Act
+	await userEvent.click(restore);
+	await userEvent.click(restore);
+
+	// Assert
+	expect(await screen.findByText("Saved v6")).toBeVisible();
+	expect(sent).toHaveLength(1);
+});
+
+test("any other refusal keeps the dialog open with the server's detail", async () => {
+	// Arrange
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/versions/:versionId\\:restore",
+			() =>
+				HttpResponse.json(
+					{
+						title: "Unavailable",
+						status: 503,
+						detail: "The store is offline.",
+					},
+					{ status: 503 },
+				),
+		),
+	);
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"The store is offline.",
+	);
+	expect(screen.getByRole("dialog")).toBeVisible();
+});
+
+test("with network_history unavailable there is no History tab, version list or Restore", async () => {
+	// Arrange
+	server.use(capabilities(false));
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id1` });
+	const menu = await openMenu();
+
+	// Assert
+	expect(badge()).toHaveTextContent(/^V1$/);
+	expect(itemTexts(menu)).toEqual(["Make a copy…"]);
+	expect(
+		within(screen.getByRole("navigation", { name: "Network" }))
+			.getAllByRole("link")
+			.map((link) => link.textContent),
+	).toEqual(["Overview", "Map", "Components", "Visualisation"]);
+	expect(
+		screen.queryByRole("button", { name: "Restore this version…" }),
+	).toBeNull();
+});
+
+test("while the capability read is pending the History tab, version list and Restore show", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(async () => {
+			await delay("infinite");
+			throw new Error("unreachable");
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id1` });
+	const menu = await openMenu();
+
+	// Assert
+	expect(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	).toBeVisible();
+	expect(screen.getByRole("link", { name: "History" })).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: "Restore this version…" }),
+	).toBeVisible();
+});

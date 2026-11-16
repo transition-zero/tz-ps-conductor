@@ -97,7 +97,13 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
     solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
     if solve_output.is_feasible:
         return Finished(solve_output.network)
-    raise_output = update_component(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
+    raise_output = update_component(
+        loop_input,
+        component_type="Generator",
+        name="gas",
+        p_nom=Add(step_mw),
+        id="raise",
+    )
     return NextPass(raise_output)
 """
 

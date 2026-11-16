@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import time
 from collections.abc import Callable, Generator, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass
@@ -41,16 +42,20 @@ class WorkflowRun:
         store: WorkflowRunStore,
         load_contents: Callable[[], RunContents],
         ended: Future[None] | None,
+        takeover_seconds: float,
     ) -> None:
         """``load_contents`` runs on the first read of the values, an output or the node or
         pass statuses, so the status reads also where the stored code cannot be parsed.
         ``ended`` ends when this process ends the run, and is ``None`` for a run that this
-        process did not start."""
+        process did not start. ``takeover_seconds`` is the durable runtime's take-over limit,
+        which ``cancel`` uses to tell a run that a live process holds from one that none
+        does."""
         self._run_id = run_id
         self._store = store
         self._load_contents = load_contents
         self._contents: RunContents | None = None
         self._ended = ended
+        self._takeover_seconds = takeover_seconds
 
     @property
     def run_id(self) -> str:
@@ -74,9 +79,11 @@ class WorkflowRun:
         return self._store.get(self._run_id).state
 
     def cancel(self) -> None:
-        """Stops the run before its next step. A step that runs, such as a solve, runs to its
-        end and keeps its output. A run that has ended stays as it is."""
-        self._store.record_cancel_request(self._run_id)
+        """Stops the run before its next step, and stops the solve it runs now, if any. A
+        step that is not a solve runs to its end and keeps its output. A run that no live
+        process holds ends as cancelled at once, so a run waiting for a process with its step
+        package does not hold its workflow for good. A run that has ended stays as it is."""
+        self._store.record_cancel(self._run_id, time.time() - self._takeover_seconds)
 
     def list_step_statuses(self) -> list[StepRecord]:
         return self._store.list_steps(self._run_id)
@@ -90,8 +97,10 @@ class WorkflowRun:
         return list_pass_statuses(*self._read_status_inputs())
 
     def get_step_output(self, step_key: str) -> object:
-        """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
-        keeps none, so it raises StepOutputNotRecordedError."""
+        """The output of a RECORD step that answered, of a pass that ended, by its pass key as
+        ``years/7``, or of a loop that ended, by its loop key, read from storage. A pass of
+        ``loop_until`` keeps the value that it gives to the next pass. A RECOMPUTE step keeps
+        none, so it raises StepOutputNotRecordedError."""
         return self._get_contents().outputs.read_output(step_key)
 
     def _read_status_inputs(

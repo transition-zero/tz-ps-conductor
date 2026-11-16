@@ -68,8 +68,11 @@ import type { RunResultsOutputs } from './runResultsOutputs.ts';
  */
 export interface RunResults {
   run_id: string;
-  /** Objective value of the optimisation. */
-  objective: number;
+  /**
+     * Objective value of the optimisation; null for a method that reports no objective, such as a power flow.
+     * @nullable
+     */
+  objective: number | null;
   /** Snapshot labels the output series are indexed by. */
   snapshots: string[];
   /**

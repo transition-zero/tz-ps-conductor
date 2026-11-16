@@ -66,6 +66,7 @@ const NOTHING: NetworkVersionComparison = {
 	series: { added: [], removed: [], changed: [] },
 	constraints: { added: [], removed: [], changed: [] },
 	derived_values: { added: [], removed: [], changed: [] },
+	snapshot_weightings: { changed: false, weightings: [] },
 	summary: { added: 0, removed: 0, changed: 0 },
 };
 

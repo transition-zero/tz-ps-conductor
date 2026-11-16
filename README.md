@@ -301,10 +301,25 @@ non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` a
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
 
+**An image with another step package:** a workflow run uses only the steps the image
+installs, which decision 7 of #1439 settled. The image installs the release wheel alone, so
+it carries the built-in steps. To add a package of your own, build an image from this one:
+
+```dockerfile
+FROM tz-ps-composer:<version>
+USER root
+RUN pip install --no-cache-dir my-cost-steps==1.2.0
+USER 10001:10001
+```
+
+A workflow whose code calls a step the server does not install is refused when a run
+starts, with 422 `step-not-available`, before anything runs. Such a workflow can only come
+from a save in Python, or from an image that lost a package.
+
 **A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
 with the PostgreSQL driver and DuckDB's `postgres` extension. Its config,
 `deploy/config.postgresql.json`, names no database, so the container stops at start until
-you pass a config that names `storage.warehouse_url`, and the password in `PGPASSWORD`
+you pass a config that names `storage.warehouse_settings.url`, and the password in `PGPASSWORD`
 (`-e PGPASSWORD=…`). [A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse)
 lists what the database needs. Any other value of `DATABASE` stops the build.
 

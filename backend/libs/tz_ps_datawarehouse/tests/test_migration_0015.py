@@ -42,14 +42,14 @@ def test_a_run_from_before_the_cancel_is_not_cancelled_and_can_be(database_url: 
 
     # Assert
     assert store.get(_RUN).is_cancel_requested is False
-    store.record_cancel_request(_RUN)
+    store.record_cancel(_RUN, 0.0)
     assert store.get(_RUN).is_cancel_requested is True
 
 
 def test_the_downgrade_removes_the_cancel_and_keeps_the_workflow_runs(database_url: str) -> None:
     # Arrange
     _insert_workflow_run_at_0014(database_url)
-    SqliteWorkflowRunStore(database_url).record_cancel_request(_RUN)
+    SqliteWorkflowRunStore(database_url).record_cancel(_RUN, 0.0)
 
     # Act
     command.downgrade(_configuration(database_url), _REVISION_BEFORE_CANCEL)

@@ -17,6 +17,11 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    text,
+)
+
+from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
+    LIVE_RUN_OF_A_STORED_WORKFLOW,
 )
 
 METADATA = MetaData()
@@ -48,6 +53,9 @@ RUNS = Table(
     Column("target_series_key", String, nullable=True),
     Column("target_run_values_key", String, nullable=True),
     Column("solve_params_json", Text, nullable=False),
+    # A run stored before methods ran its framework's default method; revision 0017 says
+    # which.
+    Column("method", String, nullable=False, server_default="optimize"),
     Column("created_at", String, nullable=False),
     # Set once the results are readable, so this being present is what says a run
     # produced results.
@@ -59,6 +67,8 @@ RUNS = Table(
     # and SQLite stores a NaN REAL as NULL.
     Column("objective", String, nullable=True),
     Column("solve_seconds", Float, nullable=True),
+    # A JSON array of a success's warnings; null for none.
+    Column("warnings", Text, nullable=True),
     # Unique, so two concurrent claims on one key are settled by the database rather
     # than by a lock only one process holds.
     Column("idempotency_key", String, nullable=True, unique=True),
@@ -138,6 +148,7 @@ IMPORTS = Table(
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", String, nullable=True),
     Column("warnings", Text, nullable=True),
+    Column("dropped_warnings", Integer, nullable=False, server_default="0"),
 )
 
 WORKFLOW_RUNS = Table(
@@ -158,6 +169,19 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", String, nullable=True),
     Column("workflow_name", String, nullable=True),
+    Column("up_to_step_key", String, nullable=True),
+    Column("from_run_id", String, nullable=True),
+    Column("from_step_key", String, nullable=True),
+    Column("workflow_version_id", String, nullable=True),
+    Column("idempotency_key", String, nullable=True),
+    Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
+    Index(
+        "ux_workflow_runs_live_workflow",
+        "project",
+        "workflow_name",
+        unique=True,
+        sqlite_where=text(LIVE_RUN_OF_A_STORED_WORKFLOW),
+    ),
 )
 
 EXECUTOR_HEARTBEATS = Table(
@@ -179,5 +203,7 @@ WORKFLOW_STEPS = Table(
     Column("error_type", String, nullable=True),
     Column("error_message", Text, nullable=True),
     Column("detail", Text, nullable=True),
+    Column("item", Text, nullable=True),
+    Column("reused_from_run_id", String, nullable=True),
     UniqueConstraint("run_id", "step_key"),
 )

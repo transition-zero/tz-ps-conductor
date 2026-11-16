@@ -17,6 +17,13 @@ class ExecutorHeartbeatStore(Protocol):
         """Each executor whose last beat is at ``since`` or later."""
         ...
 
+    def discard_beat(self, executor_id: str) -> None:
+        """Removes the executor's beat, which a clean stop does, so the next process takes
+        its runs over in its first cycle rather than after the take-over limit. Absence is
+        not a fault: a second call, or one for an executor that never beat, changes
+        nothing."""
+        ...
+
     def discard_beats_before(self, before: float) -> None:
         """Removes each beat older than ``before``, so the table does not grow with each
         process that ever started."""
@@ -30,5 +37,7 @@ class AsyncExecutorHeartbeatStore(Protocol):
     async def record_beat(self, executor_id: str, beat_at: float) -> None: ...
 
     async def list_live_executor_ids(self, since: float) -> list[str]: ...
+
+    async def discard_beat(self, executor_id: str) -> None: ...
 
     async def discard_beats_before(self, before: float) -> None: ...

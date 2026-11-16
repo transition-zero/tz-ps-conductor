@@ -1,5 +1,6 @@
-// shadcn CLI output with one hand edit: SidebarMenuAction is w-6 with top-* offsets that
-// centre it in the row, so the target is 24px. `--overwrite` discards it.
+// shadcn CLI output with two hand edits. SidebarMenuAction is w-6 with top-* offsets that
+// centre it in the row, so the target is 24px. `setOpen` writes no `sidebar_state`
+// cookie, because nothing reads it. `--overwrite` discards both.
 "use client";
 
 import { mergeProps } from "@base-ui/react/merge-props";
@@ -26,8 +27,6 @@ import {
 } from "@/ui/components/tooltip";
 import { useIsMobile } from "@/ui/hooks/use-mobile";
 
-const SIDEBAR_COOKIE_NAME = "sidebar_state";
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
@@ -82,9 +81,6 @@ function SidebarProvider({
 			} else {
 				_setOpen(openState);
 			}
-
-			// This sets the cookie to keep the sidebar state.
-			document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
 		},
 		[setOpenProp, open],
 	);

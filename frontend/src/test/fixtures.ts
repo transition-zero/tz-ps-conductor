@@ -12,14 +12,18 @@ import type { Framework } from "@tz-ps-composer/sdk/generated/model/framework";
 import type { FrameworkMeasures } from "@tz-ps-composer/sdk/generated/model/frameworkMeasures";
 import type { FrameworkPage } from "@tz-ps-composer/sdk/generated/model/frameworkPage";
 import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
+import type { MethodPrecondition } from "@tz-ps-composer/sdk/generated/model/methodPrecondition";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import type { NetworkMethodPage } from "@tz-ps-composer/sdk/generated/model/networkMethodPage";
 import type { NetworkPage } from "@tz-ps-composer/sdk/generated/model/networkPage";
 import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
 import type { PortFamily } from "@tz-ps-composer/sdk/generated/model/portFamily";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import type { ProjectPage } from "@tz-ps-composer/sdk/generated/model/projectPage";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
+import type { RunMethodPage } from "@tz-ps-composer/sdk/generated/model/runMethodPage";
 import type { RunPage } from "@tz-ps-composer/sdk/generated/model/runPage";
 import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
 import type { SolveOptionPage } from "@tz-ps-composer/sdk/generated/model/solveOptionPage";
@@ -254,7 +258,9 @@ export function run(id: string, overrides: Partial<Run> = {}): Run {
 		solve_seconds: null,
 		network: null,
 		output_version_id: null,
+		method: "optimize",
 		solve_params: {},
+		warnings: [],
 		...overrides,
 	};
 }
@@ -274,8 +280,10 @@ export function workflowRun(
 		id,
 		name: "raise-gas",
 		project: "Demo",
+		workflow_version_id: null,
 		status: "running",
 		note: null,
+		is_cancel_requested: false,
 		submitted_at: "2026-11-20T09:00:00Z",
 		started_at: "2026-11-20T09:00:01Z",
 		finished_at: null,
@@ -452,6 +460,8 @@ export function workflowRunStep(
 		started_at: "2026-11-20T09:00:02Z",
 		finished_at: "2026-11-20T09:00:03Z",
 		detail: null,
+		item: null,
+		reused_from_run_id: null,
 		...overrides,
 	};
 }
@@ -487,6 +497,7 @@ export function workflowRunPass(
 		passes,
 		status: "succeeded",
 		detail: null,
+		item: null,
 		...overrides,
 	};
 }
@@ -561,6 +572,7 @@ export function networkImport(
 		load_failure_reason: null,
 		network: null,
 		warnings: [],
+		dropped_warnings: 0,
 		...overrides,
 	};
 }
@@ -619,6 +631,7 @@ export function measureDescription(
 	unit: string,
 	dimensions: MeasureDescription["dimensions"],
 	description: string,
+	componentTypes: string[] | null = null,
 ): MeasureDescription {
 	return {
 		name,
@@ -626,6 +639,7 @@ export function measureDescription(
 		description,
 		unit,
 		dimensions,
+		component_types: componentTypes,
 	};
 }
 
@@ -645,6 +659,20 @@ export function pypsaMeasures(): FrameworkMeasures {
 				"MW",
 				each,
 				"The capacity each component had before the solve.",
+			),
+			measureDescription(
+				"optimal_energy_capacity",
+				"MWh",
+				each,
+				"The energy capacity the solve chose for each store and storage unit.",
+				["StorageUnit", "Store"],
+			),
+			measureDescription(
+				"installed_energy_capacity",
+				"MWh",
+				each,
+				"The energy capacity each store and storage unit had before the solve.",
+				["StorageUnit", "Store"],
 			),
 			measureDescription(
 				"supply",
@@ -676,6 +704,13 @@ export function pypsaMeasures(): FrameworkMeasures {
 				overTime,
 				"What each component earned at the market price in each timestep.",
 			),
+			measureDescription(
+				"load_weighted_price",
+				"currency/MWh",
+				each,
+				"Each bus's price over the horizon, weighted at each timestep by the objective weighting and by all that the bus withdraws.",
+				["Bus"],
+			),
 		],
 		built_ins: [
 			measureDescription(
@@ -700,7 +735,7 @@ export function pypsaMeasures(): FrameworkMeasures {
 				"total_timestep_weight",
 				"unitless",
 				[],
-				"The sum of the timestep weightings.",
+				"The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.",
 			),
 			measureDescription(
 				"objective",
@@ -726,8 +761,8 @@ export function pypsaSolveOptions(
 					"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
 				allowed_values: solvers,
 			}),
-			solveOption("method", "string", {
-				description: "The HiGHS method. Left unchosen, HiGHS chooses.",
+			solveOption("algorithm", "string", {
+				description: "The HiGHS algorithm. Left unchosen, HiGHS chooses.",
 				allowed_values: ["simplex", "ipm", "hipo", "pdlp"],
 				applies_when: WITH_HIGHS,
 			}),
@@ -780,6 +815,104 @@ export function pypsaSolveOptions(
 	};
 }
 
+export function runMethod(
+	name: string,
+	label: string,
+	overrides: Partial<RunMethod> = {},
+): RunMethod {
+	return {
+		name,
+		label,
+		description: `What ${label} does.`,
+		preconditions: [],
+		writes: "results",
+		has_objective: true,
+		options: [],
+		...overrides,
+	};
+}
+
+// PyPSA's methods as the API publishes them on a machine with HiGHS alone.
+export function pypsaMethods(solvers: string[] = ["highs"]): RunMethodPage {
+	const fix = {
+		preconditions: ["has_results" as const],
+		writes: "inputs" as const,
+		has_objective: false,
+	};
+	return {
+		items: [
+			runMethod("optimize", "Optimize", {
+				description:
+					"Finds the dispatch, and the capacities marked extendable, that meet demand at the least total cost.",
+				options: pypsaSolveOptions(solvers).items,
+			}),
+			runMethod("pf", "Power flow", {
+				description:
+					"Finds the voltages and the flows that the set-points give, by a full AC power flow at each timestep.",
+				has_objective: false,
+				options: [
+					solveOption("x_tol", "number", {
+						default: 1e-6,
+						minimum: 0,
+						description:
+							"The largest power mismatch, in per unit, at which a timestep counts as converged.",
+					}),
+					solveOption("use_seed", "boolean", {
+						default: false,
+						description:
+							"Whether each timestep starts from the voltages the version holds.",
+					}),
+					solveOption("distribute_slack", "boolean", {
+						default: false,
+						description: "Whether the slack is shared among the generators.",
+					}),
+					solveOption("slack_weights", "string", {
+						default: "p_set",
+						allowed_values: ["p_set", "p_nom"],
+						description: "How the slack is shared.",
+						applies_when: [{ option: "distribute_slack", values: [true] }],
+					}),
+				],
+			}),
+			runMethod("fix_optimal_capacities", "Fix optimal capacities", {
+				...fix,
+				description:
+					"Each extendable capacity takes the optimum that run found, and stops being extendable.",
+			}),
+			runMethod("fix_optimal_dispatch", "Fix optimal dispatch", {
+				...fix,
+				description: "Each set-point takes the dispatch that run found.",
+			}),
+		],
+	};
+}
+
+const UNMET: Record<MethodPrecondition, string> = {
+	has_results:
+		"This version holds no results. Run a method that writes results first.",
+	fixed_capacities:
+		"This version leaves some capacities free. Fix its capacities first.",
+	no_cyclic_storage:
+		"This version holds cyclic storage. Turn cyclic storage off first.",
+};
+
+// Every method of `methods` available on `version_id`, but those `refused` names.
+export function networkMethods(
+	refused: Record<string, MethodPrecondition> = {},
+	methods: RunMethodPage = pypsaMethods(),
+	version_id = "v-8",
+): NetworkMethodPage {
+	return {
+		version_id,
+		items: methods.items.map(({ name }) => {
+			const reason = refused[name];
+			return reason === undefined
+				? { name, is_available: true, reason: null, detail: "" }
+				: { name, is_available: false, reason, detail: UNMET[reason] };
+		}),
+	};
+}
+
 // The server's three answers, worded as it words them.
 const NETWORK_HISTORY = {
 	kept: {
@@ -809,6 +942,12 @@ export function capabilities(
 			is_available: true,
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
+		},
+		workflow_runs: {
+			is_available: true,
+			reason: "configured",
+			detail:
+				"This server shows workflow runs, and starts them with the steps that it installs.",
 		},
 	};
 }

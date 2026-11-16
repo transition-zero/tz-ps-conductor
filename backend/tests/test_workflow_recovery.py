@@ -9,16 +9,17 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from tz_ps_models import ComponentKey, WorkflowRunStatus
+from tz_ps_models import ComponentKey, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import get_finished_run
 from tz_ps_workflow import get_workflow_run
 
-from tests.support import workflow_package_child
+from tests.support import workflow_package_child, workflow_run_from_child
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tests.support.workflow_child import (
     RUN_ID,
     SENTINEL,
@@ -37,8 +38,7 @@ from tz_ps_composer.project import Project
 
 _CHILD = Path(__file__).parent / "support" / "workflow_child.py"
 _PACKAGE_CHILD = Path(__file__).parent / "support" / "workflow_package_child.py"
-_TIMEOUT_SECONDS = 180.0
-_RUN_SECONDS = 300.0
+_RUN_FROM_CHILD = Path(__file__).parent / "support" / "workflow_run_from_child.py"
 _PASS_3_GAS_MW = 70.0
 _GAS = ComponentKey(component_type="Generator", name="gas")
 _HEARTBEAT_SECONDS = 0.2
@@ -62,15 +62,6 @@ def state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def _wait_until(predicate: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        time.sleep(0.05)
-    raise AssertionError("condition not met within the time limit")
-
-
 @contextmanager
 def _run_child(command: list[str], environment: dict[str, str] | None = None) -> Iterator[None]:
     """Kills the child however the test ends, so none is left behind."""
@@ -80,13 +71,13 @@ def _run_child(command: list[str], environment: dict[str, str] | None = None) ->
     finally:
         # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
         child.kill()
-        child.wait(timeout=_TIMEOUT_SECONDS)
+        child.wait(timeout=TIMEOUT_SECONDS)
 
 
 @contextmanager
 def _hold_the_child_in_the_solve_of_pass_3(state_dir: Path) -> Iterator[str]:
     with _run_child([sys.executable, str(_CHILD), str(state_dir), str(_PASS_3_GAS_MW)]):
-        _wait_until((state_dir / SENTINEL).exists)
+        wait_until((state_dir / SENTINEL).exists)
         yield (state_dir / RUN_ID).read_text(encoding="utf-8")
 
 
@@ -106,7 +97,7 @@ def _use_noting_solvers(state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 def _continue_the_run(state_dir: Path, monkeypatch: pytest.MonkeyPatch, run_id: str) -> None:
     _use_noting_solvers(state_dir, monkeypatch)
-    run = get_finished_run(get_workflow_run(run_id), seconds=_RUN_SECONDS)
+    run = get_finished_run(get_workflow_run(run_id), seconds=TIMEOUT_SECONDS)
     assert run.get_status().status is WorkflowRunStatus.SUCCEEDED, run.list_step_statuses()
 
 
@@ -162,6 +153,41 @@ def test_a_live_process_takes_over_no_step_of_a_run_whose_process_is_alive(
         assert _read_lines(state_dir / SOLVES) == ["child 30.0", "child 50.0", "child 70.0"]
 
 
+def _kill_the_child_in_the_solve_of_2033(state_dir: Path) -> str:
+    """The child runs the ten-years workflow, then runs it from ``years/8``."""
+    run_id_path = state_dir / workflow_run_from_child.RUN_ID
+    is_blocked = (state_dir / workflow_run_from_child.SENTINEL).exists
+    command = [sys.executable, str(_RUN_FROM_CHILD), str(state_dir), str(TIMEOUT_SECONDS)]
+    with _run_child(command):
+        wait_until(lambda: is_blocked() and run_id_path.exists())
+    return run_id_path.read_text(encoding="utf-8")
+
+
+def test_a_run_from_a_step_killed_in_pass_9_continues_and_solves_no_pass_again(
+    state_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    run_id = _kill_the_child_in_the_solve_of_2033(state_dir)
+    earlier_id = (state_dir / workflow_run_from_child.EARLIER_RUN_ID).read_text(encoding="utf-8")
+    solvers = workflow_run_from_child.build_year_noting_solvers(state_dir, "parent", None)
+    monkeypatch.setattr(dependencies, "build_solvers", solvers)
+
+    # Act
+    run = get_finished_run(get_workflow_run(run_id), seconds=TIMEOUT_SECONDS)
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED, run.list_step_statuses()
+    earlier = [f"child {year}" for year in range(2025, 2035)]
+    solves = _read_lines(state_dir / workflow_run_from_child.SOLVES)
+    assert solves == [*earlier, "child 2032", "child 2033", "parent 2033", "parent 2034"]
+    rows = {record.step_key: record for record in run.list_step_statuses()}
+    reused = {
+        (rows[f"years/{number}"].status, rows[f"years/{number}"].reused_from_run_id)
+        for number in range(1, 8)
+    }
+    assert reused == {(StepStatus.REUSED, earlier_id)}
+
+
 def _build_environment_with(site: Path, **variables: str) -> dict[str, str]:
     paths = [str(site), *os.environ.get("PYTHONPATH", "").split(os.pathsep)]
     return {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, paths)), **variables}
@@ -176,19 +202,19 @@ def test_a_process_without_a_step_package_leaves_the_run_and_a_process_with_it_c
     environment = _build_environment_with(site)
     start = [sys.executable, str(_PACKAGE_CHILD), "start", str(state_dir)]
     with _run_child(start, environment):
-        _wait_until((state_dir / workflow_package_child.SENTINEL).exists)
+        wait_until((state_dir / workflow_package_child.SENTINEL).exists)
     run_id = (state_dir / workflow_package_child.RUN_ID).read_text(encoding="utf-8")
     started_by = get_workflow_run_store().get(run_id).executor_id
     store = get_workflow_run_store()
 
     # Act
     get_runner()
-    _wait_until(lambda: store.get(run_id).note is not None)
+    wait_until(lambda: store.get(run_id).note is not None)
     left = store.get(run_id)
     shown = str(get_workflow_run(run_id).get_status())
     resume = [sys.executable, str(_PACKAGE_CHILD), "continue", str(state_dir), run_id]
     with _run_child(resume, environment):
-        _wait_until(lambda: store.get(run_id).status.is_terminal)
+        wait_until(lambda: store.get(run_id).status.is_terminal)
 
     # Assert
     assert str(left.state) == "running, waiting for a process with step package 'held-steps'"

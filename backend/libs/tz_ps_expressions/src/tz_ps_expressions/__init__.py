@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 
+from tz_ps_models.expressions import AttributeKind, Cells, Weighting
+
 from tz_ps_expressions._checks import (
     Shape,
     build_constraint_shape,
@@ -89,6 +91,9 @@ __all__ = [
     "Shape",
     "TIME",
     "ValueSource",
+    "AttributeKind",
+    "Cells",
+    "Weighting",
     "build_constraint_shape",
     "build_derived_shape",
     "calculate_derived_value",

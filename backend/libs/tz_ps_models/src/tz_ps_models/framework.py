@@ -8,16 +8,25 @@ from collections.abc import Callable, Mapping
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
+from tz_ps_models.build_years import CarriedAsset
+from tz_ps_models.component import (
+    NOT_ATTRIBUTES,
+    ComponentKey,
+    ComponentModel,
+    ComponentType,
+    StandardType,
+)
 from tz_ps_models.constraints import ConstraintVocabulary
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    UnknownMethodError,
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
+from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value
@@ -167,6 +176,43 @@ class Framework(Protocol):
         return SolveOptions()
 
     @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        """The methods a run of this framework's networks may take. The first is the
+        default method, which a run naming none takes, and its options are
+        ``solve_options``."""
+        return (
+            RunMethod(
+                name="solve",
+                label="Solve",
+                description="Solves the network.",
+                options=self.solve_options,
+            ),
+        )
+
+    @property
+    def default_method(self) -> str:
+        return self.methods[0].name
+
+    def find_method(self, name: str) -> RunMethod | None:
+        return next((method for method in self.methods if method.name == name), None)
+
+    def get_method(self, name: str) -> RunMethod:
+        found = self.find_method(name)
+        if found is None:
+            declared = ", ".join(method.name for method in self.methods)
+            raise UnknownMethodError(
+                f"{self.name} declares no method {name!r}; it declares: {declared}"
+            )
+        return found
+
+    def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
+        """Whether ``model`` meets a precondition its components answer: every kind but
+        ``has_results``, which the version's metadata answers. ``model`` is loaded
+        without its series values, so an implementer must read none. A kind the
+        framework does not check is not met, so a method declaring it is refused."""
+        return False
+
+    @property
     def revision(self) -> str:
         """A digest of everything the framework describes, so a cache keyed on it goes
         stale exactly when a description served from it would change."""
@@ -177,6 +223,7 @@ class Framework(Protocol):
                 component_type.model_dump(mode="json") for component_type in self.component_types
             ],
             "solve_options": self.solve_options.model_dump(mode="json"),
+            "methods": [method.model_dump(mode="json") for method in self.methods],
             "supports_constraints": self.supports_constraints,
             "constraint_vocabulary": self.constraint_vocabulary.model_dump(mode="json"),
             "measure_keys": self.measure_keys,
@@ -207,6 +254,19 @@ class Framework(Protocol):
         component holds.
         """
         return []
+
+    @property
+    def snapshot_weighting_names(self) -> tuple[str, ...]:
+        """The snapshot weightings a network of this framework holds. A network of a
+        framework that declares none takes none."""
+        return ()
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        """The snapshot weighting that counts energy, which a derived value's
+        ``capacity_factor``, ``curtailment`` and ``total_timestep_weight`` read. It must
+        be one of ``snapshot_weighting_names``, or None to count each snapshot 1."""
+        return None
 
     @property
     def supports_constraints(self) -> bool:
@@ -240,6 +300,24 @@ class Framework(Protocol):
         ``find_value_lookup`` answers for a derived value. None for a framework that takes
         no constraints."""
         return None
+
+    @property
+    def supports_build_years(self) -> bool:
+        """Whether a workflow may cut a network of this framework to one calendar year, and
+        carry the assets that a solve of that year built into the network of later years."""
+        return False
+
+    def list_retired_assets(self, network: NetworkModel, year: int) -> list[ComponentKey]:
+        """Each asset of ``network`` that is not available in ``year``, which a network cut to
+        that year leaves out. Never an asset that a solve can build. Called only while
+        ``supports_build_years`` is True."""
+        return []
+
+    def build_carried_assets(self, solved: NetworkModel, year: int) -> list[CarriedAsset]:
+        """A fixed copy of each asset that the solve of ``year`` built, with the capacity that
+        it built and the build year ``year``. Called only while ``supports_build_years`` is
+        True."""
+        return []
 
     @abstractmethod
     def build_component(self, data: dict[str, Any]) -> ComponentModel:

@@ -11,11 +11,14 @@ Feature: Publishing the measures and built-ins a derived value may call
       | name               | unit     | dimensions       |
       | optimal_capacity   | MW       | components       |
       | installed_capacity | MW       | components       |
+      | optimal_energy_capacity | MWh | components       |
+      | installed_energy_capacity | MWh | components     |
       | supply             | MWh      | components, time |
       | withdrawal         | MWh      | components, time |
       | capex              | currency | components       |
       | opex               | currency | components, time |
       | revenue            | currency | components, time |
+      | load_weighted_price | currency/MWh | components |
     And the framework's built-ins are
       | name            | unit         | dimensions       |
       | capacity_factor | p.u.         | components       |
@@ -23,6 +26,30 @@ Feature: Publishing the measures and built-ins a derived value may call
       | market_value    | currency/MWh | components       |
       | total_timestep_weight | unitless     |                  |
       | objective       | currency     |                  |
+
+  Scenario: PyPSA names the component types a measure has rows for
+    Given a running API against an empty warehouse
+    When the measures of framework "pypsa" are read
+    Then the API answers 200
+    And the framework's measures have rows for
+      | name                      | component types    |
+      | optimal_capacity          | any                |
+      | installed_capacity        | any                |
+      | optimal_energy_capacity   | StorageUnit, Store |
+      | installed_energy_capacity | StorageUnit, Store |
+      | supply                    | any                |
+      | withdrawal                | any                |
+      | capex                     | any                |
+      | opex                      | any                |
+      | revenue                   | any                |
+      | load_weighted_price       | Bus                |
+    And the framework's built-ins have rows for
+      | name                  | component types |
+      | capacity_factor       | any             |
+      | curtailment           | any             |
+      | market_value          | any             |
+      | total_timestep_weight | any             |
+      | objective             | any             |
 
   Scenario: Calliope publishes only the measures and built-ins it provides
     Given a running API against an empty warehouse
@@ -49,17 +76,20 @@ Feature: Publishing the measures and built-ins a derived value may call
       | name               | arguments   | description                                                    |
       | optimal_capacity   | components? | The capacity the solve chose for each component.               |
       | installed_capacity | components? | The capacity each component had before the solve.              |
+      | optimal_energy_capacity | components? | The energy capacity the solve chose for each store and storage unit. |
+      | installed_energy_capacity | components? | The energy capacity each store and storage unit had before the solve. |
       | supply             | components? | The energy each component put into the system in each timestep. |
       | withdrawal         | components? | The energy each component took out of the system in each timestep. |
       | capex              | components? | The capital cost of each component's capacity.                 |
       | opex               | components? | The operating cost of each component in each timestep.         |
       | revenue            | components? | What each component earned at the market price in each timestep. |
+      | load_weighted_price | components? | Each bus's price over the horizon, weighted at each timestep by the objective weighting and by all that the bus withdraws. |
     And the framework's built-ins are described as
       | name            | arguments   | description                                                                  |
       | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
       | curtailment     | components? | The energy each component could have supplied but did not, in each timestep. |
       | market_value    | components? | The average price each component's supply earned, which is revenue over supply. |
-      | total_timestep_weight           |             | The sum of the timestep weightings.                                                    |
+      | total_timestep_weight           |             | The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.                                                    |
       | objective       |             | The objective value of the solve.                                            |
 
   Scenario: Calliope describes the measures and built-ins it provides
@@ -76,7 +106,7 @@ Feature: Publishing the measures and built-ins a derived value may call
     And the framework's built-ins are described as
       | name            | arguments   | description                                                                  |
       | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
-      | total_timestep_weight           |             | The sum of the timestep weightings.                                                    |
+      | total_timestep_weight           |             | The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.                                                    |
       | objective       |             | The objective value of the solve.                                            |
 
   Scenario: A framework that provides no measures publishes none

@@ -1,3 +1,11 @@
 # The Windows runner checks out with core.autocrlf=true, so without this every
 # text file would land as CRLF in the working tree.
 * text=auto eol=lf
+
+# Generated files: GitHub collapses them in a pull request's diff.
+*.gen.ts linguist-generated=true
+*.gen.json linguist-generated=true
+frontend-sdk/src/generated/** linguist-generated=true
+frontend/src/lib/expressions/generated/** linguist-generated=true
+backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/** linguist-generated=true
+backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/models/** linguist-generated=true
