@@ -253,27 +253,32 @@ def test_a_report_is_dropped_when_a_takeover_commits_while_the_write_waits(
             )
             held["connection"] = connection
             held["transaction"] = transaction
+            held["pid"] = (await connection.execute(text("SELECT pg_backend_pid()"))).scalar_one()
 
         async def commit_the_takeover() -> None:
             await held["transaction"].commit()
             await held["connection"].close()
 
-        async def count_the_backends_waiting_on_a_lock() -> int:
+        async def count_the_backends_this_takeover_blocks() -> int:
+            """Counts only the backends that PostgreSQL says THIS takeover blocks. Counting
+            every backend waiting on a lock would also count another session on a shared
+            server, and the test could then go on before the writer reached the lock."""
             async with competing.connect() as watching:
-                waiting = await watching.execute(
+                blocked = await watching.execute(
                     text(
                         "SELECT count(*) FROM pg_stat_activity "
-                        "WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()"
-                    )
+                        "WHERE :taking_over = ANY(pg_blocking_pids(pid))"
+                    ),
+                    {"taking_over": held["pid"]},
                 )
-                return int(waiting.scalar_one())
+                return int(blocked.scalar_one())
 
-        def wait_until_the_writer_blocks_on_the_lock() -> bool:
-            """True once PostgreSQL itself reports a backend waiting on a lock. A live thread
-            after a timed join would not prove the write had reached the database."""
+        def wait_until_the_takeover_blocks_the_writer() -> bool:
+            """True once PostgreSQL names this takeover as the blocker of another backend. A
+            live thread after a timed join would not prove the write had reached the lock."""
             deadline = time.monotonic() + _JOIN_SECONDS
             while time.monotonic() < deadline:
-                if taking_over.run_until_complete(count_the_backends_waiting_on_a_lock()) > 0:
+                if taking_over.run_until_complete(count_the_backends_this_takeover_blocks()) > 0:
                     return True
                 time.sleep(0.05)
             return False
@@ -293,7 +298,7 @@ def test_a_report_is_dropped_when_a_takeover_commits_while_the_write_waits(
 
         # Act
         writing_the_report.start()
-        blocked_on_the_lock = wait_until_the_writer_blocks_on_the_lock()
+        blocked_by_the_takeover = wait_until_the_takeover_blocks_the_writer()
         taking_over.run_until_complete(commit_the_takeover())
         writing_the_report.join(timeout=_JOIN_SECONDS)
 
@@ -301,6 +306,6 @@ def test_a_report_is_dropped_when_a_takeover_commits_while_the_write_waits(
         found = store.find_report(_RUN, "table")
         taking_over.run_until_complete(competing.dispose())
         writing.run_until_complete(engine.dispose())
-    assert blocked_on_the_lock
+    assert blocked_by_the_takeover
     assert outcome == [None]
     assert found is not None and found.report_json == _REPORT
