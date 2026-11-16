@@ -1,9 +1,10 @@
 """Turns a run's ``solve_params`` into the keyword arguments of ``Network.optimize``.
 
 Only a name the framework declares is read, so an unknown key never reaches PyPSA. With
-no params the call is ``optimize(solver_name='highs', io_api='direct', set_names=False,
-include_objective_constant=False, assign_all_duals=True)``; ``pass_names_to_solver`` is
-HiGHS's, and a run may turn it on. ``assign_all_duals`` is on unless a run turns it off.
+no params the call is ``optimize(solver_name='highs', solver_options={'solver': 'hipo'},
+io_api='direct', set_names=False, include_objective_constant=False,
+assign_all_duals=True)``; ``pass_names_to_solver`` is HiGHS's, and a run may turn it on.
+``assign_all_duals`` is on unless a run turns it off. An unchosen algorithm is HiPO.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from tz_ps_pypsa.solve_options import (
     CROSSOVER,
     HIGHS,
     HIGHS_SOLVER_OPTIONS,
+    HIPO,
     INCLUDE_OBJECTIVE_CONSTANT,
     MIP_GAP,
     PASS_NAMES_TO_SOLVER,
@@ -82,6 +84,7 @@ def _build_highs_options(params: Mapping[str, object]) -> dict[str, object]:
         for name, highs_name in _HIGHS_NAMES.items()
         if params.get(name) is not None
     }
+    chosen.setdefault("solver", HIPO)
     if (crossover := params.get(CROSSOVER)) is not None:
         chosen["run_crossover"] = "on" if crossover else "off"
     return chosen

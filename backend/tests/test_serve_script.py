@@ -12,6 +12,7 @@ from tz_ps_testing.paths import BACKEND
 
 _SERVE = BACKEND / "scripts" / "serve.sh"
 _WAREHOUSE_URL = "postgresql+asyncpg://composer@db-host/composer"
+_RESTORE_LOCKED_HIGHS = " --reinstall-package highspy --reinstall-package highspy-extras"
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="serve.sh is a bash script, run on Linux and macOS"
@@ -61,7 +62,10 @@ def test_serve_installs_the_git_database_by_default(tmp_path: Path) -> None:
 
     # Assert
     assert run.returncode == 0
-    assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra git"
+    assert (
+        run.calls[0]
+        == "sync --package tz-ps-http --no-dev --extra pypsa --extra git" + _RESTORE_LOCKED_HIGHS
+    )
     assert run.config is not None
     assert "warehouse_kind" not in run.config["storage"]
 
@@ -72,7 +76,11 @@ def test_serve_installs_postgresql_alone_and_serves_the_named_database(tmp_path:
 
     # Assert
     assert run.returncode == 0
-    assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
+    assert (
+        run.calls[0]
+        == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
+        + _RESTORE_LOCKED_HIGHS
+    )
     assert run.config is not None
     assert run.config["storage"]["warehouse_kind"] == "POSTGRESQL"
     assert run.config["storage"]["warehouse_settings"] == {"url": _WAREHOUSE_URL}
@@ -104,8 +112,55 @@ def test_serve_keeps_a_config_the_caller_set(tmp_path: Path) -> None:
 
     # Assert
     assert run.returncode == 0
-    assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
+    assert (
+        run.calls[0]
+        == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
+        + _RESTORE_LOCKED_HIGHS
+    )
     assert run.config == config
+
+
+def test_serve_keeps_the_locked_solver_unless_asked(tmp_path: Path) -> None:
+    # Act
+    run = _run_serve(tmp_path, {})
+
+    # Assert
+    assert run.returncode == 0
+    assert not any("tz-highspy" in call for call in run.calls)
+    assert run.calls[-1] == "run --no-sync tz-ps-http"
+
+
+@pytest.mark.parametrize("calliope", ["", "1"])
+def test_serve_reinstalls_the_locked_solver_the_private_build_overwrote(
+    tmp_path: Path, calliope: str
+) -> None:
+    # Act
+    run = _run_serve(tmp_path, {"CALLIOPE": calliope})
+
+    # Assert
+    assert run.returncode == 0
+    assert run.calls[0].endswith(_RESTORE_LOCKED_HIGHS)
+
+
+def test_serve_installs_the_private_solver_after_the_sync(tmp_path: Path) -> None:
+    # Act
+    run = _run_serve(tmp_path, {"TZ_HIGHSPY": "1"})
+
+    # Assert
+    assert run.returncode == 0
+    assert run.calls[0].startswith("sync ")
+    install = run.calls[1]
+    assert install.startswith("pip install ")
+    assert "--no-deps" in install.split()
+    assert "--default-index" in install
+    assert (
+        "https://oauth2accesstoken@europe-west4-python.pkg.dev/tz-ml-dev/tz-python/simple/"
+        in install
+    )
+    assert "tz-highspy" in install.split()
+    assert "tz-highspy-extras" in install.split()
+    assert not any("==" in part for part in install.split())
+    assert run.calls[-1] == "run --no-sync tz-ps-http"
 
 
 def test_serve_refuses_a_database_it_does_not_know(tmp_path: Path) -> None:

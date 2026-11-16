@@ -81,7 +81,8 @@ class SolveOptions(BaseModel):
         self, name: str, offered: Iterable[str], description: str | None = None
     ) -> SolveOptions:
         """Narrows a choice to ``offered``, keeping the declared order; an open choice
-        takes ``offered`` as it is. A ``description`` replaces the declared one."""
+        takes ``offered`` as it is. A ``description`` replaces the declared one. A default
+        that ``offered`` leaves out is cleared."""
         option = self.get_option(name)
         offered = tuple(offered)
         allowed = (
@@ -89,8 +90,15 @@ class SolveOptions(BaseModel):
             if option.allowed_values is None
             else tuple(value for value in option.allowed_values if value in offered)
         )
+        kept_default = (
+            option.default if option.default is None or option.default in allowed else None
+        )
         narrowed = option.model_copy(
-            update={"allowed_values": allowed, "description": description or option.description}
+            update={
+                "allowed_values": allowed,
+                "description": description or option.description,
+                "default": kept_default,
+            }
         )
         return self.model_copy(
             update={

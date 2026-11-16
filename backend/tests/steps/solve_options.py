@@ -75,13 +75,16 @@ def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
 
 @then(
     parsers.parse(
-        'option "{name}" offers simplex, ipm and pdlp, the algorithms the locked HiGHS accepts, '
+        'option "{name}" offers simplex, ipm, ipx, hipo and pdlp, defaulting to "{default}", '
         'and applies only when "{condition}" is "{value}"'
     )
 )
-def _(lifecycle_context: LifecycleContext, name: str, condition: str, value: str) -> None:
+def _(
+    lifecycle_context: LifecycleContext, name: str, default: str, condition: str, value: str
+) -> None:
     option = _find_option(lifecycle_context, name)
-    assert option["allowed_values"] == ["simplex", "ipm", "pdlp"], option
+    assert option["allowed_values"] == ["simplex", "ipm", "ipx", "hipo", "pdlp"], option
+    assert option["default"] == default, option
     assert option["applies_when"] == [{"option": condition, "values": [value]}], option
 
 
