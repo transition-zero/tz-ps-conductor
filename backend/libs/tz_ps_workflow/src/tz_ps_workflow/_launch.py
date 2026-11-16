@@ -65,10 +65,16 @@ class RunArguments:
 
 @dataclass(frozen=True)
 class RunFromArguments:
+    """``project`` and ``workflow_version_id`` are the stored workflow the new run belongs
+    to. They are not taken from the earlier run, which may be of another project's workflow
+    of the same name, or of an older version of this one."""
+
     step_key: object
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework | None
     up_to: str | None
+    project: str | None = None
+    workflow_version_id: str | None = None
 
 
 def run_workflow_from(
@@ -80,7 +86,7 @@ def run_workflow_from(
 ) -> WorkflowRun:
     store = get_workflow_run_store()
     record = _get_ended_record(store, earlier)
-    _validate_same_workflow(record, graph)
+    _validate_same_workflow(record, graph, arguments.project)
     step_key = validate_start_key(graph, arguments.step_key)
     start = load_run_start(store, graph, earlier_run_id=record.run_id, step_key=step_key)
     outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
@@ -91,22 +97,31 @@ def run_workflow_from(
         request.solve_params if arguments.solve_params is None else arguments.solve_params
     )
     run_arguments = RunArguments(
-        request.project,
+        arguments.project if arguments.project is not None else request.project,
         values,
         solve_params,
-        workflow_version_id=request.workflow_version_id,
+        workflow_version_id=(
+            arguments.workflow_version_id
+            if arguments.workflow_version_id is not None
+            else request.workflow_version_id
+        ),
         up_to=arguments.up_to,
         start=start,
     )
     return run_workflow(graph, run_arguments, idempotency_key=idempotency_key)
 
 
-def _validate_same_workflow(record: WorkflowRunRecord, graph: WorkflowGraph) -> None:
-    if record.request.workflow_name != graph.name:
+def _validate_same_workflow(
+    record: WorkflowRunRecord, graph: WorkflowGraph, project: str | None
+) -> None:
+    """Two projects can each hold a workflow of one name, so the name alone is not the
+    workflow."""
+    request = record.request
+    if request.workflow_name != graph.name or (project is not None and request.project != project):
         raise EarlierRunOfAnotherWorkflowError(
             f"the earlier run {record.run_id!r} is a run of the workflow "
-            f"{record.request.workflow_name!r}, and a run from a step reuses the outputs of a "
-            f"run of {graph.name!r}"
+            f"{request.workflow_name!r} of the project {request.project!r}, and a run from a "
+            f"step reuses the outputs of a run of {graph.name!r} of {project!r}"
         )
 
 
@@ -270,6 +285,9 @@ def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
         request.workflow_name,
         request.workflow_version_id,
         {name: dict(params) for name, params in request.solve_params.items()},
+        request.up_to_step_key,
+        request.from_run_id,
+        request.from_step_key,
     )
 
 
@@ -282,6 +300,9 @@ def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tupl
             name: dict(params)
             for name, params in build_run_solve_params(arguments.solve_params).items()
         },
+        validate_stop_key(graph, arguments.up_to),
+        arguments.start.from_run_id,
+        arguments.start.step_key,
     )
 
 

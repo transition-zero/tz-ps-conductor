@@ -96,7 +96,14 @@ class StoredWorkflow:
         names, reusing what ``earlier`` recorded before it. ``Workflow.run_from`` holds the
         rules. This call adds that the run is of this stored version, and that ``earlier``
         must be a run of this workflow."""
-        arguments = RunFromArguments(step_key, values, solve_params, up_to)
+        arguments = RunFromArguments(
+            step_key,
+            values,
+            solve_params,
+            up_to,
+            project=self.key.project,
+            workflow_version_id=self.version.version_id,
+        )
         return run_workflow_from(
             self._version_graph, earlier, arguments, idempotency_key=idempotency_key
         )
