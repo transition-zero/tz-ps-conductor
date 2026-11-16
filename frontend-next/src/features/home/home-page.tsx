@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { UNASSIGNED } from "@/features/projects/constants";
 import { useScrolledPast } from "@/hooks/use-scrolled-past";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -10,6 +9,7 @@ import { RecentNetworks, recentNetworksQueryOptions } from "./recent-networks";
 import { RecentProjects, recentProjectsQueryOptions } from "./recent-projects";
 import { RecentRuns } from "./recent-runs";
 import { StartCards } from "./start-cards";
+import { isShownProject } from "./utils";
 
 export function HomePage() {
 	const { t } = useLingui();
@@ -17,8 +17,9 @@ export function HomePage() {
 	const networks = useQuery(recentNetworksQueryOptions()).data;
 	const projects = useQuery(recentProjectsQueryOptions()).data;
 	const firstVisit =
-		networks?.total === 0 &&
-		projects?.items.every((project) => project.name === UNASSIGNED);
+		networks?.items.length === 0 &&
+		projects !== undefined &&
+		!projects.items.some(isShownProject);
 
 	return (
 		<div>
