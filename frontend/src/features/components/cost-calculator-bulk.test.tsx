@@ -53,6 +53,12 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 			}),
 		],
 	}),
+	storage_units: componentTypeDescription("StorageUnit", "storage_units", {
+		fields: [
+			field("max_hours", { display_name: "Max Hours", unit: "h", default: 1 }),
+			CAPITAL_COST,
+		],
+	}),
 	buses: componentTypeDescription("Bus", "buses", {
 		fields: [field("v_nom", { display_name: "V Nom", unit: "kV" })],
 	}),
@@ -67,6 +73,12 @@ const SAVED: Record<string, ComponentBody[]> = {
 		component("Link", "L5", {}),
 		component("Link", "L6", { length: 10, capital_cost: { "0": 0, "500": 4 } }),
 		component("Link", "L7", { length: 10 }),
+	],
+	storage_units: [
+		component("StorageUnit", "S2", { max_hours: 2 }),
+		component("StorageUnit", "S4", { max_hours: 4 }),
+		component("StorageUnit", "S0", { max_hours: 0 }),
+		component("StorageUnit", "SD", {}),
 	],
 	buses: [component("Bus", "B1", { v_nom: 110 })],
 };
@@ -84,7 +96,7 @@ const HOURLY_YEAR = generateTimesteps({
 function arrange() {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-8",
-		component_counts: { links: 7, buses: 1 },
+		component_counts: { links: 7, buses: 1, storage_units: 4 },
 		timesteps: HOURLY_YEAR,
 	});
 	server.use(
@@ -97,6 +109,7 @@ function arrange() {
 			componentTypeSummaryPage([
 				componentTypeSummary("Link", "links"),
 				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("StorageUnit", "storage_units"),
 			]),
 		),
 		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
@@ -298,4 +311,38 @@ test("the action is absent for a type with no capital cost", async () => {
 	expect(
 		screen.queryByRole("button", { name: "Cost calculator" }),
 	).not.toBeInTheDocument();
+});
+
+test("a per kWh x Max Hours part writes each selected storage unit its own Max Hours' cost", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("storage_units");
+	await select("S2", "S4", "S0");
+	const panel = await openCalculator();
+	await typeInto(panel, "Overnight cost", "150");
+	await userEvent.click(panel.getByRole("button", { name: "kWh × Max Hours" }));
+	await typeInto(panel, "Discount rate (per unit)", "0");
+	await typeInto(panel, "Lifetime", "1");
+	await userEvent.click(panel.getByRole("button", { name: "Add a part" }));
+	const inverter = within(panel.getByRole("group", { name: "Part 2" }));
+	await typeInto(inverter, "Overnight cost", "10");
+	await userEvent.click(inverter.getByRole("button", { name: "kW" }));
+	await typeInto(inverter, "Lifetime", "1");
+
+	// Act
+	const skipped = panel.getByRole("list", { name: "Not written" });
+	await userEvent.click(
+		panel.getByRole("button", { name: "Apply to 3 selected" }),
+	);
+
+	// Assert
+	expect(within(skipped).getByText("S0").closest("li")).toHaveTextContent(
+		"Max Hours is 0",
+	);
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			S2: { capital_cost: 310_000 },
+			S4: { capital_cost: 610_000 },
+		}),
+	);
 });

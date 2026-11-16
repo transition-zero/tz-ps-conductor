@@ -56,6 +56,12 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 			}),
 		],
 	}),
+	storage_units: componentTypeDescription("StorageUnit", "storage_units", {
+		fields: [
+			field("max_hours", { display_name: "Max Hours", unit: "h", default: 1 }),
+			CAPITAL_COST,
+		],
+	}),
 	lines: componentTypeDescription("Line", "lines", {
 		fields: [
 			field("length", { display_name: "Length", unit: "km", default: 0 }),
@@ -73,6 +79,10 @@ const SAVED: Record<string, ComponentBody[]> = {
 		}),
 	],
 	lines: [],
+	storage_units: [
+		component("StorageUnit", "ES1-battery", { max_hours: 4 }),
+		component("StorageUnit", "ES1-default", {}),
+	],
 };
 
 const HOURLY_YEAR = generateTimesteps({
@@ -111,6 +121,7 @@ function arrange({
 			componentTypeSummaryPage([
 				componentTypeSummary("Generator", "generators"),
 				componentTypeSummary("Line", "lines"),
+				componentTypeSummary("StorageUnit", "storage_units"),
 			]),
 		),
 		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
@@ -479,7 +490,12 @@ test("a lifetime of 0 is refused with the reason and nothing can be used", async
 	await enterCost(panel, { lifetime: "0" });
 
 	// Assert
-	expect(panel.getByText("Lifetime must be more than 0 years.")).toBeVisible();
+	expect(
+		panel.getByRole("textbox", { name: "Lifetime" }),
+	).toHaveAccessibleDescription("Lifetime must be more than 0 years.");
+	expect(
+		panel.getAllByText("Lifetime must be more than 0 years."),
+	).toHaveLength(1);
 	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
 });
 
@@ -728,4 +744,166 @@ test("the calculator still works when storage is blocked", async () => {
 	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
 		"130102.87016055314",
 	);
+});
+
+async function addPart(panel: ReturnType<typeof within>) {
+	await userEvent.click(panel.getByRole("button", { name: "Add a part" }));
+	return within(panel.getByRole("group", { name: "Part 2" }));
+}
+
+test("a battery's inverter per kW and storage per kWh times Max Hours sum into one capital cost", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("storage_units");
+	const sheet = await openEdit("ES1-battery");
+	const panel = await openCalculator(sheet);
+	await enterCost(panel, { overnight: "170", lifetime: "10" });
+
+	// Act
+	const storage = await addPart(panel);
+	await typeInto(storage, "Overnight cost", "150");
+	await userEvent.click(
+		storage.getByRole("button", { name: "kWh × Max Hours" }),
+	);
+	await typeInto(storage, "Lifetime", "25");
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+
+	// Assert
+	const inverter = (170_000 * 0.05) / (1 - 1.05 ** -10);
+	const energy = (150_000 * 4 * 0.05) / (1 - 1.05 ** -25);
+	const written = sheet.getByRole("textbox", { name: "Capital Cost" });
+	expect(Number((written as HTMLInputElement).value)).toBeCloseTo(
+		inverter + energy,
+		6,
+	);
+});
+
+test("with two parts the breakdown lists each part's annual cost and their sum", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("storage_units");
+	const sheet = await openEdit("ES1-battery");
+	const panel = await openCalculator(sheet);
+	await enterCost(panel, { overnight: "170", lifetime: "10" });
+
+	// Act
+	const storage = await addPart(panel);
+	await typeInto(storage, "Overnight cost", "150");
+	await userEvent.click(
+		storage.getByRole("button", { name: "kWh × Max Hours" }),
+	);
+	await typeInto(storage, "Lifetime", "25");
+
+	// Assert
+	expect(breakdown(panel)).toEqual([
+		"Part 1: Overnight cost170 currency/kW",
+		"Part 1: kW to MW× 1,000",
+		"Part 1: Annuity, 0.05 over 10 years× 0.129505",
+		"Part 1: Annual cost22,015.8 currency/MW",
+		"Part 2: Overnight cost150 currency/kWh",
+		"Part 2: kWh × Max Hours to MW× 4,000",
+		"Part 2: Annuity, 0.05 over 25 years× 0.070953",
+		"Part 2: Annual cost42,571.5 currency/MW",
+		"Annual cost64,587.3 currency/MW",
+		"Model horizon× 8,760 / 8,760",
+		"Capital Cost64,587.3",
+	]);
+});
+
+test("removing a part leaves the single-part calculator", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("storage_units");
+	const sheet = await openEdit("ES1-battery");
+	const panel = await openCalculator(sheet);
+	await addPart(panel);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Remove part 2" }));
+
+	// Assert
+	expect(panel.queryByRole("group", { name: "Part 1" })).toBeNull();
+	expect(panel.getByRole("textbox", { name: "Lifetime" })).toBeVisible();
+});
+
+test("a storage unit with no Max Hours set reads the field's default", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("storage_units");
+	const sheet = await openEdit("ES1-default");
+	const panel = await openCalculator(sheet);
+	await typeInto(panel, "Overnight cost", "150");
+	await userEvent.click(panel.getByRole("button", { name: "kWh × Max Hours" }));
+	await typeInto(panel, "Discount rate (per unit)", "0");
+	await typeInto(panel, "Lifetime", "1");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
+		"150000",
+	);
+});
+
+test("a type with no Max Hours offers only per kW and per MW", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+
+	// Act
+	const panel = await openCalculator(sheet);
+
+	// Assert
+	expect(panel.getByRole("button", { name: "kW" })).toBeVisible();
+	expect(panel.queryByRole("button", { name: /Max Hours/ })).toBeNull();
+});
+
+test("a lifetime of 0 in part 2 is the error of part 2's Lifetime control only", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("storage_units");
+	const sheet = await openEdit("ES1-battery");
+	const panel = await openCalculator(sheet);
+	await enterCost(panel, { overnight: "170", lifetime: "10" });
+	const storage = await addPart(panel);
+
+	// Act
+	await typeInto(storage, "Lifetime", "0");
+
+	// Assert
+	const lifetime = storage.getByRole("textbox", { name: "Lifetime" });
+	expect(lifetime).toHaveAttribute("aria-invalid", "true");
+	expect(lifetime).toHaveAccessibleDescription(
+		"Lifetime must be more than 0 years.",
+	);
+	const first = within(panel.getByRole("group", { name: "Part 1" }));
+	expect(
+		first.getByRole("textbox", { name: "Lifetime" }),
+	).toHaveAccessibleDescription("");
+	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
+});
+
+test("an invalid lifetime in part 2 is the error of part 2's Lifetime control only", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("storage_units");
+	const sheet = await openEdit("ES1-battery");
+	const panel = await openCalculator(sheet);
+	await enterCost(panel, { overnight: "170", lifetime: "10" });
+	const storage = await addPart(panel);
+
+	// Act
+	await typeInto(storage, "Lifetime", "abc");
+
+	// Assert
+	expect(
+		storage.getByRole("textbox", { name: "Lifetime" }),
+	).toHaveAccessibleDescription("Enter a number.");
+	const first = within(panel.getByRole("group", { name: "Part 1" }));
+	expect(
+		first.getByRole("textbox", { name: "Lifetime" }),
+	).toHaveAccessibleDescription("");
+	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
 });

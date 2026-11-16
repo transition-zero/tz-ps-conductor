@@ -496,12 +496,13 @@ export function ComponentTypeGridPage({
 		costCalculatorHelper.offers(field, type),
 	);
 	const costLength = fields.find((field) => field.name === "length");
+	const costMaxHours = fields.find((field) => field.name === "max_hours");
 	const costRows = useMemo(
 		() =>
 			costField === undefined
 				? []
-				: bulkRows(selectedRows, costField, costLength, series),
-		[selectedRows, costField, costLength, series],
+				: bulkRows(selectedRows, costField, costLength, costMaxHours, series),
+		[selectedRows, costField, costLength, costMaxHours, series],
 	);
 
 	const headerNotes = useMemo(
@@ -637,6 +638,9 @@ export function ComponentTypeGridPage({
 									{...(costLength === undefined
 										? {}
 										: { lengthLabel: costLength.display_name })}
+									{...(costMaxHours === undefined
+										? {}
+										: { maxHoursLabel: costMaxHours.display_name })}
 									timesteps={networkRead.timesteps ?? NONE}
 									onApply={(writes) => {
 										const values = new Map(

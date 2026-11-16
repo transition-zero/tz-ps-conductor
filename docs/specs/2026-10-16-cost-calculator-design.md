@@ -15,7 +15,8 @@ PyPSA's examples (for example [3-node capacity expansion](https://github.com/PyP
 3. **Unit scaling:** the cost is entered per kW or per MW (per kWh or per MWh for a Store), times units, thousands or millions, and converted to the target field's `unit`. The currency is a label only; it is never converted.
 4. **Per km:** for a type with a `length` field (Line, Link), the cost is per unit per km and is multiplied by the component's `length`.
 5. **Model horizon:** the annual cost is multiplied by `timesteps / 8760`, shown as its own line with a switch, on by default.
-6. **Apply to selected rows:** on the component grid, the calculator writes one draft edit per selected row, each with its own `length` in per-km mode.
+6. **Parts:** "Add a part" adds a part with its own overnight cost, unit, lifetime and FOM; the parts' annuities sum into the one `capital_cost`. The discount rate, per km and the model horizon apply to the whole sum. For a type with a `max_hours` field (StorageUnit) a part's unit may also be per kWh or per MWh times Max Hours, read from the component's own value (each row's, in bulk). The first part is the one whose unit, lifetime, FOM and the rate are remembered.
+7. **Apply to selected rows:** on the component grid, the calculator writes one draft edit per selected row, each with its own `length` in per-km mode.
 
 The calculator writes a plain `capital_cost` number. The result updates as the user types; nothing goes to the API until the draft is saved as usual.
 
