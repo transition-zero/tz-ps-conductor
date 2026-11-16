@@ -206,6 +206,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 return self._read(path).build_record(self._read_tally(name))
             if name != RESERVED_PROJECT:
                 raise_logged(logger, ProjectNotFoundError(name))
+        # A stopped rename of the unassigned project leaves it absent, and writing the
+        # blank default first would become the source the roll-forward moves.
+        self._finish_every_pending_rename(name)
         return self._create_unassigned_project(path).build_record(self._read_tally(name))
 
     def _create_unassigned_project(self, path: Path) -> StoredProject:

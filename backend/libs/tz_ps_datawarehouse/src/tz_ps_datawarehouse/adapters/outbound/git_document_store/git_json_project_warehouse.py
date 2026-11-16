@@ -335,6 +335,10 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         # rather than committing a second version, or answering once the ref has moved
         # while the mirror publish is still being written.
         ref = GitJsonProjectWarehouse.build_project_current_ref(segment)
+        if _git.find_ref_sha(self._root, ref) is None:
+            # A stopped rename of the unassigned project leaves it absent, and writing the
+            # blank default first would become the source the roll-forward moves.
+            self._finish_every_pending_rename(RESERVED_PROJECT)
         with self._mirror.hold(RESERVED_PROJECT):
             current_sha = _git.find_ref_sha(self._root, ref)
             if current_sha is not None:
