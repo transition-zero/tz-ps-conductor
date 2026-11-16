@@ -113,7 +113,11 @@ export function TextEditor({
 	const latest = useRef({ check, onCommit });
 	latest.current = { check, onCommit };
 
-	const caret = typed === undefined ? caretIn?.(initial) : undefined;
+	// Read once: the grid re-renders an open editor, and a later read has forgotten the
+	// double-click, which would select everything typed so far.
+	const [caret] = useState(() =>
+		typed === undefined ? caretIn?.(initial) : undefined,
+	);
 	useLayoutEffect(() => {
 		const element = input.current;
 		element?.focus();
