@@ -263,11 +263,10 @@ Every conversion sub-issue (6 to 23) has these acceptance criteria:
 - **Scope:**
   - A `ProjectDriver` in `drivers/interfaces.py`, implemented in `http/` and `python_api/`, holding `has_project`, which moves from `ImportDriver` (`interfaces.py:144`); `dsl/project.py` calls it through `drivers.project`.
   - `dispatch`, `expansion` and `coupled` move from `steps/api_client.py:37-96` into `dsl/templates.py` as `BuiltTemplate` records, under names that do not clash with the weighting templates; the old step modules that use them (`api_client`, `api_lifecycle`, `series_patch`, `framework_vocabulary`, `pypsa_fix_methods`) read them from there.
-  - The `optional_list` helper beside `optional` in `support/alias.py`.
   - `tests/acceptance/check_layers.py`, run by `make lint` as a pre-commit hook.
   - A "People" heading in `GLOSSARY.md` with the Modeller entry (Decision 12).
   - The design under `docs/specs/`.
-  - `ComponentDriver`, `SeriesDriver` and `FrameworkDriver` are not declared here: each arrives with its first methods, in the sub-issue that first uses it. No old feature converts.
+  - `ComponentDriver`, `SeriesDriver` and `FrameworkDriver` are not declared here: each arrives with its first methods, in the sub-issue that first uses it. So does an `optional_list` helper, which the first DSL method that takes a list adds beside `optional`. No old feature converts.
 - **Acceptance criteria:**
   - Given the 8 features in `tests/acceptance/features/`, when they run under `http` and under `python`, then every scenario passes with its project made through `ProjectDriver`.
   - Given `grep -n "has_project" backend/tests/acceptance/drivers/interfaces.py`, then it is declared on `ProjectDriver` only.
