@@ -27,7 +27,7 @@ In the wiki (`https://github.com/transition-zero/tz-ps-composer.wiki.git`):
 | `Walkthroughs.md` | The index: the walkthroughs table and the findings table. |
 
 On GitHub, each finding is an issue labelled `walkthrough`, and each video is one
-section of the pinned issue titled "Walkthrough videos".
+section of the issue titled "Walkthrough videos".
 
 ### The page
 
