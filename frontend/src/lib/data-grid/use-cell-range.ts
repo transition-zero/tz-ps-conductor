@@ -159,6 +159,7 @@ interface CellRangeOptions<TRow> {
 	onClear: ((range: CellRange) => void) | undefined;
 	onFillDown: ((range: CellRange) => void) | undefined;
 	onUndo: (() => void) | undefined;
+	onSpace: ((range: CellRange) => boolean) | undefined;
 	onChange: ((range: CellRange | undefined) => void) | undefined;
 }
 
@@ -169,6 +170,7 @@ export function useCellRange<TRow>({
 	onClear,
 	onFillDown,
 	onUndo,
+	onSpace,
 	onChange,
 }: CellRangeOptions<TRow>) {
 	const [store] = useState(() =>
@@ -177,9 +179,23 @@ export function useCellRange<TRow>({
 			indexOf: (rowId) => api()?.getRowNode(rowId)?.rowIndex ?? undefined,
 		}),
 	);
-	const latest = useRef({ columns, onClear, onFillDown, onUndo, onChange });
+	const latest = useRef({
+		columns,
+		onClear,
+		onFillDown,
+		onUndo,
+		onSpace,
+		onChange,
+	});
 	useLayoutEffect(() => {
-		latest.current = { columns, onClear, onFillDown, onUndo, onChange };
+		latest.current = {
+			columns,
+			onClear,
+			onFillDown,
+			onUndo,
+			onSpace,
+			onChange,
+		};
 	});
 	const repaintQueued = useRef(false);
 	const dragging = useRef(false);
@@ -326,7 +342,12 @@ export function useCellRange<TRow>({
 				onClear: clear,
 				onFillDown: fillDown,
 				onUndo: undo,
+				onSpace: space,
 			} = latest.current;
+			const spaced =
+				space !== undefined && !command && event.key === " "
+					? rangeOf(grid, store)
+					: undefined;
 			if (command && key === "a") {
 				selectAll(grid);
 			} else if (command && key === "c") {
@@ -352,6 +373,12 @@ export function useCellRange<TRow>({
 				if (range !== undefined) {
 					clear(range);
 				}
+			} else if (
+				spaced !== undefined &&
+				spaced.rowIds.length * spaced.colIds.length > 1 &&
+				space?.(spaced) === true
+			) {
+				// Handled by `space`.
 			} else if (step !== undefined && event.shiftKey && !command) {
 				extendBy(grid, step);
 			} else {
