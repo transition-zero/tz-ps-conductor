@@ -89,9 +89,19 @@ export function buildEmptyDraft(name: string): WorkflowDraft {
 	return { workflow: { name, variables: [], steps: [] }, layout: {} };
 }
 
+// Another tab writes the same storage, and only the browser's own event says so.
 function subscribe(listener: () => void): () => void {
 	listeners.add(listener);
-	return () => listeners.delete(listener);
+	const report = (event: StorageEvent) => {
+		if (event.key === null || event.key.startsWith(PREFIX)) {
+			listener();
+		}
+	};
+	globalThis.addEventListener("storage", report);
+	return () => {
+		listeners.delete(listener);
+		globalThis.removeEventListener("storage", report);
+	};
 }
 
 function readRaw(key: string): string | null {
@@ -111,22 +121,46 @@ function parse(raw: string): WorkflowDraft | undefined {
 	}
 }
 
+// The kinds `WorkflowNode` tells apart, and the fields that hold nodes of their own. A
+// graph is drawn by a switch over the kinds that answers nothing for any other value.
+const NODE_KINDS = ["step", "loop_until", "condition", "finished_when"];
+const NODE_LISTS = ["body", "then", "otherwise"];
+
 function isDraft(value: unknown): value is WorkflowDraft {
-	if (typeof value !== "object" || value === null) {
-		return false;
-	}
-	const held = value as Record<string, unknown>;
-	return isForm(held.workflow) && typeof held.layout === "object";
+	const held = readObject(value);
+	return held !== undefined && isForm(held.workflow) && isObject(held.layout);
 }
 
 function isForm(value: unknown): value is WorkflowForm {
-	if (typeof value !== "object" || value === null) {
-		return false;
-	}
-	const held = value as Record<string, unknown>;
+	const held = readObject(value);
 	return (
+		held !== undefined &&
 		typeof held.name === "string" &&
 		Array.isArray(held.variables) &&
-		Array.isArray(held.steps)
+		areNodes(held.steps)
 	);
+}
+
+function areNodes(value: unknown): boolean {
+	return Array.isArray(value) && value.every(isNode);
+}
+
+function isNode(value: unknown): boolean {
+	const held = readObject(value);
+	return (
+		held !== undefined &&
+		typeof held.kind === "string" &&
+		NODE_KINDS.includes(held.kind) &&
+		NODE_LISTS.every((name) => held[name] === undefined || areNodes(held[name]))
+	);
+}
+
+function isObject(value: unknown): boolean {
+	return readObject(value) !== undefined;
+}
+
+function readObject(value: unknown): Record<string, unknown> | undefined {
+	return typeof value === "object" && value !== null
+		? (value as Record<string, unknown>)
+		: undefined;
 }
