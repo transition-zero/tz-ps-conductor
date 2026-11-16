@@ -126,6 +126,18 @@ components:
 
         Replaying a key whose run failed returns that failed run and starts no
         further attempt. Submit again without the key for a fresh run.
+    RequiredIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: {type: string, pattern: '^"[!#-?A-~][!#-~]*"$'}
+      description: |
+        The workflow's `version_id` as a strong entity-tag, in double quotes, as the
+        `ETag` header and the body's `version.version_id` report it. It is required: a
+        write without it could lose another person's edit with no message, and one
+        person edits a workflow at a time. A write that omits it answers 428, and one
+        that names a version that is no longer current answers 412.
+
     IfMatch:
       name: If-Match
       in: header
@@ -8103,7 +8115,7 @@ paths:
         could lose another person's edit with no message, and one person edits a workflow
         at a time.
       parameters:
-        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/RequiredIfMatch'
       requestBody:
         required: true
         content:
@@ -8185,7 +8197,7 @@ paths:
         Stores the code of the named version as a new version on top of the current one,
         so the history keeps every version. Restoring the current version writes nothing.
       parameters:
-        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/RequiredIfMatch'
       requestBody:
         required: true
         content:
