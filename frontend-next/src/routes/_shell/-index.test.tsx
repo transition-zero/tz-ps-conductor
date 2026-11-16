@@ -565,6 +565,23 @@ test("a run that starts as the last one ends keeps its row polled until it too e
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Failed"]));
 });
 
+test("a list that still reports a run that ended is read again once, not on every poll", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const served = serveSolving();
+	await renderWithRouter({ initialLocation: "/" });
+	await networkRows();
+	served.latest = run("first", "failed", 1);
+	const projectReads = listProjectsUrls.length;
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+	// Assert
+	expect(served.networkReads).toBe(2);
+	expect(listProjectsUrls).toHaveLength(projectReads + 1);
+});
+
 test("a list re-read slower than the poll still lands its outcome", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
