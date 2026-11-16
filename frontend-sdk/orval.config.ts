@@ -60,7 +60,15 @@ export default defineConfig({
 					},
 					// Split, Orval declares the mock of a `components` item once per
 					// function under one name, which does not compile.
-					edit_components: { mock: { properties: { components: [] } } },
+					edit_components: {
+						mock: { properties: { components: [] } },
+						formData: {
+							mutator: {
+								path: "./src/client.ts",
+								name: "customEditComponentsFormData",
+							},
+						},
+					},
 					get_run_log: {
 						query: { useInfinite: true, useInfiniteQueryParam: "after" },
 					},

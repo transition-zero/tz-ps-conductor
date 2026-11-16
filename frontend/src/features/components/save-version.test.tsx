@@ -10,7 +10,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
 	readSeriesDraft,
 	writeSeriesDraft,
@@ -39,6 +39,7 @@ import { fireEvent, screen, userEvent, waitFor, within } from "#/test/render";
 import {
 	captureBatches,
 	capturePatches,
+	formParts,
 	LABELS,
 	serveTypeSeries,
 } from "#/test/series";
@@ -779,6 +780,40 @@ test("a save the server warns about says how many, and what", async () => {
 	).toBeInTheDocument();
 });
 
+test("a save with 119 warnings lists 5 of them, says how many more, and the toast closes", async () => {
+	// Arrange
+	arrange(() =>
+		written({
+			warnings: Array.from({ length: 119 }, (_, index) => ({
+				type: "unresolved-advisory-reference",
+				location: `Generator.g${index}.carrier`,
+				message: "names Carrier 'x'",
+			})),
+		}),
+	);
+	storeDraft([updateCcgt(3450)]);
+	await renderComponentGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	const title = await screen.findByText("Saved v9 · 119 warnings.");
+	const toast = title.closest("li") as HTMLElement;
+	const items = within(toast).getAllByRole("listitem");
+	expect(items.map((item) => item.textContent)).toEqual([
+		"Generator.g0.carrier: names Carrier 'x'",
+		"Generator.g1.carrier: names Carrier 'x'",
+		"Generator.g2.carrier: names Carrier 'x'",
+		"Generator.g3.carrier: names Carrier 'x'",
+		"Generator.g4.carrier: names Carrier 'x'",
+		"and 114 more",
+	]);
+	fireEvent.click(within(toast).getByRole("button", { name: "Close toast" }));
+	await waitFor(() => expect(title).not.toBeInTheDocument());
+});
+
 test("on storage that keeps one version, the saved toast names the current version", async () => {
 	// Arrange
 	arrange(() => written());
@@ -896,6 +931,50 @@ describe("the series in the one draft", () => {
 		expect(
 			track.mock.calls.filter(([event]) => event === "series_edited"),
 		).toEqual([["series_edited", { component_type: "generators" }]]);
+	});
+
+	test("a save with series sends the series as an application/json Blob, never as one JSON string of the whole series", async () => {
+		// Arrange
+		arrange(() => written());
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-8");
+		const sent: ReturnType<typeof formParts>[string][] = [];
+		server.use(
+			http.post(
+				"*/projects/:project/networks/:name/components\\:batch",
+				async ({ request }) => {
+					const part = formParts(await request.text()).series;
+					if (part !== undefined) {
+						sent.push(part);
+					}
+					return HttpResponse.json(written());
+				},
+			),
+		);
+		storeDraft([RENAME_CCGT]);
+		storeSeries({ "ES1-ccgt": CELLS });
+		await renderComponentGrid();
+		const dialog = await openSave();
+		const stringified: string[] = [];
+		const stringify = JSON.stringify;
+		const spy = vi.spyOn(JSON, "stringify").mockImplementation((...args) => {
+			const text = stringify(...(args as Parameters<typeof stringify>));
+			stringified.push(text);
+			return text;
+		});
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+		spy.mockRestore();
+		expect(sent).toHaveLength(1);
+		expect(sent[0]?.filename).toBeDefined();
+		expect(sent[0]?.contentType).toBe("application/json");
+		expect(JSON.parse(sent[0]?.text ?? "")).toEqual({
+			generators: { p_max_pu: { "ES1-gas": [0.5, 0.6, 0.7] } },
+		});
+		expect(stringified).not.toContain(sent[0]?.text);
 	});
 
 	test("of a series another tab edits while a save is in flight, only the cells the save did not send stay, on the version they were drafted on", async () => {

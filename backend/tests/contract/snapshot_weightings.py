@@ -27,12 +27,14 @@ class _Network:
     path: str
 
     def write_weightings(
-        self, weightings: Mapping[str, Sequence[object]], if_match: str | None = None
+        self,
+        weightings: Mapping[str, Sequence[object]],
+        if_match: str | None = None,
+        title: str | None = None,
     ) -> httpx.Response:
         headers = {} if if_match is None else {"If-Match": f'"{if_match}"'}
-        return self.client.put(
-            f"{self.path}/snapshot-weightings", json={"weightings": weightings}, headers=headers
-        )
+        body = {"weightings": weightings} | ({} if title is None else {"title": title})
+        return self.client.put(f"{self.path}/snapshot-weightings", json=body, headers=headers)
 
     def read_weightings(self) -> httpx.Response:
         return self.client.get(f"{self.path}/snapshot-weightings")
@@ -82,6 +84,21 @@ def test_writing_weightings_answers_200_with_the_version_and_its_etag(network: _
     body = response.json()
     _validate_against_contract("NetworkVersion", body)
     assert response.headers["etag"] == f'"{body["version_id"]}"'
+
+
+def test_writing_weightings_saves_the_title_given_or_says_what_was_replaced(
+    network: _Network,
+) -> None:
+    # Act
+    titled = network.write_weightings(
+        {"objective": [3.0] * len(_SNAPSHOTS)}, title="Set snapshot weightings to 3"
+    )
+    untitled = network.write_weightings({"objective": [2.0] * len(_SNAPSHOTS)})
+
+    # Assert
+    assert titled.status_code == httpx.codes.OK, titled.text
+    assert titled.json()["title"] == "Set snapshot weightings to 3"
+    assert untitled.json()["title"] == "replace snapshot weightings"
 
 
 def test_writing_the_weightings_held_answers_the_current_version(network: _Network) -> None:

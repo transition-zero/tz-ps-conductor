@@ -139,7 +139,8 @@ export function valueColumn<TRow>({
 		exportHeader,
 		numeric: true,
 		flex: 1,
-		minWidth: compact ? 120 : 170,
+		minWidth: compact ? 80 : 170,
+		...(compact && { wrapHeaderText: true, autoHeaderHeight: true }),
 		valueGetter: ({ data }) => (data === undefined ? null : cell(data)),
 		valueFormatter: ({ value, data }) =>
 			format === undefined || data === undefined
@@ -163,7 +164,7 @@ export function keyColumn<TRow>({
 		colId,
 		headerName,
 		pinned: "left",
-		width: compact ? 150 : 180,
+		width: compact ? 120 : 180,
 		valueGetter: ({ data }) => (data === undefined ? null : key(data)),
 		valueFormatter: ({ value }) => value ?? "—",
 	};

@@ -1565,6 +1565,14 @@ components:
             The new axis's snapshot weightings, as `SnapshotWeightings.weightings`
             takes them. Left out, each weighting is 1 at every new snapshot. With
             the axis the network already holds, they replace its weightings.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace timesteps`.
 
     WeightingValuesByName:
       type: object
@@ -1590,6 +1598,14 @@ components:
             The network's new snapshot weightings, replacing every one it holds. Each
             value must be a finite number of 0 or more; `"NaN"` and `"Infinity"` are
             accepted on the wire only to be refused with the snapshot they are at.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace snapshot weightings`.
 
     NetworkSnapshotWeightings:
       type: object
@@ -1618,6 +1634,14 @@ components:
             The network's new custom constraints, replacing every one it holds, kept
             in the order given. Their names must be distinct, ignoring case. Empty
             removes them all.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace constraints`.
 
     NetworkDerivedValues:
       type: object
@@ -1631,6 +1655,14 @@ components:
             The network's new derived values, replacing every one it holds, kept in
             the order given. Their names must be distinct, ignoring case. Empty
             removes them all.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace derived values`.
 
     ConstraintCheck:
       type: object
@@ -2002,11 +2034,14 @@ components:
           description: >-
             What the write saved but was warned about. A warning never stops a
             write. Each save checks the references of the whole network: a
-            required reference that names no component refuses the write, and
-            each advisory one, such as a `carrier`, is listed here as
+            required reference that names no component refuses the write. Of
+            the advisory ones, such as a `carrier`, that name nothing, only
+            those the write caused are listed here as
             `unresolved-advisory-reference`, located as
-            `<component_type>.<name>.<attribute>`, whichever component holds
-            it.
+            `<component_type>.<name>.<attribute>`: those of a component the
+            write created, changed or renamed, and those that name a
+            component the write deleted. One an earlier version already held
+            is not listed again.
             A component the write created or changed that sets a capacity or a
             bound on one below zero (`p_nom`, `s_nom`, `e_nom` and their `_min`,
             `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
@@ -2383,6 +2418,11 @@ components:
         name:
           type: string
           description: The key a run's `solve_params` chooses this option under.
+        label:
+          type: [string, 'null']
+          description: >-
+            What a client shows for the option. Null when the framework declares none,
+            and the client shows `name`.
         value_type: {$ref: '#/components/schemas/SolveOptionType'}
         default:
           description: >-
@@ -3009,7 +3049,7 @@ components:
       type: object
       description: >-
         An upload waiting to become version 1 of a new network, or one that has.
-      required: [id, status, project, name, framework, file_name, submitted_at, warnings]
+      required: [id, status, project, name, framework, file_name, submitted_at, warnings, dropped_warnings]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ImportStatus'}
@@ -3072,7 +3112,15 @@ components:
             refuses, or a series holding one, is left out of the network and reported
             with type `network-file-value-left-out`, its message naming the value and
             the reason; every other warning has type `network-file-warning`. Empty until
-            the import ends; a failed import keeps those raised before it failed.
+            the import ends; a failed import keeps those raised before it failed. At
+            most 500 are kept, the first in the order the reader logged them; the server
+            log holds every one.
+        dropped_warnings:
+          type: integer
+          minimum: 0
+          description: >-
+            How many warnings beyond the 500 kept in `warnings` the import logged. 0
+            when it kept them all.
 
     ImportStatus:
       type: string
@@ -6722,6 +6770,11 @@ paths:
           description: |
             The network is no longer at the version the `If-Match` names
             (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: The body is not `application/json`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

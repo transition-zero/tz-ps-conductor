@@ -49,6 +49,17 @@ Feature: Choosing how a run is solved
       | assign_all_duals           |
       | compute_infeasibilities    |
 
+  Scenario: Each option of a framework carries the label a client shows
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And the options carry these labels
+      | name                       | label                      |
+      | solver                     | Solver                     |
+      | algorithm                  | Algorithm                  |
+      | mip_gap                    | MIP gap                    |
+      | linearized_unit_commitment | Linearised unit commitment |
+
   Scenario: The solve options are revalidated before reuse, and answer 304 while current
     Given a running API against an empty warehouse
     When the solve options of framework "pypsa" are read

@@ -249,6 +249,9 @@ export function ConstraintEditor({
 			setOpen(true);
 			return;
 		}
+		if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+			return;
+		}
 		if (autoPair(event) || !showing) {
 			return;
 		}
