@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from types import UnionType
-from typing import Any, Final, Union, assert_never, get_args, get_origin
+from typing import Annotated, Any, Final, Union, assert_never, get_args, get_origin
 
 from pydantic import MISSING, BaseModel, JsonValue, TypeAdapter, ValidationError
 from tz_ps_models import NetworkRef
@@ -408,15 +408,42 @@ def _convert(given: JsonValue, annotation: Any) -> _Converted:
     """Whether ``annotation`` reads ``given`` as something other than the JSON value, and
     what it reads. A value the annotation already holds converts to itself and is not
     counted as a second reading."""
+    # First: get_annotations keeps the Annotated wrapper, so every branch below would
+    # otherwise skip a parameter that carries one, and the JSON value would reach the
+    # builder unconverted. The builder still enforces the Annotated constraint itself.
+    annotation = _remove_metadata(annotation)
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         return _build_member(given, annotation)
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return _validate(given, annotation)
     if get_origin(annotation) is tuple and isinstance(given, list):
         return _validate(given, annotation)
+    if _is_list_of_models(annotation) and isinstance(given, list):
+        return _validate(given, annotation)
     if annotation is float and isinstance(given, int) and not isinstance(given, bool):
-        return _Converted(True, float(given))
+        return _build_float(given)
     return _Converted(False)
+
+
+def _remove_metadata(annotation: Any) -> Any:
+    return get_args(annotation)[0] if get_origin(annotation) is Annotated else annotation
+
+
+def _is_list_of_models(annotation: Any) -> bool:
+    """A list whose member is a model, whose JSON members are objects the builder refuses
+    while they are still dictionaries. Every other list keeps its JSON form."""
+    if get_origin(annotation) is not list:
+        return False
+    members = get_args(annotation)
+    return len(members) == 1 and isinstance(members[0], type) and issubclass(members[0], BaseModel)
+
+
+def _build_float(given: int) -> _Converted:
+    try:
+        return _Converted(True, float(given))
+    except OverflowError:
+        # Outside the float range. Not converted, so the builder refuses it at its place.
+        return _Converted(False)
 
 
 def _build_member(given: JsonValue, annotation: type[Enum]) -> _Converted:
