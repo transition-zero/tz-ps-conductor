@@ -713,5 +713,34 @@ def test_a_branch_step_that_names_its_input_holds_the_branch_start_reference(
     # Assert
     branches = _list_steps_by_id(form)["sweep"]
     assert isinstance(branches["body"], list)
-    assert branches["body"][1]["input"] == {"$branch_start": {}}
+    assert branches["body"][1]["input"] == {"$branch_start": {}, "attributes": []}
     assert branches["max_parallel"] == 4
+
+
+def test_a_branch_step_that_reads_a_field_of_the_start_keeps_the_field_in_the_form(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    body = BranchBody().add_step(
+        "set-price",
+        update_component,
+        BranchStart().network,
+        "Generator",
+        "grid",
+        marginal_cost=Set(BranchValue("price")),
+    )
+    workflow = (
+        Workflow("sweep")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("base-solve", solve)
+        .add_branches("sweep", over={"price": (80.0,)}, body=body)
+    )
+
+    # Act
+    form = _build_form(workflow, tmp_path)
+
+    # Assert
+    branches = _list_steps_by_id(form)["sweep"]
+    assert isinstance(branches["body"], list)
+    assert branches["body"][0]["input"] == {"$branch_start": {}, "attributes": ["network"]}
