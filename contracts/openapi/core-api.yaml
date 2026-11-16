@@ -3360,6 +3360,24 @@ components:
         description: {type: string, default: ''}
         workflow: {$ref: '#/components/schemas/WorkflowForm'}
 
+    StoredWorkflowSummary:
+      type: object
+      additionalProperties: false
+      required: [name, version]
+      description: One workflow the project stores, at its current version.
+      properties:
+        name: {type: string}
+        version: {$ref: '#/components/schemas/StoredWorkflowVersion'}
+
+    StoredWorkflowPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/StoredWorkflowSummary'}
+
     WorkflowCheckRequest:
       type: object
       additionalProperties: false
@@ -8265,6 +8283,35 @@ paths:
           description: |
             The document is not a workflow the fluent API accepts (`invalid-workflow`),
             or the body is malformed (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/stored-workflows:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+    get:
+      tags: [workflows]
+      operationId: list_stored_workflows
+      summary: List the workflows a project stores.
+      description: |
+        Each workflow the project stores, at its current version. `list_workflows` lists
+        the workflows that runs name instead, so a workflow that is stored and never run
+        is in this list alone, and a run of a workflow the project does not store is in
+        that one alone.
+      responses:
+        '200':
+          description: The workflows the project stores.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflowPage'}
+        '404':
+          description: No such project (`project-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot read its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

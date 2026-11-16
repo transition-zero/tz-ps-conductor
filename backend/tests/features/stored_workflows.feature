@@ -64,3 +64,9 @@ Feature: Keeping the proving workflow of milestone 1 in a project
     Then the API answers 200
     And the check answers no code
     And the check places its refusal on the step "raise-loop" at the parameter "max_passes"
+
+  Scenario: The stored list holds each workflow the project stores
+    Given the proving workflow of milestone 1 is stored as "raise-gas" in project "Demo"
+    When the stored workflows of project "Demo" are listed
+    Then the API answers 200
+    And the stored list names "raise-gas"

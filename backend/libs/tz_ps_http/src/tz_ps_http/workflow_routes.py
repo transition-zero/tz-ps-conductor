@@ -76,6 +76,29 @@ def create_workflow(
     return _build_answer(workflows, stored, response)
 
 
+@router.get(
+    "/projects/{project}/stored-workflows",
+    operation_id="list_stored_workflows",
+    response_model=schemas.StoredWorkflowPage,
+    responses=schemas.build_problem_responses(404),
+    tags=_TAGS,
+    description=(
+        "Each workflow the project stores, at its current version. `list_workflows` "
+        "lists the workflows that runs name instead."
+    ),
+)
+def list_stored_workflows(project: _ProjectSegment) -> schemas.StoredWorkflowPage:
+    held = _get_workflows(project).list()
+    return schemas.StoredWorkflowPage(
+        items=[
+            schemas.StoredWorkflowSummary(
+                name=record.key.name, version=_build_version(record.version)
+            )
+            for record in held
+        ]
+    )
+
+
 @router.post(
     "/projects/{project}/workflows:check",
     operation_id="check_workflow",

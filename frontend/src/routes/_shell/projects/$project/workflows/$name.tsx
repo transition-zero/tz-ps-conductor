@@ -1,0 +1,22 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { ShellError } from "#/features/shell/shell-error";
+import { ShellNotFound } from "#/features/shell/shell-not-found";
+import { ShellPending } from "#/features/shell/shell-pending";
+import { loadStoredWorkflow } from "#/features/workflows/stored-workflow";
+import { WorkflowEditorPage } from "#/features/workflows/workflow-editor-page";
+
+export const Route = createFileRoute(
+	"/_shell/projects/$project/workflows/$name",
+)({
+	loader: ({ context, params }) =>
+		loadStoredWorkflow(context.queryClient, params.project, params.name),
+	component: StoredWorkflowRoute,
+	pendingComponent: ShellPending,
+	errorComponent: ShellError,
+	notFoundComponent: ShellNotFound,
+});
+
+function StoredWorkflowRoute() {
+	const { project, name } = Route.useParams();
+	return <WorkflowEditorPage project={project} name={name} />;
+}

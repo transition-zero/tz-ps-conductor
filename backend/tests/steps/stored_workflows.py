@@ -298,3 +298,15 @@ def _(lifecycle_context: LifecycleContext, project: str) -> None:
     listed = _client(lifecycle_context).get(_workflows_url(project))
 
     assert listed.json()["items"] == []
+
+
+@when(parsers.parse('the stored workflows of project "{project}" are listed'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).get(
+        f"/api/projects/{project}/stored-workflows"
+    )
+
+
+@then(parsers.parse('the stored list names "{name}"'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    assert [item["name"] for item in _body(lifecycle_context)["items"]] == [name]
