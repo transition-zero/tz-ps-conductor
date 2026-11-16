@@ -112,7 +112,8 @@ person's approval first,** and states its reason.
 The spec is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 
 - **Every user-facing string goes through Lingui:** `` t`Run solve` `` from `useLingui()`
-  in `@lingui/react/macro`; `plural` for a count. `<Trans>` only where the message holds
+  in `@lingui/react/macro`; `plural` for a count whose words inflect, not for an
+  abbreviation such as "5m ago". `<Trans>` only where the message holds
   markup, behind a `biome-ignore` for `noJsxLiterals`, which needs no further approval.
 - `src/ui` and `src/components` call Lingui themselves rather than take labels as props.
 - **The English text is the message's ID.** Write no keys; editing it orphans the

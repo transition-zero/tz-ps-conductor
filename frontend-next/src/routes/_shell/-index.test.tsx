@@ -565,6 +565,23 @@ test("a run that starts as the last one ends keeps its row polled until it too e
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Failed"]));
 });
 
+test("a list that still reports a run that ended is read again once, not on every poll", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const served = serveSolving();
+	await renderWithRouter({ initialLocation: "/" });
+	await networkRows();
+	served.latest = run("first", "failed", 1);
+	const projectReads = listProjectsUrls.length;
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+	// Assert
+	expect(served.networkReads).toBe(2);
+	expect(listProjectsUrls).toHaveLength(projectReads + 1);
+});
+
 test("a list re-read slower than the poll still lands its outcome", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -640,7 +657,9 @@ test("a failed network read shows its detail in Networks alone", async () => {
 test("a first visit shows how to build a first network, with the header's buttons and no sections", async () => {
 	// Arrange
 	server.use(
-		getListProjectsMockHandler(page([project("_unassigned")])),
+		getListProjectsMockHandler(
+			page([project("_unassigned", { network_count: 0 })]),
+		),
 		getListRunsMockHandler(page([run("orphan", "succeeded", 1)])),
 	);
 
@@ -652,13 +671,62 @@ test("a first visit shows how to build a first network, with the header's button
 		await screen.findByRole("heading", { name: "Build your first network" }),
 	).toBeVisible();
 	expect(
-		screen.getByRole("button", { name: /^Import a network/ }),
+		screen.getByRole("button", { name: "Import a network" }),
 	).toBeDisabled();
-	expect(screen.getByRole("button", { name: /^Blank network/ })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Blank network" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "New network" })).toBeVisible();
 	expect(screen.getByRole("button", { name: "New project" })).toBeVisible();
 	for (const name of ["Recent runs", "Projects", "Networks"])
 		expect(screen.queryByRole("region", { name })).toBeNull();
+});
+
+test("a failed network read over no projects shows Networks and its detail, not the first visit", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			page([project("_unassigned", { network_count: 0 })]),
+		),
+		http.get("*/networks", () =>
+			HttpResponse.json(
+				{ title: "Server error", status: 500, detail: "No networks today." },
+				{ status: 500 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(
+		await (await section("Networks")).findByText("No networks today."),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("heading", { name: "Build your first network" }),
+	).toBeNull();
+});
+
+test("a failed project read over no networks shows Projects and its detail, not the first visit", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects", () =>
+			HttpResponse.json(
+				{ title: "Server error", status: 500, detail: "No projects today." },
+				{ status: 500 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(
+		await (await section("Projects")).findByText("No projects today."),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("heading", { name: "Build your first network" }),
+	).toBeNull();
 });
 
 test("a project with no networks shows Projects, not the first visit", async () => {

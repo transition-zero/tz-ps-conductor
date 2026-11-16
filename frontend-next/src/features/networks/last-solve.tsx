@@ -1,12 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
-import { getListAllNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect } from "react";
 import { RUN_POLL_MS, RUN_STATUS_DOT } from "@/features/runs/constants";
-import { isUnfinished } from "@/features/runs/utils";
+import { isUnfinished, refreshAfterRun } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +18,7 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const solving = network.unfinished_run_status !== null;
-	const { data, dataUpdatedAt, isFetching } = useQuery(
+	const { data, isFetching } = useQuery(
 		getListRunsQueryOptions(
 			{ project: network.project, network: network.name, limit: 1 },
 			{
@@ -34,16 +32,11 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 		),
 	);
 	const run = solving ? data?.items[0] : undefined;
-	const endedAt =
-		run !== undefined && !isFetching && !isUnfinished(run) ? dataUpdatedAt : 0;
+	const endedRunId =
+		run !== undefined && !isFetching && !isUnfinished(run) ? run.id : undefined;
 	useEffect(() => {
-		if (endedAt)
-			for (const key of [getListAllNetworksQueryKey, getListProjectsQueryKey])
-				void queryClient.invalidateQueries(
-					{ queryKey: [key()[0]] },
-					{ cancelRefetch: false },
-				);
-	}, [endedAt, queryClient]);
+		if (endedRunId) void refreshAfterRun(queryClient);
+	}, [endedRunId, queryClient]);
 
 	const shown =
 		run && isUnfinished(run)

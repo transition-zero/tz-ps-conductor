@@ -439,6 +439,10 @@ msgstr "New network"
 msgid "New project"
 msgstr "New project"
 
+#: src/features/projects/new-project-dialog.tsx
+msgid "New Project"
+msgstr "New Project"
+
 #: src/features/networks/make-copy-dialog.tsx
 msgid "New Project 1"
 msgstr "New Project 1"
@@ -517,7 +521,6 @@ msgstr "Press Enter to sort"
 
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
-#: src/features/projects/new-project-dialog.tsx
 msgid "Project"
 msgstr "Project"
 
@@ -702,10 +705,6 @@ msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History.
 #: src/features/shell/crumbs.tsx
 msgid "Version {0}, open versions"
 msgstr "Version {0}, open versions"
-
-#: src/features/projects/new-project-dialog.tsx
-msgid "Vietnam power transition"
-msgstr "Vietnam power transition"
 
 #: src/features/home/recent-projects.tsx
 msgid "View all"

@@ -103,50 +103,48 @@ test("renaming a network updates its row and says so", async () => {
 	expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull();
 });
 
-test("a rename shows the new name before the server answers", async () => {
+test("a rename holds its dialog open until the server accepts it, then renames the row", async () => {
 	// Arrange
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
 	});
+	let requests = 0;
 	server.use(
 		getUpdateNetworkMockHandler(async () => {
+			requests += 1;
 			await answered;
 			networks = [network("base 2030")];
 			return getGetNetworkResponseMock({ name: "base 2030" });
 		}),
 	);
 	const section = await openItem("Rename…");
-	const name = within(
+	const dialog = within(
 		await screen.findByRole("dialog", { name: "Rename network" }),
-	).getByLabelText("Name");
+	);
+	const name = dialog.getByLabelText("Name");
 	await userEvent.clear(name);
 
 	// Act
 	await userEvent.type(name, "base 2030{Enter}");
+	await userEvent.type(name, "{Enter}");
 
 	// Assert
-	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
-	expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull();
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Rename" })).toBeDisabled(),
+	);
+	expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
 	expect(
-		section.getByRole("button", { name: "Actions for base 2030" }),
-	).toBeDisabled();
-	expect(
-		section.getByRole("link", { name: "base 2030" }).closest("[inert]"),
-	).not.toBeNull();
+		section.getByRole("link", { name: "base", hidden: true }),
+	).toBeInTheDocument();
 	answer();
 	expect(await screen.findByText("Renamed to base 2030")).toBeVisible();
-	await waitFor(() =>
-		expect(
-			section.getByRole("button", { name: "Actions for base 2030" }),
-		).toBeEnabled(),
-	);
-	expect(
-		section.getByRole("link", { name: "base 2030" }).closest("[inert]"),
-	).toBeNull();
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull();
+	expect(requests).toBe(1);
 });
 
-test("a refused rename puts the old name back and shows the server's refusal", async () => {
+test("a refused rename keeps its dialog, with the server's refusal on the field and the name typed", async () => {
 	// Arrange
 	server.use(
 		http.patch("*/projects/gb/networks/base", () =>
@@ -160,20 +158,27 @@ test("a refused rename puts the old name back and shows the server's refusal", a
 		),
 	);
 	const section = await openItem("Rename…");
-	const name = within(
+	const dialog = within(
 		await screen.findByRole("dialog", { name: "Rename network" }),
-	).getByLabelText("Name");
+	);
+	const name = dialog.getByLabelText("Name");
 	await userEvent.clear(name);
 
 	// Act
 	await userEvent.type(name, "solved{Enter}");
 
 	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"gb already has a network named solved.",
+	);
+	expect(name).toBeInvalid();
+	expect(name).toHaveAccessibleDescription(
+		"gb already has a network named solved.",
+	);
+	expect(name).toHaveValue("solved");
 	expect(
-		await screen.findByText("gb already has a network named solved."),
-	).toBeVisible();
-	expect(section.getByRole("link", { name: "base" })).toBeVisible();
-	expect(section.queryByRole("link", { name: "solved" })).toBeNull();
+		section.getByRole("link", { name: "base", hidden: true }),
+	).toBeInTheDocument();
 });
 
 test("deleting a network asks once, removes its row and says so", async () => {
@@ -230,6 +235,37 @@ test("a refused delete shows the server's detail and keeps the dialog", async ()
 	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"A run is solving base.",
+	);
+});
+
+test("a delete refused because the network is gone reads Home again", async () => {
+	// Arrange
+	server.use(
+		http.delete("*/projects/gb/networks/base", () => {
+			networks = [];
+			return HttpResponse.json(
+				{ status: 404, detail: "gb has no network named base." },
+				{
+					status: 404,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	await openItem("Delete…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete base?" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"gb has no network named base.",
+	);
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Networks" })).toBeNull(),
 	);
 });
 
