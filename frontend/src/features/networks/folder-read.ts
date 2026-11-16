@@ -1,5 +1,4 @@
 import { nameInUse, nextNewName } from "#/features/forms/names";
-import { projectLabel } from "#/features/projects/reserved-project";
 import type { CollectedFiles, LeftOutFile } from "#/lib/collect-files";
 import { fileProblem } from "./network-import";
 
@@ -140,7 +139,7 @@ export function readFolder(
 					const where =
 						nameInUse(held, networks) === undefined
 							? "by another file"
-							: `in ${projectLabel(project)}`;
+							: `in ${project}`;
 					taken = `${held} is taken ${where}. ${name} is free.`;
 				}
 				used.push(name);

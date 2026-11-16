@@ -6,7 +6,6 @@ import {
 	XCircleIcon,
 } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import {
@@ -107,8 +106,8 @@ export function ProgressList({ id }: { id: number }) {
 			<DialogHeader>
 				<DialogTitle>
 					{done
-						? `Imported ${counts.imported} of ${plural(total, "network")} into ${projectLabel(project)}`
-						: `Importing ${plural(total, "network")} into ${projectLabel(project)}`}
+						? `Imported ${counts.imported} of ${plural(total, "network")} into ${project}`
+						: `Importing ${plural(total, "network")} into ${project}`}
 				</DialogTitle>
 				<DialogDescription>
 					{done

@@ -1,6 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { plural } from "#/lib/format-number";
 import { type ProgressToast, progressToast } from "#/lib/progress-toast";
 import {
@@ -89,7 +88,7 @@ function syncToast(run: FolderImport) {
 		return;
 	}
 	const counts = countRows(run.rows);
-	const into = projectLabel(run.project);
+	const into = run.project;
 	const networks = plural(counts.total, "network");
 	const words = !counts.done
 		? `Importing ${networks} into ${into}. ${counts.ended} done.`

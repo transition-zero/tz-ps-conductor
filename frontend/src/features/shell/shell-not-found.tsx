@@ -5,7 +5,6 @@ import {
 } from "@tanstack/react-router";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { NewProjectButton } from "#/features/projects/new-project-dialog";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { buttonVariants } from "#/ui/components/button";
 import {
 	Empty,
@@ -112,9 +111,7 @@ export function ShellNotFound({ data }: NotFoundRouteProps) {
 				</EmptyTitle>
 				{missing && (
 					<EmptyDescription>
-						{missing.kind === "project"
-							? projectLabel(missing.name)
-							: missing.name}
+						{missing.kind === "project" ? missing.name : missing.name}
 					</EmptyDescription>
 				)}
 			</EmptyHeader>

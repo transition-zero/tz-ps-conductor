@@ -253,7 +253,6 @@ them is a review finding. Paths are under `src/`.
 | Whether a run is a power flow that did not converge at some timesteps, and its words | `isPartlyConverged`, `PARTLY_CONVERGED` | `features/runs/run-format` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
-| The project names to list, `<No Project>` only once its listing holds a network or while it is current | `shownProjectNames` | `features/projects/reserved-project` |
 | A write's `If-Match`, and the refresh after it | `ifMatch`, `settle` | `features/series/series-write` |
 | A whole series, an input's or (at a named version) an output's, and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
 | One attribute's series across a type, an input's or (at a named version, its holders from `…/results/series:index`) an output's, read whole in parts of at most `PART_VALUES` values and a short URL each, a longer single series in windows of `PART_VALUES` steps, sized by `{ steps }`; the parts of a set of names | `attributeSeriesQueryOptions`, `readAttributeSeries`, `PART_VALUES`, `seriesParts` | `features/series/series-read` |
@@ -341,10 +340,6 @@ Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrappe
 - Timestep labels, and the time axis summary that shows them, are simplified ISO: `YYYY-MM-DD HH:MM`,
   with `:SS` only when the seconds are not zero.
 - Toasts are one short sentence with a full stop: "Created Iberia 2035.".
-- The reserved project is `_unassigned` on the wire and `<No Project>` on screen. Never
-  show the token. `projectLabel` and `isReservedProject` in
-  `src/features/projects/reserved-project.ts` are the one place each is translated and
-  recognised.
 
 ## Devtools
 

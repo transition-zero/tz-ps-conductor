@@ -1,4 +1,3 @@
-import { PlusIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
@@ -8,15 +7,9 @@ import { toast } from "sonner";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { toastProblem } from "#/features/forms/problem";
 import { NewProjectDialog } from "#/features/projects/new-project-dialog";
-import {
-	isReservedProject,
-	projectLabel,
-	RESERVED_PROJECT,
-} from "#/features/projects/reserved-project";
 import { ProjectPickerList } from "#/features/shell/project-picker";
 import { useWindowDropHandler } from "#/features/shell/window-drop";
 import { plural } from "#/lib/format-number";
-import { Alert, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -43,7 +36,7 @@ interface Choosing {
 	file: File;
 }
 
-type AskingStep = "pick" | "warn" | "create";
+type AskingStep = "pick" | "create";
 
 interface Asking {
 	dropped: FileDrop;
@@ -173,7 +166,7 @@ export function NetworkDrop() {
 					Drop .nc files or a folder to import them as new networks in{" "}
 					{scope.kind === "project" ? (
 						<span className="rounded-md border bg-background px-1.5 py-0.5 font-medium">
-							{projectLabel(scope.project)}
+							{scope.project}
 						</span>
 					) : (
 						"a project you choose"
@@ -188,7 +181,6 @@ export function NetworkDrop() {
 		<>
 			<ChooseProjectDialog
 				dropped={asking?.step === "create" ? undefined : asking?.dropped}
-				warning={asking?.step === "warn"}
 				onPick={pick}
 				onStep={(step) =>
 					setAsking((current) => current && { ...current, step })
@@ -218,13 +210,11 @@ export function NetworkDrop() {
 
 function ChooseProjectDialog({
 	dropped,
-	warning,
 	onPick,
 	onStep,
 	onCancel,
 }: {
 	dropped: FileDrop | undefined;
-	warning: boolean;
 	onPick: (project: string) => void;
 	onStep: (step: AskingStep) => void;
 	onCancel: () => void;
@@ -242,74 +232,28 @@ function ChooseProjectDialog({
 			}}
 		>
 			<DialogContent className="sm:max-w-md">
-				{warning ? (
-					<>
-						<DialogHeader>
-							<DialogTitle>
-								Import into {projectLabel(RESERVED_PROJECT)}?
-							</DialogTitle>
-						</DialogHeader>
-						<Alert className="text-warning">
-							<WarningIcon className="text-warning-accent" />
-							<AlertTitle>
-								{several
-									? "The imported networks will not be in a project."
-									: "The imported network will not be in a project."}
-							</AlertTitle>
-						</Alert>
-						<DialogFooter>
-							<Button
-								type="button"
-								variant="outline"
-								className="sm:me-auto"
-								onClick={() => onStep("pick")}
-							>
-								Back
-							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => onStep("create")}
-							>
-								<PlusIcon />
-								New project
-							</Button>
-							<Button type="button" onClick={() => onPick(RESERVED_PROJECT)}>
-								Import
-							</Button>
-						</DialogFooter>
-					</>
-				) : (
-					<>
-						<DialogHeader>
-							<DialogTitle>Import into which project?</DialogTitle>
-							<DialogDescription>
-								{several
-									? "The .nc files go to the import list of the project you choose."
-									: `${file.name} becomes a new network in the project you choose.`}
-							</DialogDescription>
-						</DialogHeader>
-						<div className="rounded-md border">
-							<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
-								<ProjectPickerList
-									current=""
-									onPick={(project) =>
-										isReservedProject(project)
-											? onStep("warn")
-											: onPick(project)
-									}
-									onCreate={() => onStep("create")}
-									reservedLast
-								/>
-							</ProjectsBoundary>
-						</div>
-						<DialogFooter>
-							<Button type="button" variant="outline" onClick={onCancel}>
-								Cancel
-							</Button>
-						</DialogFooter>
-					</>
-				)}
+				<DialogHeader>
+					<DialogTitle>Import into which project?</DialogTitle>
+					<DialogDescription>
+						{several
+							? "The .nc files go to the import list of the project you choose."
+							: `${file.name} becomes a new network in the project you choose.`}
+					</DialogDescription>
+				</DialogHeader>
+				<div className="rounded-md border">
+					<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
+						<ProjectPickerList
+							current=""
+							onPick={onPick}
+							onCreate={() => onStep("create")}
+						/>
+					</ProjectsBoundary>
+				</div>
+				<DialogFooter>
+					<Button type="button" variant="outline" onClick={onCancel}>
+						Cancel
+					</Button>
+				</DialogFooter>
 			</DialogContent>
 		</Dialog>
 	);
