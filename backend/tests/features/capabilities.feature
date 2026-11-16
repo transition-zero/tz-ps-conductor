@@ -90,18 +90,19 @@ Feature: What this server can do
     When the capabilities are read
     Then the API answers 200
     And network files are available, because "configured"
-    And the network files detail is "This server can import or export each of these network files."
+    And the network files detail is "This server installs these network file formats."
     And the network files list "pypsa-netcdf", titled "PyPSA NetCDF", for framework "PyPSA" with the file extension ".nc"
     And the network file format "pypsa-netcdf" can import and cannot export
 
   @calliope
-  Scenario: The server lists the Calliope NetCDF format, and not the Calliope model.yaml, which it cannot import over HTTP
+  Scenario: The server lists both Calliope formats, and marks the model.yaml as one it cannot import over HTTP
     Given a running API against an empty versioned warehouse
     When the capabilities are read
     Then the API answers 200
     And the network files list "calliope-netcdf", titled "Calliope NetCDF", for framework "Calliope" with the file extension ".nc"
     And the network file format "calliope-netcdf" can import and cannot export
-    And the network files do not list "calliope-yaml"
+    And the network files list "calliope-yaml", titled "Calliope model.yaml", for framework "Calliope" with the file extension ".yaml"
+    And the network file format "calliope-yaml" cannot import and cannot export
 
   Scenario: A format whose class reads and writes can import and export, until its package is removed
     Given an installed file package that advertises a format "example-netcdf" whose class reads and writes
@@ -120,12 +121,12 @@ Feature: What this server can do
     When the capabilities are read
     Then the network file format "example-netcdf" can import and cannot export
 
-  Scenario: A format whose class only reads files that name other files is not listed
+  Scenario: A format whose class only reads files that name other files is listed, and imports nothing
     Given an installed file package that advertises a format "example-yaml" whose class only reads files that name other files
     And a running API against an empty versioned warehouse
     When the capabilities are read
     Then the API answers 200
-    And the network files do not list "example-yaml"
+    And the network file format "example-yaml" cannot import and cannot export
 
   Scenario: A server with no file package reads and writes no network files
     Given an installation where no file package advertises a network file format

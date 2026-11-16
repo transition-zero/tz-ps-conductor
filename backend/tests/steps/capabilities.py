@@ -275,13 +275,14 @@ def _(
 
 @then(
     parsers.re(
-        r'the network file format "(?P<file_format>[^"]+)" can import and '
-        r"(?P<export>can|cannot) export$"
+        r'the network file format "(?P<file_format>[^"]+)" (?P<import_>can|cannot) import '
+        r"and (?P<export>can|cannot) export$"
     )
 )
-def _(lifecycle_context: LifecycleContext, file_format: str, export: str) -> None:
+def _(lifecycle_context: LifecycleContext, file_format: str, import_: str, export: str) -> None:
     listed = _find_listed_format(lifecycle_context, file_format)
-    assert (listed["can_import"], listed["can_export"]) == (True, export == "can"), listed
+    expected = (import_ == "can", export == "can")
+    assert (listed["can_import"], listed["can_export"]) == expected, listed
 
 
 @then(parsers.parse('the network files do not list "{file_format}"'))

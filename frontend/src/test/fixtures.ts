@@ -900,7 +900,7 @@ export function capabilities(
 		network_files: {
 			is_available: true,
 			reason: "configured",
-			detail: "This server can import or export each of these network files.",
+			detail: "This server installs these network file formats.",
 			formats: [
 				{
 					format: "pypsa-netcdf",

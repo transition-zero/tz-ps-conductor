@@ -84,16 +84,14 @@ def build_run_measures(keeps_run_values: bool) -> Capability:
 
 
 def build_network_files(formats: Iterable[NetworkFileFormat]) -> NetworkFilesCapability:
-    supported = tuple(
-        found
-        for found in map(_build_supported_file_format, formats)
-        if found.can_import or found.can_export
-    )
-    if supported:
+    """Lists every installed format, including one the server can neither import nor export,
+    so a client can tell a file it refuses from a file nothing reads."""
+    supported = tuple(map(_build_supported_file_format, formats))
+    if any(found.can_import or found.can_export for found in supported):
         return NetworkFilesCapability(
             True,
             CapabilityReason.CONFIGURED,
-            "This server can import or export each of these network files.",
+            "This server installs these network file formats.",
             supported,
         )
     return NetworkFilesCapability(
@@ -101,7 +99,7 @@ def build_network_files(formats: Iterable[NetworkFileFormat]) -> NetworkFilesCap
         CapabilityReason.CONFIGURED,
         "This server reads and writes no network files. Install a file package, such as the "
         "one the 'pypsa' extra installs.",
-        (),
+        supported,
     )
 
 

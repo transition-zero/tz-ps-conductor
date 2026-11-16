@@ -56,9 +56,9 @@ import type { Capability } from './capability.ts';
 import type { NetworkFileFormat } from './networkFileFormat.ts';
 
 /**
- * A capability with the list of choices it offers. It is available when the list holds at least one format.
+ * A capability with the list of choices it offers. It is available when the server can import or export at least one of them.
  */
 export type NetworkFilesCapability = Capability & {
-  /** In the order of `format`. A format that the server can neither import nor export over HTTP is not in the list. */
+  /** In the order of `format`. Every installed format is listed, including one the server can neither import nor export, so a client can tell a file it refuses from a file nothing reads. */
   formats: NetworkFileFormat[];
 };
