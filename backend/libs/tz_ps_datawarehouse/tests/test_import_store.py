@@ -7,6 +7,7 @@ from tz_ps_datawarehouse import ImportNotFoundError, ImportStore
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
+    ImportPhase,
     ImportRequest,
     ImportStatus,
     NetworkFileWarning,
@@ -67,6 +68,118 @@ def test_a_started_import_reads_running_from_when_it_first_started(
     assert (status, imported.status) == (ImportStatus.RUNNING, ImportStatus.RUNNING)
     assert first is not None and imported.started_at == first
     assert imported.finished_at is None and imported.outcome is None
+
+
+def test_a_running_import_reads_its_phase_and_a_finished_one_has_none(
+    import_store: ImportStore,
+) -> None:
+    # Arrange
+    import_id = _submit(import_store)
+    queued = import_store.get(import_id).phase
+    import_store.mark_running(import_id)
+    reading = import_store.get(import_id).phase
+
+    # Act
+    status = import_store.mark_saving(import_id)
+    saving = import_store.get(import_id).phase
+    import_store.record_outcome(import_id, _SUCCEEDED)
+
+    # Assert
+    assert status is ImportStatus.RUNNING
+    assert (queued, reading, saving, import_store.get(import_id).phase) == (
+        None,
+        ImportPhase.READING,
+        ImportPhase.SAVING,
+        None,
+    )
+
+
+def test_an_import_that_is_not_running_does_not_start_saving(import_store: ImportStore) -> None:
+    # Arrange
+    import_id = _submit(import_store)
+
+    # Act
+    status = import_store.mark_saving(import_id)
+
+    # Assert
+    imported = import_store.get(import_id)
+    assert (status, imported.status, imported.phase) == (
+        ImportStatus.QUEUED,
+        ImportStatus.QUEUED,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    "advance",
+    [
+        lambda import_store, import_id: None,
+        lambda import_store, import_id: import_store.mark_running(import_id),
+        lambda import_store, import_id: (
+            import_store.mark_running(import_id),
+            import_store.mark_saving(import_id),
+        ),
+    ],
+    ids=["queued", "reading", "saving"],
+)
+def test_a_live_import_is_cancelled_with_no_phase_and_no_outcome(
+    import_store: ImportStore, advance: Callable[[ImportStore, str], object]
+) -> None:
+    # Arrange
+    import_id = _submit(import_store)
+    advance(import_store, import_id)
+
+    # Act
+    status = import_store.mark_cancelled(import_id)
+
+    # Assert
+    imported = import_store.get(import_id)
+    assert (status, imported.status, imported.phase, imported.outcome) == (
+        ImportStatus.CANCELLED,
+        ImportStatus.CANCELLED,
+        None,
+        None,
+    )
+    assert imported.finished_at is not None
+
+
+def test_a_finished_import_is_not_cancelled(import_store: ImportStore) -> None:
+    # Arrange
+    import_id = _submit(import_store)
+    import_store.record_outcome(import_id, _SUCCEEDED)
+
+    # Act
+    status = import_store.mark_cancelled(import_id)
+
+    # Assert
+    assert status is ImportStatus.SUCCEEDED
+    assert import_store.get(import_id).outcome == _SUCCEEDED
+
+
+def test_a_cancelled_import_takes_no_outcome_and_does_not_start(
+    import_store: ImportStore,
+) -> None:
+    # Arrange
+    import_id = _submit(import_store)
+    import_store.mark_cancelled(import_id)
+
+    # Act
+    result = import_store.record_outcome(import_id, _SUCCEEDED)
+    started = import_store.mark_running(import_id)
+    saving = import_store.mark_saving(import_id)
+
+    # Assert
+    imported = import_store.get(import_id)
+    assert (result, started, saving) == (
+        RecordResult.CANCELLED,
+        ImportStatus.CANCELLED,
+        ImportStatus.CANCELLED,
+    )
+    assert (imported.status, imported.started_at, imported.outcome) == (
+        ImportStatus.CANCELLED,
+        None,
+        None,
+    )
 
 
 @pytest.mark.parametrize(
@@ -155,6 +268,63 @@ def test_a_late_start_does_not_reopen_a_finished_import(import_store: ImportStor
     assert import_store.get(import_id).status is ImportStatus.FAILED
 
 
+def test_only_cancelled_imports_are_listed_to_clean_up_in_submission_order(
+    import_store: ImportStore,
+) -> None:
+    # Arrange
+    first = _submit(import_store)
+    queued = _submit(import_store)
+    running = _submit(import_store)
+    succeeded = _submit(import_store)
+    second = _submit(import_store)
+    import_store.mark_running(running)
+    import_store.record_outcome(succeeded, _SUCCEEDED)
+    import_store.mark_running(second)
+    import_store.mark_cancelled(second)
+    import_store.mark_cancelled(first)
+
+    # Act
+    cancelled = import_store.list_cancelled_to_clean_up()
+
+    # Assert
+    assert [listed.import_id for listed in cancelled] == [first, second]
+    assert queued not in {listed.import_id for listed in cancelled}
+
+
+def test_a_cancelled_import_marked_cleaned_up_is_no_longer_listed_to_clean_up(
+    import_store: ImportStore,
+) -> None:
+    # Arrange
+    cleaned = _submit(import_store)
+    waiting = _submit(import_store)
+    import_store.mark_cancelled(cleaned)
+    import_store.mark_cancelled(waiting)
+
+    # Act
+    import_store.mark_cleaned_up(cleaned)
+
+    # Assert
+    listed = import_store.list_cancelled_to_clean_up()
+    assert [cancelled.import_id for cancelled in listed] == [waiting]
+    assert import_store.get(cleaned).status is ImportStatus.CANCELLED
+
+
+def test_an_import_marked_cleaned_up_before_its_cancel_is_listed_to_clean_up(
+    import_store: ImportStore,
+) -> None:
+    # Arrange
+    import_id = _submit(import_store)
+    import_store.mark_running(import_id)
+    import_store.mark_cleaned_up(import_id)
+
+    # Act
+    import_store.mark_cancelled(import_id)
+
+    # Assert
+    listed = import_store.list_cancelled_to_clean_up()
+    assert [cancelled.import_id for cancelled in listed] == [import_id]
+
+
 def test_only_the_first_dispatch_claims_an_import(import_store: ImportStore) -> None:
     # Arrange
     import_id = _submit(import_store)
@@ -219,11 +389,22 @@ def test_a_redispatch_of_a_finished_import_moves_nothing(import_store: ImportSto
     "write",
     [
         lambda import_store: import_store.mark_running("nope"),
+        lambda import_store: import_store.mark_saving("nope"),
+        lambda import_store: import_store.mark_cancelled("nope"),
+        lambda import_store: import_store.mark_cleaned_up("nope"),
         lambda import_store: import_store.record_outcome("nope", _SUCCEEDED),
         lambda import_store: import_store.record_dispatch("nope", "workflow-1"),
         lambda import_store: import_store.record_redispatch("nope", "workflow-1", "workflow-2"),
     ],
-    ids=["mark_running", "record_outcome", "record_dispatch", "record_redispatch"],
+    ids=[
+        "mark_running",
+        "mark_saving",
+        "mark_cancelled",
+        "mark_cleaned_up",
+        "record_outcome",
+        "record_dispatch",
+        "record_redispatch",
+    ],
 )
 def test_a_write_to_an_import_nobody_submitted_is_refused(
     import_store: ImportStore, write: Callable[[ImportStore], object]

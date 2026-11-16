@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import socket
 import sys
@@ -201,7 +202,24 @@ class _ReportingServer(uvicorn.Server):
 
     @override
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
-        await super().startup(sockets)
+        # uvicorn logs a failed bind as the exception itself, then exits without raising it.
+        bind_errors: list[OSError] = []
+
+        def _record_bind_error(record: logging.LogRecord) -> bool:
+            if isinstance(record.msg, OSError):
+                bind_errors.append(record.msg)
+            return True
+
+        uvicorn_logger = logging.getLogger("uvicorn.error")
+        uvicorn_logger.addFilter(_record_bind_error)
+        try:
+            await super().startup(sockets)
+        except SystemExit:
+            if bind_errors:
+                _write_startup_failed(bind_errors[0])
+            raise
+        finally:
+            uvicorn_logger.removeFilter(_record_bind_error)
         # The socket's own address, not the configured host: under port 0 a host that
         # resolves to two addresses gets a different port on each.
         address, port = self.servers[0].sockets[0].getsockname()[:2]

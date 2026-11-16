@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ImportFailureReason } from './importFailureReason.ts';
+import type { ImportPhase } from './importPhase.ts';
 import type { ImportStatus } from './importStatus.ts';
 import type { LoadFailureReason } from './loadFailureReason.ts';
 import type { Network } from './network.ts';
@@ -64,6 +65,8 @@ import type { WriteWarning } from './writeWarning.ts';
 export interface NetworkImport {
   id: string;
   status: ImportStatus;
+  /** What a running import is doing: `reading` the file, then `saving` the network. Null unless `status` is `running`. */
+  phase?: ImportPhase | null;
   /** The project the network goes into; `_unassigned` for none. */
   project: string;
   /** The name the new network takes. */
@@ -78,7 +81,7 @@ export interface NetworkImport {
      */
   started_at?: string | null;
   /**
-     * When the import succeeded or failed. Null until it does. An import that failed before it started has this and no `started_at`.
+     * When the import succeeded, failed or was cancelled. Null until it does. An import that failed or was cancelled before it started has this and no `started_at`.
      * @nullable
      */
   finished_at?: string | null;

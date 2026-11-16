@@ -1,29 +1,40 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
-from tz_ps_datawarehouse import ImportStore, NetworkAlreadyExistsError, ProjectNotFoundError
+from tz_ps_datawarehouse import (
+    ImportStore,
+    NetworkAlreadyExistsError,
+    NetworkNotFoundError,
+    ProjectNotFoundError,
+    VersionConflictError,
+)
 from tz_ps_models import (
     Framework,
     ImportFailureReason,
     ImportOutcome,
     ImportRequest,
+    ImportStatus,
     InvalidNetworkValuesError,
     NetworkFileWarning,
     NetworkImport,
     NetworkKey,
+    RecordResult,
     UnknownFrameworkError,
     VersionId,
+    VersionInfo,
 )
 from tz_ps_ports import ImportExecutor, NetworkLoadError
 
 from tz_ps_composer.dependencies import get_network_file_formats
-from tz_ps_composer.errors import UnsupportedImportFileError
+from tz_ps_composer.errors import ImportFinishedError, UnsupportedImportFileError
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
+from tz_ps_composer.network import Network
 from tz_ps_composer.network_file_formats import can_import_over_http, is_of_framework
 from tz_ps_composer.project import ProjectFactory
 
@@ -47,12 +58,35 @@ _DISPATCH_DETAIL = "the import could not be queued to run"
 MAX_KEPT_WARNINGS = 500
 
 
+@dataclass
+class _HeldRead:
+    """What the read step keeps for the save step: the network, and the warnings both log."""
+
+    network: Network | None = None
+    warnings: list[NetworkFileWarning] = field(default_factory=list)
+    dropped_warnings: int = 0
+
+    @contextmanager
+    def add_warning_collector(self) -> Iterator[None]:
+        # One collector for each step, as it takes only the records of its own thread.
+        collector = NetworkFileWarningHandler(self.warnings, MAX_KEPT_WARNINGS)
+        try:
+            with add_log_handler(collector):
+                yield
+        finally:
+            self.dropped_warnings += collector.dropped
+
+
 @dataclass(frozen=True)
 class NetworkImports:
     projects: ProjectFactory
     store: ImportStore
     staging: ImportStagingSpace
     executor: ImportExecutor
+    # Process-local: a step in another process, or after a restart, reads the file again.
+    _held_reads: dict[str, _HeldRead] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def submit(
         self,
@@ -96,38 +130,95 @@ class NetworkImports:
     def get(self, import_id: str) -> NetworkImport:
         return self.store.get(import_id)
 
-    def mark_running(self, import_id: str) -> None:
-        self.store.mark_running(import_id)
-
-    def import_staged_file(self, import_id: str) -> ImportOutcome:
-        request = self.store.get(import_id).request
-        path = self.staging.build_path(request.staged_file)
-        warnings: list[NetworkFileWarning] = []
-        collector = NetworkFileWarningHandler(warnings, MAX_KEPT_WARNINGS)
-        try:
-            with add_log_handler(collector):
-                saved = self._save_network(import_id, request, path)
-        except Exception as failure:
-            return _build_failure(
-                import_id, failure, request, path, tuple(warnings), collector.dropped
+    def cancel(self, import_id: str) -> NetworkImport:
+        """A cancelled import is answered as it is. Raises ImportNotFoundError for an
+        unknown import, and ImportFinishedError for one that succeeded or failed, or whose
+        saved network holds a version another write added. A running import stops before
+        its next step, and deletes a network it saved."""
+        current = self.store.get(import_id)
+        if current.status is ImportStatus.RUNNING and self._has_foreign_version(
+            import_id, current.request
+        ):
+            raise ImportFinishedError(
+                import_id,
+                f"network {current.request.name!r} holds a version written since the import "
+                "saved it",
             )
+        status = self.store.mark_cancelled(import_id)
+        if status is not ImportStatus.CANCELLED:
+            raise ImportFinishedError(import_id, f"it has {status.value}")
+        cancelled = self.store.get(import_id)
+        try:
+            self.executor.cancel_import(import_id)
+        except Exception:
+            logger.exception("the executor could not take import %r off its queue", import_id)
+        self._discard_staged_file(cancelled.request.staged_file)
+        return cancelled
+
+    def mark_running(self, import_id: str) -> ImportStatus:
+        return self._stop_unless_running(import_id, self.store.mark_running(import_id))
+
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        return self._stop_unless_running(import_id, self.store.mark_saving(import_id))
+
+    def read_staged_file(self, import_id: str) -> ImportOutcome | None:
+        request = self.store.get(import_id).request
+        read = _HeldRead()
+        try:
+            with read.add_warning_collector():
+                read.network = self._read_network(request)
+        except Exception as failure:
+            return self._build_failure(import_id, failure, request, read)
+        self._held_reads[import_id] = read
+        return None
+
+    def save_read_network(self, import_id: str) -> ImportOutcome:
+        request = self.store.get(import_id).request
+        read = self._held_reads.pop(import_id, None) or _HeldRead()
+        try:
+            with read.add_warning_collector():
+                if read.network is None:
+                    read.network = self._read_network(request)
+                saved = self._save_network(import_id, request, read.network)
+        except Exception as failure:
+            return self._build_failure(import_id, failure, request, read)
         return ImportOutcome.build_success(
-            saved, warnings=tuple(warnings), dropped_warnings=collector.dropped
+            saved, warnings=tuple(read.warnings), dropped_warnings=read.dropped_warnings
         )
 
-    def _save_network(self, import_id: str, request: ImportRequest, path: Path) -> VersionId:
+    def _read_network(self, request: ImportRequest) -> Network:
+        return Network.load_network_file(
+            request.framework,
+            self._build_path(request),
+            name=request.name,
+            file_name=request.file_name,
+        )
+
+    def _build_path(self, request: ImportRequest) -> Path:
+        return self.staging.build_path(request.staged_file)
+
+    def _build_failure(
+        self, import_id: str, failure: Exception, request: ImportRequest, read: _HeldRead
+    ) -> ImportOutcome:
+        return _build_failure(
+            import_id,
+            failure,
+            request,
+            self._build_path(request),
+            tuple(read.warnings),
+            read.dropped_warnings,
+        )
+
+    def _save_network(self, import_id: str, request: ImportRequest, network: Network) -> VersionId:
         """A replay after a stop between the save and the step's checkpoint finds the
         network it saved, and answers that version rather than ``network-exists``."""
         project = self.projects.get(request.project)
         try:
-            return project.import_network(
-                request.name,
-                path,
-                framework=request.framework,
+            return project.add_imported_network(
+                network,
                 title=request.title or f"Import {request.file_name}",
                 description=request.description or "",
                 import_id=import_id,
-                file_name=request.file_name,
             ).version_id
         except NetworkAlreadyExistsError:
             first = project.list_versions(request.name)[0]
@@ -137,9 +228,79 @@ class NetworkImports:
             return first.version_id
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
-        staged_file = self.store.get(import_id).request.staged_file
-        self.store.record_outcome(import_id, outcome)
-        self.staging.discard(staged_file)
+        # A step that raised after the read leaves the network held.
+        self._held_reads.pop(import_id, None)
+        request = self.store.get(import_id).request
+        recorded = self.store.record_outcome(import_id, outcome)
+        # Even a failure may follow a save: a replayed save step finds the staged file the
+        # cancel deleted, and fails.
+        if recorded is RecordResult.CANCELLED:
+            self._discard_network_of_cancelled(import_id, request)
+        self.staging.discard(request.staged_file)
+
+    def discard_cancelled_network(self, import_id: str) -> None:
+        cancelled = self.store.get(import_id)
+        if cancelled.status is ImportStatus.CANCELLED:
+            self._discard_network_of_cancelled(import_id, cancelled.request)
+
+    def _discard_network_of_cancelled(self, import_id: str, request: ImportRequest) -> None:
+        self._delete_saved_network(import_id, request)
+        self.store.mark_cleaned_up(import_id)
+
+    def _stop_unless_running(self, import_id: str, status: ImportStatus) -> ImportStatus:
+        if status is not ImportStatus.RUNNING:
+            self._held_reads.pop(import_id, None)
+            self._discard_staged_file(self.store.get(import_id).request.staged_file)
+        return status
+
+    def _discard_staged_file(self, staged_file: str) -> None:
+        """A reader holding the file open on Windows refuses the delete; the import then
+        deletes it at its next step."""
+        try:
+            self.staging.discard(staged_file)
+        except OSError:
+            logger.warning("could not yet delete staged file %r", staged_file, exc_info=True)
+
+    def _read_versions(self, request: ImportRequest) -> list[VersionInfo]:
+        return self.projects.get(request.project).list_versions(request.name)
+
+    def _has_foreign_version(self, import_id: str, request: ImportRequest) -> bool:
+        try:
+            saved, foreign = _find_version_writers(import_id, self._read_versions(request))
+        except (ProjectNotFoundError, NetworkNotFoundError):
+            return False
+        return saved and foreign
+
+    def _delete_saved_network(self, import_id: str, request: ImportRequest) -> None:
+        """Every version the check read is this import's, which writes one, so the delete
+        is guarded on the last and on this import having written it; a version written
+        between the two, or a network deleted and added again under the name, is kept.
+        The current version alone is enough: a version added to the import's moves the
+        current version from it, as a run's save does from the version it built on."""
+        try:
+            versions = self._read_versions(request)
+            saved, foreign = _find_version_writers(import_id, versions)
+            if not saved:
+                return
+            if not foreign:
+                self.projects.get(request.project).delete_network(
+                    request.name,
+                    expected_version_id=versions[-1].version_id,
+                    expected_import_id=import_id,
+                )
+                logger.info("cancelled import %r deleted the network it saved", import_id)
+                return
+        except VersionConflictError:
+            pass
+        except (ProjectNotFoundError, NetworkNotFoundError):
+            logger.info("the network cancelled import %r saved is already gone", import_id)
+            return
+        logger.warning(
+            "cancelled import %r kept network %r, which another write changed since the import "
+            "saved it",
+            import_id,
+            request.name,
+        )
 
     def _dispatch(self, submitted: NetworkImport) -> NetworkImport:
         try:
@@ -152,6 +313,13 @@ class NetworkImports:
             self.record_outcome(submitted.import_id, failure)
             return self.store.get(submitted.import_id)
         return submitted
+
+
+def _find_version_writers(import_id: str, versions: list[VersionInfo]) -> tuple[bool, bool]:
+    """Whether the network holds a version this import wrote, and whether it holds one
+    any other write added."""
+    written = [version.authoring_import_id == import_id for version in versions]
+    return any(written), not all(written)
 
 
 def _validate_importable_file_name(file_name: str) -> None:

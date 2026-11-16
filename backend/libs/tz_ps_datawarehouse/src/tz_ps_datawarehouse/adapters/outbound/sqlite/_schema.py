@@ -132,6 +132,7 @@ IMPORTS = Table(
     Column("title", String, nullable=True),
     Column("description", Text, nullable=True),
     Column("status", String, nullable=False),
+    Column("phase", String, nullable=True),
     Column("created_at", String, nullable=False),
     Column("workflow_id", String, nullable=True),
     Column("started_at", String, nullable=True),
@@ -142,6 +143,7 @@ IMPORTS = Table(
     Column("load_failure_reason", String, nullable=True),
     Column("warnings", Text, nullable=True),
     Column("dropped_warnings", Integer, nullable=False, server_default="0"),
+    Column("cleaned_up_at", String, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(

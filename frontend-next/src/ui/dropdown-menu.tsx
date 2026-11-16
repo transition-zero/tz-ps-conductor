@@ -25,7 +25,8 @@ const contentVariants = cva(
 const itemVariants = cva("", {
 	variants: {
 		variant: {
-			default: "gap-1.5 rounded-md px-1.5 py-1 text-sm",
+			default:
+				"h-9 gap-3 rounded-md px-2.5 text-sm [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-foreground-secondary",
 			elevated: "h-10 gap-3 rounded-[12px] px-3 text-sm font-medium",
 		},
 	},

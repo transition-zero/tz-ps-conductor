@@ -653,10 +653,29 @@ export function pypsaMeasures(): FrameworkMeasures {
 				"The operating cost of each component in each timestep.",
 			),
 			measureDescription(
+				"start_up_opex",
+				"currency",
+				overTime,
+				"The start-up cost each component paid in each timestep, which opex includes.",
+			),
+			measureDescription(
+				"shut_down_opex",
+				"currency",
+				overTime,
+				"The shut-down cost each component paid in each timestep, which opex includes.",
+			),
+			measureDescription(
 				"revenue",
 				"currency",
 				overTime,
 				"What each component earned at the market price in each timestep.",
+			),
+			measureDescription(
+				"congestion_rent",
+				"currency",
+				overTime,
+				"What each line earned from the price difference between its buses, in each timestep.",
+				["Line"],
 			),
 			measureDescription(
 				"load_weighted_price",
@@ -806,6 +825,7 @@ export function pypsaMethods(solvers: string[] = ["highs"]): RunMethodPage {
 				has_objective: false,
 				options: [
 					solveOption("x_tol", "number", {
+						label: "Tolerance",
 						default: 1e-6,
 						minimum: 0,
 						description:

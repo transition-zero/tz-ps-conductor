@@ -27,6 +27,7 @@ from tz_ps_models import (
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
+    ImportPhase,
     ImportStatus,
     MethodPrecondition,
     MethodWrites,
@@ -295,12 +296,14 @@ class NetworkTimesteps(BaseModel):
 
     timesteps: Timesteps
     snapshot_weightings: WeightingValuesByName | None = None
+    title: VersionTitle | None = None
 
 
 class SnapshotWeightings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     weightings: WeightingValuesByName
+    title: VersionTitle | None = None
 
 
 class NetworkSnapshotWeightings(BaseModel):
@@ -312,12 +315,14 @@ class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+    title: VersionTitle | None = None
 
 
 class NetworkDerivedValues(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     derived_values: Annotated[list[DerivedValue], AfterValidator(_validate_distinct_derived_values)]
+    title: VersionTitle | None = None
 
 
 class ConstraintCheckProblem(BaseModel):
@@ -918,6 +923,7 @@ class RunLogPage(BaseModel):
 class NetworkImport(BaseModel):
     id: str
     status: ImportStatus
+    phase: ImportPhase | None = None
     project: str
     name: str
     framework: str

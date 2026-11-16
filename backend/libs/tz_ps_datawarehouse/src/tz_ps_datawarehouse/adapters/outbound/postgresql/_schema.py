@@ -390,6 +390,7 @@ IMPORTS = Table(
     Column("title", Text, nullable=True),
     Column("description", Text, nullable=True),
     Column("status", Text, nullable=False),
+    Column("phase", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("workflow_id", Text, nullable=True),
     Column("started_at", DateTime(timezone=True), nullable=True),
@@ -401,6 +402,7 @@ IMPORTS = Table(
     # JSON text, as on SQLite, so both read it with one codec.
     Column("warnings", Text, nullable=True),
     Column("dropped_warnings", Integer, nullable=False, server_default="0"),
+    Column("cleaned_up_at", DateTime(timezone=True), nullable=True),
 )
 
 WORKFLOW_RUNS = Table(
