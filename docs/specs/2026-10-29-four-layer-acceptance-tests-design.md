@@ -141,13 +141,15 @@ The HTTP driver sends the PATCH and checks the 200; the 404 and `component-not-f
 
 **Recommendation:** A.
 
-### 5. Scenarios that read internal state — **Open**
+### 5. Scenarios that read internal state — **Decided**
 
 - **Option A: plain pytest under `tests/component/`**, building the runner, run store and object store in-process with the `tz_ps_*` packages, never starting a server or sending HTTP.
 - **Option B: keep them as Gherkin with an internal driver** the factory never selects for the acceptance run.
 - **Option C: rewrite each so the check is made through the API**, and drop any that cannot be.
 
 **Recommendation:** C first, A for the remainder. Most "the run store holds a job in state X" checks have an API view of the same fact; where none exists the check is about the runner, not the modeller.
+
+**Decided:** C then A. A scenario stays in the acceptance suite only if every driver can answer it through the public interface it uses: HTTP routes for `http`, the published library for `python`. Each one that can is rewritten so it does; the rest, such as "the object store holds no staged object", move to `tests/component/`. The scenarios whose runs wait in the queue hold the runner back, so Decision 4 settles them. Decided by @jed72 on 2026-11-16.
 
 ### 6. Scenario binding — **Decided**
 
@@ -168,7 +170,7 @@ The HTTP driver sends the PATCH and checks the 200; the 404 and `component-not-f
 
 **Decided:** A, as recommended. Decided by @jed72 on 2026-11-06.
 
-### 8. Whether to convert the existing features — **Open**
+### 8. Whether to convert the existing features — **Decided**
 
 The pilot (sub-issue 2) reports four numbers. Conversion (sub-issues 5 to 24) starts only if all four pass:
 
@@ -181,14 +183,18 @@ If any fails, the epic closes after sub-issue 4 with the new style for new featu
 
 **Recommendation:** gate as written.
 
-### 9. The CI matrix after conversion — **Open**
+**Decided:** the gate as written. The owner judges the projected runtime from the pilot's numbers. Decided by @jed72 on 2026-11-16.
+
+### 9. The CI matrix after conversion — **Decided**
 
 - **Option A: PostgreSQL and Windows keep running the acceptance suite**, the server fixture taking its warehouse from the existing `--versioned-warehouse` option, sharding kept.
 - **Option B: Windows runs unit and contract suites only.**
 
 **Recommendation:** A as the default, confirmed by the pilot's Windows timing, since a `serve` process starts at the per-process cost that already makes git slow there.
 
-### 10. Sub-issue size — **Open**
+**Decided:** A, as recommended. The pilot reports its Windows timing to the owner. Decided by @jed72 on 2026-11-16.
+
+### 10. Sub-issue size — **Decided**
 
 - **Option A: one sub-issue per area**, split by `/epic build` into stacked rungs.
 - **Option B: one per feature file**, about 96, or 105 with #984.
@@ -196,12 +202,16 @@ If any fails, the epic closes after sub-issue 4 with the new style for new featu
 
 **Recommendation:** C.
 
-### 11. Review of the skill's stage stops — **Open**
+**Decided:** C, as recommended. Decided by @jed72 on 2026-11-16.
+
+### 11. Review of the skill's stage stops — **Decided**
 
 - **Option A: the pilot stops at each of the three stages for the owner's review** as comments on the draft PR; after the pilot a bot runs all three stages, committing each stage separately, and the owner reviews the PR.
 - **Option B: every sub-issue stops at Stage 1.**
 
 **Recommendation:** A. The first commit of each PR is the Stage 1 artefact (scenarios, DSL, interface), so a reviewer sees the scenarios before the driver code.
+
+**Decided:** A, as recommended. Decided by @jed72 on 2026-11-16.
 
 ### 12. The rules and the name — **Decided**
 
@@ -214,12 +224,14 @@ If any fails, the epic closes after sub-issue 4 with the new style for new featu
 
 **Decided:** as recommended. Decided by @jed72 on 2026-11-16.
 
-### 13. The web driver — **Open**
+### 13. The web driver — **Decided**
 
 - **Option A: playwright-python under the Python DSL**, so browser journeys run the same specifications.
 - **Option B: keep the TypeScript journeys as a separate suite** with their own specification and DSL layers in TypeScript.
 
 **Recommendation:** decide last, in sub-issue 25, from the converted DSL's method count and the dependency cost of each option. No work beyond recording the decision.
+
+**Decided:** deferred to sub-issue 25, which chooses from the converted DSL's method count and the dependency cost of each option. Decided by @jed72 on 2026-11-16.
 
 ## Changes by package
 
