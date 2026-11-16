@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+import os
+import subprocess
+import sys
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import RunRequest
-from tz_ps_datawarehouse.errors import ProjectNotFoundError
+from tz_ps_datawarehouse.errors import ProjectNotFoundError, WorkflowRunNotFoundError
 from tz_ps_models import (
     AuthoringStep,
     NetworkRef,
@@ -37,6 +41,7 @@ from tz_ps_composer.project import Project
 @dataclass
 class RunHistorySweepContext:
     network_run_id: str | None = None
+    child_run_ids: list[str] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -45,6 +50,10 @@ def run_history_sweep_context() -> RunHistorySweepContext:
 
 
 _NETWORK = NetworkRef(project="Demo", name="one-bus", version_id=VersionId("v1"))
+
+_CHILD = Path(__file__).resolve().parent.parent / "support" / "workflow_run_child.py"
+
+CHILD_SECONDS = 300.0
 
 
 @given(parsers.parse('the server is on the "{plan}" plan'))
@@ -163,3 +172,42 @@ def _(workflow_run_reads_context: WorkflowRunReadsContext, label: str, name: str
     assert [(step.workflow_run_id, step.step_key) for step in steps] == [(run_id, "store")], (
         versions
     )
+
+
+@given(parsers.parse('{count:d} runs of "{workflow}" ran in a second process'))
+def _(
+    run_history_sweep_context: RunHistorySweepContext,
+    tmp_path: Path,
+    count: int,
+    workflow: str,
+) -> None:
+    """A real workflow, through the API a notebook uses, so the sweep meets a history that
+    no step wrote by hand. The child takes no root lock, as a notebook does not."""
+    config_path = tmp_path / "child-config.json"
+    config_path.write_text(os.environ[ENV_VAR], encoding="utf-8")
+    result_path = tmp_path / "child-result.json"
+    completed = subprocess.run(  # noqa: S603
+        [sys.executable, str(_CHILD), str(config_path), str(result_path), str(count)],
+        capture_output=True,
+        text=True,
+        timeout=CHILD_SECONDS,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    run_history_sweep_context.child_run_ids = json.loads(result_path.read_text())["run_ids"]
+    assert len(run_history_sweep_context.child_run_ids) == count
+
+
+@then(parsers.parse("the second process's run {position:d} is {state}"))
+def _(run_history_sweep_context: RunHistorySweepContext, position: int, state: str) -> None:
+    run_id = run_history_sweep_context.child_run_ids[position - 1]
+    held = _is_held(run_id)
+    assert held == (state == "held"), f"run {position} is {'held' if held else 'gone'}"
+
+
+def _is_held(run_id: str) -> bool:
+    try:
+        get_workflow_run_store().get(run_id)
+    except WorkflowRunNotFoundError:
+        return False
+    return True
