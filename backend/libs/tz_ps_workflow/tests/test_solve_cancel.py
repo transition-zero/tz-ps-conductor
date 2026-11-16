@@ -8,6 +8,8 @@ test names no solver and runs no solve.
 from __future__ import annotations
 
 import asyncio
+import time
+from collections.abc import Callable
 from concurrent.futures import Future
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -15,7 +17,13 @@ from typing import Final, cast
 
 import pytest
 from tz_ps_models import Outcome
-from tz_ps_runner import AttemptCompletion, Runner, RunWritingResultsError, SolveRun
+from tz_ps_runner import (
+    AttemptCompletion,
+    RunFinishedError,
+    Runner,
+    RunWritingResultsError,
+    SolveRun,
+)
 from tz_ps_testing.workflow_runs import RUN_SECONDS
 from tz_ps_workflow._engine import CurrentStep, RunCancelledError
 from tz_ps_workflow.steps import _solve_unless_cancelled
@@ -26,8 +34,7 @@ _JOB = "job-1"
 
 _CANCELLED = Outcome.build_cancelled()
 
-# Long enough for the step to reach its wait, and for a cancel to take effect.
-_SETTLE_SECONDS: Final = 0.2
+_POLL_SECONDS: Final = 0.02
 
 
 @dataclass
@@ -35,24 +42,27 @@ class _StandInRunner:
     """The three calls that awaiting a ``SolveRun`` makes, and the cancel."""
 
     outcome: Outcome | None = None
-    refuses_the_cancel: bool = False
+    refusal: Exception | None = None
     cancels: list[str] = field(default_factory=list)
+    started: list[str] = field(default_factory=list)
+    discarded: list[str] = field(default_factory=list)
     completion: Future[Outcome] = field(default_factory=Future)
 
     def build_attempt_completion(self, run_id: str) -> AttemptCompletion:
+        self.started.append(run_id)
         return AttemptCompletion(job_id=_JOB, future=self.completion)
 
     def find_outcome(self, run_id: str) -> Outcome | None:
         return self.outcome
 
     def discard_waiter(self, job_id: str) -> None:
-        return None
+        self.discarded.append(job_id)
 
     def cancel(self, run_id: str) -> None:
-        if self.refuses_the_cancel:
-            # The run is writing its results, so it ends on its own a moment later.
+        if self.refusal is not None:
+            # The run writes its results or has already finished, so it ends on its own.
             self._end_the_solve(Outcome.build_success())
-            raise RunWritingResultsError(run_id)
+            raise self.refusal
         self.cancels.append(run_id)
         self._end_the_solve(_CANCELLED)
 
@@ -106,7 +116,7 @@ def test_a_solve_that_began_to_write_its_results_runs_to_its_end() -> None:
     """The run refuses the cancel, so the step waits for the solve and keeps its result; the
     run stops before its next step, as decision 29 of #956 left it."""
     # Arrange
-    runner = _StandInRunner(refuses_the_cancel=True)
+    runner = _StandInRunner(refusal=RunWritingResultsError(_RUN))
 
     # Act
     _wait(runner, is_cancel_requested=True)
@@ -116,38 +126,53 @@ def test_a_solve_that_began_to_write_its_results_runs_to_its_end() -> None:
     assert runner.outcome == Outcome.build_success()
 
 
-def test_a_cancel_of_the_step_itself_leaves_no_solve_task_behind() -> None:
+def test_a_cancel_of_the_step_itself_stops_the_solve() -> None:
     """A take-over or a shutdown cancels the step task. ``asyncio.wait`` does not stop the
-    task it watches, so the solve task outlives the step and polls the runner for good. The
-    network run keeps going on purpose: another process can take the run over."""
+    task it watches, so the solve outlives the step and polls the runner for good. Stopping
+    it discards its waiter, which is the signal this test waits for. The network run keeps
+    going on purpose: another process can take the run over."""
     # Arrange
     runner = _StandInRunner()
 
     # Act
-    left_behind = asyncio.run(_cancel_the_step_while_it_solves(runner))
+    asyncio.run(_cancel_the_step_while_it_solves(runner))
 
     # Assert
-    assert left_behind == []
+    assert runner.discarded == [_JOB]
     assert runner.cancels == []
 
 
-async def _cancel_the_step_while_it_solves(runner: _StandInRunner) -> list[str]:
+async def _cancel_the_step_while_it_solves(runner: _StandInRunner) -> None:
     step = asyncio.ensure_future(
         _solve_unless_cancelled(_build_run(runner), _build_step(is_cancel_requested=False))
     )
-    await asyncio.sleep(_SETTLE_SECONDS)
+    await _wait_until(lambda: runner.started != [], "the solve to start")
     step.cancel()
     with suppress(asyncio.CancelledError):
         await step
-    await asyncio.sleep(_SETTLE_SECONDS)
-    here = asyncio.current_task()
-    return [
-        _name_the_coroutine(task)
-        for task in asyncio.all_tasks()
-        if task is not here and not task.done()
-    ]
+    await _wait_until(lambda: runner.discarded != [], "the solve to discard its waiter")
 
 
-def _name_the_coroutine(task: asyncio.Task[object]) -> str:
-    coroutine = task.get_coro()
-    return str(getattr(coroutine, "__qualname__", coroutine))
+async def _wait_until(is_ready: Callable[[], bool], waiting_for: str) -> None:
+    """The deadline only catches a hang, so no test asserts an absence by waiting it out."""
+    deadline = time.monotonic() + RUN_SECONDS
+    while time.monotonic() < deadline:
+        if is_ready():
+            return
+        await asyncio.sleep(_POLL_SECONDS)
+    raise AssertionError(f"waited {RUN_SECONDS:.0f} seconds for {waiting_for}")
+
+
+def test_a_solve_that_finished_before_the_cancel_keeps_its_result() -> None:
+    """``Runner.cancel`` raises ``RunFinishedError`` for a run that already succeeded, which
+    a solve can do between the step's last check and its cancel. The result stands, and the
+    step is not a failure."""
+    # Arrange
+    runner = _StandInRunner(refusal=RunFinishedError(_RUN, "SUCCEEDED"))
+
+    # Act
+    _wait(runner, is_cancel_requested=True)
+
+    # Assert
+    assert runner.cancels == []
+    assert runner.outcome == Outcome.build_success()
