@@ -1,4 +1,4 @@
-import { CaretDownIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, XIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
 import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
@@ -12,7 +12,14 @@ import {
 	useState,
 } from "react";
 import { FieldControl } from "#/features/forms/field-message";
+import { plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "#/ui/components/dropdown-menu";
 import { Field, FieldGroup, FieldLabel } from "#/ui/components/field";
 import {
 	InputGroup,
@@ -268,6 +275,78 @@ function CellControl({
 	);
 }
 
+// `count` is the length of the series the sheet holds, undefined while it holds none.
+export interface SheetSeries {
+	count: number | undefined;
+	onLoad: () => void;
+	onCopy: () => void;
+	onRemove: () => void;
+}
+
+function AddSeriesMenu({
+	id,
+	field,
+	series,
+}: {
+	id: string | undefined;
+	field: FieldDescription;
+	series: SheetSeries;
+}) {
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						id={id}
+						type="button"
+						variant="link"
+						aria-label={`Add series for ${field.display_name}`}
+						className="h-auto self-start p-0 text-xs"
+					/>
+				}
+			>
+				Add series
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="start" className="min-w-48">
+				<DropdownMenuItem onClick={series.onLoad}>
+					Load from CSV…
+				</DropdownMenuItem>
+				<DropdownMenuItem onClick={series.onCopy}>
+					Copy from another series…
+				</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+function HeldSeries({
+	id,
+	field,
+	count,
+	onRemove,
+}: {
+	id: string;
+	field: FieldDescription;
+	count: number;
+	onRemove: () => void;
+}) {
+	return (
+		<div className="flex h-7 items-center justify-between gap-2 rounded-md border bg-muted/40 ps-2.5">
+			<span className="truncate">Series of {plural(count, "value")}</span>
+			<Button
+				id={id}
+				type="button"
+				variant="ghost"
+				size="icon-xs"
+				aria-label={`Remove series for ${field.display_name}`}
+				onClick={onRemove}
+			>
+				<XIcon />
+			</Button>
+		</div>
+	);
+}
+
 // `perName` holds a cell per name once the field takes separate values; `onSeparate`
 // is absent while there is only one name.
 export function SheetField({
@@ -279,6 +358,7 @@ export function SheetField({
 	helpers,
 	helperContext,
 	onSeparate,
+	series,
 }: {
 	scope: NetworkScope;
 	field: FieldDescription;
@@ -288,6 +368,7 @@ export function SheetField({
 	helpers: readonly FieldHelper[];
 	helperContext: FieldHelperContext;
 	onSeparate: ((separate: boolean) => void) | undefined;
+	series?: SheetSeries;
 }) {
 	const id = `add-component-${field.name}`;
 	const cellId = (cell: NameCell) => `${id}-${cell.id}`;
@@ -298,12 +379,29 @@ export function SheetField({
 			type="button"
 			variant="link"
 			aria-label={`${separate ? "Single value" : "Separate values"} for ${field.display_name}`}
-			className="h-auto self-end p-0 text-xs"
+			className="ms-auto h-auto p-0 text-xs"
 			onClick={() => onSeparate(!separate)}
 		>
 			{separate ? "Single value" : "Separate values"}
 		</Button>
 	);
+	const held = series?.count;
+	const seriesOnly = field.series_support === "required";
+	const menu = series !== undefined && held === undefined && (
+		<AddSeriesMenu
+			id={seriesOnly ? id : undefined}
+			field={field}
+			series={series}
+		/>
+	);
+	const shownToggle = held === undefined && !seriesOnly && toggle;
+	const after =
+		menu || shownToggle ? (
+			<div className="flex flex-wrap items-baseline gap-x-3">
+				{menu}
+				{shownToggle}
+			</div>
+		) : undefined;
 	return (
 		<SheetRow
 			label={field.display_name}
@@ -313,9 +411,16 @@ export function SheetField({
 			hint={hintOf(targets)}
 			// A separate field marks only the names with a problem.
 			invalid={!separate && shared.error !== undefined}
-			after={toggle}
+			after={after}
 		>
-			{perName === undefined ? (
+			{series !== undefined && held !== undefined ? (
+				<HeldSeries
+					id={id}
+					field={field}
+					count={held}
+					onRemove={series.onRemove}
+				/>
+			) : seriesOnly ? null : perName === undefined ? (
 				<FieldControl error={shared.error} warning={shared.warning}>
 					<CellControl
 						id={id}

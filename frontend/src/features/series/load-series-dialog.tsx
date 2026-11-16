@@ -59,6 +59,9 @@ interface LoadSeriesDialogProps {
 	fallback: ExtendedFloat | undefined;
 	// Where given, the loaded series goes into the draft instead of a new version.
 	intoDraft?: (values: ExtendedFloat[]) => void;
+	// Where given, the loaded series goes back to the form that opened the dialog, which
+	// shows it, so nothing is written or announced.
+	intoForm?: (values: ExtendedFloat[]) => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -192,6 +195,7 @@ function LoadSeries({
 	held,
 	fallback,
 	intoDraft,
+	intoForm,
 	over,
 	receive,
 	onSubmittingChange,
@@ -230,6 +234,11 @@ function LoadSeries({
 		onSubmit: async () => {
 			const ready = readyRef.current;
 			if (ready === undefined) {
+				return;
+			}
+			if (intoForm !== undefined) {
+				intoForm(ready.values);
+				onDone();
 				return;
 			}
 			if (intoDraft !== undefined) {
