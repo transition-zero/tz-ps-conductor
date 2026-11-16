@@ -182,17 +182,18 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         validate_storable_text(step_key)
         validate_storable_text(report_json)
         with self._engine.begin() as connection:
-            record = _get_run(connection, run_id)
-            if held_by is not None and record.executor_id != held_by:
-                logger.debug(
-                    "dropped the report of %r of workflow run %r: %r holds it, not %r",
-                    step_key,
-                    run_id,
-                    record.executor_id,
-                    held_by,
-                )
-                return
-            connection.execute(STATEMENTS.build_report_upsert(run_id, step_key, report_json))
+            _get_run(connection, run_id)
+            written = connection.execute(
+                STATEMENTS.build_report_upsert(run_id, step_key, report_json, held_by=held_by)
+            ).rowcount
+        if held_by is not None and written == 0:
+            logger.debug(
+                "dropped the report of %r of workflow run %r: %r no longer holds it",
+                step_key,
+                run_id,
+                held_by,
+            )
+            return
         logger.debug("recorded the report of %r of workflow run %r", step_key, run_id)
 
     def find_report(self, run_id: str, step_key: str) -> WorkflowReportRecord | None:
