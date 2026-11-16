@@ -251,3 +251,50 @@ def _(lifecycle_context: LifecycleContext, slug: str, ending: str) -> None:
 
     assert body["type"].endswith(f"/{slug}")
     assert body["detail"].endswith(ending)
+
+
+@when(parsers.parse('the proving workflow of milestone 1 is checked in project "{project}"'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).post(
+        f"{_workflows_url(project)}:check", json={"workflow": _build_form()}
+    )
+
+
+@when(parsers.parse('a workflow whose loop takes no pass is checked in project "{project}"'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    form = _build_form()
+    loop = next(node for node in form["steps"] if node["kind"] == "loop_until")
+    loop["max_passes"] = 0
+    lifecycle_context.response = _client(lifecycle_context).post(
+        f"{_workflows_url(project)}:check", json={"workflow": form}
+    )
+
+
+@then("the checked code is the text the fluent API writes for that workflow")
+def _(lifecycle_context: LifecycleContext) -> None:
+    expected = build_module_text(build_raise_gas()._graph, _FILE_NAME)
+
+    assert _body(lifecycle_context)["code"] == expected
+
+
+@then("the check answers no code")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["code"] is None
+
+
+@then(
+    parsers.parse(
+        'the check places its refusal on the step "{step_id}" at the parameter "{parameter}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, step_id: str, parameter: str) -> None:
+    refusal = _body(lifecycle_context)["refusal"]
+
+    assert (refusal["step_id"], refusal["parameter"]) == (step_id, parameter)
+
+
+@then(parsers.parse('project "{project}" holds no workflow'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    listed = _client(lifecycle_context).get(_workflows_url(project))
+
+    assert listed.json()["items"] == []

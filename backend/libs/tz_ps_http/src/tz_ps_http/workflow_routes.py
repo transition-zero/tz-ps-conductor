@@ -24,6 +24,7 @@ from tz_ps_workflow.errors import WorkflowError
 
 from tz_ps_http import schemas
 from tz_ps_http.errors import (
+    InvalidWorkflowError,
     PreconditionRequiredError,
     UnconvertibleGraphError,
     WorkflowNameMismatchError,
@@ -73,6 +74,40 @@ def create_workflow(
         build_workflow(body.workflow), title=body.title, description=body.description
     )
     return _build_answer(workflows, stored, response)
+
+
+@router.post(
+    "/projects/{project}/workflows:check",
+    operation_id="check_workflow",
+    response_model=schemas.WorkflowCheck,
+    responses=schemas.build_problem_responses(404, 422),
+    tags=_TAGS,
+    description=(
+        "Replay the document as calls to the fluent API, as a save does, and answer the "
+        "Python module it writes. A document the builder refuses answers no code and the "
+        "refusal, with the step and the parameter it belongs to. No version is written."
+    ),
+)
+def check_workflow(
+    project: _ProjectSegment, body: schemas.WorkflowCheckRequest
+) -> schemas.WorkflowCheck:
+    # The project is read so a check against a project that is gone answers 404, as a save
+    # does, and nothing of it reaches the replay.
+    _get_workflows(project)
+    try:
+        workflow = build_workflow(body.workflow)
+    except InvalidWorkflowError as refused:
+        return schemas.WorkflowCheck(code=None, refusal=_build_refusal(refused))
+    return schemas.WorkflowCheck(code=workflow.build_module(), refusal=None)
+
+
+def _build_refusal(refused: InvalidWorkflowError) -> schemas.WorkflowRefusal:
+    return schemas.WorkflowRefusal(
+        message=str(refused),
+        location=refused.location,
+        step_id=refused.step_id,
+        parameter=refused.parameter,
+    )
 
 
 @router.put(
