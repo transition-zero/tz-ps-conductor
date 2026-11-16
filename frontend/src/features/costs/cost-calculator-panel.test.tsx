@@ -490,7 +490,12 @@ test("a lifetime of 0 is refused with the reason and nothing can be used", async
 	await enterCost(panel, { lifetime: "0" });
 
 	// Assert
-	expect(panel.getByText("Lifetime must be more than 0 years.")).toBeVisible();
+	expect(
+		panel.getByRole("textbox", { name: "Lifetime" }),
+	).toHaveAccessibleDescription("Lifetime must be more than 0 years.");
+	expect(
+		panel.getAllByText("Lifetime must be more than 0 years."),
+	).toHaveLength(1);
 	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
 });
 
@@ -853,6 +858,31 @@ test("a type with no Max Hours offers only per kW and per MW", async () => {
 	// Assert
 	expect(panel.getByRole("button", { name: "kW" })).toBeVisible();
 	expect(panel.queryByRole("button", { name: /Max Hours/ })).toBeNull();
+});
+
+test("a lifetime of 0 in part 2 is the error of part 2's Lifetime control only", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("storage_units");
+	const sheet = await openEdit("ES1-battery");
+	const panel = await openCalculator(sheet);
+	await enterCost(panel, { overnight: "170", lifetime: "10" });
+	const storage = await addPart(panel);
+
+	// Act
+	await typeInto(storage, "Lifetime", "0");
+
+	// Assert
+	const lifetime = storage.getByRole("textbox", { name: "Lifetime" });
+	expect(lifetime).toHaveAttribute("aria-invalid", "true");
+	expect(lifetime).toHaveAccessibleDescription(
+		"Lifetime must be more than 0 years.",
+	);
+	const first = within(panel.getByRole("group", { name: "Part 1" }));
+	expect(
+		first.getByRole("textbox", { name: "Lifetime" }),
+	).toHaveAccessibleDescription("");
+	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
 });
 
 test("an invalid lifetime in part 2 is the error of part 2's Lifetime control only", async () => {

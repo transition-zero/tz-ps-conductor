@@ -87,6 +87,8 @@ export function unitChoices(
 		: choices;
 }
 
+export const LIFETIME_NOT_POSITIVE = "Lifetime must be more than 0 years.";
+
 export function calculateCost(inputs: CostInputs): CostResult {
 	if (!(inputs.rate > -1)) {
 		return { error: "Discount rate must be more than -1." };
@@ -95,7 +97,7 @@ export function calculateCost(inputs: CostInputs): CostResult {
 	for (const part of inputs.parts) {
 		const factor = annuity(inputs.rate, part.lifetime);
 		if (factor === undefined) {
-			return { error: "Lifetime must be more than 0 years." };
+			return { error: LIFETIME_NOT_POSITIVE };
 		}
 		if (part.byMaxHours === true && !((inputs.maxHours ?? 0) > 0)) {
 			return { error: "Max Hours must be more than 0." };
