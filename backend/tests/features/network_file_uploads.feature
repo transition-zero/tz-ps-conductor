@@ -67,22 +67,33 @@ Feature: Uploading a network file as an import
     And the problem is a "unknown-framework"
     And no file is staged
 
-  # Calliope follows a model.yaml's imports and file paths anywhere on disk, and staging
-  # names every upload "<id>.nc", so a YAML upload must never reach a reader.
-  Scenario Outline: A model.yaml upload is refused and says to upload NetCDF
+  # The staged file takes the named format's file extension, so a name that ends otherwise
+  # would reach the reader renamed. A model.yaml must never reach the Calliope reader,
+  # which follows the imports and file paths that a model.yaml names, anywhere on disk.
+  Scenario Outline: A file whose name does not end as its format does is refused
     Given a running API whose imports take at most 200000 bytes
     And project "acme" exists for uploads
     When "<file>" is uploaded to project "acme" as network "seville" in format "<format>"
     Then the API answers 415
     And the problem is a "unsupported-media-type"
-    And the problem detail says upload a NetCDF file (.nc) instead
-    And the problem detail says it is read from Python only
+    And the problem detail says '<file>' is not a <extension> file
     And no file is staged
 
     Examples:
-      | file       | format          |
-      | model.yaml | calliope-netcdf |
-      | Model.YML  | pypsa-netcdf    |
+      | file       | format          | extension |
+      | model.yaml | calliope-netcdf | .nc       |
+      | Model.YML  | pypsa-netcdf    | .nc       |
+
+  # Proves the refusal reads the named format's own extension, and does not test for NetCDF.
+  Scenario: A NetCDF file sent as a format that reads another extension is refused
+    Given an installed file package that advertises a format "example-parquet" for framework "PyPSA" whose class only reads
+    And a running API whose imports take at most 200000 bytes
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "seville" in format "example-parquet"
+    Then the API answers 415
+    And the problem is a "unsupported-media-type"
+    And the problem detail says 'example_3.nc' is not a .parquet file
+    And no file is staged
 
   Scenario: A file of exactly the limit is accepted
     Given a running API whose imports take at most 135000 bytes

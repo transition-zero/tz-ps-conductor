@@ -213,7 +213,9 @@ class _Requests:
     def stage(
         self, staging: ImportStagingSpace, import_id: str, file_name: str, network: str
     ) -> str:
-        staged_file = staging.write_staged_file([read_upload(file_name)], max_bytes=10**9)
+        staged_file = staging.write_staged_file(
+            [read_upload(file_name)], max_bytes=10**9, file_extension=".nc"
+        )
         self._by_id[import_id] = ImportRequest(
             project="acme",
             name=network,

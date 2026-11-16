@@ -58,7 +58,9 @@ def _build_imports(monkeypatch: pytest.MonkeyPatch, root: Path, file_format: str
         framework="PyPSA",
         format=file_format,
         file_name="example_3.nc",
-        staged_file=staging.write_staged_file([read_upload("example_3.nc")], max_bytes=10**9),
+        staged_file=staging.write_staged_file(
+            [read_upload("example_3.nc")], max_bytes=10**9, file_extension=".nc"
+        ),
     )
     return NetworkImports(
         projects=Project.build_default_factory(),

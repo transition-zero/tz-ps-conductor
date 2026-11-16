@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import logging
+import re
 import typing
 from collections.abc import Iterable
 
@@ -17,6 +18,10 @@ from tz_ps_ports import (
 from tz_ps_composer.errors import UnknownFileFormatError
 
 logger = logging.getLogger(__name__)
+
+# A staged upload is named from the format's file extension, so the extension reaches the
+# filesystem and may hold no separator.
+_FILE_EXTENSION = re.compile(r"^\.[A-Za-z0-9]+$")
 
 
 def discover_network_file_formats() -> tuple[NetworkFileFormat, ...]:
@@ -40,6 +45,9 @@ def _load_format(entry_point: importlib.metadata.EntryPoint) -> NetworkFileForma
     mistyped = _list_mistyped_attributes(advertised)
     if mistyped:
         _log_skip(entry_point, f"gives the wrong type for {', '.join(mistyped)}")
+        return None
+    if not _FILE_EXTENSION.match(advertised.file_extension):
+        _log_skip(entry_point, f"gives the file extension {advertised.file_extension!r}")
         return None
     return advertised
 

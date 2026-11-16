@@ -11,10 +11,6 @@ IMPORT_STAGING_DIRECTORY = "imports"
 """Under the storage root, so in Docker an upload lands on the ``/data`` volume and not in
 the container layer or a small system ``/tmp``."""
 
-# The job chooses the reader by the stored format, not by this suffix; every format that
-# can import over HTTP today has the file extension .nc.
-_STAGED_SUFFIX = ".nc"
-
 
 @dataclass(frozen=True)
 class ImportStagingSpace:
@@ -26,11 +22,14 @@ class ImportStagingSpace:
     def build_path(self, staged_file: str) -> Path:
         return self.directory / staged_file
 
-    def write_staged_file(self, chunks: Iterable[bytes], *, max_bytes: int) -> str:
-        """Answers the staged file's name. A file refused for its size, or a write that
-        fails, leaves nothing behind."""
+    def write_staged_file(
+        self, chunks: Iterable[bytes], *, max_bytes: int, file_extension: str
+    ) -> str:
+        """Answers the staged file's name, which takes the file extension of the format the
+        import names, so each reader opens a name it expects. A file refused for its size,
+        or a write that fails, leaves nothing behind."""
         self.directory.mkdir(parents=True, exist_ok=True)
-        staged_file = uuid4().hex + _STAGED_SUFFIX
+        staged_file = uuid4().hex + file_extension
         path = self.build_path(staged_file)
         try:
             with path.open("xb") as target:

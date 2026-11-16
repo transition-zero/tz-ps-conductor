@@ -40,7 +40,6 @@ _REASON_BY_ERROR: tuple[
     (InvalidNetworkValuesError, ImportFailureReason.INVALID_NETWORK_VALUES),
     ((ValueError, TypeError), ImportFailureReason.NETWORK_FILE_UNREADABLE),
 )
-_YAML_SUFFIXES = frozenset({".yaml", ".yml"})
 _UNEXPECTED_DETAIL = "the import failed unexpectedly; the server log holds the cause"
 _DISPATCH_DETAIL = "the import could not be queued to run"
 MAX_KEPT_WARNINGS = 500
@@ -65,16 +64,18 @@ class NetworkImports:
         title: str | None = None,
         description: str | None = None,
     ) -> NetworkImport:
-        """Refuses what can be refused before a byte is staged: a YAML file, a format the
-        server cannot import over HTTP, a format whose framework has no registration, a
-        missing project and a name the project holds. The name is checked again when the
-        import runs, since another write may take it."""
-        _validate_importable_file_name(file_name)
+        """Refuses what can be refused before a byte is staged: a format the server cannot
+        import over HTTP, a format whose framework has no registration, a file name that
+        does not end as the format does, a missing project and a name the project holds.
+        The name is checked again when the import runs, since another write may take it."""
         importable = _find_importable_format(file_format)
+        _validate_the_name_ends_as_the_format_does(file_name, importable)
         owner = self.projects.get(project)
         if owner.has_network(name):
             raise NetworkAlreadyExistsError(NetworkKey(project=owner.name, name=name))
-        staged_file = self.staging.write_staged_file(chunks, max_bytes=max_bytes)
+        staged_file = self.staging.write_staged_file(
+            chunks, max_bytes=max_bytes, file_extension=importable.file_extension
+        )
         try:
             request = ImportRequest(
                 project=owner.name,
@@ -154,11 +155,13 @@ class NetworkImports:
         return submitted
 
 
-def _validate_importable_file_name(file_name: str) -> None:
-    # Staging gives every upload the suffix .nc, so a model.yaml would reach the reader as
-    # NetCDF and fail with a parse error that does not say why. It is refused by name.
-    if PureWindowsPath(file_name).suffix.lower() in _YAML_SUFFIXES:
-        raise UnsupportedImportFileError(PureWindowsPath(file_name).name)
+def _validate_the_name_ends_as_the_format_does(
+    file_name: str, importable: NetworkFileFormat
+) -> None:
+    # The staged file takes this extension, so a name that does not match would reach the
+    # reader renamed, and fail with a parse error that does not say why.
+    if PureWindowsPath(file_name).suffix.lower() != importable.file_extension.lower():
+        raise UnsupportedImportFileError(PureWindowsPath(file_name).name, importable.file_extension)
 
 
 def _find_importable_format(file_format: str) -> NetworkFileFormat:

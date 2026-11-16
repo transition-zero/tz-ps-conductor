@@ -134,6 +134,22 @@ class _Mistyped:
         return _MistypedFormat
 
 
+class _TraversingFormat:
+    format = "traversing-netcdf"
+    framework = "Example"
+    title = "Example"
+    file_extension = "../../etc/passwd"
+    is_self_contained = True
+
+
+class _Traversing:
+    name = "traversing-netcdf"
+    value = "traversing_pkg:TraversingFormat"
+
+    def load(self) -> object:
+        return _TraversingFormat
+
+
 def _advertise(monkeypatch: pytest.MonkeyPatch, *advertised: Any) -> None:
     real = importlib.metadata.entry_points
 
@@ -147,8 +163,8 @@ def _advertise(monkeypatch: pytest.MonkeyPatch, *advertised: Any) -> None:
 
 @pytest.mark.parametrize(
     "advertised",
-    [_Refusing(), _NotAFormat(), _Mistyped()],
-    ids=["broken", "not-a-format", "mistyped"],
+    [_Refusing(), _NotAFormat(), _Mistyped(), _Traversing()],
+    ids=["broken", "not-a-format", "mistyped", "unsafe-file-extension"],
 )
 def test_a_class_that_is_not_a_usable_format_is_logged_and_left_out(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, advertised: Any
