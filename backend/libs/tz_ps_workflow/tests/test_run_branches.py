@@ -29,8 +29,9 @@ from tz_ps_workflow._engine import get_current_step
 # Every branch waits here, so a run that ends proves that they overlapped.
 started = threading.Barrier(4, timeout=30.0)
 
-# One more than the parallel limit waits here, so a limit that does not hold fills it.
-over_the_limit = threading.Barrier(1, timeout=3.0)
+# Every branch holds here until the test releases it, so the live count is the number of
+# branches that the engine let start.
+_RELEASE_THE_TALLY = threading.Event()
 
 # The first branch sets _AT_THE_FIRST_BRANCH and holds until the test sets _READ_THE_ROWS.
 _AT_THE_FIRST_BRANCH = threading.Event()
@@ -57,9 +58,32 @@ def read_highest_at_once() -> int:
     return _LIVE[1]
 
 
-def restart_the_tally(parties: int = 1) -> None:
-    global over_the_limit
-    over_the_limit = threading.Barrier(parties, timeout=3.0)
+def wait_for_this_many_at_once(count: int) -> bool:
+    """True once exactly ``count`` branches hold the tally, False as soon as more than
+    ``count`` do. A limit that does not hold therefore answers False at once, rather than
+    leaving the caller to wait for a branch that never comes."""
+    deadline = time.monotonic() + 30.0
+    while time.monotonic() < deadline:
+        with _LIVE_LOCK:
+            if _LIVE[0] > count:
+                return False
+            if _LIVE[0] == count:
+                return True
+        time.sleep(0.01)
+    return False
+
+
+def hold_the_tally() -> None:
+    _RELEASE_THE_TALLY.clear()
+
+
+def release_the_tally() -> None:
+    _RELEASE_THE_TALLY.set()
+
+
+def restart_the_tally() -> None:
+    # Released by default, so only a test that reads the live count holds the branches.
+    _RELEASE_THE_TALLY.set()
     _AT_THE_FIRST_BRANCH.clear()
     _READ_THE_ROWS.clear()
     with _LIVE_LOCK:
@@ -80,16 +104,12 @@ def wait_for_each_other(value: float, price: float) -> float:
 
 @step(name="branches.tally_at_once", version=1, recovery=Recovery.RECOMPUTE)
 def tally_at_once(value: float, price: float) -> float:
-    """Holds each branch at ``over_the_limit``, a barrier of one more than the parallel
-    limit. A limit that holds never fills it, so the barrier times out and the tally reads
-    the limit. A limit that does not hold fills it, and the tally reads above the limit."""
+    """Holds every branch until the test releases it, so the live count is the number of
+    branches that the engine let start at once."""
     with _LIVE_LOCK:
         _LIVE[0] += 1
         _LIVE[1] = max(_LIVE[1], _LIVE[0])
-    try:
-        over_the_limit.wait()
-    except threading.BrokenBarrierError:
-        pass
+    _RELEASE_THE_TALLY.wait(timeout=30.0)
     with _LIVE_LOCK:
         _LIVE[0] -= 1
     return value + price
@@ -200,18 +220,24 @@ def test_the_branches_of_one_run_run_at_the_same_time(branch_steps: types.Module
 def test_no_more_branches_run_at_once_than_the_parallel_limit(
     branch_steps: types.ModuleType,
 ) -> None:
-    """The branches hold each other at a barrier of three, one more than the limit. A limit
-    that does not hold lets a third branch in, which fills the barrier and raises the
-    tally."""
+    """Every branch holds until the test releases it, so the live count is the number the
+    engine let start. The test waits for the limit to be reached and answers False as soon
+    as a third branch arrives, so it never waits for a branch that should not come."""
     # Arrange
-    branch_steps.restart_the_tally(3)
+    branch_steps.hold_the_tally()
+    started = _build_sweep(branch_steps, "tally_at_once", max_parallel=2).run(
+        project=RUN_PROJECT, base=1.0
+    )
 
     # Act
-    run = _run(_build_sweep(branch_steps, "tally_at_once", max_parallel=2))
+    reached_the_limit = branch_steps.wait_for_this_many_at_once(2)
 
     # Assert
-    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    branch_steps.release_the_tally()
+    run = get_finished_run(started)
+    assert reached_the_limit
     assert branch_steps.read_highest_at_once() == 2
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
 
 
 def test_each_step_of_a_branch_takes_the_branch_number_in_its_key(
