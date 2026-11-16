@@ -437,6 +437,9 @@ test("<No Project> has no name or description editor", async () => {
 	expect(
 		header().getByRole("button", { name: "New network" }),
 	).toBeInTheDocument();
+	expect(
+		header().getByRole("link", { name: "New workflow" }),
+	).toBeInTheDocument();
 });
 
 test("a missing project renders the not-found state naming it", async () => {
@@ -1140,4 +1143,19 @@ test("a delete sends project_deleted once, with no name", async () => {
 	await screen.findByText("Deleted Iberia 2035.");
 	expect(track).toHaveBeenCalledTimes(1);
 	expect(track).toHaveBeenCalledWith("project_deleted");
+});
+
+test("the header opens the workflow editor of the project it sits on", async () => {
+	// Arrange
+	projectWith("Iberia 2035", []);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	const open = await header().findByRole("link", { name: "New workflow" });
+	expect(open).toHaveAttribute("href", "/projects/Iberia%202035/workflows/new");
+
+	// Act
+	await userEvent.click(open);
+
+	// Assert
+	expect(await screen.findByText(/browser alone/)).toBeVisible();
 });
