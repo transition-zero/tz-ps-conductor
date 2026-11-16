@@ -27,7 +27,10 @@ import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
-import { importableFormatsQueryOptions } from "#/features/capabilities/capabilities";
+import {
+	importableOf,
+	networkFileFormatsQueryOptions,
+} from "#/features/capabilities/capabilities";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
@@ -338,8 +341,9 @@ function NewNetworkForm({
 	const frameworks =
 		installed.data?.items.map((framework) => framework.name) ?? [];
 	const preselected = preselectFramework(frameworks);
-	const importableRead = useQuery(importableFormatsQueryOptions());
-	const importable = importableRead.data ?? [];
+	const formatsRead = useQuery(networkFileFormatsQueryOptions());
+	const formats = formatsRead.data ?? [];
+	const importable = importableOf(formats);
 	const canImport = importable.length > 0;
 
 	const chooseProject = (next: string | undefined) => {
@@ -581,7 +585,7 @@ function NewNetworkForm({
 	const suggestion =
 		mode === "load" &&
 		file !== undefined &&
-		fileProblem(file, importable) === undefined
+		fileProblem(file, formats) === undefined
 			? stemName(file, names)
 			: mode === "copy" && sourceName !== ""
 				? suggestName(`Copy of ${sourceName}`, names)
@@ -918,7 +922,7 @@ function NewNetworkForm({
 								{descriptionField}
 							</FieldGroup>
 						) : loading && !canImport ? (
-							<NoImportableFormats read={importableRead} />
+							<NoImportableFormats read={formatsRead} />
 						) : (
 							<FieldGroup>
 								<div className="grid grid-cols-2 gap-4">
@@ -930,7 +934,7 @@ function NewNetworkForm({
 									<form.Field
 										name="file"
 										validators={{
-											onChange: ({ value }) => fileProblem(value, importable),
+											onChange: ({ value }) => fileProblem(value, formats),
 										}}
 									>
 										{(field) => {

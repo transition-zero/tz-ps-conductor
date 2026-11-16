@@ -77,6 +77,13 @@ const PYPSA_ARCHIVE = fileFormat("pypsa-archive", {
 	can_import: false,
 	can_export: true,
 });
+const CALLIOPE_YAML = fileFormat("calliope-yaml", {
+	framework: "Calliope",
+	title: "Calliope model.yaml",
+	file_extension: ".yaml",
+	can_import: false,
+	can_export: false,
+});
 
 // An import that ends at once, so no poll outlives the test.
 const NOT_STARTED = networkImport("i-1", {
@@ -622,6 +629,33 @@ test("a file that is not .nc, chosen past the picker's filter, is refused before
 	// Assert
 	expect(
 		await within(dialog).findByText("notes.csv is not a .nc file."),
+	).toBeInTheDocument();
+	expect(sent).toHaveLength(0);
+});
+
+test("a file of a format the server cannot import names the format that reads it", async () => {
+	// Arrange
+	const user = userEvent.setup({ applyAccept: false });
+	server.use(
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([PYPSA_NETCDF, CALLIOPE_YAML]),
+		),
+	);
+	const sent = arrangeImport(QUEUED);
+	const dialog = await openLoadDialog();
+	await user.upload(
+		within(dialog).getByLabelText("Network file", { selector: "input" }),
+		ncFile("model.yaml"),
+	);
+
+	// Act
+	await submitImport(dialog);
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"model.yaml is a Calliope model.yaml file, which this server cannot import. Upload a .nc file instead.",
+		),
 	).toBeInTheDocument();
 	expect(sent).toHaveLength(0);
 });
