@@ -1,7 +1,9 @@
 import {
 	ChartLineIcon,
+	CheckSquareIcon,
 	CursorTextIcon,
 	PlusIcon,
+	SquareIcon,
 	TrashIcon,
 	UploadSimpleIcon,
 } from "@phosphor-icons/react";
@@ -57,7 +59,7 @@ import { useDeleteComponents } from "./delete/use-delete-components";
 import { type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import type { FieldHelper } from "./field-helper";
-import { planCells, toastSkipped } from "./grid/bulk-edit";
+import { planCells, tickCells, toastSkipped } from "./grid/bulk-edit";
 import {
 	ColumnChooser,
 	outputNames,
@@ -78,6 +80,7 @@ import {
 	defaultOutputs,
 	gridFields,
 	inDeclaredOrder,
+	isBool,
 	isSeriesCapable,
 	NO_SERIES,
 	referenceTargets,
@@ -394,12 +397,37 @@ export function ComponentTypeGridPage({
 	useLayoutEffect(() => {
 		latest.current = { rows, fields, series, edits };
 	});
-	const writeCells = useCallback((cells: readonly PastedCell[]) => {
-		const { rows, fields, series, edits } = latest.current;
-		const { writes, skipped } = planCells(cells, rows, fields, series);
-		edits.editCells(writes);
-		toastSkipped(skipped);
-	}, []);
+	const writeCells = useCallback(
+		(cells: readonly PastedCell[], checkboxesOnly = false) => {
+			const { rows, fields, series, edits } = latest.current;
+			const { writes, skipped } = planCells(
+				cells,
+				rows,
+				fields,
+				series,
+				checkboxesOnly,
+			);
+			edits.editCells(writes);
+			toastSkipped(skipped);
+		},
+		[],
+	);
+	const tickRange = useCallback(
+		(range: CellRange, mode: boolean | "toggle") => {
+			const { rows, fields, series } = latest.current;
+			writeCells(tickCells(range, rows, fields, series, mode), true);
+		},
+		[writeCells],
+	);
+	const holdsCheckbox = (range: CellRange) =>
+		fields.some((field) => isBool(field) && range.colIds.includes(field.name));
+	const spaceOnRange = (range: CellRange) => {
+		if (!holdsCheckbox(range)) {
+			return false;
+		}
+		tickRange(range, "toggle");
+		return true;
+	};
 	const [setting, setSetting] = useState<CellRange>();
 	const menuItems = (range: CellRange): DataGridMenuItem[] => {
 		const ids = new Set(range.rowIds);
@@ -429,8 +457,23 @@ export function ComponentTypeGridPage({
 						},
 					]
 				: [];
+		const ticking = holdsCheckbox(range)
+			? [
+					{
+						label: "Tick",
+						icon: <CheckSquareIcon />,
+						onSelect: () => tickRange(range, true),
+					},
+					{
+						label: "Untick",
+						icon: <SquareIcon />,
+						onSelect: () => tickRange(range, false),
+					},
+				]
+			: [];
 		return [
 			...addSeries,
+			...ticking,
 			{
 				label: "Set selected cells…",
 				icon: <CursorTextIcon />,
@@ -581,6 +624,7 @@ export function ComponentTypeGridPage({
 					onCellRangeClear={(range) => writeCells(cellsOf(range, () => ""))}
 					menuItems={menuItems}
 					onUndo={undo}
+					onCellRangeSpace={spaceOnRange}
 					onPaste={writeCells}
 					filterPlaceholder="Filter rows…"
 					exportName={`${network}-${type}`}

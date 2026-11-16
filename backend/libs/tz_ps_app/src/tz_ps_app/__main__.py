@@ -142,12 +142,12 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
                 STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n"
             )
         http_server = get_config(HttpServerConfig)
-    app = build_app(allowed_origins=http_server.allowed_origins)
-    _set_lifespan_startup_reporting(app)
-    server = _ReportingServer(
-        uvicorn.Config(app, host=http_server.host, port=http_server.port, log_config=None),
-        open_browser=not args.no_open,
-    )
+        app = build_app(allowed_origins=http_server.allowed_origins)
+        _set_lifespan_startup_reporting(app)
+        server = _ReportingServer(
+            uvicorn.Config(app, host=http_server.host, port=http_server.port, log_config=None),
+            open_browser=not args.no_open,
+        )
     if args.stop_on_stdin_close:
         watched = _detach_stdin()
         threading.Thread(

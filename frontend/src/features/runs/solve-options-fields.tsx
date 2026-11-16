@@ -229,7 +229,7 @@ function CheckboxField({
 function OptionField(props: OptionProps) {
 	const { option, value, touched, blocked, refusal, disabled } = props;
 	const id = useId();
-	const label = optionLabel(option.name);
+	const label = optionLabel([option], option.name);
 	const error =
 		refusal ??
 		(touched && blocked === undefined ? problemOf(option, value) : undefined);

@@ -27,7 +27,7 @@ In the wiki (`https://github.com/transition-zero/tz-ps-composer.wiki.git`):
 | `Walkthroughs.md` | The index: the walkthroughs table and the findings table. |
 
 On GitHub, each finding is an issue labelled `walkthrough`, and each video is one
-section of the pinned issue titled "Walkthrough videos".
+section of the issue titled "Walkthrough videos".
 
 ### The page
 
@@ -196,7 +196,9 @@ Create the `walkthrough` label once if `gh label list` lacks it:
 
 1. `node $skill/compose.ts --run $run/out --to $run/video --title "<page title>" --subtitle "Built with <short sha>, <d MMM yyyy>"`
    writes a hyperframes project: a title card, each shot under its caption with its
-   control ringed, each clip step as recorded motion, then the results.
+   control ringed, each clip step as recorded motion, then the results. A long results table is split
+   across cards ("Results (1 of 2)") so every row stays in the frame at a readable size;
+   do not edit the font in `index.html`.
 2. In `$run/video`: `npx --yes hyperframes@<version> lint`, which must report no errors
    (its `nested_structure_needs_subcomposition` warnings are about the editor's
    timeline, not the render). Then
@@ -209,9 +211,8 @@ Create the `walkthrough` label once if `gh label list` lacks it:
    layout while FFmpeg is missing.
 4. **Upload into the "Walkthrough videos" issue.** Find it with
    `gh issue list -R transition-zero/tz-ps-composer --state all --search '"Walkthrough videos" in:title' --json number,title`.
-   If there is none, create it with a body that says what it holds and asks that it
-   stay open, then `gh issue pin <n>`. GitHub pins at most three issues: if the pin is
-   refused, say so in the report and leave the other pins alone.
+   If there is none, create it with a body that says what it holds. It may be closed;
+   a closed issue still holds the videos, so leave it as it is.
    - Write the section to `$run/section.md`: `## [<walkthrough>](<wiki page url>)`, a
      line `Built with <short sha> on <d MMM yyyy>.`, and `![](./<slug>.mp4)`.
    - `gh issue view <n> -R transition-zero/tz-ps-composer --json body --jq .body > $run/body.md`

@@ -40,6 +40,7 @@ import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import { type CsvRead, readSeriesHeader } from "./csv";
 import {
 	type Between,
+	type Finer,
 	type Fit,
 	type FittedColumn,
 	fileSpan,
@@ -112,6 +113,7 @@ interface SheetValues {
 	targets: Record<number, string>;
 	years: YearMatch;
 	between: Between;
+	finer: Finer;
 }
 
 type Row =
@@ -167,6 +169,7 @@ function ImportSheet({
 		targets: {},
 		years: "calendar",
 		between: "line",
+		finer: "mean",
 	};
 	const form = useAppForm({
 		defaultValues,
@@ -255,7 +258,7 @@ function ImportSheet({
 	};
 	receive.current = (dropped) => load(dropped.files[0]);
 
-	const { file, table, time, targets, years, between } = useStore(
+	const { file, table, time, targets, years, between, finer } = useStore(
 		form.store,
 		(state) => state.values,
 	);
@@ -296,8 +299,12 @@ function ImportSheet({
 		() =>
 			parsed === undefined || overCap || mapped.length === 0
 				? undefined
-				: fitTable(parsed, { time, values: mapped }, axis, { years, between }),
-		[parsed, time, mapped, axis, years, between, overCap],
+				: fitTable(parsed, { time, values: mapped }, axis, {
+						years,
+						between,
+						finer,
+					}),
+		[parsed, time, mapped, axis, years, between, finer, overCap],
 	);
 	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
 
@@ -551,6 +558,7 @@ function ImportSheet({
 							notes={fitSummary(fitted)}
 							onYearsChange={(next) => form.setFieldValue("years", next)}
 							onBetweenChange={(next) => form.setFieldValue("between", next)}
+							onFinerChange={(next) => form.setFieldValue("finer", next)}
 						/>
 					)}
 					{unreached.length > 0 && (

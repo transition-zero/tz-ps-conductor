@@ -33,6 +33,7 @@ import {
 	type CostInputs,
 	calculateCost,
 	horizonHours,
+	LIFETIME_NOT_POSITIVE,
 	significant,
 	type UnitChoice,
 	unitChoices,
@@ -288,6 +289,15 @@ export function BulkCostCalculatorPanel({
 
 const NOT_A_NUMBER = "Enter a number.";
 
+function lifetimeError(lifetime: number | undefined): string | undefined {
+	if (Number.isNaN(lifetime)) {
+		return NOT_A_NUMBER;
+	}
+	return lifetime !== undefined && !(lifetime > 0)
+		? LIFETIME_NOT_POSITIVE
+		: undefined;
+}
+
 interface PartState {
 	key: number;
 	overnight: string;
@@ -322,7 +332,7 @@ function PartFields({
 			: `${SCALE_WORDS[part.scale]}${currency}/${choice.unit}`;
 	const invalid = {
 		overnight: Number.isNaN(readNumber(part.overnight)),
-		lifetime: Number.isNaN(readNumber(part.lifetime, true)),
+		lifetime: lifetimeError(readNumber(part.lifetime, true)),
 		fom: Number.isNaN(readNumber(part.fom)),
 	};
 	const fields = (
@@ -363,7 +373,7 @@ function PartFields({
 				</Row>
 			)}
 			<Row label="Lifetime" htmlFor={`${id}-lifetime`}>
-				<FieldControl error={invalid.lifetime ? NOT_A_NUMBER : undefined}>
+				<FieldControl error={invalid.lifetime}>
 					<NumberInput
 						id={`${id}-lifetime`}
 						value={part.lifetime}
@@ -516,7 +526,7 @@ function Calculator({
 		read.some(
 			(entry) =>
 				Number.isNaN(entry.overnight) ||
-				Number.isNaN(entry.lifetime) ||
+				lifetimeError(entry.lifetime) !== undefined ||
 				Number.isNaN(entry.fom),
 		);
 	const usesMaxHours = read.some((entry) => entry.choice?.byMaxHours === true);

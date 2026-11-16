@@ -114,6 +114,12 @@ def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     assert [option["name"] for option in _body(lifecycle_context)["items"]] == expected
 
 
+@then("the options carry these labels")
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
+    labels = {option["name"]: option["label"] for option in _body(lifecycle_context)["items"]}
+    assert {name: labels[name] for name, _ in datatable[1:]} == dict(datatable[1:]), labels
+
+
 @when(
     parsers.parse('a run is submitted for "{project}"/"{network}" with solve params \'{params}\'')
 )

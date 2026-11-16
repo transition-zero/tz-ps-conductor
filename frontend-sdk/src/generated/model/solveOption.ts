@@ -58,6 +58,11 @@ import type { SolveOptionType } from './solveOptionType.ts';
 export interface SolveOption {
   /** The key a run's `solve_params` chooses this option under. */
   name: string;
+  /**
+     * What a client shows for the option. Null when the framework declares none, and the client shows `name`.
+     * @nullable
+     */
+  label?: string | null;
   value_type: SolveOptionType;
   /** What the solve uses when the option is not chosen. Null leaves it to the solver. */
   default?: unknown;
