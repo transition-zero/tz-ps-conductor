@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +16,7 @@ from tz_ps_http.app import build_app
 from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
 
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import run_history
+from tz_ps_composer import dependencies, run_history
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     clear_dependencies,
@@ -279,3 +280,50 @@ def _sweep_that_outlives_its_stop(monkeypatch: pytest.MonkeyPatch) -> threading.
 
     monkeypatch.setattr(engine, "discard_expired_runs", discard_slowly)
     return started
+
+
+def test_clearing_the_dependencies_lets_the_sweep_read_the_runner_before_it_stops(
+    monkeypatch: pytest.MonkeyPatch, default_storage: Mapping[str, object]
+) -> None:
+    """``clear_dependencies`` holds the same lock and stops the runner inside it. Holding
+    that lock while it waits leaves the sweep reading the runner after the runner stopped,
+    which is the harm, and a thread that ends in time hides it."""
+    _use_config(monkeypatch, default_storage, {"sweep_seconds": _A_SHORT_INTERVAL})
+    start_root_lock()
+    order = _record_the_order_of_the_root_read_and_the_runner_stop(monkeypatch)
+    start_run_history_sweep()
+    assert order.reached_the_root.wait(timeout=TIMEOUT_SECONDS)
+
+    clear_dependencies()
+
+    assert order.events == ["the sweep read the runner", "the runner stopped"], order.events
+
+
+@dataclass
+class _Order:
+    reached_the_root: threading.Event
+    events: list[str]
+
+
+def _record_the_order_of_the_root_read_and_the_runner_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> _Order:
+    order = _Order(threading.Event(), [])
+    engine = get_workflow_runs()
+    assert engine is not None
+    stop_the_runner = dependencies.stop_runner
+
+    def discard_through_the_root(*arguments: object, **keywords: object) -> list[str]:
+        order.reached_the_root.set()
+        time.sleep(_LONG_ENOUGH_FOR_THE_STOP_TO_START)
+        get_runner()
+        order.events.append("the sweep read the runner")
+        return []
+
+    def stop_runner_and_say_so() -> None:
+        order.events.append("the runner stopped")
+        stop_the_runner()
+
+    monkeypatch.setattr(engine, "discard_expired_runs", discard_through_the_root)
+    monkeypatch.setattr(dependencies, "stop_runner", stop_runner_and_say_so)
+    return order
