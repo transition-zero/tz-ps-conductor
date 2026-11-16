@@ -107,11 +107,13 @@ class WorkflowRunStore(Protocol):
 
     def record_cancel(self, run_id: str, since: float) -> RecordResult:
         """Cancels a live run: it is marked to stop before its next step, and ended as
-        cancelled at once when no executor with a beat at or after ``since`` holds it. The
-        mark is written first, so a process that reads the run between the two writes stops
-        anyway. ``since`` is the take-over limit, so a run whose process stopped does not wait
-        for one that will never read the mark. A run that has ended is left as it is, and the
-        answer is CONFLICT."""
+        cancelled at once when no executor with a beat at or after ``since`` holds it. Both
+        writes go in one transaction, so no reader sees a run that is ended but not marked.
+        The mark stands whether or not a live process holds the run, so a held run stops at
+        its next step. ``since`` is the take-over limit, so a run whose process stopped does
+        not wait for one that will never read the mark. A run that has ended is left as it
+        is, and the answer is CONFLICT. The run's RUNNING steps end as cancelled with it,
+        because no process is left to end them."""
         ...
 
     def record_outcome(

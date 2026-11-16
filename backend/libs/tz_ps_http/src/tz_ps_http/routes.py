@@ -4046,7 +4046,9 @@ def get_workflow_run(
     description=(
         "Cancel a queued or running workflow run. The run stops before its next step, and "
         "the solve it runs now, if any, stops within a second or so, which is why the "
-        "answer is 202. A run that no live process holds reads `cancelled` at once, so a "
+        "answer is 202. A solve that began to write its results runs to its end and keeps "
+        "its result, and the run waits for it. A run that no live process holds reads "
+        "`cancelled` at once, so a "
         "run waiting for a process with its step package does not hold its workflow. "
         "Cancelling a run that has ended changes nothing."
     ),
