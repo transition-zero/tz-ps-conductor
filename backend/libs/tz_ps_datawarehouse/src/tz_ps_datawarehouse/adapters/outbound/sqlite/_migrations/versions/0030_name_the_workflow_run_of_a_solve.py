@@ -1,7 +1,7 @@
 """name the workflow run of a solve
 
-Revision ID: 0015
-Revises: 0014
+Revision ID: 0030
+Revises: 0029
 
 A solve written before this revision is found again by its idempotency key, which the
 engine builds as ``workflow:<run_id>:<step key>``. A client can send any key on
@@ -15,32 +15,35 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0015"
-down_revision = "0014"
+revision = "0030"
+down_revision = "0029"
 branch_labels = None
 depends_on = None
 
-_INDEX = "ix_runs_workflow_run_id"
+_INDEX = "ix_runs_workflow_run"
 
 _PREFIX = "workflow:"
 
-# strpos, not split_part alone: the key must hold a colon after the run id, as the SQLite
-# revision requires, or "workflow:<run id>" with no step key would link on one database
-# and not the other.
 _BACKFILL = sa.text(
-    "UPDATE runs SET workflow_run_id = split_part(idempotency_key, ':', 2) "
+    "UPDATE runs SET workflow_run_id = substr("
+    "    substr(idempotency_key, :start),"
+    "    1,"
+    "    instr(substr(idempotency_key, :start), ':') - 1"
+    ") "
     "WHERE idempotency_key LIKE :pattern "
-    "AND strpos(substr(idempotency_key, :start), ':') > 1 "
+    "AND instr(substr(idempotency_key, :start), ':') > 1 "
     "AND input_kind = 'handover' AND target_kind = 'handover'"
 )
 
 
 def upgrade() -> None:
-    op.add_column("runs", sa.Column("workflow_run_id", sa.Text(), nullable=True))
+    with op.batch_alter_table("runs") as batch:
+        batch.add_column(sa.Column("workflow_run_id", sa.String(), nullable=True))
     op.get_bind().execute(_BACKFILL, {"start": len(_PREFIX) + 1, "pattern": f"{_PREFIX}%"})
     op.create_index(_INDEX, "runs", ["workflow_run_id"])
 
 
 def downgrade() -> None:
     op.drop_index(_INDEX, table_name="runs")
-    op.drop_column("runs", "workflow_run_id")
+    with op.batch_alter_table("runs") as batch:
+        batch.drop_column("workflow_run_id")

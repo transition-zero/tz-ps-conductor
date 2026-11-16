@@ -74,13 +74,18 @@ def test_the_generated_body_reads_the_field_off_the_branch_start_parameter(
 
 
 def test_the_generated_module_parses_back_into_the_same_workflow(tmp_path: Path) -> None:
-    target = tmp_path / "start_fields.py"
-    workflow = build_workflow_reading_a_field_of_the_start()
-    workflow.write(target)
+    """The generator writes every argument the step's signature names by keyword, so a graph
+    read back is compared by the module it writes, not by its own arguments: decision 14 of
+    #1438."""
+    target = tmp_path / "first" / "start_fields.py"
+    written_again = tmp_path / "second" / "start_fields.py"
+    target.parent.mkdir()
+    written_again.parent.mkdir()
+    build_workflow_reading_a_field_of_the_start().write(target)
 
-    read_back = Workflow.load_module(target)
+    Workflow.load_module(target).write(written_again)
 
-    assert read_back._graph == workflow._graph
+    assert written_again.read_text(encoding="utf-8") == target.read_text(encoding="utf-8")
 
 
 def test_a_field_the_start_does_not_have_is_refused_when_the_step_joins() -> None:

@@ -1,7 +1,7 @@
 """delete the step outputs of a run that nobody used
 
-Revision ID: 0021
-Revises: 0020
+Revision ID: 0023
+Revises: 0022
 """
 
 from __future__ import annotations
@@ -9,16 +9,19 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0021"
-down_revision = "0020"
+revision = "0023"
+down_revision = "0022"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
-    with op.batch_alter_table("workflow_runs") as batch:
-        batch.add_column(sa.Column("outputs_used_at", sa.String(), nullable=True))
-        batch.add_column(sa.Column("outputs_deleted_at", sa.String(), nullable=True))
+    op.add_column(
+        "workflow_runs", sa.Column("outputs_used_at", sa.DateTime(timezone=True), nullable=True)
+    )
+    op.add_column(
+        "workflow_runs", sa.Column("outputs_deleted_at", sa.DateTime(timezone=True), nullable=True)
+    )
     # The end of a run is the first use of its outputs, and a run that ended before this
     # revision has no use, so the sweep would never list it and its outputs would stay.
     op.execute(
@@ -30,6 +33,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("workflow_runs") as batch:
-        batch.drop_column("outputs_deleted_at")
-        batch.drop_column("outputs_used_at")
+    op.drop_column("workflow_runs", "outputs_deleted_at")
+    op.drop_column("workflow_runs", "outputs_used_at")

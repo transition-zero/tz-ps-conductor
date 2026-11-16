@@ -1180,8 +1180,8 @@ function tenYearsGraph(): WorkflowRunGraph {
 	];
 	graph.step_descriptions = {
 		...graph.step_descriptions,
-		"workflow.list_years": stepDescription("List years"),
-		"workflow.slice_year": stepDescription("Slice year"),
+		"workflow.list_years": stepDescription("workflow.list_years", "List years"),
+		"workflow.slice_year": stepDescription("workflow.slice_year", "Slice year"),
 	};
 	return graph;
 }
@@ -1269,7 +1269,10 @@ function gridPriceSweepGraph(): WorkflowRunGraph {
 	];
 	graph.step_descriptions = {
 		...graph.step_descriptions,
-		"workflow.update_component": stepDescription("Update component"),
+		"workflow.update_component": stepDescription(
+			"workflow.update_component",
+			"Update component",
+		),
 	};
 	return graph;
 }

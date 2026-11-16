@@ -1,7 +1,7 @@
 """keep a version whose run is deleted
 
-Revision ID: 0016
-Revises: 0015
+Revision ID: 0026
+Revises: 0025
 
 A saved version belongs to the warehouse, so it outlives the run that wrote it. The
 foreign key took the default NO ACTION, so deleting that run raised instead.
@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0016"
-down_revision = "0015"
+revision = "0026"
+down_revision = "0025"
 branch_labels = None
 depends_on = None
 

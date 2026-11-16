@@ -1,7 +1,7 @@
 """record each save of a step output
 
-Revision ID: 0016
-Revises: 0015
+Revision ID: 0024
+Revises: 0023
 """
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0016"
-down_revision = "0015"
+revision = "0024"
+down_revision = "0023"
 branch_labels = None
 depends_on = None
 

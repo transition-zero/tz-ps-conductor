@@ -1,4 +1,4 @@
-"""Revision 0015 names the workflow run of a solve, as SQLite revision 0021 does.
+"""Revision 0025 names the workflow run of a solve, as SQLite revision 0030 does.
 
 The two must link the same keys: a key that one fills in and the other leaves empty would
 make a sweep delete a run's solves on one database and leave them on the other.
@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
 
-_REVISION_BEFORE_THE_LINK = "0014"
+_REVISION_BEFORE_THE_LINK = "0024"
 
 _INSERT_SOLVE = (
     "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
