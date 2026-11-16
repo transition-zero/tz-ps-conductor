@@ -15,6 +15,7 @@ from tz_ps_models import StepRecord, StepStatus, WorkflowRunState, WorkflowRunSt
 from tz_ps_ports import StepNotRecordedError, StepRecorder, set_log_context
 
 from tz_ps_composer import Network
+from tz_ps_composer.save_refusal import set_save_refusal
 from tz_ps_workflow._branch_results import BranchOutcome
 from tz_ps_workflow._branch_runs import Branch, BranchRun
 from tz_ps_workflow._condition_names import ConditionNames
@@ -36,6 +37,11 @@ from tz_ps_workflow.errors import (
 )
 
 logger = logging.getLogger(__name__)
+
+STEP_SAVE_REFUSAL: Final = (
+    "a workflow step received this network; only the save step writes a version, so a run "
+    "leaves the network it read as it was"
+)
 
 
 class PassLimitReachedError(Exception):
@@ -343,6 +349,12 @@ class _ActiveRun:
             self.report.record_step_succeeded(step_key)
 
     async def _run_step_function(self, step_key: str, invocation: StepInvocation) -> object:
+        """The save refusal travels with the context, so it reaches the thread that
+        ``asyncio.to_thread`` gives a sync step. Only the built-in ``save`` step lifts it."""
+        with set_save_refusal(STEP_SAVE_REFUSAL):
+            return await self._run_the_step_function(step_key, invocation)
+
+    async def _run_the_step_function(self, step_key: str, invocation: StepInvocation) -> object:
         """Only a RECORD step goes through the recorder: a RECOMPUTE step runs again on a
         replay."""
         if invocation.definition.recovery is Recovery.RECOMPUTE:

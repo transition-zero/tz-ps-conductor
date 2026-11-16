@@ -71,6 +71,7 @@ linopy = "linopy"
 
 [project.entry-points."tz_ps_workflow.steps"]
 workflow = "tz_ps_workflow.steps"
+supply = "tz_ps_workflow_supply.steps"
 
 [project.entry-points."tz_ps_composer.workflow_runs"]
 engine = "tz_ps_workflow._durable_runs:WorkflowEngine"
@@ -99,4 +100,5 @@ packages = [
     "libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa",
     "libs/tz_ps_solver_support/src/tz_ps_solver_support",
     "libs/tz_ps_workflow/src/tz_ps_workflow",
+    "libs/tz_ps_workflow_supply/src/tz_ps_workflow_supply",
 ]

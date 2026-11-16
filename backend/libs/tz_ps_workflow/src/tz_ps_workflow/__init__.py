@@ -27,6 +27,7 @@ from tz_ps_workflow._references import (
 from tz_ps_workflow._registry import StepDescription, list_steps
 from tz_ps_workflow._reports import Report, ReportRow
 from tz_ps_workflow._run import WorkflowRun
+from tz_ps_workflow._series import HourlySeries
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow._step_types import (
@@ -82,6 +83,7 @@ from tz_ps_workflow.errors import (
     StopConditionInForEachError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
+    TimestepsMismatchError,
     TypeMismatchError,
     UnannouncedStepModuleError,
     UndeclaredFrameworkError,
@@ -133,6 +135,7 @@ __all__ = [
     "EmptyLoopItemsError",
     "Equal",
     "Finished",
+    "HourlySeries",
     "FrameworkMismatchError",
     "InvalidBranchValuesError",
     "InvalidExpressionError",
@@ -185,6 +188,7 @@ __all__ = [
     "StopConditionInForEachError",
     "StoredModuleChangedError",
     "StoredModuleNotFoundError",
+    "TimestepsMismatchError",
     "TypeMismatchError",
     "UndeclaredFrameworkError",
     "UnannouncedStepModuleError",

@@ -26,6 +26,7 @@ from tz_ps_models.values import is_series_value
 from tz_ps_runner import RunWritingResultsError, SolveRun
 
 from tz_ps_composer import ComponentHandle, Network, Project
+from tz_ps_composer.save_refusal import set_save_refusal
 from tz_ps_workflow._branch_results import BranchResults
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._constraints import (
@@ -424,10 +425,12 @@ def save(
     only while the version it names is still current. Answers the version it saved."""
     current = get_current_step()
     authored_by = AuthoringStep(workflow_run_id=current.workflow_run_id, step_key=current.step_key)
-    if as_new_version_of is not None and as_new_network is None:
-        return _save_as_new_version(net, as_new_version_of, title, authored_by)
-    if as_new_network is not None and as_new_version_of is None:
-        return _save_as_new_network(net, as_new_network, title, authored_by)
+    # The engine refuses a save for the length of every step; this is the one that writes.
+    with set_save_refusal(None):
+        if as_new_version_of is not None and as_new_network is None:
+            return _save_as_new_version(net, as_new_version_of, title, authored_by)
+        if as_new_network is not None and as_new_version_of is None:
+            return _save_as_new_network(net, as_new_network, title, authored_by)
     raise SaveTargetError("save takes exactly one of as_new_version_of and as_new_network")
 
 

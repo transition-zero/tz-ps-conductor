@@ -554,6 +554,13 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   last kind out. `add_step` checks none of these, so a workflow can be built and written
   before its package is installed. `tz_ps_testing` announces `tz_ps_testing.workflow_steps`,
   and the workflow tests install a package of their own with `install_step_package`.
+- **A step package does not re-export its steps, or a step Enum, from its root.** A
+  generated module imports a name from the shortest module that holds it
+  (`_modules.find_public_module`), and the parser admits only a module that a
+  `tz_ps_workflow.steps` entry point announces. A root that re-exports `Technology`
+  makes the generator write `from tz_ps_workflow_supply import Technology`, and every run of
+  that workflow fails before its first step with `NotGeneratedCodeError`.
+  `tz_ps_workflow` keeps its own steps out of its root for the same reason.
 - **`@step` wraps the function**, and `functools.wraps` keeps the `__module__` and
   `__name__` the generated module imports it by. A call with `id=` is a step of the active
   run, and one outside a run raises `StepOutsideRunError`; a call with no `id` is a plain
@@ -642,6 +649,21 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   step's module, the module imports cleanly, and the installed step's version is the one
   `WorkflowRunRequest.steps` recorded or newer (`StepRegistry.can_run`). SQLite revision 0014
   adds the beats, the run's `executor_id` and its `steps`.
+- **No step writes a network version but the built-in `save`.** The engine wraps every
+  step call in `tz_ps_composer.save_refusal.set_save_refusal`, and every `Project` call
+  that writes a version raises `NetworkSaveRefusedError` while a reason is set: the three
+  save paths, and `restore_version`, `update_components`, `write_series`,
+  `update_constraints`, `update_derived_values` and `slice_timesteps`. A step reaches all
+  of them through `net.project`, so a new write path on `Project` needs the same guard.
+  `restore_version` takes it after its current-version early return, because restoring the
+  current version writes nothing. The `save` step lifts the refusal with
+  `set_save_refusal(None)` around its own write (epic #1440, decision 7).
+- **The save refusal stops an accidental write, not a deliberate one.** Two ways past it,
+  and neither is a fault to fix. The slot is a context variable, so it reaches an
+  `asyncio.to_thread` call and not a bare `threading.Thread` a step starts. And
+  `set_save_refusal` is public, so a step can clear the refusal around a write of its own.
+  A private token would not close that: step code can read whatever token the module
+  holds. A step library must do neither.
 - **`run.cancel()` stops a run before its next step, and stops the solve it runs now**
   (#966 decision 5, refined by decision 6 of #1439).
   `WorkflowRunStore.record_cancel(run_id, since)` marks a live run, and the engine reads the
