@@ -5,12 +5,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
 import {
 	getListProjectsQueryKey,
-	getListProjectsQueryOptions,
 	useCreateProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import {
+	allProjectsQueryOptions,
+	nextProjectName,
+} from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
-import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -62,18 +64,16 @@ function NewProjectForm({
 	const createProject = useCreateProject();
 	const [taken, setTaken] = useState(false);
 	const [problem, setProblem] = useState<string>();
-	const projects = useQuery(getListProjectsQueryOptions({ limit: 200 }));
+	const projects = useQuery(allProjectsQueryOptions());
+	const suggestion = projects.data
+		? nextProjectName(
+				t`New Project`,
+				projects.data.items.map((project) => project.name),
+			)
+		: "";
 
 	const form = useForm({
-		defaultValues: {
-			name: projects.data
-				? nextProjectName(
-						t`Project`,
-						projects.data.items.map((project) => project.name),
-					)
-				: "",
-			description: "",
-		},
+		defaultValues: { name: "", description: "" },
 		onSubmit: async ({ value }) => {
 			setProblem(undefined);
 			onSubmittingChange(true);
@@ -87,14 +87,20 @@ function NewProjectForm({
 				});
 				toast.add({ title: t`${name} created`, type: "success" });
 				onDone();
-				void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
+				void queryClient.invalidateQueries({
+					queryKey: getListProjectsQueryKey(),
+				});
 				void navigate({
 					to: "/projects/$project",
 					params: { project: created.name },
 				});
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 409)
-					setTaken(form.state.values.name.trim() === name);
+				if (
+					error instanceof ApiError &&
+					error.status === 409 &&
+					form.state.values.name.trim() === name
+				)
+					setTaken(true);
 				else
 					setProblem(
 						problemOf(error)?.detail ??
@@ -105,6 +111,11 @@ function NewProjectForm({
 			}
 		},
 	});
+
+	useEffect(() => {
+		if (!form.getFieldMeta("name")?.isDirty)
+			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
+	}, [form, suggestion]);
 
 	const submit = () => {
 		if (!form.state.isSubmitting && form.state.values.name.trim() !== "")
@@ -139,7 +150,6 @@ function NewProjectForm({
 							id="new-project-name"
 							required
 							value={field.state.value}
-							placeholder={t`Vietnam power transition`}
 							aria-invalid={taken}
 							aria-describedby={taken ? "new-project-name-error" : undefined}
 							onBlur={field.handleBlur}
@@ -209,14 +219,4 @@ function NewProjectForm({
 			</form.Subscribe>
 		</form>
 	);
-}
-
-function nextProjectName(base: string, names: readonly string[]) {
-	const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	const pattern = new RegExp(`^${escaped} (\\d+)$`, "i");
-	const numbers = names.flatMap((name) => {
-		const match = pattern.exec(name.trim());
-		return match ? [Number(match[1])] : [];
-	});
-	return `${base} ${Math.max(0, ...numbers) + 1}`;
 }
