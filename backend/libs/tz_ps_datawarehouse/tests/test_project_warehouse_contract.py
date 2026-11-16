@@ -22,7 +22,6 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ProjectNotFoundError,
     ProjectWarehouse,
-    ReservedProjectError,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
@@ -134,33 +133,20 @@ def test_the_listed_reserved_project_is_the_record_get_answers(
     assert listed == [found]
 
 
-def test_creating_the_reserved_project_is_refused(projects: ProjectWarehouse) -> None:
-    # Act / Assert
-    with pytest.raises(ReservedProjectError):
-        projects.create(ProjectModel(name="", description="mine now"))
-
-
-def test_updating_the_reserved_project_is_refused(projects: ProjectWarehouse) -> None:
-    # Arrange
-    projects.get("")
-
-    # Act / Assert
-    with pytest.raises(ReservedProjectError):
-        projects.update(ProjectModel(name="", description="mine now"))
-
-
-def test_deleting_the_reserved_project_is_refused_and_leaves_it(
-    projects: ProjectWarehouse,
-) -> None:
-    # Arrange
-    projects.get("")
-
+def test_the_unassigned_project_takes_a_description(projects: ProjectWarehouse) -> None:
     # Act
-    with pytest.raises(ReservedProjectError):
-        projects.delete("")
+    updated = projects.update(ProjectModel(name="", description="old work"))
 
     # Assert
-    assert projects.get("").project.name == ""
+    assert updated.project.description == "old work"
+    assert projects.get("").project.description == "old work"
+
+
+def test_the_unassigned_project_can_be_deleted_when_it_holds_no_networks(
+    projects: ProjectWarehouse,
+) -> None:
+    # Act
+    projects.delete("")
 
 
 def _long_values(offset: float = 0.0) -> tuple[float, ...]:
@@ -486,21 +472,32 @@ class TestARefusedRenameMovesNothing:
         # Assert
         assert _read_everything(projects, networks) == before
 
-    @pytest.mark.parametrize(("old", "new"), [("", "zenith"), ("acme", "")])
-    def test_the_reserved_project_on_either_side(
+    def test_the_unassigned_project_is_renamed_with_its_networks(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        networks.add(_network("", "baseline"), "create network")
+
+        # Act
+        renamed = projects.rename("", "Legacy")
+
+        # Assert
+        assert renamed.project.name == "Legacy"
+        assert networks.list("Legacy") == [NetworkKey(project="Legacy", name="baseline")]
+        assert networks.list("") == []
+
+    def test_a_project_is_not_renamed_to_the_empty_name(
         self,
         projects: ProjectWarehouse,
         networks: NetworkWarehouse,
         acme: ProjectRecord,
-        old: str,
-        new: str,
     ) -> None:
         # Arrange
         before = _read_everything(projects, networks)
 
         # Act
-        with pytest.raises(ReservedProjectError):
-            projects.rename(old, new)
+        with pytest.raises(ValueError):
+            projects.rename("acme", "")
 
         # Assert
         assert _read_everything(projects, networks) == before
@@ -601,18 +598,17 @@ class TestDeleteWithItsNetworks:
         with pytest.raises(ProjectNotFoundError):
             projects.delete("ghost", cascade=True)
 
-    def test_the_reserved_project_is_refused_and_keeps_its_networks(
+    def test_the_unassigned_project_is_deleted_with_its_networks(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse
     ) -> None:
         # Arrange
         networks.add(_network("", "baseline"), "create network")
 
         # Act
-        with pytest.raises(ReservedProjectError):
-            projects.delete("", cascade=True)
+        projects.delete("", cascade=True)
 
         # Assert
-        assert networks.list("") == [NetworkKey(project="", name="baseline")]
+        assert networks.list("") == []
 
     @pytest.mark.usefixtures("needs_series")
     def test_the_name_can_be_created_again_and_starts_empty(

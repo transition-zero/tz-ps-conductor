@@ -40,7 +40,6 @@ from tz_ps_datawarehouse.warehouse import (
     RESERVED_PROJECT,
     ProjectWarehouse,
     find_renamed_project,
-    validate_not_reserved,
     validate_renameable,
 )
 
@@ -81,6 +80,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
         validate_renameable(logger, old, new_name, description)
+        self._create_the_project_if_unassigned(old)
         if old == new_name:
             current = self.get(old)
             if description is None or description == current.project.description:
@@ -151,7 +151,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return build_project_record_path(self._root, name)
 
     def create(self, project: ProjectModel) -> ProjectRecord:
-        validate_not_reserved(logger, project.name)
         self._finish_every_pending_rename(project.name)
         path = self._build_record_path(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.
@@ -175,7 +174,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
             yield path
 
     def update(self, project: ProjectModel) -> ProjectRecord:
-        validate_not_reserved(logger, project.name)
+        self._create_the_project_if_unassigned(project.name)
         self._finish_every_pending_rename(project.name)
         with self._hold_existing_record(project.name) as path:
             existing = self._read(path)
@@ -188,8 +187,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def _write_record(
         self, project: ProjectModel, *, created_at: datetime, updated_at: datetime
     ) -> StoredProject:
-        """Carries no reserved-project guard: the mirror publishes the reserved project's
-        materialise through here, so a guard belongs on the public methods only."""
         payload = {
             "created_at": created_at.isoformat(),
             "updated_at": updated_at.isoformat(),
@@ -255,7 +252,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 raise_logged(logger, CorruptRecordError(path), unreadable)
 
     def delete(self, name: str, *, cascade: bool = False) -> None:
-        validate_not_reserved(logger, name)
+        self._create_the_project_if_unassigned(name)
         self._finish_every_pending_rename(name)
         while not self._delete_unless_a_rename_is_pending(name, cascade=cascade):
             self._finish_every_pending_rename(name)
@@ -297,6 +294,10 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         name = get_existing_project_name(self.exists, project, log=logger)
         return self._networks.read_records_in_project(name)
+
+    def _create_the_project_if_unassigned(self, name: str) -> None:
+        if name == RESERVED_PROJECT:
+            self.get(RESERVED_PROJECT)
 
     def _create_the_reserved_project_if_absent(self) -> None:
         """The reserved project exists by definition but is written on first read, so a

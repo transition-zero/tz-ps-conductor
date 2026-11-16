@@ -20,7 +20,6 @@ from tz_ps_datawarehouse import (
     CorruptRecordError,
     NetworkNotFoundError,
     ProjectNotFoundError,
-    ReservedProjectError,
     SolveResult,
     VersionNotFoundError,
 )
@@ -723,13 +722,6 @@ class TestProjectCreate:
     def test_create_stores_the_project(self, project_warehouse: GitJsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Acme's networks"))
         assert project_warehouse.get("acme").project.description == "Acme's networks"
-
-    def test_refuses_creating_the_unassigned_project_explicitly(
-        self, project_warehouse: GitJsonProjectWarehouse
-    ) -> None:
-        with pytest.raises(ReservedProjectError):
-            project_warehouse.create(_project(name="", description="catch-all"))
-        assert project_warehouse.get("").project.description == ""
 
 
 class TestProjectUpdate:

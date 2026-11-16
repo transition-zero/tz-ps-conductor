@@ -162,7 +162,6 @@ tz_ps_http.app:_handle_unexpected
 tz_ps_http.app:_network_not_solved
 tz_ps_http.app:_no_such_run
 tz_ps_http.app:_relocate
-tz_ps_http.app:_reserved_project
 tz_ps_http.app:_results_cannot_be_read
 tz_ps_http.app:_series_in_the_way
 tz_ps_http.app:_set_openapi_description.openapi

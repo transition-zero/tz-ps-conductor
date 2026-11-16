@@ -22,7 +22,6 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
-    ReservedProjectError,
     SolveResult,
     VersionNotFoundError,
 )
@@ -141,13 +140,6 @@ class TestProjectCreate:
         written = list_project_record_paths(tmp_path)
         assert {file.parent.parent for file in written} == {tmp_path / "projects"}
         assert project_warehouse.get(traversal).project.name == traversal
-
-    def test_refuses_creating_the_unassigned_project_explicitly(
-        self, project_warehouse: JsonProjectWarehouse
-    ) -> None:
-        with pytest.raises(ReservedProjectError):
-            project_warehouse.create(_project(name="", description="catch-all"))
-        assert project_warehouse.get("").project.description == ""
 
 
 class TestProjectEnvelope:

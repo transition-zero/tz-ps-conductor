@@ -713,29 +713,48 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 422
     And the problem is a "validation-failed"
 
-  Scenario: The unassigned project refuses a description
+  Scenario: The unassigned project takes a description
     Given a running API against an empty warehouse
     When project "_unassigned" is described as "2030 pathways"
-    Then the API answers 409
-    And the problem is a "reserved-project"
+    Then the API answers 200
+    And the project body names "_unassigned"
+    And the project reports description "2030 pathways"
     And no response named the project by its stored empty name
 
-  Scenario: The unassigned project refuses deletion
+  Scenario Outline: The unassigned project is renamed with its networks on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    Then the API answers 201
+    When project "_unassigned" is renamed to "Legacy"
+    Then the API answers 200
+    And the project body names "Legacy"
+    And the Content-Location header reads "/api/projects/Legacy"
+    When the networks of "Legacy" are listed
+    Then the listing names network "baseline"
+    When network "baseline" of "_unassigned" is fetched
+    Then the API answers 404
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: The unassigned project is deleted with its networks
     Given a running API against an empty warehouse
-    When project "_unassigned" is deleted
-    Then the API answers 409
-    And the problem is a "reserved-project"
-    And no response named the project by its stored empty name
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    Then the API answers 201
+    When project "_unassigned" is deleted with its networks
+    Then the API answers 204
+    When network "baseline" of "_unassigned" is fetched
+    Then the API answers 404
 
-  # The reserved-project guard comes first: emptying the project would not make the
-  # delete succeed, so it is not refused for holding networks.
-  Scenario: The unassigned project holding networks refuses deletion as reserved
+  Scenario: The unassigned project holding networks refuses deletion without cascade
     Given a running API against an empty warehouse
     When network "baseline" is created in "_unassigned" on the "pypsa" framework
     Then the API answers 201
     When project "_unassigned" is deleted
     Then the API answers 409
-    And the problem is a "reserved-project"
+    And the problem is a "project-has-networks"
 
   Scenario: A warehouse nothing has touched lists the unassigned project
     Given a running API against an empty warehouse

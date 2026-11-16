@@ -9,7 +9,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import ReservedProjectError
 from tz_ps_models import ObjectKey, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import (
     RUN_PROJECT,
@@ -338,19 +337,19 @@ def test_a_project_that_does_not_exist_is_refused_before_anything_runs(
     assert get_workflow_run_store().list_unowned_runs(since=math.inf) == []
 
 
-def test_the_unassigned_project_is_refused_before_anything_runs(
-    steps: types.ModuleType,
-) -> None:
+def test_a_run_in_the_unassigned_project_succeeds(steps: types.ModuleType, tmp_path: Path) -> None:
     # Arrange
-    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+    workflow = (
+        _start_workflow()
+        .add_step("add", steps.add_one, Var("start"))
+        .add_step("write", steps.write, path=Var("path"))
+    )
 
     # Act
-    with pytest.raises(ReservedProjectError, match="''"):
-        workflow.run(project="", start=1.0, path="out.txt")
+    run = get_finished_run(workflow.run(project="", start=1.0, path=str(tmp_path / "out.txt")))
 
     # Assert
-    assert _list_stored_modules() == []
-    assert get_workflow_run_store().list_unowned_runs(since=math.inf) == []
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
 
 
 def test_a_value_of_another_type_is_refused(steps: types.ModuleType) -> None:

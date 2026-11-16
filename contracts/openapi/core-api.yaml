@@ -4108,8 +4108,7 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The new name is taken (`project-exists`), or the project is the reserved
-            unassigned project (`reserved-project`).
+            The new name is taken (`project-exists`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -4164,8 +4163,7 @@ paths:
         '409':
           description: >-
             The project still holds networks and `cascade` is not true
-            (`project-has-networks`), or is the reserved unassigned project
-            (`reserved-project`), which is refused first.
+            (`project-has-networks`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

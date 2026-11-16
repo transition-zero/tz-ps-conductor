@@ -13,7 +13,6 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
-    ReservedProjectError,
     StorageConfig,
     build_warehouse,
 )
@@ -589,14 +588,16 @@ class TestList:
         assert [project.name for project in found] == ["", "acme"]
 
 
-class TestTheReservedProject:
-    def test_it_refuses_a_description(self) -> None:
+class TestTheUnassignedProject:
+    def test_it_takes_a_description(self) -> None:
         # Arrange
         project = Project.get("")
 
-        # Act / Assert
-        with pytest.raises(ReservedProjectError):
-            project.update_description("mine now")
+        # Act
+        project.update_description("old work")
+
+        # Assert
+        assert Project.get("").description == "old work"
 
     def test_it_is_reserved(self) -> None:
         # Act

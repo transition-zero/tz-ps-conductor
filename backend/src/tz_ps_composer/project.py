@@ -174,16 +174,14 @@ class Project:
         return self.record.updated_at
 
     def update_description(self, text: str) -> None:
-        """Raises ProjectNotFoundError if the project no longer exists, and
-        ReservedProjectError for the reserved unassigned project."""
+        """Raises ProjectNotFoundError if the project no longer exists."""
         self._record = self._warehouse.projects.update(
             ProjectModel(name=self.name, description=text)
         )
 
     def rename(self, new: str, *, description: str | None = None) -> None:
         """``description=None`` keeps the description. Raises ProjectNotFoundError if the
-        project is gone, ProjectAlreadyExistsError if ``new`` is taken, and
-        ReservedProjectError for the reserved unassigned project."""
+        project is gone, ProjectAlreadyExistsError if ``new`` is taken."""
         self._record = self._warehouse.projects.rename(self.name, new, description=description)
         self._name = self._record.project.name
 
@@ -191,7 +189,7 @@ class Project:
         """``cascade`` deletes every network filed under it first; without it, raises
         ProjectHasNetworksError if any are (``delete_network`` removes one). Runs that
         solved those networks keep their records, and their results are no longer
-        readable. Raises ReservedProjectError for the reserved unassigned project."""
+        readable."""
         self._warehouse.projects.delete(self.name, cascade=cascade)
 
     def rename_network(
