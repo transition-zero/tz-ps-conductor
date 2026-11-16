@@ -39,7 +39,7 @@ async function openDialog({ keepName = false } = {}) {
 	return { ...rendered, dialog };
 }
 
-test("the name starts as the next free Project number", async () => {
+test("the name starts as the next free New Project number", async () => {
 	// Arrange
 	const named = (names: string[]) => ({
 		...empty,
@@ -48,7 +48,7 @@ test("the name starts as the next free Project number", async () => {
 	});
 	server.use(
 		getListProjectsMockHandler(
-			named(["Project 2", "project 7", "Project 9a", "Vietnam"]),
+			named(["New Project 2", "new project 7", "New Project 9a", "Vietnam"]),
 		),
 	);
 
@@ -56,8 +56,59 @@ test("the name starts as the next free Project number", async () => {
 	const { dialog } = await openDialog({ keepName: true });
 
 	// Assert
-	expect(dialog.getByLabelText("Name")).toHaveValue("Project 8");
+	expect(dialog.getByLabelText("Name")).toHaveValue("New Project 8");
 	expect(dialog.getByRole("button", { name: "Create project" })).toBeEnabled();
+});
+
+test("a name suggested after a slow read still fills the field once the description is typed in", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	await renderWithRouter({ initialLocation: "/" });
+	server.use(
+		getListProjectsMockHandler(async () => {
+			await answered;
+			return empty;
+		}),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "New project" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New project" }),
+	);
+	await userEvent.type(dialog.getByLabelText("Description"), "Coal exit");
+
+	// Act
+	answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("New Project 1"),
+	);
+	expect(dialog.getByRole("button", { name: "Create project" })).toBeEnabled();
+});
+
+test("the suggested name counts the projects past the first page of 200", async () => {
+	// Arrange
+	const names = Array.from({ length: 201 }, (_, i) => `New Project ${i + 1}`);
+	server.use(
+		getListProjectsMockHandler(({ request }) => {
+			const offset = Number(new URL(request.url).searchParams.get("offset"));
+			const items = names
+				.slice(offset, offset + 200)
+				.map((name) => getGetProjectResponseMock({ name }));
+			return { items, total: names.length, limit: 200, offset };
+		}),
+	);
+
+	// Act
+	const { dialog } = await openDialog({ keepName: true });
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("New Project 202"),
+	);
 });
 
 test("Cancel discards what was typed, so the dialog opens fresh", async () => {
@@ -77,7 +128,7 @@ test("Cancel discards what was typed, so the dialog opens fresh", async () => {
 	const reopened = within(
 		await screen.findByRole("dialog", { name: "New project" }),
 	);
-	expect(reopened.getByLabelText("Name")).toHaveValue("Project 1");
+	expect(reopened.getByLabelText("Name")).toHaveValue("New Project 1");
 	expect(reopened.getByLabelText("Description")).toHaveValue("");
 });
 
@@ -210,7 +261,7 @@ test("the dialog stays open while the project is being created, and one request 
 	expect(posts).toBe(1);
 });
 
-test("a taken name answered after the name changed does not mark the new name", async () => {
+test("a taken name answered after the name changed shows the refusal, not on the new name", async () => {
 	// Arrange
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
@@ -238,12 +289,9 @@ test("a taken name answered after the name changed does not mark the new name", 
 	answer();
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			dialog.getByRole("button", { name: "Create project" }),
-		).toBeEnabled(),
-	);
+	expect(await dialog.findByRole("alert")).toHaveTextContent("taken");
 	expect(name).toBeValid();
+	expect(name).toHaveValue("Thailand");
 });
 
 test("a taken name shows its error on the name field and keeps what was typed", async () => {
