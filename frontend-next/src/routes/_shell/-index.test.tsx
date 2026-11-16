@@ -653,3 +653,94 @@ test("a failed network read shows its detail in Networks alone", async () => {
 		await (await section("Projects")).findByRole("link", { name: /^gb/ }),
 	).toBeVisible();
 });
+
+test("a first visit shows how to build a first network, with the header's buttons and no sections", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			page([project("_unassigned", { network_count: 0 })]),
+		),
+		getListRunsMockHandler(page([run("orphan", "succeeded", 1)])),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Build your first network" }),
+	).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: "Import a network" }),
+	).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Blank network" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "New network" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "New project" })).toBeVisible();
+	for (const name of ["Recent runs", "Projects", "Networks"])
+		expect(screen.queryByRole("region", { name })).toBeNull();
+});
+
+test("a failed network read over no projects shows Networks and its detail, not the first visit", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			page([project("_unassigned", { network_count: 0 })]),
+		),
+		http.get("*/networks", () =>
+			HttpResponse.json(
+				{ title: "Server error", status: 500, detail: "No networks today." },
+				{ status: 500 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(
+		await (await section("Networks")).findByText("No networks today."),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("heading", { name: "Build your first network" }),
+	).toBeNull();
+});
+
+test("a failed project read over no networks shows Projects and its detail, not the first visit", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects", () =>
+			HttpResponse.json(
+				{ title: "Server error", status: 500, detail: "No projects today." },
+				{ status: 500 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(
+		await (await section("Projects")).findByText("No projects today."),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("heading", { name: "Build your first network" }),
+	).toBeNull();
+});
+
+test("a project with no networks shows Projects, not the first visit", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(page([project("gb", { network_count: 0 })])),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(await screen.findByRole("region", { name: "Projects" })).toBeVisible();
+	expect(
+		screen.queryByRole("heading", { name: "Build your first network" }),
+	).toBeNull();
+});

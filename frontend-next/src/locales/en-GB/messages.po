@@ -7,6 +7,10 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
+#: src/features/home/start-cards.tsx
+msgid ".nc file"
+msgstr ".nc file"
+
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
@@ -120,12 +124,17 @@ msgid "Blank"
 msgstr "Blank"
 
 #: src/features/home/new-network-button.tsx
+#: src/features/home/start-cards.tsx
 msgid "Blank network"
 msgstr "Blank network"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
+
+#: src/features/home/start-cards.tsx
+msgid "Build your first network"
+msgstr "Build your first network"
 
 #: src/features/networks/networks-table.tsx
 msgid "Buses"
@@ -243,6 +252,10 @@ msgstr "Does not contain"
 msgid "Does not equal"
 msgstr "Does not equal"
 
+#: src/features/home/start-cards.tsx
+msgid "Empty network"
+msgstr "Empty network"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Ends with"
 msgstr "Ends with"
@@ -337,6 +350,10 @@ msgstr "Home"
 #: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
+
+#: src/features/home/start-cards.tsx
+msgid "Import a network"
+msgstr "Import a network"
 
 #: src/features/home/new-network-button.tsx
 msgid "Import a network…"

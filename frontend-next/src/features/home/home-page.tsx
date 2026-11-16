@@ -1,16 +1,25 @@
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { useScrolledPast } from "@/hooks/use-scrolled-past";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { FolderPlusIcon } from "@/ui/icons";
 import { NewNetworkButton } from "./new-network-button";
-import { RecentNetworks } from "./recent-networks";
-import { RecentProjects } from "./recent-projects";
+import { RecentNetworks, recentNetworksQueryOptions } from "./recent-networks";
+import { RecentProjects, recentProjectsQueryOptions } from "./recent-projects";
 import { RecentRuns } from "./recent-runs";
+import { StartCards } from "./start-cards";
+import { isShownProject } from "./utils";
 
 export function HomePage() {
 	const { t } = useLingui();
 	const scrolledPast = useScrolledPast();
+	const networks = useQuery(recentNetworksQueryOptions()).data;
+	const projects = useQuery(recentProjectsQueryOptions()).data;
+	const firstVisit =
+		networks?.items.length === 0 &&
+		projects !== undefined &&
+		!projects.items.some(isShownProject);
 
 	return (
 		<div>
@@ -41,9 +50,15 @@ export function HomePage() {
 				</div>
 			</header>
 			<div className="mx-auto flex max-w-7xl flex-col gap-10 px-8 pb-8">
-				<RecentRuns />
-				<RecentProjects />
-				<RecentNetworks />
+				{firstVisit ? (
+					<StartCards />
+				) : (
+					<>
+						<RecentRuns />
+						<RecentProjects />
+						<RecentNetworks />
+					</>
+				)}
 			</div>
 		</div>
 	);
