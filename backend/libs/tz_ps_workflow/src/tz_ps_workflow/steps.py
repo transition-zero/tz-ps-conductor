@@ -371,14 +371,19 @@ async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
     """Waits for the network run, and cancels it when the workflow run is cancelled, so a
     cancel does not wait out a long solve (decision 6 of #1439)."""
     solving = asyncio.ensure_future(_run_to_its_end(run))
-    while True:
-        await asyncio.wait({solving}, timeout=_CANCEL_POLL_SECONDS)
-        if solving.done():
-            await solving
-            return
-        if await asyncio.to_thread(current.is_cancel_requested):
-            await _cancel_the_solve(solving, run, current.step_key)
-            return
+    try:
+        while True:
+            await asyncio.wait({solving}, timeout=_CANCEL_POLL_SECONDS)
+            if solving.done():
+                await solving
+                return
+            if await asyncio.to_thread(current.is_cancel_requested):
+                await _cancel_the_solve(solving, run, current.step_key)
+                return
+    finally:
+        # ``asyncio.wait`` does not stop the task it watches, so a cancel of this step from
+        # outside, such as a take-over, would leave the solve task polling the runner.
+        solving.cancel()
 
 
 async def _cancel_the_solve(solving: Awaitable[None], run: SolveRun, step_key: str) -> None:
