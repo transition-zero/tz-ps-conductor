@@ -55,6 +55,9 @@ interface SharedProps {
 	objective?: readonly number[];
 }
 
+// The bulk calculator may not write until the read it scales by has answered.
+export type WeightingsRead = "loading" | "failed";
+
 export interface CostCalculatorProps extends SharedProps {
 	current: string;
 	overnightCostSet: boolean;
@@ -87,6 +90,7 @@ export interface BulkCostCalculatorProps extends SharedProps {
 	lengthLabel?: string;
 	maxHoursLabel?: string;
 	onApply: (writes: readonly BulkWrite[]) => void;
+	weightingsRead?: WeightingsRead;
 }
 
 type Target =
@@ -582,7 +586,9 @@ function Calculator({
 	const canUse =
 		many === undefined
 			? usable !== undefined
-			: plan !== undefined && plan.writes.length > 0;
+			: plan !== undefined &&
+				plan.writes.length > 0 &&
+				many.weightingsRead === undefined;
 
 	const use = () => {
 		if (!canUse) {
@@ -837,9 +843,19 @@ function Calculator({
 						Replaces {replaces}
 					</span>
 				)}
-				<Button type="button" size="sm" disabled={!canUse} onClick={use}>
-					{many === undefined ? "Use" : `Apply to ${many.rows.length} selected`}
-				</Button>
+				<FieldControl
+					error={
+						many?.weightingsRead === "failed"
+							? "The objective weightings could not be read."
+							: undefined
+					}
+				>
+					<Button type="button" size="sm" disabled={!canUse} onClick={use}>
+						{many === undefined
+							? "Use"
+							: `Apply to ${many.rows.length} selected`}
+					</Button>
+				</FieldControl>
 			</div>
 		</div>
 	);

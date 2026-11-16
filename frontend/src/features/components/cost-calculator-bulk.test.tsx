@@ -8,7 +8,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { generateTimesteps } from "#/features/networks/timesteps";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -97,9 +97,11 @@ const HOURLY_YEAR = generateTimesteps({
 function arrange({
 	timesteps = HOURLY_YEAR,
 	objective = 1,
+	weightings = "read",
 }: {
 	timesteps?: string[];
 	objective?: number;
+	weightings?: "read" | "pending" | "failing";
 } = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-8",
@@ -131,10 +133,20 @@ function arrange({
 			version_id: "v-8",
 			series: { links: { capital_cost: { L7: 3 } } },
 		}),
-		getGetNetworkSnapshotWeightingsMockHandler({
-			version_id: "v-8",
-			weightings: { objective: timesteps.map(() => objective) },
-		}),
+		weightings === "read"
+			? getGetNetworkSnapshotWeightingsMockHandler({
+					version_id: "v-8",
+					weightings: { objective: timesteps.map(() => objective) },
+				})
+			: http.get(
+					"*/projects/:project/networks/:name/snapshot-weightings",
+					async () => {
+						if (weightings === "pending") {
+							await delay("infinite");
+						}
+						return HttpResponse.json({ title: "Failed" }, { status: 500 });
+					},
+				),
 	);
 }
 
@@ -304,6 +316,37 @@ test("on a 3-hourly axis weighted 3, every selected link gets the full-year cost
 			L2: { capital_cost: 130102.87016055314 },
 		}),
 	);
+});
+
+test("Apply stays off while the objective weightings are being read", async () => {
+	// Arrange
+	await renderLinks({ weightings: "pending" });
+	await select("L1", "L2");
+	const panel = await openCalculator();
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	expect(
+		panel.getByRole("button", { name: "Apply to 2 selected" }),
+	).toBeDisabled();
+	expect(patches()).toEqual({});
+});
+
+test("Apply stays off and says so when the objective weightings could not be read", async () => {
+	// Arrange
+	await renderLinks({ weightings: "failing" });
+	await select("L1", "L2");
+	const panel = await openCalculator();
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	const apply = panel.getByRole("button", { name: "Apply to 2 selected" });
+	await waitFor(() => expect(apply).toHaveAccessibleDescription(/weightings/));
+	expect(apply).toBeDisabled();
 });
 
 test("the panel warns how many selected links have an overnight cost set", async () => {

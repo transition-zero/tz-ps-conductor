@@ -604,6 +604,13 @@ export function ComponentTypeGridPage({
 										: { maxHoursLabel: costMaxHours.display_name })}
 									timesteps={networkRead.timesteps ?? NONE}
 									objective={weightings.data?.weightings.objective}
+									{...(weightings.data !== undefined
+										? {}
+										: {
+												weightingsRead: weightings.isError
+													? "failed"
+													: "loading",
+											})}
 									onApply={(writes) => {
 										const values = new Map(
 											writes.map(({ key, value }) => [key, value]),
