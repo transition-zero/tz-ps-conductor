@@ -830,6 +830,31 @@ function filledSameWay(
  * `column` they include what its own gaps and ends needed; without one, only what holds
  * for the whole file.
  */
+// True where every timestep takes the source's own value at it: nothing converted,
+// matched, filled, held, merged or left out.
+export function isExactFit(fit: Fit, column: FittedColumn): boolean {
+	const { file } = fit;
+	const untouched =
+		column.filled === 0 &&
+		column.empty === 0 &&
+		column.heldStart === 0 &&
+		column.heldEnd === 0 &&
+		file.repeated.length === 0;
+	if (file.kind === "labels") {
+		return untouched && file.offAxis === 0;
+	}
+	return (
+		untouched &&
+		file.zones.length === 0 &&
+		!file.yearsDiffer &&
+		file.fromFebruary28.length === 0 &&
+		file.leftOutLeapDays.length === 0 &&
+		file.missing.length === 0 &&
+		!file.finer &&
+		file.outside === 0
+	);
+}
+
 export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	const { file, choices } = fit;
 	const the = fit.source === undefined ? "the file" : "the source network";

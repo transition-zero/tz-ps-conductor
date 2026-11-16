@@ -305,22 +305,12 @@ test.each([
 	[
 		"an uneven dated axis",
 		["2030-01-01T00:00", "2030-01-02T00:00", "2030-01-09T00:00"],
-		[
-			"utc_time,pv",
-			"2030-01-01T00:00,1",
-			"2030-01-02T00:00,2",
-			"2030-01-09T00:00,3",
-		],
+		["utc_time,pv", "2030-01-01T00:00,1", "2030-01-09T00:00,3"],
 	],
 	[
 		"labels with an offset",
 		["2030-01-01T00:00+01", "2030-01-01T01:00+01", "2030-01-01T02:00+01"],
-		[
-			"utc_time,pv",
-			"2030-01-01T00:00+01,1",
-			"2030-01-01T01:00+01,2",
-			"2030-01-01T02:00+01,3",
-		],
+		["utc_time,pv", "2030-01-01T00:00+01,1", "2030-01-01T02:00+01,3"],
 	],
 ])(
 	"the preview draws the file's points on %s",
@@ -551,6 +541,32 @@ test("a file dropped anywhere on the dialog goes through the file field's extens
 	expect(dialog.queryByText("Choose a .csv file.")).not.toBeInTheDocument();
 });
 
+test("a file whose times are the network's timesteps shows no fit, and only the loaded series", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+	const writes = captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+
+	// Act
+	await choose(
+		dialog,
+		["utc_time,pv", ...HOURS.map((hour, index) => `${hour},${index}`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(
+		dialog.queryByRole("region", { name: "Fit to the network's timesteps" }),
+	).toBeNull();
+	const chart = dialog.getByRole("img", { name: "The loaded series" });
+	expect(chart).not.toHaveAttribute("data-markers");
+	expect(within(dialog.getByRole("figure")).queryByText("File")).toBeNull();
+	await userEvent.click(dialog.getByRole("button", { name: "Load 6 values" }));
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [0, 1, 2, 3, 4, 5] });
+});
+
 test("a lone numeric column with one value per timestep is read in timestep order", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
@@ -605,7 +621,7 @@ test("the Load button sits in a footer that stays in view while the dialog scrol
 	).toHaveClass("sticky", "-bottom-4");
 });
 
-test("the preview's y range fits the file's points in the visible window, not the whole file", async () => {
+test("the preview's y range fits the values in the visible window, not the whole file", async () => {
 	// Arrange
 	const hours = Array.from({ length: 120 }, (_, index) =>
 		new Date(Date.UTC(2030, 0, 1, index)).toISOString().slice(0, 16),
@@ -625,9 +641,7 @@ test("the preview's y range fits the file's points in the visible window, not th
 	);
 
 	// Assert
-	const chart = dialog.getByRole("img", {
-		name: "The file's points and the fitted series",
-	});
+	const chart = dialog.getByRole("img", { name: "The loaded series" });
 	const [, high] = String(chart.dataset.yRange).split(",").map(Number);
 	expect(high).toBeGreaterThan(2);
 	expect(high).toBeLessThan(10);
