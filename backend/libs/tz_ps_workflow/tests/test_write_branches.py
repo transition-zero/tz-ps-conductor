@@ -50,8 +50,8 @@ def grid_price_sweep(
 def sweep_branch(branch_start: Network, price: float) -> float:
     set_price_output = update_component(
         branch_start,
-        "Generator",
-        "grid",
+        component_type="Generator",
+        name="grid",
         marginal_cost=Set(price),
         id="set-price",
     )
@@ -73,8 +73,8 @@ def build_grid_price_sweep() -> Workflow:
             "set-price",
             update_component,
             BranchStart(),
-            "Generator",
-            "grid",
+            component_type="Generator",
+            name="grid",
             marginal_cost=Set(BranchValue("price")),
         )
         .add_step("solve", solve)
@@ -141,8 +141,8 @@ def test_a_branch_value_of_one_price_keeps_its_trailing_comma(tmp_path: Path) ->
         "set-price",
         update_component,
         BranchStart(),
-        "Generator",
-        "grid",
+        component_type="Generator",
+        name="grid",
         marginal_cost=Set(BranchValue("price")),
     )
     workflow = (
@@ -224,8 +224,8 @@ def _build_sweep_reading_a_variable() -> Workflow:
             "set-price",
             update_component,
             BranchStart(),
-            "Generator",
-            "grid",
+            component_type="Generator",
+            name="grid",
             marginal_cost=Set(BranchValue("price")),
             p_nom=Set(Var("grid_mw")),
         )
@@ -262,8 +262,8 @@ def _build_two_sweeps_of_one_value_name() -> Workflow:
             step_id,
             update_component,
             BranchStart(),
-            "Generator",
-            "grid",
+            component_type="Generator",
+            name="grid",
             marginal_cost=Set(BranchValue("price")),
         )
 
@@ -300,8 +300,8 @@ def test_a_branch_value_that_shares_a_variable_name_is_refused() -> None:
         "set-price",
         update_component,
         BranchStart(),
-        "Generator",
-        "grid",
+        component_type="Generator",
+        name="grid",
         marginal_cost=Set(BranchValue("price")),
     )
     workflow = (

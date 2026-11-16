@@ -125,8 +125,7 @@ def test_a_run_loads_the_version_its_reference_names(base: Network) -> None:
         )
     )
 
-    loaded = run.get_step_output("load")
-    assert isinstance(loaded, Network)
-    # A recorded output comes back through a handover, which names no version, so the
-    # version the run read shows in what the network holds.
-    assert loaded.find_component("Bus", "second") is None
+    # Only a solve keeps its network once a run ends, so the version the run read shows in
+    # the step's preview, not in a network loaded back from its handover.
+    buses = next(table for table in run.get_step_preview("load").tables if table.name == "Bus")
+    assert [row[0] for row in buses.rows] == ["bus"]
