@@ -97,6 +97,7 @@ from tz_ps_models.network import (
 from tz_ps_models.network_import import (
     ImportFailureReason,
     ImportOutcome,
+    ImportPhase,
     ImportRequest,
     ImportStatus,
     NetworkFileWarning,
@@ -393,6 +394,7 @@ __all__ = [
     "Job",
     "ImportFailureReason",
     "ImportOutcome",
+    "ImportPhase",
     "ImportRequest",
     "ImportStatus",
     "NetworkFileWarning",

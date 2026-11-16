@@ -1342,8 +1342,20 @@
       "opex": {
         "over_time": true
       },
+      "start_up_opex": {
+        "over_time": true
+      },
+      "shut_down_opex": {
+        "over_time": true
+      },
       "revenue": {
         "over_time": true
+      },
+      "congestion_rent": {
+        "over_time": true,
+        "component_types": [
+          "Line"
+        ]
       },
       "load_weighted_price": {
         "over_time": false,
@@ -1445,6 +1457,14 @@
           "position": 0,
           "end": 30,
           "message": "`load_weighted_price` takes only components of `Bus`."
+        }
+      },
+      {
+        "text": "congestion_rent(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 26,
+          "message": "`congestion_rent` takes only components of `Line`."
         }
       },
       {

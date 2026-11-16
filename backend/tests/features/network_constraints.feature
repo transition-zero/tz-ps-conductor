@@ -72,6 +72,14 @@ Feature: A network's custom constraints
     And version "replaced" of network "baseline" of "acme" is read
     Then the version body is titled "replace constraints"
 
+  Scenario: A replace of the constraints saves the title it is given
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}] titled "Add constraint cap"
+    And the version the body reports is remembered as "replaced"
+    And version "replaced" of network "baseline" of "acme" is read
+    Then the version body is titled "Add constraint cap"
+
   Scenario Outline: The constraints a network already holds write nothing on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" over 2 timesteps
