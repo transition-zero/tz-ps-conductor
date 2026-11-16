@@ -29,9 +29,11 @@ _UNACTIONABLE = (
     "have carriers which are not defined. Run n.sanitize()",
     "have zero r, which could break the linear load flow",
     "were not assigned to the network",
+    "we didn't reach the required tolerance within",
 )
-"""Fragments of PyPSA messages that tell a UI user to run a Python call, or that the
-Results show to be untrue. Such a record is dropped, not reworded. Each is specific
+"""Fragments of PyPSA messages that tell a UI user to run a Python call or read PyPSA's
+documentation, that the Results show to be untrue, or that a composer line states better.
+Such a record is dropped, not reworded. Each is specific
 enough to leave PyPSA's undefined-bus and zero-reactance warnings, which a user can act on."""
 
 
