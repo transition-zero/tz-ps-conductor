@@ -156,6 +156,7 @@ export * from './ifNoneMatchParameter.ts';
 export * from './importFailureReason.ts';
 export * from './importNetworkBody.ts';
 export * from './importNetworkParams.ts';
+export * from './importPhase.ts';
 export * from './importStatus.ts';
 export * from './incomingReference.ts';
 export * from './listAllNetworksParams.ts';

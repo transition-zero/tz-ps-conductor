@@ -16,6 +16,12 @@ class ImportStatus(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class ImportPhase(StrEnum):
+    READING = "reading"
+    SAVING = "saving"
 
 
 class ImportFailureReason(StrEnum):
@@ -152,6 +158,7 @@ class NetworkImport(BaseModel):
     request: ImportRequest
     status: ImportStatus
     created_at: datetime
+    phase: ImportPhase | None = None
     workflow_id: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None

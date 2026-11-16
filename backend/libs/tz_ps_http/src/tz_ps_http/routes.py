@@ -3543,6 +3543,25 @@ def get_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schema
     return _build_import_resource(imports.get(import_id), imports.projects)
 
 
+@router.post(
+    "/imports/{id}:cancel",
+    operation_id="cancel_import",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.NetworkImport,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["imports"],
+    description=(
+        "Cancel a queued or running import. The import reads as `cancelled` at once; a "
+        "running one stops before its next step and deletes any network it saved, which is "
+        "why the answer is 202. Cancelling a cancelled import changes nothing. An import "
+        "that succeeded or failed, or whose saved network holds a version another write "
+        "added, is refused with 409 `import-finished`."
+    ),
+)
+def cancel_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schemas.NetworkImport:
+    return _build_import_resource(imports.cancel(import_id), imports.projects)
+
+
 _NETWORK_FILE_WARNING = "network-file-warning"
 _NETWORK_FILE_VALUE_LEFT_OUT = "network-file-value-left-out"
 
@@ -3555,6 +3574,7 @@ def _build_import_resource(
     return schemas.NetworkImport(
         id=imported.import_id,
         status=imported.status,
+        phase=imported.phase,
         project=serialize_project_name(request.project),
         name=request.name,
         framework=request.framework,
