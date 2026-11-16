@@ -617,6 +617,7 @@ test("the custom statistic editor offers every component type, and a type's resu
 			"GlobalConstraint",
 			"optimal_energy_capacityMWh",
 			"installed_energy_capacityMWh",
+			"congestion_rentcurrency",
 			"load_weighted_pricecurrency/MWh",
 			"total_timestep_weightunitless",
 		]),

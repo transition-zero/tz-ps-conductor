@@ -188,6 +188,73 @@ test("match by position from the start, holding the last value, writes the file'
 	);
 });
 
+test("a finer file takes the mean within each timestep, or the value at the timestep when chosen", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: ["2030-01-01T00:00", "2030-01-01T03:00"] });
+	const writes = captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	await choose(
+		dialog,
+		["utc_time,pv", ...HOURS.map((hour, index) => `${hour},${index}`)].join(
+			"\n",
+		),
+	);
+	expect(
+		dialog.getByText(
+			"Each timestep takes the mean of the file's values within it.",
+		),
+	).toBeInTheDocument();
+	expect(
+		dialog.getByRole("radio", { name: "Mean within the timestep" }),
+	).toBeChecked();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("radio", { name: "Value at the timestep" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Load 2 values" }));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [0, 3] });
+	expect(writes[0]?.description).toContain(
+		"Each timestep takes the file's value at its start.",
+	);
+});
+
+test("the value at the timestep is not kept when the file is replaced by one that is not finer", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: ["2030-01-01T01:00", "2030-01-01T04:00"] });
+	const writes = captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	await choose(
+		dialog,
+		["utc_time,pv", ...HOURS.map((hour, index) => `${hour},${index}`)].join(
+			"\n",
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("radio", { name: "Value at the timestep" }),
+	);
+
+	// Act
+	await choose(
+		dialog,
+		[
+			"utc_time,pv",
+			"2030-01-01T00:00,0",
+			"2030-01-01T03:00,3",
+			"2030-01-01T06:00,6",
+		].join("\n"),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Load 2 values" }));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [3, 6] });
+	expect(writes[0]?.description).not.toContain("value at its start");
+});
+
 test("a network without regular dates matches by label and offers no year choice", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: ["d1h1", "d1h2", "d1h3"] });

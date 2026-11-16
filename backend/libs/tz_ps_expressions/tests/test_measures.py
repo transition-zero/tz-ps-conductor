@@ -23,6 +23,7 @@ def test_the_first_measures_carry_their_base_units_and_dimensions() -> None:
         "start_up_opex": ("currency", ("components", "time")),
         "shut_down_opex": ("currency", ("components", "time")),
         "revenue": ("currency", ("components", "time")),
+        "congestion_rent": ("currency", ("components", "time")),
         "load_weighted_price": ("currency/MWh", ("components",)),
     }
 

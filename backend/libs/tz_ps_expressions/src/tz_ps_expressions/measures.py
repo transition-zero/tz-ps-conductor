@@ -148,6 +148,15 @@ MEASURES = (
         is_priced=True,
     ),
     Measure(
+        "congestion_rent",
+        "What each line earned from the price difference between its buses, in each timestep.",
+        CURRENCY,
+        True,
+        frozenset({PYPSA}),
+        is_priced=True,
+        component_types=frozenset({"Line"}),
+    ),
+    Measure(
         "load_weighted_price",
         "Each bus's price over the horizon, weighted at each timestep by the objective "
         "weighting and by all that the bus withdraws.",

@@ -20,6 +20,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | start_up_opex      | currency | components, time |
       | shut_down_opex     | currency | components, time |
       | revenue            | currency | components, time |
+      | congestion_rent    | currency | components, time |
       | load_weighted_price | currency/MWh | components |
     And the framework's built-ins are
       | name            | unit         | dimensions       |
@@ -46,6 +47,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | start_up_opex             | any                |
       | shut_down_opex            | any                |
       | revenue                   | any                |
+      | congestion_rent           | Line               |
       | load_weighted_price       | Bus                |
     And the framework's built-ins have rows for
       | name                  | component types |
@@ -89,6 +91,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | start_up_opex      | components? | The start-up cost each component paid in each timestep, which opex includes. |
       | shut_down_opex     | components? | The shut-down cost each component paid in each timestep, which opex includes. |
       | revenue            | components? | What each component earned at the market price in each timestep. |
+      | congestion_rent    | components? | What each line earned from the price difference between its buses, in each timestep. |
       | load_weighted_price | components? | Each bus's price over the horizon, weighted at each timestep by the objective weighting and by all that the bus withdraws. |
     And the framework's built-ins are described as
       | name            | arguments   | description                                                                  |
