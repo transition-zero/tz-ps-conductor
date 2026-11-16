@@ -1,19 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
 import {
-	getListAllNetworksQueryKey,
 	getListNetworksQueryOptions,
 	useCreateNetwork,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
-import {
-	getListProjectsQueryKey,
-	useCreateProject,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+import { useCreateProject } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	nameRefusal,
 	nextNewName,
@@ -27,9 +23,9 @@ import {
 } from "@/features/networks/time-axis/utils";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { UNASSIGNED } from "@/features/projects/constants";
-import { useAllProjects } from "@/features/projects/use-all-projects";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
-import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -38,10 +34,10 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/ui/dialog";
+import { FieldError } from "@/ui/field";
 import { PlusIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
-import { ScrollArea } from "@/ui/scroll-area";
 import {
 	Select,
 	SelectContent,
@@ -66,10 +62,7 @@ export function NewBlankNetworkDialog() {
 				if (!next && !submitting) close();
 			}}
 		>
-			<DialogContent
-				className="flex flex-col sm:max-w-130"
-				showCloseButton={!submitting}
-			>
+			<DialogContent className="sm:max-w-130" showCloseButton={!submitting}>
 				<NewBlankNetworkForm
 					initialProject={project}
 					onSubmittingChange={setSubmitting}
@@ -77,14 +70,6 @@ export function NewBlankNetworkDialog() {
 				/>
 			</DialogContent>
 		</Dialog>
-	);
-}
-
-function FieldError({ id, children }: { id: string; children: ReactNode }) {
-	return (
-		<p id={id} role="alert" className="text-xs text-destructive">
-			{children}
-		</p>
 	);
 }
 
@@ -98,7 +83,7 @@ function NewBlankNetworkForm({
 	onDone: () => void;
 }) {
 	const { t } = useLingui();
-	const queryClient = useQueryClient();
+	const refreshLists = useRefreshLists();
 	const navigate = useNavigate();
 	const createProject = useCreateProject();
 	const createNetwork = useCreateNetwork();
@@ -110,10 +95,10 @@ function NewBlankNetworkForm({
 	const [takenProject, setTakenProject] = useState<string>();
 	const [problem, setProblem] = useState<string>();
 
-	const projects = useAllProjects();
+	const projects = useQuery(allProjectsQueryOptions());
 	const frameworks = useQuery(getListFrameworksQueryOptions());
 
-	const projectNames = projects.items?.map((item) => item.name) ?? [];
+	const projectNames = projects.data?.items.map((item) => item.name) ?? [];
 	const owned = projectNames.filter((name) => name !== UNASSIGNED);
 	const frameworkNames = frameworks.data?.items.map((item) => item.name) ?? [];
 	const defaultProject = initialProject ?? owned[0] ?? NEW_PROJECT;
@@ -147,7 +132,7 @@ function NewBlankNetworkForm({
 						project = made.name;
 						// Kept if the network then fails, so a retry adds to it.
 						form.setFieldValue("project", made.name);
-						void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
+						void refreshLists();
 					} catch (error) {
 						if (error instanceof ApiError && error.status === 409)
 							setTakenProject(projectName);
@@ -171,8 +156,7 @@ function NewBlankNetworkForm({
 					},
 				});
 				onDone();
-				void invalidatePath(queryClient, getListAllNetworksQueryKey()[0]);
-				void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
+				void refreshLists();
 				void navigate({
 					to: "/projects/$project/networks/$name",
 					params: { project: created.project, name: created.name },
@@ -215,9 +199,9 @@ function NewBlankNetworkForm({
 	const projectNameSuggestion = nextNewName(t`Project`, projectNames);
 
 	useEffect(() => {
-		if (projects.items && !form.getFieldMeta("project")?.isDirty)
+		if (projects.data && !form.getFieldMeta("project")?.isDirty)
 			form.setFieldValue("project", defaultProject, { dontUpdateMeta: true });
-	}, [form, projects.items, defaultProject]);
+	}, [form, projects.data, defaultProject]);
 	useEffect(() => {
 		if (frameworks.data && !form.getFieldMeta("framework")?.isDirty)
 			form.setFieldValue("framework", defaultFramework, {
@@ -291,181 +275,174 @@ function NewBlankNetworkForm({
 				event.preventDefault();
 				submit();
 			}}
-			className="flex min-h-0 flex-col gap-4"
+			className="grid gap-4"
 		>
 			<DialogHeader>
 				<DialogTitle>{t`New blank network`}</DialogTitle>
 			</DialogHeader>
-			<ScrollArea className="-mx-1 flex min-h-0 flex-1 flex-col">
-				<div className="grid gap-4 p-1">
-					{shownProblem !== undefined && (
-						<p
-							role="alert"
-							className="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
-						>
-							{shownProblem}
-						</p>
+			{shownProblem !== undefined && (
+				<p
+					role="alert"
+					className="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+				>
+					{shownProblem}
+				</p>
+			)}
+			<form.Field name="name">
+				{(field) => (
+					<div className="grid gap-1.5">
+						<Label htmlFor="new-network-name">{t`Name`}</Label>
+						<Input
+							id="new-network-name"
+							ref={nameInput}
+							required
+							autoFocus
+							value={field.state.value}
+							aria-invalid={nameError !== undefined}
+							aria-describedby={
+								nameError ? "new-network-name-error" : undefined
+							}
+							onFocus={(event) => event.currentTarget.select()}
+							onBlur={field.handleBlur}
+							onChange={(event) => field.handleChange(event.target.value)}
+						/>
+						{nameError !== undefined && (
+							<FieldError id="new-network-name-error" className="text-xs">
+								{nameError}
+							</FieldError>
+						)}
+					</div>
+				)}
+			</form.Field>
+			{descriptionOpen ? (
+				<form.Field name="description">
+					{(field) => (
+						<div className="grid gap-1.5">
+							<Label htmlFor="new-network-description">{t`Description`}</Label>
+							<Textarea
+								id="new-network-description"
+								autoFocus
+								rows={3}
+								value={field.state.value}
+								onBlur={field.handleBlur}
+								onChange={(event) => field.handleChange(event.target.value)}
+							/>
+						</div>
 					)}
-					<form.Field name="name">
+				</form.Field>
+			) : (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					className="-mt-1 w-fit text-foreground-secondary"
+					onClick={() => setDescriptionOpen(true)}
+				>
+					<PlusIcon />
+					{t`Add description`}
+				</Button>
+			)}
+			{frameworkNames.length > 1 && (
+				<form.Field name="framework">
+					{(field) => (
+						<div className="grid gap-1.5">
+							<Label htmlFor="new-network-framework">{t`Framework`}</Label>
+							<Select
+								value={field.state.value}
+								disabled={frameworks.isPending}
+								items={frameworkNames.map((name) => ({
+									value: name,
+									label: name,
+								}))}
+								onValueChange={(value) => value && field.handleChange(value)}
+							>
+								<SelectTrigger id="new-network-framework">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{frameworkNames.map((name) => (
+										<SelectItem key={name} value={name}>
+											{name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+					)}
+				</form.Field>
+			)}
+			<div className={isNewProject ? "grid grid-cols-2 gap-4" : "grid"}>
+				<form.Field name="project">
+					{(field) => (
+						<div className="grid gap-1.5">
+							<Label htmlFor="new-network-project">{t`Project`}</Label>
+							<Select
+								value={field.state.value}
+								disabled={projects.isPending}
+								items={[
+									...choices.map((name) => ({ value: name, label: name })),
+									{ value: NEW_PROJECT, label: t`New project` },
+								]}
+								onValueChange={(value) => value && field.handleChange(value)}
+							>
+								<SelectTrigger id="new-network-project">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{choices.map((name) => (
+										<SelectItem key={name} value={name}>
+											{name}
+										</SelectItem>
+									))}
+									<SelectItem value={NEW_PROJECT}>
+										<PlusIcon />
+										{t`New project`}
+									</SelectItem>
+								</SelectContent>
+							</Select>
+						</div>
+					)}
+				</form.Field>
+				{isNewProject && (
+					<form.Field name="projectName">
 						{(field) => (
 							<div className="grid gap-1.5">
-								<Label htmlFor="new-network-name">{t`Name`}</Label>
+								<Label htmlFor="new-network-project-name">{t`Project name`}</Label>
 								<Input
-									id="new-network-name"
-									ref={nameInput}
+									id="new-network-project-name"
 									required
-									autoFocus
 									value={field.state.value}
-									aria-invalid={nameError !== undefined}
+									aria-invalid={projectNameError !== undefined}
 									aria-describedby={
-										nameError ? "new-network-name-error" : undefined
+										projectNameError
+											? "new-network-project-name-error"
+											: undefined
 									}
 									onFocus={(event) => event.currentTarget.select()}
 									onBlur={field.handleBlur}
 									onChange={(event) => field.handleChange(event.target.value)}
 								/>
-								{nameError !== undefined && (
-									<FieldError id="new-network-name-error">
-										{nameError}
+								{projectNameError !== undefined && (
+									<FieldError
+										id="new-network-project-name-error"
+										className="text-xs"
+									>
+										{projectNameError}
 									</FieldError>
 								)}
 							</div>
 						)}
 					</form.Field>
-					{descriptionOpen ? (
-						<form.Field name="description">
-							{(field) => (
-								<div className="grid gap-1.5">
-									<Label htmlFor="new-network-description">{t`Description`}</Label>
-									<Textarea
-										id="new-network-description"
-										autoFocus
-										rows={3}
-										value={field.state.value}
-										onBlur={field.handleBlur}
-										onChange={(event) => field.handleChange(event.target.value)}
-									/>
-								</div>
-							)}
-						</form.Field>
-					) : (
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							className="-mt-1 w-fit text-foreground-secondary"
-							onClick={() => setDescriptionOpen(true)}
-						>
-							<PlusIcon />
-							{t`Add description`}
-						</Button>
-					)}
-					{frameworkNames.length > 1 && (
-						<form.Field name="framework">
-							{(field) => (
-								<div className="grid gap-1.5">
-									<Label htmlFor="new-network-framework">{t`Framework`}</Label>
-									<Select
-										value={field.state.value}
-										disabled={frameworks.isPending}
-										items={frameworkNames.map((name) => ({
-											value: name,
-											label: name,
-										}))}
-										onValueChange={(value) =>
-											value && field.handleChange(value)
-										}
-									>
-										<SelectTrigger id="new-network-framework">
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{frameworkNames.map((name) => (
-												<SelectItem key={name} value={name}>
-													{name}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-								</div>
-							)}
-						</form.Field>
-					)}
-					<div className={isNewProject ? "grid grid-cols-2 gap-4" : "grid"}>
-						<form.Field name="project">
-							{(field) => (
-								<div className="grid gap-1.5">
-									<Label htmlFor="new-network-project">{t`Project`}</Label>
-									<Select
-										value={field.state.value}
-										disabled={projects.isPending}
-										items={[
-											...choices.map((name) => ({ value: name, label: name })),
-											{ value: NEW_PROJECT, label: t`New project` },
-										]}
-										onValueChange={(value) =>
-											value && field.handleChange(value)
-										}
-									>
-										<SelectTrigger id="new-network-project">
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{choices.map((name) => (
-												<SelectItem key={name} value={name}>
-													{name}
-												</SelectItem>
-											))}
-											<SelectItem value={NEW_PROJECT}>
-												<PlusIcon />
-												{t`New project`}
-											</SelectItem>
-										</SelectContent>
-									</Select>
-								</div>
-							)}
-						</form.Field>
-						{isNewProject && (
-							<form.Field name="projectName">
-								{(field) => (
-									<div className="grid gap-1.5">
-										<Label htmlFor="new-network-project-name">{t`Project name`}</Label>
-										<Input
-											id="new-network-project-name"
-											required
-											value={field.state.value}
-											aria-invalid={projectNameError !== undefined}
-											aria-describedby={
-												projectNameError
-													? "new-network-project-name-error"
-													: undefined
-											}
-											onFocus={(event) => event.currentTarget.select()}
-											onBlur={field.handleBlur}
-											onChange={(event) =>
-												field.handleChange(event.target.value)
-											}
-										/>
-										{projectNameError !== undefined && (
-											<FieldError id="new-network-project-name-error">
-												{projectNameError}
-											</FieldError>
-										)}
-									</div>
-								)}
-							</form.Field>
-						)}
-					</div>
-					<form.Field name="axis">
-						{(field) => (
-							<TimeAxisFields
-								value={field.state.value}
-								onChange={field.handleChange}
-							/>
-						)}
-					</form.Field>
-				</div>
-			</ScrollArea>
+				)}
+			</div>
+			<form.Field name="axis">
+				{(field) => (
+					<TimeAxisFields
+						value={field.state.value}
+						onChange={field.handleChange}
+					/>
+				)}
+			</form.Field>
 			<DialogFooter>
 				<Button
 					type="button"

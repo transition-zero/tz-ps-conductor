@@ -794,12 +794,24 @@ test("the Blank network menu item opens the dialog", async () => {
 
 test("on a first visit the Blank network card opens the dialog", async () => {
 	// Arrange
-	server.use(listProjects([{ name: "_unassigned", updatedMinutesAgo: 1 }]));
+	server.use(
+		getListProjectsMockHandler({
+			...empty,
+			items: [
+				getGetProjectResponseMock({
+					name: "_unassigned",
+					network_count: 0,
+					last_updated_at: minutesAgo(1),
+				}),
+			],
+			total: 1,
+		}),
+	);
 	await renderWithRouter({ initialLocation: "/" });
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: /Blank network/ }),
+		await screen.findByRole("button", { name: "Blank network" }),
 	);
 
 	// Assert
