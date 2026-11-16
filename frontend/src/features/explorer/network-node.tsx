@@ -79,7 +79,7 @@ export function NetworkNode({
 
 	return (
 		<SidebarMenuSubItem>
-			<div ref={row} className="flex items-center gap-0.5 pe-13">
+			<div ref={row} className="flex items-center gap-0.5 pe-7">
 				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuSubButton
 					isActive={current && currentType === undefined}
@@ -99,23 +99,32 @@ export function NetworkNode({
 						)}
 					</span>
 				</SidebarMenuSubButton>
-				<TreeCount count={total} one="component" className="shrink-0 ps-1" />
+				<span className="relative grid min-w-6 shrink-0 place-items-center ps-1">
+					<AddComponentMenu
+						project={project}
+						network={network}
+						trigger={
+							<SidebarMenuAction
+								aria-label={`Add component to ${name}`}
+								className={cn(
+									"peer top-1/2 end-auto start-1/2 -translate-x-1/2 -translate-y-1/2",
+									REVEAL_ON_HOVER,
+								)}
+							/>
+						}
+					>
+						<PlusIcon />
+					</AddComponentMenu>
+					<TreeCount
+						count={total}
+						one="component"
+						className="group-focus-within/menu-sub-item:invisible group-hover/menu-sub-item:invisible peer-aria-expanded:invisible max-md:invisible"
+					/>
+				</span>
 				<span className="grid size-6 shrink-0 place-items-center">
 					<NetworkRunState project={project} network={network} />
 				</span>
 			</div>
-			<AddComponentMenu
-				project={project}
-				network={network}
-				trigger={
-					<SidebarMenuAction
-						aria-label={`Add component to ${name}`}
-						className={cn("top-0.5 end-7", REVEAL_ON_HOVER)}
-					/>
-				}
-			>
-				<PlusIcon />
-			</AddComponentMenu>
 			<NetworkActions
 				project={project}
 				name={name}
