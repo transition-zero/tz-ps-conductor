@@ -520,7 +520,13 @@ def test_serve_on_a_bound_port_exits_with_the_startup_code_and_says_the_port_is_
         port = holder.getsockname()[1]
 
         # Act
-        refused = start_serve(tmp_path / "root", "--port", str(port))
+        refused = start_serve(
+            None,
+            config={
+                "storage": {"root_path": str(tmp_path / "root")},
+                "http_server": {"host": "127.0.0.1", "port": port},
+            },
+        )
         returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
 
     # Assert
@@ -539,7 +545,13 @@ def test_a_bound_port_is_reported_as_a_startup_failed_event(
         port = holder.getsockname()[1]
 
         # Act
-        refused = start_serve(tmp_path / "root", "--port", str(port))
+        refused = start_serve(
+            None,
+            config={
+                "storage": {"root_path": str(tmp_path / "root")},
+                "http_server": {"host": "127.0.0.1", "port": port},
+            },
+        )
         returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
 
     # Assert
