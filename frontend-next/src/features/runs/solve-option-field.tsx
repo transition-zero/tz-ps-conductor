@@ -4,7 +4,6 @@ import { FloatingField } from "@/features/runs/floating-field";
 import { HelpTooltip } from "@/features/runs/help-tooltip";
 import { OptionControl } from "@/features/runs/option-control";
 import { OptionRows } from "@/features/runs/option-rows";
-import { useOptionLabel } from "@/features/runs/use-option-label";
 import { type ChoiceValue, controlOf } from "@/features/runs/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -39,7 +38,7 @@ export function SolveOptionField({
 	onBlur: () => void;
 }) {
 	const { t, i18n } = useLingui();
-	const label = useOptionLabel()(option.name);
+	const label = option.label ?? option.name;
 	const isInvalid = errors.length > 0;
 	const errorId = `${id}-error`;
 	const error = isInvalid && <FieldError id={errorId} errors={errors} />;

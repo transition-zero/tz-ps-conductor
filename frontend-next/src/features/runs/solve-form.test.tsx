@@ -59,32 +59,56 @@ const HIGHS = [{ option: "solver", values: ["highs"] }];
 const METHODS = [
 	method("optimize", "Optimize", [
 		option("solver", "string", {
+			label: "Solver",
 			default: "highs",
 			allowed_values: ["highs", "gurobi"],
 			description: "The solver linopy hands the model to.",
 		}),
 		option("algorithm", "string", {
+			label: "Algorithm",
 			allowed_values: ["simplex", "ipm", "pdlp"],
 			applies_when: HIGHS,
 		}),
-		option("threads", "integer", { minimum: 1, applies_when: HIGHS }),
-		option("crossover", "boolean", { applies_when: HIGHS }),
+		option("threads", "integer", {
+			label: "Threads",
+			minimum: 1,
+			applies_when: HIGHS,
+		}),
+		option("crossover", "boolean", {
+			label: "Crossover",
+			applies_when: HIGHS,
+		}),
 		option("time_limit", "number", { applies_when: HIGHS }),
-		option("mip_gap", "number", { applies_when: HIGHS }),
+		option("mip_gap", "number", {
+			label: "MIP gap",
+			applies_when: HIGHS,
+		}),
 		option("solver_options", "mapping", {
+			label: "Solver options",
 			applies_when: HIGHS,
 			allowed_keys: ["presolve", "parallel"],
 		}),
 		option("pass_names_to_solver", "boolean", {
+			label: "Pass names to solver",
 			default: false,
 			applies_when: HIGHS,
 		}),
-		option("include_objective_constant", "boolean", { default: false }),
+		option("include_objective_constant", "boolean", {
+			label: "Include objective constant",
+			default: false,
+		}),
 	]),
 	method("pf", "Power flow", [
-		option("x_tol", "number", { default: 1e-6 }),
-		option("distribute_slack", "boolean", { default: false }),
+		option("x_tol", "number", {
+			label: "Tolerance",
+			default: 1e-6,
+		}),
+		option("distribute_slack", "boolean", {
+			label: "Distribute slack",
+			default: false,
+		}),
 		option("slack_weights", "string", {
+			label: "Slack weights",
 			default: "p_set",
 			allowed_values: ["p_set", "p_nom"],
 			applies_when: [{ option: "distribute_slack", values: [true] }],
@@ -255,11 +279,9 @@ test("choosing another method shows its few options without Advanced, and sends 
 
 	// Act
 	await pick(dialog, "Method", "Power flow");
-	await userEvent.clear(
-		dialog.getByRole("textbox", { name: "Mismatch tolerance" }),
-	);
+	await userEvent.clear(dialog.getByRole("textbox", { name: "Tolerance" }));
 	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Mismatch tolerance" }),
+		dialog.getByRole("textbox", { name: "Tolerance" }),
 		"0.001",
 	);
 	const advanced = dialog.queryByRole("button", { name: /^Advanced/ });
@@ -499,6 +521,18 @@ test("Advanced holds every option but the solver's choices, in one list with the
 	expect(
 		constant.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();
+});
+
+test("an option shows the label the server gave it, and its name where it gave none", async () => {
+	// Arrange
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+
+	// Assert
+	expect(dialog.getByRole("textbox", { name: "MIP gap" })).toBeVisible();
+	expect(dialog.getByRole("textbox", { name: "time_limit" })).toBeVisible();
 });
 
 test("the dialog opens on the last run's options, and solving sends them again", async () => {
