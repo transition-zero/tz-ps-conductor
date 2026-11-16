@@ -64,7 +64,7 @@ Feature: Query the measures a run computed
     And a succeeded run of the two-bus network in "acme"/"baseline"
     When every measure of the run is queried
     Then the API answers 200
-    And the measures are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, revenue, congestion_rent, load_weighted_price"
+    And the measures are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, start_up_opex, shut_down_opex, revenue, congestion_rent, load_weighted_price"
 
   Scenario: A PyPSA run's measures are in MW, MWh and currency
     Given a running API against an empty warehouse
@@ -81,6 +81,8 @@ Feature: Query the measures a run computed
       | withdrawal         | MWh      |
       | capex              | currency |
       | opex               | currency |
+      | start_up_opex      | currency |
+      | shut_down_opex     | currency |
       | revenue            | currency |
       | congestion_rent    | currency |
       | load_weighted_price | currency/MWh |
@@ -111,7 +113,7 @@ Feature: Query the measures a run computed
     And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures
     When every measure of the run is queried
     Then the API answers 200
-    And the measures still being computed are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, revenue, congestion_rent, load_weighted_price"
+    And the measures still being computed are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, start_up_opex, shut_down_opex, revenue, congestion_rent, load_weighted_price"
     And the "supply" has no rows
 
   Scenario: A run that holds its measures says none is still being computed
@@ -126,7 +128,7 @@ Feature: Query the measures a run computed
     And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures
     When the derived values of the run are calculated
     Then the API answers 200
-    And the measures still being computed are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, revenue, congestion_rent, load_weighted_price"
+    And the measures still being computed are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, start_up_opex, shut_down_opex, revenue, congestion_rent, load_weighted_price"
 
   Scenario: A run whose measures could not be worked out says they are unavailable, and why
     Given a running API against an empty warehouse
@@ -135,7 +137,7 @@ Feature: Query the measures a run computed
     When every measure of the run is queried
     Then the API answers 200
     And no measure is still being computed
-    And the measures unavailable are "capex, congestion_rent, installed_capacity, installed_energy_capacity, load_weighted_price, opex, optimal_capacity, optimal_energy_capacity, revenue, supply, withdrawal", each for the reason "backfill-failed" saying "the solve process ran out of memory"
+    And the measures unavailable are "capex, congestion_rent, installed_capacity, installed_energy_capacity, load_weighted_price, opex, optimal_capacity, optimal_energy_capacity, revenue, shut_down_opex, start_up_opex, supply, withdrawal", each for the reason "backfill-failed" saying "the solve process ran out of memory"
 
   Scenario: The derived values of a run whose measures could not be worked out say they are unavailable
     Given a running API against an empty warehouse
@@ -144,7 +146,7 @@ Feature: Query the measures a run computed
     When the derived values of the run are calculated
     Then the API answers 200
     And no measure is still being computed
-    And the measures unavailable are "capex, congestion_rent, installed_capacity, installed_energy_capacity, load_weighted_price, opex, optimal_capacity, optimal_energy_capacity, revenue, supply, withdrawal", each for the reason "backfill-failed" saying "the solve process ran out of memory"
+    And the measures unavailable are "capex, congestion_rent, installed_capacity, installed_energy_capacity, load_weighted_price, opex, optimal_capacity, optimal_energy_capacity, revenue, shut_down_opex, start_up_opex, supply, withdrawal", each for the reason "backfill-failed" saying "the solve process ran out of memory"
 
   Scenario: A measure a backfill adds while the results are read is not reported as done without its rows
     Given a running API against an empty warehouse
@@ -152,7 +154,7 @@ Feature: Query the measures a run computed
     And a backfill that works out the run's measures while the results are read
     When every measure of the run is queried
     Then the API answers 200
-    And the measures still being computed are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, revenue, congestion_rent, load_weighted_price"
+    And the measures still being computed are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, start_up_opex, shut_down_opex, revenue, congestion_rent, load_weighted_price"
 
   Scenario: A measure a backfill adds while the derived values are calculated is not reported as done
     Given a running API against an empty warehouse
@@ -160,7 +162,7 @@ Feature: Query the measures a run computed
     And a backfill that works out the run's measures while the results are read
     When the derived values of the run are calculated
     Then the API answers 200
-    And the measures still being computed are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, revenue, congestion_rent, load_weighted_price"
+    And the measures still being computed are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, start_up_opex, shut_down_opex, revenue, congestion_rent, load_weighted_price"
 
   Scenario: A measure whose failure is recorded while the status is read is in one list only
     Given a running API against an empty warehouse

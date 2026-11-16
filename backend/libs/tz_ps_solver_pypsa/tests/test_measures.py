@@ -35,6 +35,8 @@ OVER_TIME = ("supply", "withdrawal", "opex", "revenue")
 
 CAPACITIES = ("optimal_capacity", "installed_capacity")
 
+COMMITMENT_OPEX = ("start_up_opex", "shut_down_opex")
+
 ENERGY_CAPACITIES = ("optimal_energy_capacity", "installed_energy_capacity")
 
 SOLVE_NOISE = 1e-4
@@ -239,6 +241,7 @@ def test_a_solve_names_every_measure_it_computed_one_with_no_rows_included(
 
     assert set(found[0][0].split(",")) == {
         *MEASURES,
+        *COMMITMENT_OPEX,
         *ENERGY_CAPACITIES,
         "congestion_rent",
         "load_weighted_price",

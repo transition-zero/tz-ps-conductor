@@ -1342,6 +1342,12 @@
       "opex": {
         "over_time": true
       },
+      "start_up_opex": {
+        "over_time": true
+      },
+      "shut_down_opex": {
+        "over_time": true
+      },
       "revenue": {
         "over_time": true
       },

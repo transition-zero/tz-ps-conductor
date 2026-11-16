@@ -31,12 +31,17 @@ _GROUPS = [_NAME, _BUS]
 """PyPSA attributes a branch's flow to the bus of each port, so a branch can have a row
 per port, which sum to its value with ``groupby=False``."""
 
-_WEIGHTING_BY_MEASURE = {
+_WEIGHTING_BY_MEASURE: dict[str, str | None] = {
     "supply": "generators",
     "withdrawal": "generators",
     "revenue": "objective",
     "congestion_rent": "objective",
+    "start_up_opex": None,
+    "shut_down_opex": None,
 }
+
+_OPEX_PARTS = {"start_up_opex": "start_up_cost", "shut_down_opex": "shut_down_cost"}
+"""Measures that are one cost type of ``opex``, read from PyPSA with ``cost_types``."""
 
 _OPEX_COST_TYPES_BY_WEIGHTING: dict[str | None, list[str]] = {
     "objective": [
@@ -125,6 +130,8 @@ def _build_measure_frames(
         statistic = partial(
             getattr(network.statistics, _STORAGE_STATISTICS[measure.name]), storage=True
         )
+    elif measure.name in _OPEX_PARTS:
+        statistic = partial(network.statistics.opex, cost_types=[_OPEX_PARTS[measure.name]])
     elif measure.name in _REVENUE_OF_TYPES:
         statistic = partial(network.statistics.revenue, components=_REVENUE_OF_TYPES[measure.name])
     else:
@@ -133,14 +140,41 @@ def _build_measure_frames(
         components = network.branch_components | network.one_port_components
         statistic = partial(statistic, components=sorted(components - _LEFT_OUT[measure.name]))
     totals = statistic(groupby=_GROUPS, nice_names=False, drop_zero=False, round=0).dropna()
+    if measure.name in _OPEX_PARTS:
+        totals = totals.reindex(
+            _read_costed_components(network, _OPEX_PARTS[measure.name]), fill_value=0.0
+        )
     if totals.empty:
         return []
     frames = [_build_total_rows(measure.name, names, totals)]
     if measure.is_over_time:
         over_time = _build_contributions(network, measure.name, statistic)
-        kept = over_time.loc[over_time.index.isin(totals.index)].fillna(0.0)
+        kept = (
+            pd.DataFrame(over_time)
+            .reindex(index=totals.index, columns=network.snapshots)
+            .fillna(0.0)
+        )
         frames.append(_build_timestep_rows(measure.name, names, kept))
     return frames
+
+
+def _read_costed_components(network: pypsa.Network, cost_type: str) -> pd.MultiIndex:
+    """PyPSA's ``opex`` has a start-up or shut-down term only for a committable component,
+    so every component of a type with the attribute is listed through its marginal cost."""
+    types = [
+        component.name for component in network.components.values() if cost_type in component.static
+    ]
+    return cast(
+        "pd.MultiIndex",
+        network.statistics.opex(
+            cost_types=["marginal_cost"],
+            components=types,
+            groupby=_GROUPS,
+            nice_names=False,
+            drop_zero=False,
+            round=0,
+        ).index,
+    )
 
 
 def _read_load_weighted_prices(network: pypsa.Network) -> pd.Series:
