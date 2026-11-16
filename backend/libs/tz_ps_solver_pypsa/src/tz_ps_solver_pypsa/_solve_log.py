@@ -100,7 +100,7 @@ _current: contextvars.ContextVar[_SolveOutput | None] = contextvars.ContextVar(
 ``optimize``, so a record goes to its own solve and never to a concurrent one's."""
 
 
-def _name_sub_networks(record: logging.LogRecord) -> logging.LogRecord:
+def _normalise_sub_network_args(record: logging.LogRecord) -> logging.LogRecord:
     """PyPSA passes a sub-network as a record argument, which prints as an object repr.
     Matched by class name because this module does not import pypsa."""
     if not isinstance(record.args, tuple):
@@ -120,7 +120,7 @@ class _RecordRouter(logging.Handler):
         if output is None:
             return
         try:
-            message = _name_sub_networks(record).getMessage()
+            message = _normalise_sub_network_args(record).getMessage()
             if any(fragment in message for fragment in _UNACTIONABLE):
                 return
             source = _LOGGER_SOURCES[record.name.partition(".")[0]]
