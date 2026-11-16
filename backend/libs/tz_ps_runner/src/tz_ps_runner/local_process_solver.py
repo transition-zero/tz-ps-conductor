@@ -9,15 +9,14 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from tz_ps_models import FailureReason, HandoverKeys, LogLine, ObjectKey, SolveOptions
+from tz_ps_models import FailureReason, LogLine, SolveOptions
 from tz_ps_ports import (
     MeasuresRequest,
-    MeasuresRequestRecord,
     MeasuresWriter,
     NetworkHandover,
     SolveCancellation,
@@ -38,6 +37,18 @@ from tz_ps_ports import (
 )
 
 from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory, read_footprint
+from tz_ps_runner.process_work import (
+    ExportFileRecord,
+    PreparedExport,
+    PreparedExportFactory,
+    PreparedMeasures,
+    PreparedMeasuresFactory,
+    PreparedSolve,
+    PreparedSolveFactory,
+    PreparedWork,
+    ProcessRecord,
+    SolveProcessLog,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,67 +80,6 @@ _BYTES_PER_GIB = 1024**3
 # DuckDB reports out of memory both at its own query limit and when the process limit
 # refuses it, so only nearness to the process limit tells the two apart.
 _REASONS_THE_LIMIT_CAN_CAUSE = frozenset({FailureReason.SOLVER_ERROR, FailureReason.OUT_OF_MEMORY})
-
-
-@dataclass(frozen=True)
-class PreparedSolve:
-    solver: Solver
-    request: SolveRequest
-
-
-@dataclass(frozen=True)
-class PreparedMeasures:
-    writer: MeasuresWriter
-    request: MeasuresRequest
-
-
-@dataclass(frozen=True)
-class ExportFileRecord:
-    """One export's write: the version as an input handover, and the key its file goes to."""
-
-    export_id: str
-    file_format: str
-    framework: str
-    handover: HandoverKeys
-    file_key: ObjectKey
-    log_context: dict[str, str] = field(default_factory=dict)
-
-    @property
-    def solve_id(self) -> str:
-        """Names the work as ``SolveRequest.solve_id`` does."""
-        return self.export_id
-
-
-@dataclass(frozen=True)
-class PreparedExport:
-    write: Callable[[], None]
-    request: ExportFileRecord
-
-
-class SolveProcessLog(SolverLog, Protocol):
-    def write_log_record(self, record: logging.LogRecord) -> None:
-        """Hand ``record`` to the process that started this one, which handles it on the
-        logger it names without checking that logger's level, so the level a record is
-        made at here is the only level filter it passes. Raises when the pipe is closed."""
-        ...
-
-
-PreparedSolveFactory = Callable[[SolveRequestRecord, Path, SolveProcessLog], PreparedSolve]
-"""Builds the solver and the request in the solve process, and loads every library the
-solve needs, because a library loaded under the memory limit can fail to reserve its
-memory. The solve process imports it by name, so it must be a module-level function or a
-``functools.partial`` of one. The directory is the solve's own, and is removed when the
-solve ends."""
-
-PreparedMeasuresFactory = Callable[[MeasuresRequestRecord, Path, SolveProcessLog], PreparedMeasures]
-"""``PreparedSolveFactory``'s counterpart for working out the measures of a network solved
-before, under the same rules."""
-
-PreparedExportFactory = Callable[[ExportFileRecord, Path, SolveProcessLog], PreparedExport]
-"""``PreparedSolveFactory``'s counterpart for writing an export's file, under the same
-rules."""
-
-_ProcessRecord = SolveRequestRecord | MeasuresRequestRecord | ExportFileRecord
 
 
 @dataclass(frozen=True)
@@ -231,7 +181,7 @@ class _ProcessRun:
     def __init__(self, settings: SolveProcessSettings) -> None:
         self._settings = settings
 
-    def run(self, request: _ProcessRequest, record: _ProcessRecord) -> None:
+    def run(self, request: _ProcessRequest, record: ProcessRecord) -> None:
         directory = self._settings.work_directory / uuid.uuid4().hex
         directory.mkdir(parents=True)
         try:
@@ -241,7 +191,7 @@ class _ProcessRun:
         _validate_response(response, exit_code, self._settings.memory_limit_bytes)
 
     def _run_process(
-        self, directory: Path, request: _ProcessRequest, record: _ProcessRecord
+        self, directory: Path, request: _ProcessRequest, record: ProcessRecord
     ) -> tuple[int | None, SolveResponse | None]:
         receiver, sender = _CONTEXT.Pipe(duplex=False)
         with receiver:
@@ -262,7 +212,7 @@ class _ProcessRun:
     def _start_process(
         self,
         directory: Path,
-        record: _ProcessRecord,
+        record: ProcessRecord,
         sender: multiprocessing.connection.Connection,
     ) -> multiprocessing.process.BaseProcess:
         process = _CONTEXT.Process(
@@ -449,7 +399,7 @@ def discard_left_solve_directories(work_directory: Path) -> None:
 
 def _serve_one_solve(
     settings: SolveProcessSettings,
-    request: _ProcessRecord,
+    request: ProcessRecord,
     directory: Path,
     sender: multiprocessing.connection.Connection,
 ) -> None:
@@ -465,7 +415,7 @@ class _SolveProcessChannel(SolveProcessLog, Protocol):
 
 def _answer_one_solve(
     settings: SolveProcessSettings,
-    request: _ProcessRecord,
+    request: ProcessRecord,
     directory: Path,
     log: _SolveProcessChannel,
 ) -> SolveResponse:
@@ -487,10 +437,10 @@ def _answer_one_solve(
 
 def _build_prepared(
     settings: SolveProcessSettings,
-    request: _ProcessRecord,
+    request: ProcessRecord,
     directory: Path,
     log: _SolveProcessChannel,
-) -> PreparedSolve | PreparedMeasures | PreparedExport:
+) -> PreparedWork:
     if isinstance(request, SolveRequestRecord):
         return settings.build_prepared_solve(request, directory, log)
     if isinstance(request, ExportFileRecord):
@@ -512,7 +462,7 @@ def _build_prepared_export(
 
 
 def _solve_under_the_limit(
-    prepared: PreparedSolve | PreparedMeasures | PreparedExport,
+    prepared: PreparedWork,
     limit_bytes: int | None,
     channel: _SolveProcessChannel,
 ) -> SolveResponse:
@@ -530,7 +480,7 @@ def _solve_under_the_limit(
     return SolvedResponse()
 
 
-def _run_prepared(prepared: PreparedSolve | PreparedMeasures | PreparedExport) -> None:
+def _run_prepared(prepared: PreparedWork) -> None:
     if isinstance(prepared, PreparedSolve):
         prepared.solver.solve(prepared.request)
     elif isinstance(prepared, PreparedMeasures):
