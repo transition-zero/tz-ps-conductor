@@ -11,6 +11,7 @@ import { reconcileLayout } from "./workflow-layout";
 const EMPTY: WorkflowForm = { name: "raise-gas", variables: [], steps: [] };
 
 const PLACE = { x: 40, y: 120 };
+const OTHER_PLACE = { x: 8, y: 240 };
 
 function withSolve(): WorkflowForm {
 	return addNode(EMPTY, buildStepNode(EMPTY, "workflow.solve"));
@@ -27,15 +28,23 @@ test("a place whose step the form still holds stays", () => {
 	expect(kept).toEqual({ solve: PLACE });
 });
 
-test("a place whose step is gone is dropped", () => {
+test("a place whose step is gone is dropped, and the place beside it stays", () => {
 	// Arrange
-	const form = removeNode(withSolve(), "solve");
+	const loop = buildLoopNode(EMPTY);
+	const held = addNode(
+		addNode(EMPTY, loop),
+		buildStepNode(EMPTY, "workflow.solve"),
+	);
+	const form = removeNode(held, "solve");
 
 	// Act
-	const kept = reconcileLayout(form, { solve: PLACE });
+	const kept = reconcileLayout(form, {
+		solve: PLACE,
+		[loop.id]: OTHER_PLACE,
+	});
 
 	// Assert
-	expect(kept).toEqual({});
+	expect(kept).toEqual({ [loop.id]: OTHER_PLACE });
 });
 
 test("a place of a step inside a loop stays", () => {
