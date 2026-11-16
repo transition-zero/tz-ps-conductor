@@ -1,6 +1,6 @@
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import { queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type {
 	Run,
 	RunCreateSolveParams,
@@ -8,6 +8,7 @@ import type {
 	SolveOption,
 	SolveOptionCondition,
 } from "@tz-ps-composer/sdk/generated/model";
+import { getListAllNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import {
 	getListRunsQueryKey,
@@ -17,9 +18,18 @@ import { RUN_POLL_MS, UNSET_OPTION_VALUE } from "@/features/runs/constants";
 import { isClientError, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 
-export function isInFlight(run: Run | undefined): run is Run {
+export function isInFlight(
+	run: Run | undefined,
+): run is Run & { status: "queued" | "running" } {
 	return run?.status === "queued" || run?.status === "running";
 }
+
+export const refreshAfterRun = (queryClient: QueryClient) =>
+	Promise.all(
+		[getListProjectsQueryKey()[0], getListAllNetworksQueryKey()[0]].map(
+			(path) => invalidatePath(queryClient, path),
+		),
+	);
 
 export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
 	was.some(
@@ -36,7 +46,7 @@ export const latestRunQueryOptions = (project: string, network: string) => {
 			const was = client.getQueryData<RunPage>(queryKey)?.items;
 			const page = await listRuns(params, { signal });
 			if (hasSettled(was, page.items)) {
-				void invalidatePath(client, getListProjectsQueryKey()[0]);
+				void refreshAfterRun(client);
 			}
 			return page;
 		},

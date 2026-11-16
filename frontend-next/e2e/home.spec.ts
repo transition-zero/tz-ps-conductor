@@ -81,3 +81,31 @@ test("scrolling past the header keeps it at the top, smaller, with New project i
 		page.getByRole("button", { name: "New project" }),
 	).toBeInViewport();
 });
+
+test("a solved network lists under Networks with its project and last solve, and its bus count opens its buses", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { project, network } = await solvedNetwork(request);
+
+	// Act
+	await page.goto("/");
+
+	// Assert
+	const row = page
+		.getByRole("region", { name: "Networks" })
+		.getByRole("row")
+		.filter({ hasText: network });
+	await expect(row).toContainText(project);
+	await expect(row).toContainText("Succeeded", { timeout: 30_000 });
+
+	await row.getByTitle("Open buses").click();
+	await expect(page).toHaveURL(
+		`/projects/${project}/networks/${network}/components/buses`,
+	);
+
+	await page.goto("/");
+	await row.getByText(project, { exact: true }).click();
+	await expect(page).toHaveURL(`/projects/${project}/networks/${network}`);
+});

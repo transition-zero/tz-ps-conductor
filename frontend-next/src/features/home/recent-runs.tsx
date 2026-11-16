@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run, RunPage } from "@tz-ps-composer/sdk/generated/model";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import {
 	getListRunsQueryOptions,
 	listRuns,
@@ -10,9 +9,8 @@ import {
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { hasSettled, isInFlight } from "@/features/runs/utils";
+import { hasSettled, isInFlight, refreshAfterRun } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
-import { invalidatePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Skeleton } from "@/ui/skeleton";
 import {
@@ -32,7 +30,7 @@ export const recentRunsQueryOptions = () =>
 					const was = client.getQueryData<RunPage>(queryKey)?.items;
 					const page = await listRuns({ limit: 4 }, { signal });
 					if (hasSettled(was, page.items)) {
-						void invalidatePath(client, getListProjectsQueryKey()[0]);
+						void refreshAfterRun(client);
 					}
 					return page;
 				},

@@ -1,7 +1,7 @@
 import type { RunStatus } from "@tz-ps-composer/sdk/generated/model";
 import { cn } from "@/lib/utils";
 
-const DOT: Record<RunStatus, string> = {
+export const RUN_STATUS_DOT: Record<RunStatus, string> = {
 	queued: "bg-warning/70 motion-safe:animate-pulse",
 	running: "bg-warning motion-safe:animate-pulse",
 	succeeded: "bg-success",
@@ -13,7 +13,7 @@ export function RunStatusDot({ status }: { status: RunStatus }) {
 	return (
 		<span
 			aria-hidden
-			className={cn("size-2 shrink-0 rounded-full", DOT[status])}
+			className={cn("size-2 shrink-0 rounded-full", RUN_STATUS_DOT[status])}
 		/>
 	);
 }

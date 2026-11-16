@@ -16,24 +16,24 @@ msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 
 #: src/lib/relative-time.ts
-msgid "{days, plural, one {# day ago} other {# days ago}}"
-msgstr "{days, plural, one {# day ago} other {# days ago}}"
+msgid "{days}d ago"
+msgstr "{days}d ago"
 
 #: src/features/runs/run-status-label.tsx
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
 #: src/lib/relative-time.ts
-msgid "{hours, plural, one {# hour ago} other {# hours ago}}"
-msgstr "{hours, plural, one {# hour ago} other {# hours ago}}"
+msgid "{hours}h ago"
+msgstr "{hours}h ago"
 
 #: src/features/runs/run-status-label.tsx
 msgid "{m}m {s}s"
 msgstr "{m}m {s}s"
 
 #: src/lib/relative-time.ts
-msgid "{minutes, plural, one {# minute ago} other {# minutes ago}}"
-msgstr "{minutes, plural, one {# minute ago} other {# minutes ago}}"
+msgid "{minutes}m ago"
+msgstr "{minutes}m ago"
 
 #: src/features/runs/solve-form.tsx
 msgid "{name} changed since you opened this, and could not be read again."
@@ -126,6 +126,10 @@ msgstr "Blank network"
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
+
+#: src/features/networks/networks-table.tsx
+msgid "Buses"
+msgstr "Buses"
 
 #: src/features/runs/solve-form.tsx
 #: src/features/shell/feedback-form.tsx
@@ -259,6 +263,7 @@ msgstr "Equals"
 msgid "Export netCDF"
 msgstr "Export netCDF"
 
+#: src/features/networks/last-solve.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Failed"
 msgstr "Failed"
@@ -290,6 +295,10 @@ msgstr "First-order PDLP (pdlp)"
 #: src/components/data-grid/locale-text.ts
 msgid "From"
 msgstr "From"
+
+#: src/features/networks/networks-table.tsx
+msgid "Generators"
+msgstr "Generators"
 
 #: src/features/runs/utils.ts
 msgid "Give each option a value."
@@ -333,9 +342,17 @@ msgstr "Idea opened on GitHub"
 msgid "Import a network…"
 msgstr "Import a network…"
 
+#: src/features/networks/last-solve.tsx
+msgid "Infeasible"
+msgstr "Infeasible"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
+
+#: src/features/networks/last-solve.tsx
+msgid "Invalid"
+msgstr "Invalid"
 
 #: src/lib/relative-time.ts
 msgid "just now"
@@ -344,6 +361,10 @@ msgstr "just now"
 #: src/features/runs/cancel-solve.tsx
 msgid "Keep solving"
 msgstr "Keep solving"
+
+#: src/features/networks/networks-table.tsx
+msgid "Last solve"
+msgstr "Last solve"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Less than"
@@ -360,6 +381,10 @@ msgstr "Light"
 #: src/features/shell/feedback-form.tsx
 msgid "Like"
 msgstr "Like"
+
+#: src/features/networks/networks-table.tsx
+msgid "Lines"
+msgstr "Lines"
 
 #: src/features/shell/crumbs.tsx
 #: src/features/shell/network-menu.tsx
@@ -387,6 +412,7 @@ msgstr "More ways to make a network"
 msgid "Move to project…"
 msgstr "Move to project…"
 
+#: src/features/networks/networks-table.tsx
 #: src/features/runs/option-rows.tsx
 msgid "Name"
 msgstr "Name"
@@ -410,6 +436,11 @@ msgstr "Network {name}, switch network"
 #: src/features/shell/network-menu.tsx
 msgid "Network menu"
 msgstr "Network menu"
+
+#: src/features/home/recent-networks.tsx
+#: src/features/networks/networks-table.tsx
+msgid "Networks"
+msgstr "Networks"
 
 #: src/features/shell/crumbs.tsx
 msgid "Networks in this project"
@@ -446,6 +477,10 @@ msgstr "No versions match “{0}”"
 msgid "Not blank"
 msgstr "Not blank"
 
+#: src/features/networks/last-solve.tsx
+msgid "Not run"
+msgstr "Not run"
+
 #: src/features/runs/solve-form.tsx
 msgid "off"
 msgstr "off"
@@ -466,9 +501,21 @@ msgstr "On"
 msgid "Open {project}"
 msgstr "Open {project}"
 
+#: src/features/networks/networks-table.tsx
+msgid "Open buses"
+msgstr "Open buses"
+
+#: src/features/networks/networks-table.tsx
+msgid "Open generators"
+msgstr "Open generators"
+
 #: src/features/shell/crumbs.tsx
 msgid "Open History"
 msgstr "Open History"
+
+#: src/features/networks/networks-table.tsx
+msgid "Open lines"
+msgstr "Open lines"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Open on GitHub"
@@ -503,6 +550,10 @@ msgstr "Press Ctrl+Enter to open filter"
 msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
 
+#: src/features/networks/networks-table.tsx
+msgid "Project"
+msgstr "Project"
+
 #: src/features/shell/crumbs.tsx
 msgid "Project {project}, switch project"
 msgstr "Project {project}, switch project"
@@ -514,6 +565,7 @@ msgstr "Project {project}, switch project"
 msgid "Projects"
 msgstr "Projects"
 
+#: src/features/networks/last-solve.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Queued"
 msgstr "Queued"
@@ -551,6 +603,7 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
+#: src/features/networks/last-solve.tsx
 #: src/features/runs/run-status-label.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Running"
@@ -578,6 +631,10 @@ msgstr "Send feedback"
 msgid "Simplex"
 msgstr "Simplex"
 
+#: src/features/networks/networks-table.tsx
+msgid "Snapshots"
+msgstr "Snapshots"
+
 #: src/features/runs/run-controls.tsx
 #: src/features/runs/solve-form.tsx
 #: src/features/shell/placeholder.tsx
@@ -596,6 +653,7 @@ msgstr "Solve cancelled."
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/networks/last-solve.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
 msgstr "Succeeded"
@@ -633,6 +691,10 @@ msgstr "To"
 #: src/features/projects/project-name.tsx
 msgid "Unassigned"
 msgstr "Unassigned"
+
+#: src/features/networks/networks-table.tsx
+msgid "Updated"
+msgstr "Updated"
 
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(version.version_number)
