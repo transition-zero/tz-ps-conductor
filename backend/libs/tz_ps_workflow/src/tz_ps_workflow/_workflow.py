@@ -9,9 +9,9 @@ from typing import Self
 from pydantic import JsonValue
 
 from tz_ps_workflow._generator import build_module_text
-from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._launch import RunArguments, RunFromArguments, run_workflow, run_workflow_from
 from tz_ps_workflow._module_parser import build_comment_warning, parse_module_text
+from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._workflow_builder import WorkflowBuilder
 
