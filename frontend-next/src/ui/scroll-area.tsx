@@ -18,7 +18,7 @@ function ScrollArea({
 			<ScrollAreaPrimitive.Viewport
 				data-slot="scroll-area-viewport"
 				className={cn(
-					"size-full min-h-0 rounded-[inherit] [--scroll-fade-reveal:--spacing(6)] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
+					"size-full rounded-[inherit] [--scroll-fade-reveal:--spacing(6)] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
 					orientation === "horizontal" ? "scroll-fade-x" : "scroll-fade-y",
 				)}
 			>
