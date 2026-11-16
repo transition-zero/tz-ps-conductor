@@ -621,10 +621,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   stopped** (owner, decision 29 and #966 decisions 1, 2 and 6). Each launch of the durable
   runtime makes a random executor id, writes a beat to the `executor_heartbeats` table of
   `jobs.sqlite` (`ExecutorHeartbeatStore`, built by `build_heartbeat_store`) before DBOS
-  launches, and then every `durable.heartbeat_seconds` (10). **A clean stop removes its
-  beat** with `ExecutorHeartbeatStore.discard_beat`, after `DBOS.destroy`, so a deploy does
-  not hold a run for the take-over limit (decision 5 of #1439); a crash leaves the beat, and
-  the next process waits it out. Each cycle of `TakeOverLoop`
+  launches, and then every `durable.heartbeat_seconds` (10). Each cycle of `TakeOverLoop`
   (`tz_ps_durable_runner.takeover`) treats an executor with no beat in the last
   `durable.takeover_seconds` (300) as stopped, and recovers its pending workflows with
   DBOS's private `_recover_pending_workflows`, which `tests/test_durable_recovery.py` holds
@@ -675,11 +672,6 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   step. Every other step runs to its end and keeps its output. Each loop around a cancelled
   step reads `cancelled` too. Until the run stops, `get_status()` reads `running, cancel
   requested`. A cancel of a run that has ended changes nothing.
-- **A cancel ends a run that no live process holds, at once.** `record_cancel` takes
-  `since`, the take-over limit, and ends a live run whose executor has no beat at or after
-  it, in the same transaction as the mark. Without that, a run waiting for a process with
-  its step package would never read its cancel, and the guard of one live run for each
-  stored workflow would hold that workflow for good.
 - **`get_workflow_run(run_id)` is a handle to a run that any process started.** It starts
   the durable runtime and reads the record. The first read of `values`, of a step output or
   of the node or pass statuses reads the stored module and rebuilds the values and the output
@@ -687,12 +679,6 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   code.
   `WorkflowRun.get_status()` answers a `WorkflowRunState`, the status and the note, written
   as `failed, the stored code cannot run: ...`.
-- **One stored workflow has one live run** (decision 4 of #1439). A partial unique index on
-  `(project, workflow_name)` of `workflow_runs` covers each queued or running run that names
-  a `workflow_version_id`, so `WorkflowRunStore.create` refuses a second one with
-  `WorkflowRunInProgressError`, naming the live run. A run that names no workflow version,
-  which is every `Workflow.run` from a notebook, takes no guard. `create` also takes an
-  `idempotency_key`, read before that guard, so a retried start answers the first run.
 - **A run is recorded in the workflow run store** (`WorkflowRunStore`): the run's
   `WorkflowRunStatus`, its project, its workflow name, its code hash, the JSON of each
   variable's value and its solve params, and one `StepRecord` for each step, with its error

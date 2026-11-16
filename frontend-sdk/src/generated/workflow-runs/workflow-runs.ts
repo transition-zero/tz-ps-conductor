@@ -1096,6 +1096,9 @@ export const getCancelWorkflowRunUrl = (id: string,) => {
  * the solve it runs now, if any, stops within a second or so, which is why the
  * answer is 202. A step that is not a solve runs to its end and keeps its output.
  *
+ * A solve that began to write its results runs to its end and keeps its result. The
+ * run waits for that solve, and then stops before its next step.
+ *
  * A run that no live process holds reads `cancelled` at once, so a run waiting for a
  * process with its step package does not hold its workflow for good.
  *
@@ -1155,6 +1158,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Cancels a queued or running workflow run. The run stops before its next step, and
  * the solve it runs now, if any, stops within a second or so, which is why the
  * answer is 202. A step that is not a solve runs to its end and keeps its output.
+ *
+ * A solve that began to write its results runs to its end and keeps its result. The
+ * run waits for that solve, and then stops before its next step.
  *
  * A run that no live process holds reads `cancelled` at once, so a run waiting for a
  * process with its step package does not hold its workflow for good.

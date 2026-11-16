@@ -104,7 +104,13 @@ def build_workflow(form: WorkflowForm) -> Workflow:
     """Raises ``InvalidWorkflowError``, whose ``location`` is the path in the form, for a
     document the builder or a conversion refuses."""
     catalog = _StepCatalog.build()
-    workflow = Workflow(form.name)
+    # Guarded here rather than through _run_builder_call, which answers None: Workflow()
+    # validates the name, and a bare call would let MalformedNameError and
+    # ReservedNameError escape unmapped instead of as a located 422.
+    try:
+        workflow = Workflow(form.name)
+    except ValueError as refusal:
+        raise InvalidWorkflowError("name", str(refusal)) from refusal
     for index, variable in enumerate(form.variables):
         _add_variable(workflow, variable, catalog, f"variables.{index}")
     _add_block(workflow, form.steps, catalog, "steps")

@@ -23,7 +23,7 @@ from tz_ps_models import (
     UnpinnedNetworkError,
 )
 from tz_ps_models.values import is_series_value
-from tz_ps_runner import RunWritingResultsError, SolveRun
+from tz_ps_runner import RunFinishedError, RunWritingResultsError, SolveRun
 
 from tz_ps_composer import ComponentHandle, Network, Project
 from tz_ps_composer.dependencies import get_workflow_run_store
@@ -471,13 +471,13 @@ async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
 
 async def _cancel_the_solve(solving: Awaitable[None], run: SolveRun, step_key: str) -> None:
     """Cancels the network run and raises, so the step reads cancelled and the run ends
-    cancelled. A solve that began to write its results refuses the cancel and runs to its
-    end, which decision 6 of #1439 keeps: its result stands, and the run stops before the
-    next step."""
+    cancelled. A run that refuses the cancel runs to its end, which decision 6 of #1439
+    keeps: its result stands, and the run stops before the next step. A run refuses when it
+    began to write its results, and when it finished between the last check and this call."""
     try:
         await asyncio.to_thread(run.cancel)
-    except RunWritingResultsError:
-        logger.info("run %r began to write its results, so the cancel lets it end", run.run_id)
+    except (RunWritingResultsError, RunFinishedError) as refusal:
+        logger.info("the run refused the cancel, so its result stands: %s", refusal)
         await solving
         return
     await solving

@@ -234,6 +234,8 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
                 _get_run(connection, run_id)
                 return RecordResult.CONFLICT
             ended = connection.execute(STATEMENTS.build_unheld_cancel(run_id, since)).rowcount
+            if ended:
+                connection.execute(STATEMENTS.build_running_steps_cancel(run_id))
         logger.info("workflow run %r was cancelled; ended here: %s", run_id, bool(ended))
         return RecordResult.APPLIED
 

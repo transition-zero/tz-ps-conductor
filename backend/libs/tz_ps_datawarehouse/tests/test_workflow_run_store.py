@@ -1268,6 +1268,22 @@ def test_a_cancel_of_a_run_whose_executor_never_beat_ends_it_as_cancelled(
     assert store.get(_RUN).status is WorkflowRunStatus.CANCELLED
 
 
+def test_a_cancel_of_an_unheld_run_ends_its_running_steps(
+    store: WorkflowRunStore,
+) -> None:
+    """The run ends at once because no live process holds it, so no process is left to end
+    the step; a reader would otherwise see a running step on an ended run."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("solve")])
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert [step.status for step in store.list_steps(_RUN)] == [StepStatus.CANCELLED]
+
+
 def test_a_cancel_of_an_unheld_run_frees_its_workflow(
     store: WorkflowRunStore,
 ) -> None:

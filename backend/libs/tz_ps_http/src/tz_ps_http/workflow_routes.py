@@ -24,7 +24,11 @@ from tz_ps_workflow.errors import WorkflowError
 
 from tz_ps_composer.dependencies import get_run_retention
 from tz_ps_http import schemas
-from tz_ps_http.errors import PreconditionRequiredError, WorkflowNameMismatchError
+from tz_ps_http.errors import (
+    PreconditionRequiredError,
+    UnconvertibleGraphError,
+    WorkflowNameMismatchError,
+)
 from tz_ps_http.routes import API_PREFIX, get_workflow_run_store_dependency
 from tz_ps_http.segments import parse_if_match, parse_project_segment
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
@@ -274,7 +278,16 @@ def _build_answer(
     workflows: ProjectWorkflows, stored: StoredWorkflow, response: Response
 ) -> schemas.StoredWorkflow:
     """A write answers through the same path a read takes, so a client that saves and a
-    client that reads see one shape."""
+    client that reads see one shape.
+
+    This is the documented exception to "never read the version back after the write"
+    (`backend/CLAUDE.md`), which exists so a failed read cannot answer an error for a
+    version that was written. Nothing this read does can fail for a version the write just
+    stored: the code object is the one the write put there, or for a restore one that
+    predates it, and the form conversion answers `unreadable_reason` rather than raising.
+    Building the body from the write result instead would make the write API return the
+    code text as well as its hash, and a restore has no such text to return.
+    """
     return _read(workflows, stored.key.name, stored.version.version_id, response)
 
 
@@ -303,9 +316,11 @@ def _build_form_or_reason(
     read: decision 11 of #1438."""
     try:
         stored = workflows.open(name, version_id=version_id)
-    except WorkflowError as unreadable:
+        return build_workflow_form(stored.workflow._graph), None
+    except (WorkflowError, UnconvertibleGraphError) as unreadable:
+        # The conversion is inside the guard: a graph the form cannot hold, such as one
+        # with a step two packages announce, costs the form and not the read.
         return None, str(unreadable)
-    return build_workflow_form(stored.workflow._graph), None
 
 
 def _build_version(version: WorkflowVersionInfo) -> schemas.StoredWorkflowVersion:
