@@ -1,18 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Run } from "@tz-ps-composer/sdk/generated/model";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-
-const everySecond = (tick: () => void) => {
-	const id = setInterval(tick, 1000);
-	return () => clearInterval(id);
-};
 
 function Elapsed({ since }: { since: string }) {
 	const { t, i18n } = useLingui();
-	const whole = useSyncExternalStore(everySecond, () =>
-		Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 1000)),
-	);
+	const [now, setNow] = useState(Date.now);
+	useEffect(() => {
+		const id = setInterval(() => setNow(Date.now()), 1000);
+		return () => clearInterval(id);
+	}, []);
+	const whole = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
 	const h = i18n.number(Math.floor(whole / 3600));
 	const m = i18n.number(Math.floor((whole % 3600) / 60));
 	const s = i18n.number(whole % 60);

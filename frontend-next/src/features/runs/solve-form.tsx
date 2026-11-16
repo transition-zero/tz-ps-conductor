@@ -52,7 +52,7 @@ import { Skeleton } from "@/ui/skeleton";
 
 export interface Post {
 	key: string;
-	body?: string;
+	versionId?: string;
 	posting?: boolean;
 }
 
@@ -80,11 +80,9 @@ export function SolveForm({
 		...getGetNetworkVersionQueryOptions(project, name, versionId),
 		enabled: versionId !== "",
 	});
-	const framework = network.data?.framework ?? "";
-	const methods = useQuery({
-		...getListFrameworkMethodsQueryOptions(framework, { descriptions: true }),
-		enabled: framework !== "",
-	});
+	const methods = useQuery(
+		getListFrameworkMethodsQueryOptions("PyPSA", { descriptions: true }),
+	);
 	const latest = useQuery(latestRunQueryOptions(project, name));
 	const n = version.data?.version_number;
 	const declared = methods.data?.items;
@@ -163,9 +161,7 @@ function OptionsForm({
 		);
 	const [defaults] = useState(() => {
 		const method =
-			methods.find(
-				(each) => each.name === last?.method && each.options.length > 0,
-			)?.name ??
+			methods.find((each) => each.name === last?.method)?.name ??
 			methods[0]?.name ??
 			"";
 		return { method, params: choiceOf(method) };
@@ -201,11 +197,10 @@ function OptionsForm({
 				method === undefined && solve_params === undefined
 					? undefined
 					: { method, solve_params };
-			const body = JSON.stringify({ data, versionId });
-			if (post.body !== undefined && post.body !== body) {
+			if (post.versionId !== versionId) {
 				post.key = crypto.randomUUID();
+				post.versionId = versionId;
 			}
-			post.body = body;
 			post.posting = true;
 			try {
 				const run = await createRun(project, name, data, {
@@ -215,7 +210,6 @@ function OptionsForm({
 					},
 				});
 				post.key = crypto.randomUUID();
-				post.body = undefined;
 				const latestKey = latestRunQueryOptions(project, name).queryKey;
 				await queryClient.cancelQueries({ queryKey: latestKey });
 				queryClient.setQueryData(latestKey, {
@@ -235,7 +229,6 @@ function OptionsForm({
 				const problem = problemOf(error);
 				if (problem?.status !== undefined && problem.status < 500) {
 					post.key = crypto.randomUUID();
-					post.body = undefined;
 				}
 				if (problem?.type === "/problems/precondition-failed") {
 					try {
@@ -346,6 +339,7 @@ function OptionsForm({
 						disabled={isBlocked(option)}
 						top={top}
 						onValueChange={(next) => {
+							post.key = crypto.randomUUID();
 							setRefusals(({ [option.name]: _, ...others }) => others);
 							field.handleChange(next);
 						}}
@@ -411,6 +405,7 @@ function OptionsForm({
 									unavailable === undefined ? undefined : "method-error"
 								}
 								onChange={(next) => {
+									post.key = crypto.randomUUID();
 									setRefused(undefined);
 									setRefusals({});
 									form.reset(

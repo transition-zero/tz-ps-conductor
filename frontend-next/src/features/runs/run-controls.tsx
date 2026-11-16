@@ -1,12 +1,14 @@
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRef } from "react";
+import { useState } from "react";
 import { CancelSolve } from "@/features/runs/cancel-solve";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
-import { SolveButton } from "@/features/runs/solve-button";
+import { SolveDialog } from "@/features/runs/solve-dialog";
 import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
-import { buttonVariants } from "@/ui/button";
+import { Button, buttonVariants } from "@/ui/button";
+import { PlayIcon } from "@/ui/icons";
 
 export function RunControls({
 	project,
@@ -15,19 +17,12 @@ export function RunControls({
 	project: string;
 	name: string;
 }) {
+	const { t } = useLingui();
 	const { data } = useQuery(latestRunQueryOptions(project, name));
 	const run = data?.items[0];
-	const shown = useRef<HTMLButtonElement | null>(null);
-	const focusOnSwap = (button: HTMLButtonElement | null) => {
-		if (button === null) return;
-		if (
-			shown.current !== null &&
-			shown.current !== button &&
-			document.activeElement === document.body
-		) {
-			button.focus();
-		}
-		shown.current = button;
+	const [dialog, setDialog] = useState<"solve" | { cancel: string }>();
+	const close = (open: boolean) => {
+		if (!open) setDialog(undefined);
 	};
 	return (
 		<>
@@ -45,15 +40,33 @@ export function RunControls({
 				</Link>
 			)}
 			{isInFlight(run) ? (
+				<Button variant="outline" onClick={() => setDialog({ cancel: run.id })}>
+					{t`Cancel solve`}
+				</Button>
+			) : (
+				<Button onClick={() => setDialog("solve")}>
+					<PlayIcon className="fill-current" />
+					{t`Solve`}
+				</Button>
+			)}
+			<SolveDialog
+				open={dialog === "solve"}
+				onOpenChange={close}
+				project={project}
+				name={name}
+			/>
+			{run && (
 				<CancelSolve
-					key={run.id}
-					ref={focusOnSwap}
+					open={
+						typeof dialog === "object" &&
+						dialog.cancel === run.id &&
+						isInFlight(run)
+					}
+					onOpenChange={close}
 					run={run}
 					project={project}
 					name={name}
 				/>
-			) : (
-				<SolveButton ref={focusOnSwap} project={project} name={name} />
 			)}
 		</>
 	);

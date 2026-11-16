@@ -142,6 +142,7 @@ msgid "Cancel"
 msgstr "Cancel"
 
 #: src/features/runs/cancel-solve.tsx
+#: src/features/runs/run-controls.tsx
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
@@ -625,7 +626,7 @@ msgstr "Simplex"
 msgid "Slack weights"
 msgstr "Slack weights"
 
-#: src/features/runs/solve-button.tsx
+#: src/features/runs/run-controls.tsx
 #: src/features/runs/solve-form.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Solve"

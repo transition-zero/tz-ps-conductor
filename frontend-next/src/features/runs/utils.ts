@@ -21,15 +21,21 @@ export function isInFlight(run: Run | undefined): run is Run {
 	return run?.status === "queued" || run?.status === "running";
 }
 
+export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
+	was.some(
+		(run) =>
+			isInFlight(run) &&
+			!now.some((each) => each.id === run.id && isInFlight(each)),
+	);
+
 export const latestRunQueryOptions = (project: string, network: string) => {
 	const params = { project, network, limit: 1 };
 	return queryOptions({
 		queryKey: getListRunsQueryKey(params),
 		queryFn: async ({ client, queryKey, signal }) => {
-			const was = client.getQueryData<RunPage>(queryKey)?.items[0];
+			const was = client.getQueryData<RunPage>(queryKey)?.items;
 			const page = await listRuns(params, { signal });
-			const now = page.items[0];
-			if (isInFlight(was) && (now?.id !== was.id || !isInFlight(now))) {
+			if (hasSettled(was, page.items)) {
 				void invalidatePath(client, getListProjectsQueryKey()[0]);
 			}
 			return page;
@@ -74,7 +80,7 @@ export function layOutOptions(options: readonly SolveOption[]) {
 		return { top: [], rest: [...options], advanced: false };
 	}
 	const isTop = (option: SolveOption) =>
-		option.value_type === "string" && controlOf(option) === "select";
+		option.name === "solver" || option.name === "algorithm";
 	const rest = options.filter((option) => !isTop(option));
 	const isRows = (option: SolveOption) => controlOf(option) === "rows";
 	return {

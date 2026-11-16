@@ -6,7 +6,7 @@ import {
 	getListRunsQueryKey,
 	useCancelRun,
 } from "@tz-ps-composer/sdk/generated/runs/runs";
-import { type Ref, useRef, useState } from "react";
+import { useRef } from "react";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
@@ -20,19 +20,20 @@ import {
 import { toast } from "@/ui/toast";
 
 export function CancelSolve({
-	ref,
+	open,
+	onOpenChange,
 	run,
 	project,
 	name,
 }: {
-	ref: Ref<HTMLButtonElement>;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 	run: Run;
 	project: string;
 	name: string;
 }) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
-	const [open, setOpen] = useState(false);
 	const keep = useRef<HTMLButtonElement>(null);
 	const versionId = run.network?.version_id ?? "";
 	const version = useQuery({
@@ -63,10 +64,12 @@ export function CancelSolve({
 	const number = version.data?.version_number;
 
 	return (
-		<Dialog open={open} onOpenChange={setOpen}>
-			<Button ref={ref} variant="outline" onClick={() => setOpen(true)}>
-				{t`Cancel solve`}
-			</Button>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next || !cancel.isPending) onOpenChange(next);
+			}}
+		>
 			<DialogContent initialFocus={keep}>
 				<DialogHeader>
 					<DialogTitle>{t`Cancel solve`}</DialogTitle>
@@ -92,14 +95,21 @@ export function CancelSolve({
 					<Button
 						variant="destructive"
 						className="me-auto"
-						onClick={() => {
-							setOpen(false);
-							cancel.mutate({ id: run.id });
-						}}
+						disabled={cancel.isPending}
+						onClick={() =>
+							cancel.mutate(
+								{ id: run.id },
+								{ onSettled: () => onOpenChange(false) },
+							)
+						}
 					>
 						{t`Cancel solve`}
 					</Button>
-					<Button ref={keep} onClick={() => setOpen(false)}>
+					<Button
+						ref={keep}
+						disabled={cancel.isPending}
+						onClick={() => onOpenChange(false)}
+					>
 						{t`Keep solving`}
 					</Button>
 				</DialogFooter>

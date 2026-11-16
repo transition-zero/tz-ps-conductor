@@ -590,6 +590,61 @@ test("the dialog opened before the last run is read waits for it, and opens on i
 	);
 });
 
+test("the dialog opens on the last run's method when that method has no options", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler({
+			items: [
+				getGetRunResponseMock({
+					id: "r0",
+					status: "succeeded",
+					method: "fix_optimal_capacities",
+					solve_params: {},
+				}),
+			],
+			total: 1,
+			limit: 1,
+			offset: 0,
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Solve zonal?" }),
+	);
+	expect(
+		await dialog.findByRole("combobox", { name: "Method" }),
+	).toHaveTextContent("Fix optimal capacities");
+});
+
+test("a run started elsewhere while the dialog is open leaves it open", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	listed = [
+		getGetRunResponseMock({
+			id: "r9",
+			status: "queued",
+			network: { project: "gb", name: "zonal", version_id: versionId },
+		}) as Run,
+	];
+
+	// Act
+	await act(() =>
+		opened.invalidateQueries({ queryKey: getListRunsQueryKey() }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Cancel solve", hidden: true }),
+	).toBeInTheDocument();
+	expect(screen.getByRole("dialog", { name: "Solve zonal?" })).toBeVisible();
+	expect(dialog.getByRole("combobox", { name: "Solver" })).toBeVisible();
+});
+
 test("a run that is answered already finished refreshes the network", async () => {
 	// Arrange
 	runsAnswer(() =>

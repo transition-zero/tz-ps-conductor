@@ -12,7 +12,7 @@ import {
 	getGetRunResponseMock,
 	getListRunsMockHandler,
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	act,
@@ -369,6 +369,44 @@ test("an accepted cancel moves focus to Solve, which replaces Cancel solve", asy
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Solve" })).toHaveFocus(),
 	);
+});
+
+test("an in-flight run read on load does not take focus", async () => {
+	// Arrange
+	runs = [run("running", 5)];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	).not.toHaveFocus();
+});
+
+test("a cancel being sent cannot be confirmed again, and its dialog stays open until it is answered", async () => {
+	// Arrange
+	server.use(
+		http.post("*/runs/:id/cancel", async ({ params }) => {
+			cancelled.push(String(params.id));
+			await delay(100);
+			runs = [run("cancelled")];
+			return HttpResponse.json(runs[0], { status: 202 });
+		}),
+	);
+	const dialog = await openCancel();
+	const confirm = dialog.getByRole("button", { name: "Cancel solve" });
+
+	// Act
+	await userEvent.click(confirm);
+
+	// Assert
+	expect(confirm).toBeDisabled();
+	expect(screen.getByRole("dialog", { name: "Cancel solve" })).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual(["r1"]);
 });
 
 test("the ⋯ menu's items are disabled", async () => {

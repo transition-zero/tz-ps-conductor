@@ -1,14 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run, RunPage } from "@tz-ps-composer/sdk/generated/model";
 import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
-import { useEffect, useRef } from "react";
+import {
+	getListRunsQueryOptions,
+	listRuns,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { isInFlight } from "@/features/runs/utils";
+import { hasSettled, isInFlight } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -26,6 +28,14 @@ export const recentRunsQueryOptions = () =>
 		{ limit: 4 },
 		{
 			query: {
+				queryFn: async ({ client, queryKey, signal }) => {
+					const was = client.getQueryData<RunPage>(queryKey)?.items;
+					const page = await listRuns({ limit: 4 }, { signal });
+					if (hasSettled(was, page.items)) {
+						void invalidatePath(client, getListProjectsQueryKey()[0]);
+					}
+					return page;
+				},
 				retryOnMount: false,
 				refetchInterval: ({ state }) =>
 					state.data?.items.some(isInFlight) && !isClientError(state.error)
@@ -40,7 +50,6 @@ const PLACEHOLDERS = Array.from({ length: 4 }, (_, i) => `run-${i}`);
 export function RecentRuns() {
 	const { t } = useLingui();
 	const { data, error } = useQuery(recentRunsQueryOptions());
-	useInvalidateOnSettle(data?.items);
 	if (data?.items.length === 0) return null;
 	return (
 		<HomeSection>
@@ -60,18 +69,6 @@ export function RecentRuns() {
 			)}
 		</HomeSection>
 	);
-}
-
-function useInvalidateOnSettle(runs: Run[] | undefined) {
-	const queryClient = useQueryClient();
-	const inFlightIds = useRef(new Set<string>());
-	useEffect(() => {
-		if (!runs) return;
-		const now = new Set(runs.filter(isInFlight).map((run) => run.id));
-		const landed = [...inFlightIds.current].some((id) => !now.has(id));
-		inFlightIds.current = now;
-		if (landed) void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
-	}, [runs, queryClient]);
 }
 
 function RunCard({ run }: { run: Run }) {
