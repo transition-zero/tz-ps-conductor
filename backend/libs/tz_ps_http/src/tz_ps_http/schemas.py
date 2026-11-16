@@ -1555,6 +1555,14 @@ class SaveStepOutputRequest(BaseModel):
             raise ValueError("give exactly one of as_new_version_of and as_new_network")
         return self
 
+    @model_validator(mode="after")
+    def _validate_a_new_network_names_no_version(self) -> SaveStepOutputRequest:
+        """The save raises for this too, with an error no problem type names, so the answer
+        would be 500 rather than the validation problem."""
+        if self.as_new_network is not None and self.as_new_network.version_id is not None:
+            raise ValueError("as_new_network names a version, and a new network has none")
+        return self
+
 
 class SavedStepOutput(BaseModel):
     workflow_run_id: str

@@ -4389,10 +4389,13 @@ def _build_preview_table(table: PreviewTable) -> schemas.PreviewTable:
 
 
 def _build_network_ref(given: schemas.NetworkReference | None) -> NetworkRef | None:
+    """The project is read as a path segment is, because the reference that the API wrote
+    holds the reserved token for the unassigned project."""
     if given is None:
         return None
     version_id = None if given.version_id is None else VersionId(given.version_id)
-    return NetworkRef(project=given.project, name=given.name, version_id=version_id)
+    project = parse_project_segment(given.project)
+    return NetworkRef(project=project, name=given.name, version_id=version_id)
 
 
 def _build_network_reference(saved: NetworkRef) -> schemas.NetworkReference:

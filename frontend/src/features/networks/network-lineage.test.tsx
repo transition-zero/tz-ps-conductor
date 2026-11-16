@@ -67,6 +67,8 @@ test("a network that no workflow step saved says nothing about one", async () =>
 	await renderNetworkPage();
 
 	// Assert
-	await screen.findByRole("heading", { name: NETWORK });
+	// The line is read from the versions, not from the network, so a check that waits for the
+	// heading alone does not know whether the versions have arrived.
+	await screen.findByText(/Grid at 160 EUR\/MWh/);
 	expect(screen.queryByText(/Saved from workflow run/)).not.toBeInTheDocument();
 });
