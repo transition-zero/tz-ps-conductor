@@ -21,8 +21,9 @@ dependencies = [
 
 # Advertised rather than imported: the composer must name no framework package, which
 # the `composer does not know about frameworks` import contract enforces.
-[project.entry-points."tz_ps_composer.file_loaders"]
-calliope = "tz_ps_files_calliope.loader:load_calliope_model"
+[project.entry-points."tz_ps_composer.network_file_formats"]
+calliope-netcdf = "tz_ps_files_calliope:CalliopeNetCDF"
+calliope-yaml = "tz_ps_files_calliope:CalliopeYaml"
 
 # A model.yaml is read through Calliope, which then logs in this process.
 [project.entry-points."tz_ps_composer.library_loggers"]

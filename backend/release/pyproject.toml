@@ -53,8 +53,8 @@ GIT = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBack
 NON_VERSIONED = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:NonVersionedBackend"
 POSTGRESQL = "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
 
-[project.entry-points."tz_ps_composer.file_loaders"]
-pypsa = "tz_ps_files_pypsa.loader:load_pypsa_network"
+[project.entry-points."tz_ps_composer.network_file_formats"]
+pypsa-netcdf = "tz_ps_files_pypsa:PyPSANetCDF"
 
 [project.entry-points."tz_ps_composer.frameworks"]
 tz-ps-pypsa = "tz_ps_pypsa:PyPSAFramework"

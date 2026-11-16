@@ -189,12 +189,12 @@ def test_every_framework_package_is_installed_by_the_deployment(deployment: str)
 
 _ENTRY_POINT_GROUPS = (
     "tz_ps_composer.frameworks",
-    "tz_ps_composer.file_loaders",
+    "tz_ps_composer.network_file_formats",
     "tz_ps_runner.solvers",
 )
 
 # Each sits above the frameworks in the layers, so only a forbidden contract keeps a
-# framework, file loader or solver package out of it.
+# framework, file or solver package out of it.
 _FRAMEWORK_BLIND_CONTRACTS = (
     "the composer does not know about frameworks",
     "the runner does not know about frameworks",

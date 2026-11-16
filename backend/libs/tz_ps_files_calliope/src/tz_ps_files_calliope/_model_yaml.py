@@ -2,7 +2,7 @@
 
 Only Calliope resolves a definition's ``import`` list, templates, data tables on disk and
 ``math_paths``, so this is the one reader module that imports it. No scenario or override
-is applied: the file loader takes a path alone.
+is applied: a format's read takes a path alone.
 """
 
 from __future__ import annotations

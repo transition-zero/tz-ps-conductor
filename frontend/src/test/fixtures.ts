@@ -917,5 +917,20 @@ export function capabilities(
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
 		},
+		network_files: {
+			is_available: true,
+			reason: "configured",
+			detail: "This server installs these network file formats.",
+			formats: [
+				{
+					format: "pypsa-netcdf",
+					framework: "PyPSA",
+					title: "PyPSA NetCDF",
+					file_extension: ".nc",
+					can_import: true,
+					can_export: false,
+				},
+			],
+		},
 	};
 }

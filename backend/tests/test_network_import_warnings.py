@@ -27,11 +27,12 @@ from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     clear_dependencies,
-    get_file_loader,
     get_import_staging_space,
+    get_network_file_formats,
 )
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.logging_config import add_log_handler
+from tz_ps_composer.network_file_formats import get_network_file_reader
 from tz_ps_composer.network_imports import MAX_KEPT_WARNINGS, NetworkImports
 
 _logger = logging.getLogger("tz_ps_pypsa.fake_reader")
@@ -330,15 +331,16 @@ def test_two_concurrent_imports_collect_only_their_own_warnings(
     requests.stage(staging, "import-series", "text-in-a-series.nc", "series")
     # Both reads wait here, so both imports' handlers are attached while either reader warns.
     both_reading = threading.Barrier(2, timeout=30)
-    read_file = get_file_loader("pypsa")
+    reader = get_network_file_reader(get_network_file_formats(), "pypsa", ".nc")
 
-    def read_once_both_are_reading(path: Path) -> Any:
-        read = read_file(path)
-        both_reading.wait()
-        return read
+    class _ReadOnceBothAreReading:
+        def read(self, path: Path) -> Any:
+            read = reader.read(path)
+            both_reading.wait()
+            return read
 
     monkeypatch.setattr(
-        network_module, "get_file_loader", lambda _framework: read_once_both_are_reading
+        network_module, "get_network_file_reader", lambda *_: _ReadOnceBothAreReading()
     )
     outcomes: dict[str, ImportOutcome] = {}
 

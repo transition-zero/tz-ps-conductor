@@ -18,8 +18,8 @@ dependencies = [
 
 # Advertised rather than imported: the composer must name no framework package, which
 # the `composer does not know about frameworks` import contract enforces.
-[project.entry-points."tz_ps_composer.file_loaders"]
-pypsa = "tz_ps_files_pypsa.loader:load_pypsa_network"
+[project.entry-points."tz_ps_composer.network_file_formats"]
+pypsa-netcdf = "tz_ps_files_pypsa:PyPSANetCDF"
 
 [build-system]
 requires = ["hatchling"]
