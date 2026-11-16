@@ -375,12 +375,15 @@ def get_import_executor() -> ImportExecutor:
 
 
 def clear_dependencies() -> None:
-    """For tests: the config file is read once, so point the env var then call this."""
+    """For tests: the config file is read once, so point the env var then call this. The
+    sweep stops before the lock is taken, because each deletion reads the runner from here
+    and ``_lock`` is reentrant: a stop inside the lock would keep the lock the sweep is
+    waiting for, and the sweep would read a runner this call has already stopped."""
     global _sections, _object_store, _frameworks_discovered, _workflow_runs
     global _run_history_sweep
+    stop_run_history_sweep()
     with _lock:
         try:
-            stop_run_history_sweep()
             stop_runner()
         finally:
             try:
