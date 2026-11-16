@@ -80,6 +80,20 @@ export interface FlowGroup {
 
 export type FlowItem = FlowBox | FlowNote | FlowGroup;
 
+export interface FlowPlace {
+	x: number;
+	y: number;
+}
+
+// The graph a modeller edits: where each moved node sits, which node is selected, and a
+// report of each move and each selection.
+export interface FlowEditing {
+	places: Readonly<Record<string, FlowPlace>>;
+	selectedId?: string;
+	onMove: (id: string, place: FlowPlace) => void;
+	onSelect: (id: string | undefined) => void;
+}
+
 // An edge beside the column, for a node that reads one other than the node above it.
 export interface FlowLink {
 	from: string;
@@ -129,8 +143,10 @@ const ARROW = { type: MarkerType.ArrowClosed, width: 16, height: 16 };
 
 const DASHED = { strokeDasharray: "4 4" };
 
+// xyflow's own stylesheet sets `outline: none` on `.react-flow__node.selectable:focus-visible`,
+// which beats a Tailwind utility, so the width and the colour are marked important.
 const FOCUS_RING =
-	"rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+	"rounded-md focus-visible:outline-2! focus-visible:outline-offset-2 focus-visible:outline-ring!";
 
 interface Size {
 	width: number;
@@ -140,6 +156,44 @@ interface Size {
 interface Point {
 	x: number;
 	y: number;
+}
+
+// What a node a modeller can move says beyond its own description.
+export const EDITING_HELP =
+	"Press enter to select this node. Use the arrow keys to move the selected node.";
+
+export function withEditing(
+	nodes: readonly FlowNode[],
+	editing: FlowEditing,
+): FlowNode[] {
+	return nodes.map(
+		(node): FlowNode => ({
+			...node,
+			position: readPlace(editing.places, node.id) ?? node.position,
+			selected: node.id === editing.selectedId,
+			domAttributes: withEditingHelp(node),
+		}),
+	);
+}
+
+// Own property only: a node id such as `constructor` would otherwise read a property of
+// Object, and the node would take a function as its place.
+function readPlace(
+	places: Readonly<Record<string, FlowPlace>>,
+	id: string,
+): FlowPlace | undefined {
+	return Object.hasOwn(places, id) ? places[id] : undefined;
+}
+
+/** The node carries one accessible description, because `aria-describedby` wins over
+ * `aria-description` in a browser and `buildNode` suppresses the first. */
+function withEditingHelp(node: FlowNode): Record<string, string | undefined> {
+	const held = node.domAttributes?.["aria-description"];
+	return {
+		"aria-describedby": undefined,
+		"aria-description":
+			held === undefined ? EDITING_HELP : `${held} ${EDITING_HELP}`,
+	};
 }
 
 export function layoutFlow(

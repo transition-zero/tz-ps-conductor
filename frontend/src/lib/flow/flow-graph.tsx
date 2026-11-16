@@ -1,9 +1,21 @@
-import { type AriaLabelConfig, Controls, ReactFlow } from "@xyflow/react";
+import {
+	type AriaLabelConfig,
+	Controls,
+	type NodeChange,
+	ReactFlow,
+} from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { type CSSProperties, useMemo, useState } from "react";
 import { useTheme } from "#/ui/components/theme-provider";
 import { toggleId, withExpansion } from "./flow-expansion";
-import { type FlowItem, type FlowLink, layoutFlow } from "./flow-layout";
+import {
+	type FlowEditing,
+	type FlowItem,
+	type FlowLink,
+	type FlowNode,
+	layoutFlow,
+	withEditing,
+} from "./flow-layout";
 import { NODE_TYPES } from "./flow-nodes";
 
 // No literal colours: the tokens already switch on the root's `dark` class.
@@ -31,15 +43,22 @@ const READ_ONLY_LABELS: Partial<AriaLabelConfig> = {
 
 const FIT_VIEW = { padding: 0.1, maxZoom: 1 };
 
+// The grid a move snaps to, which is also how far one arrow key moves a node.
+const MOVE_STEP = 8;
+const MOVE_GRID: [number, number] = [MOVE_STEP, MOVE_STEP];
+
 // The graph fills its parent, so the parent must have a height of its own.
 export function FlowGraph({
 	label,
 	items,
 	links,
+	editing,
 }: {
 	label: string;
 	items: readonly FlowItem[];
 	links?: readonly FlowLink[];
+	// Without it the graph is read-only: nothing can be selected, moved or removed.
+	editing?: FlowEditing;
 }) {
 	const { resolvedTheme } = useTheme();
 	const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
@@ -49,8 +68,13 @@ export function FlowGraph({
 		const onToggle = (id: string) =>
 			setExpandedIds((current) => toggleId(current, id));
 		const expanded = withExpansion(items, { ids: expandedIds, onToggle });
-		return layoutFlow(expanded, links);
-	}, [items, links, expandedIds]);
+		const laid = layoutFlow(expanded, links);
+		if (editing === undefined) {
+			return laid;
+		}
+		return { ...laid, nodes: withEditing(laid.nodes, editing) };
+	}, [items, links, expandedIds, editing]);
+	const isEditable = editing !== undefined;
 	return (
 		<ReactFlow
 			aria-label={label}
@@ -62,16 +86,52 @@ export function FlowGraph({
 			fitView
 			fitViewOptions={FIT_VIEW}
 			minZoom={0.25}
-			nodesDraggable={false}
+			nodesDraggable={isEditable}
 			nodesConnectable={false}
-			elementsSelectable={false}
+			elementsSelectable={isEditable}
 			edgesFocusable={false}
 			zoomOnScroll={false}
 			zoomOnDoubleClick={false}
 			preventScrolling={false}
-			ariaLabelConfig={READ_ONLY_LABELS}
+			snapToGrid={isEditable}
+			snapGrid={MOVE_GRID}
+			onNodesChange={
+				editing === undefined
+					? undefined
+					: (changes) => reportChanges(changes, editing)
+			}
+			onPaneClick={
+				editing === undefined ? undefined : () => editing.onSelect(undefined)
+			}
+			ariaLabelConfig={isEditable ? undefined : READ_ONLY_LABELS}
 		>
 			<Controls showInteractive={false} />
 		</ReactFlow>
 	);
+}
+
+function reportChanges(
+	changes: NodeChange<FlowNode>[],
+	editing: FlowEditing,
+): void {
+	for (const change of changes) {
+		if (change.type === "position" && change.position !== undefined) {
+			editing.onMove(change.id, change.position);
+		}
+	}
+	reportSelection(changes, editing);
+}
+
+/** One batch holds the node that was picked and the one that was dropped, in an order of
+ * React Flow's own, so a selection wins over a deselection in the same batch. */
+function reportSelection(
+	changes: NodeChange<FlowNode>[],
+	editing: FlowEditing,
+): void {
+	const selections = changes.filter((change) => change.type === "select");
+	if (selections.length === 0) {
+		return;
+	}
+	const picked = selections.find((change) => change.selected);
+	editing.onSelect(picked?.id);
 }

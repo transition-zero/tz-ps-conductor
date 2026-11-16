@@ -280,15 +280,26 @@ def _(lifecycle_context: LifecycleContext, names: str) -> None:
     installed = {step.name: step for step in list_steps()}
     expected = {
         name: {
+            "name": name,
             "version": installed[name].version,
             "label": installed[name].label,
             "group": installed[name].group,
             "description": installed[name].description,
+            "package": installed[name].package,
+            "is_editable": installed[name].is_editable,
         }
         for name in names.split(", ")
     }
     described = _body(lifecycle_context)["step_descriptions"]
-    assert described == expected, described
+    # The parameters and the output have their own scenarios, in workflow_step_list.feature.
+    named = {name: _read_names(held) for name, held in described.items()}
+    assert named == expected, described
+    assert all("parameters" in held for held in described.values()), described
+
+
+def _read_names(described: dict[str, Any]) -> dict[str, Any]:
+    kept = ("name", "version", "label", "group", "description", "package", "is_editable")
+    return {field: described[field] for field in kept}
 
 
 @then(parsers.parse('the graph holds the values that workflow run "{label}" stored'))

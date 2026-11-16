@@ -26,6 +26,7 @@ from tz_ps_workflow.errors import (
     InvalidExpressionError,
     NotOneNumberError,
     UnsupportedValueError,
+    set_refusal_place,
 )
 
 
@@ -43,8 +44,9 @@ def validate_call_expressions(call: StepCall, frameworks: Mapping[str, str]) -> 
     for argument in iterate_bound_arguments(call):
         marker = _find_marker(argument.annotation)
         if marker is not None:
-            place = call.build_argument_place(argument.name)
-            _validate_written_expression(argument.value, frameworks.get(marker.network), place)
+            with set_refusal_place(call.step_id, argument.name):
+                place = call.build_argument_place(argument.name)
+                _validate_written_expression(argument.value, frameworks.get(marker.network), place)
 
 
 def calculate_one_number(net: Network, text: str) -> float:

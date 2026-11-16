@@ -111,6 +111,7 @@ from tz_ps_workflow import (
     StepPackageBrokenError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
+    list_steps,
 )
 from tz_ps_workflow.graph import (
     NodeState,
@@ -209,7 +210,11 @@ from tz_ps_http.results import (
     find_objective,
 )
 from tz_ps_http.segments import parse_if_match, parse_project_segment
-from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
+from tz_ps_http.workflow_forms import (
+    build_step_description,
+    build_step_descriptions,
+    build_workflow_form,
+)
 from tz_ps_http.workflow_run_resources import (
     build_workflow_run_resource,
     serialize_run_project,
@@ -4008,6 +4013,30 @@ def _build_failure_reason(outcome: Outcome) -> str:
     # A solver is allowed to fail without saying why in words, so fall back to the name
     # of the failure category. Without this a failed run would report no error at all.
     return "unknown error" if outcome.failure_reason is None else outcome.failure_reason.value
+
+
+# -- workflow steps ----------------------------------------------------------
+
+
+@router.get(
+    "/workflow-steps",
+    operation_id="list_workflow_steps",
+    response_model=schemas.WorkflowStepPage,
+    responses=_NOT_MODIFIED,
+    tags=["registry"],
+    description=(
+        "Every step that a `tz_ps_workflow.steps` entry point of this server announces, by "
+        "name, with the type of each parameter and of its output. A step name that two "
+        "packages announce is in no listing, because neither step can be used."
+    ),
+)
+def list_workflow_steps(
+    response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.WorkflowStepPage | Response:
+    body = schemas.WorkflowStepPage(items=[build_step_description(step) for step in list_steps()])
+    # The registry is read once per process, so its only revision is the body itself.
+    etag = _build_etag(_hash_revisions([body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
 # -- workflow runs -----------------------------------------------------------

@@ -65,7 +65,8 @@ import {
   ReferenceStrength,
   SeriesSupport,
   SolveOptionType,
-  ValueType
+  ValueType,
+  WorkflowStepValueKind
 } from '../model';
 import type {
   ComponentTypeDescription,
@@ -78,9 +79,12 @@ import type {
   FrameworkPage,
   RunMethodPage,
   SolveOptionPage,
-  StandardTypePage
+  StandardTypePage,
+  WorkflowStepPage
 } from '../model';
 
+
+export const getListWorkflowStepsResponseMock = (overrideResponse: Partial<Extract<WorkflowStepPage, object>> = {}): WorkflowStepPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), version: faker.number.int(), label: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), group: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), package: faker.string.alpha({length: {min: 10, max: 20}}), is_editable: faker.datatype.boolean(), parameters: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), type: {kind: faker.helpers.arrayElement(Object.values(WorkflowStepValueKind)), is_optional: faker.datatype.boolean(), allowed_values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), items: faker.helpers.arrayElement([[], undefined]), fields: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), type: {kind: faker.helpers.arrayElement(Object.values(WorkflowStepValueKind)), is_optional: faker.datatype.boolean(), allowed_values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), items: faker.helpers.arrayElement([[], undefined]), fields: faker.helpers.arrayElement([[], undefined])}})), undefined])}, is_required: faker.datatype.boolean(), is_keyword_only: faker.datatype.boolean(), default: faker.helpers.arrayElement([[],faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,])})), output: {kind: faker.helpers.arrayElement(Object.values(WorkflowStepValueKind)), is_optional: faker.datatype.boolean(), allowed_values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), items: faker.helpers.arrayElement([[], undefined]), fields: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), type: {kind: faker.helpers.arrayElement(Object.values(WorkflowStepValueKind)), is_optional: faker.datatype.boolean(), allowed_values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), items: faker.helpers.arrayElement([[], undefined]), fields: faker.helpers.arrayElement([[], undefined])}})), undefined])}})), ...overrideResponse})
 
 export const getListFrameworksResponseMock = (overrideResponse: Partial<Extract<FrameworkPage, object>> = {}): FrameworkPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), version: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), revision: faker.string.alpha({length: {min: 10, max: 20}}), component_type_count: faker.number.int({min: 0}), supports_constraints: faker.datatype.boolean()})), ...overrideResponse})
 

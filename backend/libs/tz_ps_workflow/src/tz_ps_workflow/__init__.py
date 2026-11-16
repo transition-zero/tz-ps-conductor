@@ -29,6 +29,12 @@ from tz_ps_workflow._reports import Report, ReportRow
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
+from tz_ps_workflow._step_types import (
+    StepField,
+    StepParameter,
+    StepValueKind,
+    StepValueType,
+)
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow.errors import (
     BranchStartOutsideBranchesError,
@@ -166,8 +172,12 @@ __all__ = [
     "ReservedNameError",
     "SaveInBranchError",
     "StepDescription",
+    "StepField",
     "StepKeyInBranchError",
     "StepKeyNotFoundError",
+    "StepParameter",
+    "StepValueKind",
+    "StepValueType",
     "StepNotFoundError",
     "StepOutputNotRecordedError",
     "StepOutsideRunError",

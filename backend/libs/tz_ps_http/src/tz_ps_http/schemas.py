@@ -1097,6 +1097,10 @@ class WorkflowReport(BaseModel):
     rows: list[WorkflowReportRow]
 
 
+class WorkflowStepPage(BaseModel):
+    items: list[WorkflowStepDescription]
+
+
 class WorkflowRunGraph(BaseModel):
     id: str
     name: str | None

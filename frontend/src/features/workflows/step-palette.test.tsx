@@ -1,0 +1,165 @@
+import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { expect, test, vi } from "vitest";
+import { workflowStepDescription, workflowStepPage } from "#/test/fixtures";
+import {
+	renderWithQuery,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+import { StepPalette } from "./step-palette";
+
+function answerSteps(...steps: ReturnType<typeof workflowStepDescription>[]) {
+	server.use(getListWorkflowStepsMockHandler(workflowStepPage(steps)));
+}
+
+function renderPalette(onAdd = vi.fn()) {
+	renderWithQuery(<StepPalette onAdd={onAdd} />);
+	return onAdd;
+}
+
+function groupNamed(name: string) {
+	return screen.getByRole("group", { name });
+}
+
+test("the palette shows the steps the server lists, by group", async () => {
+	// Arrange
+	answerSteps(
+		workflowStepDescription("workflow.solve", {
+			label: "Solve",
+			group: "Model",
+		}),
+		workflowStepDescription("workflow.save", {
+			label: "Save",
+			group: "Storage",
+		}),
+	);
+
+	// Act
+	renderPalette();
+
+	// Assert
+	expect(
+		within(await screen.findByRole("group", { name: "Model" })).getByRole(
+			"button",
+			{ name: "Solve" },
+		),
+	).toBeVisible();
+	expect(
+		within(groupNamed("Storage")).getByRole("button", { name: "Save" }),
+	).toBeVisible();
+});
+
+test("the palette holds no list of its own, so a step of another package shows", async () => {
+	// Arrange
+	answerSteps(
+		workflowStepDescription("costs.add_one", {
+			label: "Add one",
+			group: "Costs",
+			package: "my-cost-steps",
+		}),
+	);
+
+	// Act
+	renderPalette();
+
+	// Assert
+	expect(
+		within(await screen.findByRole("group", { name: "Costs" })).getByRole(
+			"button",
+			{ name: "Add one" },
+		),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("button", { name: "Solve" }),
+	).not.toBeInTheDocument();
+});
+
+test("a step with no label shows its name, and a step with no group is in Other", async () => {
+	// Arrange
+	answerSteps(workflowStepDescription("costs.add_one"));
+
+	// Act
+	renderPalette();
+
+	// Assert
+	expect(
+		within(await screen.findByRole("group", { name: "Other" })).getByRole(
+			"button",
+			{ name: "costs.add_one" },
+		),
+	).toBeVisible();
+});
+
+test("a step's description shows while the pointer is on it", async () => {
+	// Arrange
+	answerSteps(
+		workflowStepDescription("workflow.solve", {
+			label: "Solve",
+			group: "Model",
+			description: "Solves the network.",
+		}),
+	);
+	renderPalette();
+
+	// Act
+	await userEvent.hover(await screen.findByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await screen.findByText("Solves the network.")).toBeVisible();
+});
+
+test("a step the editor cannot build is shown and cannot be added", async () => {
+	// Arrange
+	const onAdd = vi.fn();
+	answerSteps(
+		workflowStepDescription("odd.shift", {
+			label: "Shift",
+			group: "Other",
+			is_editable: false,
+		}),
+	);
+	renderPalette(onAdd);
+
+	// Act
+	const shift = await screen.findByRole("button", { name: /Shift/ });
+
+	// Assert
+	expect(shift).toBeDisabled();
+	expect(onAdd).not.toHaveBeenCalled();
+});
+
+test("picking a step reports it", async () => {
+	// Arrange
+	const solve = workflowStepDescription("workflow.solve", {
+		label: "Solve",
+		group: "Model",
+	});
+	answerSteps(solve);
+	const onAdd = renderPalette();
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(onAdd).toHaveBeenCalledWith(solve));
+});
+
+test("a step the editor cannot build shows why, and the reason is readable", async () => {
+	// Arrange
+	answerSteps(
+		workflowStepDescription("odd.shift", {
+			label: "Shift",
+			group: "Other",
+			is_editable: false,
+		}),
+	);
+
+	// Act
+	renderPalette();
+
+	// Assert
+	expect(await screen.findByText(/cannot build a control/)).toBeVisible();
+});

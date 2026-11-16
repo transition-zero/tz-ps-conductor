@@ -3764,10 +3764,25 @@ components:
         A reference in a condition, such as `{"$output": "solve", "attributes":
         ["is_feasible"]}`, holds when its value is true.
 
+    WorkflowStepPage:
+      type: object
+      description: >-
+        Every step that this server installs, by name. The page is not cut, because the
+        registry of one server holds every step it can run.
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/WorkflowStepDescription'}
+
     WorkflowStepDescription:
       type: object
-      required: [version, label, group, description]
+      required:
+        [name, version, label, group, description, package, is_editable, parameters, output]
       properties:
+        name:
+          type: string
+          description: The name of the step, such as `workflow.solve`.
         version:
           type: integer
           description: The version of the step that this server installs.
@@ -3780,6 +3795,104 @@ components:
         description:
           type: [string, 'null']
           description: One sentence that tells a modeller what the step does.
+        package:
+          type: string
+          description: The distribution whose entry point announced the step's module.
+        is_editable:
+          type: boolean
+          description: >-
+            False while a parameter or the output holds a type outside the step
+            vocabulary, which is `unknown`. An editor lists such a step and cannot build
+            a call to it.
+        parameters:
+          type: array
+          description: Each parameter of the step, in the order of its signature.
+          items: {$ref: '#/components/schemas/WorkflowStepParameter'}
+        output: {$ref: '#/components/schemas/WorkflowStepValueType'}
+
+    WorkflowStepParameter:
+      type: object
+      required: [name, type, is_required, is_keyword_only]
+      properties:
+        name: {type: string}
+        type: {$ref: '#/components/schemas/WorkflowStepValueType'}
+        is_required:
+          type: boolean
+          description: Whether a call must give the parameter a value.
+        is_keyword_only:
+          type: boolean
+          description: Whether a call must give the parameter by keyword.
+        default:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: Absent when the parameter has no default.
+
+    WorkflowStepValueType:
+      type: object
+      description: >-
+        The type of a parameter or of an output, in the closed vocabulary that an editor
+        builds one control from.
+      required: [kind, is_optional]
+      properties:
+        kind: {$ref: '#/components/schemas/WorkflowStepValueKind'}
+        is_optional:
+          type: boolean
+          description: Whether the value may also be null.
+        allowed_values:
+          type: array
+          description: The values an `enum` takes. Absent for every other kind.
+          items: {type: string}
+        items:
+          type: array
+          description: >-
+            The type of each member of a `tuple`, or the one member type of a `list`.
+            Absent for every other kind.
+          items: {$ref: '#/components/schemas/WorkflowStepValueType'}
+        fields:
+          type: array
+          description: The fields of a `model`. Absent for every other kind.
+          items: {$ref: '#/components/schemas/WorkflowStepField'}
+
+    WorkflowStepField:
+      type: object
+      required: [name, type]
+      properties:
+        name: {type: string}
+        type: {$ref: '#/components/schemas/WorkflowStepValueType'}
+
+    WorkflowStepValueKind:
+      type: string
+      description: |
+        The closed vocabulary of step types. Every type outside it is `unknown`, and a
+        step that holds one cannot be edited.
+
+          * `network`: a network that goes from step to step.
+          * `network_ref`: a reference to a saved network.
+          * `boolean`, `integer`, `number`, `string`: one value.
+          * `enum`: one of `allowed_values`.
+          * `tuple`, `list`: `items` holds the type of each member.
+          * `mapping`: JSON, keyed by text.
+          * `attribute_changes`: the keyword arguments of a change step, each a
+            `{"$set": ...}`, `{"$add": ...}` or `{"$scale": ...}`.
+          * `bound_change`: one such change.
+          * `expression`: a text in the expression language.
+          * `model`: `fields` holds the name and type of each field.
+          * `unknown`: every type outside this list.
+      enum:
+        - network
+        - network_ref
+        - boolean
+        - integer
+        - number
+        - string
+        - enum
+        - tuple
+        - list
+        - mapping
+        - attribute_changes
+        - bound_change
+        - expression
+        - model
+        - unknown
 
     WorkflowRunNodes:
       type: object
@@ -7258,6 +7371,40 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AppVersion'}
+
+  /workflow-steps:
+    get:
+      tags: [registry]
+      operationId: list_workflow_steps
+      summary: List the steps that this server installs.
+      description: |
+        Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+        by name, with the type of each parameter and of its output. A step name that
+        two packages announce is in no listing, because neither step can be used.
+
+        The registry is read once per process, so the listing changes only when the
+        server starts again; revalidate with `If-None-Match`.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every installed step, by name.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: A digest of the body.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowStepPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
 
   /frameworks:
     get:

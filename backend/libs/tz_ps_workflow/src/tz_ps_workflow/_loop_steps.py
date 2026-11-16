@@ -19,6 +19,7 @@ from tz_ps_workflow.errors import (
     MissingStopConditionError,
     StopConditionInForEachError,
     TypeMismatchError,
+    set_refusal_place,
 )
 
 
@@ -36,6 +37,16 @@ def build_loop_step(
 ) -> LoopStep:
     """``start`` is the input of the first pass. A reference's type is checked when the loop
     joins its workflow."""
+    with set_refusal_place(loop_id):
+        return _build_checked_loop_step(loop_id, start, body, limit)
+
+
+def _build_checked_loop_step(
+    loop_id: str,
+    start: Reference | None,
+    body: tuple[Step | FinishCheck, ...],
+    limit: LoopLimit,
+) -> LoopStep:
     validate_step_id(loop_id)
     if start is None:
         raise MissingArgumentError(
@@ -117,9 +128,12 @@ def _validate_limit(loop_id: str, limit: LoopLimit) -> None:
     validate_value_type(limit.on_limit, OnLimit, f"the on_limit of the loop {loop_id!r}")
     if not isinstance(limit.max_passes, Reference):
         place = f"the max_passes of the loop {loop_id!r}"
-        validate_plain_value(limit.max_passes, place)
-        validate_value_type(limit.max_passes, int, place)
-        if cast(int, limit.max_passes) < 1:
-            raise InvalidPassLimitError(
-                f"{place} holds {limit.max_passes!r}, and a loop runs one pass or more"
-            )
+        # A literal never reaches the graph check, which places a reference, so it is placed
+        # here or nowhere.
+        with set_refusal_place(loop_id, "max_passes"):
+            validate_plain_value(limit.max_passes, place)
+            validate_value_type(limit.max_passes, int, place)
+            if cast(int, limit.max_passes) < 1:
+                raise InvalidPassLimitError(
+                    f"{place} holds {limit.max_passes!r}, and a loop runs one pass or more"
+                )

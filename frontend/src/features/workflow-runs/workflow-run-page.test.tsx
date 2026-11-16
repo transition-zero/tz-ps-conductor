@@ -20,6 +20,7 @@ import {
 	workflowRunPass,
 	workflowRunStep,
 	workflowRunStepPage,
+	workflowStepDescription,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
@@ -66,8 +67,8 @@ async function openRunPage() {
 	return screen.findByRole("application", { name: "Workflow raise-gas" });
 }
 
-function stepDescription(label: string) {
-	return { version: 1, label, group: "Model", description: null };
+function stepDescription(name: string, label: string) {
+	return workflowStepDescription(name, { label, group: "Model" });
 }
 
 function node(name: string) {
@@ -251,12 +252,10 @@ test("a condition draws as a group that holds its two branches side by side, and
 test("a step with no label shows its name", async () => {
 	// Arrange
 	const graph = workflowRunGraph(ID);
-	graph.step_descriptions["workflow.save"] = {
-		version: 1,
-		label: null,
-		group: "Storage",
-		description: null,
-	};
+	graph.step_descriptions["workflow.save"] = workflowStepDescription(
+		"workflow.save",
+		{ group: "Storage" },
+	);
 	answerRun(graph);
 
 	// Act
@@ -355,9 +354,18 @@ test("the steps that add, change and remove a constraint show its name, its expr
 		},
 	];
 	graph.step_descriptions = {
-		"workflow.add_constraint": stepDescription("Add constraint"),
-		"workflow.update_constraint": stepDescription("Change constraint"),
-		"workflow.remove_constraint": stepDescription("Remove constraint"),
+		"workflow.add_constraint": stepDescription(
+			"workflow.add_constraint",
+			"Add constraint",
+		),
+		"workflow.update_constraint": stepDescription(
+			"workflow.update_constraint",
+			"Change constraint",
+		),
+		"workflow.remove_constraint": stepDescription(
+			"workflow.remove_constraint",
+			"Remove constraint",
+		),
 	};
 	answerRun(graph);
 
@@ -395,12 +403,10 @@ test("the calculate step shows the network that it reads and its expression as t
 		},
 	];
 	graph.step_descriptions = {
-		"workflow.calculate": {
-			version: 1,
+		"workflow.calculate": workflowStepDescription("workflow.calculate", {
 			label: "Calculate",
 			group: "Calculate",
-			description: null,
-		},
+		}),
 	};
 	answerRun(graph);
 
