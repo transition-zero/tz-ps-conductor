@@ -35,6 +35,10 @@ OVER_TIME = ("supply", "withdrawal", "opex", "revenue")
 
 CAPACITIES = ("optimal_capacity", "installed_capacity")
 
+COMMITMENT_OPEX = ("start_up_opex", "shut_down_opex")
+
+ENERGY_CAPACITIES = ("optimal_energy_capacity", "installed_energy_capacity")
+
 SOLVE_NOISE = 1e-4
 """The stored values and PyPSA's come from two solves. A branch's revenue at each port is
 thousands, and the ports cancel to a total near zero, where the solves differ by 1e-5."""
@@ -235,7 +239,101 @@ def test_a_solve_names_every_measure_it_computed_one_with_no_rows_included(
         COMPUTED_MEASURES_KEY,
     )
 
-    assert set(found[0][0].split(",")) == {*MEASURES, "load_weighted_price"}
+    assert set(found[0][0].split(",")) == {
+        *MEASURES,
+        *COMMITMENT_OPEX,
+        *ENERGY_CAPACITIES,
+        "congestion_rent",
+        "load_weighted_price",
+    }
+
+
+_STORAGE_UNIT = {
+    "component_type": "StorageUnit",
+    "name": "vic_hydro",
+    "bus": "VIC",
+    "p_nom": 50.0,
+    "max_hours": 4.0,
+}
+
+
+@pytest.fixture(scope="module")
+def solved_with_storage_unit(
+    request: pytest.FixtureRequest,
+) -> tuple[NetworkHandover, pypsa.Network]:
+    build: Callable[..., NetworkModel] = request.getfixturevalue("build_three_node_network")
+    solve: Callable[[NetworkModel], NetworkHandover] = request.getfixturevalue("solve_in_memory")
+    logging.getLogger("linopy").setLevel(logging.WARNING)
+    return solve(build(extra=(_STORAGE_UNIT,))), _statistics_of(build(extra=(_STORAGE_UNIT,)))
+
+
+@requires_pypsa
+@pytest.mark.parametrize("measure", ENERGY_CAPACITIES)
+def test_an_energy_capacity_holds_each_store_and_storage_unit_in_mwh(
+    solved_with_storage_unit: tuple[NetworkHandover, pypsa.Network], measure: str
+) -> None:
+    # Arrange
+    handover, network = solved_with_storage_unit
+    expected = getattr(network.statistics, measure.replace("_energy", ""))(
+        components=["Store", "StorageUnit"],
+        storage=True,
+        groupby=False,
+        nice_names=False,
+        drop_zero=False,
+    )
+
+    # Act
+    stored = _read(
+        handover,
+        "SELECT component_type, component_name, sum(value) "
+        "FROM read_parquet('handover://run_values') "
+        "WHERE kind = 'measure' AND name = ? AND timestep_index IS NULL GROUP BY ALL",
+        measure,
+    )
+
+    # Assert
+    assert {(row[0], row[1]): row[2] for row in stored} == pytest.approx(
+        {key: float(value) for key, value in expected.items()}, abs=SOLVE_NOISE
+    )
+    assert {row[1] for row in stored} == {"vic_battery", "vic_hydro"}
+
+
+@requires_pypsa
+def test_the_battery_s_optimal_energy_capacity_is_88_889_mwh(
+    solved: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    # Arrange
+    handover, _ = solved
+
+    # Act
+    found = _read(
+        handover,
+        "SELECT sum(value) FROM read_parquet('handover://run_values') "
+        "WHERE name = 'optimal_energy_capacity' AND component_name = 'vic_battery'",
+    )
+
+    # Assert
+    assert found[0][0] == pytest.approx(88.889, abs=1e-3)
+
+
+@requires_pypsa
+def test_a_storage_unit_s_energy_capacity_is_its_power_times_its_max_hours(
+    solved_with_storage_unit: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    # Arrange
+    handover, _ = solved_with_storage_unit
+
+    # Act
+    found = _read(
+        handover,
+        "SELECT name, sum(value) FROM read_parquet('handover://run_values') "
+        "WHERE component_name = 'vic_hydro' AND name LIKE '%energy_capacity' GROUP BY name",
+    )
+
+    # Assert
+    assert dict(found) == pytest.approx(
+        {"optimal_energy_capacity": 200.0, "installed_energy_capacity": 200.0}
+    )
 
 
 UNROUNDED = 1e-12
@@ -383,4 +481,77 @@ def test_a_load_weighted_price_is_pypsa_s_unrounded_value(fractional: pypsa.Netw
     # Assert
     assert totals.to_dict() == pytest.approx(
         {("Bus", bus): float(value) for bus, value in expected.items()}, rel=0, abs=UNROUNDED
+    )
+
+
+@pytest.fixture(scope="module")
+def congested() -> pypsa.Network:
+    """The line carries 70 MW of its 70 at t0 and t1, and 60 at t2. The price is 10 at zone_1
+    throughout, and at zone_2 50, 50 and 10, so the rent is 70 * 40 * 1.5 at t0, 70 * 40 * 2
+    at t1 and nothing at t2."""
+    logging.getLogger("linopy").setLevel(logging.WARNING)
+    return _statistics_of(
+        NetworkModel.model_validate(
+            {
+                "name": "congested",
+                "framework_name": FRAMEWORK_NAME,
+                "timesteps": ["t0", "t1", "t2"],
+                "snapshot_weightings": {"objective": (1.5, 2, 1), "generators": (3, 1, 2)},
+                "components": [
+                    {"component_type": "Bus", "name": "zone_1"},
+                    {"component_type": "Bus", "name": "zone_2"},
+                    {
+                        "component_type": "Load",
+                        "name": "load_1",
+                        "bus": "zone_1",
+                        "p_set": [50, 80, 40],
+                    },
+                    {
+                        "component_type": "Load",
+                        "name": "load_2",
+                        "bus": "zone_2",
+                        "p_set": [100, 120, 60],
+                    },
+                    {
+                        "component_type": "Generator",
+                        "name": "cheap",
+                        "bus": "zone_1",
+                        "p_nom": 200.0,
+                        "marginal_cost": 10.0,
+                    },
+                    {
+                        "component_type": "Generator",
+                        "name": "dear",
+                        "bus": "zone_2",
+                        "p_nom": 200.0,
+                        "marginal_cost": 50.0,
+                    },
+                    {
+                        "component_type": "Line",
+                        "name": "line_1",
+                        "bus0": "zone_1",
+                        "bus1": "zone_2",
+                        "x": 0.1,
+                        "r": 0.01,
+                        "s_nom": 70.0,
+                    },
+                ],
+            }
+        )
+    )
+
+
+@requires_pypsa
+def test_a_congested_line_s_congestion_rent_is_the_price_difference_times_its_flow(
+    congested: pypsa.Network,
+) -> None:
+    # Act
+    frame = build_measure_values(congested, ["congestion_rent"])
+
+    # Assert
+    total = _read_frame(frame, "congestion_rent", is_total=True)
+    assert total.to_dict() == {("Line", "line_1"): pytest.approx(9800.0, abs=SOLVE_NOISE)}
+    over_time = frame.loc[frame["timestep_index"].notna()]
+    assert over_time.groupby("timestep_index", observed=True)["value"].sum().tolist() == (
+        pytest.approx([4200.0, 5600.0, 0.0], abs=SOLVE_NOISE)
     )

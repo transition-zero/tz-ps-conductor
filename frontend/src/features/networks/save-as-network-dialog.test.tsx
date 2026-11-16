@@ -760,3 +760,40 @@ test("a source name holding brackets gets its next variant, and the copy path es
 	await screen.findByText("Created base (v2) 2 in Iberia 2035.");
 	expect(path).toBe("/api/projects/Iberia%202035/networks/base%20(v2):copy");
 });
+
+test.each([
+	["Meta", "Name"],
+	["Control", "Name"],
+	["Meta", "Description"],
+	["Control", "Description"],
+])("%s+Enter in the %s field saves the copy", async (modifier, label) => {
+	// Arrange
+	const state = iberia();
+	const sent = captureCopy(state);
+	const dialog = await openSaveAs();
+	await userEvent.click(within(dialog).getByLabelText(label));
+
+	// Act
+	await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+	// Assert
+	expect(
+		await screen.findByText(/^Created .* in Iberia 2035\.$/),
+	).toBeInTheDocument();
+	expect(sent.body).toMatchObject({ project: SOURCE });
+});
+
+test("Enter alone in the description adds a line and saves nothing", async () => {
+	// Arrange
+	const state = iberia();
+	const sent = captureCopy(state);
+	const dialog = await openSaveAs();
+	const description = within(dialog).getByLabelText("Description");
+
+	// Act
+	await userEvent.type(description, "Branch{Enter}");
+
+	// Assert
+	expect(description).toHaveValue("Branch\n");
+	expect(sent.body).toBeUndefined();
+});

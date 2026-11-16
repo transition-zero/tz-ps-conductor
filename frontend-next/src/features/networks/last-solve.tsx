@@ -3,8 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect } from "react";
-import { RUN_POLL_MS, RUN_STATUS_DOT } from "@/features/runs/constants";
-import { isUnfinished, refreshAfterRun } from "@/features/runs/utils";
+import { RUN_POLL_MS } from "@/features/runs/constants";
+import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
+import { isInFlight, refreshAfterRun } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
@@ -33,15 +34,14 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 	);
 	const run = solving ? data?.items[0] : undefined;
 	const endedRunId =
-		run !== undefined && !isFetching && !isUnfinished(run) ? run.id : undefined;
+		run !== undefined && !isFetching && !isInFlight(run) ? run.id : undefined;
 	useEffect(() => {
 		if (endedRunId) void refreshAfterRun(queryClient);
 	}, [endedRunId, queryClient]);
 
-	const shown =
-		run && isUnfinished(run)
-			? run.status
-			: (network.unfinished_run_status ?? network.status);
+	const shown = isInFlight(run)
+		? run.status
+		: (network.unfinished_run_status ?? network.status);
 	const words: Record<typeof shown, string> = {
 		queued: t`Queued`,
 		running: t`Running`,

@@ -84,6 +84,7 @@ class ImportStatements:
                 "failure_detail": outcome.detail,
                 "load_failure_reason": outcome.load_failure_reason,
                 "warnings": serialize_warnings(outcome.warnings),
+                "dropped_warnings": outcome.dropped_warnings,
             },
         )
 

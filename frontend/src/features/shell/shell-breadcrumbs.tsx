@@ -13,6 +13,7 @@ import {
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { getGetWorkflowRunQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import { cn } from "cn";
 import type { ReactElement, ReactNode } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -100,7 +101,7 @@ export function ShellBreadcrumbs() {
 					</Crumb>
 				)}
 				{project !== undefined && name !== undefined && (
-					<Crumb>
+					<Crumb className="max-w-[40%] shrink-0">
 						<PickerCrumb
 							label={name}
 							link={
@@ -159,7 +160,7 @@ export function ShellBreadcrumbs() {
 						</Crumb>
 					)}
 				{project !== undefined && name !== undefined && type !== undefined && (
-					<Crumb>
+					<Crumb className="max-w-[30%] shrink-0">
 						<PickerCrumb
 							label={
 								<NetworkTypeLabel
@@ -234,11 +235,21 @@ function WorkflowRunCrumbs({ id }: { id: string }) {
 	);
 }
 
-function Crumb({ children }: { children: ReactNode }) {
+// Only the project's crumb shrinks to fit: a share of the shrinking, however small, cuts
+// a crumb's last letter, and a shared one cuts a short type to a letter.
+function Crumb({
+	className,
+	children,
+}: {
+	className?: string;
+	children: ReactNode;
+}) {
 	return (
 		<>
 			<BreadcrumbSeparator>/</BreadcrumbSeparator>
-			<BreadcrumbItem className="min-w-0">{children}</BreadcrumbItem>
+			<BreadcrumbItem className={cn("min-w-0", className)}>
+				{children}
+			</BreadcrumbItem>
 		</>
 	);
 }

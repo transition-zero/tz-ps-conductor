@@ -36,6 +36,30 @@ test("the breadcrumbs follow the route down to a network", async () => {
 	).toHaveAttribute("aria-current", "page");
 });
 
+test("on a type's page only the project's crumb shrinks to fit, and the network's and type's are capped", async () => {
+	// Arrange
+	const location =
+		"/projects/Iberia%202035/networks/iberia-base/components/generators";
+
+	// Act
+	await renderWithRouter({ initialLocation: location });
+
+	// Assert
+	const trail = await screen.findByRole("navigation", { name: "breadcrumb" });
+	const project = within(trail)
+		.getByRole("link", { name: "Iberia 2035" })
+		.closest("li");
+	const network = within(trail)
+		.getByRole("link", { name: "iberia-base" })
+		.closest("li");
+	const crumbs = within(trail).getAllByRole("listitem");
+	const type = crumbs[crumbs.length - 1];
+	expect(project).toHaveClass("min-w-0");
+	expect(project).not.toHaveClass("shrink-0");
+	expect(network).toHaveClass("shrink-0", "max-w-[40%]");
+	expect(type).toHaveClass("shrink-0", "max-w-[30%]");
+});
+
 test.each([
 	["/projects", "Projects"],
 	["/projects/Iberia%202035", "Iberia 2035"],

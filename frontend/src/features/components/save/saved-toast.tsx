@@ -1,7 +1,7 @@
 import type { RemovedComponent } from "@tz-ps-composer/sdk/generated/model/removedComponent";
 import type { WriteWarning } from "@tz-ps-composer/sdk/generated/model/writeWarning";
 import { toast } from "sonner";
-import { plural } from "#/lib/format-number";
+import { formatCount, plural } from "#/lib/format-number";
 import { type Draft, type EntryKey, entryId } from "../draft/draft";
 import { type TypeNames, typeNameOf } from "../type-label";
 
@@ -35,6 +35,8 @@ export function removedDifference(
 	];
 }
 
+const SHOWN_WARNINGS = 5;
+
 export function toastSaved(
 	versionName: string | undefined,
 	warnings: readonly WriteWarning[],
@@ -59,11 +61,16 @@ export function toastSaved(
 					))}
 					{warnings.length > 0 && (
 						<ul className="list-disc ps-4">
-							{warnings.map((warning) => (
+							{warnings.slice(0, SHOWN_WARNINGS).map((warning) => (
 								<li key={`${warning.location}-${warning.message}`}>
 									{warning.location}: {warning.message}
 								</li>
 							))}
+							{warnings.length > SHOWN_WARNINGS && (
+								<li>
+									and {formatCount(warnings.length - SHOWN_WARNINGS)} more
+								</li>
+							)}
 						</ul>
 					)}
 				</div>

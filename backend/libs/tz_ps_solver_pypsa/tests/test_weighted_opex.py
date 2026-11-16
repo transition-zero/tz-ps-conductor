@@ -273,3 +273,66 @@ def test_an_over_time_measure_with_no_weighting_is_refused_by_name() -> None:
     # Assert
     assert refused.value.measure == "curtailment"
     assert "'curtailment'" in str(refused.value)
+
+
+@requires_pypsa
+def test_start_up_and_shut_down_costs_are_stored_apart_and_opex_still_holds_them(
+    solve_in_memory: Callable[[NetworkModel], NetworkHandover],
+) -> None:
+    # Arrange
+    model = _build_network({**_COMMITTABLE, "shut_down_cost": 200.0}, "start_up_cost", 300.0)
+
+    # Act
+    solved = solve_in_memory(model)
+
+    # Assert
+    with open_connection(solved, None) as connection:
+        totals = dict(
+            connection.execute(
+                "SELECT name, sum(value) FROM read_parquet('handover://run_values') "
+                "WHERE name IN ('opex', 'start_up_opex', 'shut_down_opex') "
+                "AND component_name = 'unit' AND timestep_index IS NULL GROUP BY name"
+            ).fetchall()
+        )
+        per_timestep = connection.execute(
+            "SELECT timestep_index, sum(value) FROM read_parquet('handover://run_values') "
+            "WHERE name = 'start_up_opex' AND component_name = 'unit' "
+            "AND timestep_index IS NOT NULL GROUP BY ALL ORDER BY timestep_index"
+        ).fetchall()
+    assert totals["start_up_opex"] == pytest.approx(600.0, abs=SOLVE_NOISE)
+    assert totals["shut_down_opex"] == pytest.approx(400.0, abs=SOLVE_NOISE)
+    assert totals["opex"] == pytest.approx(1000.0, abs=SOLVE_NOISE)
+    assert [value for _, value in per_timestep] == pytest.approx(
+        [0.0, 300.0, 0.0, 300.0], abs=SOLVE_NOISE
+    )
+
+
+@requires_pypsa
+@pytest.mark.parametrize("name", ["start_up_opex", "shut_down_opex"])
+def test_a_component_that_is_not_committable_has_zero_start_up_and_shut_down_opex_rows(
+    solve_in_memory: Callable[[NetworkModel], NetworkHandover], name: str
+) -> None:
+    # Arrange
+    model = _build_network(
+        {"component_type": "Generator", "name": "unit", "bus": "b", "p_nom": 50.0},
+        "marginal_cost",
+        1.0,
+    )
+
+    # Act
+    solved = solve_in_memory(model)
+
+    # Assert
+    with open_connection(solved, None) as connection:
+        rows = connection.execute(
+            "SELECT component_name, timestep_index IS NULL, count(*), sum(value) "
+            "FROM read_parquet('handover://run_values') WHERE name = ? "
+            "GROUP BY ALL ORDER BY ALL",
+            [name],
+        ).fetchall()
+    assert rows == [
+        ("backup", False, 4, 0.0),
+        ("backup", True, 1, 0.0),
+        ("unit", False, 4, 0.0),
+        ("unit", True, 1, 0.0),
+    ]

@@ -538,7 +538,12 @@ export async function moveDraft(
 		true,
 	);
 	if (moved && stored) {
-		change(source, () => undefined, true);
+		// A record other than the one moved is another tab's edit, and stays.
+		change(
+			source,
+			(current) => (current === moving ? undefined : current),
+			true,
+		);
 	}
 }
 
