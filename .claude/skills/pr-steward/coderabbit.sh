@@ -6,17 +6,19 @@
 #                                               asks are the owner's @coderabbitai review comments
 set -euo pipefail
 
-# A review with nothing to fix posts no review object, only its "## Walkthrough" summary
-# or a "Review finished" notice. An empty-bodied review is a reply in a thread. The summary
+# A review with nothing to fix posts no review object, only its walkthrough summary or a
+# "Review finished" notice. Since November 2026 the summary heads its walkthrough with
+# `<summary><strong>Walkthrough</strong></summary>` rather than `## Walkthrough`, and the
+# notice reads "Full review finished.", so both are matched in either form. An empty-bodied review is a reply in a thread. The summary
 # is edited on pauses and replies, so only its created_at is a review time, and a limit note
 # left inside a summary is stale; a standalone limit notice is dated by its updated_at,
 # because CodeRabbit rewrites one notice in place.
 events='
 	def cr: .user.login == "coderabbitai[bot]";
 	def t(f): f | fromdateiso8601;
-	def summary: .body | contains("## Walkthrough");
+	def summary: .body | contains("## Walkthrough") or contains("<strong>Walkthrough</strong>");
 	[.reviews[] | select(cr) | select((.body // "") != "") | t(.submitted_at)] as $reviews
-	| [.comments[] | select(cr) | select(.body | test("Review finished")) | t(.created_at // .updated_at)] as $finished
+	| [.comments[] | select(cr) | select(.body | test("review finished"; "i")) | t(.created_at // .updated_at)] as $finished
 	| [.comments[] | select(cr) | select(summary)] as $summaries
 	| [$summaries[] | select(.created_at) | t(.created_at)] as $summaries_at
 	| [.comments[] | select(cr) | select(summary | not) | (.body | capture("available in (?<m>[0-9]+) minute")?) as $c

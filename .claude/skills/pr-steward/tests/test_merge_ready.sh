@@ -49,10 +49,16 @@ assert_eq "not-ready: author not allowed" "$(with_owner bob alice bundle 'depend
 assert_eq "not-ready: no approval" "$(with_owner bob alice bundle bob main 'coderabbit done' clean '[{"user":{"login":"bob"},"state":"APPROVED","commit_id":"h1"}]' "$green" | mr)" "merge: the author's own approval does not count for any owner"
 assert_eq "not-ready: owner unknown" "$(with_owner "" alice bundle alice main 'coderabbit done' clean "$approved" "$green" | mr)" "merge: no owner, no merge"
 skipped='[{"name":"lint","status":"completed","conclusion":"skipped"},{"name":"tests / bdd-git-sqlite (3.13, )","status":"completed","conclusion":"skipped"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"skipped"},{"name":"versions","status":"completed","conclusion":"success"}]'
-assert_eq "not-ready: lint or a test leg did not succeed" "$(bundle alice main 'coderabbit done' clean "$approved" "$skipped" | mr)" "merge: skipped lint and test legs are not green"
-leg_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / bdd-git-sqlite (3.13, )","status":"completed","conclusion":"success"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"skipped"}]'
-assert_eq "not-ready: lint or a test leg did not succeed" "$(bundle alice main 'coderabbit done' clean "$approved" "$leg_skipped" | mr)" "merge: a skipped test leg is not green"
+assert_eq "not-ready: lint did not succeed" "$(bundle alice main 'coderabbit done' clean "$approved" "$skipped" | mr)" "merge: skipped lint and test legs are not green"
+tests_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / bdd-git-sqlite (3.13, )","status":"completed","conclusion":"skipped"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"skipped"}]'
+assert_eq "not-ready: the backend tests did not run" "$(bundle alice main 'coderabbit done' clean "$approved" "$tests_skipped" | mr)" "merge: test legs that all skipped are not green"
+memory_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"success"},{"name":"tests / memory (3.13)","status":"completed","conclusion":"skipped"}]'
+assert_eq ready "$(bundle alice main 'coderabbit done' clean "$approved" "$memory_skipped" | mr)" "merge: the nightly-only memory leg skipped beside a green leg is no bar (#1351, #1355)"
+labeled_rerun='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"success"},{"name":"tests","status":"completed","conclusion":"skipped"},{"name":"tests","status":"completed","conclusion":"skipped"}]'
+assert_eq ready "$(bundle alice main 'coderabbit done' clean "$approved" "$labeled_rerun" | mr)" "merge: skipped tests calls from labeled re-runs beside a green leg are no bar (#1354, #1454)"
+lint_failed_again='[{"name":"lint","status":"completed","conclusion":"failure"},{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"success"}]'
+assert_eq "not-ready: checks not green" "$(bundle alice main 'coderabbit done' clean "$approved" "$lint_failed_again" | mr)" "merge: a failed lint is not hidden by a green one"
 call_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests","status":"completed","conclusion":"skipped"}]'
-assert_eq "not-ready: lint or a test leg did not succeed" "$(bundle alice main 'coderabbit done' clean "$approved" "$call_skipped" | mr)" "merge: a skipped test call is not green"
+assert_eq "not-ready: the backend tests did not run" "$(bundle alice main 'coderabbit done' clean "$approved" "$call_skipped" | mr)" "merge: a skipped test call alone is not green"
 other_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"maintainability","status":"completed","conclusion":"skipped"}]'
 assert_eq ready "$(bundle alice main 'coderabbit done' clean "$approved" "$other_skipped" | mr)" "merge: a skipped job other than lint or tests is fine"
