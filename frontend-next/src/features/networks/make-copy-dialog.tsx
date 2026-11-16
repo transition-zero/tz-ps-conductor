@@ -132,7 +132,7 @@ function MakeCopyForm({
 
 	const names = projects.map((project) => project.name);
 	const owned = names.filter((name) => name !== UNASSIGNED);
-	const newProject = nextProjectName(t`New Project`, names);
+	const newProject = nextProjectName(t`Project`, names);
 	const choices =
 		owned.length === 0
 			? [newProject]

@@ -67,7 +67,7 @@ function NewProjectForm({
 	const projects = useQuery(allProjectsQueryOptions());
 	const suggestion = projects.data
 		? nextProjectName(
-				t`New Project`,
+				t`Project`,
 				projects.data.items.map((project) => project.name),
 			)
 		: "";

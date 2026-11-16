@@ -792,11 +792,6 @@ msgstr "New network"
 msgid "New project"
 msgstr "New project"
 
-#: src/features/networks/make-copy-dialog.tsx
-#: src/features/projects/new-project-dialog.tsx
-msgid "New Project"
-msgstr "New Project"
-
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
 msgid "No networks match “{0}”"
@@ -908,6 +903,7 @@ msgstr "Press Enter to sort"
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/projects/new-project-dialog.tsx
 msgid "Project"
 msgstr "Project"
 
