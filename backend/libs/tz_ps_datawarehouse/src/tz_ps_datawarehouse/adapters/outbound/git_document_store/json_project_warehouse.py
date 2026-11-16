@@ -151,6 +151,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return build_project_record_path(self._root, name)
 
     def create(self, project: ProjectModel) -> ProjectRecord:
+        self._create_the_project_if_unassigned(project.name)
         self._finish_every_pending_rename(project.name)
         path = self._build_record_path(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.

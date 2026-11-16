@@ -248,6 +248,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             raise_logged(logger, ProjectAlreadyExistsError(project.name))
 
     def create(self, project: ProjectModel) -> ProjectRecord:
+        self._create_the_project_if_unassigned(project.name)
         self._finish_every_pending_rename(project.name)
         ref = GitJsonProjectWarehouse.build_project_current_ref(
             encode_project_segment(project.name)
