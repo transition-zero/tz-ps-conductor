@@ -1,4 +1,4 @@
-import { CaretDownIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
 import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
@@ -299,13 +299,15 @@ function AddSeriesMenu({
 					<Button
 						id={id}
 						type="button"
-						variant="link"
+						variant="outline"
+						size="icon-xs"
 						aria-label={`Add series for ${field.display_name}`}
-						className="h-auto self-start p-0 text-xs"
+						title="Add series"
+						className="mt-0.5 shrink-0"
 					/>
 				}
 			>
-				Add series
+				<PlusIcon />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="start" className="min-w-48">
 				<DropdownMenuItem onClick={series.onLoad}>
@@ -394,14 +396,58 @@ export function SheetField({
 			series={series}
 		/>
 	);
-	const shownToggle = held === undefined && !seriesOnly && toggle;
-	const after =
-		menu || shownToggle ? (
-			<div className="flex flex-wrap items-baseline gap-x-3">
-				{menu}
-				{shownToggle}
+	const after = held === undefined && !seriesOnly ? toggle : undefined;
+	const control =
+		perName === undefined ? (
+			<FieldControl error={shared.error} warning={shared.warning}>
+				<CellControl
+					id={id}
+					scope={scope}
+					field={field}
+					targets={targets}
+					cell={shared}
+					helpers={helpers}
+					helperContext={helperContext}
+				/>
+			</FieldControl>
+		) : (
+			<div className="flex flex-col gap-1">
+				{perName.map((cell) => (
+					<div
+						key={cell.id}
+						className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2"
+					>
+						<label
+							htmlFor={cellId(cell)}
+							className="truncate text-muted-foreground text-xs"
+						>
+							{cell.name}
+						</label>
+						<FieldControl
+							error={cell.error}
+							warning={cell.warning ?? shared.warning}
+						>
+							<CellControl
+								id={cellId(cell)}
+								label={`${field.display_name} for ${cell.name}`}
+								scope={scope}
+								field={field}
+								targets={targets}
+								cell={cell}
+								helpers={[]}
+								helperContext={helperContext}
+								onPaste={(event) => {
+									const lines = pastedColumn(event);
+									if (lines !== undefined && lines.length > 0) {
+										cell.onPaste(lines);
+									}
+								}}
+							/>
+						</FieldControl>
+					</div>
+				))}
 			</div>
-		) : undefined;
+		);
 	return (
 		<SheetRow
 			label={field.display_name}
@@ -420,55 +466,13 @@ export function SheetField({
 					count={held}
 					onRemove={series.onRemove}
 				/>
-			) : seriesOnly ? null : perName === undefined ? (
-				<FieldControl error={shared.error} warning={shared.warning}>
-					<CellControl
-						id={id}
-						scope={scope}
-						field={field}
-						targets={targets}
-						cell={shared}
-						helpers={helpers}
-						helperContext={helperContext}
-					/>
-				</FieldControl>
-			) : (
-				<div className="flex flex-col gap-1">
-					{perName.map((cell) => (
-						<div
-							key={cell.id}
-							className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2"
-						>
-							<label
-								htmlFor={cellId(cell)}
-								className="truncate text-muted-foreground text-xs"
-							>
-								{cell.name}
-							</label>
-							<FieldControl
-								error={cell.error}
-								warning={cell.warning ?? shared.warning}
-							>
-								<CellControl
-									id={cellId(cell)}
-									label={`${field.display_name} for ${cell.name}`}
-									scope={scope}
-									field={field}
-									targets={targets}
-									cell={cell}
-									helpers={[]}
-									helperContext={helperContext}
-									onPaste={(event) => {
-										const lines = pastedColumn(event);
-										if (lines !== undefined && lines.length > 0) {
-											cell.onPaste(lines);
-										}
-									}}
-								/>
-							</FieldControl>
-						</div>
-					))}
+			) : menu ? (
+				<div className="flex items-start gap-2">
+					{!seriesOnly && <div className="min-w-0 flex-1">{control}</div>}
+					{menu}
 				</div>
+			) : seriesOnly ? null : (
+				control
 			)}
 		</SheetRow>
 	);
