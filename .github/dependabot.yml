@@ -72,7 +72,6 @@ updates:
     patterns: ["@playwright/test"]
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
     ignore:
       # Held at the major of the Node floor in package.json's engines, so the
       # types offer no API that the oldest supported runtime lacks.

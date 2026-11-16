@@ -199,6 +199,10 @@ Create the `walkthrough` label once if `gh label list` lacks it:
    control ringed, each clip step as recorded motion, then the results. A long results table is split
    across cards ("Results (1 of 2)") so every row stays in the frame at a readable size;
    do not edit the font in `index.html`.
+   compose.ts shrinks a long caption to fit its band, and warns of a step whose caption is
+   too long even at the smallest size. Shorten that step's text on the page and in the
+   script (they are word for word the same), run the script again, since compose.ts
+   reads the captions from `walkthrough.json`, and compose again before you publish.
 2. In `$run/video`: `npx --yes hyperframes@<version> lint`, which must report no errors
    (its `nested_structure_needs_subcomposition` warnings are about the editor's
    timeline, not the render). Then
