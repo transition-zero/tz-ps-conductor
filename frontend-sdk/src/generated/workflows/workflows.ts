@@ -81,6 +81,7 @@ import type {
   StoredWorkflow,
   StoredWorkflowCopy,
   StoredWorkflowCreate,
+  StoredWorkflowPage,
   StoredWorkflowRestore,
   StoredWorkflowUpdate,
   StoredWorkflowVersionPage,
@@ -203,7 +204,214 @@ export const useCreateWorkflow = <TError = ErrorType<Error>,
       > => {
       return useMutation(getCreateWorkflowMutationOptions(options), queryClient);
     }
-    export const getCheckWorkflowUrl = (project: string,) => {
+    export const getListStoredWorkflowsUrl = (project: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/stored-workflows`
+}
+
+/**
+ * Each workflow the project stores, at its current version. `list_workflows` lists
+ * the workflows that runs name instead, so a workflow that is stored and never run
+ * is in this list alone, and a run of a workflow the project does not store is in
+ * that one alone.
+ * @summary List the workflows a project stores.
+ */
+export const listStoredWorkflows = async (project: string, options?: Parameters<typeof customFetch>[1]): Promise<StoredWorkflowPage> => {
+
+  return customFetch<StoredWorkflowPage>(getListStoredWorkflowsUrl(project),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListStoredWorkflowsQueryKey = (project: string,) => {
+    return [
+    `/projects/${project}/stored-workflows`
+    ] as const;
+    }
+
+
+export const getListStoredWorkflowsQueryOptions = <TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListStoredWorkflowsQueryKey(project);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStoredWorkflows>>> = ({ signal }) => listStoredWorkflows(project, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListStoredWorkflowsQueryResult = NonNullable<Awaited<ReturnType<typeof listStoredWorkflows>>>
+export type ListStoredWorkflowsQueryError = ErrorType<Error>
+
+
+/**
+ * Each workflow the project stores, at its current version. `list_workflows` lists
+ * the workflows that runs name instead, so a workflow that is stored and never run
+ * is in this list alone, and a run of a workflow the project does not store is in
+ * that one alone.
+ * @summary List the workflows a project stores.
+ */
+export function useListStoredWorkflows<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
+ project: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listStoredWorkflows>>,
+          TError,
+          Awaited<ReturnType<typeof listStoredWorkflows>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each workflow the project stores, at its current version. `list_workflows` lists
+ * the workflows that runs name instead, so a workflow that is stored and never run
+ * is in this list alone, and a run of a workflow the project does not store is in
+ * that one alone.
+ * @summary List the workflows a project stores.
+ */
+export function useListStoredWorkflows<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
+ project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listStoredWorkflows>>,
+          TError,
+          Awaited<ReturnType<typeof listStoredWorkflows>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each workflow the project stores, at its current version. `list_workflows` lists
+ * the workflows that runs name instead, so a workflow that is stored and never run
+ * is in this list alone, and a run of a workflow the project does not store is in
+ * that one alone.
+ * @summary List the workflows a project stores.
+ */
+export function useListStoredWorkflows<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
+ project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each workflow the project stores, at its current version. `list_workflows` lists
+ * the workflows that runs name instead, so a workflow that is stored and never run
+ * is in this list alone, and a run of a workflow the project does not store is in
+ * that one alone.
+ * @summary List the workflows a project stores.
+ */
+export function useListStoredWorkflows<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
+ project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListStoredWorkflowsQueryOptions(project,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListStoredWorkflowsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListStoredWorkflowsQueryKey(project);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStoredWorkflows>>> = ({ signal }) => listStoredWorkflows(project, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListStoredWorkflowsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listStoredWorkflows>>>
+export type ListStoredWorkflowsSuspenseQueryError = ErrorType<Error>
+
+
+/**
+ * Each workflow the project stores, at its current version. `list_workflows` lists
+ * the workflows that runs name instead, so a workflow that is stored and never run
+ * is in this list alone, and a run of a workflow the project does not store is in
+ * that one alone.
+ * @summary List the workflows a project stores.
+ */
+export function useListStoredWorkflowsSuspense<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
+ project: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each workflow the project stores, at its current version. `list_workflows` lists
+ * the workflows that runs name instead, so a workflow that is stored and never run
+ * is in this list alone, and a run of a workflow the project does not store is in
+ * that one alone.
+ * @summary List the workflows a project stores.
+ */
+export function useListStoredWorkflowsSuspense<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
+ project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each workflow the project stores, at its current version. `list_workflows` lists
+ * the workflows that runs name instead, so a workflow that is stored and never run
+ * is in this list alone, and a run of a workflow the project does not store is in
+ * that one alone.
+ * @summary List the workflows a project stores.
+ */
+export function useListStoredWorkflowsSuspense<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
+ project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each workflow the project stores, at its current version. `list_workflows` lists
+ * the workflows that runs name instead, so a workflow that is stored and never run
+ * is in this list alone, and a run of a workflow the project does not store is in
+ * that one alone.
+ * @summary List the workflows a project stores.
+ */
+export function useListStoredWorkflowsSuspense<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
+ project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListStoredWorkflowsSuspenseQueryOptions(project,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getCheckWorkflowUrl = (project: string,) => {
 
 
 

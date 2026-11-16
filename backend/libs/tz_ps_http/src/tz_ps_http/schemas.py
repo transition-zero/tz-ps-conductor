@@ -1038,6 +1038,15 @@ class StoredWorkflowCreate(BaseModel):
     workflow: WorkflowForm
 
 
+class StoredWorkflowSummary(BaseModel):
+    name: str
+    version: StoredWorkflowVersion
+
+
+class StoredWorkflowPage(BaseModel):
+    items: list[StoredWorkflowSummary]
+
+
 class WorkflowCheckRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

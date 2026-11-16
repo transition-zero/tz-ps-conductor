@@ -27,7 +27,9 @@ import type { RunMethodPage } from "@tz-ps-composer/sdk/generated/model/runMetho
 import type { RunPage } from "@tz-ps-composer/sdk/generated/model/runPage";
 import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
 import type { SolveOptionPage } from "@tz-ps-composer/sdk/generated/model/solveOptionPage";
+import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
 import type { Workflow } from "@tz-ps-composer/sdk/generated/model/workflow";
+import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import type { WorkflowPage } from "@tz-ps-composer/sdk/generated/model/workflowPage";
 import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowRunGraph } from "@tz-ps-composer/sdk/generated/model/workflowRunGraph";
@@ -299,6 +301,35 @@ export function workflowRunPage(
 	}: { total?: number; offset?: number } = {},
 ): WorkflowRunPage {
 	return { items, total, limit: 10, offset };
+}
+
+export function storedWorkflow(
+	name: string,
+	versionId: string,
+	workflow: WorkflowForm | null,
+	overrides: Partial<StoredWorkflow> = {},
+): StoredWorkflow {
+	return {
+		project: "Demo",
+		name,
+		version: {
+			version_id: versionId,
+			version_number: 1,
+			parent_version_id: null,
+			title: name,
+			description: "",
+			author: null,
+			created_at: "2026-11-16T00:00:00Z",
+			code_hash: versionId,
+			restored_from: null,
+			copied_from: null,
+		},
+		version_count: 1,
+		code: `# ${name}.py`,
+		workflow,
+		unreadable_reason: null,
+		...overrides,
+	};
 }
 
 export function workflowStepDescription(

@@ -1,5 +1,6 @@
 import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
 import { useId } from "react";
+import { FieldControl } from "#/features/forms/field-message";
 import { Checkbox } from "#/ui/components/checkbox";
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
@@ -28,6 +29,8 @@ export interface StepValueFieldProps {
 	// The names of the variables a reference may name. Without them a reference kind
 	// shows a note alone, because a workflow with no variable has nothing to point at.
 	references?: readonly string[];
+	// Why the check refused this field, shown on its control.
+	refusal?: string;
 }
 
 export function StepValueField(props: StepValueFieldProps) {
@@ -42,7 +45,9 @@ export function StepValueField(props: StepValueFieldProps) {
 	}
 	return (
 		<FieldRow id={id} label={props.label} isLabelled={isLabelled(props.type)}>
-			<StepValueControl {...props} id={id} />
+			<FieldControl error={props.refusal}>
+				<StepValueControl {...props} id={id} />
+			</FieldControl>
 		</FieldRow>
 	);
 }

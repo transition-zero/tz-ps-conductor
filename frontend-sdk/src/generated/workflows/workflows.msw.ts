@@ -65,6 +65,7 @@ import type {
   StoredWorkflow,
   StoredWorkflowCopy,
   StoredWorkflowCreate,
+  StoredWorkflowPage,
   StoredWorkflowRestore,
   StoredWorkflowUpdate,
   StoredWorkflowVersionPage,
@@ -77,12 +78,13 @@ import {
   getCopyWorkflowResponseMock,
   getCreateWorkflowResponseMock,
   getGetWorkflowResponseMock,
+  getListStoredWorkflowsResponseMock,
   getListWorkflowVersionsResponseMock,
   getRestoreWorkflowVersionResponseMock,
   getSaveWorkflowResponseMock
 } from './workflows.faker.ts';
 
-export { getCreateWorkflowResponseMock, getCheckWorkflowResponseMock, getGetWorkflowResponseMock, getSaveWorkflowResponseMock, getListWorkflowVersionsResponseMock, getRestoreWorkflowVersionResponseMock, getCopyWorkflowResponseMock } from './workflows.faker.ts';
+export { getCreateWorkflowResponseMock, getListStoredWorkflowsResponseMock, getCheckWorkflowResponseMock, getGetWorkflowResponseMock, getSaveWorkflowResponseMock, getListWorkflowVersionsResponseMock, getRestoreWorkflowVersionResponseMock, getCopyWorkflowResponseMock } from './workflows.faker.ts';
 
 
 export const getCreateWorkflowMockHandler = (overrideResponse?: StoredWorkflow | ((info: Parameters<HttpResponseResolver<{ project: string }, StoredWorkflowCreate>>[0]) => Promise<StoredWorkflow> | StoredWorkflow), options?: RequestHandlerOptions) => {
@@ -93,6 +95,18 @@ export const getCreateWorkflowMockHandler = (overrideResponse?: StoredWorkflow |
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getCreateWorkflowResponseMock(),
       { status: 201
+      })
+  }, options)
+}
+
+export const getListStoredWorkflowsMockHandler = (overrideResponse?: StoredWorkflowPage | ((info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => Promise<StoredWorkflowPage> | StoredWorkflowPage), options?: RequestHandlerOptions) => {
+  return http.get<{ project: string }>('*/projects/:project/stored-workflows', async (info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListStoredWorkflowsResponseMock(),
+      { status: 200
       })
   }, options)
 }
@@ -170,6 +184,7 @@ export const getCopyWorkflowMockHandler = (overrideResponse?: StoredWorkflow | (
 }
 export const getWorkflowsMock = () => [
   getCreateWorkflowMockHandler(),
+  getListStoredWorkflowsMockHandler(),
   getCheckWorkflowMockHandler(),
   getGetWorkflowMockHandler(),
   getSaveWorkflowMockHandler(),

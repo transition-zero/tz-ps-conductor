@@ -1,6 +1,7 @@
 import type { WorkflowFinishedWhenNode } from "@tz-ps-composer/sdk/generated/model/workflowFinishedWhenNode";
 import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
+import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workflowRefusal";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
 import type { WorkflowStepNode } from "@tz-ps-composer/sdk/generated/model/workflowStepNode";
 import type { WorkflowStepParameter } from "@tz-ps-composer/sdk/generated/model/workflowStepParameter";
@@ -16,6 +17,8 @@ const READ_ONLY = "The editor does not edit this kind of node yet.";
 
 export interface NodePanelProps {
 	node: WorkflowNode | undefined;
+	// The refusal the check answered, which belongs to one node and one of its parameters.
+	refusal?: WorkflowRefusal;
 	description: WorkflowStepDescription | undefined;
 	variables: readonly WorkflowVariable[];
 	onKeyword: (name: string, value: WorkflowValue) => void;
@@ -57,6 +60,7 @@ function NodeControls({
 	onInput,
 	onPasses,
 	onFinishedWhen,
+	refusal,
 }: NodePanelProps & { node: WorkflowNode }) {
 	if (node.kind === "loop_until") {
 		return (
@@ -64,6 +68,7 @@ function NodeControls({
 				node={node}
 				onPasses={onPasses}
 				onFinishedWhen={onFinishedWhen}
+				refusal={readRefusal(refusal, node.id, "max_passes")}
 			/>
 		);
 	}
@@ -84,6 +89,7 @@ function NodeControls({
 					references={listNetworkVariables(variables).map(
 						(variable) => variable.name,
 					)}
+					refusal={readRefusal(refusal, node.id, parameter.name)}
 					value={readArgument(node, parameter, index, description)}
 					onChange={(value) =>
 						writeArgument(
@@ -101,10 +107,12 @@ function LoopControls({
 	node,
 	onPasses,
 	onFinishedWhen,
+	refusal,
 }: {
 	node: WorkflowLoopUntilNode;
 	onPasses: (value: WorkflowValue) => void;
 	onFinishedWhen: (stepId: string) => void;
+	refusal: string | undefined;
 }) {
 	const held = findFinishedWhen(node);
 	const steps = listBodyStepIds(node);
@@ -114,6 +122,7 @@ function LoopControls({
 				name="max_passes"
 				label="Pass limit"
 				type={{ kind: "integer", is_optional: false }}
+				refusal={refusal}
 				value={node.max_passes}
 				onChange={(value) => onPasses(value as WorkflowValue)}
 			/>
@@ -175,6 +184,19 @@ function titleOf(
 	}
 	const name = description === undefined ? node.id : stepLabel(description);
 	return `${name} (${node.id})`;
+}
+
+/** The refusal belongs to one node and one of its parameters, so every other field
+ * shows none. */
+function readRefusal(
+	refusal: WorkflowRefusal | undefined,
+	stepId: string,
+	parameter: string,
+): string | undefined {
+	if (refusal === undefined || refusal.step_id !== stepId) {
+		return undefined;
+	}
+	return refusal.parameter === parameter ? refusal.message : undefined;
 }
 
 function readArgument(
