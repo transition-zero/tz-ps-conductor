@@ -61,4 +61,10 @@ export interface NetworkConstraints {
      * removes them all.
      */
   constraints: Constraint[];
+  /**
+     * The saved version's title. A blank title, or one with a line break, is rejected with 422, since a version keeps only its title's first line. Left out, the title is `replace constraints`.
+     * @minLength 1
+     * @pattern ^[^\r\n]*$
+     */
+  title?: string;
 }

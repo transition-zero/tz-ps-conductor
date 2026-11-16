@@ -4,6 +4,7 @@ import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkI
 import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { nameInUse, nextNewName } from "#/features/forms/names";
 import { readProblem } from "#/features/forms/problem";
+import type { ImportOutcome } from "#/features/product-tips/events";
 import { track } from "#/features/product-tips/track";
 
 export const IMPORT_POLL_MS = 2_000;
@@ -79,7 +80,17 @@ export function stemName(file: File, names: readonly string[]): string {
 }
 
 function isSettled(imported: NetworkImport): boolean {
-	return imported.status === "succeeded" || imported.status === "failed";
+	return (
+		imported.status === "succeeded" ||
+		imported.status === "failed" ||
+		imported.status === "cancelled"
+	);
+}
+
+function importOutcome(imported: NetworkImport): ImportOutcome {
+	return imported.status === "succeeded" || imported.status === "cancelled"
+		? imported.status
+		: "failed";
 }
 
 async function readImport(id: string): Promise<NetworkImport> {
@@ -105,13 +116,16 @@ export async function settleImport(
 	}
 	track("network_imported", {
 		framework: current.framework.toLowerCase(),
-		outcome: current.status === "succeeded" ? "succeeded" : "failed",
+		outcome: importOutcome(current),
 		...(current.failure_reason != null && { reason: current.failure_reason }),
 	});
 	return current;
 }
 
 export function importFailureWords(imported: NetworkImport): string {
+	if (imported.status === "cancelled") {
+		return "The import was cancelled.";
+	}
 	switch (imported.failure_reason) {
 		case "network-file-unreadable":
 			switch (imported.load_failure_reason) {

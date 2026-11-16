@@ -18,6 +18,7 @@ from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
     build_workflows_url,
+    discard_networks_of_cancelled_imports,
     mark_stranded_jobs_failed,
     start_durable_runtime,
     stop_durable_runtime,
@@ -59,8 +60,9 @@ def start_durable_runner(
 ) -> Runner:
     """Starting also fails whatever jobs the previous process left with no workflow to
     run them, which is what a bump of the pinned application version leaves behind,
-    submits again the imports it stopped before enqueueing, and fails those whose workflow
-    ended without an outcome. It then queues the measures backfill, which gives each run
+    submits again the imports it stopped before enqueueing, fails those whose workflow
+    ended without an outcome, and deletes the network a cancelled import saved and its
+    outcome step did not delete. It then queues the measures backfill, which gives each run
     the measures its framework declares and its version lacks, unless
     ``submits_measures_backfill`` is False: a caller that waits on a backfill submits its
     own, since a second one queued behind the start-up's finds nothing left to do."""
@@ -94,6 +96,7 @@ def start_durable_runner(
     )
     mark_stranded_jobs_failed(dependencies.runs, runner)
     submit_stranded_imports(dependencies.import_store, dependencies.imports)
+    discard_networks_of_cancelled_imports(dependencies.import_store, dependencies.imports)
     discard_orphan_handovers(handover, dependencies.runs)
     if submits_measures_backfill:
         _submit_the_measures_backfill(dependencies.networks)

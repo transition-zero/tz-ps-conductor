@@ -58,14 +58,32 @@ class VersionConflictError(RuntimeError):
     are known - the write is refused by a state precondition, not by a missing key.
     """
 
-    def __init__(self, key: NetworkKey, expected: VersionId, found: VersionId) -> None:
-        super().__init__(
-            f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
-            f"to {found!r} while the write was being prepared"
-        )
+    def __init__(
+        self,
+        key: NetworkKey,
+        expected: VersionId,
+        found: VersionId,
+        *,
+        expected_import_id: str | None = None,
+    ) -> None:
+        """Given ``expected_import_id``, the guard on the import that wrote the current
+        version failed. Version ids restart on a network added again under its name, so
+        that message quotes no versions."""
+        if expected_import_id is None:
+            message = (
+                f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
+                f"to {found!r} while the write was being prepared"
+            )
+        else:
+            message = (
+                f"project {key.project!r}, name {key.name!r} was replaced by another import, "
+                f"or written by something other than import {expected_import_id!r}"
+            )
+        super().__init__(message)
         self.key = key
         self.expected = expected
         self.found = found
+        self.expected_import_id = expected_import_id
 
 
 class ProjectNotFoundError(KeyError):
