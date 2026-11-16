@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
+from tz_ps_http.errors import UnconvertibleGraphError
 from tz_ps_workflow.errors import NotGeneratedCodeError
 
 from tests.steps.api_client import build_client_on, create_project, get, post, put
@@ -246,3 +247,47 @@ def test_a_restore_of_code_that_no_longer_parses_answers_the_version_it_wrote(
     assert body["version"]["version_number"] == 3
     assert body["workflow"] is None
     assert "step package" in body["unreadable_reason"]
+
+
+def test_a_document_whose_workflow_name_is_reserved_answers_422(client: TestClient) -> None:
+    """`Workflow(form.name)` runs outside the builder guard, so its name errors escaped as
+    an unmapped 500 rather than the located 422 every other refusal gives."""
+    body = _build_create()
+    body["workflow"] = {**_FORM, "name": "class"}
+
+    answered = post(client, _WORKFLOWS, body)
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/invalid-workflow")
+
+
+def test_a_read_whose_graph_the_form_cannot_hold_answers_the_code(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The form conversion runs outside the unreadable guard, so a graph the form cannot
+    hold answered 500 instead of the code and a reason."""
+    _create(client)
+
+    def _refuse(_graph: object) -> object:
+        raise UnconvertibleGraphError("two packages announce the step 'workflow.load'")
+
+    monkeypatch.setattr("tz_ps_http.workflow_routes.build_workflow_form", _refuse)
+
+    answered = get(client, _WORKFLOW)
+
+    assert answered.status_code == 200, answered.text
+    body = answered.json()
+    assert body["workflow"] is None
+    assert "announce" in body["unreadable_reason"]
+    assert body["code"].startswith("# raise_gas.py")
+
+
+def test_a_name_mismatch_names_the_field_that_is_wrong(client: TestClient) -> None:
+    _create(client)
+    body = {"title": "Renamed", "workflow": {**_FORM, "name": "other-gas"}}
+
+    answered = client.put(_WORKFLOW, json=body, headers={"If-Match": '"ignored"'})
+
+    assert answered.status_code == 422, answered.text
+    locations = [held["location"] for held in answered.json().get("errors", [])]
+    assert locations, "a per-field failure gives one LocatedError in errors"

@@ -244,6 +244,7 @@ export * from './quantityMatchCount.ts';
 export * from './referenceKind.ts';
 export * from './referenceStrength.ts';
 export * from './removedComponent.ts';
+export * from './requiredIfMatchParameter.ts';
 export * from './run.ts';
 export * from './runComparison.ts';
 export * from './runComparisonQuery.ts';
