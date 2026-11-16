@@ -17,7 +17,7 @@ In scope:
 - the support code the skill needs before any scenario is written that is not yet on `main` (see "What is already built");
 - one pilot feature converted end to end under both drivers, with the measurements that gate the rest;
 - the repo rules and Makefile targets, so that new and changed features are written in the new style from the pilot onward;
-- a stand-in solver the deployed server selects through its published solve options, replacing dependency overrides;
+- a solver harness the deployed server loads from its own config, replacing dependency overrides;
 - conversion of the remaining backend features, about five feature files per sub-issue, gated on the pilot.
 
 Out of scope:
@@ -67,7 +67,7 @@ The layers, in Composer's terms:
 1. **Executable specification.** A scenario in `acceptance/features/`. Its actor is the modeller (`GLOSSARY.md`, "People"). Its first `Given` creates the scenario's own project, which is Composer's partition (the skill's "account, workspace or tenant"). It names no route, status code, JSON body or storage adapter. Each line is one DSL call. Three tags mark exceptions: `@own_server` (needs an empty warehouse), `@http_only`, `@python_only`.
 2. **DSL.** Python modules under `acceptance/dsl/`, one per domain part, reached through a root such as `dsl.project`, `dsl.component`, `dsl.run`. Set-up methods are `has_x`, actions are business verbs (`rename`, `submit`, `restore`), checks are `confirm_x`. The DSL aliases identifiers, fills in defaults, holds the named network templates (`dispatch`, `expansion`, `coupled`, with their expected objectives), holds no `assert` and reads no payload. Each scenario gets a new DSL instance from a function-scoped `dsl` fixture.
 3. **Protocol driver.** `drivers/interfaces.py` declares one `Protocol` per DSL part (`ProjectDriver`, `NetworkDriver`, `ComponentDriver`, `SeriesDriver`, `RunDriver`, `ImportDriver`, `FrameworkDriver`); `http/` and `python_api/` implement them; `factory.py` builds a `Drivers` record from `ACCEPTANCE_PROTOCOL=http|python` at start-up. The driver holds every check, fails with a plain exception whose message shows the expected and found values, and waits by polling with a deadline.
-4. **System under test.** For `http`, one `tz-ps-composer serve` process per pytest-xdist worker, started the way `frontend/e2e/support/server.ts:82-85` starts it, on its own warehouse, under coverage's subprocess support. For `python`, the `tz_ps_composer` package (`Project`, `Network`, `ComponentHandle`) on a warehouse the fixture provisions per worker. Only third parties are stubbed, through the server's own configuration: the solver, through the `stand-in` solver, and the clock. The warehouse, object store and run store stay real.
+4. **System under test.** For `http`, one `tz-ps-composer serve` process per pytest-xdist worker, started the way `frontend/e2e/support/server.ts:82-85` starts it, on its own warehouse, under coverage's subprocess support. For `python`, the `tz_ps_composer` package (`Project`, `Network`, `ComponentHandle`) on a warehouse the fixture provisions per worker. Only third parties are stubbed, through the server's own configuration: the solver, through the solver harness, and the clock. The warehouse, object store and run store stay real.
 
 Isolation comes from aliasing rather than from a new warehouse per scenario. `alias("acme")` returns `acme-<run id>-<worker>-<counter>`, the same value for the rest of that scenario, so scenarios run in parallel and a scenario runs twice in a row without meeting its own data. Nothing cleans up after a scenario.
 
@@ -101,7 +101,7 @@ The HTTP driver sends the PATCH and checks the 200; the 404 and `component-not-f
 - **Steps reach past the API.** 25 step modules import `build_run_store`, `get_config`, `InMemoryObjectStore` or use `monkeypatch.setattr`; `steps/run_cancellations.py:74-79` builds a runner on the run store directly. Four modules replace dependencies through `app.dependency_overrides`: `steps/api_client.py:110`, `steps/api_problem_documents.py:696`, `steps/component_batches.py:70` and `steps/component_batches_with_series.py:143`. 39 scenario lines stub the solver with "whose solver reports". A stub for a third party is allowed, but it must come from the deployed server's configuration, and scenarios that need internal state are component tests.
 - **Isolation in the old suite is a new warehouse per scenario.** 488 scenario lines read `Given a running API against an empty warehouse`. Identifiers are literals (`"acme"`, `"baseline"`), so the suite cannot run one scenario twice against one server. The frontend journeys are closer: one server per worker and `uniqueName` (`frontend/e2e/support/seed.ts:31`), but `uniqueName` derives from `testId`, which is the same on every run.
 - **Fixed waits exist.** `backend/CLAUDE.md` requires waits through `tests/support/waits.py` and forbids proving that something did not happen by waiting it out. Three waits in the step modules do not poll: `steps/api_lifecycle.py:477` waits for the clock to pass a whole second, and `steps/run_cancellations.py:259` and `:265` sleep `_NO_START_SECONDS` before checking that nothing happened.
-- **Solvers are chosen per run, not per server.** A framework publishes its solve options, and `solver` is one of them (`solve_options.feature`); solvers register through the `tz_ps_runner.solvers` entry point. A stand-in has to arrive by that route to count as the deployed server's configuration.
+- **One solver serves each framework, and no setting chooses it.** Solvers register through the `tz_ps_runner.solvers` entry point, and `SolverRegistry` keeps the first one it adds for each framework (`libs/tz_ps_runner/src/tz_ps_runner/registry.py:38-51`). `build_solvers` wraps each solver it discovers with a `SolverAdapter`, today `LocalProcessSolver`, which runs the solve in a process of its own (`src/tz_ps_composer/dependencies.py:413-423`). A stub for the solver has to arrive through that adapter and the server's own config to count as the deployed server's configuration.
 - **Runtime is only partly known.** The journeys design (`docs/specs/2026-10-07-end-to-end-journeys-design.md:41`) says a server takes about 2.4 s to become ready. CI now prints `--durations=30` for the 8 acceptance features under both drivers, but none of them converts an old feature, so the cost of a converted scenario has not been timed. The old suite takes about half an hour on Linux and most of an hour on Windows, in 4 shards (`.github/workflows/backend-tests.yml:116-119`).
 
 ## Decisions
@@ -133,13 +133,28 @@ The HTTP driver sends the PATCH and checks the 200; the 404 and `component-not-f
 
 **Decided:** A, as recommended. Decided by @jed72 on 2026-11-06.
 
-### 4. How the solver is stubbed — **Open**
+### 4. How the solver is stubbed — **Decided**
 
-- **Option A: a `stand-in` solver in `libs/tz_ps_testing`**, registered under `tz_ps_runner.solvers` for the pypsa framework. `tz_ps_testing` is dev-only and the top of the import-linter layer stack (`backend/pyproject.toml:300-310`); the image installs only the release wheel (`Dockerfile:63-67`), so it never ships. The server fixture's config makes it the worker's default solver. `dsl.run.has_solver_reporting(generator="gas", p=7)` stores the expectation; the driver passes it on submit as the stand-in's own `solver_options`, which it declares like any solver. Real solvers are never selected, so they never see it.
-- **Option B: keep `dependency_overrides`.** Only possible in-process.
-- **Option C: real HiGHS solves only.** Run-bookkeeping scenarios then depend on solver timing.
+A second solver registered for pypsa cannot replace the real one: the registry keeps the first solver it adds for each framework, and nothing chooses the order of the entry points. `tz_ps_composer` may not import `tz_ps_testing`, which is the top layer (`backend/pyproject.toml:300-320`). About 8 feature files stub the solver today, for one of two reasons:
 
-**Recommendation:** A.
+- a made-up result, such as `whose solver reports generator "gas" with a p of "7"`;
+- controlled timing or failure, such as `run_logs.feature`, which reads a run's log while the run is still running.
+
+- **Option A: a solver harness in `libs/tz_ps_testing`, installed through a `SolverAdapter`.**
+  - The harness is a `Solver` that wraps `LocalProcessSolver` and passes each call through unless the run's instructions say otherwise. A scripted run starts no solve process.
+  - It also forwards `SolveOptionsBuilder` and `MeasuresWriter`, because the runner and the measures backfill find them with `isinstance` (`libs/tz_ps_runner/src/tz_ps_runner/runner.py:158`, `src/tz_ps_composer/measures_backfill.py:112`).
+  - `tz_ps_testing` announces it through a new `tz_ps_composer.solver_adapters` entry-point group, as it announces its workflow steps (`libs/tz_ps_testing/pyproject.toml:36-39`). `build_solvers` applies each announced adapter after `LocalProcessSolver`.
+  - The harness acts only when the server's config holds a `solver_harness` section that names a control directory, claimed by a `Config` class in `tz_ps_testing`. Without it, the harness passes every call through.
+  - The driver writes the instructions for each run ID into that directory: a result to report, an error to raise, or log lines to write before it waits for the next instruction.
+  - The image installs only the release wheel (`Dockerfile:63-67`), so the harness never ships.
+- **Option B: as A, but an environment variable names the control directory** in place of a config section: one more variable beside `TZ_PS_COMPOSER_CONFIG`.
+- **Option C: real HiGHS solves only.** Scenarios state results from templates whose references `make template-references-check` solves. Timing and failure scenarios move to `tests/component/` under Decision 5.
+
+`dependency_overrides` is not an option, because Decision 2 runs the server in its own process.
+
+**Recommendation:** A. It uses the adapter that production already applies and the config sections every package already reads, so the production change is one entry-point read in `build_solvers`. Pass-through by default keeps a real HiGHS solve in every scenario that does not ask for a stub.
+
+**Decided:** A, as recommended. Decided by @jed72 on 2026-11-16.
 
 ### 5. Scenarios that read internal state — **Decided**
 
@@ -239,7 +254,8 @@ If any fails, the epic closes after sub-issue 4 with the new style for new featu
 - `backend/tests/contract/`: exists; grows one module per route family, plain pytest over httpx against the per-worker server.
 - `backend/tests/component/`: new; in-process tests of the runner, run store and object store that moved out of the acceptance suite.
 - `backend/tests/features/`, `backend/tests/steps/`, `backend/tests/test_features.py`: shrink as areas convert; removed in sub-issue 24.
-- `backend/libs/tz_ps_testing/`: the `stand-in` solver and its `tz_ps_runner.solvers` entry point.
+- `backend/libs/tz_ps_testing/`: the solver harness, its `solver_harness` config section and its `tz_ps_composer.solver_adapters` entry point.
+- `backend/src/tz_ps_composer/dependencies.py`: `build_solvers` applies the adapters that the `tz_ps_composer.solver_adapters` entry-point group announces.
 - `backend/CLAUDE.md`: the BDD bullet (lines 148-167) rewritten; the status-code rule for `tests/features/` removed with the old suite.
 - `backend/Makefile`: new `test-contract`, `test-component` and `test-bdd-repeat` (the suite twice on one warehouse directory); `test-bdd` and `test-bdd-postgresql` drop `tests/test_features.py` in sub-issue 24.
 - `.github/workflows/backend-tests.yml`: `bdd-postgresql` and the Windows shards keep running `http`; the jobs drop `tests/test_features.py` in sub-issue 24.
@@ -257,7 +273,7 @@ If any fails, the epic closes after sub-issue 4 with the new style for new featu
 | A `@python_only` scenario is skipped under `http`, and `@http_only` under `python`, with the reason shown | `tests/acceptance/test_protocol_skips.py` (on `main`) |
 | A search of `tests/acceptance/features/` for `{`, `/api/` and a status code after `answers`, `returns`, `responds`, `status`, `code` or `HTTP`, and of `tests/acceptance/dsl/` for an `assert` or a call to `expect` or `should`, finds nothing | `tests/acceptance/check_layers.py`, run by `make lint` |
 | Every driver method is on its Protocol, in both drivers | mypy over `drivers/` against `interfaces.py` |
-| The `stand-in` solver is selectable through the framework's published solve options on a `serve` process with no dependency override, and is absent from the image | `tests/contract/solve_options.py`; `tests/test_container_image.py` |
+| The solver harness passes a solve through to the real solver unless the run's instructions say otherwise, on a `serve` process with no dependency override, and is absent from the image | `libs/tz_ps_testing/tests/test_solver_harness.py`; `tests/test_container_image.py` |
 | The converted `component_renames` scenarios pass under both drivers, with `-n logical` and with `make test-bdd-repeat` | the `bdd-git-sqlite` and `bdd-python` jobs and the repeat target |
 | Every route's status codes, media types and problem slugs are pinned once | `tests/contract/`, compared with `contracts/openapi/core-api.yaml` by `api_contract_conformance` |
 | Whole-suite statement coverage does not fall below 97% | `make coverage` on `main` after sub-issue 24 |
@@ -322,14 +338,15 @@ Every conversion sub-issue (6 to 23) has these acceptance criteria:
 - **Depends on:** 2
 - **Size:** S
 
-### 5. Stand-in solver and the `component/` suite
+### 5. Solver harness and the `component/` suite
 
 - **Goal:** Stub the solver the way the deployed server allows, and move checks that read internal state out of the acceptance suite.
-- **Scope:** The `stand-in` solver in `libs/tz_ps_testing` with its entry point and declared `solver_options`; the server fixture selects it as the default solver; `dsl/run.py` grows `has_solver_reporting`, `submit`, `confirm_succeeded`, `confirm_dispatch`, `cancel`, `confirm_cancelled`; the HTTP driver polls the run until a terminal state. For each step that calls `build_run_store`, `get_config`, `InMemoryObjectStore` or `monkeypatch.setattr`: rewrite the check through the API where the API shows the same fact, otherwise move the scenario to `tests/component/` as in-process pytest. Remove `dependency_overrides` from the four step modules that use it once nothing needs it. This is the first conversion sub-issue: it starts only once the pilot has passed the four gate criteria in Decision 8.
+- **Scope:** The solver harness in `libs/tz_ps_testing`, with its `solver_harness` config section and its `tz_ps_composer.solver_adapters` entry point, which `build_solvers` applies; the server fixture writes the section; `dsl/run.py` grows `has_solver_reporting`, `submit`, `confirm_succeeded`, `confirm_dispatch`, `cancel`, `confirm_cancelled`; the HTTP driver polls the run until a terminal state. For each step that calls `build_run_store`, `get_config`, `InMemoryObjectStore` or `monkeypatch.setattr`: rewrite the check through the API where the API shows the same fact, otherwise move the scenario to `tests/component/` as in-process pytest. Remove `dependency_overrides` from the four step modules that use it once nothing needs it. This is the first conversion sub-issue: it starts only once the pilot has passed the four gate criteria in Decision 8.
 - **Acceptance criteria:**
   - Given a project whose solver reports generator "gas" at 7, when the modeller submits a run, then the run succeeds and generator "gas" is dispatched at 7, through the `http` driver against a `serve` process with no dependency override.
   - Given `grep -rln "dependency_overrides\|build_run_store\|monkeypatch.setattr" backend/tests/acceptance`, then it finds nothing.
-  - Given `tests/test_container_image.py`, then the image has no `stand-in` solver.
+  - Given a run that no instruction names, when it is submitted, then the harness passes it to the real solver.
+  - Given `tests/test_container_image.py`, then the image has no solver harness.
   - Each moved check is listed in the PR body with the reason the API cannot show it.
 - **Depends on:** 4
 - **Size:** L
@@ -387,7 +404,7 @@ Every conversion sub-issue (6 to 23) has these acceptance criteria:
 ### 13. Convert run submission and bookkeeping
 
 - **Features:** `run_submission`, `run_details`, `run_listings`, `run_idempotency`, `runs_that_change_inputs`, `solve_options`.
-- **Scope:** `dsl/run.py` grows; scenarios run against the `stand-in` solver; `solve_options` scenarios that describe the published option schema are contract.
+- **Scope:** `dsl/run.py` grows; scenarios run against the solver harness; `solve_options` scenarios that describe the published option schema are contract.
 - **Acceptance criteria (in addition):** No scenario in `acceptance/` sleeps or reads a file the server owns.
 - **Depends on:** 12
 - **Size:** M
