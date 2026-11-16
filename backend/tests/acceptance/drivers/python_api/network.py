@@ -295,7 +295,7 @@ class PythonNetworkDriver:
             raise AssertionError(f"expected no refusal, found {self._refusal!r}")
 
     def _save_new(self, project: str, network: Network) -> None:
-        self._project = Project.create(project)
+        self._project = Project.get(project)
         self._name = network.name
         self._project.save_network(network, title=_TITLE)
 
