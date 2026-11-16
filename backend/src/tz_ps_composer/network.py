@@ -89,7 +89,10 @@ from tz_ps_composer.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
-from tz_ps_composer.network_file_formats import get_network_file_reader
+from tz_ps_composer.network_file_formats import (
+    get_network_file_reader,
+    validate_framework_has_a_reader,
+)
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.timestep_slices import build_kept_indices
 
@@ -176,8 +179,9 @@ def _log_network_file_read(
 
 
 def _validate_path_names_a_file(path: Path) -> None:
-    """Runs before the reader search, which reads the path's file extension, so a path
-    with no extension is refused for itself rather than for its extension.
+    """Runs after the check that the framework has a reader at all, and before the one
+    that matches the file extension, so a path is reported for itself and neither as a
+    missing importer nor as an extension no reader takes.
 
     A URL is left to the reader, which names the remedy; checking it here would hold a
     second copy of the schemes ``tz_ps_reader_support`` already knows.
@@ -284,10 +288,10 @@ class Network:
         if isinstance(framework, str):
             _get_registered(framework)
         framework_name = framework if isinstance(framework, str) else framework.name
+        formats = get_network_file_formats()
+        validate_framework_has_a_reader(formats, framework_name)
         _validate_path_names_a_file(Path(path))
-        reader = get_network_file_reader(
-            get_network_file_formats(), framework_name, Path(path).suffix
-        )
+        reader = get_network_file_reader(formats, framework_name, Path(path).suffix)
         warnings: list[NetworkFileWarning] = []
         with add_log_handler(NetworkFileWarningHandler(warnings)):
             network = cls.import_network(framework, reader.read(Path(path)), name=name)
