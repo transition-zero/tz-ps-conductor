@@ -58,7 +58,7 @@ def _kill_the_child_in_the_last_branch(state_dir: Path) -> Iterator[_KilledChild
         # come before the child's main thread has written the run id.
         run_id_path = state_dir / workflow_branch_child.RUN_ID
         wait_until((state_dir / workflow_branch_child.SENTINEL).exists)
-        wait_until(run_id_path.exists)
+        wait_until(lambda: run_id_path.exists() and run_id_path.read_text("utf-8") != "")
         run_id = run_id_path.read_text(encoding="utf-8")
         yield _KilledChild(run_id, child.pid)
     finally:
@@ -137,3 +137,25 @@ def test_a_branch_that_finished_runs_no_step_again_after_the_restart(state_dir: 
     pid, name, price = added[0].split()
     assert (name, float(price)) == ("block", workflow_branch_child.BLOCKED_PRICE)
     assert int(pid) != child.pid
+
+
+def test_a_write_that_stops_half_way_publishes_no_run_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The child writes the id to a temporary file and renames it, so a write that stops
+    half way leaves no RUN_ID for the parent to read."""
+    # Arrange
+    write_text = Path.write_text
+
+    def stop_half_way(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        write_text(self, data[: len(data) // 2], encoding="utf-8")
+        raise OSError("the write stopped half way")
+
+    monkeypatch.setattr(Path, "write_text", stop_half_way)
+
+    # Act
+    with pytest.raises(OSError):
+        workflow_branch_child.publish_the_run_id(tmp_path, "abcdef")
+
+    # Assert
+    assert not (tmp_path / workflow_branch_child.RUN_ID).exists()
