@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import warnings
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
@@ -69,7 +70,7 @@ from tz_ps_models.values import (
     is_indexed_series,
     is_series_value,
 )
-from tz_ps_ports import NetworkHandover
+from tz_ps_ports import LoadFailureReason, NetworkHandover, NetworkLoadError
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
@@ -150,6 +151,9 @@ def _get_results_of_the_held_version(project: Project, name: str, info: VersionI
 
 _IDENTITY_ATTRIBUTES = frozenset({"name", "component_type"})
 
+# Two characters or more before the colon, so a Windows drive letter is not read as a scheme.
+_URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]+:")
+
 UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
 
@@ -169,6 +173,21 @@ def _log_network_file_read(
         len(warnings),
         sum(warning.value_left_out for warning in warnings),
     )
+
+
+def _validate_path_names_a_file(path: Path) -> None:
+    """Runs before the reader search, which reads the path's file extension, so a path
+    with no extension is refused for itself rather than for its extension.
+
+    A URL is left to the reader, which names the remedy; checking it here would hold a
+    second copy of the schemes ``tz_ps_reader_support`` already knows.
+    """
+    if _URL_SCHEME.match(str(path)):
+        return
+    if not path.exists():
+        raise NetworkLoadError(LoadFailureReason.FILE_NOT_FOUND, f"{path} does not exist")
+    if not path.is_file():
+        raise NetworkLoadError(LoadFailureReason.NOT_A_FILE, f"{path} is not a file")
 
 
 def _get_registered(name: str) -> Framework:
@@ -265,6 +284,7 @@ class Network:
         if isinstance(framework, str):
             _get_registered(framework)
         framework_name = framework if isinstance(framework, str) else framework.name
+        _validate_path_names_a_file(Path(path))
         reader = get_network_file_reader(
             get_network_file_formats(), framework_name, Path(path).suffix
         )
