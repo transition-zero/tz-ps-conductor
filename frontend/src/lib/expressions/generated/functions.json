@@ -120,6 +120,7 @@
     "capex",
     "opex",
     "revenue",
+    "congestion_rent",
     "load_weighted_price",
     "capacity_factor",
     "curtailment",

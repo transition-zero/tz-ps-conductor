@@ -659,6 +659,13 @@ export function pypsaMeasures(): FrameworkMeasures {
 				"What each component earned at the market price in each timestep.",
 			),
 			measureDescription(
+				"congestion_rent",
+				"currency",
+				overTime,
+				"What each line earned from the price difference between its buses, in each timestep.",
+				["Line"],
+			),
+			measureDescription(
 				"load_weighted_price",
 				"currency/MWh",
 				each,

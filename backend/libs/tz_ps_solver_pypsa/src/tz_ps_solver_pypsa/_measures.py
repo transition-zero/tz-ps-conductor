@@ -31,7 +31,12 @@ _GROUPS = [_NAME, _BUS]
 """PyPSA attributes a branch's flow to the bus of each port, so a branch can have a row
 per port, which sum to its value with ``groupby=False``."""
 
-_WEIGHTING_BY_MEASURE = {"supply": "generators", "withdrawal": "generators", "revenue": "objective"}
+_WEIGHTING_BY_MEASURE = {
+    "supply": "generators",
+    "withdrawal": "generators",
+    "revenue": "objective",
+    "congestion_rent": "objective",
+}
 
 _OPEX_COST_TYPES_BY_WEIGHTING: dict[str | None, list[str]] = {
     "objective": [
@@ -60,6 +65,10 @@ _STORAGE_STATISTICS = {
 }
 """The energy capacity of a Store (``e_nom``) and of a StorageUnit (``p_nom`` times
 ``max_hours``), which PyPSA gives with ``storage=True``."""
+
+_REVENUE_OF_TYPES = {"congestion_rent": ["Line"]}
+"""PyPSA's ``revenue`` of a line is the price at its far bus times what it delivers less the
+price at its near bus times what it takes, which is the price difference times its flow."""
 
 
 def build_measure_values(
@@ -116,6 +125,8 @@ def _build_measure_frames(
         statistic = partial(
             getattr(network.statistics, _STORAGE_STATISTICS[measure.name]), storage=True
         )
+    elif measure.name in _REVENUE_OF_TYPES:
+        statistic = partial(network.statistics.revenue, components=_REVENUE_OF_TYPES[measure.name])
     else:
         statistic = getattr(network.statistics, measure.name)
     if measure.name in _LEFT_OUT:
