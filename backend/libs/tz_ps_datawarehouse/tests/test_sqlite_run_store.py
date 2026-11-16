@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Connection, create_engine
+from sqlalchemy import Connection, Table, create_engine, func, select
 from tz_ps_datawarehouse import (
     DurableRunStore,
     RunRequest,
@@ -27,7 +27,11 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import (
     PathlessSqliteUrlError,
     UnusableSqliteUrlError,
 )
-from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import JOBS
+from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
+    JOBS,
+    RUN_LOG_LINES,
+    RUN_LOG_RESTARTS,
+)
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,
@@ -463,3 +467,27 @@ def test_a_restart_between_reading_the_lines_and_the_count_is_not_mixed_into_one
     # Assert
     assert log.attempt is not None
     assert (log.attempt.restart, [line.text for line in log.lines]) == (0, ["first try"])
+
+
+def _count_rows(database_url: str, table: Table) -> int:
+    with create_engine(database_url).connect() as connection:
+        return int(connection.execute(select(func.count()).select_from(table)).scalar_one())
+
+
+def test_deleting_a_run_leaves_no_log_line_and_no_restart_mark(database_url: str) -> None:
+    """No read reaches a line of a run that is gone, so the rows are counted directly."""
+    # Arrange
+    store = SqliteRunStore(database_url)
+    submission = store.submit(REQUEST)
+    lines = [
+        LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text=text) for text in ("one", "two")
+    ]
+    store.append_log(submission.job_id, 1, lines)
+    store.restart_log(submission.job_id, 1)
+
+    # Act
+    store.delete(submission.run_id)
+
+    # Assert
+    assert _count_rows(database_url, RUN_LOG_LINES) == 0
+    assert _count_rows(database_url, RUN_LOG_RESTARTS) == 0

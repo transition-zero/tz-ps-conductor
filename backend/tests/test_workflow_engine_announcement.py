@@ -13,6 +13,7 @@ from tz_ps_durable_runner import DbosWorkflowRunExecutor
 from tz_ps_durable_runner.runtime import build_run_workflow_id
 from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
 from tz_ps_ports import InProcessStepRecorder
+from tz_ps_testing.workflow_runs import NO_DELETIONS
 from tz_ps_workflow._durable_runs import WorkflowEngine
 
 from tz_ps_composer.dependencies import (
@@ -42,7 +43,7 @@ def test_the_discovered_engine_runs_a_run_from_the_stores_that_the_root_gives_it
     store.create("given-run", request, executor_id="this-test")
 
     # Act
-    engine = discover_workflow_runs(store, build_object_store(storage))
+    engine = discover_workflow_runs(store, build_object_store(storage), NO_DELETIONS)
     assert isinstance(engine, WorkflowEngine)
     engine.run("given-run", InProcessStepRecorder())
 

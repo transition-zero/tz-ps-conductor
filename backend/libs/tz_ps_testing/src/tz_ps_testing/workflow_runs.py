@@ -6,7 +6,7 @@ from typing import Final
 
 from pydantic import JsonValue
 from tz_ps_models import ObjectKey, StepStatus
-from tz_ps_ports import ObjectStore
+from tz_ps_ports import ObjectStore, WorkflowRunDeletions
 from tz_ps_workflow import (
     All,
     Any,
@@ -426,3 +426,20 @@ def write_run_code(object_store: ObjectStore, text: str) -> str:
     with object_store.open_for_write(ObjectKey(f"workflow-code/{code_hash}.py")) as stream:
         stream.write(text.encode("utf-8"))
     return code_hash
+
+
+class _NoDeletions:
+    """A ``WorkflowRunDeletions`` for a test whose subject is not a deletion: the engine
+    takes one, and these tests never discard a run."""
+
+    def delete_solves_of(self, workflow_run_id: str) -> None:
+        pass
+
+    def discard_workflow_run(self, workflow_run_id: str) -> None:
+        pass
+
+    def has_live_solves(self, workflow_run_id: str) -> bool:
+        return False
+
+
+NO_DELETIONS: Final[WorkflowRunDeletions] = _NoDeletions()

@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from tz_ps_models import RunRetention
+
 
 class CapabilityReason(StrEnum):
     """A client matches on the value, so a member's value never changes."""
@@ -11,6 +13,8 @@ class CapabilityReason(StrEnum):
     GIT_NOT_INSTALLED = "git-not-installed"
     STORAGE_KEEPS_NO_MEASURES = "storage-keeps-no-measures"
     WORKFLOW_ENGINE_NOT_INSTALLED = "workflow-engine-not-installed"
+    FREE_PLAN = "free-plan"
+    PAID_PLAN = "paid-plan"
 
 
 @dataclass(frozen=True)
@@ -27,6 +31,7 @@ class Capabilities:
     network_history: Capability
     run_measures: Capability
     workflow_runs: Capability
+    run_history: Capability
 
 
 def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capability:
@@ -46,6 +51,21 @@ def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capa
         False,
         CapabilityReason.CONFIGURED,
         "This storage keeps only the current version of each network.",
+    )
+
+
+def build_run_history(retention: RunRetention) -> Capability:
+    days = retention.kept_for.days
+    if retention.keeps_earlier_runs:
+        return Capability(
+            True,
+            CapabilityReason.PAID_PLAN,
+            f"This plan keeps every run of each workflow, for {days} days.",
+        )
+    return Capability(
+        False,
+        CapabilityReason.FREE_PLAN,
+        f"The free plan keeps only the latest run of each workflow, for {days} days.",
     )
 
 

@@ -750,7 +750,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures, workflow_runs]
+      required: [network_history, run_measures, workflow_runs, run_history]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -776,6 +776,14 @@ components:
             Whether this server installs a workflow engine. When it does not, it neither
             shows a workflow run nor starts one, and every workflow-run route answers for
             a server that holds none.
+        run_history:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server's plan keeps the earlier runs of a workflow.
+            The free plan (`free-plan`) keeps only the latest run of each
+            workflow; a paid plan (`paid-plan`) keeps the earlier runs. Either
+            way the server keeps a run for a fixed number of days, which the
+            `detail` gives.
 
     AppVersion:
       type: object
@@ -835,8 +843,12 @@ components:
         reason:
           type: string
           enum:
-            [configured, git-not-installed, storage-keeps-no-measures,
-             workflow-engine-not-installed]
+            - configured
+            - git-not-installed
+            - storage-keeps-no-measures
+            - workflow-engine-not-installed
+            - free-plan
+            - paid-plan
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
@@ -846,7 +858,10 @@ components:
             nowhere to keep a run's measures yet.
             `workflow-engine-not-installed`: no installed package announces a
             workflow engine, so the server neither shows a workflow run nor
-            starts one.
+            starts one. `free-plan`: this server is on
+            the free plan, which keeps only the latest run of each workflow.
+            `paid-plan`: this server is on a paid plan, which keeps the earlier
+            runs of each workflow.
         detail:
           type: string
           description: >-
@@ -3270,7 +3285,7 @@ components:
         neither, and answers `null` for each.
       required:
         [id, name, project, workflow_version_id, status, note, is_cancel_requested,
-         submitted_at, started_at, finished_at]
+         submitted_at, started_at, finished_at, expires_at]
       properties:
         id: {type: string}
         name:
@@ -3311,6 +3326,14 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the run ended, whatever its status. Null until it does.
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When this server deletes the run for its age. Null until the run ends,
+            because a run that has not ended never ages. On the free plan, which
+            `GET /capabilities` reports as `run_history`, a later run of the same
+            workflow deletes this one before then.
 
     WorkflowRunCreate:
       type: object

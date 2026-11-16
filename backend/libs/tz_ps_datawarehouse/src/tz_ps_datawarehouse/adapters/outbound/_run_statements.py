@@ -9,12 +9,14 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import (
     ColumnElement,
+    Delete,
     Insert,
     ScalarSelect,
     Select,
     Table,
     Update,
     and_,
+    delete,
     false,
     func,
     or_,
@@ -36,6 +38,7 @@ class NewRun(NamedTuple):
     run_id: str
     request: RunRequest
     idempotency_key: str | None
+    workflow_run_id: str | None = None
 
 
 class RunClosing(NamedTuple):
@@ -71,6 +74,7 @@ class RunStatements:
             created_at=self._build_now(),
             finished_at=None,
             idempotency_key=run.idempotency_key,
+            workflow_run_id=run.workflow_run_id,
         )
 
     def build_job_insert(self, run_id: str, job_id: str) -> Insert:
@@ -84,6 +88,15 @@ class RunStatements:
             finished_at=None,
             workflow_id=None,
         )
+
+    def build_run_delete(self, run_id: str) -> Delete:
+        return delete(self._runs).where(self._runs.c.run_id == run_id)
+
+    def build_jobs_delete(self, run_id: str) -> Delete:
+        return delete(self._jobs).where(self._jobs.c.run_id == run_id)
+
+    def build_job_ids_query(self, run_id: str) -> Select[Any]:
+        return select(self._jobs.c.job_id).where(self._jobs.c.run_id == run_id)
 
     def build_claimed_run_query(self, idempotency_key: str) -> Select[Any]:
         return select(self._runs).where(self._runs.c.idempotency_key == idempotency_key)
@@ -243,6 +256,7 @@ class RunStatements:
             runs.c.network_project: filter.project,
             runs.c.network_name: filter.network,
             runs.c.network_version_id: filter.version_id,
+            runs.c.workflow_run_id: filter.workflow_run_id,
         }
         columns = [column == value for column, value in named.items() if value is not None]
         if filter.spans is not None:

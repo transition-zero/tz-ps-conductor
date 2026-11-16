@@ -371,6 +371,13 @@ def build_workflow_id(job_id: str) -> str:
     return f"{job_id}:{uuid.uuid4().hex[:_SUFFIX_LENGTH]}"
 
 
+def delete_workflows(workflow_ids: list[str]) -> None:
+    """With their children, so a run's steps go with it. delete_workflows refuses to run on
+    a thread with a running event loop."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(DBOS.delete_workflows, workflow_ids, delete_children=True).result()
+
+
 def build_run_workflow_id(run_id: str) -> str:
     """The run id itself, prefixed: a run has one workflow, so a second submission of it
     starts nothing."""

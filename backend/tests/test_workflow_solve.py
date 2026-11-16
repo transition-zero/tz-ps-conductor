@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import RunRequest, StorageConfig
+from tz_ps_datawarehouse import RunFilter, RunRequest, StorageConfig
 from tz_ps_models import (
     FailureReason,
     HandoverInput,
@@ -32,7 +32,12 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import SolverRegistry
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
-from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import (
+    NO_DELETIONS,
+    RUN_PROJECT,
+    get_finished_run,
+    list_step_keys_and_statuses,
+)
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow._durable_runs import WorkflowEngine
@@ -155,6 +160,23 @@ def test_the_recorded_result_of_the_solve_keeps_its_run_values(tmp_path: Path) -
     assert isinstance(output, SolveResult)
     supply = output.network.calculate_derived_value("sum(supply(Generator))")
     assert float(supply.values[0, 0]) == pytest.approx(_LOAD_MWH)
+
+
+def test_the_solve_of_a_workflow_run_names_that_run(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    listed = get_runner().runs.list(RunFilter(workflow_run_id=run.run_id))
+    assert [view.run.workflow_run_id for view in listed] == [run.run_id]
+
+
+def test_a_network_solve_names_no_workflow_run(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+
+    Project.get("Demo").get_network("one-bus").solve()
+
+    assert [view.run.workflow_run_id for view in get_runner().runs.list()] == [None]
 
 
 def test_an_infeasible_solve_with_continue_is_a_result_that_keeps_its_reason(
@@ -395,7 +417,7 @@ def test_a_run_that_the_engine_reads_from_the_store_solves_with_its_stored_solve
     store.create(recovered, store.get(started.run_id).request, executor_id=executor_id)
 
     # Act
-    WorkflowEngine(store, get_object_store()).run(recovered, InProcessStepRecorder())
+    WorkflowEngine(store, get_object_store(), NO_DELETIONS).run(recovered, InProcessStepRecorder())
 
     # Assert
     _, line = kept.read_text(encoding="utf-8").splitlines()
@@ -432,7 +454,7 @@ def test_a_solve_step_that_meets_a_run_submitted_before_targets_named_run_values
     submitted_before = _submit_the_solve_before_targets_named_run_values(recovered)
 
     # Act
-    WorkflowEngine(store, get_object_store()).run(recovered, InProcessStepRecorder())
+    WorkflowEngine(store, get_object_store(), NO_DELETIONS).run(recovered, InProcessStepRecorder())
 
     # Assert
     assert store.get(recovered).status is WorkflowRunStatus.SUCCEEDED

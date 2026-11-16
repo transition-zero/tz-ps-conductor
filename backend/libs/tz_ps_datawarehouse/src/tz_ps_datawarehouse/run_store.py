@@ -60,7 +60,8 @@ class RunFilter(BaseModel):
     """Each field given narrows the runs to those whose network matches it; a field left
     None narrows nothing, so a filter naming a network but no project matches that name in
     every project. ``spans`` keeps the runs inside any one of them, so an empty tuple
-    keeps none. ``is_in_flight`` keeps the runs whose latest job has not ended."""
+    keeps none. ``is_in_flight`` keeps the runs whose latest job has not ended.
+    ``workflow_run_id`` keeps the solves of one workflow run."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -69,6 +70,7 @@ class RunFilter(BaseModel):
     version_id: VersionId | None = None
     spans: tuple[RunNameSpan, ...] | None = None
     is_in_flight: bool = False
+    workflow_run_id: str | None = None
 
 
 class RunSubmission(NamedTuple):
@@ -80,8 +82,20 @@ class RunSubmission(NamedTuple):
 
 
 class RunStore(Protocol):
-    def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
+    def submit(
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
+    ) -> RunSubmission:
         """Record a solve, claim its idempotency key and create its first job, atomically.
+
+        ``workflow_run_id`` names the workflow run whose step this solve is, and only the
+        workflow engine sends one. One holding the NUL character raises NulCharacterError,
+        as no stored text may hold it. It is not part of ``request``, so a replayed key whose
+        run was claimed before the engine recorded it still matches, and a replay never
+        changes the workflow run of the run it answers.
 
         Raises UnpinnedNetworkError if ``request.input`` is a ``StoredVersionInput`` whose
         network names no ``version_id``: a run's results answer for one stored version,
@@ -279,6 +293,11 @@ class RunStore(Protocol):
         """How many runs ``list`` holds for ``filter`` across every window."""
         ...
 
+    def delete(self, run_id: str) -> None:
+        """Deletes the run with its jobs, its log lines, its log restarts and its claim on
+        its idempotency key. Raises RunNotFoundError if absent."""
+        ...
+
 
 class DurableRunStore(RunStore, Protocol):
     def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
@@ -310,7 +329,11 @@ class AsyncRunStore(Protocol):
     """Each method keeps the contract that ``RunStore`` documents for its namesake."""
 
     async def submit(
-        self, request: RunRequest, *, idempotency_key: str | None = None
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
     ) -> RunSubmission: ...
 
     async def get(self, run_id: str) -> Run: ...
@@ -364,6 +387,8 @@ class AsyncRunStore(Protocol):
     ) -> list[RunView]: ...
 
     async def read_count(self, filter: RunFilter | None = None) -> int: ...
+
+    async def delete(self, run_id: str) -> None: ...
 
 
 class AsyncDurableRunStore(AsyncRunStore, Protocol):

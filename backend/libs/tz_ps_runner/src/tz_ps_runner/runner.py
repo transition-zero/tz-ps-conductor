@@ -106,7 +106,13 @@ class Runner:
         )
         self.executor = executor
 
-    def solve(self, request: RunRequest, *, idempotency_key: str | None = None) -> str:
+    def solve(
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
+    ) -> str:
         """Record the solve, hand a job for it to the executor, and return the run's id.
 
         A run is what a caller addresses: status/outcome/result on this runner all take
@@ -117,13 +123,34 @@ class Runner:
         another request. A key whose run already failed answers with that failed run
         and starts no further attempt: submit again with no key for a fresh run.
 
+        ``workflow_run_id`` names the workflow run whose step this solve is; only the
+        workflow engine sends one.
+
         Raises RunTargetMismatchError, HandoverKeyReservedError and HandoverKeySharedError
         before it records a run."""
         _validate_run_request(request)
-        submission = self.runs.submit(request, idempotency_key=idempotency_key)
+        submission = self.runs.submit(
+            request, idempotency_key=idempotency_key, workflow_run_id=workflow_run_id
+        )
         if submission.is_new or self._is_awaiting_dispatch(submission.job_id):
             self._dispatch(submission.job_id, request)
         return submission.run_id
+
+    def has_live_runs_of_workflow(self, workflow_run_id: str) -> bool:
+        """True while a solve run of the workflow run has a job that has not ended."""
+        return bool(self.runs.list(RunFilter(workflow_run_id=workflow_run_id, is_in_flight=True)))
+
+    def delete_runs_of_workflow(self, workflow_run_id: str) -> None:
+        """Deletes each solve run that the workflow run started."""
+        for view in self.runs.list(RunFilter(workflow_run_id=workflow_run_id)):
+            self.delete_run(view.run.run_id)
+
+    def delete_run(self, run_id: str) -> None:
+        """Deletes the run with its jobs, its log lines and the durable workflow of each
+        job. The durable records go first, because the job rows are what names them."""
+        for job in self.runs.list_jobs(run_id):
+            self.executor.discard_solve(job.job_id)
+        self.runs.delete(run_id)
 
     def build_solve_options(self, framework_name: str) -> SolveOptions:
         """The options of the framework's default method, as its solver on this machine

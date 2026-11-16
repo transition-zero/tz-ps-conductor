@@ -60,6 +60,9 @@ def run_submission_context() -> RunSubmissionContext:
 
 
 class _NoopExecutor:
+    def discard_solve(self, job_id: str) -> None:
+        pass
+
     def cancel_solve(self, job_id: str) -> None:
         return None
 

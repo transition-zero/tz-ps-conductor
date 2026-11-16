@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from tz_ps_models import StepRecord, WorkflowRunRequest
 from tz_ps_ports import InProcessStepRecorder, StepNotRecordedError
-from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, write_run_code
+from tz_ps_testing.workflow_runs import NO_DELETIONS, RUN_PROJECT, get_finished_run, write_run_code
 from tz_ps_workflow import (
     Branch,
     LoopBody,
@@ -228,7 +228,7 @@ def test_a_pass_that_the_recorder_stops_logs_its_start_and_no_end(
     run_id = uuid4().hex
     request = WorkflowRunRequest(code_hash=code_hash, values={"start": 10.0})
     get_workflow_run_store().create(run_id, request, executor_id="this-test")
-    engine = WorkflowEngine(get_workflow_run_store(), get_object_store())
+    engine = WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS)
 
     # Act
     with pytest.raises(StepNotRecordedError):

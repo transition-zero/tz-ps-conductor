@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Final
 
@@ -194,6 +194,22 @@ class WorkflowRunState(BaseModel):
 
     def __str__(self) -> str:
         return self.status.value if self.note is None else f"{self.status.value}, {self.note}"
+
+
+class RunRetention(BaseModel):
+    """How long the service keeps a workflow run, and whether it keeps more than the
+    latest run of each workflow."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kept_for: timedelta
+    keeps_earlier_runs: bool
+
+    def build_expiry(self, finished_at: datetime | None) -> datetime | None:
+        """When a run that ended at ``finished_at`` is deleted for its age. A run that has
+        not ended has no expiry, because a live run never ages. On a plan that keeps no
+        earlier run, a later run of the same workflow can delete it before then."""
+        return None if finished_at is None else finished_at + self.kept_for
 
 
 class WorkflowRunRecord(BaseModel):

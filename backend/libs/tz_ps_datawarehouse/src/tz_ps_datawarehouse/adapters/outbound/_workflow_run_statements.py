@@ -18,6 +18,7 @@ from sqlalchemy import (
     case,
     delete,
     exists,
+    false,
     func,
     or_,
     select,
@@ -25,6 +26,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import Insert as PostgresqlInsert
 from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
 from tz_ps_models import (
+    RunRetention,
     SavedStepOutput,
     StepRecord,
     StepStatus,
@@ -66,6 +68,13 @@ _REPLACED_STEP_FIELDS: Final = (
 _UNENDED_STEP_STATUSES: Final = (StepStatus.NOT_STARTED.value, StepStatus.RUNNING.value)
 
 type UpsertInsert = PostgresqlInsert | SqliteInsert
+
+
+def build_expiry_cutoff(now: datetime, retention: RunRetention) -> datetime:
+    """The instant a run must have ended at or before to be past its age. To UTC before
+    the subtraction: a zone with daylight saving takes a wall-clock day off a wall-clock
+    time, which is 23 or 25 hours across a transition."""
+    return now.astimezone(UTC) - retention.kept_for
 
 
 class WorkflowRunTables(NamedTuple):
@@ -349,6 +358,43 @@ class WorkflowRunStatements:
 
     def build_beat_delete(self, executor_id: str) -> Delete:
         return delete(self._heartbeats).where(self._heartbeats.c.executor_id == executor_id)
+
+    def build_expired_runs_query(self, retention: RunRetention, now: datetime) -> Select[Any]:
+        """Only an ended run is ever answered: every test below compares ``finished_at``,
+        which a queued or running run has not got, and SQL answers no row for NULL."""
+        runs = self._runs
+        cutoff = build_expiry_cutoff(now, retention)
+        past_its_age = runs.c.finished_at <= self._serialize_time(cutoff)
+        expired: list[ColumnElement[bool]] = [past_its_age]
+        if not retention.keeps_earlier_runs:
+            expired.append(self._build_a_later_run_of_the_workflow_ended())
+        return (
+            select(runs.c.run_id)
+            .where(or_(false(), *expired))
+            .order_by(runs.c.created_at, runs.c.run_id)
+        )
+
+    def _build_a_later_run_of_the_workflow_ended(self) -> ColumnElement[bool]:
+        runs = self._runs
+        later = runs.alias("later")
+        # The tie on finished_at falls to run_id, as the list's order does.
+        is_later = or_(
+            later.c.finished_at > runs.c.finished_at,
+            and_(later.c.finished_at == runs.c.finished_at, later.c.run_id > runs.c.run_id),
+        )
+        later_run_of_workflow = select(later.c.run_id).where(
+            # Two runs that name no workflow are not one workflow: NULL matches no name.
+            later.c.workflow_name == runs.c.workflow_name,
+            later.c.project.is_not_distinct_from(runs.c.project),
+            is_later,
+        )
+        return later_run_of_workflow.exists()
+
+    def build_run_delete(self, run_id: str) -> Delete:
+        return delete(self._runs).where(self._runs.c.run_id == run_id)
+
+    def build_steps_delete(self, run_id: str) -> Delete:
+        return delete(self._steps).where(self._steps.c.run_id == run_id)
 
     def build_beats_delete(self, before: float) -> Delete:
         return delete(self._heartbeats).where(self._heartbeats.c.beat_at < before)

@@ -33,7 +33,7 @@ from tz_ps_durable_runner import (
     submit_measures_backfill,
 )
 from tz_ps_local_objectstore import LocalObjectStore
-from tz_ps_models import Config
+from tz_ps_models import Config, RunRetention
 from tz_ps_models.framework import Framework
 from tz_ps_ports import (
     FILE_LOADER_ENTRY_POINT_GROUP,
@@ -44,6 +44,7 @@ from tz_ps_ports import (
     ObjectStore,
     ScheduledJobs,
     SolverDependencies,
+    WorkflowRunDeletions,
     WorkflowRunExecutor,
     WorkflowRuns,
 )
@@ -59,6 +60,7 @@ from tz_ps_composer.capabilities import (
     Capabilities,
     CapabilityReason,
     build_network_history,
+    build_run_history,
     build_run_measures,
     build_workflow_runs,
 )
@@ -72,9 +74,11 @@ from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_composer.root_lock import RootLock
+from tz_ps_composer.run_history import RETENTION_BY_PLAN, RunHistoryConfig, RunHistorySweep
 from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
 from tz_ps_composer.visible_memory import read_visible_memory_bytes
+from tz_ps_composer.workflow_run_deletions import RunnerWorkflowRunDeletions
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +100,8 @@ _runner: Runner | None = None
 _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
 _root_lock: RootLock | None = None
+_workflow_runs: WorkflowRuns | None = None
+_run_history_sweep: RunHistorySweep | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
@@ -195,12 +201,14 @@ def _register_installed_frameworks() -> None:
 
 
 def discover_workflow_runs(
-    workflow_run_store: WorkflowRunStore, object_store: ObjectStore
+    workflow_run_store: WorkflowRunStore,
+    object_store: ObjectStore,
+    deletions: WorkflowRunDeletions,
 ) -> WorkflowRuns | None:
     """The workflow engine, which ``tz_ps_workflow`` announces because this package may not
-    import it. The entry point names a callable that takes the two stores and answers the
-    engine. ``None`` when no package announces one, or when it fails to load; a run that
-    reaches a runtime with none then fails."""
+    import it. The entry point names a callable that takes the two stores and the deletions,
+    and answers the engine. ``None`` when no package announces one, or when it fails to
+    load; a run that reaches a runtime with none then fails."""
     found = sorted(
         importlib.metadata.entry_points(group=WORKFLOW_RUNS_ENTRY_POINT_GROUP),
         key=lambda entry_point: entry_point.name,
@@ -214,16 +222,17 @@ def discover_workflow_runs(
         )
     if not found:
         return None
-    return _load_workflow_runs(found[0], workflow_run_store, object_store)
+    return _load_workflow_runs(found[0], workflow_run_store, object_store, deletions)
 
 
 def _load_workflow_runs(
     entry_point: importlib.metadata.EntryPoint,
     workflow_run_store: WorkflowRunStore,
     object_store: ObjectStore,
+    deletions: WorkflowRunDeletions,
 ) -> WorkflowRuns | None:
     try:
-        return cast(WorkflowRuns, entry_point.load()(workflow_run_store, object_store))
+        return cast(WorkflowRuns, entry_point.load()(workflow_run_store, object_store, deletions))
     except Exception:
         logger.exception("skipping the workflow engine %r", entry_point.value)
         return None
@@ -368,9 +377,11 @@ def get_import_executor() -> ImportExecutor:
 
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _object_store, _frameworks_discovered
+    global _sections, _object_store, _frameworks_discovered, _workflow_runs
+    global _run_history_sweep
     with _lock:
         try:
+            stop_run_history_sweep()
             stop_runner()
         finally:
             try:
@@ -381,6 +392,8 @@ def clear_dependencies() -> None:
                 _frameworks_discovered = False
                 _sections = None
                 _object_store = None
+                _workflow_runs = None
+                _run_history_sweep = None
 
 
 def build_logging_config() -> LoggingConfig:
@@ -473,11 +486,25 @@ def _build_durable_runner_dependencies(
         config=config,
         imports=_build_import_steps(),
         import_store=get_import_store(),
-        workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
+        workflow_runs=get_workflow_runs(),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
         scheduled_jobs=_find_scheduled_jobs(),
     )
+
+
+def get_workflow_runs() -> WorkflowRuns | None:
+    """``None`` when no package announces an engine, so a run that reaches this process
+    fails and a sweep deletes nothing."""
+    global _workflow_runs
+    with _lock:
+        if _workflow_runs is None:
+            _workflow_runs = discover_workflow_runs(
+                get_workflow_run_store(),
+                get_object_store(),
+                RunnerWorkflowRunDeletions(get_runner, get_workflow_run_executor),
+            )
+        return _workflow_runs
 
 
 def _find_scheduled_jobs() -> ScheduledJobs | None:
@@ -546,13 +573,60 @@ def build_capabilities() -> Capabilities:
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
         workflow_runs=build_workflow_runs(_has_a_workflow_engine()),
+        run_history=build_run_history(get_run_retention()),
     )
 
 
 def _has_a_workflow_engine() -> bool:
     """Read through ``discover_workflow_runs``, the call the runner uses, so the capability
     and the runner cannot disagree about what this server installs."""
-    return discover_workflow_runs(get_workflow_run_store(), get_object_store()) is not None
+    return (
+        discover_workflow_runs(
+            get_workflow_run_store(),
+            get_object_store(),
+            RunnerWorkflowRunDeletions(get_runner, get_workflow_run_executor),
+        )
+        is not None
+    )
+
+
+def get_run_retention() -> RunRetention:
+    return RETENTION_BY_PLAN[get_config(RunHistoryConfig).plan]
+
+
+def start_run_history_sweep() -> None:
+    """Only the process that holds the storage root sweeps: a notebook must not delete a
+    run record with the plan of its own config. The engine is built here and not in the
+    first sweep, so opening the storage cannot outlast a shutdown that waits on the
+    thread. Nothing starts where no package announces an engine."""
+    global _run_history_sweep
+    with _lock:
+        if _root_lock is None or is_run_history_sweep_running():
+            return
+        runs = get_workflow_runs()
+        if runs is None:
+            return
+        retention = get_run_retention()
+        _run_history_sweep = RunHistorySweep(
+            lambda now: runs.discard_expired_runs(retention, now),
+            get_config(RunHistoryConfig).sweep_seconds,
+        )
+        _run_history_sweep.start()
+
+
+def stop_run_history_sweep() -> None:
+    """Waits outside ``_lock``, because each deletion reads the runner from here: a stop
+    holding the lock would block the sweep it is waiting for. The stopped sweep is kept,
+    not cleared, so ``is_run_history_sweep_running`` answers for the thread itself."""
+    with _lock:
+        sweep = _run_history_sweep
+    if sweep is not None:
+        sweep.stop()
+
+
+def is_run_history_sweep_running() -> bool:
+    with _lock:
+        return _run_history_sweep is not None and _run_history_sweep.is_running
 
 
 def _read_raw_sections() -> dict[str, object]:

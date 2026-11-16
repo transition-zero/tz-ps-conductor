@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -23,6 +23,7 @@ from tz_ps_models import (
     NetworkRef,
     NulCharacterError,
     RecordResult,
+    RunRetention,
     SavedStepOutput,
     StepRecord,
     StepStatus,
@@ -1037,6 +1038,123 @@ def test_an_empty_idempotency_key_is_refused_and_writes_nothing(store: WorkflowR
     # Act, Assert
     with pytest.raises(EmptyIdempotencyKeyError):
         store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key="")
+
+
+_FREE = RunRetention(kept_for=timedelta(days=30), keeps_earlier_runs=False)
+
+_PAID = RunRetention(kept_for=timedelta(days=30), keeps_earlier_runs=True)
+
+
+def _create_ended(
+    store: WorkflowRunStore,
+    run_id: str,
+    *,
+    workflow_name: str | None = "raise-gas",
+    project: str | None = "Demo",
+    status: WorkflowRunStatus = WorkflowRunStatus.SUCCEEDED,
+) -> datetime:
+    """Answers the time the store stamped on the end, which the wall clock sets."""
+    request = _REQUEST.model_copy(update={"project": project, "workflow_name": workflow_name})
+    store.create(run_id, request, executor_id="executor-1")
+    store.record_outcome(run_id, "executor-1", status)
+    finished_at = store.get(run_id).finished_at
+    assert finished_at is not None
+    return finished_at
+
+
+def test_an_ended_run_past_its_age_is_expired(store: WorkflowRunStore) -> None:
+    ended = _create_ended(store, _RUN)
+
+    assert store.list_expired_runs(_PAID, ended + timedelta(days=30, seconds=1)) == [_RUN]
+
+
+def test_an_ended_run_inside_its_age_is_kept(store: WorkflowRunStore) -> None:
+    ended = _create_ended(store, _RUN)
+
+    assert store.list_expired_runs(_PAID, ended + timedelta(days=29)) == []
+
+
+def test_a_run_at_exactly_its_age_is_expired(store: WorkflowRunStore) -> None:
+    ended = _create_ended(store, _RUN)
+
+    assert store.list_expired_runs(_PAID, ended + timedelta(days=30)) == [_RUN]
+
+
+@pytest.mark.parametrize("status", [WorkflowRunStatus.QUEUED, WorkflowRunStatus.RUNNING])
+def test_a_live_run_is_never_expired_however_old(
+    store: WorkflowRunStore, status: WorkflowRunStatus
+) -> None:
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    if status is WorkflowRunStatus.RUNNING:
+        store.mark_running(_RUN)
+
+    assert store.list_expired_runs(_PAID, datetime(2200, 1, 1, tzinfo=UTC)) == []
+
+
+def test_the_free_plan_expires_an_earlier_run_of_one_workflow(store: WorkflowRunStore) -> None:
+    _create_ended(store, "first")
+    ended = _create_ended(store, "second")
+
+    assert store.list_expired_runs(_FREE, ended + timedelta(seconds=1)) == ["first"]
+
+
+def test_a_paid_plan_keeps_an_earlier_run_of_one_workflow(store: WorkflowRunStore) -> None:
+    _create_ended(store, "first")
+    ended = _create_ended(store, "second")
+
+    assert store.list_expired_runs(_PAID, ended + timedelta(seconds=1)) == []
+
+
+def test_the_free_plan_keeps_the_earlier_run_while_the_later_run_is_live(
+    store: WorkflowRunStore,
+) -> None:
+    ended = _create_ended(store, "first")
+    live = _REQUEST.model_copy(update={"project": "Demo", "workflow_name": "raise-gas"})
+    store.create("second", live, executor_id="e-1")
+    store.mark_running("second")
+
+    assert store.list_expired_runs(_FREE, ended + timedelta(seconds=1)) == []
+
+
+def test_the_free_plan_lets_a_failed_later_run_expire_the_earlier_one(
+    store: WorkflowRunStore,
+) -> None:
+    _create_ended(store, "first")
+    ended = _create_ended(store, "second", status=WorkflowRunStatus.FAILED)
+
+    assert store.list_expired_runs(_FREE, ended + timedelta(seconds=1)) == ["first"]
+
+
+def test_the_free_plan_keeps_a_run_that_names_no_workflow(store: WorkflowRunStore) -> None:
+    _create_ended(store, "first", workflow_name=None)
+    ended = _create_ended(store, "second", workflow_name=None)
+
+    assert store.list_expired_runs(_FREE, ended + timedelta(seconds=1)) == []
+
+
+def test_one_workflow_name_in_two_projects_expires_neither_run(store: WorkflowRunStore) -> None:
+    _create_ended(store, "here", project="Demo")
+    ended = _create_ended(store, "there", project="Other")
+
+    assert store.list_expired_runs(_FREE, ended + timedelta(seconds=1)) == []
+
+
+def test_the_expired_runs_are_answered_oldest_first(store: WorkflowRunStore) -> None:
+    for run_id in ("b", "c", "a"):
+        _create_ended(store, run_id, workflow_name=run_id)
+    ended = store.get("a").finished_at
+    assert ended is not None
+
+    expired = store.list_expired_runs(_PAID, ended + timedelta(days=31))
+
+    assert expired == ["b", "c", "a"]
+
+
+def test_a_deleted_run_is_gone(store: WorkflowRunStore) -> None:
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    store.delete(_RUN)
+
     with pytest.raises(WorkflowRunNotFoundError):
         store.get(_RUN)
 
@@ -1437,3 +1555,47 @@ def test_the_saves_of_one_workflow_leave_out_another_workflow(store: WorkflowRun
     )
 
     assert listed == [mine]
+
+
+def test_a_deleted_run_leaves_no_step_behind(store: WorkflowRunStore) -> None:
+    """A run created again under the id of a deleted run starts with no step."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_ended("load", StepStatus.SUCCEEDED)])
+
+    # Act
+    store.delete(_RUN)
+
+    # Assert
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    assert store.list_steps(_RUN) == []
+
+
+def test_deleting_a_run_leaves_another_run_and_its_steps(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_ended("load", StepStatus.SUCCEEDED)])
+    store.create("kept", _REQUEST, executor_id="executor-1")
+    store.record_steps("kept", [_build_ended("solve", StepStatus.SUCCEEDED)])
+
+    # Act
+    store.delete(_RUN)
+
+    # Assert
+    assert [step.step_key for step in store.list_steps("kept")] == ["solve"]
+
+
+def test_deleting_a_run_nobody_created_raises(store: WorkflowRunStore) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.delete("nope")
+
+
+def test_a_cutoff_in_another_zone_is_read_as_the_time_it_names(store: WorkflowRunStore) -> None:
+    """The SQLite column is text, so a cutoff kept in its own zone would be compared
+    character by character: ahead of UTC its digits read later than the instant it names,
+    and a run one hour inside its age would go."""
+    ended = _create_ended(store, _RUN)
+    ahead_of_utc = timezone(timedelta(hours=14))
+    one_hour_inside_its_age = (ended + _PAID.kept_for - timedelta(hours=1)).astimezone(ahead_of_utc)
+
+    assert store.list_expired_runs(_PAID, one_hour_inside_its_age) == []

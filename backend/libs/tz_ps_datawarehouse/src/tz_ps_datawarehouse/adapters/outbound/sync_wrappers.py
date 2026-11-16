@@ -34,6 +34,7 @@ from tz_ps_models import (
     Run,
     RunLog,
     RunMeasurements,
+    RunRetention,
     RunValueName,
     RunValuesQuery,
     RunValueTable,
@@ -373,9 +374,17 @@ class SyncDurableRunStore:
         self._store = store
         self._loop_thread = loop_thread
 
-    def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
+    def submit(
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
+    ) -> RunSubmission:
         return self._loop_thread.run_until_complete(
-            self._store.submit(request, idempotency_key=idempotency_key)
+            self._store.submit(
+                request, idempotency_key=idempotency_key, workflow_run_id=workflow_run_id
+            )
         )
 
     def get(self, run_id: str) -> Run:
@@ -465,6 +474,9 @@ class SyncDurableRunStore:
 
     def read_count(self, filter: RunFilter | None = None) -> int:
         return self._loop_thread.run_until_complete(self._store.read_count(filter))
+
+    def delete(self, run_id: str) -> None:
+        self._loop_thread.run_until_complete(self._store.delete(run_id))
 
 
 class SyncImportStore:
@@ -591,6 +603,9 @@ class SyncWorkflowRunStore:
             self._store.mark_outputs_deleted(run_id, used_at)
         )
 
+    def list_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
+        return self._loop_thread.run_until_complete(self._store.list_expired_runs(retention, now))
+
     def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:
@@ -600,6 +615,9 @@ class SyncWorkflowRunStore:
 
     def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
         return self._loop_thread.run_until_complete(self._store.read_count(filter))
+
+    def delete(self, run_id: str) -> None:
+        self._loop_thread.run_until_complete(self._store.delete(run_id))
 
 
 class SyncExecutorHeartbeatStore:

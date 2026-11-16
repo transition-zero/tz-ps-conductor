@@ -14,6 +14,7 @@ _RUN_VALUES: Final = "run_values.parquet"
 
 
 def build_run_prefix(run_id: str) -> str:
+    """Every object that one run owns is under this, and no object of another run is."""
     return f"{_WORKFLOW_RUN_PREFIX}/{run_id}"
 
 

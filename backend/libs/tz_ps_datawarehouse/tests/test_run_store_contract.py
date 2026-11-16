@@ -1295,3 +1295,120 @@ def test_mark_publishing_on_an_unknown_job_raises(run_store: RunStore) -> None:
 def test_mark_cancelled_on_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
         run_store.mark_cancelled("no-such-job")
+
+
+def test_a_solve_of_a_workflow_run_records_the_run_it_belongs_to(run_store: RunStore) -> None:
+    submission = run_store.submit(EVERY_KIND["handover into a handover"], workflow_run_id="wf-1")
+
+    assert run_store.get(submission.run_id).workflow_run_id == "wf-1"
+
+
+def test_a_network_run_names_no_workflow_run(run_store: RunStore) -> None:
+    run = run_store.get(run_store.submit(REQUEST).run_id)
+
+    assert run.workflow_run_id is None
+
+
+def test_listing_by_workflow_run_keeps_only_the_solves_of_that_run(run_store: RunStore) -> None:
+    handover = EVERY_KIND["handover into a handover"]
+    wanted = run_store.submit(handover, workflow_run_id="wf-1").run_id
+    run_store.submit(handover, workflow_run_id="wf-2")
+    run_store.submit(REQUEST)
+
+    listed = run_store.list(RunFilter(workflow_run_id="wf-1"))
+
+    assert [view.run.run_id for view in listed] == [wanted]
+
+
+def test_the_count_by_workflow_run_counts_only_the_solves_of_that_run(
+    run_store: RunStore,
+) -> None:
+    for _ in range(3):
+        run_store.submit(EVERY_KIND["handover into a handover"], workflow_run_id="wf-1")
+    run_store.submit(REQUEST)
+
+    assert run_store.read_count(RunFilter(workflow_run_id="wf-1")) == 3
+
+
+def test_a_filter_naming_no_workflow_run_keeps_a_network_run(run_store: RunStore) -> None:
+    """A field left None narrows nothing, so a network run is still listed."""
+    wanted = run_store.submit(REQUEST).run_id
+
+    assert [view.run.run_id for view in run_store.list(RunFilter())] == [wanted]
+
+
+def test_a_replayed_key_whose_run_names_no_workflow_run_answers_that_run(
+    run_store: RunStore,
+) -> None:
+    """A solve claimed before the workflow run was recorded replays with the id. The
+    workflow run is not part of what the solve was asked to do, so the two still match."""
+    handover = EVERY_KIND["handover into a handover"]
+    first = run_store.submit(handover, idempotency_key="workflow:wf-1:solve")
+
+    replayed = run_store.submit(
+        handover, idempotency_key="workflow:wf-1:solve", workflow_run_id="wf-1"
+    )
+
+    assert (replayed.run_id, replayed.is_new) == (first.run_id, False)
+
+
+def test_a_replayed_key_never_changes_the_workflow_run_of_the_first_run(
+    run_store: RunStore,
+) -> None:
+    handover = EVERY_KIND["handover into a handover"]
+    first = run_store.submit(handover, idempotency_key="workflow:wf-1:solve")
+
+    run_store.submit(handover, idempotency_key="workflow:wf-1:solve", workflow_run_id="wf-1")
+
+    assert run_store.get(first.run_id).workflow_run_id is None
+
+
+def test_a_workflow_run_id_that_holds_the_nul_character_is_refused(run_store: RunStore) -> None:
+    with pytest.raises(NulCharacterError):
+        run_store.submit(EVERY_KIND["handover into a handover"], workflow_run_id="wf\x001")
+
+
+def test_a_deleted_run_is_gone_with_its_jobs_and_its_log(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(REQUEST)
+    run_store.append_log(submission.job_id, 1, _build_lines("one", "two"))
+    run_store.restart_log(submission.job_id, 1)
+
+    # Act
+    run_store.delete(submission.run_id)
+
+    # Assert
+    assert not run_store.exists(submission.run_id)
+    assert run_store.list_jobs(submission.run_id) == []
+    with pytest.raises(RunNotFoundError):
+        run_store.read_log(submission.run_id, limit=10)
+    with pytest.raises(UnknownJobError):
+        run_store.get_job(submission.job_id)
+
+
+def test_deleting_a_run_frees_its_idempotency_key(run_store: RunStore) -> None:
+    run_store.delete(run_store.submit(REQUEST, idempotency_key="k").run_id)
+
+    assert run_store.find_run_by_idempotency_key("k") is None
+
+
+def test_deleting_a_run_leaves_another_run_with_its_jobs_and_its_log(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    going = run_store.submit(REQUEST)
+    kept = run_store.submit(_request_for(EXPANSION))
+    run_store.append_log(going.job_id, 1, _build_lines("going"))
+    run_store.append_log(kept.job_id, 1, _build_lines("kept"))
+
+    # Act
+    run_store.delete(going.run_id)
+
+    # Assert
+    assert [job.job_id for job in run_store.list_jobs(kept.run_id)] == [kept.job_id]
+    assert _read_texts(run_store.read_log(kept.run_id, limit=10)) == ["kept"]
+
+
+def test_deleting_a_run_nobody_submitted_raises(run_store: RunStore) -> None:
+    with pytest.raises(RunNotFoundError):
+        run_store.delete("nope")

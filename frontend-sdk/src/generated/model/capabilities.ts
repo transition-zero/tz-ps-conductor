@@ -64,4 +64,6 @@ export interface Capabilities {
   run_measures: Capability;
   /** Whether this server installs a workflow engine. When it does not, it neither shows a workflow run nor starts one, and every workflow-run route answers for a server that holds none. */
   workflow_runs: Capability;
+  /** Whether this server's plan keeps the earlier runs of a workflow. The free plan (`free-plan`) keeps only the latest run of each workflow; a paid plan (`paid-plan`) keeps the earlier runs. Either way the server keeps a run for a fixed number of days, which the `detail` gives. */
+  run_history: Capability;
 }

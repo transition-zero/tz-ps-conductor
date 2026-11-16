@@ -741,6 +741,7 @@ class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     workflow_runs: Capability
+    run_history: Capability
 
 
 class NewerRelease(BaseModel):
@@ -939,6 +940,7 @@ class WorkflowRun(BaseModel):
     submitted_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    expires_at: datetime | None
 
 
 # The route expands `values` as keywords beside these three, so a value of any of these

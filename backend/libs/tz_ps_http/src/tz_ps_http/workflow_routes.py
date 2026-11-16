@@ -18,10 +18,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Path, Response, status
 from fastapi import Body as RequestBody
 from tz_ps_datawarehouse import WorkflowChangedError, WorkflowRunStore
-from tz_ps_models import VersionId, WorkflowVersionInfo
+from tz_ps_models import RunRetention, VersionId, WorkflowVersionInfo
 from tz_ps_workflow import ProjectWorkflows, StoredWorkflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow.errors import WorkflowError
 
+from tz_ps_composer.dependencies import get_run_retention
 from tz_ps_http import schemas
 from tz_ps_http.errors import PreconditionRequiredError, WorkflowNameMismatchError
 from tz_ps_http.routes import API_PREFIX, get_workflow_run_store_dependency
@@ -37,6 +38,7 @@ _IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
 WorkflowNameSegment = Annotated[str, Path(min_length=1)]
 _IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 _WorkflowRunStore = Annotated[WorkflowRunStore, Depends(get_workflow_run_store_dependency)]
+_RunRetention = Annotated[RunRetention, Depends(get_run_retention)]
 _TAGS: list[str | Enum] = ["workflows"]
 
 
@@ -125,6 +127,7 @@ def create_workflow_run(
     name: WorkflowNameSegment,
     response: Response,
     store: _WorkflowRunStore,
+    retention: _RunRetention,
     body: Annotated[schemas.WorkflowRunCreate | None, RequestBody()] = None,
     idempotency_key: _IdempotencyKey = None,
     if_match: _IfMatch = None,
@@ -133,7 +136,7 @@ def create_workflow_run(
     asked = body or schemas.WorkflowRunCreate()
     run = _start_run(stored, asked, idempotency_key)
     response.headers["Location"] = f"{API_PREFIX}/workflow-runs/{run.run_id}"
-    return build_workflow_run_resource(store.get(run.run_id))
+    return build_workflow_run_resource(store.get(run.run_id), retention)
 
 
 def _start_run(

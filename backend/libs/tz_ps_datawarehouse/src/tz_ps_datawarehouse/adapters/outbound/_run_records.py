@@ -115,6 +115,7 @@ def build_run(row: Row[Any]) -> Run:
         objective=_parse_objective(row.objective),
         solve_seconds=row.solve_seconds,
         warnings=_parse_run_warnings(row),
+        workflow_run_id=row.workflow_run_id,
     )
 
 

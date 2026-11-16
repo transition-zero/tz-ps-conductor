@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import NetworkRef, ObjectKey, WorkflowRunRequest
-from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
+from tz_ps_testing.workflow_runs import NO_DELETIONS, RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import list_component_names
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow._durable_runs import WorkflowEngine
@@ -49,7 +49,7 @@ def _run_load(base: NetworkRef) -> WorkflowRun:
 
 
 def _build_engine() -> WorkflowEngine:
-    return WorkflowEngine(get_workflow_run_store(), get_object_store())
+    return WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS)
 
 
 def _list_keys_of(run_id: str) -> list[str]:

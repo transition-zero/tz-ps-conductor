@@ -47,7 +47,7 @@ from tz_ps_ports.solver import (
 from tz_ps_ports.step_recorder import InProcessStepRecorder, StepRecorder
 from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
-from tz_ps_ports.workflow_runs import WorkflowRuns
+from tz_ps_ports.workflow_runs import WorkflowRunDeletions, WorkflowRuns
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
@@ -80,6 +80,7 @@ __all__ = [
     "Executor",
     "ImportExecutor",
     "WorkflowRunExecutor",
+    "WorkflowRunDeletions",
     "WorkflowRuns",
     "ImportSteps",
     "MeasuresSteps",

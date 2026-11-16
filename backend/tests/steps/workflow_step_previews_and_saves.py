@@ -8,6 +8,7 @@ from typing import Any, Final
 
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import PreviewTable, StepPreview
+from tz_ps_testing.workflow_runs import NO_DELETIONS
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._step_previews import StepPreviews
 
@@ -66,7 +67,7 @@ def _(workflow_run_reads_context: WorkflowRunReadsContext, label: str) -> None:
     run_id = _get_run_id(workflow_run_reads_context, label)
     used_at = store.get(run_id).outputs_used_at
     assert used_at is not None, "the run has not ended, so its outputs have no last use"
-    engine = WorkflowEngine(store, get_object_store())
+    engine = WorkflowEngine(store, get_object_store(), NO_DELETIONS)
     assert engine.discard_unused_outputs(used_at + _ONE_SECOND) == [run_id]
 
 

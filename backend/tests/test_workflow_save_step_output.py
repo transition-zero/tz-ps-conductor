@@ -8,7 +8,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import NetworkAlreadyExistsError, SavedStepOutputFilter
 from tz_ps_models import AuthoringStep, NetworkRef, SavedStepOutput
-from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
+from tz_ps_testing.workflow_runs import NO_DELETIONS, RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow._durable_runs import WorkflowEngine
@@ -97,7 +97,7 @@ def _expire_the_outputs(run_id: str) -> None:
     store = get_workflow_run_store()
     used_at = store.get(run_id).outputs_used_at
     assert used_at is not None
-    engine = WorkflowEngine(store, get_object_store())
+    engine = WorkflowEngine(store, get_object_store(), NO_DELETIONS)
     engine.discard_unused_outputs(used_at + _ONE_SECOND)
 
 

@@ -242,6 +242,7 @@ from tz_ps_models.workflow import (
 )
 from tz_ps_models.workflow_run import (
     RequiredStep,
+    RunRetention,
     StepRecord,
     StepStatus,
     WorkflowReportRecord,
@@ -477,6 +478,7 @@ __all__ = [
     "WorkflowRunRecord",
     "WorkflowRunRequest",
     "WorkflowRunState",
+    "RunRetention",
     "StepStatus",
     "SavedStepOutput",
     "StepRecord",

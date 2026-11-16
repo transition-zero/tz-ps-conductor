@@ -7,6 +7,7 @@ from typing import Protocol
 from pydantic import BaseModel, ConfigDict
 from tz_ps_models import (
     RecordResult,
+    RunRetention,
     SavedStepOutput,
     StepRecord,
     WorkflowReportRecord,
@@ -181,6 +182,16 @@ class WorkflowRunStore(Protocol):
         self, filter: SavedStepOutputFilter | None = None
     ) -> list[SavedStepOutput]:
         """The saves that match, oldest first. A row stays after the run record is gone."""
+
+    def list_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
+        """The id of each run that ``retention`` does not keep at ``now``, oldest first.
+
+        A run is past its age when its ``finished_at`` is at or before
+        ``now - retention.kept_for``. When ``keeps_earlier_runs`` is False, an ended run is
+        also answered when a run of the same project and workflow name ended later. A
+        queued or running run is never answered, however old, and a run that names no
+        workflow name is answered by the age rule alone.
+        """
         ...
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
@@ -196,6 +207,10 @@ class WorkflowRunStore(Protocol):
 
     def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
         """How many runs ``filter`` keeps, with each run that ``list`` leaves out."""
+        ...
+
+    def delete(self, run_id: str) -> None:
+        """Deletes the run and its step records."""
         ...
 
 
@@ -256,9 +271,12 @@ class AsyncWorkflowRunStore(Protocol):
     ) -> list[WorkflowRunRecord]: ...
 
     async def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult: ...
+    async def list_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]: ...
 
     async def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]: ...
 
     async def read_count(self, filter: WorkflowRunFilter | None = None) -> int: ...
+
+    async def delete(self, run_id: str) -> None: ...

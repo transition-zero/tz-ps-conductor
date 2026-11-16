@@ -24,7 +24,12 @@ from tz_ps_models import (
     WorkflowRunStatus,
 )
 from tz_ps_ports import InProcessStepRecorder, StepNotRecordedError
-from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import (
+    NO_DELETIONS,
+    RUN_PROJECT,
+    get_finished_run,
+    list_step_keys_and_statuses,
+)
 from tz_ps_workflow import (
     LoopBody,
     LoopInput,
@@ -211,7 +216,7 @@ def test_only_a_recorded_step_goes_through_the_recorder(
     recorder = _KeepingRecorder()
 
     # Act
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(run_id, recorder)
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(run_id, recorder)
 
     # Assert
     assert sorted(recorder.kept) == ["double", "halve"]
@@ -243,7 +248,7 @@ def test_the_output_of_each_pass_and_of_its_loop_goes_through_the_recorder_after
     recorder = _KeepingRecorder()
 
     # Act
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(run_id, recorder)
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(run_id, recorder)
 
     # Assert
     assert list(recorder.kept) == [
@@ -264,13 +269,15 @@ def test_a_replay_writes_no_output_of_a_pass_or_of_its_loop(
     _store_code(text)
     values: dict[str, object] = {"start": 1.0, "path": str(tmp_path / "calls.txt")}
     recorder = _KeepingRecorder()
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
         _create_run(text, values), recorder
     )
 
     # Act
     replayed = _create_run(text, values)
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(replayed, recorder)
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
+        replayed, recorder
+    )
 
     # Assert
     assert get_workflow_run_store().get(replayed).status is WorkflowRunStatus.SUCCEEDED
@@ -288,7 +295,7 @@ def test_the_recorder_keeps_the_json_record_of_each_output_and_never_the_output(
     recorder = _KeepingRecorder()
 
     # Act
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(run_id, recorder)
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(run_id, recorder)
 
     # Assert
     assert all(isinstance(record, str) for record in recorder.kept.values())
@@ -309,13 +316,15 @@ def test_a_replay_answers_each_recorded_step_from_its_record_and_runs_each_recom
     _store_code(text)
     values: dict[str, object] = {"start": 1.0, "path": str(calls)}
     recorder = _KeepingRecorder()
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
         _create_run(text, values), recorder
     )
 
     # Act
     replayed = _create_run(text, values)
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(replayed, recorder)
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
+        replayed, recorder
+    )
 
     # Assert
     assert _read_calls(calls) == [
@@ -338,7 +347,7 @@ def test_a_run_that_has_ended_runs_no_step_again(counted: types.ModuleType, tmp_
     before = _read_calls(calls)
 
     # Act
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
         run.run_id, InProcessStepRecorder()
     )
 
@@ -355,7 +364,7 @@ def test_recovery_fails_a_run_whose_stored_module_is_missing(
     run_id = _create_run(text, {"start": 1.0, "path": str(calls)})
 
     # Act
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
         run_id, InProcessStepRecorder()
     )
 
@@ -379,7 +388,7 @@ def test_recovery_fails_a_run_whose_stored_module_is_not_the_text_of_its_hash(
     run_id = _create_run(text, {"start": 1.0, "path": str(calls)})
 
     # Act
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
         run_id, InProcessStepRecorder()
     )
 
@@ -409,7 +418,7 @@ def test_recovery_refuses_stored_code_that_is_not_the_exact_generated_text(
     run_id = _create_run(stored, {"start": 1.0, "path": str(calls)}, _store_code(stored))
 
     # Act
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
         run_id, InProcessStepRecorder()
     )
 
@@ -466,7 +475,7 @@ def test_a_handle_by_run_id_reads_the_status_of_a_run_whose_stored_code_cannot_r
     text = build_module_text(_build_counted(counted)._graph, "counted.py")
     stored = text + "\nprint('any other python')\n"
     run_id = _create_run(stored, {"start": 1.0, "path": str(tmp_path)}, _store_code(stored))
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
         run_id, InProcessStepRecorder()
     )
 
@@ -505,7 +514,7 @@ def test_a_run_that_cannot_start_for_another_reason_fails_and_ends_in_this_proce
     ended = build_run_end(run_id)
 
     # Act
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
         run_id, InProcessStepRecorder()
     )
 
@@ -578,9 +587,11 @@ def test_a_recorded_step_error_that_the_recorder_reads_back_names_the_real_failu
     recorder = _PicklingRecorder()
 
     # Act
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(run_id, recorder)
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(run_id, recorder)
     replayed = _create_run(text, {"start": 1.0}, _store_code(text))
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(replayed, recorder)
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
+        replayed, recorder
+    )
 
     # Assert
     for attempted in (run_id, replayed):
@@ -710,7 +721,7 @@ def test_a_step_that_the_recorder_does_not_record_ends_neither_the_step_nor_the_
 
     # Act
     with pytest.raises(StepNotRecordedError):
-        WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+        WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
             run_id, _NotRecordingRecorder()
         )
 
@@ -756,7 +767,9 @@ def test_a_step_that_the_recorder_does_not_record_leaves_the_pool_of_the_recorde
 
     # Act
     with pytest.raises(StepNotRecordedError):
-        WorkflowEngine(get_workflow_run_store(), get_object_store()).run(run_id, recorder)
+        WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
+            run_id, recorder
+        )
 
     # Assert
     assert recorder.pool.submit(lambda: "open").result() == "open"
@@ -792,7 +805,7 @@ def test_a_run_whose_first_read_fails_ends_in_this_process_with_the_error_of_the
 
     # Act
     with pytest.raises(RuntimeError, match="database is locked"):
-        WorkflowEngine(store, get_object_store()).run(run_id, InProcessStepRecorder())
+        WorkflowEngine(store, get_object_store(), NO_DELETIONS).run(run_id, InProcessStepRecorder())
 
     # Assert
     assert ended.done()

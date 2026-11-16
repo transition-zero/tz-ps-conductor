@@ -95,25 +95,33 @@ class SqliteRunStore(DurableRunStore):
         self._log_cap = log_cap
         migrate(self._engine)
 
-    def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
+    def submit(
+        self,
+        request: RunRequest,
+        *,
+        idempotency_key: str | None = None,
+        workflow_run_id: str | None = None,
+    ) -> RunSubmission:
         validate_a_pinned_version(request.input)
         if idempotency_key == "":
             raise_logged(logger, EmptyIdempotencyKeyError())
         if idempotency_key is not None:
             validate_storable_text(idempotency_key)
+        if workflow_run_id is not None:
+            validate_storable_text(workflow_run_id)
+        new = NewRun(uuid.uuid4().hex, request, idempotency_key, workflow_run_id)
         if idempotency_key is None:
-            return self._create_run(request, None)
+            return self._create_run(new)
         replayed = self._find_replayed_submission(idempotency_key, request)
-        return (
-            replayed if replayed is not None else self._submit_keyed_run(idempotency_key, request)
-        )
+        return replayed if replayed is not None else self._submit_keyed_run(new)
 
-    def _submit_keyed_run(self, idempotency_key: str, request: RunRequest) -> RunSubmission:
+    def _submit_keyed_run(self, new: NewRun) -> RunSubmission:
         """Take the key, or yield to whoever took it between our read and our insert."""
+        assert new.idempotency_key is not None
         try:
-            return self._create_run(request, idempotency_key)
+            return self._create_run(new)
         except IntegrityError:
-            replayed = self._find_replayed_submission(idempotency_key, request)
+            replayed = self._find_replayed_submission(new.idempotency_key, new.request)
             if replayed is None:
                 raise
             return replayed
@@ -129,22 +137,25 @@ class SqliteRunStore(DurableRunStore):
                 return None
             if build_run_request(row) != request:
                 raise_logged(logger, IdempotencyConflictError(idempotency_key))
-            job_id: str = connection.execute(
+            # one_or_none: a delete between the two reads leaves the key free, and a fresh
+            # submission is the right answer.
+            job_id: str | None = connection.execute(
                 _STATEMENTS.build_first_job_id_query(row.run_id)
-            ).scalar_one()
+            ).scalar_one_or_none()
+            if job_id is None:
+                return None
         with set_log_context(run=row.run_id, job=job_id):
             logger.info("run %r answered a replayed idempotency key", row.run_id)
         return RunSubmission(run_id=row.run_id, job_id=job_id, is_new=False)
 
-    def _create_run(self, request: RunRequest, idempotency_key: str | None) -> RunSubmission:
-        run_id = uuid.uuid4().hex
+    def _create_run(self, new: NewRun) -> RunSubmission:
         job_id = uuid.uuid4().hex
         with self._engine.begin() as connection:
-            _create_run_row(connection, NewRun(run_id, request, idempotency_key))
-            _create_job_row(connection, run_id, job_id)
-        submission = RunSubmission(run_id=run_id, job_id=job_id, is_new=True)
-        with set_log_context(run=run_id, job=job_id):
-            log_the_submission(logger, submission, request.input)
+            _create_run_row(connection, new)
+            _create_job_row(connection, new.run_id, job_id)
+        submission = RunSubmission(run_id=new.run_id, job_id=job_id, is_new=True)
+        with set_log_context(run=new.run_id, job=job_id):
+            log_the_submission(logger, submission, new.request.input)
         return submission
 
     def get(self, run_id: str) -> Run:
@@ -329,6 +340,16 @@ class SqliteRunStore(DurableRunStore):
         statement = _STATEMENTS.build_run_count_query(filter)
         with self._engine.connect() as connection:
             return int(connection.execute(statement).scalar_one())
+
+    def delete(self, run_id: str) -> None:
+        with self._engine.begin() as connection:
+            self._get_run(connection, run_id)
+            job_ids = list(connection.execute(_STATEMENTS.build_job_ids_query(run_id)).scalars())
+            connection.execute(_LOG_STATEMENTS.build_restarts_delete(job_ids))
+            connection.execute(_LOG_STATEMENTS.build_run_lines_delete(run_id))
+            connection.execute(_STATEMENTS.build_jobs_delete(run_id))
+            connection.execute(_STATEMENTS.build_run_delete(run_id))
+        logger.info("deleted run %r", run_id)
 
     def _get_run(self, connection: Connection, run_id: str) -> Run:
         row = connection.execute(_STATEMENTS.build_run_query(run_id)).one_or_none()

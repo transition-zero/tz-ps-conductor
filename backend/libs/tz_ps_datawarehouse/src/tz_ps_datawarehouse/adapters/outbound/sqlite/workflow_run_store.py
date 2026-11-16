@@ -11,6 +11,7 @@ from sqlalchemy.dialects.sqlite import insert as build_sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     RecordResult,
+    RunRetention,
     SavedStepOutput,
     StepRecord,
     WorkflowReportRecord,
@@ -53,11 +54,17 @@ from tz_ps_datawarehouse.workflow_run_store import (
 
 logger = logging.getLogger(__name__)
 
+
+def _serialize_time(at: datetime) -> str:
+    """To UTC first: the column is text, so a comparison reads the offset as characters."""
+    return at.astimezone(UTC).isoformat()
+
+
 STATEMENTS: Final = WorkflowRunStatements(
     WorkflowRunTables(
         WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_REPORTS, WORKFLOW_RUN_SAVES
     ),
-    datetime.isoformat,
+    _serialize_time,
     build_sqlite_insert,
 )
 
@@ -290,6 +297,11 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         logger.info("deleted the step outputs of workflow run %r", run_id)
         return RecordResult.APPLIED
 
+    def list_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
+        statement = STATEMENTS.build_expired_runs_query(retention, now)
+        with self._engine.connect() as connection:
+            return list(connection.execute(statement).scalars())
+
     def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:
@@ -302,6 +314,13 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         statement = STATEMENTS.build_run_count_query(filter)
         with self._engine.connect() as connection:
             return int(connection.execute(statement).scalar_one())
+
+    def delete(self, run_id: str) -> None:
+        with self._engine.begin() as connection:
+            _get_run(connection, run_id)
+            connection.execute(STATEMENTS.build_steps_delete(run_id))
+            connection.execute(STATEMENTS.build_run_delete(run_id))
+        logger.info("deleted workflow run %r", run_id)
 
 
 def _get_run(connection: Connection, run_id: str) -> WorkflowRunRecord:
