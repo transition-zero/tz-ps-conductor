@@ -35,7 +35,7 @@ from tz_ps_composer.errors import ImportFinishedError, UnsupportedImportFileErro
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_composer.network import Network
-from tz_ps_composer.project import ProjectFactory
+from tz_ps_composer.project import ProjectFactory, create_the_project_if_unassigned
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +105,7 @@ class NetworkImports:
         take it."""
         _validate_importable_file_name(file_name)
         _validate_importable_framework(framework)
+        create_the_project_if_unassigned(self.projects, project)
         owner = self.projects.get(project)
         if owner.has_network(name):
             raise NetworkAlreadyExistsError(NetworkKey(project=owner.name, name=name))

@@ -756,6 +756,35 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 409
     And the problem is a "project-has-networks"
 
+  Scenario: A network created in the deleted unassigned project creates it again
+    Given a running API against an empty warehouse
+    When project "_unassigned" is deleted
+    Then the API answers 204
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    Then the API answers 201
+    When the projects are listed
+    Then listed project "_unassigned" counts 1 network
+
+  Scenario: A network copied into the deleted unassigned project creates it again
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When project "_unassigned" is deleted
+    Then the API answers 204
+    When network "baseline" of "acme" is copied as "loose" into "_unassigned"
+    Then the API answers 201
+    When the projects are listed
+    Then listed project "_unassigned" counts 1 network
+
+  Scenario: A network imported into the deleted unassigned project creates it again
+    Given a running API against an empty warehouse
+    When project "_unassigned" is deleted
+    Then the API answers 204
+    When "example_3.nc" is uploaded to project "_unassigned" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "_unassigned" from file "example_3.nc"
+    When the projects are listed
+    Then listed project "_unassigned" counts 1 network
+
   Scenario: A warehouse nothing has touched lists the unassigned project
     Given a running API against an empty warehouse
     When the projects are listed

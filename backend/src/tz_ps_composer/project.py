@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ from tz_ps_datawarehouse import (
     DerivedValuesChange,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    ProjectAlreadyExistsError,
     ProjectNotFoundError,
     SeriesChangeRefusedError,
     SnapshotWeightingsChange,
@@ -399,8 +401,9 @@ class Project:
     ) -> VersionInfo:
         """``version_id`` None copies the current version. The copy holds no results, its
         first version names the source as ``copied_from``, and ``title`` defaults to
-        ``Copy of <name> v<n>``. Raises ProjectNotFoundError for ``to_project`` and
-        NetworkAlreadyExistsError for ``to_name`` there."""
+        ``Copy of <name> v<n>``. Raises ProjectNotFoundError for ``to_project`` other than
+        the empty name, which is created, and NetworkAlreadyExistsError for ``to_name``
+        there."""
         stored = self._warehouse.networks.get_version(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
@@ -408,6 +411,7 @@ class Project:
         copy.clear_results()
         copy.name = to_name
         copy.project_name = to_project
+        create_the_project_if_unassigned(self._projects, to_project)
         return self._warehouse.networks.add(
             copy,
             title or f"Copy of {name} v{stored.version.version_number}",
@@ -1512,6 +1516,12 @@ def _iterate_ancestry(
 def _build_restore_title(restored: VersionInfo) -> str:
     restoring = f"Restore v{restored.version_number}"
     return f"{restoring}: {restored.title}" if restored.title else restoring
+
+
+def create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> None:
+    if name == "" and not projects.has_project(name):
+        with suppress(ProjectAlreadyExistsError):
+            projects.create(name)
 
 
 @dataclass(frozen=True)

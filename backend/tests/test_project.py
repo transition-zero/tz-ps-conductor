@@ -14,6 +14,7 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
     StorageConfig,
+    WarehouseKind,
     build_warehouse,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -37,6 +38,8 @@ from tz_ps_composer.project import Project
 from tz_ps_composer.series_patch import SeriesStagingSpace
 
 pytestmark = pytest.mark.usefixtures("acme_framework")
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def _network(name: str = "baseline", project: str = "") -> Network:
@@ -612,6 +615,53 @@ class TestTheUnassignedProject:
 
         # Assert
         assert not project.is_reserved
+
+
+# On JSON and git a read still writes the empty-name project back, so only PostgreSQL
+# shows it absent between the delete and the write.
+class TestAWriteIntoTheDeletedUnassignedProject:
+    @pytest.mark.parametrize("warehouse_kind", [WarehouseKind.POSTGRESQL], indirect=True)
+    def test_it_is_absent_until_a_network_is_written(self, warehouse_kind: WarehouseKind) -> None:
+        # Arrange
+        Project.get("").delete()
+
+        # Act / Assert
+        with pytest.raises(ProjectNotFoundError):
+            Project.get("")
+
+    def test_a_saved_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
+        # Arrange
+        Project.get("").delete()
+
+        # Act
+        _network().save(title="v1")
+
+        # Assert
+        assert [record.key.name for record in Project.get("").list_network_records()] == [
+            "baseline"
+        ]
+
+    def test_an_imported_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
+        # Arrange
+        Project.get("").delete()
+        network = Network.load_network_file("pypsa", FIXTURES / "example_3.nc", name="iberia")
+
+        # Act
+        network.save(title="Import example_3.nc")
+
+        # Assert
+        assert [record.key.name for record in Project.get("").list_network_records()] == ["iberia"]
+
+    def test_a_copied_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
+        # Arrange
+        Project.create("acme").save_network(_network(project="acme"), title="v1")
+        Project.get("").delete()
+
+        # Act
+        Project.get("acme").copy_network("baseline", to_project="", to_name="loose")
+
+        # Assert
+        assert [record.key.name for record in Project.get("").list_network_records()] == ["loose"]
 
 
 class _RecordingObjectStore(InMemoryObjectStore):
