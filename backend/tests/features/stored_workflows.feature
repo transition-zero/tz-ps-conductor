@@ -32,6 +32,7 @@ Feature: Keeping the proving workflow of milestone 1 in a project
     When version 1 of "raise-gas" in project "Demo" is restored
     Then the API answers 200
     And the stored version is number 3
+    And the stored title is "Raise gas by 20 MW"
     And the stored code is the text the fluent API writes for that workflow
     And "raise-gas" in project "Demo" has 3 versions
 
