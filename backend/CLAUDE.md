@@ -612,10 +612,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   stopped** (owner, decision 29 and #966 decisions 1, 2 and 6). Each launch of the durable
   runtime makes a random executor id, writes a beat to the `executor_heartbeats` table of
   `jobs.sqlite` (`ExecutorHeartbeatStore`, built by `build_heartbeat_store`) before DBOS
-  launches, and then every `durable.heartbeat_seconds` (10). **A clean stop removes its
-  beat** with `ExecutorHeartbeatStore.discard_beat`, after `DBOS.destroy`, so a deploy does
-  not hold a run for the take-over limit (decision 5 of #1439); a crash leaves the beat, and
-  the next process waits it out. Each cycle of `TakeOverLoop`
+  launches, and then every `durable.heartbeat_seconds` (10). Each cycle of `TakeOverLoop`
   (`tz_ps_durable_runner.takeover`) treats an executor with no beat in the last
   `durable.takeover_seconds` (300) as stopped, and recovers its pending workflows with
   DBOS's private `_recover_pending_workflows`, which `tests/test_durable_recovery.py` holds
