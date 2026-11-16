@@ -228,3 +228,50 @@ test("run records an unreachable URL as a failure before the first step", { skip
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("a long results table is split across cards, each with every row inside the frame", () => {
+	// Arrange
+	const results = Array.from({ length: 43 }, (_, i) => ({
+		quantity: `Quantity ${i}`,
+		shown: "1",
+		value: 1,
+		expected: 1,
+		matches: true,
+	}));
+
+	// Act
+	const cards = scenes(record({ results }), "T", "S").slice(1);
+
+	// Assert
+	let rows = 0;
+	for (const card of cards) {
+		const font = Number(card.html.match(/font-size:([\d.]+)px/)?.[1]);
+		const pad = Number(card.html.match(/--pad:([\d.]+)px/)?.[1]);
+		const count = (card.html.match(/<tr>/g) ?? []).length;
+		rows += count - 1;
+		const table = count * (font * 1.2 + 2 * pad + 1);
+		assert.ok(font >= 22, `font ${font}`);
+		assert.ok(table + 160 <= 1080, `${count} rows are ${table} px tall`);
+	}
+	assert.equal(rows, 43);
+	assert.ok(cards.length > 1);
+});
+
+test("a very long quantity label stays on one line in a fixed-width table", () => {
+	// Arrange
+	const results = [
+		{ quantity: "q".repeat(430), shown: "1", value: 1, expected: 1, matches: true },
+	];
+
+	// Act
+	const html = composition(scenes(record({ results }), "T", "S"));
+
+	// Assert
+	const rule = html.match(/\n(th, td \{[^}]*\})/)?.[1] ?? "";
+	assert.match(rule, /white-space: nowrap/);
+	assert.match(rule, /overflow: hidden/);
+	assert.match(rule, /text-overflow: ellipsis/);
+	const table = html.match(/\n(table \{[^}]*\})/)?.[1] ?? "";
+	assert.match(table, /table-layout: fixed/);
+	assert.ok(Number(table.match(/width: (\d+)px/)?.[1]) <= 1920);
+});
