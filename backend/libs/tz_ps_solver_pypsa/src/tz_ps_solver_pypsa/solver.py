@@ -18,11 +18,11 @@ from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.methods import PF
 from tz_ps_pypsa.solve_options import (
     ALGORITHM,
-    PYPSA_SOLVE_OPTIONS,
     SOLVER,
     build_algorithm_description,
 )
 
+from tz_ps_solver_pypsa._optimize_call import read_accepted_highs_algorithms
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
 
@@ -41,24 +41,6 @@ def _read_licensed_solvers() -> tuple[str, ...]:
     return tuple(linopy.licensed_solvers)
 
 
-def _read_accepted_highs_algorithms() -> tuple[str, ...]:
-    """A HiGHS built without an algorithm's features refuses it, and linopy ignores the
-    refusal and solves with the default, so only an algorithm a throwaway instance accepts
-    is offered."""
-    if importlib.util.find_spec("highspy") is None:
-        return ()
-    import highspy
-
-    highs = highspy.Highs()  # type: ignore[no-untyped-call]
-    highs.setOptionValue("output_flag", False)
-    declared = PYPSA_SOLVE_OPTIONS.get_option(ALGORITHM).allowed_values or ()
-    return tuple(
-        algorithm
-        for algorithm in declared
-        if highs.setOptionValue("solver", algorithm) == highspy.HighsStatus.kOk
-    )
-
-
 class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
     framework = FRAMEWORK_NAME
 
@@ -73,7 +55,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         if self._limits is not None:
             discard_left_scratch_files(self._limits.spill_directory)
         self._licensed_solvers = _read_licensed_solvers()
-        self._highs_algorithms = _read_accepted_highs_algorithms()
+        self._highs_algorithms = read_accepted_highs_algorithms()
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
         """Narrows only what ``declared`` holds, because a method that solves nothing

@@ -33,6 +33,7 @@ from tz_ps_solver_pypsa._optimize_call import (
     build_optimize_arguments,
     build_solver_banner,
     describe_optimize_call,
+    find_default_algorithm,
 )
 from tz_ps_solver_pypsa._size_estimate import build_memory_warning
 from tz_ps_solver_pypsa._solve_log import collect_solve_output
@@ -54,7 +55,9 @@ def solve_handover(
     read = read_input_handover(request.input_handover, limits)
     compiled = compile_constraints(read.model, read.model.constraints)
     added: list[AddedConstraint] = []
-    arguments = build_optimize_arguments(request.params)
+    arguments = build_optimize_arguments(
+        request.params, default_algorithm=find_default_algorithm(read.network)
+    )
     request.log.write(
         [
             LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=text)

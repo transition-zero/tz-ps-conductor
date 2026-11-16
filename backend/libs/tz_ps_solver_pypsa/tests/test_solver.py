@@ -43,9 +43,13 @@ from tz_ps_ports import (
     WritableBinaryStream,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_pypsa.solve_options import HIGHS_SOLVER_OPTIONS
+from tz_ps_pypsa.solve_options import HIGHS_SOLVER_OPTIONS, HIPO
 from tz_ps_solver_pypsa._input_handover import read_input_handover
-from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, build_solver_banner
+from tz_ps_solver_pypsa._optimize_call import (
+    build_optimize_arguments,
+    build_solver_banner,
+    find_default_algorithm,
+)
 from tz_ps_solver_pypsa.solve import _as_failure_reason
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_pypsa_network, build_solved_network
@@ -970,7 +974,7 @@ def test_names_go_to_highs_only_when_the_run_asks_for_them(
     params: dict[str, object], set_names: bool
 ) -> None:
     # Act
-    arguments = build_optimize_arguments(params)
+    arguments = build_optimize_arguments(params, default_algorithm=HIPO)
 
     # Assert
     assert arguments["io_api"] == "direct"
@@ -979,8 +983,8 @@ def test_names_go_to_highs_only_when_the_run_asks_for_them(
 
 def test_a_run_without_a_solver_names_highs_and_another_solver_keeps_the_file_route() -> None:
     # Act
-    default = build_optimize_arguments({})
-    gurobi = build_optimize_arguments({"solver": "gurobi"})
+    default = build_optimize_arguments({}, default_algorithm=HIPO)
+    gurobi = build_optimize_arguments({"solver": "gurobi"}, default_algorithm=HIPO)
 
     # Assert
     assert default["solver_name"] == "highs"
@@ -992,7 +996,9 @@ def test_a_run_without_a_solver_names_highs_and_another_solver_keeps_the_file_ro
 
 def test_another_solver_gets_no_highs_version_line() -> None:
     # Act
-    line = build_solver_banner(build_optimize_arguments({"solver": "gurobi"}))
+    line = build_solver_banner(
+        build_optimize_arguments({"solver": "gurobi"}, default_algorithm=HIPO)
+    )
 
     # Assert
     assert line is None
@@ -1000,7 +1006,9 @@ def test_another_solver_gets_no_highs_version_line() -> None:
 
 def test_another_solver_is_never_given_set_names() -> None:
     # Act
-    arguments = build_optimize_arguments({"solver": "gurobi", "pass_names_to_solver": True})
+    arguments = build_optimize_arguments(
+        {"solver": "gurobi", "pass_names_to_solver": True}, default_algorithm=HIPO
+    )
 
     # Assert
     assert "set_names" not in arguments
@@ -1119,6 +1127,62 @@ def test_an_unchosen_algorithm_runs_hipo(tmp_path: Path) -> None:
 
     # Assert
     assert log.count(LogSource.SOLVER, "Running HiPO") == 1
+
+
+def test_a_run_with_no_default_algorithm_leaves_the_choice_to_highs() -> None:
+    # Act
+    arguments = build_optimize_arguments({}, default_algorithm=None)
+
+    # Assert
+    assert "solver_options" not in arguments
+
+
+@requires_pypsa
+def test_a_quadratic_cost_leaves_the_algorithm_to_highs() -> None:
+    # Arrange
+    import pypsa
+
+    network = pypsa.Network()
+    network.add("Bus", "b")
+    network.add("Generator", "elastic", bus="b", p_nom=10, marginal_cost_quadratic=0.1)
+
+    # Act
+    default = find_default_algorithm(network)
+
+    # Assert
+    assert default is None
+
+
+@requires_pypsa
+def test_a_linear_network_defaults_to_hipo() -> None:
+    # Arrange
+    import pypsa
+
+    network = pypsa.Network()
+    network.add("Bus", "b")
+    network.add("Generator", "gas", bus="b", p_nom=10, marginal_cost=60)
+
+    # Act
+    default = find_default_algorithm(network)
+
+    # Assert
+    assert default == "hipo"
+
+
+@requires_pypsa
+@pytest.mark.usefixtures("highs_without_hipo")
+def test_a_highs_that_refuses_hipo_gets_no_default_algorithm() -> None:
+    # Arrange
+    import pypsa
+
+    network = pypsa.Network()
+    network.add("Bus", "b")
+
+    # Act
+    default = find_default_algorithm(network)
+
+    # Assert
+    assert default is None
 
 
 @requires_pypsa
@@ -1414,6 +1478,23 @@ def highs_without_ipm(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(highspy, "Highs", _HighsWithoutIpm)
 
 
+class _HighsWithoutHipo:
+    """A HiGHS installed without highspy-extras."""
+
+    def setOptionValue(self, name: str, value: object) -> object:
+        import highspy
+
+        refused = (name, value) == ("solver", "hipo")
+        return highspy.HighsStatus.kError if refused else highspy.HighsStatus.kOk
+
+
+@pytest.fixture
+def highs_without_hipo(monkeypatch: pytest.MonkeyPatch) -> None:
+    import highspy
+
+    monkeypatch.setattr(highspy, "Highs", _HighsWithoutHipo)
+
+
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
 def test_an_algorithm_the_installed_highs_refuses_is_not_offered() -> None:
@@ -1439,7 +1520,8 @@ def test_the_algorithm_description_names_only_the_algorithms_offered() -> None:
     # Assert
     assert offered.get_option("algorithm").description == (
         "The HiGHS algorithm: simplex, the IPX interior point (ipx), the HiPO interior point "
-        "(hipo) or first-order PDLP (pdlp). The default is the HiPO interior point (hipo)."
+        "(hipo) or first-order PDLP (pdlp). The default is the HiPO interior point (hipo), "
+        "except with a quadratic cost, where HiGHS chooses."
     )
     assert offered.get_option("algorithm").default == "hipo"
 
@@ -1646,7 +1728,8 @@ def test_another_solver_is_named_and_given_no_highs_option() -> None:
             "time_limit": 60,
             "mip_gap": 0.01,
             "solver_options": {"presolve": "off"},
-        }
+        },
+        default_algorithm=HIPO,
     )
 
     # Assert
@@ -1660,7 +1743,7 @@ def test_another_solver_is_named_and_given_no_highs_option() -> None:
 @pytest.mark.parametrize(("crossover", "run_crossover"), [(True, "on"), (False, "off")])
 def test_crossover_is_highs_run_crossover(crossover: bool, run_crossover: str) -> None:
     # Act
-    arguments = build_optimize_arguments({"crossover": crossover})
+    arguments = build_optimize_arguments({"crossover": crossover}, default_algorithm=HIPO)
 
     # Assert
     assert arguments["solver_options"] == {"solver": "hipo", "run_crossover": run_crossover}
@@ -1698,7 +1781,7 @@ def test_assign_all_duals_is_on_unless_a_run_turns_it_off(
     params: dict[str, Any], assigned: bool
 ) -> None:
     # Act
-    arguments = build_optimize_arguments(params)
+    arguments = build_optimize_arguments(params, default_algorithm=HIPO)
 
     # Assert
     assert arguments["assign_all_duals"] is assigned

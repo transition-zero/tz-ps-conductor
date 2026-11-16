@@ -178,7 +178,7 @@ _THREE_HOURLY_CO2_LIMIT = BuiltTemplate(
     reference=Reference(
         objective=81433.35733069916,
         derived_values={
-            ("curtailment", "Generator", "wind"): (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 51.75, 0.0),
+            ("sum(curtailment)", "Generator", "wind"): (51.75,),
         },
     ),
 )

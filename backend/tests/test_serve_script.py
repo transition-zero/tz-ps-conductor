@@ -152,6 +152,7 @@ def test_serve_installs_the_private_solver_after_the_sync(tmp_path: Path) -> Non
     install = run.calls[1]
     assert install.startswith("pip install ")
     assert "--no-deps" in install.split()
+    assert "--python .venv" in install
     assert "--default-index" in install
     assert (
         "https://oauth2accesstoken@europe-west4-python.pkg.dev/tz-ml-dev/tz-python/simple/"

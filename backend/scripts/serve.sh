@@ -52,8 +52,10 @@ uv sync "${sync[@]}" --reinstall-package highspy --reinstall-package highspy-ext
 # After the sync. The sync is exact, so it removes these wheels. The username has to be
 # in the URL: uv only asks the keyring for this index when it is. --no-deps, because this
 # index is the only one this command searches, and it does not hold the wheels' dependencies.
+# --python, because uv pip installs into an active VIRTUAL_ENV, which the sync ignores.
 if [[ "${TZ_HIGHSPY:-}" == "1" ]]; then
   uv pip install --no-deps \
+    --python "${UV_PROJECT_ENVIRONMENT:-.venv}" \
     --reinstall-package tz-highspy \
     --reinstall-package tz-highspy-extras \
     --keyring-provider subprocess \

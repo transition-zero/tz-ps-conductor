@@ -128,10 +128,10 @@ def _derived(
     statistics = network.statistics
     if expression == "capacity_factor":
         return (float(statistics.capacity_factor(**_STATISTICS).loc[(component_type, name)]),)
-    if expression == "curtailment":
+    if expression == "sum(curtailment)":
         frame = statistics.curtailment(groupby_time=False, **_STATISTICS)
         series = frame.loc[(component_type, name)] * network.snapshot_weightings.generators
-        return tuple(float(value) for value in series)
+        return (float(series.sum()),)
     weighting = {"mean(marginal_price)": "time", "load_weighted_price": "load"}[expression]
     return (float(statistics.prices(weighting=weighting, round=0, drop_zero=False).loc[name]),)
 

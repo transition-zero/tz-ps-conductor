@@ -58,7 +58,8 @@ def build_algorithm_description(offered: Iterable[str]) -> str:
     named = [HIGHS_ALGORITHMS[algorithm] for algorithm in algorithms]
     listed = " or ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
     ending = (
-        "The default is the HiPO interior point (hipo)."
+        "The default is the HiPO interior point (hipo), except with a quadratic cost, where "
+        "HiGHS chooses."
         if HIPO in algorithms
         else "Left unchosen, HiGHS chooses."
     )
