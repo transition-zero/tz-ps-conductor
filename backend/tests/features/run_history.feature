@@ -140,6 +140,16 @@ Feature: Keeping the runs of a workflow for one month, by plan
     And network "one-bus" still holds the version that workflow run "first" saved
     And network "two-bus" still holds the version that workflow run "second" saved
 
+  Scenario: The free plan keeps the latest run of a workflow a second process ran
+    Given the server is on the "free" plan
+    And 2 runs of "raise-gas" ran in a second process
+    When the server sweeps
+    And the workflow runs of project "Demo" are listed
+    Then the API answers 200
+    And the workflow run listing holds 1 runs
+    And the second process's run 1 is gone
+    And the second process's run 2 is held
+
   Scenario: A network run is never deleted, however its idempotency key reads
     Given the server is on the "free" plan
     And a network run submitted under the idempotency key "workflow:a1b2:solve"
