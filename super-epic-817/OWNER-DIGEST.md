@@ -213,17 +213,24 @@ machine's `jq` build being fussy. It is not: it reproduces on `main` for anyone.
 blamed on the local toolchain deserves one check against `main` before it is written off.
 
 ## 4. What exists now
-**66 sub-issues** designed and created across seven epics that had none, built as stacked
-draft pull requests on seven correctly based stacks. **The building is finished.** Sixty-five
-sub-issues have an open rung, and the sixty-sixth, #2035 of milestone 6, is recorded as
+**67 sub-issues** designed and created across seven epics that had none, built as stacked
+draft pull requests on seven correctly based stacks. **The building is finished.** Sixty-six
+sub-issues have an open rung, and the sixty-seventh, #2035 of milestone 6, is recorded as
 blocked by that epic's own brief rather than built.
+
+Milestone 8 added the sixty-seventh on 2026-11-16 at 15:17, **#2148, "Open the workflow
+editor from the project page"**, and built it as #2149 the same hour. One sub-issue, #2004
+of milestone 4, is split across two rungs, #2057 and #2053, so a count of rungs per
+sub-issue does not divide evenly.
 
 **Three milestones are reviewed in full**, meaning every rung has had a CodeRabbit review
 and every finding is answered: **milestone 4** (eight rungs, 17 findings), **milestone 9**
 (eight rungs, six rated Low and two Minimal) and **milestone 3** (eight rungs, 23 inline
 threads and none unresolved). The other five are in review. Four rungs have never been
-reviewed at all: #2037 and #2044 of milestone 7, #2077 of milestone 5, and #2079 of
-milestone 8, which CodeRabbit has refused three times for rate limits.
+reviewed at all: **#2037 and #2044** of milestone 7, **#2079** of milestone 8, which
+CodeRabbit has refused three times for rate limits, and **#2149**, milestone 8's new rung.
+Milestone 5's #2077 was reviewed at 16:41 and left that list; its three findings are not yet
+answered, so milestone 5 stays in review rather than reviewed in full.
 
 - **Milestone 6** is rebuilt without the CFE case study. Its vocabulary is now plain:
   `tz_ps_workflow_supply`, `add_consumer`, `set_import_share`, "the consumer", "the supply
