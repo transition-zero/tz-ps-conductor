@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { captionHtml, composition, scenes } from "../compose.ts";
+import { captionFit, captionHtml, captionsTooLong, composition, scenes } from "../compose.ts";
 import { matches, readShown, run, VIEWPORT, type WalkRecord } from "../runner.ts";
 
 const FRONTEND =
@@ -111,6 +111,56 @@ test("a caption's text is one block beside its number, however much of it is bol
 		step.html,
 		/<div class="caption"><span class="n">1<\/span><span class="text"><b>Add component → Generator<\/b>: gen_1, and under <b>Show all fields<\/b>, 0\.005\.<\/span><\/div>/,
 	);
+});
+
+function captionOf(length: number): string {
+	return "word ".repeat(Math.ceil(length / 5)).slice(0, length);
+}
+
+function captionScene(caption: string): string {
+	const walk = record({
+		steps: [{ title: "t", caption, clip: false, start: 0, end: 1, shots: [] }],
+	});
+	return scenes(walk, "T", "S")[1].html;
+}
+
+test("a long caption is sized to fit the band, and not below the floor", () => {
+	// Arrange
+	const caption = captionOf(180);
+
+	// Act
+	const { size, fits } = captionFit(caption);
+
+	// Assert
+	assert.ok(fits);
+	assert.ok(size < 34 && size >= 24, `${size}`);
+	assert.match(captionScene(caption), new RegExp(`class="text" style="font-size:${size}px"`));
+});
+
+test("a short caption keeps the default size", () => {
+	// Act
+	const html = captionScene("Click **Run**.");
+
+	// Assert
+	assert.equal(captionFit("Click **Run**.").size, 34);
+	assert.match(html, /<span class="text">Click <b>Run<\/b>\./);
+});
+
+test("a caption too long for the floor is reported with its step", () => {
+	// Arrange
+	const walk = record({
+		steps: [
+			{ title: "Short", caption: captionOf(100), clip: false, start: 0, end: 1, shots: [] },
+			{ title: "Long", caption: captionOf(600), clip: false, start: 0, end: 1, shots: [] },
+		],
+	});
+
+	// Act
+	const tooLong = captionsTooLong(walk);
+
+	// Assert
+	assert.deepEqual(tooLong, [{ step: 2, title: "Long", length: 600 }]);
+	assert.equal(captionFit(captionOf(600)).size, 24);
 });
 
 test("a highlight sits over its control once the screenshot is scaled into the frame", () => {
