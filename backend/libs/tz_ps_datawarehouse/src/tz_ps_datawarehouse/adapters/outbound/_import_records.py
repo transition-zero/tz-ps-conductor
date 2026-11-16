@@ -71,12 +71,15 @@ def _build_request(row: Row[Any]) -> ImportRequest:
 def _build_outcome(row: Row[Any], status: ImportStatus) -> ImportOutcome | None:
     warnings = _WARNINGS.validate_json(row.warnings) if row.warnings else ()
     if status is ImportStatus.SUCCEEDED:
-        return ImportOutcome.build_success(VersionId(row.version_id), warnings=warnings)
+        return ImportOutcome.build_success(
+            VersionId(row.version_id), warnings=warnings, dropped_warnings=row.dropped_warnings
+        )
     if status is ImportStatus.FAILED:
         return ImportOutcome.build_failure(
             ImportFailureReason(row.failure_reason),
             row.failure_detail or "",
             load_failure_reason=row.load_failure_reason,
             warnings=warnings,
+            dropped_warnings=row.dropped_warnings,
         )
     return None

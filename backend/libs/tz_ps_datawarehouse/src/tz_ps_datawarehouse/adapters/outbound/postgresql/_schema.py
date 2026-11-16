@@ -400,6 +400,7 @@ IMPORTS = Table(
     Column("load_failure_reason", Text, nullable=True),
     # JSON text, as on SQLite, so both read it with one codec.
     Column("warnings", Text, nullable=True),
+    Column("dropped_warnings", Integer, nullable=False, server_default="0"),
 )
 
 WORKFLOW_RUNS = Table(

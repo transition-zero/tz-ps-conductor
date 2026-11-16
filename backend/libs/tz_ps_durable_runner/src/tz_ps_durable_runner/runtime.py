@@ -84,7 +84,11 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 14: Outcome, held in SolveAttempt and Published, gains warnings.
 # 15: solve_durably's params name HiGHS's algorithm `algorithm`, which was `method`.
 # 16: run_scheduled_job joins, which a process on 15 has not registered.
-APPLICATION_VERSION = "16"
+# 17: ImportOutcome, the recorded result of import_durably's import step, gains dropped_warnings.
+# 18: PyPSA provides optimal_energy_capacity and installed_energy_capacity.
+# 19: PyPSA provides congestion_rent.
+# 20: PyPSA provides start_up_opex and shut_down_opex.
+APPLICATION_VERSION = "20"
 
 _SUFFIX_LENGTH = 8
 

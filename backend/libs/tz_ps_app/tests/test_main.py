@@ -520,13 +520,45 @@ def test_serve_on_a_bound_port_exits_with_the_startup_code_and_says_the_port_is_
         port = holder.getsockname()[1]
 
         # Act
-        refused = start_serve(tmp_path / "root", "--port", str(port))
+        refused = start_serve(
+            None,
+            config={
+                "storage": {"root_path": str(tmp_path / "root")},
+                "http_server": {"host": "127.0.0.1", "port": port},
+            },
+        )
         returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
 
     # Assert
     assert returncode == STARTUP_FAILURE
     # desktop/src/supervisor.ts's PORT_TAKEN.
     assert re.search(r"error while attempting to bind on address", refused.read_stderr())
+
+
+def test_a_bound_port_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    with socket.socket() as holder:
+        holder.bind(("127.0.0.1", 0))
+        holder.listen()
+        port = holder.getsockname()[1]
+
+        # Act
+        refused = start_serve(
+            None,
+            config={
+                "storage": {"root_path": str(tmp_path / "root")},
+                "http_server": {"host": "127.0.0.1", "port": port},
+            },
+        )
+        returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    failure = _read_startup_failed(refused)
+    assert failure["reason"] == "OSError"
+    assert str(port) in failure["detail"]
 
 
 def test_a_second_serve_on_the_same_root_is_refused(
@@ -648,6 +680,48 @@ def test_a_root_another_process_holds_is_reported_as_a_startup_failed_event(
     failure = _read_startup_failed(second)
     assert failure["reason"] == "StorageRootInUseError"
     assert str(root.resolve()) in failure["detail"]
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_a_build_app_failure_is_reported_as_a_startup_failed_event(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    def _refuse(*, allowed_origins: object) -> None:
+        raise RuntimeError("no app today")
+
+    monkeypatch.setattr(app_main, "build_app", _refuse)
+
+    # Act
+    with pytest.raises(RuntimeError):
+        main(["serve", "--no-open", "--port", "0", "--root", str(tmp_path / "root")])
+
+    # Assert
+    lines = [line for line in capsys.readouterr().out.splitlines() if line[:1] == "{"]
+    assert [json.loads(line) for line in lines] == [
+        {"event": "startup-failed", "reason": "RuntimeError", "detail": "no app today"}
+    ]
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_a_server_construction_failure_is_reported_as_a_startup_failed_event(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    def _refuse(*args: object, **kwargs: object) -> None:
+        raise OSError("no server today")
+
+    monkeypatch.setattr(app_main, "_ReportingServer", _refuse)
+
+    # Act
+    with pytest.raises(OSError, match="no server today"):
+        main(["serve", "--no-open", "--port", "0", "--root", str(tmp_path / "root")])
+
+    # Assert
+    lines = [line for line in capsys.readouterr().out.splitlines() if line[:1] == "{"]
+    assert [json.loads(line) for line in lines] == [
+        {"event": "startup-failed", "reason": "OSError", "detail": "no server today"}
+    ]
 
 
 @pytest.mark.usefixtures("_unset_config_variable")

@@ -98,6 +98,19 @@ def test_register_distinct_names_return_different_instances() -> None:
     assert fw1 is not fw2
 
 
+def test_register_accepts_a_framework_that_supplies_only_public_members() -> None:
+    # Arrange
+    public = {name: object() for name in dir(Framework) if not name.startswith("_")}
+    public["name"] = "duck"
+    duck = type("Duck", (), public)()
+
+    # Act
+    registered = Framework.register(duck)
+
+    # Assert
+    assert registered is duck
+
+
 # ---------------------------------------------------------------------------
 # Framework.register_unsupported
 # ---------------------------------------------------------------------------

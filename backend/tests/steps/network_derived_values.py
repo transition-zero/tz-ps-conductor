@@ -16,6 +16,7 @@ def _derived_values_url(project: str = "acme", network: str = "baseline") -> str
 @when(
     parsers.re(
         r"the derived values of the network are replaced with (?P<derived>\[.*\])"
+        r'(?: titled "(?P<title>[^"]+)")?'
         r'(?: if it is still at version "(?P<label>[^"]+)")?$'
     )
 )
@@ -23,11 +24,13 @@ def _(
     lifecycle_context: LifecycleContext,
     versions_context: VersionsContext,
     derived: str,
+    title: str | None,
     label: str | None,
 ) -> None:
     headers = {} if label is None else {"If-Match": f'"{versions_context.by_label[label]}"'}
+    body = {"derived_values": json.loads(derived)} | ({} if title is None else {"title": title})
     lifecycle_context.response = _client(lifecycle_context).put(
-        _derived_values_url(), json={"derived_values": json.loads(derived)}, headers=headers
+        _derived_values_url(), json=body, headers=headers
     )
 
 
