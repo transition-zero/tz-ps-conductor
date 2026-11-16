@@ -312,13 +312,18 @@ def submit_taken_over_run(run_id: str) -> bool:
     was enqueued before its process stopped. Answers False for a workflow that ended, which
     ``DBOS.resume_workflow`` would leave as it is. The caller holds the run's take-over."""
     workflow_id = build_run_workflow_id(run_id)
+    own_queue = build_run_queue_name(DBOS.executor_id)
     status = DBOS.get_workflow_status(workflow_id)
     if status is None:
         submit_workflow_run(run_id)
-        return True
+        # DBOS keeps an existing workflow on its queue, so an enqueue that landed after the
+        # read above leaves the run on the stopped process's queue unless it is moved.
+        status = DBOS.get_workflow_status(workflow_id)
+        if status is None or status.queue_name == own_queue:
+            return True
     if status.status in _ENDED_STATUSES:
         return False
-    DBOS.resume_workflow(workflow_id, queue_name=build_run_queue_name(DBOS.executor_id))
+    DBOS.resume_workflow(workflow_id, queue_name=own_queue)
     return True
 
 
