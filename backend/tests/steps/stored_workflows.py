@@ -226,6 +226,13 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["workflow"] == _build_form()
 
 
+@then(parsers.parse('the stored title is "{title}"'))
+def _(lifecycle_context: LifecycleContext, title: str) -> None:
+    """Version 2 saves the same code under another title, so the title is the only thing
+    that tells a restore of version 1 from a restore of version 2."""
+    assert _body(lifecycle_context)["version"]["title"] == title
+
+
 @then(parsers.parse("the stored version is number {number:d}"))
 def _(lifecycle_context: LifecycleContext, number: int) -> None:
     assert _body(lifecycle_context)["version"]["version_number"] == number
