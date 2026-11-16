@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import Future
+from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import cast
+from typing import Final, cast
 
 import pytest
 from tz_ps_models import Outcome
@@ -24,6 +25,9 @@ _RUN = "run-1"
 _JOB = "job-1"
 
 _CANCELLED = Outcome.build_cancelled()
+
+# Long enough for the step to reach its wait, and for a cancel to take effect.
+_SETTLE_SECONDS: Final = 0.2
 
 
 @dataclass
@@ -110,3 +114,40 @@ def test_a_solve_that_began_to_write_its_results_runs_to_its_end() -> None:
     # Assert
     assert runner.cancels == []
     assert runner.outcome == Outcome.build_success()
+
+
+def test_a_cancel_of_the_step_itself_leaves_no_solve_task_behind() -> None:
+    """A take-over or a shutdown cancels the step task. ``asyncio.wait`` does not stop the
+    task it watches, so the solve task outlives the step and polls the runner for good. The
+    network run keeps going on purpose: another process can take the run over."""
+    # Arrange
+    runner = _StandInRunner()
+
+    # Act
+    left_behind = asyncio.run(_cancel_the_step_while_it_solves(runner))
+
+    # Assert
+    assert left_behind == []
+    assert runner.cancels == []
+
+
+async def _cancel_the_step_while_it_solves(runner: _StandInRunner) -> list[str]:
+    step = asyncio.ensure_future(
+        _solve_unless_cancelled(_build_run(runner), _build_step(is_cancel_requested=False))
+    )
+    await asyncio.sleep(_SETTLE_SECONDS)
+    step.cancel()
+    with suppress(asyncio.CancelledError):
+        await step
+    await asyncio.sleep(_SETTLE_SECONDS)
+    here = asyncio.current_task()
+    return [
+        _name_the_coroutine(task)
+        for task in asyncio.all_tasks()
+        if task is not here and not task.done()
+    ]
+
+
+def _name_the_coroutine(task: asyncio.Task[object]) -> str:
+    coroutine = task.get_coro()
+    return str(getattr(coroutine, "__qualname__", coroutine))
