@@ -50,6 +50,7 @@ function capabilities(networkHistory: boolean) {
 		network_history: capability,
 		run_measures: capability,
 		workflow_runs: capability,
+		run_history: capability,
 	});
 }
 
