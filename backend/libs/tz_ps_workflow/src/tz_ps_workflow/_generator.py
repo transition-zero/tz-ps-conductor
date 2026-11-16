@@ -133,7 +133,7 @@ def _build_body_function_lines(body: BodyStep, module: _Module) -> list[str]:
 def _build_branch_function_lines(step: BranchesStep, module: _Module) -> list[str]:
     """The body takes each branch value whether or not a step reads it, because
     ``run_branches`` gives every one by its name."""
-    start_type = build_annotation_code(module.loop_types.passed[step.step_id])
+    start_type = build_annotation_code(module.loop_types.starts[step.step_id])
     values = module.loop_types.branch_values[step.step_id]
     parameters = (
         f"{BRANCH_START_NAME}: {start_type}",
@@ -141,7 +141,7 @@ def _build_branch_function_lines(step: BranchesStep, module: _Module) -> list[st
         *map(_build_variable_annotation, module.graph.list_loop_variables(step)),
     )
     given = build_output_name(step.steps[-1].step_id)
-    returns = build_annotation_code(module.loop_types.outputs[step.step_id])
+    returns = build_annotation_code(module.loop_types.passed[step.step_id])
     return [
         *build_signature_lines(build_branch_name(step.step_id), parameters, returns),
         *_build_block_lines(step.steps, 1, module),

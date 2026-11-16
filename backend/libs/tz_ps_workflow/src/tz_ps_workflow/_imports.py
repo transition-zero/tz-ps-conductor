@@ -118,15 +118,15 @@ def _iterate_three_valued_imports(condition: Condition | Reference) -> Iterator[
 
 
 def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
-    """Only a branches step writes its output type, as the return of its body function; a
-    loop's output type is named nowhere in the module."""
+    """A loop's and a branches step's output type is named nowhere in the module, but the
+    type that every branch starts from is, as the first parameter of its body function."""
     loop_types = build_loop_types(graph)
     values = (held for by_name in loop_types.branch_values.values() for held in by_name.values())
-    returns = (loop_types.outputs[step_id] for step_id in loop_types.branch_values)
+    starts = loop_types.starts.values()
     for annotation in (
         *loop_types.passed.values(),
         *loop_types.items.values(),
-        *returns,
+        *starts,
         *values,
     ):
         yield from iterate_annotation_imports(annotation)

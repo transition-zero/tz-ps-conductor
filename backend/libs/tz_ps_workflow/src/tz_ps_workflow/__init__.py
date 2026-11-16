@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 
 from tz_ps_workflow._blocks import Branch, BranchBody, LoopBody
+from tz_ps_workflow._branch_results import BranchOutcome, BranchResults
+from tz_ps_workflow._branches import run_branches
 from tz_ps_workflow._comparisons import Equal, NotEqual
 from tz_ps_workflow._conditions import All, Any, Not
 from tz_ps_workflow._for_each import for_each
@@ -94,6 +96,8 @@ __all__ = [
     "Any",
     "Branch",
     "BranchBody",
+    "BranchOutcome",
+    "BranchResults",
     "BranchStart",
     "BranchStartOutsideBranchesError",
     "BranchValue",
@@ -178,5 +182,6 @@ __all__ = [
     "get_workflow_run",
     "list_steps",
     "loop_until",
+    "run_branches",
     "step",
 ]
