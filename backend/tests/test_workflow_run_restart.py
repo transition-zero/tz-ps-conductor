@@ -144,13 +144,14 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
     with start_server(storage) as first, _build_client(first) as client:
         _create_the_proving_network(client)
         _store_the_workflow(client)
+        # Before the run, so the count cannot already hold the version that this run saves.
+        versions_before = _count_versions(client)
         run_id = _start_the_run(client)
         wait_until(
             lambda: _build_solve_key(_PASS_THAT_IS_STOPPED) in _read_steps(client, run_id),
             f"pass {_PASS_THAT_IS_STOPPED} to start solving",
         )
         before = _read_steps(client, run_id)
-        versions_before = _count_versions(client)
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
     with start_server(storage) as second, _build_client(second) as client:
