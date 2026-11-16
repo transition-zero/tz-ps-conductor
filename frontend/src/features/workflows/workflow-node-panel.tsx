@@ -189,10 +189,21 @@ function readArgument(
 	if (parameter.type.kind === "attribute_changes") {
 		return readChanges(node, description);
 	}
-	if (index === 0 && node.keywords?.[parameter.name] === undefined) {
-		return node.input ?? null;
+	const given = readGiven(node, parameter, index);
+	return given === undefined ? (parameter.default ?? null) : given;
+}
+
+/** A keyword the step holds wins, null included, so a value the modeller cleared is not
+ * read back as the default of the step. */
+function readGiven(
+	node: WorkflowStepNode,
+	parameter: WorkflowStepParameter,
+	index: number,
+): WorkflowValue | undefined {
+	if (node.keywords !== undefined && parameter.name in node.keywords) {
+		return node.keywords[parameter.name] ?? null;
 	}
-	return node.keywords?.[parameter.name] ?? null;
+	return index === 0 ? (node.input ?? undefined) : undefined;
 }
 
 /** A `**` parameter is flattened: each entry is a keyword of its own, under its own name,
