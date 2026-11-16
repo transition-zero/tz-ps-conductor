@@ -213,10 +213,19 @@ machine's `jq` build being fussy. It is not: it reproduces on `main` for anyone.
 blamed on the local toolchain deserves one check against `main` before it is written off.
 
 ## 4. What exists now
-**67 sub-issues** designed and created across seven epics that had none, built as stacked
-draft pull requests on seven correctly based stacks. **The building is finished.** Sixty-six
-sub-issues have an open rung, and the sixty-seventh, #2035 of milestone 6, is recorded as
-blocked by that epic's own brief rather than built.
+**69 sub-issues** designed and created across seven epics that had none, built as stacked
+draft pull requests on seven correctly based stacks. Sixty-six have an open rung. #2035 of
+milestone 6 is recorded as blocked by that epic's own brief rather than built, and **two
+were added at 23:06 on 2026-11-16 and have no rung yet**, so milestone 8 is building again
+and reads "In progress" in #817.
+
+The two new ones are both milestone 8's. **#2190** gives the editor the two starts milestone
+2 already serves and no frontend reaches: a run that stops after a step the modeller picks,
+and a run that starts from a step of an earlier run and reuses its outputs. That is the
+route #2127 adds, so it consumes work already written. **#2191 records three faults you
+found yourself while running the editor on 2026-11-16**: the graph sits in a fixed 512 pixel
+box whatever the window size, the variables panel offers `NetworkRef`, a Python class name,
+as a type a modeller picks, and the expression field suggests nothing.
 
 Milestone 8 added the sixty-seventh on 2026-11-16 at 15:17, **#2148, "Open the workflow
 editor from the project page"**, and built it as #2149 the same hour. One sub-issue, #2004
