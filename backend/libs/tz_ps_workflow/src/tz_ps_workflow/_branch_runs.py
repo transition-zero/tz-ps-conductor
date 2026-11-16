@@ -4,8 +4,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final, cast
 
-from pydantic import JsonValue
-
 from tz_ps_workflow._step_keys import build_pass_row_key
 from tz_ps_workflow._step_outputs import serialize_plain_value
 from tz_ps_workflow.errors import InvalidBranchValuesError, InvalidParallelLimitError
@@ -21,7 +19,7 @@ class Branch:
     number: int
     row_key: str
     values: Mapping[str, object]
-    stored_values: Mapping[str, JsonValue]
+    stored_values: dict[str, bool | int | float | str | None]
 
 
 @dataclass(frozen=True)
@@ -61,8 +59,10 @@ def _build_branch(branches_key: str, number: int, over: Mapping[str, tuple[objec
     row_key = build_pass_row_key(branches_key, number)
     values = {name: held[number - FIRST_BRANCH] for name, held in over.items()}
     stored = serialize_plain_value(values, f"the values of the branch {row_key!r}")
-    # A dict of plain values serializes to a dict, which the plain value check holds to.
-    return Branch(number, row_key, values, cast("Mapping[str, JsonValue]", stored))
+    # The builder admits a scalar alone for a branch value, so the stored form is a scalar.
+    return Branch(
+        number, row_key, values, cast("dict[str, bool | int | float | str | None]", stored)
+    )
 
 
 def _validate_over(branches_key: str, over: Mapping[str, tuple[object, ...]]) -> None:

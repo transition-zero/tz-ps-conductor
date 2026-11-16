@@ -734,3 +734,195 @@ def test_of_two_runs_of_a_workflow_created_at_one_time_the_one_listed_first_is_i
 
     # Assert
     assert [run.run_id for run in listed] == [store.list(_DEMO)[0].run_id] == ["b"]
+
+
+_REPORT = '{"step_key": "table", "columns": ["cost_eur"], "rows": []}'
+
+
+def test_a_report_reads_back_by_its_step_key(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    store.record_report(_RUN, "table", _REPORT)
+
+    # Assert
+    found = store.find_report(_RUN, "table")
+    assert found is not None
+    assert (found.run_id, found.step_key, found.report_json) == (_RUN, "table", _REPORT)
+
+
+def test_a_report_of_an_executor_that_lost_the_run_is_dropped(store: WorkflowRunStore) -> None:
+    """An executor whose beat lapsed can still be running its collect step. The run belongs to
+    the executor that took it over, and so does its report."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_report(_RUN, "table", _REPORT, held_by="executor-1")
+    store.record_takeover(_RUN, "executor-1", "executor-2")
+    stale = _REPORT.replace("cost_eur", "stale_eur")
+
+    # Act
+    store.record_report(_RUN, "table", stale, held_by="executor-1")
+
+    # Assert
+    found = store.find_report(_RUN, "table")
+    assert found is not None and found.report_json == _REPORT
+
+
+def test_a_report_of_the_executor_that_holds_the_run_is_written(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_takeover(_RUN, "executor-1", "executor-2")
+
+    # Act
+    store.record_report(_RUN, "table", _REPORT, held_by="executor-2")
+
+    # Assert
+    found = store.find_report(_RUN, "table")
+    assert found is not None and found.report_json == _REPORT
+
+
+def test_a_report_is_dropped_when_the_run_changes_hands_during_the_write(
+    store: WorkflowRunStore, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ownership test travels inside the write, so a takeover that commits after the
+    statement is built still drops the report of the executor that lost the run. A test that
+    takes the run over beforehand cannot tell a guarded write from an unguarded one.
+
+    It runs on SQLite alone because the PostgreSQL store refuses a call made from its own
+    event loop, which is where the statement is built;
+    ``test_each_dialect_tests_the_owner_inside_the_report_write`` covers that adapter.
+    """
+    # Arrange
+    if "postgresql" in request.node.callspec.id:
+        pytest.skip("the PostgreSQL store refuses a re-entrant call from its own event loop")
+    from tz_ps_datawarehouse.adapters.outbound.sqlite import workflow_run_store as sqlite_store
+
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_report(_RUN, "table", _REPORT, held_by="executor-1")
+    stale = _REPORT.replace("cost_eur", "stale_eur")
+    build_the_upsert = sqlite_store.STATEMENTS.build_report_upsert
+    taken_over: list[RecordResult] = []
+
+    def take_the_run_over_then_build(*args: Any, **kwargs: Any) -> Any:
+        if not taken_over:
+            taken_over.append(store.record_takeover(_RUN, "executor-1", "executor-2"))
+        return build_the_upsert(*args, **kwargs)
+
+    monkeypatch.setattr(
+        sqlite_store.STATEMENTS, "build_report_upsert", take_the_run_over_then_build
+    )
+
+    # Act
+    store.record_report(_RUN, "table", stale, held_by="executor-1")
+
+    # Assert
+    assert taken_over == [RecordResult.APPLIED]
+    found = store.find_report(_RUN, "table")
+    assert found is not None and found.report_json == _REPORT
+
+
+def test_each_dialect_tests_the_owner_inside_the_report_write() -> None:
+    """Neither adapter reads the run before the write, so neither has a window for a
+    takeover to land in."""
+    # Arrange
+    from sqlalchemy.dialects import postgresql as postgresql_dialect
+    from sqlalchemy.dialects import sqlite as sqlite_dialect
+    from tz_ps_datawarehouse.adapters.outbound.postgresql import (
+        workflow_run_store as postgresql_store,
+    )
+    from tz_ps_datawarehouse.adapters.outbound.sqlite import workflow_run_store as sqlite_store
+
+    adapters = (
+        (sqlite_store.STATEMENTS, sqlite_dialect.dialect()),
+        (postgresql_store.STATEMENTS, postgresql_dialect.dialect()),  # type: ignore[no-untyped-call]
+    )
+
+    for statements, dialect in adapters:
+        # Act
+        guarded = str(
+            statements.build_report_upsert(_RUN, "table", _REPORT, held_by="executor-1").compile(
+                dialect=dialect
+            )
+        )
+        unguarded = str(
+            statements.build_report_upsert(_RUN, "table", _REPORT).compile(dialect=dialect)
+        )
+
+        # Assert
+        assert "EXISTS" in guarded and "executor_id" in guarded
+        assert "EXISTS" not in unguarded
+
+
+def test_a_step_with_no_report_finds_none(store: WorkflowRunStore) -> None:
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    assert store.find_report(_RUN, "table") is None
+
+
+def test_a_recorded_report_is_replaced_by_the_next_one_for_that_step(
+    store: WorkflowRunStore,
+) -> None:
+    """A replay of the collect step writes the same report again."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_report(_RUN, "table", _REPORT)
+    again = _REPORT.replace("cost_eur", "solar_mw")
+
+    # Act
+    store.record_report(_RUN, "table", again)
+
+    # Assert
+    found = store.find_report(_RUN, "table")
+    assert found is not None and found.report_json == again
+
+
+def test_the_reports_of_one_run_read_back_in_the_order_of_their_step_keys(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_report(_RUN, "second", _REPORT)
+    store.record_report(_RUN, "first", _REPORT)
+
+    # Act
+    reports = store.list_reports(_RUN)
+
+    # Assert
+    assert [report.step_key for report in reports] == ["first", "second"]
+
+
+def test_the_reports_of_one_run_are_not_the_reports_of_another(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.create("run-2", _REQUEST, executor_id="executor-1")
+    store.record_report(_RUN, "table", _REPORT)
+
+    # Act / Assert
+    assert store.find_report("run-2", "table") is None
+    assert store.list_reports("run-2") == []
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda store: store.record_report("no-such-run", "table", _REPORT),
+        lambda store: store.find_report("no-such-run", "table"),
+        lambda store: store.list_reports("no-such-run"),
+    ],
+    ids=["record_report", "find_report", "list_reports"],
+)
+def test_a_report_of_a_run_that_nobody_created_is_refused(
+    store: WorkflowRunStore, write: Callable[[WorkflowRunStore], object]
+) -> None:
+    with pytest.raises(WorkflowRunNotFoundError, match="no-such-run"):
+        write(store)
+
+
+def test_a_report_that_holds_the_nul_character_is_refused(store: WorkflowRunStore) -> None:
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    with pytest.raises(NulCharacterError):
+        store.record_report(_RUN, "table", _REPORT + "\x00")
+
+    assert store.find_report(_RUN, "table") is None

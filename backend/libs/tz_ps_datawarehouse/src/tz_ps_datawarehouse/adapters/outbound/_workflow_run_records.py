@@ -12,6 +12,7 @@ from tz_ps_models import (
     RecordResult,
     RequiredStep,
     StepRecord,
+    WorkflowReportRecord,
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
@@ -118,3 +119,12 @@ def log_refused_end(
         status.value,
     )
     return RecordResult.CONFLICT
+
+
+def build_workflow_report(row: Row[Any]) -> WorkflowReportRecord:
+    return WorkflowReportRecord(
+        run_id=row.run_id,
+        step_key=row.step_key,
+        report_json=row.report_json,
+        recorded_at=parse_time(row.recorded_at),
+    )

@@ -18,6 +18,7 @@ from sqlalchemy import (
     case,
     delete,
     func,
+    literal,
     or_,
     select,
 )
@@ -55,6 +56,7 @@ class WorkflowRunTables(NamedTuple):
     runs: Table
     steps: Table
     heartbeats: Table
+    reports: Table
 
 
 class WorkflowRunStatements:
@@ -70,6 +72,7 @@ class WorkflowRunStatements:
         self._runs = tables.runs
         self._steps = tables.steps
         self._heartbeats = tables.heartbeats
+        self._reports = tables.reports
         self._serialize_time = serialize_time
         self._build_upsert = build_upsert
 
@@ -165,6 +168,66 @@ class WorkflowRunStatements:
             (self._steps.c.status == StepStatus.NOT_STARTED.value, statement.excluded.started_at),
             else_=self._steps.c.started_at,
         )
+
+    def build_report_upsert(
+        self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None
+    ) -> Insert:
+        """A replay of the collect step writes the same report again. ``held_by`` tests the
+        run's executor inside this one statement, so a write whose executor lost the run
+        inserts no row.
+
+        This alone orders nothing on PostgreSQL: at READ COMMITTED the test reads the
+        statement's snapshot and takes no lock, so a takeover can commit after the test
+        passes and the write still lands. The PostgreSQL adapter therefore locks the run's
+        row with ``build_owned_run_lock`` first. SQLite has one writer, so its write
+        transaction serialises against the takeover and this test is enough there.
+        """
+        reports = self._reports
+        source = select(
+            literal(run_id).label("run_id"),
+            literal(step_key).label("step_key"),
+            literal(report_json).label("report_json"),
+            literal(self._build_now()).label("recorded_at"),
+        )
+        if held_by is not None:
+            runs = self._runs
+            source = source.where(
+                select(runs.c.run_id)
+                .where(runs.c.run_id == run_id, runs.c.executor_id == held_by)
+                .exists()
+            )
+        statement = self._build_upsert(reports).from_select(
+            ["run_id", "step_key", "report_json", "recorded_at"], source
+        )
+        return statement.on_conflict_do_update(
+            index_elements=[reports.c.run_id, reports.c.step_key],
+            set_={
+                "report_json": statement.excluded.report_json,
+                "recorded_at": statement.excluded.recorded_at,
+            },
+        )
+
+    def build_owned_run_lock(self, run_id: str, held_by: str) -> Select[Any]:
+        """Locks the run's row and answers it only while ``held_by`` holds it, so a takeover
+        cannot commit between the test and the caller's write. PostgreSQL needs this: at
+        READ COMMITTED an EXISTS inside the write reads a snapshot and takes no lock, so the
+        write can pass the test and still land after a takeover. SQLite has one writer, so
+        its write transaction serialises against the takeover on its own.
+        """
+        runs = self._runs
+        return (
+            select(runs.c.executor_id)
+            .where(runs.c.run_id == run_id, runs.c.executor_id == held_by)
+            .with_for_update()
+        )
+
+    def build_report_query(self, run_id: str, step_key: str) -> Select[Any]:
+        reports = self._reports
+        return select(reports).where(reports.c.run_id == run_id, reports.c.step_key == step_key)
+
+    def build_reports_query(self, run_id: str) -> Select[Any]:
+        reports = self._reports
+        return select(reports).where(reports.c.run_id == run_id).order_by(reports.c.step_key)
 
     def build_beat_upsert(self, executor_id: str, beat_at: float) -> Insert:
         statement = self._build_upsert(self._heartbeats).values(
