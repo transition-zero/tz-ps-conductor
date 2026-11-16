@@ -335,20 +335,25 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         # rather than committing a second version, or answering once the ref has moved
         # while the mirror publish is still being written.
         ref = GitJsonProjectWarehouse.build_project_current_ref(segment)
-        if _git.find_ref_sha(self._root, ref) is None:
-            # A stopped rename of the unassigned project leaves it absent, and writing the
-            # blank default first would become the source the roll-forward moves.
-            self._finish_every_pending_rename(RESERVED_PROJECT)
-        with self._mirror.hold(RESERVED_PROJECT):
-            current_sha = _git.find_ref_sha(self._root, ref)
-            if current_sha is not None:
-                logger.debug("read project %r", RESERVED_PROJECT)
-                return self._read_stored_project_at_commit(segment, current_sha)
-            stored = self._commit_project(
-                ProjectModel(name=RESERVED_PROJECT),
-                title="Materialize unassigned project",
-                expected=None,
-            )
+        stored = None
+        while stored is None:
+            if _git.find_ref_sha(self._root, ref) is None:
+                # A stopped rename of the unassigned project leaves it absent, and writing
+                # the blank default first would become the source the roll-forward moves.
+                self._finish_every_pending_rename(RESERVED_PROJECT)
+            with self._mirror.hold(RESERVED_PROJECT):
+                current_sha = _git.find_ref_sha(self._root, ref)
+                if current_sha is not None:
+                    logger.debug("read project %r", RESERVED_PROJECT)
+                    return self._read_stored_project_at_commit(segment, current_sha)
+                # A rename that stopped while this call waited for the lock.
+                if _git_rename.has_pending_intent(self._root, RESERVED_PROJECT):
+                    continue
+                stored = self._commit_project(
+                    ProjectModel(name=RESERVED_PROJECT),
+                    title="Materialize unassigned project",
+                    expected=None,
+                )
         logger.info("materialized the reserved unassigned project")
         return stored
 

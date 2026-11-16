@@ -208,17 +208,23 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 raise_logged(logger, ProjectNotFoundError(name))
         # A stopped rename of the unassigned project leaves it absent, and writing the
         # blank default first would become the source the roll-forward moves.
-        self._finish_every_pending_rename(name)
-        return self._create_unassigned_project(path).build_record(self._read_tally(name))
+        stored = None
+        while stored is None:
+            self._finish_every_pending_rename(name)
+            stored = self._create_unassigned_project(path)
+        return stored.build_record(self._read_tally(name))
 
-    def _create_unassigned_project(self, path: Path) -> StoredProject:
+    def _create_unassigned_project(self, path: Path) -> StoredProject | None:
         # The reserved "unassigned" project always exists, so a first read writes it
         # rather than raising. The lookup is repeated under the lock: without it, a
         # create that landed since the caller's check loses its project to the blank
-        # default written below.
+        # default written below. So is the intent check: a rename that stopped while
+        # this call waited for the lock leaves the record absent and its intent pending.
         with record_lock(path):
             if path.exists():
                 return self._read(path)
+            if _json_rename.find_intent(self._root, RESERVED_PROJECT) is not None:
+                return None
             now = datetime.now(UTC)
             stored = self._write_record(
                 ProjectModel(name=RESERVED_PROJECT), created_at=now, updated_at=now
