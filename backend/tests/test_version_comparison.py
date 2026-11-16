@@ -12,7 +12,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models import ComponentModel, Framework, NetworkModel, ProjectModel, VersionId
 
-from tz_ps_composer import Project
+from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
 from tz_ps_composer.version_comparison import (
     ChangedComponent,
@@ -155,3 +155,72 @@ def _build_bus_network(**extra: Any) -> NetworkModel:
     attributes: dict[str, Any] = {"component_type": "Bus", "name": "zone_1", **extra}
     network.set_components([ComponentModel(**attributes)])
     return network
+
+
+def test_a_weighting_summary_lists_five_values_most_common_first_and_counts_the_rest(
+    project: Project,
+) -> None:
+    # Arrange
+    # Each value is first seen in the reverse of its frequency order, so an order of
+    # first appearance cannot pass for most common first.
+    objective = [6.0] + [5.0] * 2 + [4.0] * 3 + [3.0] * 4 + [2.0] * 5 + [1.0] * 585
+    current = project.update_snapshot_weightings(
+        "baseline", {"objective": objective}, title="weigh"
+    ).version_id
+
+    # Act
+    comparison = project.compare_versions("baseline", current, current)
+
+    # Assert
+    compared = {entry.name: entry for entry in comparison.snapshot_weightings.weightings}
+    summary = compared["objective"].to_summary
+    assert [(entry.value, entry.snapshots) for entry in summary.values] == [
+        (1.0, 585),
+        (2.0, 5),
+        (3.0, 4),
+        (4.0, 3),
+        (5.0, 2),
+    ]
+    assert summary.other_snapshots == 1
+
+
+def _build_weighted_network(objective: list[float] | None = None) -> Network:
+    network = Network("weighted", tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = ["t0", "t1", "t2", "t3"]
+    network.add_component("Bus", "electricity")
+    if objective is not None:
+        network.snapshot_weightings = {"objective": objective}
+    return network
+
+
+@pytest.mark.parametrize(
+    "objective", [None, [1.0, 2.0, 3.0, 4.0]], ids=["every weighting 1", "a held weighting"]
+)
+def test_a_slice_changes_no_weighting_of_a_kept_snapshot(objective: list[float] | None) -> None:
+    # Arrange
+    created = Project.create("sliced")
+    before = created.save_network(_build_weighted_network(objective), title="create").version_id
+    after = created.slice_timesteps("weighted", ["t1", "t3"], title="slice").version.version_id
+
+    # Act
+    comparison = created.compare_versions("weighted", before, after)
+
+    # Assert
+    assert not comparison.snapshot_weightings.changed
+
+
+def test_a_changed_weighting_at_a_kept_snapshot_is_changed() -> None:
+    # Arrange
+    created = Project.create("reweighted")
+    network = _build_weighted_network([1.0, 2.0, 3.0, 4.0])
+    before = created.save_network(network, title="create").version_id
+    network.slice_timesteps(["t1", "t3"])
+    network.snapshot_weightings = {"objective": [2.0, 5.0]}
+    after = created.save_network(network, title="slice and reweigh").version_id
+
+    # Act
+    comparison = created.compare_versions("weighted", before, after)
+
+    # Assert
+    changed = [entry.name for entry in comparison.snapshot_weightings.weightings if entry.changed]
+    assert changed == ["objective"]

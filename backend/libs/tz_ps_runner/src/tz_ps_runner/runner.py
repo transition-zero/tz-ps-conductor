@@ -25,8 +25,8 @@ from tz_ps_models import (
     Job,
     JobStatus,
     NetworkKey,
-    NetworkRecord,
     NetworkStatus,
+    NetworkSummary,
     Outcome,
     RecordResult,
     Run,
@@ -209,9 +209,9 @@ class Runner:
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
 
     def read_unfinished_run_statuses(
-        self, records: Iterable[NetworkRecord]
+        self, networks: Iterable[NetworkSummary]
     ) -> dict[NetworkKey, JobStatus]:
-        """Each of ``records`` whose latest run, the one ``list_runs`` with ``limit=1``
+        """Each of ``networks`` whose latest run, the one ``list_runs`` with ``limit=1``
         answers for it, has not ended. A run submitted before the network was created
         belongs to a deleted network that had its name, so it is left out."""
         unfinished = self.runs.list(RunFilter(is_in_flight=True))
@@ -219,7 +219,7 @@ class Runner:
             return {}
         project_aliases = self.projects.list_aliases()
         network_aliases = self.networks.list_aliases()
-        created_at = {record.key: record.created_at for record in records}
+        created_at = {network.key: network.created_at for network in networks}
         found: set[NetworkKey] = set()
         for view in unfinished:
             if isinstance(view.run.input, StoredVersionInput):

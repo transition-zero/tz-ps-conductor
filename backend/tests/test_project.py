@@ -12,6 +12,7 @@ from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
+    ProjectNotFoundError,
     ReservedProjectError,
     StorageConfig,
     build_warehouse,
@@ -51,7 +52,50 @@ class TestCreate:
         assert Project.get("acme").description == "Acme's networks"
 
 
+def _count_record_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    projects = get_warehouse().projects
+    reads: list[str] = []
+    read = projects.get
+
+    def count_then_read(name: str) -> ProjectRecord:
+        reads.append(name)
+        return read(name)
+
+    monkeypatch.setattr(projects, "get", count_then_read)
+    return reads
+
+
 class TestGet:
+    def test_a_get_reads_no_record(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Arrange
+        Project.create("acme")
+        reads = _count_record_reads(monkeypatch)
+
+        # Act
+        Project.get("acme")
+
+        # Assert
+        assert reads == []
+
+    def test_the_record_is_read_once_when_first_asked_for(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        Project.create("acme", description="Acme's networks")
+        reads = _count_record_reads(monkeypatch)
+        project = Project.get("acme")
+
+        # Act
+        description = project.description
+        record = project.record
+
+        # Assert
+        assert (description, record.network_count, reads) == ("Acme's networks", 0, ["acme"])
+
+    def test_a_name_no_project_holds_raises(self) -> None:
+        with pytest.raises(ProjectNotFoundError):
+            Project.get("nobody")
+
     def test_the_record_is_the_one_the_record_listing_holds(self) -> None:
         # Arrange
         Project.create("acme", description="Acme's networks")

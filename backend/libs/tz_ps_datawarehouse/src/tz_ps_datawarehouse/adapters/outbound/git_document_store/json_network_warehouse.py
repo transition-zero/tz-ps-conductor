@@ -47,8 +47,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
     RunValueName,
@@ -63,6 +65,7 @@ from tz_ps_models import (
     build_document_with_derived_values,
     document_without_results,
 )
+from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -101,6 +104,14 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
     build_solved_document,
+)
+from tz_ps_datawarehouse.adapters.outbound._stored_project import (
+    ProjectTally,
+    build_project_tallies,
+)
+from tz_ps_datawarehouse.adapters.outbound._summaries import (
+    build_network_summary,
+    build_summary_page,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
@@ -152,6 +163,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     build_unsplit_record,
     find_run_values_name,
     parse_authoring_step,
+    read_network_document,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -171,6 +183,7 @@ from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     SeriesChange,
     SeriesWriteResult,
+    SnapshotWeightingsChange,
     SolveResult,
     StepSave,
     TimestepsChange,
@@ -317,42 +330,21 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _build_version_info(
         self, path: Path, created_at: datetime, status: NetworkStatus
     ) -> VersionInfo:
-        """There is no version genealogy for this adapter: version_number, title,
-        description and parent_version_id are always the same fixed values."""
-        payload = StoredNetwork.payload_in(path)
-        return VersionInfo(
-            version_id=_read_version_id_in(payload, path),
-            version_number=1,
-            title="",
-            description="",
-            created_at=created_at,
-            parent_version_id=None,
-            status=status,
-            authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
-            authoring_step=parse_authoring_step(payload, path),
-        )
+        return _build_version_info_in(StoredNetwork.payload_in(path), path, created_at, status)
 
     def _read_version_id(self, path: Path) -> VersionId:
         return _read_version_id_in(StoredNetwork.payload_in(path), path)
 
     def _read_record(self, path: Path) -> NetworkRecord:
-        # version_id is read from the file apart from the document, so it is read under
-        # the same lock - otherwise a write racing in between pairs this document with
-        # the next write's version_id.
+        # The lock also covers the mtime that stands in for an old record's version id.
         with record_lock(path):
             payload = StoredNetwork.payload_in(path)
             try:
-                document = payload["network"]
+                document = read_network_document(payload)
                 created_at = datetime.fromisoformat(payload["created_at"])
-                return build_record(
-                    document,
-                    created_at=created_at,
-                    version=self._build_version_info(
-                        path,
-                        created_at,
-                        NetworkStatus(document.get("status", NetworkStatus.NOT_RUN)),
-                    ),
-                )
+                status = NetworkStatus(document.get("status", NetworkStatus.NOT_RUN))
+                version = _build_version_info_in(payload, path, created_at, status)
+                return build_record(document, created_at=created_at, version=version)
             except (KeyError, TypeError, ValueError) as unreadable:
                 raise CorruptRecordError(path) from unreadable
 
@@ -634,7 +626,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _can_keep_held_partitions(
         self, payload: dict[str, Any], path: Path, new: _NewVersion, document: dict[str, Any]
     ) -> bool:
-        if isinstance(new.content, ConstraintsChange | DerivedValuesChange):
+        if isinstance(
+            new.content, ConstraintsChange | SnapshotWeightingsChange | DerivedValuesChange
+        ):
             return True
         if not isinstance(new.content, ComponentsChange):
             return False
@@ -682,6 +676,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_kept_timesteps(cleared, content.keep_indices)
         if isinstance(content, ConstraintsChange):
             return build_document_with_constraints(cleared, content.constraints)
+        if isinstance(content, SnapshotWeightingsChange):
+            return build_document_with_snapshot_weightings(cleared, content.snapshot_weightings)
         components = new.components
         if components is not None:
             validate_components_change(new.key, components, build_parent_holdings(parent))
@@ -1095,14 +1091,30 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def list_aliases(self) -> list[NetworkAlias]:
         return _json_network_rename.read_aliases(self._root)
 
-    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        name = None if project is None else get_project_name(project)
-        records = sorted(
-            (self._read_record(file) for file in self._list_record_paths(name)),
-            key=lambda record: record.key,
-        )
-        logger.debug("listed network records for project %r: %d found", name, len(records))
+    def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        records = self._iterate_readable_records(None)
+        summaries = (build_network_summary(record) for record in records)
+        return build_summary_page(summaries, order, limit=limit, offset=offset)
+
+    def read_records_in_project(self, project: str) -> list[NetworkRecord]:
+        records = sorted(self._iterate_readable_records(project), key=lambda record: record.key)
+        logger.debug("listed network records for project %r: %d found", project, len(records))
         return records
+
+    def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
+        return build_project_tallies(self._iterate_readable_records(project))
+
+    def _iterate_readable_records(self, project: str | None) -> Iterator[NetworkRecord]:
+        """Leaves out a record deleted since the scan, and one that cannot be read."""
+        for path in self._list_record_paths(project):
+            try:
+                yield self._read_record(path)
+            except FileNotFoundError:
+                continue
+            except CorruptRecordError as unreadable:
+                logger.warning("left network %s out of the listing: %s", unreadable.at, unreadable)
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         name = None if project is None else get_project_name(project)
@@ -1119,6 +1131,24 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             except FileNotFoundError:
                 continue
             yield key
+
+
+def _build_version_info_in(
+    payload: dict[str, Any], path: Path, created_at: datetime, status: NetworkStatus
+) -> VersionInfo:
+    """There is no version genealogy for this adapter: version_number, title,
+    description and parent_version_id are always the same fixed values."""
+    return VersionInfo(
+        version_id=_read_version_id_in(payload, path),
+        version_number=1,
+        title="",
+        description="",
+        created_at=created_at,
+        parent_version_id=None,
+        status=status,
+        authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
+        authoring_step=parse_authoring_step(payload, path),
+    )
 
 
 def _read_version_id_in(payload: dict[str, Any], path: Path) -> VersionId:

@@ -31,7 +31,7 @@ def _notebooks() -> list[Path]:
 def _list_notebook_params() -> list[Any]:
     """Each notebook as a test case. A Calliope notebook solves through Calliope, so it is
     a Calliope test. A PyPSA notebook is not marked for pypsa, so a host without pypsa
-    still fails it. A PyPSA coverage port is marked, and tests/conftest.py skips it unless
+    still fails it. A PyPSA coverage notebook is marked, and tests/conftest.py skips it unless
     --pypsa-coverage is given."""
     return [
         pytest.param(
@@ -45,6 +45,8 @@ def _list_notebook_params() -> list[Any]:
 
 def _build_marks(notebook: Path) -> tuple[Any, ...]:
     if _is_pypsa_coverage_port(notebook):
+        if notebook.parent.name in _WEIGHTED_PORTS:
+            return (pytest.mark.pypsa_coverage, pytest.mark.pypsa_weightings)
         return (pytest.mark.pypsa_coverage,)
     if _is_calliope_example(notebook):
         return (pytest.mark.calliope,)
@@ -59,6 +61,20 @@ def _is_pypsa_coverage_port(notebook: Path) -> bool:
     # example-3 predates the coverage report and stays in CI.
     parts = notebook.relative_to(_EXAMPLES).parts
     return parts[0] == "pypsa" and parts[1] != "example-3"
+
+
+# The coverage ports whose only gap was snapshot weightings. Each solves with a weighting
+# other than 1, so each fails if a PyPSA solve stops using the weightings. CI's
+# `pypsa-weightings` job runs them; the other ports run on demand only.
+_WEIGHTED_PORTS = (
+    "capacity-expansion-planning-single-node",
+    "islanded-methanol-production",
+    "demand-elasticity",
+    "generation-investment-screening-curve",
+    "modular-expansion",
+    "maintenance-scheduling",
+    "transport-delay",
+)
 
 
 def test_there_is_at_least_one_example_to_run() -> None:
@@ -93,6 +109,16 @@ def test_only_the_pypsa_coverage_ports_wait_for_the_flag() -> None:
         if notebook.parent.name != "example-3"
     }
     assert len(marked) == 39
+
+
+def test_only_the_weighted_pypsa_ports_are_marked_pypsa_weightings() -> None:
+    marked = {
+        Path(str(param.values[0])).relative_to(_EXAMPLES).parent.as_posix()
+        for param in _list_notebook_params()
+        if any(mark.name == "pypsa_weightings" for mark in param.marks)
+    }
+
+    assert marked == {f"pypsa/{port}" for port in _WEIGHTED_PORTS}
 
 
 @pytest.mark.parametrize("notebook", _list_notebook_params())

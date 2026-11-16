@@ -40,7 +40,7 @@ dependencies = [
 postgresql = [
     "alembic>=1.19.1",
     "asyncpg>=0.30",
-    "croniter>=6.2.4,<7",
+    "croniter>=6.2.4,<8",
     "sqlalchemy[asyncio]>=2",
 ]
 

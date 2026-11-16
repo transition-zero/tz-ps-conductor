@@ -319,3 +319,23 @@ def test_a_model_for_another_calliope_version_imports_with_a_warning_naming_both
     assert (warning.component_type, warning.name) == ("Global", "global")
     assert '"0.6.10"' in warning.message
     assert '"0.7.0"' in warning.message
+
+
+def _alternate_timestep_weights(inputs: xr.Dataset) -> xr.Dataset:
+    count = inputs.sizes["timesteps"]
+    weights = [1.0 if index % 2 == 0 else 5.0 for index in range(count)]
+    return inputs.assign(timestep_weights=xr.DataArray(weights, dims=["timesteps"]))
+
+
+def test_timestep_weights_other_than_1_are_left_out_with_a_warning(
+    rewrite_calliope_file: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = rewrite_calliope_file("national_scale.nc", inputs=_alternate_timestep_weights)
+
+    with caplog.at_level(logging.WARNING):
+        read = load_calliope_model(path)
+
+    assert "timestep_weights" not in read.inputs
+    (left_out,) = [w for w in _find_warnings(caplog) if w.attribute == "timestep_weights"]
+    assert (left_out.component_type, left_out.name) == ("Global", "global")
+    assert left_out.value_left_out

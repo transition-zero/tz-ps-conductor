@@ -16,7 +16,7 @@ const CHECKS: {
 	>;
 	cases: Case[];
 	derived: Case[];
-	measures: Record<string, { over_time: boolean }>;
+	measures: Record<string, { over_time: boolean; component_types?: string[] }>;
 } = JSON.parse(
 	readFileSync(
 		resolve(import.meta.dirname, "../../../../contracts/grammar/cases.json"),
@@ -50,7 +50,9 @@ test.each(CHECKS.cases.map((one) => [one.text, one] as const))(
 
 function findMeasure(name: string) {
 	const facts = CHECKS.measures[name];
-	return facts === undefined ? undefined : { overTime: facts.over_time };
+	return facts === undefined
+		? undefined
+		: { overTime: facts.over_time, componentTypes: facts.component_types };
 }
 
 test.each(CHECKS.derived.map((one) => [one.text, one] as const))(

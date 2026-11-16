@@ -338,6 +338,23 @@ describe("a pinned statistic in the editable grid", () => {
 		});
 	});
 
+	test("the picker leaves out a built-in statistic another type alone has", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+
+		// Act
+		const picker = await openPicker();
+
+		// Assert
+		expect(
+			await picker.findByRole("checkbox", { name: "Show optimal_capacity" }),
+		).toBeInTheDocument();
+		expect(
+			picker.queryByRole("checkbox", { name: "Show load_weighted_price" }),
+		).not.toBeInTheDocument();
+	});
+
 	test("without a solve the pin is hidden and the picker still lists the statistics", async () => {
 		// Arrange
 		const { reads } = arrange({
@@ -476,5 +493,109 @@ describe("a pinned statistic in an older version", () => {
 		expect(await cell("ES1-ccgt", CAPACITY)).toHaveTextContent("3,600");
 		expect(screen.getByText("Read-only")).toBeInTheDocument();
 		expect(reads).toEqual(["version v-5"]);
+	});
+});
+
+describe("the default statistics of a storage grid", () => {
+	const OPTIMAL_ENERGY = "measure:optimal_energy_capacity";
+	const INSTALLED_ENERGY = "measure:installed_energy_capacity";
+	const INSTALLED = "measure:installed_capacity";
+
+	function arrangeStorage(type: string, plural: string, name: string) {
+		const members = [component(type, name, { bus: "ES1" })];
+		const group = { component_type: type, component: name };
+		const solvedNetwork = network("Iberia 2035", "iberia-base", {
+			version_id: "v-8",
+			timesteps: LABELS,
+			component_counts: { [plural]: members.length },
+			status: "succeeded",
+			results_run_id: "run-1",
+		});
+		server.use(
+			getGetCapabilitiesMockHandler(capabilities("kept")),
+			getGetNetworkMockHandler(solvedNetwork),
+			getListNetworksMockHandler(networkPage([solvedNetwork])),
+			getListFrameworkComponentTypesMockHandler(
+				componentTypeSummaryPage([componentTypeSummary(type, plural)]),
+			),
+			getGetFrameworkComponentTypeMockHandler(
+				componentTypeDescription(type, plural, {
+					fields: [
+						field("bus", {
+							display_name: "Bus",
+							value_type: "string",
+							required: true,
+						}),
+					],
+				}),
+			),
+			getListComponentsMockHandler(
+				componentPage(members, { versionId: "v-8", outputs: SOLVED }),
+			),
+			getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+			getListRunsMockHandler(runPage([])),
+			getGetRunDerivedValuesMockHandler(derivedValues({})),
+			getQueryRunMeasuresMockHandler({
+				run_id: "run-1",
+				timesteps: LABELS,
+				group_by: ["component_type", "component"],
+				measures: [OPTIMAL_ENERGY, INSTALLED_ENERGY].map((id) => ({
+					name: id.replace("measure:", ""),
+					unit: "MWh",
+					dimensions: ["components"],
+					rows: [{ group, total: 88.889, values: null }],
+				})),
+				measures_computing: [],
+				measures_unavailable: [],
+			}),
+		);
+	}
+
+	test("the Store grid shows the energy capacities and none of the MW capacities", async () => {
+		// Arrange
+		arrangeStorage("Store", "stores", "battery");
+
+		// Act
+		await renderComponentGrid("stores");
+
+		// Assert
+		expect(await cell("battery", OPTIMAL_ENERGY)).toHaveTextContent("88.889");
+		expect(await cell("battery", INSTALLED_ENERGY)).toHaveTextContent("88.889");
+		expect(header(CAPACITY)).not.toBeInTheDocument();
+		expect(header(INSTALLED)).not.toBeInTheDocument();
+		const picker = await openPicker();
+		expect(
+			picker.queryByRole("checkbox", { name: "Show optimal_capacity" }),
+		).not.toBeInTheDocument();
+	});
+
+	test("the StorageUnit grid shows the energy capacities and offers the MW capacities", async () => {
+		// Arrange
+		arrangeStorage("StorageUnit", "storage_units", "hydro");
+
+		// Act
+		await renderComponentGrid("storage_units");
+
+		// Assert
+		expect(await cell("hydro", OPTIMAL_ENERGY)).toHaveTextContent("88.889");
+		expect(header(INSTALLED_ENERGY)).toBeInTheDocument();
+		const picker = await openPicker();
+		expect(
+			picker.getByRole("checkbox", { name: "Show optimal_capacity" }),
+		).toBeInTheDocument();
+	});
+
+	test("the Generator grid offers neither energy capacity", async () => {
+		// Arrange
+		arrange();
+
+		// Act
+		await renderComponentGrid();
+		const picker = await openPicker();
+
+		// Assert
+		expect(
+			picker.queryByRole("checkbox", { name: "Show optimal_energy_capacity" }),
+		).not.toBeInTheDocument();
 	});
 });

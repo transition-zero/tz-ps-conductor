@@ -8,7 +8,13 @@ import {
 	type DataGridEditorProps,
 	type PastedCell,
 } from "#/lib/data-grid";
+import { toDegrees } from "#/lib/display-unit";
 import { formatNumber } from "#/lib/format-number";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/ui/components/tooltip";
 import { readValue } from "./csv";
 import type { SeriesCells } from "./series-draft";
 
@@ -17,6 +23,7 @@ export type CellState = "held" | "fallback" | "empty" | "edited" | "invalid";
 export interface Cell {
 	text: string;
 	state: CellState;
+	radians?: string;
 }
 
 export interface TimestepRow {
@@ -29,6 +36,7 @@ export interface Column {
 	component: string;
 	held: readonly ExtendedFloat[] | undefined;
 	fallback: ExtendedFloat | undefined;
+	degrees?: boolean;
 }
 
 export const CELL_CLASSES: Record<CellState, string | undefined> = {
@@ -41,7 +49,7 @@ export const CELL_CLASSES: Record<CellState, string | undefined> = {
 };
 
 function cellOf(
-	{ held, fallback }: Column,
+	{ held, fallback, degrees }: Column,
 	index: number,
 	edited: string | undefined,
 ): Cell {
@@ -53,7 +61,13 @@ function cellOf(
 	}
 	const value = held?.[index];
 	if (value !== undefined) {
-		return { text: String(value), state: "held" };
+		return degrees === true && typeof value === "number"
+			? {
+					text: String(toDegrees(value)),
+					state: "held",
+					radians: String(value),
+				}
+			: { text: String(value), state: "held" };
 	}
 	return fallback === undefined
 		? { text: "", state: "empty" }
@@ -79,9 +93,7 @@ export function timestepRows(
 
 function shownText({ text, state }: Cell): string {
 	const value = Number(text);
-	return (state === "held" || state === "fallback") &&
-		text !== "" &&
-		Number.isFinite(value)
+	return state !== "invalid" && text !== "" && Number.isFinite(value)
 		? formatNumber(value)
 		: text;
 }
@@ -89,10 +101,17 @@ function shownText({ text, state }: Cell): string {
 export function ValueCell({ data, colDef }: DataGridCellProps<TimestepRow>) {
 	const cell =
 		colDef?.colId === undefined ? undefined : data?.cells[colDef.colId];
+	const shown = cell === undefined ? undefined : shownText(cell);
+	if (cell?.radians === undefined) {
+		return (
+			<span aria-invalid={cell?.state === "invalid" || undefined}>{shown}</span>
+		);
+	}
 	return (
-		<span aria-invalid={cell?.state === "invalid" || undefined}>
-			{cell === undefined ? undefined : shownText(cell)}
-		</span>
+		<Tooltip>
+			<TooltipTrigger render={<span />}>{shown}</TooltipTrigger>
+			<TooltipContent>{`${formatNumber(Number(cell.radians))} radians`}</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -109,6 +128,7 @@ export function SeriesCellEditor({
 	close,
 	cell,
 	range,
+	typed,
 }: DataGridEditorProps<TimestepRow>) {
 	const scope = useContext(SeriesEditContext);
 	if (scope === undefined) {
@@ -121,6 +141,7 @@ export function SeriesCellEditor({
 		<TextEditor
 			label={`${colId} at ${row.label}`}
 			initial={row.cells[colId]?.text ?? ""}
+			typed={typed}
 			numeric
 			cell={cell}
 			check={(text) => ({ value: text })}

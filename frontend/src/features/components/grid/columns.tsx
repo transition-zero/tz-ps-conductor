@@ -18,6 +18,7 @@ import {
 	type DataGridColumn,
 	startEditing,
 } from "#/lib/data-grid";
+import { displayUnit, inDegrees, toDegrees } from "#/lib/display-unit";
 import { plural } from "#/lib/format-number";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
@@ -65,6 +66,8 @@ export interface ViewContext {
 	// Output constants by component name, then attribute, for a grid whose rows hold
 	// inputs only. Where it is given, an output field reads from it and no row holds one.
 	outputs?: Readonly<Record<string, Readonly<Record<string, number>>>>;
+	// Field name -> a note for its column header's tooltip.
+	headerNotes?: Readonly<Record<string, string>>;
 }
 
 export interface GridContext extends ViewContext, EditContext {
@@ -129,6 +132,18 @@ function timestepsOf(
 	series: TypeSeries,
 ): number | undefined {
 	return key === undefined ? undefined : series[field.name]?.[key];
+}
+
+export function canAddSeries(
+	field: FieldDescription,
+	row: DraftRow,
+	series: TypeSeries,
+): boolean {
+	return (
+		isSeriesCapable(field) &&
+		row.status !== "deleted" &&
+		timestepsOf(field, row.key, series) === undefined
+	);
 }
 
 const seriesChip = (timesteps: number) => `series · ${displayValue(timesteps)}`;
@@ -329,9 +344,7 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 	if (
 		openSeries !== undefined &&
 		isEditing(context) &&
-		isSeriesCapable(field) &&
-		row.status !== "deleted" &&
-		timestepsOf(field, row.key, context.series) === undefined
+		canAddSeries(field, row, context.series)
 	) {
 		return (
 			<span className="flex w-full items-center gap-2">
@@ -341,6 +354,7 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 					size="icon-xs"
 					aria-label={`Add series for ${field.name} of ${row.key}`}
 					title="Add series"
+					data-enter-skips=""
 					onClick={(event) => {
 						event.stopPropagation();
 						openSeries(field, row);
@@ -444,7 +458,18 @@ function FieldValue({
 			</span>
 		);
 	}
-	const value = displayValue(data[field.name]);
+	const stored = data[field.name];
+	if (inDegrees(field) && typeof stored === "number") {
+		return (
+			<Tooltip>
+				<TooltipTrigger render={<span />}>
+					{displayValue(toDegrees(stored))}
+				</TooltipTrigger>
+				<TooltipContent>{`${displayValue(stored)} radians`}</TooltipContent>
+			</Tooltip>
+		);
+	}
+	const value = displayValue(stored);
 	const target = targetToken(field.references, context.tokens);
 	if (target === undefined) {
 		return <span>{value}</span>;
@@ -470,7 +495,8 @@ function headerSubtitle(
 ): string | undefined {
 	if (field.is_output) {
 		const kind = isStatisticName(field.name) ? "statistic" : "output";
-		return field.unit === null ? kind : `${field.unit} · ${kind}`;
+		const unit = displayUnit(field);
+		return unit === null ? kind : `${unit} · ${kind}`;
 	}
 	if (field.unit !== null) {
 		return field.unit;
@@ -730,6 +756,7 @@ export function componentColumns(
 				colId: field.name,
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
+				headerHint: context.headerNotes?.[field.name],
 				...(held === 0
 					? {}
 					: {

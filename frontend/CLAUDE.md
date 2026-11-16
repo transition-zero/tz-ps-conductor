@@ -233,7 +233,7 @@ them is a review finding. Paths are under `src/`.
 | Saving a `Blob` as a file | `saveFile` | `lib/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
-| A read-only grid of values, as tall as its rows up to ten, then scrolling; a column of values scaled by a divisor or formatted its own way, sorted by number, or of a key with a gap as "—"; a grid of values by shape, by component or by timestep, whose value over both shows a chosen component's timesteps | `ValuesGrid`, `valueColumn`, `keyColumn`, `ShapedGrid` | `features/runs/cells` |
+| A read-only grid of values, as tall as its rows up to ten, then scrolling; a column of values scaled by a divisor or formatted its own way, sorted by number, or of a key with a gap as "—"; a grid of values by shape, by component or by timestep, whose value over both shows a chosen component's timesteps; `compact` narrows a value column to 120 px and a key column to 150 px; `headerHint` is a header's tooltip | `ValuesGrid`, `valueColumn`, `keyColumn`, `ShapedGrid` | `features/runs/cells` |
 | A value or gap as text, a column's unit scaled with k, M, G or T (only `W`, `Wh` and `currency`), and a CSV of text and values in base units | `formatCell`, `scaleFor`, `writeCsv` | `features/runs/cells` |
 | A small inline table of values, for a preview beside an editor | `CellsTable` | `features/runs/cells` |
 | A grid's cells as text, in the order it shows them, once it has rendered (tests) | `findGrid`, `headersOf`, `rowsOf` | `test/grid-text` |
@@ -408,6 +408,11 @@ its description, light and dark where the theme matters, at 1440x860. Take them 
 `https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/pr-<number>/<file>.png?raw=true`,
 because raw links do not render while the repository is private. Retake them when a
 change alters a screen.
+
+**A commit to `pr-assets` runs the hooks, never `--no-verify`.** TruffleHog skips binary
+PNGs, so the hook guards nothing there; what protects the repository is the screen
+itself. Take screenshots only against a local or stub API with scratch storage, never a
+deployed one, and look at each image before committing it.
 
 ## Style
 

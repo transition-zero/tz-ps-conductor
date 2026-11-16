@@ -56,11 +56,14 @@ HELD = "supply"
 EVERY_MEASURE = (
     "optimal_capacity",
     "installed_capacity",
+    "optimal_energy_capacity",
+    "installed_energy_capacity",
     "supply",
     "withdrawal",
     "capex",
     "opex",
     "revenue",
+    "load_weighted_price",
 )
 
 

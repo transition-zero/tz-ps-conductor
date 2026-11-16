@@ -8,9 +8,12 @@ import importlib.metadata
 import logging
 import logging.handlers
 import re
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import override
 
+import pypsa
 import pytest
 from pydantic import ValidationError
 from tz_ps_ports import LIBRARY_LOGGER_ENTRY_POINT_GROUP, set_log_context
@@ -20,6 +23,7 @@ from tz_ps_composer.logging_config import (
     LoggingConfig,
     clear_logging_handlers,
     configure_forwarded_logging,
+    configure_log_export,
     configure_logging,
 )
 
@@ -342,3 +346,118 @@ class TestForwardedLogging:
 
         # Assert
         assert [record.getMessage() for record in forwarded] == ["a declared library's warning"]
+
+
+_UNROUTED_LOGGER_NAME = "tz_test_unrouted"
+
+
+class _CollectingHandler(logging.Handler):
+    def __init__(self, messages: list[str]) -> None:
+        super().__init__()
+        self._messages = messages
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        self._messages.append(record.getMessage())
+
+
+@contextmanager
+def _start_from_a_bare_root() -> Iterator[logging.Logger]:
+    """The root as a process starts it. pytest's handlers alone make ``logging.basicConfig``
+    do nothing, and pytest adds them for each phase, so a fixture cannot take them off."""
+    root = logging.getLogger()
+    handlers, level = root.handlers, root.level
+    root.handlers = []
+    root.setLevel(logging.WARNING)
+    try:
+        yield root
+    finally:
+        root.handlers = handlers
+        root.setLevel(level)
+
+
+class TestRootLogger:
+    def test_a_network_built_after_configuring_leaves_only_our_handlers_on_the_root(
+        self, tmp_path: Path
+    ) -> None:
+        with _start_from_a_bare_root() as root:
+            # Arrange
+            _configure_a_file_at_info(tmp_path)
+
+            # Act
+            pypsa.Network()
+
+            # Assert
+            assert root.handlers == logging.getLogger(_LOGGER_NAME).handlers
+
+    def test_an_unrouted_info_after_a_network_is_built_does_not_reach_stderr(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with _start_from_a_bare_root():
+            # Arrange
+            _configure_a_file_at_info(tmp_path)
+            pypsa.Network()
+
+            # Act
+            logging.getLogger(_UNROUTED_LOGGER_NAME).info("an unrouted detail")
+
+        # Assert
+        assert "an unrouted detail" not in capsys.readouterr().err
+
+    def test_an_unrouted_warning_reaches_the_file_in_our_format(self, tmp_path: Path) -> None:
+        with _start_from_a_bare_root():
+            # Arrange
+            log_path = _configure_a_file_at_info(tmp_path)
+
+            # Act
+            logging.getLogger(_UNROUTED_LOGGER_NAME).warning("an unrouted warning")
+
+        # Assert
+        line = f"{_OUR_TIMESTAMP} WARNING {_UNROUTED_LOGGER_NAME} an unrouted warning"
+        assert re.fullmatch(line, log_path.read_text(encoding="utf-8").strip())
+
+    def test_an_unrouted_info_does_not_reach_the_file_whatever_the_roots_level(
+        self, tmp_path: Path
+    ) -> None:
+        with _start_from_a_bare_root() as root:
+            # Arrange
+            root.setLevel(logging.DEBUG)
+            log_path = _configure_a_file_at_info(tmp_path)
+
+            # Act
+            logging.getLogger(_UNROUTED_LOGGER_NAME).info("an unrouted detail")
+
+        # Assert
+        assert log_path.read_text(encoding="utf-8") == ""
+
+    def test_an_export_added_after_configuring_takes_an_unrouted_warning_until_it_is_removed(
+        self, tmp_path: Path
+    ) -> None:
+        exported: list[str] = []
+        export = _CollectingHandler(exported)
+        with _start_from_a_bare_root():
+            # Arrange
+            _configure_a_file_at_info(tmp_path)
+
+            # Act
+            configure_log_export(export)
+            logging.getLogger(_UNROUTED_LOGGER_NAME).warning("exported")
+            configure_log_export(None)
+            logging.getLogger(_UNROUTED_LOGGER_NAME).warning("not exported")
+
+        # Assert
+        assert exported == ["exported"]
+
+    def test_a_solve_process_keeps_only_its_forwarding_handler_on_the_root(
+        self, tmp_path: Path
+    ) -> None:
+        with _start_from_a_bare_root() as root:
+            # Arrange
+            _configure_a_file_at_info(tmp_path)
+
+            # Act
+            configure_forwarded_logging(LoggingConfig(), lambda record: None)
+            pypsa.Network()
+
+            # Assert
+            assert [type(handler).__name__ for handler in root.handlers] == ["_ForwardingHandler"]

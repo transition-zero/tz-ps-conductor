@@ -5,8 +5,15 @@ import hashlib
 import itertools
 import json
 import math
-from collections import defaultdict
-from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Coroutine,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
@@ -61,11 +68,14 @@ from tz_ps_models import (
     JobStatus,
     NetworkImport,
     NetworkNoSeries,
+    NetworkOrder,
     NetworkRecord,
     NetworkRef,
     NetworkStatus,
+    NetworkSummary,
     Outcome,
     ParameterType,
+    PartYearInvestment,
     ProjectRecord,
     ReferenceStrength,
     Run,
@@ -87,6 +97,8 @@ from tz_ps_models import (
     list_negative_capacities,
     validate_storable_text,
 )
+from tz_ps_models.float_array import normalise_metadata_value
+from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
 from tz_ps_runner import Runner
@@ -149,7 +161,9 @@ from tz_ps_composer.version_comparison import (
     DerivedValueComparison,
     FieldChange,
     SeriesComparison,
+    SnapshotWeightingsComparison,
     VersionComparison,
+    WeightingSummary,
 )
 from tz_ps_http import schemas
 from tz_ps_http.comparisons import RunReading, build_run_comparison
@@ -263,10 +277,6 @@ def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
     return "" if project == UNASSIGNED_PROJECT_TOKEN else project
 
 
-def serialize_project_name(name: str) -> str:
-    return UNASSIGNED_PROJECT_TOKEN if name == "" else name
-
-
 RunnerDep = Annotated[Runner, Depends(get_runner_dependency)]
 WarehouseDep = Annotated[Warehouse, Depends(get_warehouse_dependency)]
 SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging_space_dependency)]
@@ -369,7 +379,7 @@ def create_project(
 ) -> schemas.Project:
     project = projects.create(body.name, body.description)
     response.headers["Location"] = _build_path("projects", serialize_project_name(project.name))
-    return _build_project_resource(project.record, [])
+    return _build_project_resource(project.record)
 
 
 @router.get(
@@ -386,14 +396,8 @@ def list_projects(
     offset: PageOffset = 0,
     sort: schemas.ProjectSort = schemas.ProjectSort.NAME,
 ) -> schemas.ProjectPage:
-    networks_by_project: defaultdict[str, list[NetworkRecord]] = defaultdict(list)
-    for network in projects.list_network_records():
-        networks_by_project[network.key.project].append(network)
     by_name = sorted(
-        (
-            _build_project_resource(record, networks_by_project[record.project.name])
-            for record in projects.list_project_records()
-        ),
+        (_build_project_resource(record) for record in projects.list_project_records()),
         key=lambda project: project.name,
     )
     if sort is schemas.ProjectSort.LAST_UPDATED_FIRST:
@@ -414,9 +418,7 @@ def list_projects(
     tags=["projects"],
 )
 def get_project(project: ProjectSegment, projects: ProjectsDep) -> schemas.Project:
-    return _build_project_resource(
-        projects.get_project_record(project), projects.get(project).list_network_records()
-    )
+    return _build_project_resource(projects.get_project_record(project))
 
 
 @router.patch(
@@ -442,7 +444,7 @@ def update_project(
         response.headers["Content-Location"] = _build_path(
             "projects", serialize_project_name(found.name)
         )
-    return _build_project_resource(found.record, found.list_network_records())
+    return _build_project_resource(found.record)
 
 
 @router.delete(
@@ -460,18 +462,14 @@ def delete_project(project: ProjectSegment, projects: ProjectsDep, cascade: bool
     projects.get(project).delete(cascade=cascade)
 
 
-def _build_project_resource(
-    record: ProjectRecord, networks: Sequence[NetworkRecord]
-) -> schemas.Project:
+def _build_project_resource(record: ProjectRecord) -> schemas.Project:
     return schemas.Project(
         name=serialize_project_name(record.project.name),
         description=record.project.description,
         created_at=record.created_at,
         updated_at=record.updated_at,
-        network_count=len(networks),
-        last_updated_at=max(
-            [record.updated_at, *(network.version.created_at for network in networks)]
-        ),
+        network_count=record.network_count,
+        last_updated_at=record.last_updated_at,
     )
 
 
@@ -529,6 +527,12 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
     return schemas.NetworkPage(items=[_build_network_resource(record) for record in newest_first])
 
 
+_NETWORK_ORDERS = {
+    schemas.NetworkSort.NAME: NetworkOrder.NAME,
+    schemas.NetworkSort.LAST_UPDATED_FIRST: NetworkOrder.LAST_UPDATED_FIRST,
+}
+
+
 @router.get(
     "/networks",
     operation_id="list_all_networks",
@@ -547,20 +551,16 @@ def list_all_networks(
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
 ) -> schemas.NetworkSummaryPage:
-    by_key = sorted(
-        projects.list_network_records(),
-        key=lambda record: (serialize_project_name(record.key.project), record.key.name),
-    )
-    if sort is schemas.NetworkSort.LAST_UPDATED_FIRST:
-        by_key.sort(key=lambda record: record.version.created_at, reverse=True)
-    page = by_key[offset : offset + limit]
+    page = projects.list_network_summaries(_NETWORK_ORDERS[sort], limit=limit, offset=offset)
     unfinished = {
         key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
-        for key, status in runner.read_unfinished_run_statuses(page).items()
+        for key, status in runner.read_unfinished_run_statuses(page.items).items()
     }
     return schemas.NetworkSummaryPage(
-        items=[_build_network_summary(record, unfinished.get(record.key)) for record in page],
-        total=len(by_key),
+        items=[
+            _build_network_summary(summary, unfinished.get(summary.key)) for summary in page.items
+        ],
+        total=page.total,
         limit=limit,
         offset=offset,
     )
@@ -655,7 +655,9 @@ def _update_network_description(
         "Replace the network's time axis, saving a new version, while it holds no input "
         "series. While it holds any, every change is refused; an output a solve wrote does "
         "not count, and the results of the previous version are dropped, as they are for "
-        "any other edit. The axis it already holds writes nothing."
+        "any other edit. The axis it already holds writes nothing. A new axis weighs each "
+        "snapshot 1 unless `snapshot_weightings` names other values; with the axis already "
+        "held, they replace its weightings."
     ),
 )
 def write_network_timesteps(
@@ -674,6 +676,11 @@ def write_network_timesteps(
             title="replace timesteps",
             description=_build_request_note(request),
             expected_version_id=if_match,
+            snapshot_weightings=(
+                None
+                if body.snapshot_weightings is None
+                else _build_weighting_values(body.snapshot_weightings)
+            ),
         )
     _set_etag(response, info.version_id)
     return _build_version_resource(info)
@@ -710,6 +717,72 @@ def write_network_constraints(
         )
     _set_etag(response, info.version_id)
     return _build_version_resource(info)
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/snapshot-weightings",
+    operation_id="get_network_snapshot_weightings",
+    response_model=schemas.NetworkSnapshotWeightings,
+    responses=schemas.build_problem_responses(404, 500, 503),
+    tags=["networks"],
+    description=(
+        "Every snapshot weighting the network's framework declares, with one value for "
+        "each snapshot."
+    ),
+)
+def get_network_snapshot_weightings(
+    project: ProjectSegment, name: NetworkNameSegment, response: Response, projects: ProjectsDep
+) -> schemas.NetworkSnapshotWeightings:
+    network = _get_network_without_series_values(project, name, projects)
+    version_id = _get_version_id(network)
+    _set_etag(response, version_id)
+    return schemas.NetworkSnapshotWeightings(
+        version_id=version_id,
+        weightings={
+            weighting: list(values) for weighting, values in network.snapshot_weightings.items()
+        },
+    )
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/snapshot-weightings",
+    operation_id="write_network_snapshot_weightings",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's snapshot weightings with the set sent, saving a new version. "
+        "A weighting left out is 1 at every snapshot. The results of the previous version "
+        "are dropped, as they are for any other edit. The weightings it already holds write "
+        "nothing."
+    ),
+)
+def write_network_snapshot_weightings(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.SnapshotWeightings,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_snapshot_weightings(
+            name,
+            _build_weighting_values(body.weightings),
+            title="replace snapshot weightings",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+def _build_weighting_values(sent: schemas.WeightingValuesByName) -> dict[str, list[float]]:
+    return {
+        weighting: [normalise_metadata_value(value) for value in values]
+        for weighting, values in sent.items()
+    }
 
 
 @router.put(
@@ -872,13 +945,14 @@ def preview_network_expression(
 @router.post(
     "/projects/{project}/networks/{name}/timesteps:slice",
     operation_id="slice_network_timesteps",
-    response_model=schemas.NetworkVersion,
+    response_model=schemas.TimestepsSliceWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
     tags=["networks"],
     description=(
-        "Keep only the timesteps named, in axis order, and cut every series to them, "
-        "saving one new version that holds no results. Keeping every label writes "
-        "nothing."
+        "Keep only the timesteps named, in axis order, and cut every series and snapshot "
+        "weighting to them, saving one new version that holds no results. Keeping every "
+        "label writes nothing. `warnings` names what the version answered holds that a "
+        "solve may not expect."
     ),
 )
 def slice_network_timesteps(
@@ -889,18 +963,30 @@ def slice_network_timesteps(
     response: Response,
     projects: ProjectsDep,
     if_match: IfMatch = None,
-) -> schemas.NetworkVersion:
-    holder = projects.get(project)
+) -> schemas.TimestepsSliceWrite:
     with _validate_if_match(if_match):
-        info = holder.slice_timesteps(
+        sliced = projects.get(project).slice_timesteps(
             name,
             body.keep,
             title="slice timesteps",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
-    _set_etag(response, info.version_id)
-    return _build_version_resource(info)
+    _set_etag(response, sliced.version.version_id)
+    return schemas.TimestepsSliceWrite(
+        **_build_version_resource(sliced.version).model_dump(),
+        warnings=_list_part_year_warnings(sliced.part_year_investment),
+    )
+
+
+def _list_part_year_warnings(found: PartYearInvestment | None) -> list[schemas.WriteWarning]:
+    if found is None:
+        return []
+    return [
+        schemas.WriteWarning(
+            type="part-year-investment", location=found.location, message=found.message
+        )
+    ]
 
 
 @router.delete(
@@ -1556,6 +1642,7 @@ def _build_comparison_resource(comparison: VersionComparison) -> schemas.Network
         series=_build_series_comparison(comparison.series),
         constraints=_build_constraint_comparison(comparison.constraints),
         derived_values=_build_derived_value_comparison(comparison.derived_values),
+        snapshot_weightings=_build_snapshot_weightings_comparison(comparison.snapshot_weightings),
         summary=schemas.ComparisonSummary(
             added=sum(len(compared.added) for compared in components.values()),
             removed=sum(len(compared.removed) for compared in components.values()),
@@ -1597,6 +1684,33 @@ def _build_derived_value_comparison(
             )
             for changed in compared.changed
         ],
+    )
+
+
+def _build_snapshot_weightings_comparison(
+    compared: SnapshotWeightingsComparison,
+) -> schemas.SnapshotWeightingsComparison:
+    return schemas.SnapshotWeightingsComparison(
+        changed=compared.changed,
+        weightings=[
+            schemas.ComparedWeighting(
+                name=weighting.name,
+                changed=weighting.changed,
+                from_summary=_build_weighting_summary(weighting.from_summary),
+                to_summary=_build_weighting_summary(weighting.to_summary),
+            )
+            for weighting in compared.weightings
+        ],
+    )
+
+
+def _build_weighting_summary(summary: WeightingSummary) -> schemas.WeightingSummary:
+    return schemas.WeightingSummary(
+        values=[
+            schemas.WeightingValue(value=held.value, snapshots=held.snapshots)
+            for held in summary.values
+        ],
+        other_snapshots=summary.other_snapshots,
     )
 
 
@@ -1681,7 +1795,9 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         description=record.description,
         constraints=[_build_constraint_resource(held) for held in record.constraints],
         derived_values=[_build_derived_value_resource(held) for held in record.derived_values],
-        component_counts=_count_components_by_url_token(record),
+        component_counts=_count_components_by_url_token(
+            record.framework_name, record.component_counts
+        ),
     )
 
 
@@ -1692,19 +1808,21 @@ _UNFINISHED_RUN_STATUS_BY_JOB_STATUS = {
 
 
 def _build_network_summary(
-    record: NetworkRecord, unfinished_run_status: schemas.UnfinishedRunStatus | None
+    summary: NetworkSummary, unfinished_run_status: schemas.UnfinishedRunStatus | None
 ) -> schemas.NetworkSummary:
     return schemas.NetworkSummary(
-        project=serialize_project_name(record.key.project),
-        name=record.key.name,
-        framework=record.framework_name,
-        created_at=record.created_at,
-        updated_at=record.version.created_at,
-        version_id=record.version.version_id,
-        status=record.version.status,
+        project=serialize_project_name(summary.key.project),
+        name=summary.key.name,
+        framework=summary.framework_name,
+        created_at=summary.created_at,
+        updated_at=summary.updated_at,
+        version_id=summary.version_id,
+        status=summary.status,
         unfinished_run_status=unfinished_run_status,
-        component_counts=_count_components_by_url_token(record),
-        snapshot_count=len(record.timesteps),
+        component_counts=_count_components_by_url_token(
+            summary.framework_name, summary.component_counts
+        ),
+        snapshot_count=summary.snapshot_count,
     )
 
 
@@ -1720,11 +1838,13 @@ def _build_derived_value_resource(held: DerivedValue) -> schemas.DerivedValue:
     return schemas.DerivedValue.model_validate(held.model_dump())
 
 
-def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:
-    spellings = ComponentTypeSpellings.find_for_framework(record.framework_name)
+def _count_components_by_url_token(
+    framework_name: str, component_counts: dict[str, int]
+) -> dict[str, int]:
+    spellings = ComponentTypeSpellings.find_for_framework(framework_name)
     if spellings is None:
         return {}
-    return spellings.count_by_url_token(record.component_counts)
+    return spellings.count_by_url_token(component_counts)
 
 
 # -- components --------------------------------------------------------------
@@ -1775,15 +1895,21 @@ def _find_curve_failures(
     return ()
 
 
-@router.post(
-    "/projects/{project}/networks/{name}/components/{type}",
-    operation_id="create_component",
-    status_code=status.HTTP_201_CREATED,
-    response_model=schemas.ComponentWrite,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
-    tags=["components"],
-    description="Append one component to the network and save a new version.",
-)
+class _JsonBodyRoute(APIRoute):
+    """Refuses a body that is not JSON before FastAPI decodes it, which it does ahead of
+    any dependency."""
+
+    @override
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def run_validated_handler(request: Request) -> Response:
+            _validate_media_type(request)
+            return await handler(request)
+
+        return run_validated_handler
+
+
 def create_component(
     project: ProjectSegment,
     name: NetworkNameSegment,
@@ -1821,9 +1947,26 @@ def create_component(
     return schemas.ComponentWrite(
         version_id=info.version_id,
         component=_build_component_body(component, spellings),
-        warnings=[*_list_reference_warnings(network), *_list_capacity_warnings([component])],
+        warnings=[
+            *_list_reference_warnings(network, written=[component], removed=[]),
+            *_list_capacity_warnings([component]),
+        ],
         removed=[],
     )
+
+
+router.add_api_route(
+    "/projects/{project}/networks/{name}/components/{type}",
+    create_component,
+    methods=["POST"],
+    operation_id="create_component",
+    status_code=status.HTTP_201_CREATED,
+    response_model=schemas.ComponentWrite,
+    responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 503),
+    tags=["components"],
+    description="Append one component to the network and save a new version.",
+    route_class_override=_JsonBodyRoute,
+)
 
 
 @router.delete(
@@ -1871,7 +2014,7 @@ def delete_component(
     return schemas.ComponentWrite(
         version_id=info.version_id,
         component=None,
-        warnings=_list_reference_warnings(network),
+        warnings=_list_reference_warnings(network, written=[], removed=removed),
         removed=[
             _build_removed_component(component.component_type, component.name, spellings)
             for component in removed
@@ -1894,7 +2037,13 @@ def _build_delete_title(url_token: str, component_name: str, referrers: int) -> 
     return f"{title} and {referrers} referrer{'' if referrers == 1 else 's'}"
 
 
-def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
+def _list_reference_warnings(
+    network: Network, *, written: list[ComponentModel], removed: list[ComponentModel]
+) -> list[schemas.WriteWarning]:
+    """Only the dangling references a write caused: those its written components hold, and
+    those that name a component it removed."""
+    held = {(component.component_type, component.name) for component in written}
+    gone = {(component.component_type.strip().lower(), component.name) for component in removed}
     return [
         schemas.WriteWarning(
             type="unresolved-advisory-reference",
@@ -1903,6 +2052,13 @@ def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
         )
         for unresolved in network.list_unresolved_references()
         if unresolved.strength is ReferenceStrength.ADVISORY
+        and (
+            (unresolved.component_type, unresolved.name) in held
+            or any(
+                (target.strip().lower(), unresolved.value) in gone
+                for target in unresolved.target_types
+            )
+        )
     ]
 
 
@@ -2162,7 +2318,9 @@ def _build_batch_write(
         version_id=version_id,
         components=edits.components,
         warnings=[
-            *_list_reference_warnings(network),
+            *_list_reference_warnings(
+                network, written=edits.list_written_components(), removed=edits.list_removed()
+            ),
             *_list_capacity_warnings(edits.list_written_components()),
         ],
         removed=edits.removed,
@@ -2190,6 +2348,7 @@ class _ComponentEdits:
         self._network = network
         self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
         self._deleted: list[tuple[int, str, str]] = []
+        self._removed: list[ComponentModel] = []
         self.components: list[schemas.ComponentBody | None] = []
         self.removed: list[schemas.RemovedComponent] = []
         self.written_by: dict[tuple[str, str], int] = {}
@@ -2225,6 +2384,14 @@ class _ComponentEdits:
             for component in held
             if component is not None
             and component != self._loaded.get((component.component_type, component.name))
+        ]
+
+    def list_removed(self) -> list[ComponentModel]:
+        """Only those the network held before the batch."""
+        return [
+            component
+            for component in self._removed
+            if (component.component_type, component.name) in self._loaded
         ]
 
     def validate_no_required_referrers(self) -> None:
@@ -2266,6 +2433,7 @@ class _ComponentEdits:
             removed = self._network.remove_component_and_dependents(held.component_type, held.name)
         else:
             removed = [self._network.remove_component(held.component_type, held.name)]
+        self._removed.extend(removed)
         for component in removed:
             self.written_by.pop((component.component_type, component.name), None)
             self._deleted.append((index, component.component_type, component.name))
@@ -3056,6 +3224,9 @@ def _build_measure_description(measure: Measure, framework: str) -> schemas.Meas
         description=measure.description,
         unit=measure.get_unit(framework),
         dimensions=[Dimension(held) for held in measure.dimensions],
+        component_types=(
+            None if measure.component_types is None else sorted(measure.component_types)
+        ),
     )
 
 
@@ -3405,6 +3576,7 @@ def _build_import_resource(
             )
             for warning in (outcome.warnings if outcome else ())
         ],
+        dropped_warnings=outcome.dropped_warnings if outcome else 0,
     )
 
 

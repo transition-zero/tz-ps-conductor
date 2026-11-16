@@ -526,6 +526,7 @@ export function networkImport(
 		load_failure_reason: null,
 		network: null,
 		warnings: [],
+		dropped_warnings: 0,
 		...overrides,
 	};
 }
@@ -584,6 +585,7 @@ export function measureDescription(
 	unit: string,
 	dimensions: MeasureDescription["dimensions"],
 	description: string,
+	componentTypes: string[] | null = null,
 ): MeasureDescription {
 	return {
 		name,
@@ -591,6 +593,7 @@ export function measureDescription(
 		description,
 		unit,
 		dimensions,
+		component_types: componentTypes,
 	};
 }
 
@@ -610,6 +613,20 @@ export function pypsaMeasures(): FrameworkMeasures {
 				"MW",
 				each,
 				"The capacity each component had before the solve.",
+			),
+			measureDescription(
+				"optimal_energy_capacity",
+				"MWh",
+				each,
+				"The energy capacity the solve chose for each store and storage unit.",
+				["StorageUnit", "Store"],
+			),
+			measureDescription(
+				"installed_energy_capacity",
+				"MWh",
+				each,
+				"The energy capacity each store and storage unit had before the solve.",
+				["StorageUnit", "Store"],
 			),
 			measureDescription(
 				"supply",
@@ -641,6 +658,13 @@ export function pypsaMeasures(): FrameworkMeasures {
 				overTime,
 				"What each component earned at the market price in each timestep.",
 			),
+			measureDescription(
+				"load_weighted_price",
+				"currency/MWh",
+				each,
+				"Each bus's price over the horizon, weighted at each timestep by the objective weighting and by all that the bus withdraws.",
+				["Bus"],
+			),
 		],
 		built_ins: [
 			measureDescription(
@@ -665,7 +689,7 @@ export function pypsaMeasures(): FrameworkMeasures {
 				"total_timestep_weight",
 				"unitless",
 				[],
-				"The sum of the timestep weightings.",
+				"The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.",
 			),
 			measureDescription(
 				"objective",

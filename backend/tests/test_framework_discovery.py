@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 _BACKEND = Path(__file__).parents[1]
 
 # The pytest process has tz_ps_pypsa imported and registered already, so a check about a
@@ -72,10 +74,6 @@ _PRELUDE = textwrap.dedent(
     """
 )
 
-# A limit, not an expected duration: the slowest child imports pypsa and reads a netCDF
-# file in a few seconds. It turns a discovery that deadlocks into a failure, not a hang.
-_CHILD_TIMEOUT_SECONDS = 60
-
 
 def _in_a_fresh_process(code: str, config: dict[str, object] | Path | None = None) -> str:
     # TZ_PS_COMPOSER_CONFIG takes either JSON or a path to a JSON file.
@@ -87,7 +85,7 @@ def _in_a_fresh_process(code: str, config: dict[str, object] | Path | None = Non
         text=True,
         cwd=_BACKEND,
         env=env,
-        timeout=_CHILD_TIMEOUT_SECONDS,
+        timeout=TIMEOUT_SECONDS,
     )
     assert result.returncode == 0, result.stderr
     return result.stdout.strip()

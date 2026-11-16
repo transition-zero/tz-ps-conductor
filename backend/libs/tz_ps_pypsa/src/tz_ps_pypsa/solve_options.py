@@ -36,6 +36,7 @@ HIGHS_SOLVER_OPTIONS = (
     "mip_feasibility_tolerance",
     "mip_abs_gap",
     "random_seed",
+    "qp_regularization_value",
 )
 """The HiGHS options a run may set by name. Each only tunes the solve: none names a file,
 the log, the clock or the process, and none repeats an option declared below. A raw option

@@ -106,11 +106,15 @@ addopts = ["--import-mode=importlib"]
 norecursedirs = ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}", "mutants"]
 markers = [
     "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
-    "pypsa_coverage: runs a PyPSA coverage port; skipped unless --pypsa-coverage is given",
+    "pypsa_coverage: runs a PyPSA coverage notebook; skipped unless --pypsa-coverage is given",
+    "pypsa_weightings: a PyPSA coverage notebook that CI's pypsa-weightings job runs (see tests/test_examples_notebooks.py)",
     "calliope: a Calliope test, run by CI's Calliope shard alone (see conftest.py)",
     "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
     "memory: bounds what an operation holds in memory; CI runs it nightly, not on a pull request",
     "mutation_kit: tests the mutation kit; CI runs it weekly in mutation-tests.yml",
+    "python_only: an acceptance scenario for the Python API only; skipped under ACCEPTANCE_PROTOCOL=http",
+    "http_only: an acceptance scenario for the HTTP API only; skipped under ACCEPTANCE_PROTOCOL=python",
+    "own_server: an acceptance scenario that starts its own server on a warehouse it names",
 ]
 
 [tool.ruff]
@@ -452,6 +456,7 @@ source = [
     "tz_ps_workflow",
 ]
 branch = true
+parallel = true
 # On Python 3.14 coverage.py defaults to sys.monitoring, whose Python callbacks analyse
 # each new code object as it first runs. tracemalloc counts that, so a memory test's
 # bound (tests/test_solve_memory.py) measured coverage.py, not the code under test.

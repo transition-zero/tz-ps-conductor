@@ -64,6 +64,7 @@ import {
 	useColumnChoice,
 } from "./grid/column-chooser";
 import {
+	canAddSeries,
 	componentColumns,
 	DRAFT_ROW_CLASSES,
 	exportedRow,
@@ -73,17 +74,20 @@ import {
 import { draftEdits } from "./grid/draft-edits";
 import {
 	defaultColumns,
+	defaultOutputs,
 	gridFields,
 	inDeclaredOrder,
 	isSeriesCapable,
 	NO_SERIES,
 	referenceTargets,
+	zeroCostNotes,
 } from "./grid/grid-fields";
 import { GridScopeContext } from "./grid/grid-scope";
 import { outputKeysOf, outputsBeside } from "./grid/output-values";
 import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
 import { SetCellsDialog } from "./grid/set-cells-dialog";
 import {
+	defaultStatistics,
 	useStatisticFields,
 	useStatisticValues,
 	withStatistics,
@@ -229,6 +233,7 @@ export function ComponentTypeGridPage({
 	const runId = solved ? (networkRead.results_run_id ?? undefined) : undefined;
 	const statisticFields = useStatisticFields(
 		framework,
+		description.component_type,
 		networkRead.derived_values,
 	);
 	const gridded = useMemo(
@@ -270,11 +275,10 @@ export function ComponentTypeGridPage({
 					{ series, tokens },
 					true,
 				),
-				...allFields
-					.filter((field) => field.is_output && field.default_rank !== null)
-					.map((field) => field.name),
+				...defaultOutputs(allFields, bodies),
+				...defaultStatistics(description.component_type),
 			]),
-		[fields, allFields, bodies, gridWidth, series, tokens],
+		[fields, allFields, bodies, gridWidth, series, tokens, description],
 	);
 	const [chosen, choose] = useColumnChoice(
 		framework,
@@ -317,6 +321,13 @@ export function ComponentTypeGridPage({
 		choose(next);
 	};
 	const [adding, setAdding] = useState(add);
+	const [addSeen, setAddSeen] = useState(add);
+	if (add !== addSeen) {
+		setAddSeen(add);
+		if (add) {
+			setAdding(true);
+		}
+	}
 	const [importing, setImporting] = useState<{
 		dropped: FileDrop | undefined;
 	}>();
@@ -395,7 +406,30 @@ export function ComponentTypeGridPage({
 			selectedRows.length > 0
 				? selectedRows
 				: rows.filter((row) => ids.has(row.key) && row.status !== "deleted");
+		const [rowId] = range.rowIds;
+		const [colId] = range.colIds;
+		const row =
+			range.rowIds.length === 1
+				? rows.find((one) => one.key === rowId)
+				: undefined;
+		const field =
+			range.colIds.length === 1
+				? fields.find((one) => one.name === colId)
+				: undefined;
+		const addSeries =
+			row !== undefined &&
+			field !== undefined &&
+			canAddSeries(field, row, shownSeries)
+				? [
+						{
+							label: "Add series",
+							icon: <ChartLineIcon />,
+							onSelect: () => openSeries(field, row),
+						},
+					]
+				: [];
 		return [
+			...addSeries,
 			{
 				label: "Set selected cells…",
 				icon: <CursorTextIcon />,
@@ -427,6 +461,10 @@ export function ComponentTypeGridPage({
 		[selectedRows, costField, costLength, series],
 	);
 
+	const headerNotes = useMemo(
+		() => zeroCostNotes(allFields, bodies, series),
+		[allFields, bodies, series],
+	);
 	const gridContext = useMemo<GridContext>(
 		() => ({
 			project,
@@ -439,6 +477,7 @@ export function ComponentTypeGridPage({
 			series: shownSeries,
 			unsaved,
 			outputs: shownOutputs,
+			headerNotes,
 			openSeries,
 			...edits,
 			writeCells,
@@ -456,6 +495,7 @@ export function ComponentTypeGridPage({
 			shownSeries,
 			unsaved,
 			shownOutputs,
+			headerNotes,
 			openSeries,
 			edits,
 			writeCells,
@@ -675,8 +715,9 @@ export function ComponentTypeGridPage({
 						setSourced(undefined);
 						if (add) {
 							void navigate({
-								to: "/projects/$project/networks/$name",
-								params: { project, name: network },
+								to: "/projects/$project/networks/$name/components/$type",
+								params: { project, name: network, type },
+								search: ({ add: _, ...rest }) => rest,
 								replace: true,
 							});
 						}

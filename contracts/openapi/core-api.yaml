@@ -520,6 +520,36 @@ components:
             alone; null on every other version. A file-backed warehouse keeps no
             genealogy and reports null.
 
+    TimestepsSliceWrite:
+      type: object
+      required: [version_id, version_number, title, created_at, warnings]
+      description: A `NetworkVersion`, with what the slice warns about.
+      properties:
+        version_id: {type: string}
+        version_number: {type: integer}
+        title: {type: string}
+        description: {type: string}
+        created_at: {type: string, format: date-time}
+        parent_version_id: {type: [string, 'null']}
+        authoring_run_id: {type: [string, 'null']}
+        restored_from: {type: [string, 'null']}
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+        copied_from:
+          oneOf:
+            - $ref: '#/components/schemas/CopiedFrom'
+            - type: 'null'
+        warnings:
+          type: array
+          items: {$ref: '#/components/schemas/WriteWarning'}
+          description: |
+            What the version answered holds that a solve may not expect.
+            `part-year-investment`, located at `snapshot_weightings.objective`: the
+            objective weighting sums to less than a year's 8760 hours while a
+            component holds an `overnight_cost`, so a solve charges that cost for
+            those hours only.
+
     NetworkSeriesWrite:
       type: object
       required: [version_id, version_number, title, created_at, created, changed, unchanged]
@@ -683,7 +713,16 @@ components:
     NetworkVersionComparison:
       type: object
       required:
-        [from, to, timesteps, description, components, series, constraints, derived_values, summary]
+        - from
+        - to
+        - timesteps
+        - description
+        - components
+        - series
+        - constraints
+        - derived_values
+        - snapshot_weightings
+        - summary
       description: |
         What differs between two versions of a network, read from the
         versions' stored documents. Neither version's results are compared, and
@@ -705,7 +744,54 @@ components:
         series: {$ref: '#/components/schemas/SeriesComparison'}
         constraints: {$ref: '#/components/schemas/ConstraintComparison'}
         derived_values: {$ref: '#/components/schemas/DerivedValueComparison'}
+        snapshot_weightings: {$ref: '#/components/schemas/SnapshotWeightingsComparison'}
         summary: {$ref: '#/components/schemas/ComparisonSummary'}
+
+    SnapshotWeightingsComparison:
+      type: object
+      required: [changed, weightings]
+      description: |
+        Every snapshot weighting either version's framework declares, each read as
+        1 at every snapshot where the version holds none. A version saved before
+        snapshot weightings holds none.
+      properties:
+        changed: {type: boolean, description: Whether any weighting changed.}
+        weightings:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedWeighting'}
+
+    ComparedWeighting:
+      type: object
+      required: [name, changed, from, to]
+      properties:
+        name: {type: string}
+        changed:
+          type: boolean
+          description: Whether any value differs, which the summaries may not show.
+        from: {$ref: '#/components/schemas/WeightingSummary'}
+        to: {$ref: '#/components/schemas/WeightingSummary'}
+
+    WeightingSummary:
+      type: object
+      required: [values, other_snapshots]
+      properties:
+        values:
+          type: array
+          maxItems: 5
+          description: >-
+            The distinct values, most common first, each with how many snapshots
+            hold it.
+          items: {$ref: '#/components/schemas/WeightingValue'}
+        other_snapshots:
+          type: integer
+          description: Snapshots holding a value not listed.
+
+    WeightingValue:
+      type: object
+      required: [value, snapshots]
+      properties:
+        value: {type: number}
+        snapshots: {type: integer}
 
     TimestepsComparison:
       type: object
@@ -1473,6 +1559,52 @@ components:
             The network's new time axis, as labels a solve uses for its snapshots.
             They must be distinct, and are kept in the order given. Empty leaves the
             network with no time axis.
+        snapshot_weightings:
+          $ref: '#/components/schemas/WeightingValuesByName'
+          description: |
+            The new axis's snapshot weightings, as `SnapshotWeightings.weightings`
+            takes them. Left out, each weighting is 1 at every new snapshot. With
+            the axis the network already holds, they replace its weightings.
+
+    WeightingValuesByName:
+      type: object
+      description: |
+        Each snapshot weighting by name, with one value for each snapshot, in axis
+        order. A name the framework declares and this leaves out is 1 at every
+        snapshot. A weighting must be a finite number of 0 or more. The values are
+        `ExtendedFloat` only so that `"NaN"` and `"Infinity"` reach the weightings
+        check, which refuses them with `/problems/invalid-snapshot-weightings`, as
+        it refuses a negative value.
+      additionalProperties:
+        type: array
+        items: {$ref: '#/components/schemas/ExtendedFloat'}
+
+    SnapshotWeightings:
+      type: object
+      additionalProperties: false
+      required: [weightings]
+      properties:
+        weightings:
+          $ref: '#/components/schemas/WeightingValuesByName'
+          description: |
+            The network's new snapshot weightings, replacing every one it holds. Each
+            value must be a finite number of 0 or more; `"NaN"` and `"Infinity"` are
+            accepted on the wire only to be refused with the snapshot they are at.
+
+    NetworkSnapshotWeightings:
+      type: object
+      required: [version_id, weightings]
+      properties:
+        version_id: {type: string}
+        weightings:
+          type: object
+          description: |
+            Every snapshot weighting the network's framework declares, with one
+            value for each snapshot, in axis order. A weighting the network holds
+            none of is 1 at every snapshot.
+          additionalProperties:
+            type: array
+            items: {type: number}
 
     NetworkConstraints:
       type: object
@@ -1870,11 +2002,14 @@ components:
           description: >-
             What the write saved but was warned about. A warning never stops a
             write. Each save checks the references of the whole network: a
-            required reference that names no component refuses the write, and
-            each advisory one, such as a `carrier`, is listed here as
+            required reference that names no component refuses the write. Of
+            the advisory ones, such as a `carrier`, that name nothing, only
+            those the write caused are listed here as
             `unresolved-advisory-reference`, located as
-            `<component_type>.<name>.<attribute>`, whichever component holds
-            it.
+            `<component_type>.<name>.<attribute>`: those of a component the
+            write created, changed or renamed, and those that name a
+            component the write deleted. One an earlier version already held
+            is not listed again.
             A component the write created or changed that sets a capacity or a
             bound on one below zero (`p_nom`, `s_nom`, `e_nom` and their `_min`,
             `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
@@ -2110,7 +2245,7 @@ components:
 
     MeasureDescription:
       type: object
-      required: [name, arguments, description, unit, dimensions]
+      required: [name, arguments, description, unit, dimensions, component_types]
       properties:
         name: {type: string}
         arguments:
@@ -2131,6 +2266,12 @@ components:
             type: string
             enum: [components, time]
           description: Empty for one number for the whole run.
+        component_types:
+          type: [array, 'null']
+          items: {type: string}
+          description: >-
+            The component types the measure has rows for, by the singular name a
+            component body carries, e.g. `Bus`; null when it has rows for every type.
 
     FrameworkPage:
       type: object
@@ -2871,7 +3012,7 @@ components:
       type: object
       description: >-
         An upload waiting to become version 1 of a new network, or one that has.
-      required: [id, status, project, name, framework, file_name, submitted_at, warnings]
+      required: [id, status, project, name, framework, file_name, submitted_at, warnings, dropped_warnings]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ImportStatus'}
@@ -2934,7 +3075,15 @@ components:
             refuses, or a series holding one, is left out of the network and reported
             with type `network-file-value-left-out`, its message naming the value and
             the reason; every other warning has type `network-file-warning`. Empty until
-            the import ends; a failed import keeps those raised before it failed.
+            the import ends; a failed import keeps those raised before it failed. At
+            most 500 are kept, the first in the order the reader logged them; the server
+            log holds every one.
+        dropped_warnings:
+          type: integer
+          minimum: 0
+          description: >-
+            How many warnings beyond the 500 kept in `warnings` the import logged. 0
+            when it kept them all.
 
     ImportStatus:
       type: string
@@ -4400,6 +4549,11 @@ paths:
         network already holds writes nothing, and the body reports the current
         version, whatever `If-Match` says.
 
+        A new axis weighs each snapshot 1 in every snapshot weighting, unless
+        `snapshot_weightings` names other values. With the axis the network already
+        holds, `snapshot_weightings` replaces its weightings as
+        `PUT …/snapshot-weightings` does, and writes nothing when they are the same.
+
         While any input series is held, every change is refused: extending,
         reordering, relabelling and cutting alike, because each series is aligned to
         the axis by position. Remove the series first.
@@ -4444,8 +4598,120 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            Validation error (`validation-failed`): the body names no timesteps, or
-            names another field, a label is blank, not a string or repeated, or the
+            A snapshot weighting cannot be used (`/problems/invalid-snapshot-weightings`),
+            as `PUT …/snapshot-weightings` refuses it. Or a validation error
+            (`validation-failed`): the body names no timesteps, or names another field,
+            a label is blank, not a string or repeated, or the `If-Match` is not one
+            strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/snapshot-weightings:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_snapshot_weightings
+      summary: Read a network's snapshot weightings.
+      description: |
+        Every snapshot weighting the network's framework declares, with one value
+        for each snapshot. A snapshot weighting is the number of hours one snapshot
+        stands for in a solve. A framework that declares none answers none.
+      responses:
+        '200':
+          description: The weightings, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSnapshotWeightings'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    put:
+      tags: [networks]
+      operationId: write_network_snapshot_weightings
+      summary: Replace a network's snapshot weightings.
+      description: |
+        Saves a new version holding the weightings sent, in place of every one the
+        network held. A weighting the framework declares and the body leaves out is
+        1 at every snapshot. Its results are dropped and the network reports
+        `not_run`, as for any other edit. The weightings the network already holds
+        write nothing, and the body reports the current version, whatever
+        `If-Match` says.
+
+        The weightings change no timestep label, so they can be written while the
+        network holds input series.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SnapshotWeightings'}
+      responses:
+        '200':
+          description: The version holding the weightings.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). A refusal that a stale `If-Match`
+            names is reported this way too, so the client reads the network again
+            first. The weightings the network already holds are not refused, even
+            with a stale `If-Match`: they answer `200` with the current version.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A weighting cannot be used (`/problems/invalid-snapshot-weightings`):
+            `errors` holds one entry per problem. A name the framework does not
+            declare, or a count of values that is not the snapshot count, is located
+            at the name, as `objective`; a value that is negative or not finite is
+            located at the name and its 0-based snapshot index, as `objective[3]`.
+            Or a validation error (`validation-failed`): the body names no
+            weightings, or names another field, a value is not a number, or the
             `If-Match` is not one strong entity-tag.
           content:
             application/problem+json:
@@ -4773,6 +5039,10 @@ paths:
         solved again; the results of earlier versions stay readable with `version`.
         Keeping every label writes nothing, and the body reports the current version,
         whatever `If-Match` says. A network holding no series is sliced the same way.
+
+        Each snapshot weighting keeps the value of each kept snapshot. `warnings`
+        says what the version answered holds that a solve may not expect, such as
+        investment costs charged for part of a year (`part-year-investment`).
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -4782,12 +5052,12 @@ paths:
             schema: {$ref: '#/components/schemas/TimestepsSlice'}
       responses:
         '200':
-          description: The version holding the sliced axis.
+          description: The version holding the sliced axis, with what it warns about.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/NetworkVersion'}
+              schema: {$ref: '#/components/schemas/TimestepsSliceWrite'}
         '404':
           description: Project or network not found (`project-not-found`, `network-not-found`).
           content:
@@ -5486,8 +5756,9 @@ paths:
       description: |
         What differs from one version to another, whichever derives from which:
         the components added, removed and changed field by field, the time axis,
-        the description, the custom constraints by name, and the input series by
-        identity and length. Each version's results are left out, and no series'
+        the description, the custom constraints by name, the snapshot weightings
+        by name, and the input series by identity and length. Each version's
+        results are left out, and no series'
         values are read, so this is cheap whatever the network's size.
 
         Comparing a version with itself answers no difference. A file-backed
@@ -6465,6 +6736,11 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: The body is not `application/json`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
             Validation error: the body's `component_type` names a
@@ -7086,7 +7362,10 @@ paths:
             entity-tag, the `method` is not one the framework declares
             (`unknown-method`), or a solve param is not one the method
             offers (`invalid-solve-params`, with one `errors` entry per refused
-            param, located as `body.solve_params.<name>`).
+            param, located as `body.solve_params.<name>`). An objective weighting of
+            0 at any snapshot is `/problems/invalid-snapshot-weightings`, with one
+            `errors` entry for each such snapshot, up to 20, located as
+            `objective[<index>]` from 0 and naming the snapshot's label.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
