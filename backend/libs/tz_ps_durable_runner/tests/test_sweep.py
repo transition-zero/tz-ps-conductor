@@ -20,6 +20,7 @@ from tz_ps_durable_runner import (
     DbosImportExecutor,
     DurableConfig,
     DurableRuntime,
+    discard_networks_of_cancelled_imports,
     mark_stranded_jobs_failed,
     start_durable_runtime,
     stop_durable_runtime,
@@ -112,30 +113,42 @@ def test_nothing_pending_means_nothing_failed(store: SqliteRunStore) -> None:
 
 
 class ImportSteps:
-    """Blocks in the import step until released, so a test can look at a live workflow."""
+    """Blocks in the save step until released, so a test can look at a live workflow.
+    While ``fails_to_record``, every attempt of the outcome step raises, the one exit that
+    leaves the workflow ended without an outcome."""
 
     def __init__(self, store: ImportStore) -> None:
         self._store = store
         self.imported: list[str] = []
         self.recorded: list[str] = []
-        self.fails = False
+        self.discarded: list[str] = []
+        self.fails_to_record = False
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def mark_running(self, import_id: str) -> None:
-        self._store.mark_running(import_id)
+    def mark_running(self, import_id: str) -> ImportStatus:
+        return self._store.mark_running(import_id)
 
-    def import_staged_file(self, import_id: str) -> ImportOutcome:
+    def read_staged_file(self, import_id: str) -> ImportOutcome | None:
+        return None
+
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        return self._store.mark_saving(import_id)
+
+    def save_read_network(self, import_id: str) -> ImportOutcome:
         self.imported.append(import_id)
         self.started.set()
         self.release.wait(timeout=_TIMEOUT_SECONDS)
-        if self.fails:
-            raise RuntimeError("the import step broke")
         return ImportOutcome.build_success(VersionId("v1"))
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
+        if self.fails_to_record:
+            raise RuntimeError("the outcome step broke")
         self.recorded.append(import_id)
         self._store.record_outcome(import_id, outcome)
+
+    def discard_cancelled_network(self, import_id: str) -> None:
+        self.discarded.append(import_id)
 
 
 @pytest.fixture
@@ -279,12 +292,13 @@ def test_an_import_whose_workflow_ended_without_an_outcome_is_failed(
 ) -> None:
     # Arrange
     import_id = _submit_import(imports)
-    import_steps.fails = True
+    import_steps.fails_to_record = True
     import_steps.release.set()
     DbosImportExecutor(imports).submit_import(import_id)
     workflow_id = imports.get(import_id).workflow_id
     assert workflow_id is not None
     _wait_for_the_workflow_to_fail(workflow_id)
+    import_steps.fails_to_record = False
 
     # Act
     submitted = submit_stranded_imports(imports, import_steps)
@@ -296,6 +310,74 @@ def test_an_import_whose_workflow_ended_without_an_outcome_is_failed(
     assert failed.outcome is not None
     assert failed.outcome.failure_reason is ImportFailureReason.UNKNOWN
     assert import_steps.recorded == [import_id]
+
+
+def test_a_cancelled_import_whose_outcome_step_failed_every_attempt_has_its_network_discarded(
+    imports: ImportStore, import_steps: ImportSteps
+) -> None:
+    # Arrange
+    succeeded = _submit_import(imports)
+    imports.record_outcome(succeeded, ImportOutcome.build_success(VersionId("v1")))
+    import_id = _submit_import(imports)
+    import_steps.fails_to_record = True
+    DbosImportExecutor(imports).submit_import(import_id)
+    assert import_steps.started.wait(timeout=_TIMEOUT_SECONDS)
+    imports.mark_cancelled(import_id)
+    import_steps.release.set()
+    workflow_id = imports.get(import_id).workflow_id
+    assert workflow_id is not None
+    _wait_for_the_workflow_to_fail(workflow_id)
+
+    # Act
+    discarded = discard_networks_of_cancelled_imports(imports, import_steps)
+
+    # Assert
+    assert discarded == [import_id]
+    assert import_steps.discarded == [import_id]
+
+
+def test_a_cancelled_import_whose_workflow_still_runs_is_left_to_its_outcome_step(
+    imports: ImportStore, import_steps: ImportSteps
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    DbosImportExecutor(imports).submit_import(import_id)
+    assert import_steps.started.wait(timeout=_TIMEOUT_SECONDS)
+    imports.mark_cancelled(import_id)
+
+    # Act
+    discarded = discard_networks_of_cancelled_imports(imports, import_steps)
+
+    # Assert
+    assert (discarded, import_steps.discarded) == ([], [])
+
+
+def test_a_cancelled_import_the_sweep_cannot_discard_leaves_the_rest_discarded(
+    imports: ImportStore,
+) -> None:
+    # Arrange
+    refused = _submit_import(imports)
+    discarded_id = _submit_import(imports)
+    imports.mark_cancelled(refused)
+    imports.mark_cancelled(discarded_id)
+    steps = _RefusingSteps(imports, refused)
+
+    # Act
+    discarded = discard_networks_of_cancelled_imports(imports, steps)
+
+    # Assert
+    assert (discarded, steps.discarded) == ([discarded_id], [discarded_id])
+
+
+class _RefusingSteps(ImportSteps):
+    def __init__(self, store: ImportStore, refused: str) -> None:
+        super().__init__(store)
+        self._refused = refused
+
+    def discard_cancelled_network(self, import_id: str) -> None:
+        if import_id == self._refused:
+            raise RuntimeError("the warehouse is unwell")
+        super().discard_cancelled_network(import_id)
 
 
 def test_an_import_the_sweep_cannot_settle_leaves_the_rest_swept(

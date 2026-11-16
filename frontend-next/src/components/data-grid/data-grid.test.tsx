@@ -365,7 +365,7 @@ test("under .dark the header and rows take the dark tokens", async () => {
 	expect(row).not.toBeNull();
 	expect(token("--card")).not.toBe(lightCard);
 	expect(getComputedStyle(header as Element).color).toBe(
-		token("--muted-foreground"),
+		token("--foreground-secondary"),
 	);
 	expect(getComputedStyle(row as Element).backgroundColor).toBe(
 		token("--card"),

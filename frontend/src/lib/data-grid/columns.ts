@@ -154,6 +154,7 @@ export function toColDef<TRow>(
 							subtitle: headerSubtitle,
 							hint: headerHint,
 							end: headerEnd,
+							wrap: column.wrapHeaderText === true,
 						},
 					},
 				}),

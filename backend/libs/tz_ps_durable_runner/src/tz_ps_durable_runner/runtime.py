@@ -20,7 +20,9 @@ from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
     ExportOutcome,
     FailureReason,
+    ImportFailureReason,
     ImportOutcome,
+    ImportStatus,
     Outcome,
     RecordResult,
     RunInput,
@@ -92,10 +94,20 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 16: run_scheduled_job joins, which a process on 15 has not registered.
 # 17: ImportOutcome, the recorded result of import_durably's import step, gains dropped_warnings.
 # 18: PyPSA provides optimal_energy_capacity and installed_energy_capacity.
-# 19: export_durably joins, which a process on 18 has not registered.
-APPLICATION_VERSION = "19"
+# 19: PyPSA provides congestion_rent.
+# 20: PyPSA provides start_up_opex and shut_down_opex.
+# 21: import_durably reads the file and saves the network in two steps, marking each phase, and
+# records a failure when one of them raises.
+# 22: export_durably joins, which a process on 21 has not registered.
+APPLICATION_VERSION = "22"
 
 _SUFFIX_LENGTH = 8
+
+_IMPORT_OUTCOME_ATTEMPTS: Final = 4
+
+_STEP_RAISED: Final = ImportOutcome.build_failure(
+    ImportFailureReason.UNKNOWN, "the import failed unexpectedly; the server log holds the cause"
+)
 
 # DBOS's default is 1.0. Its listener thread sleeps this long between polls, and
 # DBOS.destroy() joins it, so every stop waits up to one interval.
@@ -319,13 +331,18 @@ def submit_taken_over_run(run_id: str) -> bool:
     was enqueued before its process stopped. Answers False for a workflow that ended, which
     ``DBOS.resume_workflow`` would leave as it is. The caller holds the run's take-over."""
     workflow_id = build_run_workflow_id(run_id)
+    own_queue = build_run_queue_name(DBOS.executor_id)
     status = DBOS.get_workflow_status(workflow_id)
     if status is None:
         submit_workflow_run(run_id)
-        return True
+        # DBOS keeps an existing workflow on its queue, so an enqueue that landed after the
+        # read above leaves the run on the stopped process's queue unless it is moved.
+        status = DBOS.get_workflow_status(workflow_id)
+        if status is None or status.queue_name == own_queue:
+            return True
     if status.status in _ENDED_STATUSES:
         return False
-    DBOS.resume_workflow(workflow_id, queue_name=build_run_queue_name(DBOS.executor_id))
+    DBOS.resume_workflow(workflow_id, queue_name=own_queue)
     return True
 
 
@@ -509,23 +526,59 @@ def _wait_or_record_exhausted(
 
 @DBOS.workflow()
 def import_durably(import_id: str) -> None:
-    """Takes the id alone: a replay reads the request and the staged file again."""
-    _mark_import_running(import_id)
-    outcome = _import_staged_file(import_id)
-    _record_import_outcome(import_id, outcome)
+    """Takes the id alone: a replay reads the request and the staged file again. A cancel
+    is read from the record at each phase, and stops the import there."""
+    if _mark_import_running(import_id) is not ImportStatus.RUNNING:
+        return
+    try:
+        outcome = _read_and_save(import_id)
+    except Exception:
+        # A replay raises the step's recorded error again, so it records this same outcome.
+        logger.exception("import %r stopped on a step that raised", import_id)
+        outcome = _STEP_RAISED
+    if outcome is not None:
+        _record_import_outcome(import_id, outcome)
+
+
+def _read_and_save(import_id: str) -> ImportOutcome | None:
+    """None when the import stopped running before its save."""
+    outcome = _read_staged_file(import_id)
+    if outcome is not None:
+        return outcome
+    if _mark_import_saving(import_id) is not ImportStatus.RUNNING:
+        return None
+    return _save_read_network(import_id)
 
 
 @DBOS.step()
-def _mark_import_running(import_id: str) -> None:
-    _get_import_steps().mark_running(import_id)
+def _mark_import_running(import_id: str) -> ImportStatus:
+    return _get_import_steps().mark_running(import_id)
 
 
 @DBOS.step()
-def _import_staged_file(import_id: str) -> ImportOutcome:
-    return _get_import_steps().import_staged_file(import_id)
+def _read_staged_file(import_id: str) -> ImportOutcome | None:
+    return _get_import_steps().read_staged_file(import_id)
 
 
 @DBOS.step()
+def _mark_import_saving(import_id: str) -> ImportStatus:
+    return _get_import_steps().mark_saving(import_id)
+
+
+@DBOS.step()
+def _save_read_network(import_id: str) -> ImportOutcome:
+    return _get_import_steps().save_read_network(import_id)
+
+
+# The outcome step deletes a cancelled import's network, so a storage failure there is
+# retried, rather than leaving the name held until the next start-up's sweep.
+# Each attempt waits twice as long as the last: 1, 2 and 4 seconds.
+@DBOS.step(
+    retries_allowed=True,
+    interval_seconds=1.0,
+    backoff_rate=2.0,
+    max_attempts=_IMPORT_OUTCOME_ATTEMPTS,
+)
 def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
     _get_import_steps().record_outcome(import_id, outcome)
 
