@@ -25,7 +25,6 @@ import { FloatingField } from "@/features/runs/floating-field";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
 import { SolveOptionField } from "@/features/runs/solve-option-field";
-import { useOptionLabel } from "@/features/runs/use-option-label";
 import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import {
 	blockingCondition,
@@ -139,7 +138,6 @@ function OptionsForm({
 	onDone: () => void;
 }) {
 	const { t, i18n } = useLingui();
-	const optionLabel = useOptionLabel();
 	const valueLabel = useOptionValueLabel();
 	const queryClient = useQueryClient();
 	const availability = useQuery({
@@ -307,7 +305,9 @@ function OptionsForm({
 	const help = (option: SolveOption) => {
 		const blocked = blockingCondition(option, options, values.params);
 		if (blocked === undefined) return option.description;
-		const name = optionLabel(blocked.option);
+		const name =
+			options.find((each) => each.name === blocked.option)?.label ??
+			blocked.option;
 		const [first, second, ...others] = blocked.values.map((each) =>
 			typeof each === "boolean"
 				? each

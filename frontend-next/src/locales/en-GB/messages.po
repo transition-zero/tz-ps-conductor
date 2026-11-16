@@ -71,10 +71,6 @@ msgstr "Advanced"
 msgid "After"
 msgstr "After"
 
-#: src/features/runs/use-option-label.ts
-msgid "Algorithm"
-msgstr "Algorithm"
-
 #: src/features/shell/crumbs.tsx
 msgid "All networks in this project"
 msgstr "All networks in this project"
@@ -98,10 +94,6 @@ msgstr "Applies only when {name} is {first}."
 #: src/features/runs/solve-form.tsx
 msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
-
-#: src/features/runs/use-option-label.ts
-msgid "Assign all duals"
-msgstr "Assign all duals"
 
 #: src/features/runs/utils.ts
 msgid "At least {minimum}."
@@ -183,10 +175,6 @@ msgstr "Components"
 msgid "Composer"
 msgstr "Composer"
 
-#: src/features/runs/use-option-label.ts
-msgid "Compute infeasibilities"
-msgstr "Compute infeasibilities"
-
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"
 msgstr "Contains"
@@ -215,10 +203,6 @@ msgstr "Could not restore the version. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
-#: src/features/runs/use-option-label.ts
-msgid "Crossover"
-msgstr "Crossover"
-
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
 msgstr "Current version"
@@ -242,10 +226,6 @@ msgstr "Delete project…"
 #: src/features/shell/feedback-form.tsx
 msgid "Dislike"
 msgstr "Dislike"
-
-#: src/features/runs/use-option-label.ts
-msgid "Distribute slack"
-msgstr "Distribute slack"
 
 #: src/features/shell/help-menu.tsx
 msgid "Documentation"
@@ -353,10 +333,6 @@ msgstr "Idea opened on GitHub"
 msgid "Import a network…"
 msgstr "Import a network…"
 
-#: src/features/runs/use-option-label.ts
-msgid "Include objective constant"
-msgstr "Include objective constant"
-
 #: src/features/runs/use-option-value-label.ts
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
@@ -385,14 +361,6 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
-#: src/features/runs/use-option-label.ts
-msgid "Limits as bounds"
-msgstr "Limits as bounds"
-
-#: src/features/runs/use-option-label.ts
-msgid "Linearised unit commitment"
-msgstr "Linearised unit commitment"
-
 #: src/features/shell/crumbs.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Make a copy…"
@@ -410,14 +378,6 @@ msgstr "Mention the page you're on"
 #: src/features/runs/solve-form.tsx
 msgid "Method"
 msgstr "Method"
-
-#: src/features/runs/use-option-label.ts
-msgid "MIP gap"
-msgstr "MIP gap"
-
-#: src/features/runs/use-option-label.ts
-msgid "Mismatch tolerance"
-msgstr "Mismatch tolerance"
 
 #: src/features/home/new-network-button.tsx
 msgid "More ways to make a network"
@@ -535,10 +495,6 @@ msgstr "Overview"
 msgid "Page not found"
 msgstr "Page not found"
 
-#: src/features/runs/use-option-label.ts
-msgid "Pass names to solver"
-msgstr "Pass names to solver"
-
 #: src/components/data-grid/locale-text.ts
 msgid "Press Ctrl+Enter to open filter"
 msgstr "Press Ctrl+Enter to open filter"
@@ -622,10 +578,6 @@ msgstr "Send feedback"
 msgid "Simplex"
 msgstr "Simplex"
 
-#: src/features/runs/use-option-label.ts
-msgid "Slack weights"
-msgstr "Slack weights"
-
 #: src/features/runs/run-controls.tsx
 #: src/features/runs/solve-form.tsx
 #: src/features/shell/placeholder.tsx
@@ -640,21 +592,9 @@ msgstr "Solve {name}?"
 msgid "Solve cancelled."
 msgstr "Solve cancelled."
 
-#: src/features/runs/use-option-label.ts
-msgid "Solver"
-msgstr "Solver"
-
-#: src/features/runs/use-option-label.ts
-msgid "Solver options"
-msgstr "Solver options"
-
 #: src/features/shell/restore-version.tsx
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
-
-#: src/features/runs/use-option-label.ts
-msgid "Sparse Kirchhoff"
-msgstr "Sparse Kirchhoff"
 
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
@@ -686,29 +626,13 @@ msgstr "Theme"
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
-#: src/features/runs/use-option-label.ts
-msgid "Threads"
-msgstr "Threads"
-
-#: src/features/runs/use-option-label.ts
-msgid "Time limit"
-msgstr "Time limit"
-
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
 
-#: src/features/runs/use-option-label.ts
-msgid "Transmission losses"
-msgstr "Transmission losses"
-
 #: src/features/projects/project-name.tsx
 msgid "Unassigned"
 msgstr "Unassigned"
-
-#: src/features/runs/use-option-label.ts
-msgid "Use seed"
-msgstr "Use seed"
 
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(version.version_number)
