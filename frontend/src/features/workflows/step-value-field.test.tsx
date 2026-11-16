@@ -1,7 +1,13 @@
 import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
-import { renderWithQuery, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithQuery,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { StepValueField } from "./step-value-field";
 
 // The field is controlled, so the test holds the value as the side panel will.
@@ -9,10 +15,12 @@ function HeldField({
 	type,
 	first,
 	onChange,
+	references,
 }: {
 	type: WorkflowStepValueType;
 	first: unknown;
 	onChange: (value: unknown) => void;
+	references?: readonly string[];
 }) {
 	const [value, setValue] = useState(first);
 	return (
@@ -21,6 +29,7 @@ function HeldField({
 			label="Held"
 			type={type}
 			value={value}
+			references={references}
 			onChange={(next) => {
 				setValue(next);
 				onChange(next);
@@ -312,4 +321,74 @@ test("a JSON field stops refusing when its value is replaced", async () => {
 
 	// Assert
 	expect(screen.getByRole("textbox", { name: "Held" })).not.toBeInvalid();
+});
+
+function RestorableField({
+	type,
+	first,
+}: {
+	type: WorkflowStepValueType;
+	first: unknown;
+}) {
+	const [value, setValue] = useState(first);
+	return (
+		<>
+			<StepValueField
+				name="held"
+				label="Held"
+				type={type}
+				value={value}
+				onChange={setValue}
+			/>
+			<button type="button" onClick={() => setValue(first)}>
+				Restore
+			</button>
+		</>
+	);
+}
+
+test("an attribute row shows the change the caller restores under the same name", async () => {
+	// Arrange
+	renderWithQuery(
+		<RestorableField
+			type={{ kind: "attribute_changes", is_optional: false }}
+			first={{ p_nom: { $scale: 2 } }}
+		/>,
+	);
+	const row = screen.getByRole("group", { name: "p_nom" });
+	await userEvent.click(within(row).getByRole("combobox", { name: /change/ }));
+	await userEvent.click(await screen.findByRole("option", { name: "Add" }));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(screen.getByRole("group", { name: "p_nom" })).getByRole(
+				"combobox",
+				{ name: /change/ },
+			),
+		).toHaveTextContent("$scale"),
+	);
+});
+
+test("a reference whose variable is gone can still be cleared", async () => {
+	// Arrange
+	const onChange = vi.fn();
+	renderWithQuery(
+		<HeldField
+			type={{ kind: "network_ref", is_optional: true }}
+			first={{ $var: "base" }}
+			onChange={onChange}
+			references={[]}
+		/>,
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Held" }));
+	await userEvent.click(await screen.findByRole("option", { name: "None" }));
+
+	// Assert
+	expect(onChange).toHaveBeenLastCalledWith(null);
 });

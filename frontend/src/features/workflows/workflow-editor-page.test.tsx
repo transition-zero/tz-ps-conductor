@@ -45,6 +45,13 @@ const SOLVE = workflowStepDescription("workflow.solve", {
 			is_keyword_only: false,
 		},
 		{
+			name: "keep_log",
+			type: { kind: "boolean", is_optional: false },
+			is_required: false,
+			is_keyword_only: true,
+			default: true,
+		},
+		{
 			name: "on_infeasible",
 			type: {
 				kind: "enum",
@@ -64,7 +71,16 @@ async function openEditor() {
 		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
 	);
 	localStorage.removeItem(draftKey("Demo", "new"));
-	await renderWithRouter({ initialLocation: EDITOR });
+	return await renderWithRouter({ initialLocation: EDITOR });
+}
+
+async function openStoredEditor(stored: unknown) {
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+	);
+	localStorage.setItem(draftKey("Demo", "new"), JSON.stringify(stored));
+	return await renderWithRouter({ initialLocation: EDITOR });
 }
 
 function readDraft() {
@@ -172,18 +188,18 @@ test("Undo takes back the last change", async () => {
 
 test("a draft stays after a reload", async () => {
 	// Arrange
-	await openEditor();
+	const first = await openEditor();
 	await addSolve();
 	await waitFor(() => expect(readDraft().workflow.steps).toHaveLength(1));
+	first.unmount();
 
 	// Act
 	await renderWithRouter({ initialLocation: EDITOR });
 
 	// Assert
-	const graphs = await screen.findAllByRole("group", {
-		name: /Solve \(solve\)/,
-	});
-	expect(graphs.length).toBeGreaterThan(0);
+	expect(
+		await screen.findByRole("group", { name: /Solve \(solve\)/ }),
+	).toBeVisible();
 });
 
 test("the node panel edits a loop's pass limit", async () => {
@@ -354,6 +370,46 @@ test("an edit survives a browser that keeps no draft", async () => {
 		await screen.findByRole("group", { name: /Solve \(solve\)/ }),
 	).toBeVisible();
 	setItem.mockRestore();
+});
+
+test("a stored draft whose steps are not nodes opens an empty workflow", async () => {
+	// Arrange and act
+	await openStoredEditor({
+		workflow: { name: "new", variables: [], steps: [null] },
+		layout: {},
+	});
+
+	// Assert
+	expect(await screen.findByText(/browser alone/)).toBeVisible();
+});
+
+test("a stored draft with no layout opens an empty workflow", async () => {
+	// Arrange and act
+	await openStoredEditor({
+		workflow: {
+			name: "new",
+			variables: [],
+			steps: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+		},
+		layout: null,
+	});
+
+	// Assert
+	expect(await screen.findByText(/browser alone/)).toBeVisible();
+});
+
+test("a parameter the step leaves out shows the default of the step", async () => {
+	// Arrange
+	await openEditor();
+	await addSolve();
+
+	// Act
+	fireEvent.click(screen.getByRole("group", { name: /Solve \(solve\)/ }));
+
+	// Assert
+	expect(
+		await screen.findByRole("checkbox", { name: "keep_log" }),
+	).toBeChecked();
 });
 
 test("a moved node keeps its place, and removing it drops the place", async () => {
