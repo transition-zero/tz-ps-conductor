@@ -11,7 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tz_ps_ports import NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP, LoadFailureReason, NetworkLoadError
+from tz_ps_ports import (
+    NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP,
+    LoadFailureReason,
+    NetworkFileReader,
+    NetworkLoadError,
+)
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import get_network_file_formats
@@ -118,12 +123,26 @@ class _NotAFormat:
         return object
 
 
-class _MistypedFormat:
-    format = None
+class _MistypedFormat(NetworkFileReader):
+    # It subclasses the reader, so only the server's own check leaves it out.
+    format = None  # type: ignore[assignment]
     framework = "Example"
     title = "Example"
     file_extension = ".nc"
     is_self_contained = True
+
+    def read(self, path: Path) -> Any:
+        return path
+
+
+class _UndescribedFormat(NetworkFileReader):
+    format = "undescribed-netcdf"
+    framework = "Example"
+    file_extension = ".nc"
+    is_self_contained = True
+
+    def read(self, path: Path) -> Any:
+        return path
 
 
 class _Mistyped:
@@ -132,6 +151,14 @@ class _Mistyped:
 
     def load(self) -> object:
         return _MistypedFormat
+
+
+class _Undescribed:
+    name = "undescribed-netcdf"
+    value = "undescribed_pkg:UndescribedFormat"
+
+    def load(self) -> object:
+        return _UndescribedFormat
 
 
 def _advertise(monkeypatch: pytest.MonkeyPatch, *advertised: Any) -> None:
@@ -147,8 +174,8 @@ def _advertise(monkeypatch: pytest.MonkeyPatch, *advertised: Any) -> None:
 
 @pytest.mark.parametrize(
     "advertised",
-    [_Refusing(), _NotAFormat(), _Mistyped()],
-    ids=["broken", "not-a-format", "mistyped"],
+    [_Refusing(), _NotAFormat(), _Mistyped(), _Undescribed()],
+    ids=["broken", "not-a-format", "mistyped", "undescribed"],
 )
 def test_a_class_that_is_not_a_usable_format_is_logged_and_left_out(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, advertised: Any

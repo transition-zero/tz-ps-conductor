@@ -72,11 +72,15 @@ def _install_format_package(
 
 
 def _build_format_class(file_format: str, members: str) -> str:
+    bases = ", ".join(_list_bases(members))
     is_self_contained = not file_format.endswith("-yaml")
     extension = ".yaml" if file_format.endswith("-yaml") else ".nc"
     header = textwrap.dedent(
         f"""\
-        class Example:
+        from tz_ps_ports import {bases}
+
+
+        class Example({bases}):
             format = {file_format!r}
             framework = "Example"
             title = "Example"
@@ -85,6 +89,11 @@ def _build_format_class(file_format: str, members: str) -> str:
         """
     )
     return header + members
+
+
+def _list_bases(members: str) -> list[str]:
+    abilities = ((_READ, "NetworkFileReader"), (_WRITE, "NetworkFileWriter"))
+    return [base for member, base in abilities if member in members]
 
 
 @given(

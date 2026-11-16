@@ -292,8 +292,9 @@ def test_importing_or_loading_a_network_by_framework_name_discovers_the_framewor
     _in_a_fresh_process(
         f"""
         import pypsa
+        from tz_ps_ports import NetworkFileReader
 
-        class _PyPSAOnly:
+        class _PyPSAOnly(NetworkFileReader):
             format = "pypsa-netcdf"
             framework = "PyPSA"
             title = "PyPSA NetCDF"
