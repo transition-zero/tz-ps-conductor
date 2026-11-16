@@ -12,7 +12,12 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._function_names import FunctionNames
 from tz_ps_workflow._names import CURRENT_PASS_NAME, PASS_NUMBER_NAME
-from tz_ps_workflow._references import Output, PassNumber, Previous, Reference
+from tz_ps_workflow._references import (
+    PassNumber,
+    Previous,
+    ReadsFields,
+    Reference,
+)
 
 _CONSTANT_TYPES: Final = (type(None), bool, int, float, str)
 
@@ -53,6 +58,10 @@ def _parse_negative(node: ast.UnaryOp, names: FunctionNames) -> object:
 
 def _parse_list(node: ast.List, names: FunctionNames) -> list[object]:
     return [parse_value(element, names) for element in node.elts]
+
+
+def _parse_tuple(node: ast.Tuple, names: FunctionNames) -> tuple[object, ...]:
+    return tuple(parse_value(element, names) for element in node.elts)
 
 
 def _parse_dict(node: ast.Dict, names: FunctionNames) -> dict[object, object]:
@@ -124,14 +133,14 @@ def _parse_pass_field(node: ast.Attribute, names: FunctionNames) -> PassNumber:
     return PassNumber()
 
 
-def _parse_output_field(node: ast.Attribute, base: object, names: FunctionNames) -> Output:
-    if not isinstance(base, Output) or node.attr.startswith("_"):
+def _parse_output_field(node: ast.Attribute, base: object, names: FunctionNames) -> ReadsFields:
+    if not isinstance(base, ReadsFields) or node.attr.startswith("_"):
         raise names.build_refusal(
             node,
             f"{names.build_code_quote(node)} is not a public field of a step output, nor an Enum "
             "member",
         )
-    return Output(base.step_id, (*base.attributes, node.attr))
+    return base.build_field_read(node.attr)
 
 
 def _parse_member(node: ast.Attribute, enum: type[Enum], names: FunctionNames) -> Enum:
@@ -207,6 +216,7 @@ _VALUE_PARSERS: Final[dict[type[ast.expr], Callable[..., object]]] = {
     ast.Constant: _parse_constant,
     ast.UnaryOp: _parse_negative,
     ast.List: _parse_list,
+    ast.Tuple: _parse_tuple,
     ast.Dict: _parse_dict,
     ast.Name: _parse_name,
     ast.Attribute: _parse_attribute,

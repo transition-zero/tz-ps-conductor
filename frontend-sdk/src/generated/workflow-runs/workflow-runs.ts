@@ -77,9 +77,11 @@ import type {
 
 import type {
   Error,
+  GetWorkflowReportParams,
   ListWorkflowRunStepsParams,
   ListWorkflowRunsParams,
   WorkflowPage,
+  WorkflowReport,
   WorkflowRun,
   WorkflowRunCreate,
   WorkflowRunGraph,
@@ -1149,6 +1151,185 @@ export function useListWorkflowRunStepsSuspense<TData = Awaited<ReturnType<typeo
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListWorkflowRunStepsSuspenseQueryOptions(id,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetWorkflowReportUrl = (id: string,
+    params: GetWorkflowReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/workflow-runs/${encodeURIComponent(String(id))}/report?${stringifiedParams}` : `/workflow-runs/${encodeURIComponent(String(id))}/report`
+}
+
+/**
+ * The table that one collect step made: one row for each branch of its branches
+ * step, with the values it collected, its status and its reason. A row that did
+ * not succeed holds no value. The step key goes in the query, because a step key
+ * holds `/`, which no path parameter can.
+ * @summary Read the report that one collect step of a workflow run made.
+ */
+export const getWorkflowReport = async (id: string,
+    params: GetWorkflowReportParams, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowReport> => {
+
+  return customFetch<WorkflowReport>(getGetWorkflowReportUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWorkflowReportQueryKey = (id: string,
+    params?: GetWorkflowReportParams,) => {
+    return [
+    `/workflow-runs/${id}/report`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetWorkflowReportQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(id: string,
+    params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorkflowReportQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkflowReport>>> = ({ signal }) => getWorkflowReport(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWorkflowReportQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowReport>>>
+export type GetWorkflowReportQueryError = ErrorType<Error>
+
+
+export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowReportParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkflowReport>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkflowReport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkflowReport>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkflowReport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the report that one collect step of a workflow run made.
+ */
+
+export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorkflowReportQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetWorkflowReportSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(id: string,
+    params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorkflowReportQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkflowReport>>> = ({ signal }) => getWorkflowReport(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetWorkflowReportSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowReport>>>
+export type GetWorkflowReportSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowReportParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the report that one collect step of a workflow run made.
+ */
+
+export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorkflowReportSuspenseQueryOptions(id,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

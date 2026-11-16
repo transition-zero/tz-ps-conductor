@@ -3235,10 +3235,19 @@ components:
     WorkflowRunStatus:
       type: string
       description: >-
-        `not_converged` is a run that stopped at the pass limit of a loop before the
-        loop finished. `stopped` is a run that ended after the step key that its request
-        named as the last to run.
-      enum: [queued, running, succeeded, not_converged, failed, cancelled, stopped]
+        `partially_succeeded` is a run that reached its end with one or more branches of a
+        branches step that did not succeed. `not_converged` is a run that stopped at the
+        pass limit of a loop before the loop finished. `stopped` is a run that ended after
+        the step key that its request named as the last to run.
+      enum:
+        - queued
+        - running
+        - succeeded
+        - partially_succeeded
+        - not_converged
+        - failed
+        - cancelled
+        - stopped
 
     WorkflowRunPage:
       type: object
@@ -3417,11 +3426,23 @@ components:
     StepStatus:
       type: string
       description: >-
-        `infeasible` is a step whose solve was not feasible. `not_converged` is a loop
-        that stopped at its pass limit. `stopped` is a loop, or a pass, around the step
-        after which a stopped run stopped. `reused` is a step, a pass or a loop of a run
-        from a step that gives the recorded output of an earlier run, and runs nothing.
-      enum: [running, succeeded, infeasible, not_converged, failed, cancelled, stopped, reused]
+        `not_started` is a branch of a branches step that waits for a slot. `infeasible` is
+        a step whose solve was not feasible. `partially_succeeded` is a branches step with
+        one or more branches that did not succeed. `not_converged` is a loop that stopped
+        at its pass limit. `stopped` is a loop, or a pass, around the step after which a
+        stopped run stopped. `reused` is a step, a pass or a loop of a run from a step that
+        gives the recorded output of an earlier run, and runs nothing.
+      enum:
+        - not_started
+        - running
+        - succeeded
+        - partially_succeeded
+        - infeasible
+        - not_converged
+        - failed
+        - cancelled
+        - stopped
+        - reused
 
     WorkflowRunStepPage:
       type: object
@@ -3435,6 +3456,45 @@ components:
           description: How many steps the run started, across every page.
         limit: {type: integer}
         offset: {type: integer}
+
+    WorkflowReportRow:
+      type: object
+      description: >-
+        One branch of a branches step, or one pass of a loop over a list. `given` holds the
+        values that the row was given, such as its branch values, and `values` those that it
+        collected, which is empty for a row that did not succeed.
+      required: [row_key, status, reason, given, values]
+      properties:
+        row_key:
+          type: string
+          description: The step key of the branch or the pass, such as `sweep/3`.
+        status: {$ref: '#/components/schemas/StepStatus'}
+        reason:
+          type: [string, 'null']
+          description: Why the row did not succeed. Null for a row that did.
+        given:
+          type: object
+          additionalProperties: true
+          description: The values the row was given, by name.
+        values:
+          type: object
+          additionalProperties: {type: number}
+          description: The values the row collected, by name.
+
+    WorkflowReport:
+      type: object
+      description: >-
+        The table that one collect step made. `columns` names the values that the rows
+        collected, in the order the rows gave them.
+      required: [step_key, columns, rows]
+      properties:
+        step_key: {type: string}
+        columns:
+          type: array
+          items: {type: string}
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/WorkflowReportRow'}
 
     WorkflowRunGraph:
       type: object
@@ -3508,12 +3568,13 @@ components:
 
     WorkflowNode:
       description: >-
-        One node of a workflow. `kind` tells the five kinds apart.
+        One node of a workflow. `kind` tells the six kinds apart.
       oneOf:
         - $ref: '#/components/schemas/WorkflowStepNode'
         - $ref: '#/components/schemas/WorkflowConditionNode'
         - $ref: '#/components/schemas/WorkflowLoopUntilNode'
         - $ref: '#/components/schemas/WorkflowForEachNode'
+        - $ref: '#/components/schemas/WorkflowBranchesNode'
         - $ref: '#/components/schemas/WorkflowFinishedWhenNode'
       discriminator:
         propertyName: kind
@@ -3522,6 +3583,7 @@ components:
           condition: '#/components/schemas/WorkflowConditionNode'
           loop_until: '#/components/schemas/WorkflowLoopUntilNode'
           for_each: '#/components/schemas/WorkflowForEachNode'
+          branches: '#/components/schemas/WorkflowBranchesNode'
           finished_when: '#/components/schemas/WorkflowFinishedWhenNode'
 
     WorkflowStepNode:
@@ -3616,6 +3678,40 @@ components:
             The nodes of one pass. A `$loop_item` in it reads the item of the pass.
           items: {$ref: '#/components/schemas/WorkflowNode'}
 
+    WorkflowBranchesNode:
+      type: object
+      description: >-
+        A branches step, which runs its body once for each set of values in `over`, up to
+        `max_parallel` at a time. Every branch starts from `start`. A branch that fails
+        stops only itself, and the run then ends `partially_succeeded`.
+      required: [kind, id, over, max_parallel, body]
+      properties:
+        kind: {type: string, const: branches}
+        id: {type: string}
+        over:
+          type: object
+          description: >-
+            One tuple of values for each branch value, by name, so branch n takes the nth
+            value of each. Every tuple holds the same number of values.
+          additionalProperties:
+            type: array
+            items: {$ref: '#/components/schemas/WorkflowValue'}
+        max_parallel:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            How many branches run at a time, as an integer or a `$var`.
+        start:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to the network that every branch starts from. Absent when that is
+            what the step reads by default: the output of the node before it.
+        body:
+          type: array
+          description: >-
+            The nodes of one branch. A `$branch_start` in it reads the network that every
+            branch starts from, and a `$branch_value` one of that branch's values.
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+
     WorkflowFinishedWhenNode:
       type: object
       description: >-
@@ -3647,6 +3743,12 @@ components:
             step, or a field of it.
           * `{"$loop_input": {}}`: the input of the current pass of a loop.
           * `{"$loop_item": {}}`: the item of the current pass of a loop over a list.
+          * `{"$branch_start": {}}`: the network that every branch of a branches step
+            starts from.
+          * `{"$branch_value": <name>}`: one named value of the current branch.
+          * `{"$component_result": {"component_type": <type>, "name": <name>,
+            "attribute": <attribute>}}` and `{"$objective": {}}`: one number that a
+            `workflow.read_results` step reads from a solve.
           * `{"$pass_number": {}}`: the number of the current pass of a loop, from 1.
           * `{"$previous": <output>}`: what an `$output` gave in the pass before. In
             pass 1 it gives no value, and a comparison with it does not hold.
@@ -3761,6 +3863,7 @@ components:
         - not_started
         - running
         - succeeded
+        - partially_succeeded
         - infeasible
         - not_converged
         - failed
@@ -8460,6 +8563,44 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: A paging query outside its bounds.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /workflow-runs/{id}/report:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    get:
+      tags: [workflow-runs]
+      operationId: get_workflow_report
+      summary: Read the report that one collect step of a workflow run made.
+      description: |
+        The table that one collect step made: one row for each branch of its branches
+        step, with the values it collected, its status and its reason. A row that did
+        not succeed holds no value. The step key goes in the query, because a step key
+        holds `/`, which no path parameter can.
+      parameters:
+        - name: step
+          in: query
+          required: true
+          description: The key of the collect step, such as `table`.
+          schema: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: The report of that step.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowReport'}
+        '404':
+          description: >-
+            Workflow run not found (`workflow-run-not-found`), or the step holds no
+            report (`workflow-report-not-found`), which a collect step that has not
+            ended does not.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A step key outside its bounds.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -20,6 +20,7 @@ class WorkflowRunStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
+    PARTIALLY_SUCCEEDED = "partially_succeeded"
     NOT_CONVERGED = "not_converged"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -31,8 +32,10 @@ class WorkflowRunStatus(StrEnum):
 
 
 class StepStatus(StrEnum):
+    NOT_STARTED = "not_started"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
+    PARTIALLY_SUCCEEDED = "partially_succeeded"
     INFEASIBLE = "infeasible"
     NOT_CONVERGED = "not_converged"
     FAILED = "failed"
@@ -165,6 +168,18 @@ class WorkflowRunRequest(BaseModel):
                 "a run that names a workflow version names its project and its workflow too"
             )
         return self
+
+
+class WorkflowReportRecord(BaseModel):
+    """The report of one collect step of one run. ``report_json`` is the whole table as JSON,
+    because its columns differ from workflow to workflow."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run_id: StorableText
+    step_key: StorableText
+    report_json: StorableText
+    recorded_at: datetime
 
 
 class WorkflowRunState(BaseModel):

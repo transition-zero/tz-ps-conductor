@@ -1,3 +1,4 @@
+import type { WorkflowBranchesNode } from "@tz-ps-composer/sdk/generated/model/workflowBranchesNode";
 import type { WorkflowConditionNode } from "@tz-ps-composer/sdk/generated/model/workflowConditionNode";
 import type { WorkflowFinishedWhenNode } from "@tz-ps-composer/sdk/generated/model/workflowFinishedWhenNode";
 import type { WorkflowForEachNode } from "@tz-ps-composer/sdk/generated/model/workflowForEachNode";
@@ -31,6 +32,7 @@ export interface WorkflowFlow {
 
 // No step id holds a colon, so these ids cannot meet a step's.
 const LOOP_INPUT = ":input";
+const BRANCH_START = ":branch-start";
 const FINISHED_WHEN = ":finished-when";
 const EMPTY = ":empty";
 
@@ -98,7 +100,49 @@ function buildItem(node: WorkflowNode, scope: Scope): BuiltItem<FlowItem> {
 			return buildCondition(node, scope);
 		case "finished_when":
 			return { item: buildFinishedWhen(node, scope), links: [] };
+		case "branches":
+			return buildBranches(node, scope);
 	}
+}
+
+// A branch is a pass of the branches step, so it draws as a loop does, with a strip of
+// branches rather than of passes. Only the labels differ.
+function buildBranches(
+	node: WorkflowBranchesNode,
+	scope: Scope,
+): BuiltItem<FlowGroup> {
+	const start: FlowNote = {
+		kind: "note",
+		id: `${node.id}${BRANCH_START}`,
+		label: "Branch start",
+		title: "Branch start",
+	};
+	const branchesNode = findRunNode(scope.run, node.id);
+	const branches = enterLoop(scope.run, branchesNode);
+	const body = buildColumn(node.body, start, {
+		...scope,
+		loop: node.id,
+		run: branches?.body,
+	});
+	const group: FlowGroup = {
+		kind: "group",
+		id: node.id,
+		label: `Branches (${node.id})`,
+		title: "Branches",
+		aside: node.id,
+		lines: buildBranchesLines(node),
+		...(branches !== undefined && { strip: branches.strip }),
+		columns: [body.items],
+	};
+	return { item: markStatus(group, branchesNode), links: body.links };
+}
+
+function buildBranchesLines(node: WorkflowBranchesNode): FlowLine[] {
+	return [
+		...Object.entries(node.over).map(([name, values]) => line(name, values)),
+		...("start" in node ? [line("start", node.start)] : []),
+		line("max_parallel", node.max_parallel),
+	];
 }
 
 function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
@@ -270,5 +314,7 @@ function readValuesOf(
 			return [node.condition];
 		case "finished_when":
 			return [node.condition, node.value];
+		case "branches":
+			return [node.start, node.max_parallel];
 	}
 }

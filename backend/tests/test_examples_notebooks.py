@@ -471,10 +471,12 @@ def test_the_calliope_example_imports_no_calliope_and_suppresses_no_type() -> No
 _RAISE_GAS = _EXAMPLES / "workflow" / "raise_the_gas_until_the_solve_is_feasible.ipynb"
 _CUT_GAS = _EXAMPLES / "workflow" / "cut_the_gas_until_the_wind_capacity_settles.ipynb"
 _TEN_YEARS = _EXAMPLES / "workflow" / "solve_the_data_centre_one_year_at_a_time.ipynb"
+_GRID_PRICE_SWEEP = _EXAMPLES / "workflow" / "sweep_the_grid_price_of_the_data_centre.ipynb"
 _WORKFLOW_EXAMPLES = [
     pytest.param(_RAISE_GAS, id="raise-gas"),
     pytest.param(_CUT_GAS, id="cut-gas"),
     pytest.param(_TEN_YEARS, id="ten-years"),
+    pytest.param(_GRID_PRICE_SWEEP, id="grid-price-sweep"),
 ]
 
 
@@ -571,6 +573,25 @@ _TEN_YEARS_RULE = _PlainPypsaRule(
     ),
     loop_texts=("import pypsa", ".optimize("),
 )
+# The "Done when" of milestone 3 in docs/specs/2026-11-14-workflow-branches-design.md: four
+# rows, each equal to PyPSA, and a failed branch that leaves the others to finish.
+_GRID_PRICE_SWEEP_RULE = _PlainPypsaRule(
+    tolerances={
+        name: _PYPSA_TOLERANCES[name]
+        for name in ("OBJECTIVE_TOLERANCE_EUR", "CAPACITY_TOLERANCE_MW")
+    },
+    numbers={"GRID_MW": 90.0},
+    comparisons=(
+        frozenset({"objective_gaps", "OBJECTIVE_TOLERANCE_EUR"}),
+        frozenset({"capacity_gaps", "CAPACITY_TOLERANCE_MW"}),
+        frozenset({"workflow_prices", "reference_prices"}),
+    ),
+    quantities=(
+        "the cost and the built solar and battery of each branch within their tolerances, "
+        "and the price of each row"
+    ),
+    loop_texts=("import pypsa", ".optimize("),
+)
 _WRONG_TOLERANCES = _RAISE_GAS_RULE.wrong_tolerances
 _NO_COMPARISON = _RAISE_GAS_RULE.no_comparison
 _NO_AWAIT = "no cell awaits the workflow run"
@@ -664,6 +685,7 @@ def _is_each_comparison_asserted(cells: list[str], rule: _PlainPypsaRule) -> boo
         pytest.param(_RAISE_GAS, _RAISE_GAS_RULE, id="raise-gas"),
         pytest.param(_CUT_GAS, _CUT_GAS_RULE, id="cut-gas"),
         pytest.param(_TEN_YEARS, _TEN_YEARS_RULE, id="ten-years"),
+        pytest.param(_GRID_PRICE_SWEEP, _GRID_PRICE_SWEEP_RULE, id="grid-price-sweep"),
     ],
 )
 def test_a_workflow_example_checks_its_answer_against_plain_pypsa(

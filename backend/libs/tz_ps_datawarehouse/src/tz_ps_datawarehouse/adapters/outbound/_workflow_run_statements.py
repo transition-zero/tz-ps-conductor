@@ -15,6 +15,7 @@ from sqlalchemy import (
     Table,
     Update,
     and_,
+    case,
     delete,
     exists,
     func,
@@ -61,6 +62,8 @@ _REPLACED_STEP_FIELDS: Final = (
     "reused_from_run_id",
 )
 
+_UNENDED_STEP_STATUSES: Final = (StepStatus.NOT_STARTED.value, StepStatus.RUNNING.value)
+
 type UpsertInsert = PostgresqlInsert | SqliteInsert
 
 
@@ -68,6 +71,7 @@ class WorkflowRunTables(NamedTuple):
     runs: Table
     steps: Table
     heartbeats: Table
+    reports: Table
 
 
 class WorkflowRunStatements:
@@ -83,6 +87,7 @@ class WorkflowRunStatements:
         self._runs = tables.runs
         self._steps = tables.steps
         self._heartbeats = tables.heartbeats
+        self._reports = tables.reports
         self._serialize_time = serialize_time
         self._build_upsert = build_upsert
 
@@ -199,11 +204,44 @@ class WorkflowRunStatements:
         statement = self._build_upsert(self._steps).values(
             [self._build_step_row(run_id, step) for step in steps]
         )
+        replaced = {field: statement.excluded[field] for field in _REPLACED_STEP_FIELDS}
         return statement.on_conflict_do_update(
             index_elements=[self._steps.c.run_id, self._steps.c.step_key],
-            set_={field: statement.excluded[field] for field in _REPLACED_STEP_FIELDS},
-            where=self._steps.c.status == StepStatus.RUNNING.value,
+            set_={**replaced, "started_at": self._build_start_of_a_replaced_step(statement)},
+            where=self._steps.c.status.in_(_UNENDED_STEP_STATUSES),
         )
+
+    def _build_start_of_a_replaced_step(self, statement: UpsertInsert) -> ColumnElement[Any]:
+        """A row that has not started yet holds the time its list was written, so the row that
+        replaces it brings the time the step began; a running row keeps its first start."""
+        return case(
+            (self._steps.c.status == StepStatus.NOT_STARTED.value, statement.excluded.started_at),
+            else_=self._steps.c.started_at,
+        )
+
+    def build_report_upsert(self, run_id: str, step_key: str, report_json: str) -> Insert:
+        """A replay of the collect step writes the same report again."""
+        statement = self._build_upsert(self._reports).values(
+            run_id=run_id,
+            step_key=step_key,
+            report_json=report_json,
+            recorded_at=self._build_now(),
+        )
+        return statement.on_conflict_do_update(
+            index_elements=[self._reports.c.run_id, self._reports.c.step_key],
+            set_={
+                "report_json": statement.excluded.report_json,
+                "recorded_at": statement.excluded.recorded_at,
+            },
+        )
+
+    def build_report_query(self, run_id: str, step_key: str) -> Select[Any]:
+        reports = self._reports
+        return select(reports).where(reports.c.run_id == run_id, reports.c.step_key == step_key)
+
+    def build_reports_query(self, run_id: str) -> Select[Any]:
+        reports = self._reports
+        return select(reports).where(reports.c.run_id == run_id).order_by(reports.c.step_key)
 
     def build_beat_upsert(self, executor_id: str, beat_at: float) -> Insert:
         statement = self._build_upsert(self._heartbeats).values(

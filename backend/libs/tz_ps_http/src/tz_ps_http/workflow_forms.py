@@ -8,6 +8,8 @@ from typing import Annotated, Any, Final, Literal, assert_never
 from pydantic import MISSING, BaseModel, Field, JsonValue
 from tz_ps_workflow import (
     All,
+    BranchStart,
+    BranchValue,
     LoopInput,
     LoopItem,
     Not,
@@ -23,6 +25,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import (
     Absolute,
+    BranchesStep,
     Comparison,
     ConditionStep,
     Division,
@@ -39,7 +42,7 @@ from tz_ps_workflow.graph import (
     find_input_name,
     list_step_calls,
 )
-from tz_ps_workflow.steps import Add, Scale, Set
+from tz_ps_workflow.steps import Add, ComponentResult, Objective, Scale, Set
 
 from tz_ps_http.errors import UnconvertibleGraphError
 
@@ -86,6 +89,18 @@ class WorkflowForEachNode(BaseModel):
     body: list[WorkflowNode]
 
 
+class WorkflowBranchesNode(BaseModel):
+    """``over`` names each branch value and holds one tuple of one value for each branch, so
+    branch n takes the nth value of each."""
+
+    kind: Literal["branches"]
+    id: str
+    over: dict[str, list[JsonValue]]
+    max_parallel: JsonValue
+    start: JsonValue | MISSING = MISSING
+    body: list[WorkflowNode]
+
+
 class WorkflowFinishedWhenNode(BaseModel):
     kind: Literal["finished_when"]
     condition: JsonValue
@@ -97,6 +112,7 @@ WorkflowNode = Annotated[
     | WorkflowConditionNode
     | WorkflowLoopUntilNode
     | WorkflowForEachNode
+    | WorkflowBranchesNode
     | WorkflowFinishedWhenNode,
     Field(discriminator="kind"),
 ]
@@ -181,6 +197,8 @@ class _NodeBuilder:
                 return self._build_for_each_node(item, read_by_default)
             case FinishCheck():
                 return _build_finished_when_node(item)
+            case BranchesStep():
+                return self._build_branches_node(item, read_by_default)
             case _:
                 assert_never(item)
 
@@ -225,6 +243,23 @@ class _NodeBuilder:
             start=MISSING if is_start_by_default else _build_form_value(loop.start, place),
             items=_build_form_value(loop.items, place),
             body=self.build_block(loop.steps, LoopInput()),
+        )
+
+    def _build_branches_node(
+        self, step: BranchesStep, read_by_default: object
+    ) -> WorkflowBranchesNode:
+        place = f"the branches step {step.step_id!r}"
+        is_start_by_default = step.start == read_by_default
+        return WorkflowBranchesNode(
+            kind="branches",
+            id=step.step_id,
+            over={
+                name: [_build_form_value(value, place) for value in values]
+                for name, values in step.over.items()
+            },
+            max_parallel=_build_form_value(step.max_parallel, place),
+            start=MISSING if is_start_by_default else _build_form_value(step.start, place),
+            body=self.build_block(step.steps, BranchStart()),
         )
 
 
@@ -289,7 +324,7 @@ def _build_step_description(step: StepDescription) -> WorkflowStepDescription:
 
 def _build_form_value(value: object, place: str) -> JsonValue:
     match value:
-        case Var() | Output() | LoopInput() | LoopItem():
+        case Var() | Output() | LoopInput() | LoopItem() | BranchStart() | BranchValue():
             return _build_reference(value)
         case PassNumber():
             return {"$pass_number": {}}
@@ -299,13 +334,25 @@ def _build_form_value(value: object, place: str) -> JsonValue:
             return _build_arithmetic(value, place)
         case Set() | Add() | Scale():
             return {_CHANGE_KEYS[type(value)]: _build_form_value(value.value, place)}
+        case ComponentResult():
+            return {
+                "$component_result": {
+                    "component_type": value.component_type,
+                    "name": value.name,
+                    "attribute": value.attribute,
+                }
+            }
+        case Objective():
+            return {"$objective": {}}
         case Comparison() | All() | AnyOf() | Not():
             return _build_condition(value, place)
         case _:
             return _build_plain_value(value, place)
 
 
-def _build_reference(reference: Var | Output | LoopInput | LoopItem) -> JsonValue:
+def _build_reference(
+    reference: Var | Output | LoopInput | LoopItem | BranchStart | BranchValue,
+) -> JsonValue:
     match reference:
         case Var():
             return {"$var": reference.name}
@@ -315,6 +362,10 @@ def _build_reference(reference: Var | Output | LoopInput | LoopItem) -> JsonValu
             return {"$loop_input": {}}
         case LoopItem():
             return {"$loop_item": {}}
+        case BranchStart():
+            return {"$branch_start": {}, "attributes": list(reference.attributes)}
+        case BranchValue():
+            return {"$branch_value": reference.name}
 
 
 def _build_arithmetic(arithmetic: Subtraction | Division | Absolute, place: str) -> JsonValue:

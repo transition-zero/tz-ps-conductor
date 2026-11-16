@@ -191,6 +191,16 @@ EXECUTOR_HEARTBEATS = Table(
     Column("beat_at", Float, nullable=False),
 )
 
+WORKFLOW_REPORTS = Table(
+    "workflow_reports",
+    METADATA,
+    Column("run_id", String, primary_key=True),
+    Column("step_key", String, primary_key=True),
+    # The whole report as JSON, as its columns and rows differ from workflow to workflow.
+    Column("report_json", Text, nullable=False),
+    Column("recorded_at", String, nullable=False),
+)
+
 WORKFLOW_STEPS = Table(
     "workflow_steps",
     METADATA,

@@ -8,10 +8,22 @@ from typing import Final, cast
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._condition_parser import parse_condition
 from tz_ps_workflow._function_names import FunctionNames
-from tz_ps_workflow._import_parser import FINISHED, FOR_EACH, LOOP_UNTIL, ImportedName
+from tz_ps_workflow._import_parser import (
+    FINISHED,
+    FOR_EACH,
+    LOOP_UNTIL,
+    RUN_BRANCHES,
+    ImportedName,
+)
 from tz_ps_workflow._loops import OnLimit
-from tz_ps_workflow._names import build_output_name, build_pass_name, find_output_step_id
+from tz_ps_workflow._names import (
+    build_branch_name,
+    build_output_name,
+    build_pass_name,
+    find_output_step_id,
+)
 from tz_ps_workflow._parsed import (
+    ParsedBranches,
     ParsedCondition,
     ParsedForEach,
     ParsedLoop,
@@ -24,7 +36,7 @@ from tz_ps_workflow._source import NESTED_TOO_DEEP, Source, is_nested_too_deep
 from tz_ps_workflow._step_definition import find_step_definition
 from tz_ps_workflow._value_parser import parse_value
 
-_LOOPS: Final = (LOOP_UNTIL, FOR_EACH)
+_BODY_CALLS: Final = (LOOP_UNTIL, FOR_EACH, RUN_BRANCHES)
 
 
 @dataclass
@@ -36,6 +48,8 @@ class PassNames:
     defined: frozenset[str]
     named: dict[str, ImportedName] = field(default_factory=dict)
     read: set[str] = field(default_factory=set)
+    # The branch value names of each body function, which its parameters start with.
+    branch_values: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def add_named(self, node: ast.Name, names: FunctionNames, loop: ImportedName) -> None:
         if node.id not in self.defined or node.id in self.named:
@@ -53,6 +67,14 @@ class PassNames:
 
     def get_loop(self, pass_name: str) -> ImportedName:
         return self.named[pass_name]
+
+    def set_branch_values(self, body_name: str, names: tuple[str, ...]) -> None:
+        self.branch_values[body_name] = names
+
+    def list_branch_values(self, body_name: str) -> tuple[str, ...]:
+        """A branches step names its body function before the function comes in the module, so
+        the names of its branch values are known when the body is read."""
+        return self.branch_values[body_name]
 
 
 @dataclass(frozen=True)
@@ -82,12 +104,16 @@ def parse_statement(statement: ast.stmt, context: BlockContext) -> ParsedStateme
     return parse_call(call, context)
 
 
-def parse_call(node: ast.Call, context: BlockContext) -> ParsedStep | ParsedLoop | ParsedForEach:
+def parse_call(
+    node: ast.Call, context: BlockContext
+) -> ParsedStep | ParsedLoop | ParsedForEach | ParsedBranches:
     called = _get_called(node, context.names)
     if called == LOOP_UNTIL:
         return _parse_loop_call(node, context)
     if called == FOR_EACH:
         return _parse_for_each_call(node, context)
+    if called == RUN_BRANCHES:
+        return _parse_branches_call(node, context)
     function = cast(Callable[..., object], called.value)
     return _parse_step_call(node, function, context.names)
 
@@ -156,10 +182,11 @@ def _find_step_id(call: ast.Call) -> str | None:
 
 def _get_called(node: ast.Call, names: FunctionNames) -> ImportedName:
     called = names.find_import(node.func)
-    if called is None or not (called in _LOOPS or find_step_definition(called.value)):
+    if called is None or not (called in _BODY_CALLS or find_step_definition(called.value)):
         quote = names.build_code_quote(node.func)
         raise names.build_refusal(
-            node, f"{quote} is not a step that the module imports, loop_until or for_each"
+            node,
+            f"{quote} is not a step that the module imports, loop_until, for_each or run_branches",
         )
     return called
 
@@ -216,6 +243,32 @@ def _parse_for_each_call(node: ast.Call, context: BlockContext) -> ParsedForEach
     return ParsedForEach(node, loop_id, pass_name, start, items)
 
 
+def _parse_branches_call(node: ast.Call, context: BlockContext) -> ParsedBranches:
+    """The variables that go to ``run_branches`` follow from the graph, so the comparison with
+    the generated module reads them."""
+    names = context.names
+    _validate_step_keywords(node, names)
+    branches_id = _parse_loop_id(node, names)
+    body_name = _parse_body_name(node, branches_id, context, RUN_BRANCHES, build_branch_name)
+    over = parse_value(_get_keyword_value(node, RUN_BRANCHES, "over", names), names)
+    _validate_over_shape(node, branches_id, over, names)
+    context.passes.set_branch_values(body_name, tuple(cast("dict[str, object]", over)))
+    start = parse_value(_get_keyword_value(node, RUN_BRANCHES, "start", names), names)
+    limit = _get_keyword_value(node, RUN_BRANCHES, "max_parallel", names)
+    return ParsedBranches(node, branches_id, body_name, over, start, parse_value(limit, names))
+
+
+def _validate_over_shape(
+    node: ast.Call, branches_id: str, over: object, names: FunctionNames
+) -> None:
+    """The names of ``over`` are the first parameters of the body function, so the parse reads
+    them before it reads that function."""
+    if not isinstance(over, dict) or not all(isinstance(name, str) for name in over):
+        raise names.build_refusal(
+            node, f"the over= of the branches step {branches_id!r} is a dict of names to tuples"
+        )
+
+
 def _get_keyword_value(
     node: ast.Call, loop: ImportedName, name: str, names: FunctionNames
 ) -> ast.expr:
@@ -237,13 +290,23 @@ def _parse_loop_id(node: ast.Call, names: FunctionNames) -> str:
 def _parse_pass_name(
     node: ast.Call, loop_id: str, context: BlockContext, loop: ImportedName
 ) -> str:
-    expected = build_pass_name(loop_id)
+    return _parse_body_name(node, loop_id, context, loop, build_pass_name)
+
+
+def _parse_body_name(
+    node: ast.Call,
+    step_id: str,
+    context: BlockContext,
+    call: ImportedName,
+    build_name: Callable[[str], str],
+) -> str:
+    expected = build_name(step_id)
     named = node.args[0] if node.args else node
     if len(node.args) != 1 or not isinstance(named, ast.Name) or named.id != expected:
         raise context.names.build_refusal(
-            named, f"the loop {loop_id!r} passes its pass function {expected} alone"
+            named, f"the step {step_id!r} passes its body function {expected} alone"
         )
-    context.passes.add_named(named, context.names, loop)
+    context.passes.add_named(named, context.names, call)
     return expected
 
 

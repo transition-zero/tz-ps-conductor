@@ -81,6 +81,10 @@ class BatchRefusedError(HttpError):
 class UnconvertibleGraphError(HttpError): ...
 
 
+class WorkflowReportNotFoundError(HttpError):
+    """A step that holds no report, which a collect step that has not ended does not."""
+
+
 class WorkflowRunUnreadableError(HttpError):
     """Also raised when the JSON form cannot hold a part of the run's graph."""
 

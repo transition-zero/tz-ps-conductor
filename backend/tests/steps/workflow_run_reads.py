@@ -379,3 +379,79 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, total: int, limit: int, offset: int) -> None:
     body = _body(lifecycle_context)
     assert (body["total"], body["limit"], body["offset"]) == (total, limit, offset), body
+
+
+_REPORT: Final = {
+    "step_key": "table",
+    "columns": ["cost_eur"],
+    "rows": [
+        {
+            "row_key": "sweep/1",
+            "status": "succeeded",
+            "reason": None,
+            "given": {"price": 80.0},
+            "values": {"cost_eur": 10.0},
+        },
+        {
+            "row_key": "sweep/2",
+            "status": "failed",
+            "reason": "the solve was infeasible",
+            "given": {"price": 120.0},
+            "values": {},
+        },
+    ],
+}
+
+
+@given(parsers.parse('workflow run "{label}" records the report of "{step_key}"'))
+def _(workflow_run_reads_context: WorkflowRunReadsContext, label: str, step_key: str) -> None:
+    run_id = workflow_run_reads_context.run_ids[label]
+    report = {**_REPORT, "step_key": step_key}
+    get_workflow_run_store().record_report(run_id, step_key, json.dumps(report))
+
+
+@when(parsers.parse('the report of "{step_key}" of workflow run "{label}" is read'))
+def _(
+    lifecycle_context: LifecycleContext,
+    workflow_run_reads_context: WorkflowRunReadsContext,
+    label: str,
+    step_key: str,
+) -> None:
+    run_id = workflow_run_reads_context.run_ids.get(label, label)
+    _send(lifecycle_context, f"/api/workflow-runs/{run_id}/report?step={step_key}")
+
+
+@then("the report reads")
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
+    body = _body(lifecycle_context)
+    read = [
+        [
+            row["row_key"],
+            row["status"],
+            row["reason"] or "",
+            str(row["given"].get("price", "")),
+            str(row["values"].get("cost_eur", "")),
+        ]
+        for row in body["rows"]
+    ]
+    assert read == [[cell.strip() for cell in line] for line in datatable[1:]]
+
+
+@then("the report is served as application/json")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None, "no request has been sent"
+    content_type = lifecycle_context.response.headers["content-type"]
+    assert content_type.startswith("application/json"), content_type
+
+
+@then(parsers.parse('the row of branch "{row_key}" collected no value'))
+def _(lifecycle_context: LifecycleContext, row_key: str) -> None:
+    """The whole mapping, not one absent name: a row that did not succeed holds no value at
+    all, so a stray value would otherwise pass."""
+    row = next(held for held in _body(lifecycle_context)["rows"] if held["row_key"] == row_key)
+    assert row["values"] == {}, row["values"]
+
+
+@then(parsers.parse('the report names the columns "{columns}"'))
+def _(lifecycle_context: LifecycleContext, columns: str) -> None:
+    assert _body(lifecycle_context)["columns"] == columns.split(", ")

@@ -28,6 +28,9 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow import (
     All,
     Branch,
+    BranchBody,
+    BranchStart,
+    BranchValue,
     LoopBody,
     LoopInput,
     LoopItem,
@@ -42,10 +45,11 @@ from tz_ps_workflow import (
 )
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import Absolute, Comparison, Division, Subtraction, get_annotations
-from tz_ps_workflow.steps import Add, Scale, Set
+from tz_ps_workflow.steps import Add, ComponentResult, Objective, Scale, Set
 
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import (
+    WorkflowBranchesNode,
     WorkflowConditionNode,
     WorkflowFinishedWhenNode,
     WorkflowForEachNode,
@@ -65,6 +69,10 @@ KNOWN_MARKERS: Final[frozenset[str]] = frozenset(
     {
         "$var",
         "$output",
+        "$branch_start",
+        "$branch_value",
+        "$component_result",
+        "$objective",
         "$loop_input",
         "$loop_item",
         "$pass_number",
@@ -122,7 +130,7 @@ def _add_variable(
 
 
 def _add_block(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | BranchBody,
     nodes: Sequence[WorkflowNode],
     catalog: _StepCatalog,
     place: str,
@@ -132,7 +140,7 @@ def _add_block(
 
 
 def _add_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | BranchBody,
     node: WorkflowNode,
     catalog: _StepCatalog,
     place: str,
@@ -148,12 +156,14 @@ def _add_node(
             _add_finished_when_node(block, node, catalog, place)
         case WorkflowForEachNode():
             _add_for_each_node(block, node, catalog, place)
+        case WorkflowBranchesNode():
+            _add_branches_node(block, node, catalog, place)
         case _:
             assert_never(node)
 
 
 def _add_step_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | BranchBody,
     node: WorkflowStepNode,
     catalog: _StepCatalog,
     place: str,
@@ -172,7 +182,7 @@ def _add_step_node(
 
 
 def _add_condition_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | BranchBody,
     node: WorkflowConditionNode,
     catalog: _StepCatalog,
     place: str,
@@ -187,7 +197,7 @@ def _add_condition_node(
 
 
 def _add_loop_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | BranchBody,
     node: WorkflowLoopUntilNode,
     catalog: _StepCatalog,
     place: str,
@@ -204,7 +214,7 @@ def _add_loop_node(
 
 
 def _add_for_each_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | BranchBody,
     node: WorkflowForEachNode,
     catalog: _StepCatalog,
     place: str,
@@ -218,8 +228,33 @@ def _add_for_each_node(
     )
 
 
+def _add_branches_node(
+    block: Workflow | Branch | LoopBody | BranchBody,
+    node: WorkflowBranchesNode,
+    catalog: _StepCatalog,
+    place: str,
+) -> None:
+    over = {
+        name: tuple(
+            _build_value(value, Any, f"{place}.over.{name}.{index}")
+            for index, value in enumerate(values)
+        )
+        for name, values in node.over.items()
+    }
+    max_parallel = _build_value(node.max_parallel, int, f"{place}.max_parallel")
+    start = None if node.start is MISSING else _build_value(node.start, Any, f"{place}.start")
+    body = BranchBody()
+    _add_block(body, node.body, catalog, f"{place}.body")
+    _run_builder_call(
+        lambda: block.add_branches(
+            node.id, over=over, body=body, max_parallel=max_parallel, start=start
+        ),
+        place,
+    )
+
+
 def _add_finished_when_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | BranchBody,
     node: WorkflowFinishedWhenNode,
     catalog: _StepCatalog,
     place: str,
@@ -354,7 +389,7 @@ def _find_marker(given: Mapping[str, JsonValue], place: str) -> str | None:
     marked = [key for key in given if key.startswith("$")]
     if not marked:
         return None
-    if len(marked) > 1 or (len(given) > 1 and marked[0] != "$output"):
+    if len(marked) > 1 or (len(given) > 1 and marked[0] not in ("$output", "$branch_start")):
         raise InvalidWorkflowError(
             place, f"{sorted(given)} is neither one marked value nor a plain object"
         )
@@ -379,6 +414,17 @@ def _build_marked_value(marker: str, given: Mapping[str, JsonValue], place: str)
                 _read_text(given["$output"], place),
                 tuple(_read_text(held, place) for held in attributes),
             )
+        case "$branch_start":
+            attributes = given.get("attributes") or []
+            if not isinstance(attributes, list):
+                raise InvalidWorkflowError(place, "the attributes of a branch start are a list")
+            return BranchStart(tuple(_read_text(held, place) for held in attributes))
+        case "$branch_value":
+            return BranchValue(_read_text(given["$branch_value"], place))
+        case "$component_result":
+            return _build_component_result(given["$component_result"], place)
+        case "$objective":
+            return Objective()
         case "$loop_input":
             return LoopInput()
         case "$loop_item":
@@ -403,6 +449,18 @@ def _build_marked_value(marker: str, given: Mapping[str, JsonValue], place: str)
             return Not(_build_value(given["$not"], None, place))
         case _:
             raise InvalidWorkflowError(place, f"this server does not know the marker {marker!r}")
+
+
+def _build_component_result(given: JsonValue, place: str) -> ComponentResult:
+    if not isinstance(given, dict) or not {"component_type", "name", "attribute"} <= set(given):
+        raise InvalidWorkflowError(
+            place, "a component result holds 'component_type', 'name' and 'attribute'"
+        )
+    return ComponentResult(
+        component_type=_read_text(given["component_type"], place),
+        name=_read_text(given["name"], place),
+        attribute=_read_text(given["attribute"], place),
+    )
 
 
 def _build_comparison(given: JsonValue, place: str) -> Comparison:

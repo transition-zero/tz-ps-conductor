@@ -123,6 +123,7 @@ from tz_ps_http.errors import (
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
     WorkflowNameMismatchError,
+    WorkflowReportNotFoundError,
     WorkflowRunUnreadableError,
 )
 from tz_ps_http.routes import API_PREFIX, router
@@ -499,6 +500,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
     WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
+    WorkflowReportNotFoundError: Problem(
+        404, "workflow-report-not-found", "Workflow report not found"
+    ),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
         404, "component-type-not-found", "Component type not found"

@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from tz_ps_models import (
     RecordResult,
     StepRecord,
+    WorkflowReportRecord,
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
@@ -85,6 +86,23 @@ class WorkflowRunStore(Protocol):
         so a replay of the run writes again only what the store does not hold as ended."""
         ...
 
+    def record_report(
+        self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None
+    ) -> None:
+        """Keeps the report of a collect step, replacing the one it holds for that step, so a
+        replay writes the same report again. Raises NulCharacterError, writing nothing, when
+        ``step_key`` or ``report_json`` holds the NUL character."""
+        ...
+
+    def find_report(self, run_id: str, step_key: str) -> WorkflowReportRecord | None:
+        """None when the run holds no report for that step, which a collect step that has not
+        ended does not."""
+        ...
+
+    def list_reports(self, run_id: str) -> list[WorkflowReportRecord]:
+        """In the order of the step keys."""
+        ...
+
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         """Each queued or running run whose executor has no beat at or after ``since``, or that
         names no executor, in the order the store created them. The runs and the beats are
@@ -160,6 +178,14 @@ class AsyncWorkflowRunStore(Protocol):
     async def mark_running(self, run_id: str) -> WorkflowRunStatus: ...
 
     async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None: ...
+
+    async def record_report(
+        self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None
+    ) -> None: ...
+
+    async def find_report(self, run_id: str, step_key: str) -> WorkflowReportRecord | None: ...
+
+    async def list_reports(self, run_id: str) -> list[WorkflowReportRecord]: ...
 
     async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]: ...
 

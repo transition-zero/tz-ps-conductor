@@ -1077,6 +1077,26 @@ class WorkflowRunStepPage(BaseModel):
     offset: int
 
 
+class WorkflowReportRow(BaseModel):
+    """One branch of a branches step, or one pass of a loop over a list. ``values`` is empty
+    for a row that did not succeed."""
+
+    row_key: str
+    status: StepStatus
+    reason: str | None
+    given: dict[str, JsonValue]
+    values: dict[str, float]
+
+
+class WorkflowReport(BaseModel):
+    """The table that one collect step made: ``columns`` names the values that each row
+    collected, in the order the rows gave them."""
+
+    step_key: str
+    columns: list[str]
+    rows: list[WorkflowReportRow]
+
+
 class WorkflowRunGraph(BaseModel):
     id: str
     name: str | None

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     RecordResult,
     StepRecord,
+    WorkflowReportRecord,
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
@@ -23,6 +24,7 @@ from tz_ps_models import (
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    build_workflow_report,
     build_workflow_run,
     find_refused_create,
     log_refused_end,
@@ -38,6 +40,7 @@ from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import LoopBoundEngine
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     EXECUTOR_HEARTBEATS,
+    WORKFLOW_REPORTS,
     WORKFLOW_RUNS,
     WORKFLOW_STEPS,
 )
@@ -57,7 +60,7 @@ def _serialize_time(at: datetime) -> datetime:
 
 
 STATEMENTS: Final = WorkflowRunStatements(
-    WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS),
+    WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_REPORTS),
     _serialize_time,
     build_postgresql_insert,
 )
@@ -169,6 +172,40 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
             for chunk in batched(steps, _STEPS_PER_STATEMENT, strict=False):
                 await connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
+
+    async def record_report(
+        self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None
+    ) -> None:
+        """A run that changed hands keeps the report of the executor that holds it now, so a
+        write from an executor that lost the run is dropped."""
+        validate_storable_text(step_key)
+        validate_storable_text(report_json)
+        async with self._engine.begin() as connection:
+            record = await _get_run(connection, run_id)
+            if held_by is not None and record.executor_id != held_by:
+                logger.debug(
+                    "dropped the report of %r of workflow run %r: %r holds it, not %r",
+                    step_key,
+                    run_id,
+                    record.executor_id,
+                    held_by,
+                )
+                return
+            await connection.execute(STATEMENTS.build_report_upsert(run_id, step_key, report_json))
+        logger.debug("recorded the report of %r of workflow run %r", step_key, run_id)
+
+    async def find_report(self, run_id: str, step_key: str) -> WorkflowReportRecord | None:
+        async with self._engine.connect() as connection:
+            await _get_run(connection, run_id)
+            found = await connection.execute(STATEMENTS.build_report_query(run_id, step_key))
+            row = found.first()
+        return None if row is None else build_workflow_report(row)
+
+    async def list_reports(self, run_id: str) -> list[WorkflowReportRecord]:
+        async with self._engine.connect() as connection:
+            await _get_run(connection, run_id)
+            rows = await connection.execute(STATEMENTS.build_reports_query(run_id))
+            return [build_workflow_report(row) for row in rows]
 
     async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         async with self._engine.connect() as connection:

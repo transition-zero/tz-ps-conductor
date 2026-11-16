@@ -1361,12 +1361,15 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     "a NetworkRef with unpacked fields": _Edit(
         _CHEAP_GAS, _LOAD, '    load_output = load(NetworkRef(**{}), id="load")\n', "**{}"
     ),
+    # A tuple is a value of the grammar, because over= of a branches step holds one, so the
+    # value check refuses it at the call that holds it rather than at the tuple.
     "the tuple of milestone 1": _Edit(
         _RAISE_GAS,
         _GAS_COMPONENT_ID,
         'has_component=("Generator", "gas")',
-        '("Generator", "gas")',
+        "check_predicate(",
         more=(("    ComponentId,\n", ""),),
+        says="A group of values is a model, not a tuple",
     ),
     "a change of two values, in a pass": _Edit(
         _RAISE_GAS, "p_nom=Add(step_mw)", "p_nom=Add(step_mw, 1.0)", "Add(step_mw, 1.0)"

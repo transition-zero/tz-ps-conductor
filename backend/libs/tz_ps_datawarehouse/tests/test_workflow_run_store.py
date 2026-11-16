@@ -63,6 +63,10 @@ def _build_running(step_key: str, started_at: datetime = _STARTED) -> StepRecord
     return StepRecord(step_key=step_key, status=StepStatus.RUNNING, started_at=started_at)
 
 
+def _build_not_started(step_key: str, started_at: datetime = _STARTED) -> StepRecord:
+    return StepRecord(step_key=step_key, status=StepStatus.NOT_STARTED, started_at=started_at)
+
+
 def _build_ended(step_key: str, status: StepStatus, **fields: object) -> StepRecord:
     return _build_running(step_key).model_copy(
         update={"status": status, "finished_at": _ENDED, **fields}
@@ -269,6 +273,26 @@ def test_a_status_that_is_not_an_end_is_refused_and_writes_nothing(
     assert (run.status, run.finished_at) == (WorkflowRunStatus.RUNNING, None)
 
 
+def test_a_run_that_ends_partially_succeeded_reads_back_as_an_end(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+
+    # Act
+    applied = store.record_outcome(
+        _RUN, "executor-1", WorkflowRunStatus.PARTIALLY_SUCCEEDED, "1 of 4 branches failed"
+    )
+
+    # Assert
+    read = store.get(_RUN)
+    assert applied is RecordResult.APPLIED
+    assert read.status is WorkflowRunStatus.PARTIALLY_SUCCEEDED
+    assert read.status.is_terminal
+    assert read.note == "1 of 4 branches failed"
+
+
 @pytest.mark.parametrize(
     ("second", "expected"),
     [
@@ -422,6 +446,38 @@ def test_a_running_pass_is_replaced_with_the_item_of_the_later_row(
 
     # Assert
     assert store.list_steps(_RUN) == [replayed]
+
+
+def test_a_not_started_step_is_replaced_and_takes_the_time_it_began(
+    store: WorkflowRunStore,
+) -> None:
+    """A branch that waits for a slot holds a not started row before it begins, so the row of
+    the branch must take the time it began, not the time the list was written."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_not_started("sweep/3")])
+    began = _STARTED + timedelta(minutes=1)
+
+    # Act
+    store.record_steps(_RUN, [_build_running("sweep/3", began)])
+
+    # Assert
+    assert store.list_steps(_RUN) == [_build_running("sweep/3", began)]
+
+
+def test_a_not_started_step_that_ends_without_running_reads_back_ended(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_not_started("sweep/3")])
+    cancelled = _build_ended("sweep/3", StepStatus.CANCELLED)
+
+    # Act
+    store.record_steps(_RUN, [cancelled])
+
+    # Assert
+    assert store.list_steps(_RUN) == [cancelled]
 
 
 def test_a_step_that_ended_is_never_replaced(store: WorkflowRunStore) -> None:
@@ -1123,3 +1179,123 @@ def test_a_cancel_of_a_run_that_has_ended_changes_nothing(
 def test_a_cancel_of_a_run_that_nobody_created_is_not_found(store: WorkflowRunStore) -> None:
     with pytest.raises(WorkflowRunNotFoundError):
         store.record_cancel(_RUN, _SINCE)
+
+
+_REPORT = '{"step_key": "table", "columns": ["cost_eur"], "rows": []}'
+
+
+def test_a_report_reads_back_by_its_step_key(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    store.record_report(_RUN, "table", _REPORT)
+
+    # Assert
+    found = store.find_report(_RUN, "table")
+    assert found is not None
+    assert (found.run_id, found.step_key, found.report_json) == (_RUN, "table", _REPORT)
+
+
+def test_a_report_of_an_executor_that_lost_the_run_is_dropped(store: WorkflowRunStore) -> None:
+    """An executor whose beat lapsed can still be running its collect step. The run belongs to
+    the executor that took it over, and so does its report."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_report(_RUN, "table", _REPORT, held_by="executor-1")
+    store.record_takeover(_RUN, "executor-1", "executor-2")
+    stale = _REPORT.replace("cost_eur", "stale_eur")
+
+    # Act
+    store.record_report(_RUN, "table", stale, held_by="executor-1")
+
+    # Assert
+    found = store.find_report(_RUN, "table")
+    assert found is not None and found.report_json == _REPORT
+
+
+def test_a_report_of_the_executor_that_holds_the_run_is_written(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_takeover(_RUN, "executor-1", "executor-2")
+
+    # Act
+    store.record_report(_RUN, "table", _REPORT, held_by="executor-2")
+
+    # Assert
+    found = store.find_report(_RUN, "table")
+    assert found is not None and found.report_json == _REPORT
+
+
+def test_a_step_with_no_report_finds_none(store: WorkflowRunStore) -> None:
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    assert store.find_report(_RUN, "table") is None
+
+
+def test_a_recorded_report_is_replaced_by_the_next_one_for_that_step(
+    store: WorkflowRunStore,
+) -> None:
+    """A replay of the collect step writes the same report again."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_report(_RUN, "table", _REPORT)
+    again = _REPORT.replace("cost_eur", "solar_mw")
+
+    # Act
+    store.record_report(_RUN, "table", again)
+
+    # Assert
+    found = store.find_report(_RUN, "table")
+    assert found is not None and found.report_json == again
+
+
+def test_the_reports_of_one_run_read_back_in_the_order_of_their_step_keys(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_report(_RUN, "second", _REPORT)
+    store.record_report(_RUN, "first", _REPORT)
+
+    # Act
+    reports = store.list_reports(_RUN)
+
+    # Assert
+    assert [report.step_key for report in reports] == ["first", "second"]
+
+
+def test_the_reports_of_one_run_are_not_the_reports_of_another(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.create("run-2", _REQUEST, executor_id="executor-1")
+    store.record_report(_RUN, "table", _REPORT)
+
+    # Act / Assert
+    assert store.find_report("run-2", "table") is None
+    assert store.list_reports("run-2") == []
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda store: store.record_report("no-such-run", "table", _REPORT),
+        lambda store: store.find_report("no-such-run", "table"),
+        lambda store: store.list_reports("no-such-run"),
+    ],
+    ids=["record_report", "find_report", "list_reports"],
+)
+def test_a_report_of_a_run_that_nobody_created_is_refused(
+    store: WorkflowRunStore, write: Callable[[WorkflowRunStore], object]
+) -> None:
+    with pytest.raises(WorkflowRunNotFoundError, match="no-such-run"):
+        write(store)
+
+
+def test_a_report_that_holds_the_nul_character_is_refused(store: WorkflowRunStore) -> None:
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    with pytest.raises(NulCharacterError):
+        store.record_report(_RUN, "table", _REPORT + "\x00")
+
+    assert store.find_report(_RUN, "table") is None

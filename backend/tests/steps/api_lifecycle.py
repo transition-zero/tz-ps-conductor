@@ -818,6 +818,16 @@ def _(lifecycle_context: LifecycleContext, slug: str) -> None:
     assert _body(lifecycle_context)["type"] == f"/problems/{slug}", _body(lifecycle_context)
 
 
+@then("the problem is served as application/problem+json")
+def _(lifecycle_context: LifecycleContext) -> None:
+    """Beside the problem slug, because this context owns both. The wording differs from
+    api_problem_documents' own step, which reads a context of its own, and every step module
+    shares one namespace."""
+    assert lifecycle_context.response is not None, "no request has been sent"
+    content_type = lifecycle_context.response.headers["content-type"]
+    assert content_type.startswith("application/problem+json"), content_type
+
+
 @then("the results name the run that wrote them")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["authoring_run_id"] == lifecycle_context.run_id

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TypeAlias, get_args, get_origin
 
 from tz_ps_workflow._arguments import iterate_bound_arguments
+from tz_ps_workflow._branch_results import BranchResults
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._condition_types import ConditionScope, validate_condition_types
 from tz_ps_workflow._expressions import validate_call_expressions
@@ -14,6 +15,7 @@ from tz_ps_workflow._frameworks import (
     is_other_framework,
 )
 from tz_ps_workflow._graph import (
+    BranchesStep,
     ConditionStep,
     FinishCheck,
     ForEachStep,
@@ -46,17 +48,28 @@ def validate_graph(graph: WorkflowGraph) -> None:
 @dataclass(frozen=True)
 class LoopTypes:
     """By the id of each loop, the type that it passes from pass to pass, the type that it
-    gives, and for a loop over a list, the type of one item."""
+    gives, and for a loop over a list, the type of one item. For a branches step, ``passed``
+    holds the type that one branch records, ``outputs`` the ``BranchResults`` that the step
+    gives, ``starts`` the type that every branch starts from, and ``branch_values`` the type of
+    each of its branch values by name."""
 
     passed: Mapping[str, object]
     outputs: Mapping[str, object]
     items: Mapping[str, object]
+    branch_values: Mapping[str, Mapping[str, object]]
+    starts: Mapping[str, object]
 
 
 def build_loop_types(graph: WorkflowGraph) -> LoopTypes:
     check = _GraphCheck(graph)
     check.validate()
-    return LoopTypes(check.loop_types, check.loop_outputs, check.item_types)
+    return LoopTypes(
+        check.loop_types,
+        check.loop_outputs,
+        check.item_types,
+        check.branch_value_types,
+        check.branch_starts,
+    )
 
 
 def build_received_frameworks(graph: WorkflowGraph) -> dict[str, ReceivedFrameworks]:
@@ -73,6 +86,8 @@ class _GraphCheck:
         self.loop_types: dict[str, object] = {}
         self.loop_outputs: dict[str, object] = {}
         self.item_types: dict[str, object] = {}
+        self.branch_value_types: dict[str, dict[str, object]] = {}
+        self.branch_starts: dict[str, object] = {}
         self.received_frameworks: dict[str, ReceivedFrameworks] = {}
 
     def validate(self) -> None:
@@ -92,6 +107,8 @@ class _GraphCheck:
             return self._validate_loop_step(scope, step)
         if isinstance(step, ForEachStep):
             return self._validate_for_each_step(scope, step)
+        if isinstance(step, BranchesStep):
+            return self._validate_branches_step(scope, step)
         return self._validate_condition_step(scope, step)
 
     def _validate_step_call(self, scope: Scope, call: StepCall) -> TypedValue:
@@ -137,6 +154,23 @@ class _GraphCheck:
         last = self._validate_block(scope.build_body_scope(start, item), step.steps, start)
         _LoopCheck(step.step_id, start, frozenset()).validate_last(last)
         return start
+
+    def _validate_branches_step(self, scope: Scope, step: BranchesStep) -> TypedValue:
+        """Every branch runs the same body from the same start, so the body is checked once.
+        The branches step's own output is read in #2024, so it gives nothing here yet."""
+        start = _validate_branches_start(scope, step)
+        _validate_max_parallel_reference(scope, step)
+        values = _build_branch_value_types(step)
+        self.branch_value_types[step.step_id] = {
+            name: given.value_type for name, given in values.items()
+        }
+        self.branch_starts[step.step_id] = start.value_type
+        last = self._validate_block(scope.build_branch_scope(start, values), step.steps, start)
+        # A branch's row records the body's own output, so that is what `passed` holds.
+        self.loop_types[step.step_id] = last.value_type
+        given = _build_branch_results_type(last.value_type)
+        self.loop_outputs[step.step_id] = given
+        return TypedValue(given, last.framework)
 
     def _validate_body(self, scope: Scope, loop: LoopStep, loop_check: _LoopCheck) -> TypedValue:
         """What the next pass reads: the last step's output, or the loop's own input."""
@@ -199,6 +233,50 @@ def _validate_loop_start(scope: Scope, loop: Loop) -> TypedValue:
     start = scope.get_reference_value(loop.start, place)
     validate_writable_type(start.value_type, place)
     return start
+
+
+def _build_branch_results_type(output_type: object) -> object:
+    """``BranchResults[T]`` where ``T`` is what one branch gives, built at run time because the
+    type comes from the graph."""
+    return BranchResults[output_type]  # type: ignore[valid-type]
+
+
+def _validate_branches_start(scope: Scope, step: BranchesStep) -> TypedValue:
+    place = f"the branches step {step.step_id!r}"
+    start = scope.get_reference_value(step.start, place)
+    validate_writable_type(start.value_type, place)
+    return start
+
+
+def _validate_max_parallel_reference(scope: Scope, step: BranchesStep) -> None:
+    if not isinstance(step.max_parallel, Reference):
+        return
+    place = f"the max_parallel of the branches step {step.step_id!r}"
+    given = scope.get_reference_type(step.max_parallel, place)
+    if not is_assignable(given, int):
+        raise TypeMismatchError(
+            f"{place} reads {build_type_text(given)}, and a limit of branches is an int"
+        )
+
+
+def _build_branch_value_types(step: BranchesStep) -> dict[str, TypedValue]:
+    """A branch value holds one type for every branch, which the builder's plain value check
+    already narrowed to a scalar."""
+    return {
+        name: TypedValue(_build_one_value_type(name, values, step.step_id))
+        for name, values in step.over.items()
+    }
+
+
+def _build_one_value_type(name: str, values: tuple[object, ...], step_id: str) -> object:
+    types = {type(value) for value in values}
+    if len(types) > 1:
+        spelled = ", ".join(sorted(held.__name__ for held in types))
+        raise TypeMismatchError(
+            f"the branch value {name!r} of the branches step {step_id!r} holds values of more "
+            f"than one type ({spelled}); every branch reads it as one type"
+        )
+    return next(iter(types))
 
 
 def _list_recorded_step_ids(loop: LoopStep) -> frozenset[str]:

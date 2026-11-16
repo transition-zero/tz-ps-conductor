@@ -4,6 +4,8 @@ in an installed package."""
 from __future__ import annotations
 
 import json
+import os
+import time
 from enum import StrEnum
 from pathlib import Path
 
@@ -36,6 +38,22 @@ class Estimate(BaseModel):
     is_feasible: bool
     objective: float
     network: Network
+
+
+class Reading(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    label: str
+    net: Network
+
+
+class Readings(BaseModel):
+    """A tuple of models, each holding a network, which decision 8 of #1437 makes an output
+    type."""
+
+    model_config = ConfigDict(frozen=True)
+
+    readings: tuple[Reading, ...]
 
 
 @step(name="testing.load", version=1)
@@ -141,6 +159,73 @@ def build_network_ref(net: Network) -> NetworkRef:
 @step(name="testing.estimate", version=1, recovery=Recovery.RECOMPUTE)
 def build_estimate(net: Network) -> Estimate:
     return Estimate(is_feasible=True, objective=0.0, network=net)
+
+
+@step(name="testing.read_each_label", version=1)
+def read_each_label(net: Network, *labels: str) -> Readings:
+    """One reading for each label, each holding a network of its own under that name."""
+    return Readings(readings=tuple(_build_reading(net, label) for label in labels))
+
+
+def _build_reading(net: Network, label: str) -> Reading:
+    copy = Network(name=label, framework=net.framework_name)
+    copy.timesteps = net.timesteps
+    for component in net.list_components("Bus"):
+        copy.add_component("Bus", component.name)
+    return Reading(label=label, net=copy)
+
+
+@step(name="testing.group_each_label", version=1)
+def build_label_groups(net: Network, *labels: str) -> tuple[tuple[Network, ...], ...]:
+    """A tuple of tuples of networks, which the output check accepts."""
+    return tuple((_build_reading(net, label).net,) for label in labels)
+
+
+@step(name="testing.find_each_label", version=1)
+def find_each_label(net: Network, *labels: str) -> tuple[Network, ...] | None:
+    """Declares the union of a tuple of networks and None, which the output check accepts."""
+    return tuple(_build_reading(net, label).net for label in labels) or None
+
+
+@step(name="testing.start_at_zero", version=1, recovery=Recovery.RECOMPUTE)
+def start_at_zero() -> float:
+    return 0.0
+
+
+@step(name="testing.tally_price", version=1)
+def tally_price(value: float, price: float, path: str) -> float:
+    """Appends one line for each call, with the process that ran it. The process is read from
+    the process itself and never from a value, because a run keeps the values it started
+    with, so the process that continues it would write the first process's name."""
+    _append_tally(path, f"{os.getpid()} tally {price}")
+    return value + price
+
+
+@step(name="testing.run_until_released", version=1)
+def run_until_released(
+    value: float,
+    price: float,
+    path: str,
+    sentinel: str,
+    release: str,
+    blocked_price: float,
+    seconds: float,
+) -> float:
+    """Blocks in the branch of ``blocked_price`` until the file ``release`` is there, so a
+    parent can kill this process there and then let the step through. The block is released by
+    a file and not by a value, because a run keeps the values it started with, so a value
+    would block the process that continues the run too. ``seconds`` bounds the wait."""
+    _append_tally(path, f"{os.getpid()} block {price}")
+    if price == blocked_price:
+        Path(sentinel).write_text("blocking", encoding="utf-8")
+        _run_until_the_release_file(Path(release), seconds)
+    return value + price
+
+
+def _run_until_the_release_file(release: Path, seconds: float) -> None:
+    deadline = time.monotonic() + seconds
+    while not release.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
 
 
 @step(name="testing.keep_solve_result", version=1)

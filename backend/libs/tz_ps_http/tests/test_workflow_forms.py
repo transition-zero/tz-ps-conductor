@@ -22,12 +22,14 @@ from tz_ps_models import (
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.workflow_runs import (
     GAS_SHARE,
+    GRID_PRICE_SWEEP_FORM,
     RAISE_GAS_FORM,
     RUN_PROJECT,
     TEN_YEARS_FORM,
     WIND_MW,
     build_cut_gas_workflow,
     build_fixed_passes_workflow,
+    build_grid_price_sweep_workflow,
     build_raise_gas_workflow,
     build_raised_2032_workflow,
     build_ten_years_workflow,
@@ -49,6 +51,9 @@ from tz_ps_workflow import (
     All,
     Any,
     Branch,
+    BranchBody,
+    BranchStart,
+    BranchValue,
     Equal,
     LoopBody,
     LoopInput,
@@ -673,3 +678,71 @@ def test_a_value_that_the_json_form_cannot_hold_is_refused_with_its_place() -> N
     # Act and assert
     with pytest.raises(UnconvertibleGraphError, match=f"^{re.escape(message)}"):
         build_workflow_form(graph)
+
+
+def test_a_workflow_with_branches_reads_into_the_form_of_the_design(tmp_path: Path) -> None:
+    assert _build_form(build_grid_price_sweep_workflow(), tmp_path) == GRID_PRICE_SWEEP_FORM
+
+
+def test_a_branch_step_that_names_its_input_holds_the_branch_start_reference(
+    tmp_path: Path,
+) -> None:
+    """The first step of a branch body reads the branch start by default, so the form leaves
+    it out; a later step that names it holds it."""
+    # Arrange
+    body = (
+        BranchBody()
+        .add_step("solve", solve)
+        .add_step(
+            "set-price",
+            update_component,
+            BranchStart(),
+            "Generator",
+            "grid",
+            marginal_cost=Set(BranchValue("price")),
+        )
+    )
+    workflow = (
+        Workflow("sweep")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_branches("sweep", over={"price": (80.0,)}, body=body)
+    )
+
+    # Act
+    form = _build_form(workflow, tmp_path)
+
+    # Assert
+    branches = _list_steps_by_id(form)["sweep"]
+    assert isinstance(branches["body"], list)
+    assert branches["body"][1]["input"] == {"$branch_start": {}, "attributes": []}
+    assert branches["max_parallel"] == 4
+
+
+def test_a_branch_step_that_reads_a_field_of_the_start_keeps_the_field_in_the_form(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    body = BranchBody().add_step(
+        "set-price",
+        update_component,
+        BranchStart().network,
+        "Generator",
+        "grid",
+        marginal_cost=Set(BranchValue("price")),
+    )
+    workflow = (
+        Workflow("sweep")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("base-solve", solve)
+        .add_branches("sweep", over={"price": (80.0,)}, body=body)
+    )
+
+    # Act
+    form = _build_form(workflow, tmp_path)
+
+    # Assert
+    branches = _list_steps_by_id(form)["sweep"]
+    assert isinstance(branches["body"], list)
+    assert branches["body"][0]["input"] == {"$branch_start": {}, "attributes": ["network"]}
