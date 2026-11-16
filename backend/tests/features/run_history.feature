@@ -83,7 +83,7 @@ Feature: Keeping the runs of a workflow for one month, by plan
     Then the API answers 200
     And the workflow run listing holds 2 runs
 
-  Scenario: A paid plan deletes both runs once they are one month old
+  Scenario: A paid plan deletes both runs the moment they are one month old
     Given the server is on the "paid" plan
     And workflow run "first" of "raise-gas" in project "Demo" is queued
     And workflow run "first" starts
@@ -91,7 +91,7 @@ Feature: Keeping the runs of a workflow for one month, by plan
     And workflow run "second" of "raise-gas" in project "Demo" is queued
     And workflow run "second" starts
     And workflow run "second" ends "succeeded"
-    When the server sweeps 31 days after workflow run "second" finished
+    When the server sweeps one second past 30 days after workflow run "second" finished
     And the workflow runs of project "Demo" are listed
     Then the API answers 200
     And the workflow run listing holds no run
@@ -122,6 +122,23 @@ Feature: Keeping the runs of a workflow for one month, by plan
     Then the API answers 200
     And the run listing reports 0 runs in total, at limit 50 and offset 0
     And workflow run "nameless" is still held
+
+  Scenario: Every version a deleted run saved stays, with the step that wrote it
+    Given the server is on the "free" plan
+    And workflow run "first" of "raise-gas" in project "Demo" is queued
+    And workflow run "first" starts
+    And workflow run "first" ends "succeeded"
+    And workflow run "first" saved a version of network "one-bus"
+    And workflow run "second" of "raise-gas" in project "Demo" is queued
+    And workflow run "second" starts
+    And workflow run "second" ends "succeeded"
+    And workflow run "second" saved a version of network "two-bus"
+    When the server sweeps
+    And the workflow runs of project "Demo" are listed
+    Then the API answers 200
+    And the workflow run listing holds 1 runs
+    And network "one-bus" still holds the version that workflow run "first" saved
+    And network "two-bus" still holds the version that workflow run "second" saved
 
   Scenario: A network run is never deleted, however its idempotency key reads
     Given the server is on the "free" plan
