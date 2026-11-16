@@ -38,6 +38,7 @@ from tz_ps_models import (
     RunValuesQuery,
     RunValueTable,
     RunView,
+    SavedStepOutput,
     SeriesIndex,
     SeriesSelection,
     StepRecord,
@@ -72,7 +73,11 @@ from tz_ps_datawarehouse.warehouse import (
     SeriesWriteResult,
     VersionContent,
 )
-from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore, WorkflowRunFilter
+from tz_ps_datawarehouse.workflow_run_store import (
+    AsyncWorkflowRunStore,
+    SavedStepOutputFilter,
+    WorkflowRunFilter,
+)
 from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse
 
 
@@ -561,6 +566,29 @@ class SyncWorkflowRunStore:
     ) -> RecordResult:
         return self._loop_thread.run_until_complete(
             self._store.record_outcome(run_id, held_by, status, note)
+        )
+
+    def record_saved_step_output(self, saved: SavedStepOutput) -> None:
+        self._loop_thread.run_until_complete(self._store.record_saved_step_output(saved))
+
+    def list_saved_step_outputs(
+        self, filter: SavedStepOutputFilter | None = None
+    ) -> list[SavedStepOutput]:
+        return self._loop_thread.run_until_complete(self._store.list_saved_step_outputs(filter))
+
+    def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_outputs_used(run_id, used_at)
+        )
+
+    def list_runs_with_unused_outputs(self, unused_since: datetime) -> list[WorkflowRunRecord]:
+        return self._loop_thread.run_until_complete(
+            self._store.list_runs_with_unused_outputs(unused_since)
+        )
+
+    def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.mark_outputs_deleted(run_id, used_at)
         )
 
     def list(

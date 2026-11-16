@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 from tz_ps_models import (
     RecordResult,
+    SavedStepOutput,
     StepRecord,
     WorkflowReportRecord,
     WorkflowRunRecord,
@@ -25,6 +27,17 @@ class WorkflowRunFilter(BaseModel):
     project: str | None = None
     workflow_name: str | None = None
     is_latest_of_each_workflow: bool = False
+
+
+class SavedStepOutputFilter(BaseModel):
+    """Each field given narrows the saves to those that match it; a field left None narrows
+    nothing."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    workflow_run_id: str | None = None
+    project: str | None = None
+    workflow_name: str | None = None
 
 
 class WorkflowRunStore(Protocol):
@@ -141,6 +154,35 @@ class WorkflowRunStore(Protocol):
         when ``note`` holds the NUL character, writing nothing either way."""
         ...
 
+    def record_saved_step_output(self, saved: SavedStepOutput) -> None:
+        """Records one save of a step's output. A save that is written twice, by a replay of
+        the ``save`` step or by a second ``save_step_output`` of the same output to the same
+        name, writes one row: the run, the step and the version name it."""
+        ...
+
+    def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        """Moves the time of the last use of the run's step outputs. CONFLICT once the sweep
+        has deleted them, so a read either keeps the run another cache time or learns that it
+        is gone."""
+        ...
+
+    def list_runs_with_unused_outputs(self, unused_since: datetime) -> list[WorkflowRunRecord]:
+        """Each ended run whose step outputs are still there and whose last use is before
+        ``unused_since``, the least recently used first. A live run is never listed, whatever
+        its age, so no deletion by a clock can reach a run that a replay continues."""
+        ...
+
+    def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        """Marks the run's step outputs deleted, guarded on ``used_at`` still being the last
+        use. CONFLICT when a read moved it, or when they are already marked."""
+        ...
+
+    def list_saved_step_outputs(
+        self, filter: SavedStepOutputFilter | None = None
+    ) -> list[SavedStepOutput]:
+        """The saves that match, oldest first. A row stays after the run record is gone."""
+        ...
+
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
     def list(
@@ -200,6 +242,20 @@ class AsyncWorkflowRunStore(Protocol):
     async def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
     ) -> RecordResult: ...
+
+    async def record_saved_step_output(self, saved: SavedStepOutput) -> None: ...
+
+    async def list_saved_step_outputs(
+        self, filter: SavedStepOutputFilter | None = None
+    ) -> list[SavedStepOutput]: ...
+
+    async def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult: ...
+
+    async def list_runs_with_unused_outputs(
+        self, unused_since: datetime
+    ) -> list[WorkflowRunRecord]: ...
+
+    async def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult: ...
 
     async def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None

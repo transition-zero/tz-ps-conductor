@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     RecordResult,
+    SavedStepOutput,
     StepRecord,
     WorkflowReportRecord,
     WorkflowRunRecord,
@@ -24,6 +25,7 @@ from tz_ps_models import (
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    build_saved_step_output,
     build_workflow_report,
     build_workflow_run,
     find_refused_create,
@@ -41,6 +43,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import LoopBoundEn
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     EXECUTOR_HEARTBEATS,
     WORKFLOW_REPORTS,
+    WORKFLOW_RUN_SAVES,
     WORKFLOW_RUNS,
     WORKFLOW_STEPS,
 )
@@ -48,6 +51,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import SyncWorkflowRunS
 from tz_ps_datawarehouse.errors import WorkflowRunNotFoundError
 from tz_ps_datawarehouse.workflow_run_store import (
     AsyncWorkflowRunStore,
+    SavedStepOutputFilter,
     WorkflowRunFilter,
     WorkflowRunStore,
 )
@@ -60,7 +64,9 @@ def _serialize_time(at: datetime) -> datetime:
 
 
 STATEMENTS: Final = WorkflowRunStatements(
-    WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_REPORTS),
+    WorkflowRunTables(
+        WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_REPORTS, WORKFLOW_RUN_SAVES
+    ),
     _serialize_time,
     build_postgresql_insert,
 )
@@ -258,6 +264,50 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
             if not (await connection.execute(end)).rowcount:
                 return log_refused_end(await _get_run(connection, run_id), held_by, status)
         logger.info("workflow run %r ended %s", run_id, status.value)
+        return RecordResult.APPLIED
+
+    async def record_saved_step_output(self, saved: SavedStepOutput) -> None:
+        async with self._engine.begin() as connection:
+            await _get_run(connection, saved.workflow_run_id)
+            await connection.execute(STATEMENTS.build_save_upsert(saved))
+        logger.info(
+            "workflow run %r saved the output of %r as %r",
+            saved.workflow_run_id,
+            saved.step_key,
+            saved.network.name,
+        )
+
+    async def list_saved_step_outputs(
+        self, filter: SavedStepOutputFilter | None = None
+    ) -> list[SavedStepOutput]:
+        async with self._engine.connect() as connection:
+            rows = await connection.execute(STATEMENTS.build_saves_query(filter))
+            return [build_saved_step_output(row) for row in rows]
+
+    async def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        use = STATEMENTS.build_outputs_use(run_id, used_at)
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(use)).rowcount:
+                await _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        return RecordResult.APPLIED
+
+    async def list_runs_with_unused_outputs(
+        self, unused_since: datetime
+    ) -> list[WorkflowRunRecord]:
+        statement = STATEMENTS.build_unused_outputs_query(unused_since)
+        async with self._engine.connect() as connection:
+            rows = await connection.execute(statement)
+            runs = [parse_workflow_run_or_none(row) for row in rows]
+        return [run for run in runs if run is not None]
+
+    async def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        deletion = STATEMENTS.build_outputs_deletion(run_id, used_at)
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(deletion)).rowcount:
+                await _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        logger.info("deleted the step outputs of workflow run %r", run_id)
         return RecordResult.APPLIED
 
     async def list(

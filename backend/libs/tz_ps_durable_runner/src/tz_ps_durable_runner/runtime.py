@@ -51,7 +51,7 @@ from tz_ps_durable_runner.errors import (
 )
 from tz_ps_durable_runner.root_workflows import submit_root_workflow
 from tz_ps_durable_runner.step_recorder import DbosStepRecorder
-from tz_ps_durable_runner.takeover import TakeOver, TakeOverLoop
+from tz_ps_durable_runner.takeover import OutputSweep, TakeOver, TakeOverLoop
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,8 @@ _NOTIFICATION_POLL_SECONDS = 0.05
 
 # The shortest time between two checks of the import queue for new work; DBOS's default is 1.0.
 _IMPORT_QUEUE_POLL_SECONDS = 0.1
+
+_SECONDS_A_DAY = 24 * 60 * 60.0
 
 # The name dbos._logger.init_logger gives the handler.
 _DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
@@ -215,7 +217,9 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         pool.submit(_register_queues, runtime.config, executor_id).result()
         pool.submit(_save_schedules, runtime.scheduled_jobs).result()
-    _take_over_loop = TakeOverLoop(_build_take_over, runtime.config.heartbeat_seconds)
+    _take_over_loop = TakeOverLoop(
+        _build_take_over, runtime.config.heartbeat_seconds, _build_output_sweep(runtime.config)
+    )
     _take_over_loop.start()
 
 
@@ -260,7 +264,14 @@ def _stop_take_over() -> None:
     _take_over_loop = None
 
 
-def _build_take_over(stranded_run_ids: set[str]) -> TakeOver:
+def _build_output_sweep(config: DurableConfig) -> OutputSweep:
+    return OutputSweep(
+        interval_seconds=config.output_sweep_seconds,
+        step_output_seconds=config.step_output_days * _SECONDS_A_DAY,
+    )
+
+
+def _build_take_over(stranded_run_ids: set[str], output_sweep: OutputSweep) -> TakeOver:
     runtime = _get_runtime()
     return TakeOver(
         executor_id=DBOS.executor_id,
@@ -271,6 +282,7 @@ def _build_take_over(stranded_run_ids: set[str]) -> TakeOver:
         submit_taken_over_run=submit_taken_over_run,
         holds_run_workflow=holds_run_workflow,
         stranded_run_ids=stranded_run_ids,
+        output_sweep=output_sweep,
     )
 
 

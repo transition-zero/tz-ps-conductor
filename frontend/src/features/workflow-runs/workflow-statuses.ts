@@ -18,6 +18,9 @@ export interface WorkflowStatuses {
 	// The pass of each loop that the modeller selected, by the step key of the loop.
 	selected: Readonly<Record<string, number>>;
 	onSelect: (loopKey: string, pass: number) => void;
+	// The step whose output is shown beside the graph, and what opens another.
+	openStepKey?: string;
+	onOpenStep?: (stepKey: string) => void;
 }
 
 // The shown pass of each loop around a node, the outer loop first.
@@ -52,6 +55,23 @@ export function markStatus<Item extends FlowBox | FlowGroup>(
 		...item,
 		status: describeNodeStatus(node.status),
 		...(node.detail !== null && { reason: node.detail }),
+	};
+}
+
+export function markOpenable<Item extends FlowBox>(
+	item: Item,
+	place: RunPlace | undefined,
+	node: WorkflowRunNode | undefined,
+): Item {
+	const statuses = place?.statuses;
+	if (statuses?.onOpenStep === undefined || node === undefined) {
+		return item;
+	}
+	const stepKey = node.step_key;
+	return {
+		...item,
+		onOpen: () => statuses.onOpenStep?.(stepKey),
+		isOpen: statuses.openStepKey === stepKey,
 	};
 }
 

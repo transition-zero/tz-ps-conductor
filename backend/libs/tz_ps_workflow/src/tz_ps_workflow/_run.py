@@ -3,22 +3,43 @@ from __future__ import annotations
 import asyncio
 import copy
 import time
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Final
 
-from pydantic import JsonValue
+from pydantic import BaseModel, JsonValue
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import StepRecord, WorkflowRunState, WorkflowRunStatus
+from tz_ps_models import (
+    AuthoringStep,
+    NetworkRef,
+    RecordResult,
+    StepPreview,
+    StepRecord,
+    WorkflowRunState,
+    WorkflowRunStatus,
+)
 
+from tz_ps_composer import Network
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
 from tz_ps_workflow._reports import Report
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_outputs import StepOutputs
-from tz_ps_workflow.errors import ReportNotFoundError
+from tz_ps_workflow._step_previews import StepPreviews
+from tz_ps_workflow._step_saves import (
+    SAVE_TITLE,
+    SaveTarget,
+    build_pinned_reference,
+    save_step_network,
+)
+from tz_ps_workflow.errors import (
+    NetworkNotInOutputError,
+    ReportNotFoundError,
+    StepOutputExpiredError,
+)
 
 DEFAULT_POLL_SECONDS: Final = 1.0
 
@@ -34,6 +55,28 @@ class RunContents:
     outputs: StepOutputs
 
 
+def _find_the_one_network(output: object, step_key: str) -> Network:
+    networks = list(_iterate_networks(output))
+    if len(networks) != 1:
+        raise NetworkNotInOutputError(
+            f"the output of the step {step_key!r} holds {len(networks)} networks, and a save "
+            "takes the one network of an output"
+        )
+    return networks[0]
+
+
+def _iterate_networks(value: object) -> Iterator[Network]:
+    if isinstance(value, Network):
+        yield value
+    elif isinstance(value, BaseModel):
+        for name in type(value).model_fields:
+            yield from _iterate_networks(getattr(value, name))
+
+
+def _as_pinned_reference(base: NetworkRef | None) -> NetworkRef | None:
+    return None if base is None else build_pinned_reference(base)
+
+
 class WorkflowRun:
     """A run, as the workflow run store holds it. ``await run`` waits for its end, whatever
     the outcome, and answers the run."""
@@ -42,18 +85,20 @@ class WorkflowRun:
         self,
         run_id: str,
         store: WorkflowRunStore,
+        previews: StepPreviews,
         load_contents: Callable[[], RunContents],
         ended: Future[None] | None,
         takeover_seconds: float,
     ) -> None:
         """``load_contents`` runs on the first read of the values, an output or the node or
-        pass statuses, so the status reads also where the stored code cannot be parsed.
-        ``ended`` ends when this process ends the run, and is ``None`` for a run that this
-        process did not start. ``takeover_seconds`` is the durable runtime's take-over limit,
-        which ``cancel`` uses to tell a run that a live process holds from one that none
-        does."""
+        pass statuses, so the status and a preview read also where the stored code cannot
+        be parsed. ``ended`` ends when this process ends the run, and is ``None`` for a run
+        that this process did not start. ``takeover_seconds`` is the durable runtime's
+        take-over limit, which ``cancel`` uses to tell a run that a live process holds from
+        one that none does."""
         self._run_id = run_id
         self._store = store
+        self._previews = previews
         self._load_contents = load_contents
         self._contents: RunContents | None = None
         self._ended = ended
@@ -118,7 +163,49 @@ class WorkflowRun:
         ``years/7``, or of a loop that ended, by its loop key, read from storage. A pass of
         ``loop_until`` keeps the value that it gives to the next pass. A RECOMPUTE step keeps
         none, so it raises StepOutputNotRecordedError."""
+        self._record_outputs_used()
         return self._get_contents().outputs.read_output(step_key)
+
+    def get_step_preview(self, step_key: str) -> StepPreview:
+        """The first rows of the step's output, which every step that answered has, a
+        RECOMPUTE step included. Raises StepPreviewNotFoundError, or StepOutputExpiredError
+        once the sweep has deleted the run's outputs."""
+        self._record_outputs_used()
+        return self._previews.read_preview(step_key)
+
+    def save_step_output(
+        self,
+        step_key: str,
+        *,
+        as_new_version_of: NetworkRef | None = None,
+        as_new_network: NetworkRef | None = None,
+        title: str = SAVE_TITLE,
+    ) -> NetworkRef:
+        """Saves the ``Network`` of the step's output to the warehouse, and answers the
+        version it saved, which records this run and this step. An unpinned
+        ``as_new_version_of`` takes the version that is current when the save starts. A
+        second save of one output to one name answers the first version. Raises
+        SaveTargetError, NetworkNotInOutputError, StepOutputExpiredError or
+        StepOutputNotKeptError."""
+        network = _find_the_one_network(self.get_step_output(step_key), step_key)
+        target = SaveTarget(_as_pinned_reference(as_new_version_of), as_new_network, title)
+        authored_by = AuthoringStep(workflow_run_id=self._run_id, step_key=step_key)
+        return save_step_network(network, target, authored_by, self._store)
+
+    def _record_outputs_used(self) -> None:
+        """A read keeps the run's outputs another cache time, or learns that they are
+        gone."""
+        if self._store.record_outputs_used(self._run_id, datetime.now(UTC)) is (
+            RecordResult.CONFLICT
+        ):
+            raise self._build_expired_error()
+
+    def _build_expired_error(self) -> StepOutputExpiredError:
+        deleted_at = self._store.get(self._run_id).outputs_deleted_at
+        return StepOutputExpiredError(
+            f"the outputs of the run {self._run_id!r} were deleted on {deleted_at}, a cache "
+            "time after their last use; save an output to keep it"
+        )
 
     def _read_status_inputs(
         self,

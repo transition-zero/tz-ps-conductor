@@ -39,6 +39,7 @@ WORKFLOW_RUN_STORE_TABLES = {
     "workflow_steps",
     "workflow_reports",
     "executor_heartbeats",
+    "workflow_run_saves",
 }
 WORKFLOW_TABLES = {"workflow", "workflow_version"}
 ALEMBIC_VERSION = "alembic_version"

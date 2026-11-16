@@ -46,6 +46,7 @@ from tz_ps_models.errors import (
     InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
     MalformedParameterError,
+    MalformedPreviewError,
     MethodNotApplicableError,
     ModelsError,
     NulCharacterError,
@@ -206,6 +207,7 @@ from tz_ps_models.run_values import (
     RunValueTable,
 )
 from tz_ps_models.run_warning import RunWarning, RunWarningType, build_run_warnings
+from tz_ps_models.saved_step_output import SavedStepOutput
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
@@ -221,6 +223,7 @@ from tz_ps_models.solve_options import (
     SolveOptions,
     SolveOptionType,
 )
+from tz_ps_models.step_preview import PREVIEW_ROW_LIMIT, PreviewTable, StepPreview
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
@@ -357,6 +360,7 @@ __all__ = [
     "LogLine",
     "LogSource",
     "MalformedParameterError",
+    "MalformedPreviewError",
     "MatchCount",
     "MeasureFailure",
     "ModelsError",
@@ -469,6 +473,18 @@ __all__ = [
     "ValueType",
     "VersionId",
     "VersionInfo",
+    "WorkflowRunStatus",
+    "WorkflowRunRecord",
+    "WorkflowRunRequest",
+    "WorkflowRunState",
+    "StepStatus",
+    "SavedStepOutput",
+    "StepRecord",
+    "StepPreview",
+    "PreviewTable",
+    "PREVIEW_ROW_LIMIT",
+    "RequiredStep",
+    "CopiedFrom",
     "AuthoringStep",
     "build_component_page_document",
     "CellRow",

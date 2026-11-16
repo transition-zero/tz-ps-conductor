@@ -13,6 +13,7 @@ from tz_ps_models import (
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
+from tz_ps_ports import ObjectStore
 
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import (
@@ -38,6 +39,7 @@ from tz_ps_workflow._run_values import (
     serialize_run_values,
 )
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow._stop_keys import validate_start_key, validate_stop_key
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
@@ -184,8 +186,9 @@ def run_workflow(
         set_run_end(run_id)
         raise
     outputs = _build_handle_outputs(store, recorded, graph)
+    previews = StepPreviews(run_id, get_object_store())
     contents = RunContents(graph, values, run_params, outputs)
-    return WorkflowRun(run_id, store, lambda: contents, ended, read_takeover_seconds())
+    return WorkflowRun(run_id, store, previews, lambda: contents, ended, read_takeover_seconds())
 
 
 def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
@@ -194,6 +197,7 @@ def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
     return WorkflowRun(
         run_id,
         store,
+        StepPreviews(run_id, get_object_store()),
         lambda: _load_contents(store, run_id),
         find_run_end(run_id),
         read_takeover_seconds(),
@@ -237,6 +241,36 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     store = get_workflow_run_store()
     store.get(run_id)
     return _build_handle(store, run_id)
+
+
+def build_run_handle(
+    record: WorkflowRunRecord, store: WorkflowRunStore, object_store: ObjectStore
+) -> WorkflowRun:
+    """A handle to a run, for a caller that already holds the two stores. It starts no
+    durable runtime, so an await of it reads the store at an interval and wakes on no end of
+    this process."""
+    previews = StepPreviews(record.run_id, object_store)
+    return WorkflowRun(
+        record.run_id,
+        store,
+        previews,
+        lambda: _build_contents(record, store, object_store),
+        None,
+        read_takeover_seconds(),
+    )
+
+
+def _build_contents(
+    record: WorkflowRunRecord, store: WorkflowRunStore, object_store: ObjectStore
+) -> RunContents:
+    stored = load_stored_run(record, object_store)
+    finder = build_recording_run_finder(record, _OwnSteps(store, record.run_id).list_steps, store)
+    return RunContents(
+        stored.graph,
+        stored.values,
+        stored.solve_params,
+        stored.build_outputs(object_store, finder),
+    )
 
 
 def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:

@@ -13,7 +13,7 @@ import {
 	getListWorkflowRunStepsSuspenseQueryOptions,
 	getWorkflowRunGraph,
 } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
@@ -31,6 +31,7 @@ import {
 	PageHeaderTitle,
 	PageSection,
 } from "#/ui/components/page-header";
+import { StepPreviewPanel } from "./step-preview-panel";
 import { WorkflowGraph } from "./workflow-graph";
 import { WorkflowRunCode } from "./workflow-run-code";
 import {
@@ -152,6 +153,7 @@ function RunGraph({ id }: { id: string }) {
 	);
 	const runRead = useSuspenseQuery(workflowRunQueryOptions(id));
 	const nodesRead = useSuspenseQuery(nodeStatusesQueryOptions(id));
+	const [openStepKey, setOpenStepKey] = useState<string | undefined>(undefined);
 	return (
 		<>
 			<RefreshFailed reads={[runRead, nodesRead]}>
@@ -170,9 +172,18 @@ function RunGraph({ id }: { id: string }) {
 						form={graph.workflow}
 						descriptions={graph.step_descriptions}
 						nodes={nodesRead.data}
+						openStepKey={openStepKey}
+						onOpenStep={setOpenStepKey}
 					/>
 				</section>
-				<WorkflowRunCode code={graph.code} />
+				<div className="grid min-h-0 grid-rows-2 gap-4">
+					<StepPreviewPanel
+						runId={id}
+						stepKey={openStepKey}
+						nodes={nodesRead.data}
+					/>
+					<WorkflowRunCode code={graph.code} />
+				</div>
 			</div>
 		</>
 	);

@@ -221,6 +221,10 @@ class Network:
 
     # Set only by `load_handover`.
     _run_values: HandoverRunValues | None
+    # The handover this object was read from, and the digest of the model as that handover
+    # held it, so a recorded output can name the handover in place of a second copy.
+    _handover_keys: HandoverKeys | None
+    _handover_digest: str
 
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         if isinstance(framework, str):
@@ -239,6 +243,8 @@ class Network:
         new_self._saved_digest = ""
         new_self._projects = None
         new_self._run_values = None
+        new_self._handover_keys = None
+        new_self._handover_digest = ""
         return new_self
 
     def __eq__(self, other: object) -> bool:
@@ -1300,6 +1306,8 @@ class Network:
         limits = _read_duckdb_limits()
         network = cls._build_around(read_network_handover(handover, limits))
         network._run_values = find_handover_run_values(handover, limits)
+        network._handover_keys = keys
+        network._handover_digest = network._model.hash_content()
         return network
 
     @property
@@ -1311,6 +1319,15 @@ class Network:
         if self._model.status is not NetworkStatus.SUCCEEDED:
             return None
         return self._run_values
+
+    def find_unchanged_handover(self) -> HandoverKeys | None:
+        """The handover this network was read from, while nothing has changed its content
+        since. None for a network built in memory or read from a version."""
+        if self._handover_keys is None:
+            return None
+        if self._model.hash_content() != self._handover_digest:
+            return None
+        return self._handover_keys
 
     def _validate_solve(
         self,

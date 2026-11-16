@@ -11,6 +11,7 @@ from sqlalchemy.dialects.sqlite import insert as build_sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     RecordResult,
+    SavedStepOutput,
     StepRecord,
     WorkflowReportRecord,
     WorkflowRunRecord,
@@ -21,6 +22,7 @@ from tz_ps_models import (
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    build_saved_step_output,
     build_workflow_report,
     build_workflow_run,
     find_refused_create,
@@ -38,16 +40,23 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_engine, m
 from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     EXECUTOR_HEARTBEATS,
     WORKFLOW_REPORTS,
+    WORKFLOW_RUN_SAVES,
     WORKFLOW_RUNS,
     WORKFLOW_STEPS,
 )
 from tz_ps_datawarehouse.errors import WorkflowRunNotFoundError
-from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter, WorkflowRunStore
+from tz_ps_datawarehouse.workflow_run_store import (
+    SavedStepOutputFilter,
+    WorkflowRunFilter,
+    WorkflowRunStore,
+)
 
 logger = logging.getLogger(__name__)
 
 STATEMENTS: Final = WorkflowRunStatements(
-    WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_REPORTS),
+    WorkflowRunTables(
+        WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_REPORTS, WORKFLOW_RUN_SAVES
+    ),
     datetime.isoformat,
     build_sqlite_insert,
 )
@@ -240,6 +249,45 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
             if not connection.execute(end).rowcount:
                 return log_refused_end(_get_run(connection, run_id), held_by, status)
         logger.info("workflow run %r ended %s", run_id, status.value)
+        return RecordResult.APPLIED
+
+    def record_saved_step_output(self, saved: SavedStepOutput) -> None:
+        with self._engine.begin() as connection:
+            _get_run(connection, saved.workflow_run_id)
+            connection.execute(STATEMENTS.build_save_upsert(saved))
+        logger.info(
+            "workflow run %r saved the output of %r as %r",
+            saved.workflow_run_id,
+            saved.step_key,
+            saved.network.name,
+        )
+
+    def list_saved_step_outputs(
+        self, filter: SavedStepOutputFilter | None = None
+    ) -> list[SavedStepOutput]:
+        with self._engine.connect() as connection:
+            rows = connection.execute(STATEMENTS.build_saves_query(filter))
+            return [build_saved_step_output(row) for row in rows]
+
+    def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        with self._engine.begin() as connection:
+            if not connection.execute(STATEMENTS.build_outputs_use(run_id, used_at)).rowcount:
+                _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        return RecordResult.APPLIED
+
+    def list_runs_with_unused_outputs(self, unused_since: datetime) -> list[WorkflowRunRecord]:
+        statement = STATEMENTS.build_unused_outputs_query(unused_since)
+        with self._engine.connect() as connection:
+            runs = [parse_workflow_run_or_none(row) for row in connection.execute(statement)]
+        return [run for run in runs if run is not None]
+
+    def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        with self._engine.begin() as connection:
+            if not connection.execute(STATEMENTS.build_outputs_deletion(run_id, used_at)).rowcount:
+                _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        logger.info("deleted the step outputs of workflow run %r", run_id)
         return RecordResult.APPLIED
 
     def list(

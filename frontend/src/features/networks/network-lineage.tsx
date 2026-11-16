@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { AuthoringStep } from "@tz-ps-composer/sdk/generated/model/authoringStep";
 import type { CopiedFrom } from "@tz-ps-composer/sdk/generated/model/copiedFrom";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import {
@@ -13,16 +14,39 @@ import {
 import { projectLabel } from "#/features/projects/reserved-project";
 import { shortId } from "#/lib/short-id";
 
-// A copy's first version names its source; the listing is oldest first.
+// A copy's first version names its source, and so does one a workflow step saved; the
+// listing is oldest first.
 export function NetworkLineage({ network }: { network: Network }) {
 	const versions = useQuery(
 		getListNetworkVersionsQueryOptions(network.project, network.name),
 	);
-	const copiedFrom = versions.data?.items[0]?.copied_from;
-	if (copiedFrom === undefined || copiedFrom === null) {
-		return null;
-	}
-	return <CopiedFromLine source={copiedFrom} />;
+	const first = versions.data?.items[0];
+	return (
+		<>
+			{first?.copied_from != null && (
+				<CopiedFromLine source={first.copied_from} />
+			)}
+			{first?.authoring_step != null && (
+				<SavedFromLine step={first.authoring_step} />
+			)}
+		</>
+	);
+}
+
+function SavedFromLine({ step }: { step: AuthoringStep }) {
+	return (
+		<span className="text-muted-foreground text-sm">
+			Saved from workflow run{" "}
+			<Link
+				to="/workflow-runs/$id"
+				params={{ id: step.workflow_run_id }}
+				className="text-foreground underline-offset-4 hover:underline"
+			>
+				{shortId(step.workflow_run_id)}
+			</Link>
+			, step {step.step_key}
+		</span>
+	);
 }
 
 function CopiedFromLine({ source }: { source: CopiedFrom }) {

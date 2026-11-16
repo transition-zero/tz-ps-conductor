@@ -10,6 +10,7 @@ from tz_ps_datawarehouse import RunRequest, StorageConfig
 from tz_ps_models import (
     FailureReason,
     HandoverInput,
+    HandoverKeys,
     HandoverTarget,
     InvalidSolveParamsError,
     LogSource,
@@ -122,7 +123,10 @@ def test_a_feasible_solve_answers_its_objective_and_the_solved_network(tmp_path:
     assert result["network"]["objective"] == pytest.approx(result["objective"])
 
 
-def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path: Path) -> None:
+def test_the_solve_writes_its_handover_under_the_run_and_its_step_key(tmp_path: Path) -> None:
+    """The input handover goes when the step ends, and the record names the target, so one
+    copy of the solved network is left; decision 4 of
+    ``docs/specs/2026-11-03-workflow-step-previews-design.md``."""
     _save_one_bus(gas_mw=200.0)
 
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
@@ -135,6 +139,7 @@ def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path:
         f"{prefix}/output/run_values.parquet",
         f"{prefix}/output/series.parquet",
         f"{prefix}/output/topology.json",
+        f"{prefix}/preview.json",
     ]
 
 
@@ -206,6 +211,33 @@ def test_an_infeasible_solve_fails_the_run_by_default(tmp_path: Path) -> None:
     assert (failed.status, failed.error_type) == (StepStatus.FAILED, "SolveFailedError")
     assert failed.error_message is not None and "infeasible" in failed.error_message
     assert not kept.exists()
+
+
+def test_an_infeasible_solve_that_fails_still_discards_its_input(tmp_path: Path) -> None:
+    """The engine's sweep reaches an input only through a recorded output, and a failed step
+    records none, so a step that fails must free its own input."""
+    _save_one_bus(gas_mw=30.0)
+
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    prefix = f"workflow-run/{run.run_id}/solve"
+    assert _list_keys_under(f"{prefix}/input") == []
+
+
+def test_a_solve_whose_input_discard_fails_still_answers_its_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Freeing storage must not change the outcome of a solve."""
+    _save_one_bus(gas_mw=200.0)
+
+    def _raise(keys: HandoverKeys) -> None:
+        raise OSError("the object store is unreachable")
+
+    monkeypatch.setattr("tz_ps_workflow.steps.discard_solve_input", _raise)
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert _get_step(run, "solve").status is StepStatus.SUCCEEDED
 
 
 class _TimingOutSolver:

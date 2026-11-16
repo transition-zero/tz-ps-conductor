@@ -87,7 +87,7 @@ import {
   getListWorkflowStepsResponseMock
 } from './registry.faker.ts';
 
-export { getListWorkflowStepsResponseMock, getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkSolveOptionsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock } from './registry.faker.ts';
+export { getListWorkflowStepsResponseMock, getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkSolveOptionsResponseMock, getListFrameworkMethodsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock } from './registry.faker.ts';
 
 
 export const getListWorkflowStepsMockHandler = (overrideResponse?: WorkflowStepPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<WorkflowStepPage> | WorkflowStepPage), options?: RequestHandlerOptions) => {

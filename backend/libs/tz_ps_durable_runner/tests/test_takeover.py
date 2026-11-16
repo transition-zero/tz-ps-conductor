@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import threading
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -16,7 +18,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_durable_runner import takeover
-from tz_ps_durable_runner.takeover import TakeOver
+from tz_ps_durable_runner.takeover import OutputSweep, TakeOver
 from tz_ps_models import RecordResult, WorkflowRunRecord, WorkflowRunRequest
 from tz_ps_ports import WorkflowRuns
 
@@ -24,6 +26,10 @@ _THIS_PROCESS = "this-process"
 _NOTEBOOK = "notebook"
 _NOTEBOOK_RUN = "notebook-run"
 _REQUEST = WorkflowRunRequest(code_hash="abc", values={})
+_A_WEEK = 7 * 24 * 60 * 60.0
+
+# An interval no cycle of a test reaches, so no test but the sweep's own sweeps.
+_NO_SWEEP = OutputSweep(interval_seconds=_A_WEEK, step_output_seconds=_A_WEEK, swept_at=time.time())
 
 
 class _Heartbeats:
@@ -65,7 +71,130 @@ def _build_take_over(store: _RunStore, hand_offs: list[str]) -> TakeOver:
         submit_taken_over_run=hand_off,
         holds_run_workflow=lambda run_id: False,
         stranded_run_ids={"run-1"},
+        output_sweep=OutputSweep(interval_seconds=3600.0, step_output_seconds=_A_WEEK),
     )
+
+
+class _SweptRuns:
+    """A ``WorkflowRuns`` that records the limit of each sweep."""
+
+    def __init__(self) -> None:
+        self.limits: list[datetime] = []
+
+    def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
+        self.limits.append(unused_since)
+        return []
+
+    def run(self, run_id: str, recorder: object) -> None:
+        raise AssertionError("no run is started by a sweep")
+
+    def find_missing_step_package(self, run_id: str) -> str | None:
+        return None
+
+
+def _build_sweeping_take_over(swept: _SweptRuns, sweep: OutputSweep) -> TakeOver:
+    return TakeOver(
+        executor_id=_THIS_PROCESS,
+        heartbeats=cast(ExecutorHeartbeatStore, _Heartbeats()),
+        workflow_run_store=cast(WorkflowRunStore, _RunStore(_THIS_PROCESS)),
+        workflow_runs=cast(WorkflowRuns, swept),
+        takeover_seconds=1.0,
+        submit_taken_over_run=lambda run_id: True,
+        holds_run_workflow=lambda run_id: False,
+        stranded_run_ids=set(),
+        output_sweep=sweep,
+    )
+
+
+_A_SLOW_SWEEP = 3.0
+
+
+class _BlockingSweptRuns(_SweptRuns):
+    """A sweep that holds until the test releases it. The wait is bounded, so a cycle that
+    sweeps in line fails the test instead of hanging it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
+        super().discard_unused_outputs(unused_since)
+        self.started.set()
+        self.release.wait(timeout=_A_SLOW_SWEEP)
+        return []
+
+
+def test_a_slow_sweep_does_not_hold_the_cycle_that_beats_the_heartbeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cycle beats before it sweeps, so a sweep longer than takeover_seconds would let
+    another process take over this one's running workflows."""
+    monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
+    swept = _BlockingSweptRuns()
+    sweep = OutputSweep(interval_seconds=0.0, step_output_seconds=_A_WEEK)
+    take_over = _build_sweeping_take_over(swept, sweep)
+
+    try:
+        take_over.run_cycle()
+
+        assert swept.started.wait(timeout=5.0) is True
+        assert sweep.is_running() is True
+    finally:
+        swept.release.set()
+        sweep.wait(timeout=5.0)
+
+
+def test_a_cycle_starts_no_second_sweep_while_one_still_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
+    swept = _BlockingSweptRuns()
+    sweep = OutputSweep(interval_seconds=0.0, step_output_seconds=_A_WEEK)
+    take_over = _build_sweeping_take_over(swept, sweep)
+
+    try:
+        take_over.run_cycle()
+        assert swept.started.wait(timeout=5.0) is True
+        take_over.run_cycle()
+
+        assert len(swept.limits) == 1
+    finally:
+        swept.release.set()
+        sweep.wait(timeout=5.0)
+
+
+def test_the_cycle_sweeps_unused_step_outputs_once_in_each_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
+    swept = _SweptRuns()
+    sweep = OutputSweep(interval_seconds=3600.0, step_output_seconds=_A_WEEK)
+    take_over = _build_sweeping_take_over(swept, sweep)
+
+    # Act
+    take_over.run_cycle()
+    take_over.run_cycle()
+
+    # Assert
+    assert len(swept.limits) == 1
+    assert datetime.now(UTC) - swept.limits[0] >= timedelta(seconds=_A_WEEK)
+
+
+def test_a_cycle_after_the_interval_sweeps_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
+    swept = _SweptRuns()
+    sweep = OutputSweep(interval_seconds=0.0, step_output_seconds=_A_WEEK)
+    take_over = _build_sweeping_take_over(swept, sweep)
+
+    # Act
+    take_over.run_cycle()
+    take_over.run_cycle()
+
+    # Assert
+    assert len(swept.limits) == 2
 
 
 @pytest.mark.parametrize(
@@ -159,6 +288,7 @@ def test_a_run_whose_executor_beat_after_the_live_read_is_not_taken_over(
         submit_taken_over_run=hand_off,
         holds_run_workflow=lambda run_id: False,
         stranded_run_ids=set(),
+        output_sweep=_NO_SWEEP,
     )
 
     # Act
@@ -179,6 +309,7 @@ def _build_late_take_over(heartbeats: _BeatsThatArriveLate, store: _RunStore) ->
         submit_taken_over_run=lambda run_id: True,
         holds_run_workflow=lambda run_id: False,
         stranded_run_ids=set(),
+        output_sweep=_NO_SWEEP,
     )
 
 

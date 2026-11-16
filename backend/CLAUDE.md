@@ -873,6 +873,12 @@ DuckDB binds that solver alone.
     again after the solver returns or raises. A solve can write its output handover
     after the cancel's delete.
   - The start-up sweep (`discard_orphan_handovers`), for each job that is gone or ended.
+- **A step output is deleted by a clock, once its run has ended.** This is the one
+  exception to the rule above, and it holds only for the objects under
+  `workflow-run/<run_id>/`, never for a handover under `handover/`. `WorkflowRuns
+  .discard_unused_outputs` deletes them a cache time after their last use
+  (`durable.step_output_days`, 7). It never lists a run that has not ended, whatever its
+  age, so no replay loses an output it reads.
 - **A run's `HandoverInput` and `HandoverTarget` belong to their caller, and no action
   deletes them.** `Runner.solve` refuses a key whose first segment is `handover` in any
   case, because a disk that ignores case puts `Handover/` in the folder the sweep empties.

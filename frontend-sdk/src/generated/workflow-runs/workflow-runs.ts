@@ -78,8 +78,14 @@ import type {
 import type {
   Error,
   GetWorkflowReportParams,
+  GetWorkflowRunStepPreviewParams,
+  ListSavedStepOutputsParams,
   ListWorkflowRunStepsParams,
   ListWorkflowRunsParams,
+  NetworkReference,
+  SaveStepOutputRequest,
+  SavedStepOutputPage,
+  StepPreview,
   WorkflowPage,
   WorkflowReport,
   WorkflowRun,
@@ -673,7 +679,256 @@ export const useCreateWorkflowRun = <TError = ErrorType<Error>,
       > => {
       return useMutation(getCreateWorkflowRunMutationOptions(options), queryClient);
     }
-    export const getGetWorkflowRunUrl = (id: string,) => {
+    export const getListSavedStepOutputsUrl = (project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/workflows/${encodeURIComponent(String(name))}/saved-versions?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/workflows/${encodeURIComponent(String(name))}/saved-versions`
+}
+
+/**
+ * One page of the network versions that the runs of the workflow saved, oldest
+ * first, with the run and the step that made each one. A network renamed since
+ * the save, or one whose project was renamed, reads under the name it has now.
+ * A save stays in the list after its run record is gone, and a workflow that
+ * saved nothing answers an empty page.
+ * @summary List the network versions that the runs of a workflow saved.
+ */
+export const listSavedStepOutputs = async (project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams, options?: Parameters<typeof customFetch>[1]): Promise<SavedStepOutputPage> => {
+
+  return customFetch<SavedStepOutputPage>(getListSavedStepOutputsUrl(project,name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSavedStepOutputsQueryKey = (project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams,) => {
+    return [
+    `/projects/${project}/workflows/${name}/saved-versions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListSavedStepOutputsQueryOptions = <TData = Awaited<ReturnType<typeof listSavedStepOutputs>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSavedStepOutputsQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSavedStepOutputs>>> = ({ signal }) => listSavedStepOutputs(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSavedStepOutputsQueryResult = NonNullable<Awaited<ReturnType<typeof listSavedStepOutputs>>>
+export type ListSavedStepOutputsQueryError = ErrorType<Error>
+
+
+/**
+ * One page of the network versions that the runs of the workflow saved, oldest
+ * first, with the run and the step that made each one. A network renamed since
+ * the save, or one whose project was renamed, reads under the name it has now.
+ * A save stays in the list after its run record is gone, and a workflow that
+ * saved nothing answers an empty page.
+ * @summary List the network versions that the runs of a workflow saved.
+ */
+export function useListSavedStepOutputs<TData = Awaited<ReturnType<typeof listSavedStepOutputs>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: undefined |  ListSavedStepOutputsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSavedStepOutputs>>,
+          TError,
+          Awaited<ReturnType<typeof listSavedStepOutputs>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One page of the network versions that the runs of the workflow saved, oldest
+ * first, with the run and the step that made each one. A network renamed since
+ * the save, or one whose project was renamed, reads under the name it has now.
+ * A save stays in the list after its run record is gone, and a workflow that
+ * saved nothing answers an empty page.
+ * @summary List the network versions that the runs of a workflow saved.
+ */
+export function useListSavedStepOutputs<TData = Awaited<ReturnType<typeof listSavedStepOutputs>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSavedStepOutputs>>,
+          TError,
+          Awaited<ReturnType<typeof listSavedStepOutputs>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One page of the network versions that the runs of the workflow saved, oldest
+ * first, with the run and the step that made each one. A network renamed since
+ * the save, or one whose project was renamed, reads under the name it has now.
+ * A save stays in the list after its run record is gone, and a workflow that
+ * saved nothing answers an empty page.
+ * @summary List the network versions that the runs of a workflow saved.
+ */
+export function useListSavedStepOutputs<TData = Awaited<ReturnType<typeof listSavedStepOutputs>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One page of the network versions that the runs of the workflow saved, oldest
+ * first, with the run and the step that made each one. A network renamed since
+ * the save, or one whose project was renamed, reads under the name it has now.
+ * A save stays in the list after its run record is gone, and a workflow that
+ * saved nothing answers an empty page.
+ * @summary List the network versions that the runs of a workflow saved.
+ */
+export function useListSavedStepOutputs<TData = Awaited<ReturnType<typeof listSavedStepOutputs>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSavedStepOutputsQueryOptions(project,name,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListSavedStepOutputsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listSavedStepOutputs>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSavedStepOutputsQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSavedStepOutputs>>> = ({ signal }) => listSavedStepOutputs(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListSavedStepOutputsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listSavedStepOutputs>>>
+export type ListSavedStepOutputsSuspenseQueryError = ErrorType<Error>
+
+
+/**
+ * One page of the network versions that the runs of the workflow saved, oldest
+ * first, with the run and the step that made each one. A network renamed since
+ * the save, or one whose project was renamed, reads under the name it has now.
+ * A save stays in the list after its run record is gone, and a workflow that
+ * saved nothing answers an empty page.
+ * @summary List the network versions that the runs of a workflow saved.
+ */
+export function useListSavedStepOutputsSuspense<TData = Awaited<ReturnType<typeof listSavedStepOutputs>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: undefined |  ListSavedStepOutputsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One page of the network versions that the runs of the workflow saved, oldest
+ * first, with the run and the step that made each one. A network renamed since
+ * the save, or one whose project was renamed, reads under the name it has now.
+ * A save stays in the list after its run record is gone, and a workflow that
+ * saved nothing answers an empty page.
+ * @summary List the network versions that the runs of a workflow saved.
+ */
+export function useListSavedStepOutputsSuspense<TData = Awaited<ReturnType<typeof listSavedStepOutputs>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One page of the network versions that the runs of the workflow saved, oldest
+ * first, with the run and the step that made each one. A network renamed since
+ * the save, or one whose project was renamed, reads under the name it has now.
+ * A save stays in the list after its run record is gone, and a workflow that
+ * saved nothing answers an empty page.
+ * @summary List the network versions that the runs of a workflow saved.
+ */
+export function useListSavedStepOutputsSuspense<TData = Awaited<ReturnType<typeof listSavedStepOutputs>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One page of the network versions that the runs of the workflow saved, oldest
+ * first, with the run and the step that made each one. A network renamed since
+ * the save, or one whose project was renamed, reads under the name it has now.
+ * A save stays in the list after its run record is gone, and a workflow that
+ * saved nothing answers an empty page.
+ * @summary List the network versions that the runs of a workflow saved.
+ */
+export function useListSavedStepOutputsSuspense<TData = Awaited<ReturnType<typeof listSavedStepOutputs>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: ListSavedStepOutputsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listSavedStepOutputs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSavedStepOutputsSuspenseQueryOptions(project,name,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetWorkflowRunUrl = (id: string,) => {
 
 
 
@@ -1232,6 +1487,13 @@ export type GetWorkflowReportQueryResult = NonNullable<Awaited<ReturnType<typeof
 export type GetWorkflowReportQueryError = ErrorType<Error>
 
 
+/**
+ * The table that one collect step made: one row for each branch of its branches
+ * step, with the values it collected, its status and its reason. A row that did
+ * not succeed holds no value. The step key goes in the query, because a step key
+ * holds `/`, which no path parameter can.
+ * @summary Read the report that one collect step of a workflow run made.
+ */
 export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
  id: string,
     params: GetWorkflowReportParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>> & Pick<
@@ -1243,6 +1505,13 @@ export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkfl
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The table that one collect step made: one row for each branch of its branches
+ * step, with the values it collected, its status and its reason. A row that did
+ * not succeed holds no value. The step key goes in the query, because a step key
+ * holds `/`, which no path parameter can.
+ * @summary Read the report that one collect step of a workflow run made.
+ */
 export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
  id: string,
     params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>> & Pick<
@@ -1254,15 +1523,25 @@ export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkfl
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The table that one collect step made: one row for each branch of its branches
+ * step, with the values it collected, its status and its reason. A row that did
+ * not succeed holds no value. The step key goes in the query, because a step key
+ * holds `/`, which no path parameter can.
+ * @summary Read the report that one collect step of a workflow run made.
+ */
 export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
  id: string,
     params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The table that one collect step made: one row for each branch of its branches
+ * step, with the values it collected, its status and its reason. A row that did
+ * not succeed holds no value. The step key goes in the query, because a step key
+ * holds `/`, which no path parameter can.
  * @summary Read the report that one collect step of a workflow run made.
  */
-
 export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
  id: string,
     params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -1304,25 +1583,49 @@ export type GetWorkflowReportSuspenseQueryResult = NonNullable<Awaited<ReturnTyp
 export type GetWorkflowReportSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * The table that one collect step made: one row for each branch of its branches
+ * step, with the values it collected, its status and its reason. A row that did
+ * not succeed holds no value. The step key goes in the query, because a step key
+ * holds `/`, which no path parameter can.
+ * @summary Read the report that one collect step of a workflow run made.
+ */
 export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
  id: string,
     params: GetWorkflowReportParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
- id: string,
-    params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The table that one collect step made: one row for each branch of its branches
+ * step, with the values it collected, its status and its reason. A row that did
+ * not succeed holds no value. The step key goes in the query, because a step key
+ * holds `/`, which no path parameter can.
+ * @summary Read the report that one collect step of a workflow run made.
+ */
 export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
  id: string,
     params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The table that one collect step made: one row for each branch of its branches
+ * step, with the values it collected, its status and its reason. A row that did
+ * not succeed holds no value. The step key goes in the query, because a step key
+ * holds `/`, which no path parameter can.
  * @summary Read the report that one collect step of a workflow run made.
  */
-
+export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The table that one collect step made: one row for each branch of its branches
+ * step, with the values it collected, its status and its reason. A row that did
+ * not succeed holds no value. The step key goes in the query, because a step key
+ * holds `/`, which no path parameter can.
+ * @summary Read the report that one collect step of a workflow run made.
+ */
 export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
  id: string,
     params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -1341,7 +1644,334 @@ export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof g
 
 
 
-export const getGetWorkflowRunGraphUrl = (id: string,) => {
+export const getGetWorkflowRunStepPreviewUrl = (id: string,
+    params: GetWorkflowRunStepPreviewParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/workflow-runs/${encodeURIComponent(String(id))}/preview?${stringifiedParams}` : `/workflow-runs/${encodeURIComponent(String(id))}/preview`
+}
+
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step. A read keeps the run's outputs another cache time.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export const getWorkflowRunStepPreview = async (id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: Parameters<typeof customFetch>[1]): Promise<StepPreview> => {
+
+  return customFetch<StepPreview>(getGetWorkflowRunStepPreviewUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWorkflowRunStepPreviewQueryKey = (id: string,
+    params?: GetWorkflowRunStepPreviewParams,) => {
+    return [
+    `/workflow-runs/${id}/preview`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetWorkflowRunStepPreviewQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorkflowRunStepPreviewQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>> = ({ signal }) => getWorkflowRunStepPreview(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWorkflowRunStepPreviewQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>>
+export type GetWorkflowRunStepPreviewQueryError = ErrorType<Error>
+
+
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step. A read keeps the run's outputs another cache time.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkflowRunStepPreview>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkflowRunStepPreview>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step. A read keeps the run's outputs another cache time.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkflowRunStepPreview>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkflowRunStepPreview>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step. A read keeps the run's outputs another cache time.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step. A read keeps the run's outputs another cache time.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorkflowRunStepPreviewQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetWorkflowRunStepPreviewSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorkflowRunStepPreviewQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>> = ({ signal }) => getWorkflowRunStepPreview(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetWorkflowRunStepPreviewSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>>
+export type GetWorkflowRunStepPreviewSuspenseQueryError = ErrorType<Error>
+
+
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step. A read keeps the run's outputs another cache time.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step. A read keeps the run's outputs another cache time.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step. A read keeps the run's outputs another cache time.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step. A read keeps the run's outputs another cache time.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorkflowRunStepPreviewSuspenseQueryOptions(id,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getSaveWorkflowRunStepOutputUrl = (id: string,) => {
+
+
+
+
+  return `/workflow-runs/${encodeURIComponent(String(id))}:save-step-output`
+}
+
+/**
+ * Saves the network of one step's output, as a new network or as a new version
+ * of one, and answers the version it saved. The version records this run and
+ * this step, as a version that the run's own save step writes does. An
+ * `as_new_version_of` with no `version_id` takes the version that is current
+ * when the save starts. A second save of one output to one name answers the
+ * first version.
+ * @summary Save the network of one step's output to the warehouse.
+ */
+export const saveWorkflowRunStepOutput = async (id: string,
+    saveStepOutputRequest: SaveStepOutputRequest, options?: Parameters<typeof customFetch>[1]): Promise<NetworkReference> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NetworkReference>(getSaveWorkflowRunStepOutputUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(saveStepOutputRequest)
+  }
+);}
+
+
+
+
+
+export const getSaveWorkflowRunStepOutputMutationKey = () => ['saveWorkflowRunStepOutput'] as const;
+
+export const getSaveWorkflowRunStepOutputMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveWorkflowRunStepOutput>>, TError,SaveWorkflowRunStepOutputMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveWorkflowRunStepOutput>>, TError,SaveWorkflowRunStepOutputMutationVariables, TContext> => {
+
+const mutationKey = getSaveWorkflowRunStepOutputMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveWorkflowRunStepOutput>>, SaveWorkflowRunStepOutputMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  saveWorkflowRunStepOutput(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveWorkflowRunStepOutputMutationResult = NonNullable<Awaited<ReturnType<typeof saveWorkflowRunStepOutput>>>
+    export type SaveWorkflowRunStepOutputMutationBody = SaveStepOutputRequest
+    export type SaveWorkflowRunStepOutputMutationError = ErrorType<Error>
+    export type SaveWorkflowRunStepOutputMutationVariables = {id: string;data: SaveStepOutputRequest}
+
+    /**
+ * Saves the network of one step's output, as a new network or as a new version
+ * of one, and answers the version it saved. The version records this run and
+ * this step, as a version that the run's own save step writes does. An
+ * `as_new_version_of` with no `version_id` takes the version that is current
+ * when the save starts. A second save of one output to one name answers the
+ * first version.
+ * @summary Save the network of one step's output to the warehouse.
+ */
+export const useSaveWorkflowRunStepOutput = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveWorkflowRunStepOutput>>, TError,SaveWorkflowRunStepOutputMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof saveWorkflowRunStepOutput>>,
+        TError,
+        SaveWorkflowRunStepOutputMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveWorkflowRunStepOutputMutationOptions(options), queryClient);
+    }
+    export const getGetWorkflowRunGraphUrl = (id: string,) => {
 
 
 

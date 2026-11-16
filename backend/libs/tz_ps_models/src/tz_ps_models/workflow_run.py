@@ -209,6 +209,11 @@ class WorkflowRunRecord(BaseModel):
     executor_id: StorableText | None = None
     """The durable executor that runs the run, one for each process."""
     is_cancel_requested: bool = False
+    outputs_used_at: datetime | None = None
+    """When the run's step outputs were last used: the end of the run, a read of a preview or
+    an output, or a save. ``None`` while the run has not ended."""
+    outputs_deleted_at: datetime | None = None
+    """When the sweep deleted the run's step outputs. ``None`` while they are there."""
 
     @property
     def state(self) -> WorkflowRunState:

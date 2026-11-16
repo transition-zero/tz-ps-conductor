@@ -26,6 +26,7 @@ from tz_ps_models.values import is_series_value
 from tz_ps_runner import RunWritingResultsError, SolveRun
 
 from tz_ps_composer import ComponentHandle, Network, Project
+from tz_ps_composer.dependencies import get_workflow_run_store
 from tz_ps_composer.save_refusal import set_save_refusal
 from tz_ps_workflow._branch_results import BranchResults
 from tz_ps_workflow._changes import AttributeChange
@@ -47,9 +48,14 @@ from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._reports import Report
 from tz_ps_workflow._reports import build_report as build_report_of
 from tz_ps_workflow._run_solve_params import build_step_solve_params
-from tz_ps_workflow._solve_handovers import SolveHandovers, build_solve_handovers
+from tz_ps_workflow._solve_handovers import (
+    SolveHandovers,
+    build_solve_handovers,
+    discard_solve_input,
+)
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
+from tz_ps_workflow._step_saves import SaveTarget, save_step_network
 from tz_ps_workflow._year_steps import (
     build_carried_copies,
     build_network_copy,
@@ -64,7 +70,6 @@ from tz_ps_workflow.errors import (
     DuplicateConstraintError,
     InvalidOperandError,
     MissingArgumentError,
-    SaveTargetError,
     SolveFailedError,
     UnreadableResultError,
     UnsetAttributeError,
@@ -343,10 +348,13 @@ async def solve(
     solve_params = await asyncio.to_thread(
         build_step_solve_params, current.solve_params, net.framework_name, params or {}
     )
-    run_id, outcome = await _run_solve(net, handovers, solve_params)
-    return await asyncio.to_thread(
-        _build_solve_result, run_id, outcome, handovers.target, on_infeasible
-    )
+    try:
+        run_id, outcome = await _run_solve(net, handovers, solve_params)
+        return await asyncio.to_thread(
+            _build_solve_result, run_id, outcome, handovers.target, on_infeasible
+        )
+    finally:
+        await asyncio.to_thread(_free_solve_input, handovers.input)
 
 
 async def _run_solve(
@@ -407,6 +415,16 @@ def build_report(results: BranchResults[dict[str, float]]) -> Report:
     return report
 
 
+def _free_solve_input(keys: HandoverKeys) -> None:
+    """The solve has its outcome, and the engine's sweep reaches an input only through a
+    recorded output, so a step that fails frees its own input. A store that cannot free it
+    must not change the outcome."""
+    try:
+        discard_solve_input(keys)
+    except Exception as error:
+        logger.warning("the input of a solve was not discarded: %s", error)
+
+
 @step(
     name="workflow.save",
     version=1,
@@ -427,11 +445,8 @@ def save(
     authored_by = AuthoringStep(workflow_run_id=current.workflow_run_id, step_key=current.step_key)
     # The engine refuses a save for the length of every step; this is the one that writes.
     with set_save_refusal(None):
-        if as_new_version_of is not None and as_new_network is None:
-            return _save_as_new_version(net, as_new_version_of, title, authored_by)
-        if as_new_network is not None and as_new_version_of is None:
-            return _save_as_new_network(net, as_new_network, title, authored_by)
-    raise SaveTargetError("save takes exactly one of as_new_version_of and as_new_network")
+        target = SaveTarget(as_new_version_of, as_new_network, title)
+        return save_step_network(net, target, authored_by, get_workflow_run_store())
 
 
 async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
@@ -582,30 +597,3 @@ def _find_float(value: object) -> float | None:
         return float(value)
     except OverflowError:
         return None
-
-
-def _save_as_new_version(
-    net: Network, base: NetworkRef, title: str, authored_by: AuthoringStep
-) -> NetworkRef:
-    if base.version_id is None:
-        raise UnpinnedNetworkError(
-            f"as_new_version_of names {base.name!r} with no version, so the save has no version "
-            "to build on"
-        )
-    info = Project.get(base.project).save_step_version(
-        net, base.name, parent_version_id=base.version_id, title=title, authored_by=authored_by
-    )
-    return base.model_copy(update={"version_id": info.version_id})
-
-
-def _save_as_new_network(
-    net: Network, target: NetworkRef, title: str, authored_by: AuthoringStep
-) -> NetworkRef:
-    if target.version_id is not None:
-        raise SaveTargetError(
-            f"as_new_network names the version {target.version_id!r}, and a new network has none"
-        )
-    info = Project.get(target.project).save_network_as(
-        net, target.name, title=title, authored_by=authored_by
-    )
-    return target.model_copy(update={"version_id": info.version_id})

@@ -54,6 +54,10 @@ export interface FlowBox {
 	lines?: readonly FlowLine[];
 	reason?: string;
 	expansion?: FlowExpansion;
+	// Set to make the node's title a button, which opens whatever the caller shows beside
+	// the graph.
+	onOpen?: () => void;
+	isOpen?: boolean;
 }
 
 export interface FlowNote {

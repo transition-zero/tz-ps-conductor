@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final, cast
 
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunState, WorkflowRunStatus
@@ -29,6 +29,7 @@ from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow._step_errors import build_recordable_error
 from tz_ps_workflow._step_keys import build_pass_key, build_step_key_in_pass
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow._year_steps import build_network_copy
 from tz_ps_workflow.errors import (
     ConditionDivisionByZeroError,
@@ -94,6 +95,7 @@ class EngineRun:
     report: RunReport
     outputs: StepOutputs
     module: EngineModule
+    previews: StepPreviews
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     stop: RunStop
@@ -107,10 +109,13 @@ class _ActiveRun:
     report: RunReport
     outputs: StepOutputs
     conditions: ConditionNames
+    previews: StepPreviews
     solve_params: SolveParamsByFramework
     stop: RunStop
     start: RunStart
     loop: asyncio.AbstractEventLoop
+    ended_step_keys: set[str] = field(default_factory=set)
+    solve_step_keys: set[str] = field(default_factory=set)
 
     def run_step_from_module(self, invocation: StepInvocation, step_key: str) -> object:
         """Called on the thread that runs the generated module, never on the loop. The step's
@@ -298,6 +303,7 @@ class _ActiveRun:
             await write_end()
             raise _build_step_exited_error(step_key, error) from error
         self._record_step_ended(step_key, output)
+        await asyncio.to_thread(self._write_preview, step_key, output)
         await write_end()
         await self._validate_not_stop(step_key)
         return self.outputs.normalise_output(step_key, output)
@@ -342,11 +348,29 @@ class _ActiveRun:
         log_step_ended(self.report.get_step(step_key))
         await self._write_steps()
 
+    def _write_preview(self, step_key: str, output: object) -> None:
+        """A step that answered must not fail because its preview could not be built or
+        written: the run's own record of the output is already whole."""
+        try:
+            self.previews.write_preview(step_key, output)
+        except Exception as error:
+            logger.warning("the preview of the step %s was not written: %s", step_key, error)
+
     def _record_step_ended(self, step_key: str, output: object) -> None:
+        self.ended_step_keys.add(step_key)
+        if isinstance(output, FeasibilityReport):
+            # A solve keeps its network once the run ends; decision 1 of the design.
+            self.solve_step_keys.add(step_key)
         if isinstance(output, FeasibilityReport) and not output.is_feasible:
             self.report.record_step_infeasible(step_key, output.detail)
         else:
             self.report.record_step_succeeded(step_key)
+
+    def discard_networks_not_kept(self) -> None:
+        """Each step of this attempt that is not a solve loses its recorded network when the
+        run ends. Every JSON record stays whole."""
+        for step_key in sorted(self.ended_step_keys - self.solve_step_keys):
+            self.outputs.discard_networks(step_key)
 
     async def _run_step_function(self, step_key: str, invocation: StepInvocation) -> object:
         """The save refusal travels with the context, so it reaches the thread that
@@ -644,6 +668,7 @@ async def _run_entry(run: EngineRun) -> None:
         run.report,
         run.outputs,
         run.module.conditions,
+        run.previews,
         run.solve_params,
         run.stop,
         run.start,
@@ -664,6 +689,16 @@ async def _run_entry(run: EngineRun) -> None:
         _log_failure(run, error)
     # Ended whatever else escapes, or an await of the run never returns.
     await asyncio.to_thread(run.report.record_run_ended, state)
+    await asyncio.to_thread(_discard_networks_not_kept, active)
+
+
+def _discard_networks_not_kept(active: _ActiveRun) -> None:
+    """After the end is recorded, so a store that cannot be written leaves the networks for
+    the sweep rather than losing the run's end."""
+    try:
+        active.discard_networks_not_kept()
+    except Exception as error:
+        logger.warning("workflow run %s kept its networks: %s", active.run_id, error)
 
 
 async def _run_module(run: EngineRun) -> WorkflowRunState:

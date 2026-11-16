@@ -914,3 +914,74 @@ def test_the_status_read_check_flags_a_workflow_example_that_drifts() -> None:
         "no cell after the workflow run asserts what run.list_pass_statuses() answers"
     ]
     assert _list_status_read_problems(["print(1)"]) == [_NO_AWAIT]
+
+
+_STEP_PREVIEWS = _EXAMPLES / "workflow" / "preview_a_step_and_save_its_output.ipynb"
+
+# The three done-when claims of milestone 7, each with the call that proves it and a name
+# the notebook must assert on after that call.
+_DONE_WHEN = (
+    ("get_step_preview", "preview", "previews the solve"),
+    ("save_step_output", "info", "saves the output and reads the run and the step back"),
+    ("discard_unused_outputs", "deleted", "deletes the outputs after the cache time"),
+)
+
+_NO_EXPIRED_READ = (
+    "no cell catches StepOutputExpiredError, so nothing shows that the preview is gone"
+)
+
+_NO_SAVED_NETWORK = (
+    "no cell after the deletion reads the saved network, so nothing shows that it stays"
+)
+
+
+def _list_done_when_problems(cells: list[str]) -> list[str]:
+    problems = [
+        f"no cell calls {call} and then asserts on {name!r}: {claim}"
+        for call, name, claim in _DONE_WHEN
+        if not _is_asserted_after(cells, call, name)
+    ]
+    swept = _find_cell(cells, 0, "discard_unused_outputs")
+    if swept is None:
+        return problems
+    after = cells[swept:]
+    if not any("StepOutputExpiredError" in source for source in after):
+        problems.append(_NO_EXPIRED_READ)
+    if not any("still_there" in _parse_asserted_names(source) for source in after):
+        problems.append(_NO_SAVED_NETWORK)
+    return problems
+
+
+def _is_asserted_after(cells: list[str], call: str, name: str) -> bool:
+    called = _find_cell(cells, 0, call)
+    if called is None:
+        return False
+    return any(name in _parse_asserted_names(source) for source in cells[called:])
+
+
+def test_the_step_preview_example_proves_each_done_when_of_milestone_7() -> None:
+    assert _list_done_when_problems(_read_code_cells(_STEP_PREVIEWS)) == []
+    assert _STEP_PREVIEWS.name in _PRE_COMMIT_CONFIG.read_text(encoding="utf-8")
+
+
+def test_the_done_when_check_flags_a_step_preview_example_that_drifts() -> None:
+    cells = _read_code_cells(_STEP_PREVIEWS)
+    without_asserts = [_remove_top_level_asserts(source) for source in cells]
+    without_sweep = [source.replace("discard_unused_outputs", "run_id") for source in cells]
+
+    assert _list_done_when_problems(without_asserts) == [
+        f"no cell calls {call} and then asserts on {name!r}: {claim}"
+        for call, name, claim in _DONE_WHEN
+    ] + [_NO_SAVED_NETWORK]
+    assert _list_done_when_problems(without_sweep) == [
+        "no cell calls discard_unused_outputs and then asserts on 'deleted': "
+        "deletes the outputs after the cache time"
+    ]
+
+
+def test_the_step_preview_example_checks_the_saved_network_against_plain_pypsa() -> None:
+    cells = _read_code_cells(_STEP_PREVIEWS)
+    assert _list_tolerance_problems(cells, _RAISE_GAS_RULE) == []
+    plain_loop = _find_cell(cells, 0, "import pypsa", ".optimize(")
+    assert plain_loop is not None, "no cell solves the same network in plain PyPSA"
+    assert _list_comparison_problems(cells[plain_loop:], _RAISE_GAS_RULE) == []

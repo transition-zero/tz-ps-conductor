@@ -473,6 +473,10 @@ WORKFLOW_RUNS = Table(
     Column("from_step_key", Text, nullable=True),
     Column("workflow_version_id", Text, nullable=True),
     Column("idempotency_key", Text, nullable=True),
+    # The least-recently-used cache of step outputs: a read moves the use, and the sweep
+    # marks the deletion with a write guarded on the use it read.
+    Column("outputs_used_at", DateTime(timezone=True), nullable=True),
+    Column("outputs_deleted_at", DateTime(timezone=True), nullable=True),
     Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
     Index(
         "ux_workflow_runs_live_workflow",
@@ -491,6 +495,27 @@ WORKFLOW_REPORTS = Table(
     # The whole report as JSON, as its columns and rows differ from workflow to workflow.
     Column("report_json", Text, nullable=False),
     Column("recorded_at", DateTime(timezone=True), nullable=False),
+)
+
+WORKFLOW_RUN_SAVES = Table(
+    "workflow_run_saves",
+    METADATA,
+    Column("run_id", Text, primary_key=True),
+    Column("step_key", Text, primary_key=True),
+    Column("network_project", Text, primary_key=True),
+    Column("network_name", Text, primary_key=True),
+    Column("version_id", Text, nullable=False),
+    Column("saved_at", DateTime(timezone=True), nullable=False),
+    # The workflow the run ran, kept here so the row outlives the run record.
+    Column("project", Text, nullable=True),
+    Column("workflow_name", Text, nullable=True),
+)
+
+Index(
+    "ix_workflow_run_saves_workflow",
+    WORKFLOW_RUN_SAVES.c.project,
+    WORKFLOW_RUN_SAVES.c.workflow_name,
+    WORKFLOW_RUN_SAVES.c.saved_at,
 )
 
 WORKFLOW_STEPS = Table(

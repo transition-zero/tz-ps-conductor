@@ -69,8 +69,13 @@ from tz_ps_workflow import (
     EarlierRunNotEndedError,
     EarlierRunOfAnotherWorkflowError,
     InvalidRunValuesError,
+    NetworkNotInOutputError,
     StepKeyNotFoundError,
+    StepOutputExpiredError,
+    StepOutputNotKeptError,
+    StepOutputNotRecordedError,
     StepPackageBrokenError,
+    StepPreviewNotFoundError,
     UnannouncedStepModuleError,
     UnknownStepError,
 )
@@ -583,6 +588,19 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     WorkflowRunUnreadableError: Problem(
         409, "workflow-run-unreadable", "The server cannot read the code of this run"
+    ),
+    StepOutputNotKeptError: Problem(
+        409, "step-output-not-kept", "The run kept no output of this step"
+    ),
+    StepPreviewNotFoundError: Problem(404, "step-preview-not-found", "This step has no preview"),
+    StepOutputNotRecordedError: Problem(
+        404, "step-output-not-recorded", "This step recorded no output"
+    ),
+    StepOutputExpiredError: Problem(
+        410, "step-output-expired", "The outputs of this run are no longer available"
+    ),
+    NetworkNotInOutputError: Problem(
+        422, "network-not-in-output", "The output of this step holds no one network"
     ),
     MethodNotApplicableError: Problem(
         409,

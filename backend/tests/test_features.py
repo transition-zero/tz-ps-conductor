@@ -98,6 +98,7 @@ from tests.steps.workflow_run_reads import *  # noqa: F401, F403
 from tests.steps.workflow_runs import *  # noqa: F401, F403
 from tests.steps.workflow_runs_over_http import *  # noqa: F401, F403
 from tests.steps.workflow_step_list import *  # noqa: F401, F403
+from tests.steps.workflow_step_previews_and_saves import *  # noqa: F401, F403
 from tests.steps.workflow_ten_years_in_the_service import *  # noqa: F401, F403
 from tests.steps.write_preconditions import *  # noqa: F401, F403
 

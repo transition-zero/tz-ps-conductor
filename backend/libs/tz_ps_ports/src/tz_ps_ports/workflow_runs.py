@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Protocol
 
 from tz_ps_ports.step_recorder import StepRecorder
@@ -16,6 +17,16 @@ class WorkflowRuns(Protocol):
         failed and does not raise; a run that has ended is left as it is. When the recorder
         raises ``StepNotRecordedError``, it records no end and raises that error, so the run
         continues after a restart."""
+        ...
+
+    def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
+        """Deletes every step output of each ended run whose outputs nobody used since
+        ``unused_since``, and answers the run ids it deleted, the least recently used first.
+        An implementer must never delete the outputs of a run that has not ended, whatever
+        their age: a run can wait any time for a process with its step package, and a replay
+        reads its recorded outputs. It must mark the run before it deletes anything, with a
+        write guarded on the last use it read, so a read that moved that use keeps the run
+        whole."""
         ...
 
     def find_missing_step_package(self, run_id: str) -> str | None:

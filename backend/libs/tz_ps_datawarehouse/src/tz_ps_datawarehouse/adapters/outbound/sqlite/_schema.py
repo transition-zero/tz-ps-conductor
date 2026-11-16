@@ -174,6 +174,10 @@ WORKFLOW_RUNS = Table(
     Column("from_step_key", String, nullable=True),
     Column("workflow_version_id", String, nullable=True),
     Column("idempotency_key", String, nullable=True),
+    # The least-recently-used cache of step outputs: a read moves the use, and the sweep
+    # marks the deletion with a write guarded on the use it read.
+    Column("outputs_used_at", String, nullable=True),
+    Column("outputs_deleted_at", String, nullable=True),
     Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
     Index(
         "ux_workflow_runs_live_workflow",
@@ -182,6 +186,20 @@ WORKFLOW_RUNS = Table(
         unique=True,
         sqlite_where=text(LIVE_RUN_OF_A_STORED_WORKFLOW),
     ),
+)
+
+WORKFLOW_RUN_SAVES = Table(
+    "workflow_run_saves",
+    METADATA,
+    Column("run_id", String, primary_key=True),
+    Column("step_key", String, primary_key=True),
+    Column("network_project", String, primary_key=True),
+    Column("network_name", String, primary_key=True),
+    Column("version_id", String, nullable=False),
+    Column("saved_at", String, nullable=False),
+    # The workflow the run ran, kept here so the row outlives the run record.
+    Column("project", String, nullable=True),
+    Column("workflow_name", String, nullable=True),
 )
 
 EXECUTOR_HEARTBEATS = Table(
