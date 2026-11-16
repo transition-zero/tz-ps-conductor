@@ -53,6 +53,10 @@ class ProjectDsl:
         self._root.run.hold_framework(framework)
         self._root.run.hold_snapshots(labels)
 
+    def has_dispatch_network(self, snapshots: int, spacing: str | None = None) -> None:
+        """The components of the single-snapshot dispatch network, over ``snapshots``."""
+        raise NotImplementedError
+
     def has_network_from_template(self, template: str) -> None:
         chosen = TEMPLATES[template]
         self.has_project()

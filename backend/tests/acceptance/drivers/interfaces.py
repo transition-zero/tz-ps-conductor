@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -15,6 +15,10 @@ Weighting = float | Sequence[float]
 
 SeriesKey = tuple[str, str, str]
 """A component type, a component name and an attribute."""
+
+RenameRefusal = Literal["taken", "reserved"]
+"""Why a rename is refused: the component's type already holds the new name, or the new
+name is one the app cannot address."""
 
 
 class ProjectDriver(Protocol):
@@ -137,6 +141,56 @@ class NetworkDriver(Protocol):
         ...
 
     def confirm_not_refused(self) -> None: ...
+
+
+class ComponentDriver(Protocol):
+    """Every check raises AssertionError naming what it expected and what it found.
+
+    A driver keeps what its last rename answered, and the number of versions the network
+    had before it, for the checks that follow."""
+
+    def has_component(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+    ) -> None: ...
+
+    def rename(
+        self, project: str, network: str, component_type: str, name: str, new_name: str
+    ) -> None:
+        """A refusal is kept for ``confirm_refused``, not raised."""
+        ...
+
+    def confirm_present(
+        self, project: str, network: str, component_type: str, name: str
+    ) -> None: ...
+
+    def confirm_absent(
+        self, project: str, network: str, component_type: str, name: str
+    ) -> None: ...
+
+    def confirm_refers_to(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attribute: str,
+        value: str,
+    ) -> None:
+        """The component's ``attribute``, such as ``bus2`` or ``carrier``, names ``value``."""
+        ...
+
+    def confirm_no_warnings(self) -> None: ...
+
+    def confirm_new_version(self) -> None: ...
+
+    def confirm_no_new_version(self) -> None: ...
+
+    def confirm_refused(self, reason: RenameRefusal) -> None: ...
 
 
 class ImportDriver(Protocol):

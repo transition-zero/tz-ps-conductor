@@ -44,6 +44,9 @@ class NetworkDsl:
             [10.0 * (index + 1) for index in range(self._snapshots)],
         )
 
+    def has_demand(self, load: str, values: Sequence[float]) -> None:
+        raise NotImplementedError
+
     def has_constraint(self, name: str, expression: str) -> None:
         self._driver.has_constraint(name, expression)
         self._constraint_names.append(name)
