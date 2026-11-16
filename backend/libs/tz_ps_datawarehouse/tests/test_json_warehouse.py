@@ -320,6 +320,7 @@ class TestProjectGet:
             project_warehouse._build_record_path("")
         )
 
+        assert materialized is not None
         assert materialized.project.description == "catch-all"
 
 
