@@ -32,7 +32,7 @@ onto their parents, lowest first.
 1. Fetch the open pulls, then list the rungs above `<n>`:
 
    ```bash
-   gh api --paginate "$R/pulls?state=open&per_page=100" > "$tmp/pulls.json"
+   bash .claude/skills/nightly/gh-list.sh "$R/pulls?state=open&per_page=100" > "$tmp/pulls.json"
    jq -s '{pulls: add, start: <n>}' "$tmp/pulls.json" | bash .claude/skills/stack/order.sh
    ```
 

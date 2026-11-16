@@ -16,7 +16,7 @@ move() {
 	local old=$1 new=$2 number
 	gh api "repos/$repo/labels/$old" >/dev/null 2>&1 || return 0
 	# The issues endpoint lists PRs too, so both kinds are relabelled.
-	for number in $(gh api --paginate "repos/$repo/issues?labels=$old&state=all&per_page=100" --jq '.[].number'); do
+	for number in $(bash "$here/gh-list.sh" "repos/$repo/issues?labels=$old&state=all&per_page=100" '.[].number'); do
 		gh api -X POST "repos/$repo/issues/$number/labels" -f "labels[]=$new" >/dev/null
 		gh api -X DELETE "repos/$repo/issues/$number/labels/$old" >/dev/null
 		echo "#$number: $old -> $new"

@@ -9,8 +9,8 @@ verified, fixed and answered.
 ```bash
 R=repos/transition-zero/tz-ps-composer
 gh api "$R/pulls/<pr>" --jq '{number, head: .head.ref, base: .base.ref, sha: .head.sha}'
-gh api --paginate "$R/pulls/<pr>/comments"
-gh api --paginate "$R/pulls/<pr>/reviews"
+bash .claude/skills/nightly/gh-list.sh "$R/pulls/<pr>/comments"
+bash .claude/skills/nightly/gh-list.sh "$R/pulls/<pr>/reviews"
 gh api "$R/pulls/<pr>/ccr/review_threads"
 gh api "$R/commits/<head sha>/check-runs" --jq '.check_runs[] | {id, name, conclusion}'
 ```

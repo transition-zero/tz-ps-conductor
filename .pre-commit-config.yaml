@@ -36,9 +36,15 @@ repos:
         files: ^\.github/workflows/.*\.ya?ml$
         pass_filenames: false
 
-  # --- Skill scripts (pr-steward, stack, epic, walkthrough) ---------------------------
+  # --- Skill scripts (nightly, pr-steward, stack, epic, walkthrough) ------------------
   - repo: local
     hooks:
+      - id: nightly-tests
+        name: nightly script tests
+        entry: bash .claude/skills/nightly/tests/run.sh
+        language: system
+        files: ^\.claude/skills/nightly/
+        pass_filenames: false
       - id: pr-steward-tests
         name: pr-steward script tests
         entry: bash .claude/skills/pr-steward/tests/run.sh

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # approved-by.sh   the login that holds epic:approved now, or nothing, from the issue's
-#                  events slurped page by page: gh api --paginate …/events | jq -s .
+#                  events slurped page by page: bash .claude/skills/nightly/gh-list.sh …/events | jq -s .
 set -euo pipefail
 
 jq -r '

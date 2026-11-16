@@ -49,7 +49,7 @@ or `epic-body.md`, so the next epic follows it.
 
      ```bash
      tmp=$(mktemp -d)
-     gh api --paginate "$R/issues/<n>/events?per_page=100" > "$tmp/events.json"
+     bash .claude/skills/nightly/gh-list.sh "$R/issues/<n>/events?per_page=100" > "$tmp/events.json"
      jq -s . "$tmp/events.json" | bash .claude/skills/epic/approved-by.sh
      ```
 
@@ -62,7 +62,7 @@ or `epic-body.md`, so the next epic follows it.
    list. So read both:
    - the linked ones: `gh api "$R/issues/<n>/sub_issues"`;
    - the unlinked ones: every open issue whose body opens with "Part of #<n> (sub-issue",
-     found with `gh api --paginate "$R/issues?state=open&per_page=100"`, keeping items with
+     found with `bash .claude/skills/nightly/gh-list.sh "$R/issues?state=open&per_page=100"`, keeping items with
      no `pull_request` key.
 
    Sub-issue <i> exists when either list holds an issue for it. Link each unlinked one

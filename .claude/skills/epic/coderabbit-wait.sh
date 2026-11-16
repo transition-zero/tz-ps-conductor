@@ -8,6 +8,7 @@
 set -euo pipefail
 
 R=repos/transition-zero/tz-ps-composer
+here=$(cd "$(dirname "$0")" && pwd)
 
 # Only comments CodeRabbit wrote or edited after the request count. Its walkthrough is edited
 # in place and names the commit it covers; while a review runs, the body still carries the
@@ -42,7 +43,7 @@ state)
 	since=${3:?since}
 	failed=0
 	for _ in $(seq 1 150); do
-		if ! comments=$(gh api --paginate "$R/issues/$pr/comments?per_page=100" | jq -s add); then
+		if ! comments=$(bash "$here/../nightly/gh-list.sh" "$R/issues/$pr/comments?per_page=100" | jq -s add); then
 			failed=$((failed + 1))
 			[ "$failed" -lt 3 ] || {
 				echo "coderabbit-wait: could not fetch the comments of #$pr three times running" >&2

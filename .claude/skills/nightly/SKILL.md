@@ -54,10 +54,15 @@ subcommands. `gh label create` and `gh label delete` are REST and fine. `R` belo
 `repos/transition-zero/tz-ps-composer`, and `ME` is `gh api user --jq .login`, read once
 in Phase 0.
 
+**Never `gh api --paginate`.** Its next-page links name the repository by numeric id, and
+the cloud proxy refuses them with a 403, so a listing silently stops after one page. List
+with `bash .claude/skills/nightly/gh-list.sh "<path>" ['<jq filter>']`, which asks for
+`&page=N` itself and fails rather than return a short list.
+
 | To | Call |
 | --- | --- |
-| List open issues (the endpoint includes PRs) | `gh api --paginate "$R/issues?state=open&per_page=100"`, keeping items with no `pull_request` key |
-| List the owner's open PRs | `gh api --paginate "$R/pulls?state=open&per_page=100"`, keeping `user.login == ME` and `draft == false` |
+| List open issues (the endpoint includes PRs) | `bash .claude/skills/nightly/gh-list.sh "$R/issues?state=open&per_page=100"`, keeping items with no `pull_request` key |
+| List the owner's open PRs | `bash .claude/skills/nightly/gh-list.sh "$R/pulls?state=open&per_page=100"`, keeping `user.login == ME` and `draft == false` |
 | Read a PR | `gh api "$R/pulls/<n>"` |
 | Read its checks | `gh api "$R/commits/<head sha>/check-runs"`; each of `.check_runs` has `id`, `name` and `conclusion` |
 | Read a failed job's log | `gh api "$R/actions/jobs/<check run id>/logs"` |
@@ -66,9 +71,9 @@ in Phase 0.
 | Reply in a review thread | `gh api -X POST "$R/pulls/<n>/comments/<root comment id>/replies" -f body=...` |
 | Comment on an issue or PR | `gh api "$R/issues/<n>/comments" -F body=@<file>` |
 | Edit a comment (the checklist) | `gh api -X PATCH "$R/issues/comments/<id>" -F body=@<file>` |
-| List branches | `gh api --paginate "$R/branches?per_page=100" --jq '.[].name'` |
-| PRs merged lately | `gh api --paginate "$R/pulls?state=closed&sort=updated&direction=desc&per_page=100"`, keeping those whose `merged_at` is within the last 30 days |
-| An epic's sub-issues | `gh api --paginate "$R/issues/<n>/sub_issues?per_page=100"` |
+| List branches | `bash .claude/skills/nightly/gh-list.sh "$R/branches?per_page=100" '.[].name'` |
+| PRs merged lately | `bash .claude/skills/nightly/gh-list.sh "$R/pulls?state=closed&sort=updated&direction=desc&per_page=100"`, keeping those whose `merged_at` is within the last 30 days |
+| An epic's sub-issues | `bash .claude/skills/nightly/gh-list.sh "$R/issues/<n>/sub_issues?per_page=100"` |
 | Add a label | `gh api -X POST "$R/issues/<n>/labels" -f "labels[]=<name>"` |
 | Remove a label | `gh api -X DELETE "$R/issues/<n>/labels/<name>"` |
 | Create an issue | `gh api "$R/issues" -f title=... -F body=@<file>` |
@@ -77,7 +82,7 @@ in Phase 0.
 
 Pinning an issue has no REST route, so the run never pins. REST does say whether an issue
 is pinned: the last `pinned` or `unpinned` event in
-`gh api --paginate "$R/issues/<n>/events?per_page=100" --jq '.[] | select(.event == "pinned" or .event == "unpinned") | .event' | tail -1`
+`bash .claude/skills/nightly/gh-list.sh "$R/issues/<n>/events?per_page=100" '.[] | select(.event == "pinned" or .event == "unpinned") | .event' | tail -1`
 is `pinned` when it is. While it is not, the checklist asks the owner to pin it, or the
 `### Preflight check` comment does.
 
@@ -189,7 +194,7 @@ Report only: this phase changes nothing on GitHub except the checklist comment. 
 1. **Issues a merged PR fixed but left open:** an open issue named (`#<n>`) in the title or
    body of a PR merged in the last 30 days, where the PR does not close it.
 2. **Backup branches whose PR is finished:** each `backup/<branch>-<YYYYMMDDHHMM>` branch
-   (`gh api --paginate "$R/branches?per_page=100"`) whose `<branch>` has no open PR, or
+   (`bash .claude/skills/nightly/gh-list.sh "$R/branches?per_page=100"`) whose `<branch>` has no open PR, or
    whose PR has merged or closed. List them in one line with their count; the run never
    deletes a branch.
 3. **Epics to tidy:** an open issue labelled `epic` whose sub-issues are all closed (close
