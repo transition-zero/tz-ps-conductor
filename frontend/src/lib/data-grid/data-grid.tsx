@@ -21,6 +21,7 @@ import type {
 import { AgGridReact } from "ag-grid-react";
 import {
 	type ReactNode,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -251,6 +252,38 @@ function exportCsv<TRow>(
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
+const SCROLLER = ".ag-body-horizontal-scroll-viewport";
+
+function useMoreToTheRight(area: RefObject<HTMLDivElement | null>) {
+	const [more, setMore] = useState(false);
+	const check = useCallback(() => {
+		const scroller = area.current?.querySelector<HTMLElement>(SCROLLER);
+		setMore(
+			scroller != null &&
+				scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1,
+		);
+	}, [area]);
+	useEffect(() => {
+		const element = area.current;
+		if (element === null) {
+			return;
+		}
+		const onScroll = (event: Event) => {
+			if (event.target instanceof Element && event.target.matches(SCROLLER)) {
+				check();
+			}
+		};
+		element.addEventListener("scroll", onScroll, true);
+		const observer = new ResizeObserver(check);
+		observer.observe(element);
+		return () => {
+			element.removeEventListener("scroll", onScroll, true);
+			observer.disconnect();
+		};
+	}, [area, check]);
+	return { more, check };
+}
+
 export function DataGrid<TRow>({
 	"aria-label": label,
 	columns,
@@ -319,8 +352,10 @@ export function DataGrid<TRow>({
 		}),
 		[range.shown, doubleClick.caretIn],
 	);
+	const areaElement = useRef<HTMLDivElement>(null);
 	const attach = useCallback(
-		(element: HTMLElement | null) => {
+		(element: HTMLDivElement | null) => {
+			areaElement.current = element;
 			const detachRange = range.attach(element);
 			const detachClick = doubleClick.attach(element);
 			return () => {
@@ -338,6 +373,8 @@ export function DataGrid<TRow>({
 		[range.cellClassRules],
 	);
 	const box = useRef<HTMLDivElement>(null);
+	const { more: moreToTheRight, check: checkOverflow } =
+		useMoreToTheRight(areaElement);
 	const measured = useRef(onMeasured);
 	const reported = useRef(false);
 	useLayoutEffect(() => {
@@ -456,7 +493,7 @@ export function DataGrid<TRow>({
 	const area = (
 		// biome-ignore lint/a11y/noStaticElementInteractions: it watches the keys of the grid's own cells and editors, and takes none itself.
 		<div
-			className={fitRows ? undefined : "min-h-0 flex-1"}
+			className={fitRows ? "relative" : "relative min-h-0 flex-1"}
 			ref={attach}
 			onKeyDownCapture={(event) => {
 				escapeEndsEdit.current =
@@ -570,7 +607,17 @@ export function DataGrid<TRow>({
 				context={editorContext}
 				quickFilterText={quickFilter}
 				domLayout={fitRows ? "autoHeight" : "normal"}
+				onGridSizeChanged={checkOverflow}
+				onDisplayedColumnsChanged={checkOverflow}
+				onColumnResized={checkOverflow}
 			/>
+			{moreToTheRight && (
+				<div
+					aria-hidden
+					data-grid-more-right=""
+					className="pointer-events-none absolute inset-y-0 right-0 w-4 bg-linear-to-l from-foreground/15 to-transparent"
+				/>
+			)}
 		</div>
 	);
 

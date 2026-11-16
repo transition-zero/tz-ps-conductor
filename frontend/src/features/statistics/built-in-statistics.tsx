@@ -317,8 +317,15 @@ function scalesByUnit(
 	);
 }
 
-function MeasuresGrid({ measures }: { measures: Measures }) {
+function MeasuresGrid({ measures: answered }: { measures: Measures }) {
 	const { columns, rows } = useMemo(() => {
+		const measures = {
+			...answered,
+			measures: answered.measures.filter(
+				({ name, rows }) =>
+					rows.length > 0 || answered.measures_computing.includes(name),
+			),
+		};
 		const { keys, rows, totals } = tabulate(measures);
 		const scales = scalesByUnit(measures.measures, totals);
 		return {
@@ -354,7 +361,7 @@ function MeasuresGrid({ measures }: { measures: Measures }) {
 				totals: totals.map((byGroup) => byGroup.get(key)),
 			})),
 		};
-	}, [measures]);
+	}, [answered]);
 	return (
 		<ValuesGrid
 			aria-label="Measures"
