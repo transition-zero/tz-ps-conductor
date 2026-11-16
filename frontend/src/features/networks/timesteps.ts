@@ -439,6 +439,14 @@ function findStep(labels: readonly string[]): Found | undefined {
 	return undefined;
 }
 
+/** The hours from the first label to one step past the last, if the labels keep a step. */
+export function axisHours(labels: readonly string[]): number | undefined {
+	const found = findStep(labels);
+	return found === undefined
+		? undefined
+		: (found.at(labels.length) - found.first) / HOUR;
+}
+
 /** The step between these labels, written in any date and time form, if they keep one. */
 export function axisStep(labels: readonly string[]): AxisStep | undefined {
 	const found = findStep(labels);

@@ -2,7 +2,8 @@
 # Prints the index's findings table. Stdin holds "<walkthrough>\t<kind>\t<number>"
 # lines, one per issue a page lists; <issues.json> holds JSON objects, or arrays of them,
 # {number, title, state, url}, as `gh issue view <n> --json number,title,state,url`
-# gives each. Open issues come first, then those hit in more walkthroughs.
+# gives each. Open issues come first, then those hit in more walkthroughs. "Hit in"
+# separates names with "; " when any name holds a comma, so the list reads unambiguously.
 #
 #   bash findings-table.sh <issues.json>
 set -euo pipefail
@@ -18,5 +19,5 @@ jq -rn --rawfile rows /dev/stdin --slurpfile issues "$1" '
 	| sort_by([(.issue.state != "OPEN"), -(.hit | length), .issue.number])
 	| "| Issue | Finding | Kind | State | Hit in |",
 	  "|---|---|---|---|---|",
-	  (.[] | "| [#\(.issue.number)](\(.issue.url)) | \(.issue.title | gsub("\\|"; "\\|")) | \(.kind) | \(.issue.state | ascii_downcase) | \(.hit | join(", ")) |")
+	  (.[] | "| [#\(.issue.number)](\(.issue.url)) | \(.issue.title | gsub("\\|"; "\\|")) | \(.kind) | \(.issue.state | ascii_downcase) | \(.hit | join(if any(.[]; contains(",")) then "; " else ", " end)) |")
 '

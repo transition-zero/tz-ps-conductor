@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextvars
+import gc
 import inspect
 import threading
+import warnings
 from collections.abc import Callable, Coroutine
 from contextlib import ExitStack, suppress
 from pathlib import Path
@@ -522,6 +524,43 @@ class TestTheSyncWrapper:
 
             # Assert
             assert is_cancelled.wait(timeout=5)
+
+    @pytest.mark.parametrize("is_left_busy", [False, True], ids=["never-entered", "left-busy"])
+    def test_no_event_loop_is_left_for_the_garbage_collector_to_close(
+        self, is_left_busy: bool
+    ) -> None:
+        # Arrange
+        before = set(threading.enumerate())
+        event_loop_thread = EventLoopThread(stop_seconds=0.1)
+        if is_left_busy:
+            blocking, release = threading.Event(), threading.Event()
+
+            async def block_the_loop() -> None:
+                blocking.set()
+                release.wait(timeout=10)
+
+            caller = _build_blocking_caller(event_loop_thread, block_the_loop())
+            with event_loop_thread:
+                loop_threads = set(threading.enumerate()) - before
+                caller.start()
+                assert blocking.wait(timeout=5)
+            release.set()
+            caller.join(timeout=10)
+            for loop_thread in loop_threads:
+                loop_thread.join(timeout=10)
+            assert not caller.is_alive()
+            assert not any(loop_thread.is_alive() for loop_thread in loop_threads)
+
+        # Act
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ResourceWarning)
+            del event_loop_thread
+            gc.collect()
+
+        # Assert
+        assert [
+            str(warning.message) for warning in caught if "event loop" in str(warning.message)
+        ] == []
 
 
 class _AnsweringProjects:

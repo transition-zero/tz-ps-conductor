@@ -8,8 +8,13 @@ from typing import Any
 
 import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
-from tz_ps_models import ImportRequest
-from tz_ps_ports import NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP, LoadFailureReason, NetworkLoadError
+from tz_ps_models import ImportOutcome, ImportRequest
+from tz_ps_ports import (
+    NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP,
+    LoadFailureReason,
+    NetworkFileReader,
+    NetworkLoadError,
+)
 
 from tests.steps.network_file_uploads import read_upload
 from tz_ps_composer import Project
@@ -20,7 +25,7 @@ _STAND_IN_DETAIL = "read by the stand-in format"
 
 
 def _build_stand_in_format(slug: str) -> type:
-    class StandIn:
+    class StandIn(NetworkFileReader):
         format = slug
         framework = "PyPSA"
         title = "Stand-in PyPSA NetCDF"
@@ -70,6 +75,10 @@ def _build_imports(monkeypatch: pytest.MonkeyPatch, root: Path, file_format: str
     )
 
 
+def _import(imports: NetworkImports, import_id: str) -> ImportOutcome:
+    return imports.read_staged_file(import_id) or imports.save_read_network(import_id)
+
+
 # One slug sorts before pypsa-netcdf and one after it, so neither the first nor the last
 # reader of the framework and file extension is the one that the request names by chance.
 @pytest.mark.parametrize("slug", ["pypsa-alpha", "pypsa-zulu"])
@@ -81,7 +90,7 @@ def test_an_import_reads_its_file_with_the_reader_of_the_format_it_names(
     imports = _build_imports(monkeypatch, tmp_path, slug)
 
     # Act
-    outcome = imports.import_staged_file("import-1")
+    outcome = _import(imports, "import-1")
 
     # Assert
     assert outcome.detail == _STAND_IN_DETAIL
@@ -96,7 +105,7 @@ def test_an_import_of_pypsa_netcdf_is_not_read_by_another_format_of_its_framewor
     imports = _build_imports(monkeypatch, tmp_path, "pypsa-netcdf")
 
     # Act
-    outcome = imports.import_staged_file("import-1")
+    outcome = _import(imports, "import-1")
 
     # Assert
     assert outcome.failure_reason is None, outcome.detail

@@ -104,21 +104,42 @@ def is_of_framework(file_format: NetworkFileFormat, framework_name: str) -> bool
     return file_format.framework.strip().lower() == framework_name.strip().lower()
 
 
+def validate_framework_has_a_reader(
+    formats: Iterable[NetworkFileFormat], framework_name: str
+) -> None:
+    """Raises ``ImportError`` when no format reads the framework's files.
+    ``Network.load_network_file`` calls it before it checks the path, so a caller that
+    installed no importer is told which extra installs one rather than told about a file
+    that was never going to be read."""
+    if not _list_framework_readers(formats, framework_name):
+        raise _build_missing_importer_error(framework_name)
+
+
+def _list_framework_readers(
+    formats: Iterable[NetworkFileFormat], framework_name: str
+) -> list[NetworkFileReader]:
+    return [
+        found
+        for found in formats
+        if isinstance(found, NetworkFileReader) and is_of_framework(found, framework_name)
+    ]
+
+
+def _build_missing_importer_error(framework_name: str) -> ImportError:
+    return ImportError(
+        f"no file importer is installed for framework {framework_name!r}; "
+        f"the '{framework_name}' extra installs it"
+    )
+
+
 def get_network_file_reader(
     formats: Iterable[NetworkFileFormat], framework_name: str, file_extension: str
 ) -> NetworkFileReader:
     """Raises ``ImportError`` when no format reads the framework's files, and
     ``NetworkLoadError`` when none of them reads this file extension."""
-    readers = [
-        found
-        for found in formats
-        if isinstance(found, NetworkFileReader) and is_of_framework(found, framework_name)
-    ]
+    readers = _list_framework_readers(formats, framework_name)
     if not readers:
-        raise ImportError(
-            f"no file importer is installed for framework {framework_name!r}; "
-            f"the '{framework_name}' extra installs it"
-        )
+        raise _build_missing_importer_error(framework_name)
     for reader in readers:
         if reader.file_extension.lower() == file_extension.lower():
             return reader
