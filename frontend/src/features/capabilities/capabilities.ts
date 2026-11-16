@@ -28,20 +28,26 @@ export function keepsHistory(capabilities: Capabilities | undefined): boolean {
 	return capabilities?.network_history.is_available !== false;
 }
 
-export function importableFormatsQueryOptions() {
+export function networkFileFormatsQueryOptions() {
 	return getGetCapabilitiesQueryOptions({
-		query: { select: importableFormats },
+		query: { select: networkFileFormats },
 	});
 }
 
-export async function readImportableFormats(
+export async function readNetworkFileFormats(
 	queryClient: QueryClient,
 ): Promise<NetworkFileFormat[]> {
-	return importableFormats(await loadCapabilities(queryClient));
+	return networkFileFormats(await loadCapabilities(queryClient));
 }
 
-function importableFormats(capabilities: Capabilities): NetworkFileFormat[] {
-	return capabilities.network_files.formats.filter(
-		(format) => format.can_import,
-	);
+// Every installed format, including one the server cannot import, so a page can say why it
+// refuses a file rather than only that it does.
+function networkFileFormats(capabilities: Capabilities): NetworkFileFormat[] {
+	return capabilities.network_files.formats;
+}
+
+export function importableOf(
+	formats: readonly NetworkFileFormat[],
+): NetworkFileFormat[] {
+	return formats.filter((format) => format.can_import);
 }

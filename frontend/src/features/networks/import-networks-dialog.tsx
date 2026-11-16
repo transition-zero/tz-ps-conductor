@@ -15,7 +15,10 @@ import {
 	useState,
 } from "react";
 import { toast } from "sonner";
-import { importableFormatsQueryOptions } from "#/features/capabilities/capabilities";
+import {
+	importableOf,
+	networkFileFormatsQueryOptions,
+} from "#/features/capabilities/capabilities";
 import { FieldControl } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal } from "#/features/forms/names";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -153,7 +156,7 @@ interface ImportProps {
 }
 
 function ImportNetworks(props: ImportProps) {
-	const formats = useQuery(importableFormatsQueryOptions());
+	const formats = useQuery(networkFileFormatsQueryOptions());
 	if (formats.data === undefined && formats.isError) {
 		return (
 			<CannotReadFormats
@@ -173,10 +176,13 @@ function ImportNetworks(props: ImportProps) {
 			/>
 		);
 	}
-	if (formats.data.length === 0) {
+	// A folder import collects by file extension, so it only ever offers the importable
+	// formats; a format the server cannot import must not draw a file in.
+	const importable = importableOf(formats.data);
+	if (importable.length === 0) {
 		return <CannotImport project={props.project} />;
 	}
-	return <ImportFiles {...props} formats={formats.data} />;
+	return <ImportFiles {...props} formats={importable} />;
 }
 
 function ImportFiles({

@@ -4,7 +4,10 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import { useState } from "react";
 import { toast } from "sonner";
-import { readImportableFormats } from "#/features/capabilities/capabilities";
+import {
+	importableOf,
+	readNetworkFileFormats,
+} from "#/features/capabilities/capabilities";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { readProblem, toastProblem } from "#/features/forms/problem";
 import { NewProjectDialog } from "#/features/projects/new-project-dialog";
@@ -94,10 +97,10 @@ export function NetworkDrop() {
 		try {
 			const [listed, formats] = await Promise.all([
 				freshNetworkNames(queryClient, project),
-				readImportableFormats(queryClient),
+				readNetworkFileFormats(queryClient),
 			]);
 			names = listed;
-			format = preselectFormat(formatsOf(file, formats));
+			format = preselectFormat(formatsOf(file, importableOf(formats)));
 		} catch (error) {
 			toastProblem(error, `Could not import ${file.name}. Try again.`);
 			return;
@@ -161,7 +164,7 @@ export function NetworkDrop() {
 
 	const fileRefusal = async (file: File): Promise<string | undefined> => {
 		try {
-			return fileProblem(file, await readImportableFormats(queryClient));
+			return fileProblem(file, await readNetworkFileFormats(queryClient));
 		} catch (error) {
 			return readProblem(error)?.detail ?? `${FORMATS_NOT_READ} Try again.`;
 		}
