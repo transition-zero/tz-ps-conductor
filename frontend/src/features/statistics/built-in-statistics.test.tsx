@@ -205,6 +205,44 @@ describe("Built-in statistics", () => {
 		expect(name).not.toHaveClass("truncate");
 	});
 
+	test("the grid is shaded at its right edge while more columns are to the right, and not at the end of the scroll", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures();
+		await renderPage();
+		await findGrid();
+		const scroller = document.querySelector<HTMLElement>(
+			".ag-body-horizontal-scroll-viewport",
+		);
+		if (scroller === null) {
+			throw new Error("the grid has no horizontal scroller");
+		}
+		let left = 0;
+		Object.defineProperties(scroller, {
+			scrollWidth: { value: 2000 },
+			clientWidth: { value: 800 },
+			scrollLeft: { get: () => left, set: () => {} },
+		});
+		const shadow = () => document.querySelector("[data-grid-more-right]");
+
+		// Act
+		act(() => {
+			scroller.dispatchEvent(new Event("scroll"));
+		});
+
+		// Assert
+		expect(shadow()).not.toBeNull();
+
+		// Act
+		left = 1200;
+		act(() => {
+			scroller.dispatchEvent(new Event("scroll"));
+		});
+
+		// Assert
+		expect(shadow()).toBeNull();
+	});
+
 	test("a column shows every row in one unit, the one its largest value takes", async () => {
 		// Arrange
 		arrangeRun();
