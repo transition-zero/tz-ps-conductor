@@ -3,11 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from tz_ps_calliope import ReadModel
+from tz_ps_ports import NetworkFileReader
 
 from tz_ps_files_calliope._netcdf import read_netcdf_model
 
 
-class CalliopeNetCDF:
+class CalliopeNetCDF(NetworkFileReader):
     format = "calliope-netcdf"
     framework = "Calliope"
     title = "Calliope NetCDF"
@@ -18,7 +19,7 @@ class CalliopeNetCDF:
         return read_netcdf_model(path)
 
 
-class CalliopeYaml:
+class CalliopeYaml(NetworkFileReader):
     format = "calliope-yaml"
     framework = "Calliope"
     title = "Calliope model.yaml"

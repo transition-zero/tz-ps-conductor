@@ -40,11 +40,11 @@ def _load_format(entry_point: importlib.metadata.EntryPoint) -> NetworkFileForma
         logger.exception("skipping network file format %r", entry_point.name)
         return None
     if not isinstance(advertised, NetworkFileFormat):
-        _log_skip(entry_point, "is not a NetworkFileFormat")
+        _log_skip(entry_point, "does not subclass NetworkFileReader or NetworkFileWriter")
         return None
-    mistyped = _list_mistyped_attributes(advertised)
-    if mistyped:
-        _log_skip(entry_point, f"gives the wrong type for {', '.join(mistyped)}")
+    undescribed = _list_undescribed_attributes(advertised)
+    if undescribed:
+        _log_skip(entry_point, f"gives no valid {', '.join(undescribed)}")
         return None
     if not _FILE_EXTENSION.match(advertised.file_extension):
         _log_skip(entry_point, f"gives the file extension {advertised.file_extension!r}")
@@ -58,12 +58,13 @@ def _log_skip(entry_point: importlib.metadata.EntryPoint, defect: str) -> None:
     )
 
 
-def _list_mistyped_attributes(advertised: NetworkFileFormat) -> list[str]:
-    # isinstance on a runtime-checkable Protocol checks that each attribute exists, not its type.
+def _list_undescribed_attributes(advertised: NetworkFileFormat) -> list[str]:
+    # A base class cannot force a subclass to set a described attribute, or to give it the
+    # declared type, so a missing one arrives here as None.
     return [
         name
         for name, expected in typing.get_type_hints(NetworkFileFormat).items()
-        if not isinstance(getattr(advertised, name), expected)
+        if not isinstance(getattr(advertised, name, None), expected)
     ]
 
 

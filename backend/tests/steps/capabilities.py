@@ -82,11 +82,15 @@ _STAND_IN_EXTENSIONS = {"netcdf": ".nc", "yaml": ".yaml", "parquet": ".parquet"}
 
 
 def _build_format_class(stand_in: StandInFormat) -> str:
+    bases = ", ".join(_list_bases(stand_in.members))
     extension = _STAND_IN_EXTENSIONS[stand_in.slug.rsplit("-", 1)[-1]]
     is_self_contained = extension != ".yaml"
     header = textwrap.dedent(
         f"""\
-        class Example:
+        from tz_ps_ports import {bases}
+
+
+        class Example({bases}):
             format = {stand_in.slug!r}
             framework = {stand_in.framework!r}
             title = "Example"
@@ -95,6 +99,11 @@ def _build_format_class(stand_in: StandInFormat) -> str:
         """
     )
     return header + stand_in.members
+
+
+def _list_bases(members: str) -> list[str]:
+    abilities = ((_READ, "NetworkFileReader"), (_WRITE, "NetworkFileWriter"))
+    return [base for member, base in abilities if member in members]
 
 
 @given(
