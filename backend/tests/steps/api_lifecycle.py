@@ -53,6 +53,7 @@ from tests.steps.api_client import (
     store_dispatch_network,
     use_storage,
 )
+from tests.support.waits import wait_until
 from tz_ps_composer.dependencies import (
     build_object_store,
     get_config,
@@ -474,7 +475,8 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 @when("the clock passes a whole second")
 def _() -> None:
-    time.sleep(1.0 - time.time() % 1.0 + 0.01)
+    second = int(time.time())
+    wait_until(lambda: int(time.time()) > second, "the next whole second")
 
 
 @then("the project reports the creation time it was created with")

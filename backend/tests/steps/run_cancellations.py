@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import time
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,14 +29,10 @@ from tests.support.waits import stops_growing, wait_until
 from tz_ps_composer import dependencies
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_config, get_warehouse
 
-# Longer than a solve process takes to start, so one that was going to start has.
-_NO_START_SECONDS = 3.0
-
 
 @dataclass
 class CancelContext:
     second_run_id: str = ""
-    retry_wait_seconds: float = 0.0
 
 
 @pytest.fixture
@@ -96,6 +92,12 @@ def _read_attempts(run_id: str) -> int:
     return len(path.read_text().splitlines()) if path.exists() else 0
 
 
+def _workflow_id(run_id: str) -> str:
+    workflow_id = dependencies.get_runner().get_latest_job(run_id).workflow_id
+    assert workflow_id is not None
+    return workflow_id
+
+
 def _get_run(context: LifecycleContext, run_id: str) -> Any:
     response = get(_client(context), f"/api/runs/{run_id}")
     assert response.status_code == 200, response.text
@@ -128,13 +130,18 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
 )
 def _(
     lifecycle_context: LifecycleContext,
-    cancel_context: CancelContext,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    request: pytest.FixtureRequest,
     seconds: int,
 ) -> None:
     durable = {"max_attempts": 3, "backoff_seconds": seconds, "backoff_rate": 1.0}
     _start_with_stand_in(lifecycle_context, monkeypatch, "transient", durable)
-    cancel_context.retry_wait_seconds = seconds
+    # After the start, because configure_logging replaces the handlers of "dbos", whose
+    # records do not reach the root logger where caplog listens.
+    logger = logging.getLogger("dbos")
+    logger.addHandler(caplog.handler)
+    request.addfinalizer(lambda: logger.removeHandler(caplog.handler))
 
 
 @given("a running API whose runs stop part way through writing their results")
@@ -229,9 +236,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 
 def _assert_the_workflow_is_cancelled(run_id: str) -> None:
-    workflow_id = dependencies.get_runner().get_latest_job(run_id).workflow_id
-    assert workflow_id is not None
-    status = DBOS.get_workflow_status(workflow_id)
+    status = DBOS.get_workflow_status(_workflow_id(run_id))
     assert status is not None
     assert status.status == WorkflowStatusString.CANCELLED.value, status.status
 
@@ -256,14 +261,33 @@ def _(lifecycle_context: LifecycleContext, cancel_context: CancelContext) -> Non
 @then("no solve process starts for the second run")
 def _(lifecycle_context: LifecycleContext, cancel_context: CancelContext) -> None:
     wait_until(lambda: stops_growing(_heartbeat(lifecycle_context.run_id)))
-    time.sleep(_NO_START_SECONDS)
+    # A workflow out of every queue that has run no step never starts unless resumed.
+    workflow_id = _workflow_id(cancel_context.second_run_id)
+    queued = DBOS.list_queued_workflows(
+        workflow_ids=[workflow_id], load_input=False, load_output=False
+    )
+    assert not queued, queued
+    steps = DBOS.list_workflow_steps(workflow_id, load_output=False)
+    assert not steps, steps
     assert not _heartbeat(cancel_context.second_run_id).exists()
 
 
+def _has_woken_cancelled(caplog: pytest.LogCaptureFixture, workflow_id: str) -> bool:
+    # DBOS logs this once the workflow wakes from its retry wait and reaches the next
+    # attempt, which it refuses because the workflow is cancelled.
+    line = f"Workflow {workflow_id} was cancelled during execution"
+    return any(line in record.getMessage() for record in caplog.records)
+
+
 @then(parsers.parse("the run made {count:d} attempt, after the retry wait has passed"))
-def _(lifecycle_context: LifecycleContext, cancel_context: CancelContext, count: int) -> None:
-    time.sleep(cancel_context.retry_wait_seconds + _NO_START_SECONDS)
-    assert _read_attempts(lifecycle_context.run_id) == count
+def _(lifecycle_context: LifecycleContext, caplog: pytest.LogCaptureFixture, count: int) -> None:
+    run_id = lifecycle_context.run_id
+    workflow_id = _workflow_id(run_id)
+    wait_until(
+        lambda: _read_attempts(run_id) != count or _has_woken_cancelled(caplog, workflow_id),
+        "the workflow to wake cancelled or attempt again",
+    )
+    assert _read_attempts(run_id) == count
 
 
 @then("the answer names the cancelled run, and reads as cancelled")
