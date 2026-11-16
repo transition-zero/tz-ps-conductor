@@ -174,6 +174,13 @@ def test_every_built_in_step_can_be_edited() -> None:
     assert [step.name for step in built_in if not step.is_editable] == []
 
 
+def test_a_step_whose_output_has_no_control_can_still_be_edited() -> None:
+    step = _find_step("workflow.list_years")
+
+    assert step.output.kind is StepValueKind.UNKNOWN
+    assert step.is_editable
+
+
 def test_a_step_with_a_parameter_outside_the_vocabulary_cannot_be_edited(
     install_step_package: Callable[..., None],
 ) -> None:

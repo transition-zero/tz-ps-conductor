@@ -105,8 +105,10 @@ def _build_signature(function: Callable[..., object]) -> StepSignature:
         for parameter in inspect.signature(function).parameters.values()
     )
     output = _build_type(annotations.get("return"), frozenset())
-    held = [parameter.type for parameter in parameters] + [output]
-    return StepSignature(parameters, output, not any(map(_holds_unknown, held)))
+    # The output needs no control, so a step whose output has none is still one the editor
+    # builds: a modeller edits the parameters alone.
+    editable = not any(_holds_unknown(parameter.type) for parameter in parameters)
+    return StepSignature(parameters, output, editable)
 
 
 def _build_parameter(parameter: inspect.Parameter, annotation: object) -> StepParameter:
