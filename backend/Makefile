@@ -109,8 +109,8 @@ grammar-check: $(ANTLR_JAR)
 template-references:
 	uv run python -m ci_scripts.compute_template_references
 
-# Fails when a value a template records differs from PyPSA's. Run it when the pinned PyPSA or
-# HiGHS version changes; CI does not.
+# Fails when a value a template records differs from PyPSA's. CI runs the same comparison
+# in tests/test_compute_template_references.py; this target prints each difference.
 template-references-check:
 	uv run python -m ci_scripts.compute_template_references --check
 
