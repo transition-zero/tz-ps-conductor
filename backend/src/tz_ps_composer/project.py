@@ -212,10 +212,22 @@ class Project:
             expected_version_id=expected_version_id,
         )
 
-    def delete_network(self, name: str) -> None:
+    def delete_network(
+        self,
+        name: str,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
         """Deletes every version. Runs that solved it keep their records, and their
-        results are no longer readable."""
-        self._warehouse.networks.delete(NetworkKey(project=self.name, name=name))
+        results are no longer readable. Refused with VersionConflictError when the current
+        version is not ``expected_version_id``, or was not written by
+        ``expected_import_id``."""
+        self._warehouse.networks.delete(
+            NetworkKey(project=self.name, name=name),
+            expected_version_id=expected_version_id,
+            expected_import_id=expected_import_id,
+        )
 
     def delete_network_version(self, name: str, version_id: VersionId) -> None:
         """Refused with LastVersionError for the only version, which ``delete_network``
@@ -1387,9 +1399,18 @@ class Project:
         """Saves the file as version 1 of a new network called ``name``, whatever name the
         file itself holds, naming ``import_id`` as the version's ``authoring_import_id``.
         Only a format that can import over HTTP reads it, whatever the file extension."""
-        network = Network._load_uploaded_network_file(
+        network = Network.load_uploaded_network_file(
             file_format, path, name=name, file_name=file_name
         )
+        return self.add_imported_network(
+            network, title=title, description=description, import_id=import_id
+        )
+
+    def add_imported_network(
+        self, network: Network, *, title: str, description: str = "", import_id: str
+    ) -> VersionInfo:
+        """Saves a network read from a file as version 1, naming ``import_id`` as the
+        version's ``authoring_import_id``."""
         network.project_name = self.name
         return self._warehouse.networks.add(
             network.model, title, description=description, authoring_import_id=import_id

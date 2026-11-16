@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { MakeCopyDialog } from "@/features/networks/make-copy-dialog";
 import { ShellFrame } from "@/features/shell/shell-frame";
 import { ShellNotFound } from "@/features/shell/shell-not-found";
 
@@ -8,6 +9,7 @@ export const Route = createFileRoute("/_shell")({
 	component: () => (
 		<ShellFrame>
 			<Outlet />
+			<MakeCopyDialog />
 		</ShellFrame>
 	),
 	notFoundComponent: () => (

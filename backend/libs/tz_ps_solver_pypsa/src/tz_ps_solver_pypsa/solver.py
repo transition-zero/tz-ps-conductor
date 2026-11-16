@@ -100,7 +100,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         if is_fix_method(request.method):
             solve_fix(request, self._limits)
         elif request.method == PF:
-            solve_power_flow(request, self._limits)
+            solve_power_flow(request, self._limits, self._log_poll_seconds)
         else:
             solve_handover(request, self._limits, self._log_poll_seconds)
         return request.output_handover

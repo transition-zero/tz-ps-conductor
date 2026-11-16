@@ -1,7 +1,7 @@
 """name an import's format
 
-Revision ID: 0015
-Revises: 0014
+Revision ID: 0023
+Revises: 0022
 
 An import before this revision read an upload staged as NetCDF, so it takes the NetCDF
 format of its framework: `PyPSA` becomes `pypsa-netcdf`.
@@ -12,17 +12,20 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0015"
-down_revision = "0014"
+revision = "0023"
+down_revision = "0022"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("imports", sa.Column("format", sa.Text(), nullable=True))
+    with op.batch_alter_table("imports") as batch:
+        batch.add_column(sa.Column("format", sa.String(), nullable=True))
     op.execute("UPDATE imports SET format = lower(framework) || '-netcdf'")
-    op.alter_column("imports", "format", existing_type=sa.Text(), nullable=False)
+    with op.batch_alter_table("imports") as batch:
+        batch.alter_column("format", existing_type=sa.String(), nullable=False)
 
 
 def downgrade() -> None:
-    op.drop_column("imports", "format")
+    with op.batch_alter_table("imports") as batch:
+        batch.drop_column("format")

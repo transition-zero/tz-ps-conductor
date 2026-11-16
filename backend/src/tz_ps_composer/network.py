@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import warnings
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
@@ -70,7 +71,12 @@ from tz_ps_models.values import (
     is_indexed_series,
     is_series_value,
 )
-from tz_ps_ports import NetworkFileReader, NetworkHandover
+from tz_ps_ports import (
+    LoadFailureReason,
+    NetworkFileReader,
+    NetworkHandover,
+    NetworkLoadError,
+)
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
@@ -90,7 +96,11 @@ from tz_ps_composer.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
-from tz_ps_composer.network_file_formats import get_importable_format, get_network_file_reader
+from tz_ps_composer.network_file_formats import (
+    get_importable_format,
+    get_network_file_reader,
+    validate_framework_has_a_reader,
+)
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.timestep_slices import build_kept_indices
 
@@ -152,6 +162,9 @@ def _get_results_of_the_held_version(project: Project, name: str, info: VersionI
 
 _IDENTITY_ATTRIBUTES = frozenset({"name", "component_type"})
 
+# Two characters or more before the colon, so a Windows drive letter is not read as a scheme.
+_URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]+:")
+
 UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
 
@@ -171,6 +184,22 @@ def _log_network_file_read(
         len(warnings),
         sum(warning.value_left_out for warning in warnings),
     )
+
+
+def _validate_path_names_a_file(path: Path) -> None:
+    """Runs after the check that the framework has a reader at all, and before the one
+    that matches the file extension, so a path is reported for itself and neither as a
+    missing importer nor as an extension no reader takes.
+
+    A URL is left to the reader, which names the remedy; checking it here would hold a
+    second copy of the schemes ``tz_ps_reader_support`` already knows.
+    """
+    if _URL_SCHEME.match(str(path)):
+        return
+    if not path.exists():
+        raise NetworkLoadError(LoadFailureReason.FILE_NOT_FOUND, f"{path} does not exist")
+    if not path.is_file():
+        raise NetworkLoadError(LoadFailureReason.NOT_A_FILE, f"{path} is not a file")
 
 
 def _get_registered(name: str) -> Framework:
@@ -267,15 +296,18 @@ class Network:
         if isinstance(framework, str):
             _get_registered(framework)
         framework_name = framework if isinstance(framework, str) else framework.name
-        reader = get_network_file_reader(
-            get_network_file_formats(), framework_name, Path(path).suffix
-        )
+        formats = get_network_file_formats()
+        validate_framework_has_a_reader(formats, framework_name)
+        _validate_path_names_a_file(Path(path))
+        reader = get_network_file_reader(formats, framework_name, Path(path).suffix)
         return cls._read_network_file(framework, reader, path, name=name, file_name=file_name)
 
     @classmethod
-    def _load_uploaded_network_file(
+    def load_uploaded_network_file(
         cls, file_format: str, path: Path, *, name: str, file_name: str | None
     ) -> Network:
+        """Reads the file by the format it was uploaded as, whatever its file extension,
+        so the staged copy's invented name does not choose the reader."""
         reader = get_importable_format(get_network_file_formats(), file_format)
         framework = _get_registered(reader.framework)
         return cls._read_network_file(framework, reader, path, name=name, file_name=file_name)

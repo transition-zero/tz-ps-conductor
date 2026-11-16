@@ -6,6 +6,7 @@ import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/netwo
 import { importableOf } from "#/features/capabilities/capabilities";
 import { nameInUse, nextNewName } from "#/features/forms/names";
 import { readProblem } from "#/features/forms/problem";
+import type { ImportOutcome } from "#/features/product-tips/events";
 import { track } from "#/features/product-tips/track";
 import { settleJob } from "#/lib/settle-job";
 
@@ -132,19 +133,28 @@ export function stemName(file: File, names: readonly string[]): string {
 	return nameInUse(stem, names) === undefined ? stem : nextNewName(stem, names);
 }
 
+function importOutcome(imported: NetworkImport): ImportOutcome {
+	return imported.status === "succeeded" || imported.status === "cancelled"
+		? imported.status
+		: "failed";
+}
+
 export async function settleImport(
 	accepted: NetworkImport,
 ): Promise<NetworkImport> {
 	const current = await settleJob(accepted, getImport);
 	track("network_imported", {
 		framework: current.framework.toLowerCase(),
-		outcome: current.status === "succeeded" ? "succeeded" : "failed",
+		outcome: importOutcome(current),
 		...(current.failure_reason != null && { reason: current.failure_reason }),
 	});
 	return current;
 }
 
 export function importFailureWords(imported: NetworkImport): string {
+	if (imported.status === "cancelled") {
+		return "The import was cancelled.";
+	}
 	switch (imported.failure_reason) {
 		case "network-file-unreadable":
 			switch (imported.load_failure_reason) {

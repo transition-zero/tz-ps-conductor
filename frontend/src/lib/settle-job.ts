@@ -20,7 +20,11 @@ export async function settleJob<TJob extends Job>(
 }
 
 function isSettled(job: Job): boolean {
-	return job.status === "succeeded" || job.status === "failed";
+	return (
+		job.status === "succeeded" ||
+		job.status === "failed" ||
+		job.status === "cancelled"
+	);
 }
 
 async function readWithRetries<TJob extends Job>(
