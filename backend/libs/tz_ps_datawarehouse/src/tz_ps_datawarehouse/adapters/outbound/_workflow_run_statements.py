@@ -171,6 +171,16 @@ class WorkflowRunStatements:
         }
         return self._build_run_update(run_id, ended, ~has_a_live_owner)
 
+    def build_running_steps_cancel(self, run_id: str) -> Update:
+        """Ends the steps of a run that ended with no process to end them, so no reader sees
+        a running step on an ended run."""
+        steps = self._steps
+        return (
+            steps.update()
+            .where(steps.c.run_id == run_id, steps.c.status == StepStatus.RUNNING.value)
+            .values(status=StepStatus.CANCELLED.value, finished_at=self._build_now())
+        )
+
     def build_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> Update:
         return self._build_held_update(run_id, held_by, {"executor_id": executor_id, "note": None})
 
