@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tz_ps_datawarehouse import SavedStepOutputFilter
+from tz_ps_datawarehouse import SavedStepOutputFilter, Warehouse
 from tz_ps_datawarehouse.renames import find_current_key
 from tz_ps_models import NetworkKey, SavedStepOutput
 
@@ -14,13 +14,16 @@ def list_saved_versions(project: str, workflow_name: str) -> list[SavedStepOutpu
     saves = store.list_saved_step_outputs(
         SavedStepOutputFilter(project=project, workflow_name=workflow_name)
     )
-    return _build_saves_under_their_current_names(saves) if saves else []
+    if not saves:
+        return []
+    return _build_saves_under_their_current_names(get_warehouse(), saves)
 
 
-def _build_saves_under_their_current_names(saves: list[SavedStepOutput]) -> list[SavedStepOutput]:
+def _build_saves_under_their_current_names(
+    warehouse: Warehouse, saves: list[SavedStepOutput]
+) -> list[SavedStepOutput]:
     """The row holds the name the save wrote, so a rename since then has moved it. The two
     alias lists are read once, because each read is the whole history of renames."""
-    warehouse = get_warehouse()
     project_aliases = warehouse.projects.list_aliases()
     network_aliases = warehouse.networks.list_aliases()
     moved = []
