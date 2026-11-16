@@ -11,7 +11,7 @@ import {
 } from "react";
 import { withoutGrouping } from "#/features/components/grid/values";
 import { FieldControl } from "#/features/forms/field-message";
-import { axisStep, stepWords } from "#/features/networks/timesteps";
+import { axisHours, axisStep, stepWords } from "#/features/networks/timesteps";
 import { formatNumber } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
@@ -32,9 +32,9 @@ import { ToggleGroup, ToggleGroupItem } from "#/ui/components/toggle-group";
 import {
 	type CostInputs,
 	calculateCost,
+	horizonHours,
 	LIFETIME_NOT_POSITIVE,
 	significant,
-	snapshotCount,
 	type UnitChoice,
 	unitChoices,
 } from "./cost-calculation";
@@ -52,7 +52,12 @@ interface SharedProps {
 	type: string;
 	field: FieldDescription;
 	timesteps: readonly string[];
+	// One per timestep; undefined until read, or for a framework that declares none.
+	objective?: readonly number[];
 }
+
+// The bulk calculator may not write until the read it scales by has answered.
+export type WeightingsRead = "loading" | "failed";
 
 export interface CostCalculatorProps extends SharedProps {
 	current: string;
@@ -86,6 +91,7 @@ export interface BulkCostCalculatorProps extends SharedProps {
 	lengthLabel?: string;
 	maxHoursLabel?: string;
 	onApply: (writes: readonly BulkWrite[]) => void;
+	weightingsRead?: WeightingsRead;
 }
 
 type Target =
@@ -126,19 +132,23 @@ function withUnit(text: string, unit: string): string {
 	return unit === "" ? text : `${text} ${unit}`;
 }
 
-function stepNote(timesteps: readonly string[]): string | undefined {
+function stepNote(
+	timesteps: readonly string[],
+	hours: number,
+): string | undefined {
 	if (timesteps.length < 2) {
 		return undefined;
 	}
 	const span = axisStep(timesteps);
-	if (span?.every === "1" && span.unit === "hours") {
+	const axisLength = axisHours(timesteps);
+	if (axisLength !== undefined && Math.abs(axisLength - hours) < 1e-6) {
 		return undefined;
 	}
 	const axis =
 		span === undefined
 			? "The axis is irregular"
 			: `The axis steps ${stepWords(span.every, span.unit)}`;
-	return `${axis}, but PyPSA counts each timestep as one hour, so the horizon is ${formatNumber(timesteps.length)} / 8,760.`;
+	return `${axis}, but the objective weightings add up to ${formatNumber(hours)} hours, so the horizon is ${formatNumber(hours)} / 8,760.`;
 }
 
 function Row({
@@ -250,11 +260,12 @@ export function CostCalculatorPanel({
 	type,
 	field,
 	timesteps,
+	objective,
 	...props
 }: CostCalculatorProps) {
 	return (
 		<Calculator
-			shared={{ framework, type, field, timesteps }}
+			shared={{ framework, type, field, timesteps, objective }}
 			target={{ kind: "one", props }}
 		/>
 	);
@@ -265,11 +276,12 @@ export function BulkCostCalculatorPanel({
 	type,
 	field,
 	timesteps,
+	objective,
 	...props
 }: BulkCostCalculatorProps) {
 	return (
 		<Calculator
-			shared={{ framework, type, field, timesteps }}
+			shared={{ framework, type, field, timesteps, objective }}
 			target={{ kind: "many", props }}
 		/>
 	);
@@ -425,7 +437,7 @@ function PartFields({
 }
 
 function Calculator({
-	shared: { framework, type, field, timesteps },
+	shared: { framework, type, field, timesteps, objective },
 	target,
 }: {
 	shared: SharedProps;
@@ -464,7 +476,8 @@ function Calculator({
 	const [rate, setRate] = useState(remembered?.rate ?? "");
 	const [perKm, setPerKm] = useState(false);
 	const [horizonOn, setHorizonOn] = useState(true);
-	const note = useMemo(() => stepNote(timesteps), [timesteps]);
+	const hours = horizonHours(timesteps, objective);
+	const note = useMemo(() => stepNote(timesteps, hours), [timesteps, hours]);
 	const multi = parts.length > 1;
 
 	const addPart = () => {
@@ -492,7 +505,6 @@ function Calculator({
 		setParts((previous) => previous.filter((part) => part.key !== key));
 	};
 
-	const count = snapshotCount(timesteps);
 	const rateValue = readNumber(rate);
 	const read = parts.map((part) => {
 		const choice = choices.find((option) => option.label === part.per);
@@ -543,7 +555,7 @@ function Calculator({
 						: many !== undefined
 							? { maxHours: 1 }
 							: {}),
-					...(horizonOn ? { timesteps: count } : {}),
+					...(horizonOn ? { hours } : {}),
 				}
 			: undefined;
 	const result = inputs === undefined ? undefined : calculateCost(inputs);
@@ -574,7 +586,9 @@ function Calculator({
 	const canUse =
 		many === undefined
 			? usable !== undefined
-			: plan !== undefined && plan.writes.length > 0;
+			: plan !== undefined &&
+				plan.writes.length > 0 &&
+				many.weightingsRead === undefined;
 
 	const use = () => {
 		if (!canUse) {
@@ -759,7 +773,7 @@ function Calculator({
 								</Label>
 							</span>
 							<span>
-								{horizonOn ? `× ${formatNumber(count)} / 8,760` : "Annual"}
+								{horizonOn ? `× ${formatNumber(hours)} / 8,760` : "Annual"}
 							</span>
 						</li>
 						<Line
@@ -829,9 +843,19 @@ function Calculator({
 						Replaces {replaces}
 					</span>
 				)}
-				<Button type="button" size="sm" disabled={!canUse} onClick={use}>
-					{many === undefined ? "Use" : `Apply to ${many.rows.length} selected`}
-				</Button>
+				<FieldControl
+					error={
+						many?.weightingsRead === "failed"
+							? "The objective weightings could not be read."
+							: undefined
+					}
+				>
+					<Button type="button" size="sm" disabled={!canUse} onClick={use}>
+						{many === undefined
+							? "Use"
+							: `Apply to ${many.rows.length} selected`}
+					</Button>
+				</FieldControl>
 			</div>
 		</div>
 	);

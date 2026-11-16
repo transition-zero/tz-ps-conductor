@@ -3,11 +3,12 @@ import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/mod
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
 	getListNetworksMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { generateTimesteps } from "#/features/networks/timesteps";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -93,11 +94,19 @@ const HOURLY_YEAR = generateTimesteps({
 	unit: "hours",
 });
 
-function arrange() {
+function arrange({
+	timesteps = HOURLY_YEAR,
+	objective = 1,
+	weightings = "read",
+}: {
+	timesteps?: string[];
+	objective?: number;
+	weightings?: "read" | "pending" | "failing" | "stale";
+} = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-8",
 		component_counts: { links: 7, buses: 1, storage_units: 4 },
-		timesteps: HOURLY_YEAR,
+		timesteps,
 	});
 	server.use(
 		getListProjectsMockHandler(
@@ -124,11 +133,25 @@ function arrange() {
 			version_id: "v-8",
 			series: { links: { capital_cost: { L7: 3 } } },
 		}),
+		weightings === "read" || weightings === "stale"
+			? getGetNetworkSnapshotWeightingsMockHandler({
+					version_id: weightings === "stale" ? "v-7" : "v-8",
+					weightings: { objective: timesteps.map(() => objective) },
+				})
+			: http.get(
+					"*/projects/:project/networks/:name/snapshot-weightings",
+					async () => {
+						if (weightings === "pending") {
+							await delay("infinite");
+						}
+						return HttpResponse.json({ title: "Failed" }, { status: 500 });
+					},
+				),
 	);
 }
 
-async function renderLinks() {
-	arrange();
+async function renderLinks(network: Parameters<typeof arrange>[0] = {}) {
+	arrange(network);
 	await renderComponentGrid("links");
 	await screen.findByTestId(gridTestId.rowNode("L1"));
 }
@@ -269,6 +292,77 @@ test("without per km every selected link gets the same value", async () => {
 			L4: { capital_cost: 130102.87016055314 },
 		}),
 	);
+});
+
+test("on a 3-hourly axis weighted 3, every selected link gets the full-year cost", async () => {
+	// Arrange
+	await renderLinks({
+		timesteps: HOURLY_YEAR.filter((_, index) => index % 3 === 0),
+		objective: 3,
+	});
+	await select("L1", "L2");
+	const panel = await openCalculator();
+	await enterCost(panel);
+
+	// Act
+	await userEvent.click(
+		panel.getByRole("button", { name: "Apply to 2 selected" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			L1: { capital_cost: 130102.87016055314 },
+			L2: { capital_cost: 130102.87016055314 },
+		}),
+	);
+});
+
+test("Apply stays off while the objective weightings are being read", async () => {
+	// Arrange
+	await renderLinks({ weightings: "pending" });
+	await select("L1", "L2");
+	const panel = await openCalculator();
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	expect(
+		panel.getByRole("button", { name: "Apply to 2 selected" }),
+	).toBeDisabled();
+	expect(patches()).toEqual({});
+});
+
+test("Apply stays off and says so when the objective weightings could not be read", async () => {
+	// Arrange
+	await renderLinks({ weightings: "failing" });
+	await select("L1", "L2");
+	const panel = await openCalculator();
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	const apply = panel.getByRole("button", { name: "Apply to 2 selected" });
+	await waitFor(() => expect(apply).toHaveAccessibleDescription(/weightings/));
+	expect(apply).toBeDisabled();
+});
+
+test("Apply stays off when the objective weightings were read at another network version", async () => {
+	// Arrange
+	await renderLinks({ weightings: "stale" });
+	await select("L1", "L2");
+	const panel = await openCalculator();
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	const apply = panel.getByRole("button", { name: "Apply to 2 selected" });
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(apply).toBeDisabled();
+	expect(patches()).toEqual({});
 });
 
 test("the panel warns how many selected links have an overnight cost set", async () => {
