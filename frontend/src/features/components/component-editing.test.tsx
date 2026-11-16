@@ -189,6 +189,8 @@ function draftBar() {
 }
 
 afterEach(() => {
+	delete (document as { caretPositionFromPoint?: unknown })
+		.caretPositionFromPoint;
 	vi.restoreAllMocks();
 });
 
@@ -292,6 +294,50 @@ test("typing over a selected number cell replaces its value", async () => {
 		expect(storedDraft().entries[0].patch).toEqual({ p_nom: 75 }),
 	);
 	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("75");
+});
+
+function clickLands(cellElement: HTMLElement, offset: number) {
+	const text = document
+		.createTreeWalker(cellElement, NodeFilter.SHOW_TEXT)
+		.nextNode() as Text;
+	Object.assign(document, {
+		caretPositionFromPoint: () => ({ offsetNode: text, offset }),
+	});
+}
+
+test("a double-click opens the editor with the caret where the person clicked", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const target = await cell("ES1-ccgt", "p_nom");
+	clickLands(target, 2);
+
+	// Act
+	await userEvent.dblClick(target);
+
+	// Assert
+	const input = await screen.findByRole<HTMLInputElement>("textbox", {
+		name: "P Nom",
+	});
+	expect(input).toHaveFocus();
+	expect(input).toHaveValue("3300");
+	expect([input.selectionStart, input.selectionEnd]).toEqual([2, 2]);
+});
+
+test("Enter opens the editor with the whole value selected", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await userEvent.click(await cell("ES1-ccgt", "p_nom"));
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	const input = await screen.findByRole<HTMLInputElement>("textbox", {
+		name: "P Nom",
+	});
+	expect([input.selectionStart, input.selectionEnd]).toEqual([0, 4]);
 });
 
 test("an Enter that confirms a composed character keeps the editor open", async () => {
