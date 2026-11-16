@@ -11,9 +11,10 @@ import ast
 import inspect
 from collections.abc import Sequence
 from pathlib import Path
-from typing import get_args
+from typing import Annotated, get_args
 
 import pytest
+from pydantic import Field, JsonValue
 from tz_ps_http import workflow_forms, workflow_replay
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepNode, build_workflow_form
@@ -249,3 +250,45 @@ def test_a_refusal_of_the_builder_names_the_path_in_the_form() -> None:
         build_workflow(form)
 
     assert refusal.value.location == "steps.0"
+
+
+def test_an_annotated_tuple_parameter_converts_as_a_plain_one_does() -> None:
+    """``get_annotations`` keeps the ``Annotated`` wrapper, so a dispatch on ``get_origin``
+    sees ``Annotated`` and skips every conversion branch."""
+    converted = workflow_replay._build_conversion(["a", "b"], Annotated[tuple[str, str], Field()])
+
+    assert converted == workflow_replay._build_conversion(["a", "b"], tuple[str, str])
+
+
+def test_an_annotated_enum_parameter_converts_as_a_plain_one_does() -> None:
+    converted = workflow_replay._build_conversion("continue", Annotated[OnInfeasible, Field()])
+
+    assert converted == workflow_replay._build_conversion("continue", OnInfeasible)
+
+
+def test_a_list_of_models_converts_each_member() -> None:
+    """A list annotation whose member is a model left its members as dictionaries, and the
+    builder then refused the whole list."""
+    given: JsonValue = [{"component_type": "Generator", "name": "gas"}]
+
+    converted = workflow_replay._build_conversion(given, list[ComponentId])
+
+    assert converted.is_converted
+    assert converted.value == [ComponentId(component_type="Generator", name="gas")]
+
+
+def test_a_float_default_too_large_for_a_float_is_a_located_refusal() -> None:
+    """``float(10**400)`` raises OverflowError, which would leave build_workflow raising
+    something other than its documented InvalidWorkflowError."""
+    form = WorkflowForm.model_validate(
+        {
+            "name": "sample",
+            "variables": [{"name": "big", "type": "float", "default": 10**400}],
+            "steps": [],
+        }
+    )
+
+    with pytest.raises(InvalidWorkflowError) as refusal:
+        workflow_replay.build_workflow(form)
+
+    assert "big" in str(refusal.value.location) or "big" in str(refusal.value)
