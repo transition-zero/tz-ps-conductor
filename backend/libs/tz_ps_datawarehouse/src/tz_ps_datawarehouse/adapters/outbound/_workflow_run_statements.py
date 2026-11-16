@@ -18,6 +18,7 @@ from sqlalchemy import (
     case,
     delete,
     func,
+    literal,
     or_,
     select,
 )
@@ -168,16 +169,31 @@ class WorkflowRunStatements:
             else_=self._steps.c.started_at,
         )
 
-    def build_report_upsert(self, run_id: str, step_key: str, report_json: str) -> Insert:
-        """A replay of the collect step writes the same report again."""
-        statement = self._build_upsert(self._reports).values(
-            run_id=run_id,
-            step_key=step_key,
-            report_json=report_json,
-            recorded_at=self._build_now(),
+    def build_report_upsert(
+        self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None
+    ) -> Insert:
+        """A replay of the collect step writes the same report again. ``held_by`` tests the
+        run's executor inside this one statement, so a takeover cannot commit between the
+        test and the write; a write whose executor lost the run inserts no row."""
+        reports = self._reports
+        source = select(
+            literal(run_id).label("run_id"),
+            literal(step_key).label("step_key"),
+            literal(report_json).label("report_json"),
+            literal(self._build_now()).label("recorded_at"),
+        )
+        if held_by is not None:
+            runs = self._runs
+            source = source.where(
+                select(runs.c.run_id)
+                .where(runs.c.run_id == run_id, runs.c.executor_id == held_by)
+                .exists()
+            )
+        statement = self._build_upsert(reports).from_select(
+            ["run_id", "step_key", "report_json", "recorded_at"], source
         )
         return statement.on_conflict_do_update(
-            index_elements=[self._reports.c.run_id, self._reports.c.step_key],
+            index_elements=[reports.c.run_id, reports.c.step_key],
             set_={
                 "report_json": statement.excluded.report_json,
                 "recorded_at": statement.excluded.recorded_at,
