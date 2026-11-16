@@ -274,8 +274,10 @@ export function RunPage({ id }: { id: string }) {
 						<span aria-hidden>·</span>
 						<span>submitted {formatMoment(run.submitted_at)}</span>
 						<span aria-hidden>·</span>
-						<span className="select-all font-mono">{run.id}</span>
-						<CopyButton text={run.id} failure="Could not copy the run id." />
+						<span className="inline-flex items-center gap-2">
+							<span className="select-all font-mono">{run.id}</span>
+							<CopyButton text={run.id} failure="Could not copy the run id." />
+						</span>
 					</PageHeaderSubtitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-sm">
 						<span className="flex items-center gap-2">

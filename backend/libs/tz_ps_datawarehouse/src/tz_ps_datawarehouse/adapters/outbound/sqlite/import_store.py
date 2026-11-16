@@ -81,12 +81,40 @@ class SqliteImportStore(ImportStore):
         logger.debug("listed pending import dispatches: %d found", len(pending))
         return pending
 
+    def list_cancelled_to_clean_up(self) -> list[NetworkImport]:
+        with self._engine.connect() as connection:
+            rows = connection.execute(_STATEMENTS.build_cancelled_to_clean_up_query())
+            cancelled = [build_import(row) for row in rows]
+        logger.debug("listed cancelled imports to clean up: %d found", len(cancelled))
+        return cancelled
+
     def mark_running(self, import_id: str) -> ImportStatus:
         with self._engine.begin() as connection:
             if not connection.execute(_STATEMENTS.build_start(import_id)).rowcount:
                 return _get_import(connection, import_id).status
         logger.info("import %r is running", import_id)
         return ImportStatus.RUNNING
+
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        with self._engine.begin() as connection:
+            if not connection.execute(_STATEMENTS.build_saving(import_id)).rowcount:
+                return _get_import(connection, import_id).status
+        logger.info("import %r is saving its network", import_id)
+        return ImportStatus.RUNNING
+
+    def mark_cancelled(self, import_id: str) -> ImportStatus:
+        with self._engine.begin() as connection:
+            if not connection.execute(_STATEMENTS.build_cancel(import_id)).rowcount:
+                return _get_import(connection, import_id).status
+        logger.info("import %r is cancelled", import_id)
+        return ImportStatus.CANCELLED
+
+    def mark_cleaned_up(self, import_id: str) -> None:
+        with self._engine.begin() as connection:
+            if not connection.execute(_STATEMENTS.build_cleaned_up(import_id)).rowcount:
+                _get_import(connection, import_id)
+                return
+        logger.info("cancelled import %r is cleaned up", import_id)
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         with self._engine.begin() as connection:

@@ -33,6 +33,7 @@ from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.references import UnresolvedReference
 from tz_ps_models.types import NetworkStatus
+from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
 from tests.conftest import StubFramework
@@ -266,6 +267,22 @@ class TestFramework:
     def test_load_network_file_refuses_an_unregistered_name(self, tmp_path: Path) -> None:
         with pytest.raises(UnknownFrameworkError, match="'pypssa'"):
             Network.load_network_file("pypssa", tmp_path / "x.nc")
+
+    def test_load_network_file_reports_a_directory_as_not_a_file(self, tmp_path: Path) -> None:
+        # The path has no file extension, so the reader search would refuse it for that.
+        directory = tmp_path / "network"
+        directory.mkdir()
+
+        with pytest.raises(NetworkLoadError) as refused:
+            Network.load_network_file("pypsa", directory)
+
+        assert refused.value.reason is LoadFailureReason.NOT_A_FILE
+
+    def test_load_network_file_reports_a_missing_path_as_not_found(self, tmp_path: Path) -> None:
+        with pytest.raises(NetworkLoadError) as refused:
+            Network.load_network_file("pypsa", tmp_path / "network")
+
+        assert refused.value.reason is LoadFailureReason.FILE_NOT_FOUND
 
     @pytest.mark.parametrize("value", [None, 5])
     def test_framework_name_setter_refuses_a_non_string(self, value: object) -> None:

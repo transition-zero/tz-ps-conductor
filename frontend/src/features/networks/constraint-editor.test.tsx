@@ -897,7 +897,12 @@ test("warnings show under the expression, and Save still writes it", async () =>
 	expect(
 		await screen.findByText("Saved constraint Gas cap."),
 	).toBeInTheDocument();
-	expect(written).toEqual([{ constraints: [{ ...CAP, description: "" }] }]);
+	expect(written).toEqual([
+		{
+			constraints: [{ ...CAP, description: "" }],
+			title: "Add constraint Gas cap",
+		},
+	]);
 });
 
 test("a refused save underlines the position the API names", async () => {
@@ -1877,6 +1882,7 @@ test.each(["Meta", "Control"])(
 				constraints: [
 					{ name: "Gas cap", expression: "sum(Li)", description: "" },
 				],
+				title: "Add constraint Gas cap",
 			},
 		]);
 	},

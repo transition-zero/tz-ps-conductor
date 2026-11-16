@@ -61,4 +61,10 @@ export interface SnapshotWeightings {
      * accepted on the wire only to be refused with the snapshot they are at.
      */
   weightings: WeightingValuesByName;
+  /**
+     * The saved version's title. A blank title, or one with a line break, is rejected with 422, since a version keeps only its title's first line. Left out, the title is `replace snapshot weightings`.
+     * @minLength 1
+     * @pattern ^[^\r\n]*$
+     */
+  title?: string;
 }
