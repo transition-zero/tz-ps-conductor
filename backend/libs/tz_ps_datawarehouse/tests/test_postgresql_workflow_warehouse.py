@@ -11,7 +11,12 @@ from __future__ import annotations
 
 import asyncio
 
-from tz_ps_datawarehouse import ProjectNotFoundError, WorkflowChangedError
+from sqlalchemy import text
+from tz_ps_datawarehouse import (
+    ProjectNotFoundError,
+    WorkflowChangedError,
+    WorkflowNotFoundError,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
 from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
@@ -84,3 +89,51 @@ def test_an_add_holds_the_project_row_against_a_delete(postgresql_url: str) -> N
             await engine.dispose()
 
     assert isinstance(asyncio.run(run()), ProjectNotFoundError)
+
+
+def test_a_delete_that_loses_the_row_while_it_waits_refuses(postgresql_url: str) -> None:
+    """``delete`` must carry the key in the DELETE itself. A read and then a delete by id
+    lets the loser report success: its read sees the row, its DELETE then waits on another
+    deleter's lock, and when that commits the DELETE removes nothing and raises nothing.
+
+    The other deleter is driven by hand here, because only a lock held across the two
+    statements makes the interleaving certain.
+    """
+
+    async def run() -> BaseException | None:
+        limits = PostgresqlLimits()
+        migrate_to_head(postgresql_url, limits)
+        engine = build_engine(postgresql_url, limits)
+        try:
+            await PostgresqlProjectWarehouse(engine).create(ProjectModel(name=_PROJECT))
+            await PostgresqlWorkflowWarehouse(engine).add(_build_save("a" * 64, "First"))
+
+            async with engine.begin() as blocker:
+                held = await blocker.execute(
+                    text(
+                        "SELECT w.workflow_id FROM workflow w JOIN project p"
+                        " ON p.project_id = w.project_id"
+                        " WHERE p.name = :project AND w.name = :name FOR UPDATE"
+                    ),
+                    {"project": _KEY.project, "name": _KEY.name},
+                )
+                workflow_id = held.scalar_one()
+
+                async def remove() -> BaseException | None:
+                    try:
+                        await PostgresqlWorkflowWarehouse(engine).delete(_KEY)
+                    except BaseException as refusal:  # noqa: BLE001
+                        return refusal
+                    return None
+
+                waiting = asyncio.create_task(remove())
+                # Let the delete read the row and reach its DELETE, where the lock holds it.
+                await asyncio.sleep(1.0)
+                await blocker.execute(
+                    text("DELETE FROM workflow WHERE workflow_id = :id"), {"id": workflow_id}
+                )
+            return await waiting
+        finally:
+            await engine.dispose()
+
+    assert isinstance(asyncio.run(run()), WorkflowNotFoundError)
