@@ -24,6 +24,7 @@ import {
 	ProjectWorkflowRuns,
 	prefetchProjectWorkflowRuns,
 } from "#/features/workflow-runs/project-workflow-runs";
+import { NewWorkflowButton } from "#/features/workflows/new-workflow-button";
 import { EditableText } from "#/ui/components/editable-text";
 import {
 	PageBody,
@@ -102,6 +103,7 @@ export function ProjectPage({ project }: { project: string }) {
 				<PageHeaderActions>
 					<ImportNetworkButton project={project} />
 					<NewNetworkButton project={project} />
+					<NewWorkflowButton project={project} />
 					{!reserved && (
 						<ProjectActions
 							project={project}
