@@ -146,6 +146,7 @@ function arrange(
 }
 
 const OUTPUTS = ["p", "p_nom_opt", "mu_upper", "p0", "p1"];
+const UNIT_COMMITMENT = ["status", "start_up", "shut_down"];
 
 const findGrid = () => screen.findByText("row-0");
 
@@ -231,6 +232,49 @@ describe("output column order", () => {
 		expect(columns()).toEqual(
 			expect.arrayContaining(["status", "start_up", "shut_down"]),
 		);
+	});
+
+	test("Outputs only on a committable generator lists Status, Start Up and Shut Down before the other unranked outputs", async () => {
+		// Arrange
+		arrange(
+			GENERATOR,
+			[{ bus: "ES1", p_nom: 10, committable: true }],
+			SOLVED({
+				"row-0": {
+					p_nom_opt: 1,
+					mu_upper: 2,
+					status: 1,
+					start_up: 0,
+					shut_down: 0,
+				},
+			}),
+		);
+		await renderComponentGrid("generators");
+		await findGrid();
+		await userEvent.click(
+			await screen.findByRole("button", { name: /^Columns/ }),
+		);
+		const picker = within(
+			await screen.findByRole("dialog", { name: "Columns" }),
+		);
+
+		// Act
+		await userEvent.click(picker.getByRole("button", { name: "Outputs only" }));
+
+		// Assert
+		await waitFor(() => expect(columns()).toContain("mu_upper"));
+		expect(
+			columns().filter((id) =>
+				[...OUTPUTS, ...UNIT_COMMITMENT].includes(id ?? ""),
+			),
+		).toEqual([
+			"p",
+			"p_nom_opt",
+			"status",
+			"start_up",
+			"shut_down",
+			"mu_upper",
+		]);
 	});
 
 	test("Start Up's header says it is not an event when the start-up cost is 0, and says nothing when it is not", async () => {

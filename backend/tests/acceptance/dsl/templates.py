@@ -135,19 +135,8 @@ def _update(component: TemplateComponent, **attributes: object) -> TemplateCompo
     return replace(component, attributes={**component.attributes, **attributes})
 
 
-# Every reference value below was computed once with PyPSA 1.4.0 and HiGHS 1.15.1: the
-# template built with `pypsa.Network.add`, its weightings set on `n.snapshot_weightings`,
-# and solved with `n.optimize(solver_name="highs", **solve_params)`. The objective is
-# `n.objective`, and each template's objective constant is 0. Each per-snapshot measure is
-# its `n.statistics` call with `groupby_time=False`, `round=0` and `drop_zero=False`, times
-# the snapshot weighting decision 6 of `docs/specs/2026-11-06-snapshot-weightings-design.md`
-# gives it; `opex` is that for each of its `cost_types`, summed. A constrained objective
-# adds the constraint through `extra_functionality` as linopy rows written by hand, each
-# sum over snapshots weighted by the generators weighting. A derived value is its
-# `n.statistics` call with `round=0`: `capacity_factor()` as it stands, and
-# `curtailment(groupby_time=False)` times the generators weighting; a bus's mean price is
-# `prices(weighting="time", round=0)`. A measure's mean is its `n.statistics` call with
-# `groupby_time="mean"`, `round=0` and `drop_zero=False`.
+# Every reference value below is computed by `ci_scripts/compute_template_references.py`; run
+# `make template-references-check` when the pinned PyPSA or HiGHS changes.
 
 _THREE_HOURLY_EXPANSION = BuiltTemplate(
     framework="PyPSA",

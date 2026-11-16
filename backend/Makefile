@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-smoke serve
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-smoke serve template-references template-references-check
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -104,6 +104,15 @@ grammar: $(ANTLR_JAR)
 
 grammar-check: $(ANTLR_JAR)
 	uv run --no-project python ci_scripts/generate_grammar.py --jar $(ANTLR_JAR) --check
+
+# Prints the PyPSA reference values of every acceptance template, computed with PyPSA alone.
+template-references:
+	uv run python -m ci_scripts.compute_template_references
+
+# Fails when a value a template records differs from PyPSA's. CI runs the same comparison
+# in tests/test_compute_template_references.py; this target prints each difference.
+template-references-check:
+	uv run python -m ci_scripts.compute_template_references --check
 
 release-manifest:
 	uv run python ci_scripts/generate_release_manifest.py
