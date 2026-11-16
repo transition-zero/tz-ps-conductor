@@ -74,11 +74,18 @@ def build_values(state_dir: Path, *, seconds: float) -> dict[str, object]:
     }
 
 
+def publish_the_run_id(state_dir: Path, run_id: str) -> None:
+    """A rename is atomic, so the parent never reads a RUN_ID that holds part of an id."""
+    partial = state_dir / f"{RUN_ID}.partial"
+    partial.write_text(run_id, encoding="utf-8")
+    partial.replace(state_dir / RUN_ID)
+
+
 def main(state_dir: Path) -> None:
     create_run_project()
     values = build_values(state_dir, seconds=_BLOCK_SECONDS)
     run = build_price_sweep().run(project=RUN_PROJECT, **values)  # type: ignore[arg-type]
-    (state_dir / RUN_ID).write_text(run.run_id, encoding="utf-8")
+    publish_the_run_id(state_dir, run.run_id)
     time.sleep(_BLOCK_SECONDS)
 
 
