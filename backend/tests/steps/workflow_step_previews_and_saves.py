@@ -7,7 +7,7 @@ from datetime import timedelta
 from typing import Any, Final
 
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import PreviewTable, StepPreview
+from tz_ps_models import UNASSIGNED_PROJECT_TOKEN, PreviewTable, StepPreview
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._step_previews import StepPreviews
 
@@ -109,6 +109,46 @@ def _(
     name: str,
 ) -> None:
     body = {"step_key": step_key, "as_new_network": {"project": "Demo", "name": name}}
+    _post(lifecycle_context, _build_save_url(workflow_run_context), body)
+
+
+@when(
+    parsers.parse(
+        'the output of the step "{step_key}" is saved as the new network "{name}" at a version'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    workflow_run_context: WorkflowRunContext,
+    step_key: str,
+    name: str,
+) -> None:
+    """A new network has no version, so the request is refused before the save starts."""
+    body = {
+        "step_key": step_key,
+        "as_new_network": {"project": "Demo", "name": name, "version_id": "0" * 40},
+    }
+    _post(lifecycle_context, _build_save_url(workflow_run_context), body)
+
+
+@when(
+    parsers.parse(
+        'the output of the step "{step_key}" is saved as the new network "{name}" in the '
+        "unassigned project"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    workflow_run_context: WorkflowRunContext,
+    step_key: str,
+    name: str,
+) -> None:
+    """The API writes the unassigned project as its reserved token, so a client that sends a
+    reference back names that token."""
+    body = {
+        "step_key": step_key,
+        "as_new_network": {"project": UNASSIGNED_PROJECT_TOKEN, "name": name},
+    }
     _post(lifecycle_context, _build_save_url(workflow_run_context), body)
 
 
