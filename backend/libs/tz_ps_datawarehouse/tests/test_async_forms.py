@@ -528,17 +528,23 @@ class TestTheSyncWrapper:
         before = set(threading.enumerate())
         event_loop_thread = EventLoopThread(stop_seconds=0.1)
         if is_left_busy:
-            release = threading.Event()
+            blocking, release = threading.Event(), threading.Event()
 
             async def block_the_loop() -> None:
+                blocking.set()
                 release.wait(timeout=10)
 
+            caller = _build_blocking_caller(event_loop_thread, block_the_loop())
             with event_loop_thread:
                 loop_threads = set(threading.enumerate()) - before
-                _build_blocking_caller(event_loop_thread, block_the_loop()).start()
+                caller.start()
+                assert blocking.wait(timeout=5)
             release.set()
+            caller.join(timeout=10)
             for loop_thread in loop_threads:
                 loop_thread.join(timeout=10)
+            assert not caller.is_alive()
+            assert not any(loop_thread.is_alive() for loop_thread in loop_threads)
 
         # Act
         with warnings.catch_warnings(record=True) as caught:
