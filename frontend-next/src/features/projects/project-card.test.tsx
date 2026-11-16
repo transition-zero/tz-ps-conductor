@@ -195,52 +195,7 @@ test("renaming a project updates its card and says so", async () => {
 	expect(await screen.findByText("Renamed to GB zonal")).toBeVisible();
 });
 
-test("a project's menu is off while its rename is in flight", async () => {
-	// Arrange
-	let answer = () => {};
-	const answered = new Promise<void>((resolve) => {
-		answer = resolve;
-	});
-	server.use(
-		getUpdateProjectMockHandler(async () => {
-			await answered;
-			const renamed = getGetProjectResponseMock({
-				name: "GB zonal",
-				network_count: 2,
-			});
-			projects = [renamed];
-			return renamed;
-		}),
-	);
-	await openItem("Rename…");
-	const name = within(
-		await screen.findByRole("dialog", { name: "Rename project" }),
-	).getByLabelText("Name");
-	await userEvent.clear(name);
-
-	// Act
-	await userEvent.type(name, "GB zonal{Enter}");
-
-	// Assert
-	const menu = await screen.findByRole("button", {
-		name: "Actions for GB zonal",
-	});
-	expect(menu).toBeDisabled();
-	expect(menu.closest("[inert]")).not.toBeNull();
-	answer();
-	await waitFor(() =>
-		expect(
-			screen.getByRole("button", { name: "Actions for GB zonal" }),
-		).toBeEnabled(),
-	);
-	expect(
-		screen
-			.getByRole("button", { name: "Actions for GB zonal" })
-			.closest("[inert]"),
-	).toBeNull();
-});
-
-test("a refused rename puts the old name back and shows the server's refusal", async () => {
+test("a refused rename keeps its dialog, with the server's refusal on the field and the name typed", async () => {
 	// Arrange
 	server.use(
 		http.patch("*/projects/:project", () =>
@@ -254,19 +209,22 @@ test("a refused rename puts the old name back and shows the server's refusal", a
 		),
 	);
 	await openItem("Rename…");
-	const name = within(
+	const dialog = within(
 		await screen.findByRole("dialog", { name: "Rename project" }),
-	).getByLabelText("Name");
+	);
+	const name = dialog.getByLabelText("Name");
 	await userEvent.clear(name);
 
 	// Act
 	await userEvent.type(name, "other{Enter}");
 
 	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A project named other already exists.",
+	);
+	expect(name).toBeInvalid();
+	expect(name).toHaveValue("other");
 	expect(
-		await screen.findByText("A project named other already exists."),
-	).toBeVisible();
-	expect(
-		screen.getByRole("link", { name: new RegExp(`^${NAME}`) }),
-	).toBeVisible();
+		screen.getByRole("link", { name: new RegExp(`^${NAME}`), hidden: true }),
+	).toBeInTheDocument();
 });

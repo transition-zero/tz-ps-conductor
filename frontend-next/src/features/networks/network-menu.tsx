@@ -1,19 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
 import {
-	getListAllNetworksQueryKey,
 	useDeleteNetwork,
 	useUpdateNetwork,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
-import { useRenaming } from "@/features/networks/use-renaming";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
-import { invalidatePath, setListItems } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -27,54 +22,30 @@ import { toast } from "@/ui/toast";
 
 export function NetworkMenu({ network }: { network: NetworkSummary }) {
 	const { t } = useLingui();
-	const queryClient = useQueryClient();
 	const [sheet, setSheet] = useState<"rename" | "delete">();
+	const updateNetwork = useUpdateNetwork();
 	const deleteNetwork = useDeleteNetwork();
+	const refresh = useRefreshLists();
 	const { project, name } = network;
-	const renaming = useRenaming();
 
-	const refresh = () =>
-		Promise.all(
-			[
-				getListProjectsQueryKey()[0],
-				getListAllNetworksQueryKey()[0],
-				getListRunsQueryKey()[0],
-			].map((path) => invalidatePath(queryClient, path)),
-		);
-
-	const updateNetwork = useUpdateNetwork({
-		mutation: {
-			onMutate: ({ project, name, data: { name: to = name } }) =>
-				setListItems<NetworkSummary>(
-					queryClient,
-					getListAllNetworksQueryKey(),
-					(item) =>
-						item.project === project && item.name === name
-							? { ...item, name: to }
-							: item,
-				),
-			onError: (error, _variables, restore) => {
-				restore?.();
-				toast.add({
-					title:
-						problemOf(error)?.detail ??
-						t`Could not rename the network. Try again.`,
-					type: "error",
-				});
-			},
-			onSuccess: (_network, { data: { name: to } }) =>
-				toast.add({ title: t`Renamed to ${to}`, type: "success" }),
-			onSettled: refresh,
-		},
-	});
-
-	const rename = (to: string) =>
-		updateNetwork.mutate({ project, name, data: { name: to } });
+	const rename = async (to: string) => {
+		try {
+			await updateNetwork.mutateAsync({ project, name, data: { name: to } });
+		} catch (error) {
+			void refresh();
+			return (
+				problemOf(error)?.detail ?? t`Could not rename the network. Try again.`
+			);
+		}
+		toast.add({ title: t`Renamed to ${to}`, type: "success" });
+		void refresh();
+	};
 
 	const remove = async () => {
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
 		} catch (error) {
+			void refresh();
 			return (
 				problemOf(error)?.detail ?? t`Could not delete the network. Try again.`
 			);
@@ -87,7 +58,6 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger
-					disabled={renaming}
 					render={
 						<Button
 							variant="ghost"

@@ -1,24 +1,18 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
-import { getListAllNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
-	getListProjectsQueryKey,
-	getUpdateProjectMutationKey,
 	useDeleteProject,
 	useUpdateProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import { UNASSIGNED } from "@/features/projects/constants";
 import { ProjectName } from "@/features/projects/project-name";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
-import { invalidatePath, setListItems } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Button } from "@/ui/button";
 import {
@@ -36,10 +30,8 @@ export function ProjectCard({ project }: { project: Project }) {
 	const relative = useRelativeTime();
 	const count = project.network_count;
 	const updated = relative(project.last_updated_at);
-	const renaming =
-		useIsMutating({ mutationKey: getUpdateProjectMutationKey() }) > 0;
 	return (
-		<div className="group/card relative" inert={renaming}>
+		<div className="group/card relative">
 			<Link
 				to="/projects/$project"
 				params={{ project: project.name }}
@@ -59,59 +51,24 @@ export function ProjectCard({ project }: { project: Project }) {
 
 function ProjectMenu({ project }: { project: Project }) {
 	const { t } = useLingui();
-	const queryClient = useQueryClient();
 	const [sheet, setSheet] = useState<"rename" | "delete">();
+	const updateProject = useUpdateProject();
 	const deleteProject = useDeleteProject();
+	const refresh = useRefreshLists();
 	const { name, network_count: count } = project;
-	const renaming =
-		useIsMutating({ mutationKey: getUpdateProjectMutationKey() }) > 0;
 
-	const refresh = () =>
-		Promise.all(
-			[
-				getListProjectsQueryKey()[0],
-				getListAllNetworksQueryKey()[0],
-				getListRunsQueryKey()[0],
-			].map((path) => invalidatePath(queryClient, path)),
-		);
-
-	const updateProject = useUpdateProject({
-		mutation: {
-			onMutate: async ({ project, data: { name: to = project } }) => {
-				const restore = await Promise.all([
-					setListItems<Project>(
-						queryClient,
-						getListProjectsQueryKey(),
-						(item) => (item.name === project ? { ...item, name: to } : item),
-					),
-					setListItems<NetworkSummary>(
-						queryClient,
-						getListAllNetworksQueryKey(),
-						(item) =>
-							item.project === project ? { ...item, project: to } : item,
-					),
-				]);
-				return () => {
-					for (const undo of restore) undo();
-				};
-			},
-			onError: (error, _variables, restore) => {
-				restore?.();
-				toast.add({
-					title:
-						problemOf(error)?.detail ??
-						t`Could not rename the project. Try again.`,
-					type: "error",
-				});
-			},
-			onSuccess: (_project, { data: { name: to } }) =>
-				toast.add({ title: t`Renamed to ${to}`, type: "success" }),
-			onSettled: refresh,
-		},
-	});
-
-	const rename = (to: string) =>
-		updateProject.mutate({ project: name, data: { name: to } });
+	const rename = async (to: string) => {
+		try {
+			await updateProject.mutateAsync({ project: name, data: { name: to } });
+		} catch (error) {
+			void refresh();
+			return (
+				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`
+			);
+		}
+		toast.add({ title: t`Renamed to ${to}`, type: "success" });
+		void refresh();
+	};
 
 	const remove = async () => {
 		try {
@@ -133,7 +90,6 @@ function ProjectMenu({ project }: { project: Project }) {
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger
-					disabled={renaming}
 					render={
 						<Button
 							variant="ghost"
