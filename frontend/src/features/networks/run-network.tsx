@@ -307,7 +307,8 @@ export function RunNetworkButton({
 				[
 					refused.form,
 					...Object.entries(refused.fields).map(
-						([name, message]) => `${optionLabel(name)}: ${message}`,
+						([name, message]) =>
+							`${optionLabel(options ?? [], name)}: ${message}`,
 					),
 				]
 					.filter((line) => line !== undefined)

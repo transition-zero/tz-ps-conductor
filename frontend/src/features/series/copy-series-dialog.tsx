@@ -40,6 +40,7 @@ import { Skeleton } from "#/ui/components/skeleton";
 import { axisDifference, copySources, pick } from "./copy-source";
 import {
 	type Between,
+	type Finer,
 	fitSeries,
 	fitSummary,
 	readAxis,
@@ -261,6 +262,7 @@ function CopySeries({
 	);
 	const [years, setYears] = useState<YearMatch>("calendar");
 	const [between, setBetween] = useState<Between>("line");
+	const [finer, setFiner] = useState<Finer>("mean");
 	const sourceLabels = series.data?.timesteps;
 	const differs =
 		sourceLabels !== undefined &&
@@ -273,10 +275,10 @@ function CopySeries({
 						series.data.timesteps,
 						series.data.values,
 						readAxis(labels),
-						{ years, between },
+						{ years, between, finer },
 						chosen.network,
 					),
-		[series.data, differs, labels, years, between, chosen.network],
+		[series.data, differs, labels, years, between, finer, chosen.network],
 	);
 	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
 	const fittedColumn = fitted?.columns[0];
@@ -513,6 +515,7 @@ function CopySeries({
 					)}
 					onYearsChange={setYears}
 					onBetweenChange={setBetween}
+					onFinerChange={setFiner}
 				/>
 			)}
 			{intoDraft === undefined && (

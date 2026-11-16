@@ -28,6 +28,7 @@ import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import { type CsvRead, type CsvTable, readValue } from "./csv";
 import {
 	type Between,
+	type Finer,
 	type Fit,
 	type FittedColumn,
 	fileSpan,
@@ -95,6 +96,7 @@ interface LoadValues {
 	value: number;
 	years: YearMatch;
 	between: Between;
+	finer: Finer;
 }
 
 const NO_TIME_NOTE = "No time column, so values were read in timestep order.";
@@ -221,6 +223,7 @@ function LoadSeries({
 		value: 1,
 		years: "calendar",
 		between: "line",
+		finer: "mean",
 	};
 	const form = useAppForm({
 		defaultValues,
@@ -289,7 +292,7 @@ function LoadSeries({
 	};
 	receive.current = (dropped) => load(dropped.files[0]);
 
-	const { file, table, time, value, years, between } = useStore(
+	const { file, table, time, value, years, between, finer } = useStore(
 		form.store,
 		(state) => state.values,
 	);
@@ -316,8 +319,9 @@ function LoadSeries({
 				: fitTable(parsed, { time, values: [value] }, axis, {
 						years,
 						between,
+						finer,
 					}),
-		[parsed, time, value, axis, years, between],
+		[parsed, time, value, axis, years, between, finer],
 	);
 	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
 	const column = fitted?.columns[0];
@@ -483,6 +487,7 @@ function LoadSeries({
 					]}
 					onYearsChange={(next) => form.setFieldValue("years", next)}
 					onBetweenChange={(next) => form.setFieldValue("between", next)}
+					onFinerChange={(next) => form.setFieldValue("finer", next)}
 				/>
 			)}
 			{fitted !== undefined && good !== undefined && (
