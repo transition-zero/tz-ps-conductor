@@ -21,11 +21,30 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 msgid "{0} · copy"
 msgstr "{0} · copy"
 
+#. placeholder {0}: values.file.name
+#: src/features/networks/import-network-dialog.tsx
+msgid "{0} is not a .nc file."
+msgstr "{0} is not a .nc file."
+
+#. placeholder {0}: i18n.number(Math.max(1, Math.round(values.file.size / 1e3)))
+#: src/features/networks/import-network-dialog.tsx
+msgid "{0} kB"
+msgstr "{0} kB"
+
+#. placeholder {0}: i18n.number(values.file.size / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })
+#: src/features/networks/import-network-dialog.tsx
+msgid "{0} MB"
+msgstr "{0} MB"
+
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{0} to {1}"
 msgstr "{0} to {1}"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "{buses, plural, one {# bus} other {# buses}}"
+msgstr "{buses, plural, one {# bus} other {# buses}}"
 
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
@@ -46,6 +65,10 @@ msgstr "{h}h {m}m"
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "{lines, plural, one {# line} other {# lines}}"
+msgstr "{lines, plural, one {# line} other {# lines}}"
 
 #: src/features/runs/run-status-label.tsx
 msgid "{m}m {s}s"
@@ -95,6 +118,10 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 msgid "{s}s"
 msgstr "{s}s"
 
+#: src/features/networks/import-network-dialog.tsx
+msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
+msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
+
 #: src/features/networks/make-copy-dialog.tsx
 msgid "A copy you can change without touching the original."
 msgstr "A copy you can change without touching the original."
@@ -111,6 +138,7 @@ msgstr "A name cannot contain /, ? or #"
 msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
 
+#: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "A network of that name is already in this project."
 msgstr "A network of that name is already in this project."
@@ -224,6 +252,7 @@ msgstr "Buses"
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
+#: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
@@ -232,6 +261,10 @@ msgstr "Buses"
 #: src/features/shell/restore-version.tsx
 msgid "Cancel"
 msgstr "Cancel"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Cancel import"
+msgstr "Cancel import"
 
 #: src/features/runs/cancel-solve.tsx
 #: src/features/runs/run-controls.tsx
@@ -242,10 +275,23 @@ msgstr "Cancel solve"
 msgid "Cancelled"
 msgstr "Cancelled"
 
+#: src/features/networks/import-network-dialog.tsx
+msgid "Change"
+msgstr "Change"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Choose another file"
+msgstr "Choose another file"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Choose file"
+msgstr "Choose file"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Choose one"
 msgstr "Choose one"
 
+#: src/features/networks/import-network-dialog.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
 msgstr "Close"
@@ -266,6 +312,10 @@ msgstr "Column filtered"
 msgid "Coming soon"
 msgstr "Coming soon"
 
+#: src/features/networks/import-network-dialog.tsx
+msgid "Complete"
+msgstr "Complete"
+
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Components"
@@ -278,6 +328,10 @@ msgstr "Composer"
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"
 msgstr "Contains"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Continue in background"
+msgstr "Continue in background"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
@@ -295,9 +349,17 @@ msgstr "Copy a network…"
 msgid "Copy saved"
 msgstr "Copy saved"
 
+#: src/features/networks/import-network-dialog.tsx
+msgid "Could not cancel the import. Try again."
+msgstr "Could not cancel the import. Try again."
+
 #: src/features/runs/cancel-solve.tsx
 msgid "Could not cancel the solve. Try again."
 msgstr "Could not cancel the solve. Try again."
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Could not check on the import. It may still be running."
+msgstr "Could not check on the import. It may still be running."
 
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Could not create the network. Try again."
@@ -315,6 +377,15 @@ msgstr "Could not delete the network. Try again."
 #: src/features/projects/project-card.tsx
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
+
+#. placeholder {0}: imported.name
+#: src/features/networks/import-network-dialog.tsx
+msgid "Could not import {0}"
+msgstr "Could not import {0}"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Could not import {name}"
+msgstr "Could not import {name}"
 
 #: src/features/networks/copy-network-picker.tsx
 msgid "Could not load the networks. Try again."
@@ -445,6 +516,18 @@ msgstr "Does not contain"
 #: src/components/data-grid/locale-text.ts
 msgid "Does not equal"
 msgstr "Does not equal"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Done"
+msgstr "Done"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Drop a .nc file here"
+msgstr "Drop a .nc file here"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Drop one file at a time."
+msgstr "Drop one file at a time."
 
 #: src/features/home/start-cards.tsx
 msgid "Empty network"
@@ -630,12 +713,34 @@ msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
 
 #: src/features/home/start-cards.tsx
+#: src/features/networks/import-network-dialog.tsx
 msgid "Import a network"
 msgstr "Import a network"
 
 #: src/features/home/new-network-button.tsx
 msgid "Import a network…"
 msgstr "Import a network…"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Import cancelled"
+msgstr "Import cancelled"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Import network"
+msgstr "Import network"
+
+#. placeholder {0}: imported.name
+#: src/features/networks/import-network-dialog.tsx
+msgid "Imported {0}"
+msgstr "Imported {0}"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Importing {name}"
+msgstr "Importing {name}"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "In progress"
+msgstr "In progress"
 
 #: src/features/networks/last-solve.tsx
 msgid "Infeasible"
@@ -749,6 +854,7 @@ msgid "Move to project…"
 msgstr "Move to project…"
 
 #: src/components/rename-dialog.tsx
+#: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
@@ -845,6 +951,10 @@ msgstr "Not blank"
 msgid "Not run"
 msgstr "Not run"
 
+#: src/features/networks/import-network-dialog.tsx
+msgid "Not started"
+msgstr "Not started"
+
 #: src/features/runs/solve-form.tsx
 msgid "off"
 msgstr "off"
@@ -860,6 +970,10 @@ msgstr "on"
 #: src/features/runs/option-control.tsx
 msgid "On"
 msgstr "On"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Open"
+msgstr "Open"
 
 #: src/features/shell/crumbs.tsx
 msgid "Open {project}"
@@ -949,10 +1063,15 @@ msgstr "quarterly"
 msgid "Quarterly"
 msgstr "Quarterly"
 
+#: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/last-solve.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Queued"
 msgstr "Queued"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Reading the file"
+msgstr "Reading the file"
 
 #: src/features/shell/crumbs.tsx
 msgid "Recent"
@@ -1016,6 +1135,10 @@ msgstr "Running"
 msgid "Saved v{0}"
 msgstr "Saved v{0}"
 
+#: src/features/networks/import-network-dialog.tsx
+msgid "Saving components"
+msgstr "Saving components"
+
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
@@ -1064,6 +1187,10 @@ msgstr "Starts"
 msgid "Step"
 msgstr "Step"
 
+#: src/features/networks/import-network-dialog.tsx
+msgid "Stopped"
+msgstr "Stopped"
+
 #: src/features/networks/last-solve.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
@@ -1085,6 +1212,18 @@ msgstr "The axis would pass the year 9999."
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
 msgstr "The end date is before the start."
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "The file is larger than 1 GiB, the most the server takes."
+msgstr "The file is larger than 1 GiB, the most the server takes."
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "The import failed."
+msgstr "The import failed."
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "The server did not take the file. Try again."
+msgstr "The server did not take the file. Try again."
 
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve had finished, so it was not cancelled."
@@ -1213,6 +1352,10 @@ msgstr "viewing"
 msgid "Visualisation"
 msgstr "Visualisation"
 
+#: src/features/networks/import-network-dialog.tsx
+msgid "Waiting"
+msgstr "Waiting"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "week"
 msgstr "week"
@@ -1268,6 +1411,10 @@ msgstr "Yearly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "years"
 msgstr "years"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "You can close this. The import carries on and you will be told when it is done."
+msgstr "You can close this. The import carries on and you will be told when it is done."
 
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
