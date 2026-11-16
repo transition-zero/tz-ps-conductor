@@ -9,6 +9,7 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -34,7 +35,9 @@ from tz_ps_datawarehouse.errors import (
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectHasWorkflowsError,
     ProjectNotFoundError,
+    WorkflowNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
     RESERVED_PROJECT,
@@ -49,14 +52,26 @@ if TYPE_CHECKING:
     from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
         JsonNetworkWarehouse,
     )
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+        JsonWorkflowWarehouse,
+    )
 
 logger = logging.getLogger(__name__)
 
 
 class JsonProjectWarehouse(ProjectWarehouse):
-    def __init__(self, root: Path, networks: JsonNetworkWarehouse) -> None:
+    def __init__(
+        self,
+        root: Path,
+        networks: JsonNetworkWarehouse,
+        workflows: JsonWorkflowWarehouse | None = None,
+    ) -> None:
+        """``workflows`` defaults to one over the same root. A workflow adapter holds no
+        state of its own — its locks are per record path — so a caller that has one passes
+        it only to save building a second."""
         self._root = root
         self._networks = networks
+        self._workflows = workflows or _build_workflows(root)
         self._finish_every_pending_rename()
 
     def _finish_every_pending_rename(self, *names: str) -> None:
@@ -117,6 +132,8 @@ class JsonProjectWarehouse(ProjectWarehouse):
     ) -> StoredProject:
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(self._root, path, payload, intent.new)
+        for record in self._workflows.list(intent.old):
+            self._workflows.update_project(record.key, intent.new)
         stored = self._move_project_record(intent)
         _json_rename.add_alias(self._root, intent)
         _json_rename.clear_intent(self._root, intent)
@@ -278,10 +295,16 @@ class JsonProjectWarehouse(ProjectWarehouse):
             remaining = self._networks.list(name)
             if remaining and not cascade:
                 raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
+            held = self._workflows.list(name)
+            if held and not cascade:
+                raise_logged(logger, ProjectHasWorkflowsError(name, len(held)))
             for key in remaining:
                 # A network delete takes no project lock, so one can go after the listing.
                 with suppress(NetworkNotFoundError):
                     self._networks.delete(key)
+            for record in held:
+                with suppress(WorkflowNotFoundError):
+                    self._workflows.delete(record.key)
             path.unlink()
         return True
 
@@ -313,3 +336,15 @@ class JsonProjectWarehouse(ProjectWarehouse):
         ]
         logger.debug("listed projects: %d found", len(sorted_records))
         return sorted_records
+
+
+def _build_workflows(root: Path) -> JsonWorkflowWarehouse:
+    """The import is inside the call because the workflow adapter imports this package."""
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+        has_json_project,
+    )
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+        JsonWorkflowWarehouse as Built,
+    )
+
+    return Built(root, partial(has_json_project, root))

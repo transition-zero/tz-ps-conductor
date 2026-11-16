@@ -47,7 +47,7 @@ def test_add_variable_refuses_a_name_that_is_a_python_keyword() -> None:
         Workflow("raise-gas").add_variable("class", int)
 
 
-@pytest.mark.parametrize("name", ["solve_params", "project"])
+@pytest.mark.parametrize("name", ["solve_params", "project", "idempotency_key", "up_to"])
 def test_add_variable_refuses_the_name_of_a_keyword_of_run(name: str) -> None:
     with pytest.raises(ReservedNameError, match=repr(name)):
         Workflow("raise-gas").add_variable(name, str)
@@ -62,7 +62,9 @@ def test_add_variable_refuses_a_name_the_workflow_already_holds() -> None:
 
 def test_add_variable_refuses_the_name_of_a_step_output_the_module_holds() -> None:
     workflow = (
-        Workflow("raise-gas").add_variable("base", NetworkRef).add_step("load", load, Var("base"))
+        Workflow("raise-gas")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
     )
 
     with pytest.raises(ReservedNameError, match="'load_output'"):
@@ -102,22 +104,26 @@ def test_add_variable_refuses_a_default_that_is_not_a_plain_value() -> None:
         Workflow("raise-gas").add_variable("path", str, default=Path("gas.csv"))
 
 
-def test_add_variable_takes_a_network_ref_as_a_default(tmp_path: Path) -> None:
+def test_add_network_variable_writes_its_framework_and_its_default(tmp_path: Path) -> None:
     (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef, default=NetworkRef(project="Demo", name="short"))
+        .add_network_variable(
+            "base", framework="pypsa", default=NetworkRef(project="Demo", name="short")
+        )
         .write(tmp_path / "raise_gas.py")
     )
 
     text = (tmp_path / "raise_gas.py").read_text(encoding="utf-8")
     assert (
-        'def raise_gas(base: NetworkRef = NetworkRef(project="Demo", name="short")) -> None:'
-        in text
-    )
+        "def raise_gas(\n"
+        '    base: Annotated[NetworkRef, OfFramework("pypsa")] = NetworkRef(project="Demo", '
+        'name="short"),\n'
+        ") -> None:\n"
+    ) in text
 
 
 def test_add_variable_refuses_a_variable_with_no_default_after_one_with_a_default() -> None:
     workflow = Workflow("raise-gas").add_variable("fuel", Fuel, default=Fuel.GAS)
 
     with pytest.raises(VariableOrderError, match="'base'.*'fuel'"):
-        workflow.add_variable("base", NetworkRef)
+        workflow.add_network_variable("base", framework="pypsa")

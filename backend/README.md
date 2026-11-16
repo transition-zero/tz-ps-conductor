@@ -181,15 +181,19 @@ message:
 2026-10-24 09:15:02,431 INFO tz_ps_runner.worker [run=3f2a… job=91c4…] job '91c4…' attempt 1 started on 'pypsa'
 ```
 
-The ids are `request=` for a line made while the service answers a request, and `run=`
-and `job=` for a line made for a run. Only the ids that apply are shown, so
-`grep run=<id>` over the file follows one run from its submission to its outcome.
+The ids are `request=` for a line made while the service answers a request, `workflow_run=`
+and `step=` for a line made in a workflow run, and `run=` and `job=` for a line made for a
+run. `step=` is the step key of the step or the pass that runs, such as `years/2/solve`.
+Only the ids that apply are shown, so `grep run=<id>` over the file follows one run from its
+submission to its outcome, and `grep workflow_run=<id>` follows one workflow run. A solve
+that a workflow step starts logs under its own `run=` and `job=`. The line that submits it
+holds the ids of the workflow run, the step, the run and the job.
 
 | Level | What you see | Examples |
 | --- | --- | --- |
 | `DEBUG` | Each operation. Never on by default. | each git command, each lock, each read |
-| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status |
-| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure |
+| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status; the start and the end of each pass of a workflow run, with its item and seconds, and the end of each recorded step |
+| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure; a failed workflow run, with the step key and the item that failed |
 | `ERROR` | A fault that lost work or needs a person. | a storage failure, a failed publish of results, a request answered with a 5xx status, with its traceback |
 | `CRITICAL` | Not used. A failure at start-up stops the process. | |
 
@@ -223,8 +227,8 @@ fragment, or a user name or password. Collector credentials go in
 
 The logs are the service's own log records: each one the log file gets, at the file's
 level (the console's when `logging.file` is `null`), including those a solve process
-sends. A record made during a request, a run or a job carries `request.id`, `run.id` or
-`job.id`, and one logged with an exception carries `exception.type`,
+sends. A record carries each id of its line in the file as an attribute, such as `run.id`
+for `run=`, and one logged with an exception carries `exception.type`,
 `exception.message` and `exception.stacktrace`; a solve process's record holds its
 traceback in the body instead.
 

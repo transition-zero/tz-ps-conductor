@@ -1,5 +1,6 @@
 import logging
 
+from tz_ps_models.build_years import CarriedAsset
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
     ComponentKey,
@@ -21,7 +22,6 @@ from tz_ps_models.constraints import (
     ConstraintQuantity,
     ConstraintVocabulary,
     CustomConstraint,
-    ProblemSeverity,
     QuantityMatchCount,
 )
 from tz_ps_models.derived_values import (
@@ -62,6 +62,22 @@ from tz_ps_models.errors import (
     UnsupportedFrameworkWarning,
     ValueCountError,
     ValueShapeError,
+)
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    Cells,
+    ConstraintLookup,
+    ExpressionLookup,
+    ExpressionProblem,
+    Filter,
+    FilterOperator,
+    MatchCount,
+    ProblemSeverity,
+    Quantity,
+    ReferenceRules,
+    Selection,
+    ValueLookup,
 )
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
@@ -214,6 +230,13 @@ from tz_ps_models.types import (
     validate_storable_text,
 )
 from tz_ps_models.version import AuthoringStep, CopiedFrom, VersionId, VersionInfo
+from tz_ps_models.workflow import (
+    WorkflowCopiedFrom,
+    WorkflowKey,
+    WorkflowRecord,
+    WorkflowSave,
+    WorkflowVersionInfo,
+)
 from tz_ps_models.workflow_run import (
     RequiredStep,
     StepRecord,
@@ -264,6 +287,7 @@ __all__ = [
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
     "validate_project_name",
+    "CarriedAsset",
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",
@@ -275,7 +299,20 @@ __all__ = [
     "ConstraintProblem",
     "ConstraintQuantity",
     "ConstraintVocabulary",
+    "AttributeFacts",
+    "AttributeKind",
+    "Cells",
+    "ConstraintLookup",
     "ConstraintsNotSupportedError",
+    "ExpressionLookup",
+    "ExpressionProblem",
+    "Filter",
+    "FilterOperator",
+    "MatchCount",
+    "Quantity",
+    "ReferenceRules",
+    "Selection",
+    "ValueLookup",
     "CustomConstraint",
     "DerivedValue",
     "DerivedValueResult",
@@ -339,6 +376,11 @@ __all__ = [
     "ValueType",
     "VersionId",
     "VersionInfo",
+    "WorkflowCopiedFrom",
+    "WorkflowKey",
+    "WorkflowRecord",
+    "WorkflowSave",
+    "WorkflowVersionInfo",
     "WorkflowRunStatus",
     "WorkflowRunRecord",
     "WorkflowRunRequest",

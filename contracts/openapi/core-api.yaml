@@ -95,6 +95,15 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: Name of the network within its project.
+    WorkflowName:
+      name: name
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        Name of the workflow within its project. A workflow name matches
+        `[a-z][a-z0-9]*(-[a-z0-9]+)*`, because the generated module names its entry
+        function after it.
     VersionId:
       name: version_id
       in: path
@@ -616,7 +625,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures]
+      required: [network_history, run_measures, workflow_runs]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -636,6 +645,12 @@ components:
             component's supply or capex. When it does not, a solve still
             succeeds, and its measures and per-cell constraint duals cannot be
             read.
+        workflow_runs:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server installs a workflow engine. When it does not, it neither
+            shows a workflow run nor starts one, and every workflow-run route answers for
+            a server that holds none.
 
     AppVersion:
       type: object
@@ -694,7 +709,9 @@ components:
         is_available: {type: boolean}
         reason:
           type: string
-          enum: [configured, git-not-installed, storage-keeps-no-measures]
+          enum:
+            [configured, git-not-installed, storage-keeps-no-measures,
+             workflow-engine-not-installed]
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
@@ -702,6 +719,9 @@ components:
             is not on the path, so the server keeps one version of each network.
             `storage-keeps-no-measures`: the storage the server runs on has
             nowhere to keep a run's measures yet.
+            `workflow-engine-not-installed`: no installed package announces a
+            workflow engine, so the server neither shows a workflow run nor
+            starts one.
         detail:
           type: string
           description: >-
@@ -3120,10 +3140,12 @@ components:
     WorkflowRun:
       type: object
       description: >-
-        A run of a workflow, which a notebook started. A run that the server held before
-        runs recorded their project and their workflow name has neither, and answers
-        `null` for each.
-      required: [id, name, project, status, note, submitted_at, started_at, finished_at]
+        A run of a workflow, which a notebook or `create_workflow_run` started. A run that
+        the server held before runs recorded their project and their workflow name has
+        neither, and answers `null` for each.
+      required:
+        [id, name, project, workflow_version_id, status, note, is_cancel_requested,
+         submitted_at, started_at, finished_at]
       properties:
         id: {type: string}
         name:
@@ -3134,12 +3156,24 @@ components:
           description: >-
             The name of the project that the run named when it started; `_unassigned`
             for the unassigned project. A later rename of the project does not change it.
+        workflow_version_id:
+          type: [string, 'null']
+          description: >-
+            The version of the stored workflow that the run runs. A run keeps it, so an
+            edit during the run leaves the run on the version it started with. Null for a
+            run of a workflow that no project stores.
         status: {$ref: '#/components/schemas/WorkflowRunStatus'}
         note:
           type: [string, 'null']
           description: >-
-            Why the run failed before a step could run, what a live run waits for, or
-            `cancel requested` while a live run waits to stop.
+            Why the run failed before a step could run, what a live run waits for,
+            `cancel requested` while a live run waits to stop, or the step key after
+            which a stopped run stopped, as `after 'years/7'`.
+        is_cancel_requested:
+          type: boolean
+          description: >-
+            Whether a cancel is waiting for the run to stop. It stays true once the run
+            has stopped.
         submitted_at:
           type: string
           format: date-time
@@ -3153,12 +3187,58 @@ components:
           format: date-time
           description: When the run ended, whatever its status. Null until it does.
 
+    WorkflowRunCreate:
+      type: object
+      additionalProperties: false
+      description: >-
+        What a run starts with. A variable the body leaves out takes the workflow's own
+        default.
+      properties:
+        values:
+          type: object
+          default: {}
+          additionalProperties: true
+          description: >-
+            The value of each variable of the workflow, as JSON. A variable of type
+            NetworkRef takes an object of `project`, `name` and an optional `version_id`,
+            which must be the network's current version.
+        solve_params:
+          type: [object, "null"]
+          additionalProperties:
+            type: object
+            additionalProperties: true
+          description: >-
+            Under a framework's name, the params each solve of a network on that framework
+            takes for an option that the step leaves unchosen. A framework's entry is an
+            object, so a scalar under a framework name is refused. A run from a step of an
+            earlier run reuses that run's when this is left out, and clears them when this
+            is an empty object.
+        up_to:
+          type: [string, "null"]
+          description: >-
+            The key of the step, the pass or the loop that the run stops after, as
+            `years/7` or `years/7/solve`. The run reads `stopped`, and so does each pass
+            and each loop around it. A run that never reaches the key runs to its end.
+        from_run_id:
+          type: [string, "null"]
+          description: >-
+            The earlier run that this run starts from. Given with `from_step_key` or not
+            at all. Each RECORD step, pass and loop before the start reuses the output
+            that the earlier run recorded, and each RECOMPUTE step runs again. A variable
+            the body leaves out takes the value the earlier run gave it.
+        from_step_key:
+          type: [string, "null"]
+          description: >-
+            The key of the step, the pass or the loop the run starts from, as `years/8`.
+            Given with `from_run_id` or not at all.
+
     WorkflowRunStatus:
       type: string
       description: >-
         `not_converged` is a run that stopped at the pass limit of a loop before the
-        loop finished.
-      enum: [queued, running, succeeded, not_converged, failed, cancelled]
+        loop finished. `stopped` is a run that ended after the step key that its request
+        named as the last to run.
+      enum: [queued, running, succeeded, not_converged, failed, cancelled, stopped]
 
     WorkflowRunPage:
       type: object
@@ -3193,13 +3273,121 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Workflow'}
 
+    WorkflowCopiedFrom:
+      type: object
+      required: [project, workflow, version_id]
+      properties:
+        project: {type: string}
+        workflow: {type: string}
+        version_id: {type: string}
+
+    StoredWorkflowVersion:
+      type: object
+      description: >-
+        One version of a stored workflow. `code_hash` names the module in the object
+        store, and is the hash a run of the same workflow writes, so a run and a version
+        share one code object.
+      required:
+        [version_id, version_number, title, description, author, code_hash, created_at,
+         parent_version_id, restored_from, copied_from]
+      properties:
+        version_id: {type: string}
+        version_number: {type: integer}
+        title: {type: string}
+        description: {type: string}
+        author:
+          type: [string, 'null']
+          description: >-
+            Who saved the version. Always null until the service has log-in; a field no
+            one can trust would be worse than an empty one.
+        code_hash: {type: string}
+        created_at: {type: string, format: date-time}
+        parent_version_id: {type: [string, 'null']}
+        restored_from:
+          type: [string, 'null']
+          description: The version a restore took this one's code from.
+        copied_from:
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowCopiedFrom'
+            - type: 'null'
+
+    StoredWorkflowVersionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/StoredWorkflowVersion'}
+
+    StoredWorkflow:
+      type: object
+      description: >-
+        A stored workflow read at one version. `code` is the Python module the fluent API
+        generates, and is the source of truth.
+      required: [project, name, version, version_count, code, workflow, unreadable_reason]
+      properties:
+        project: {type: string}
+        name: {type: string}
+        version: {$ref: '#/components/schemas/StoredWorkflowVersion'}
+        version_count: {type: integer}
+        code: {type: string}
+        workflow:
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowForm'
+            - type: 'null'
+          description: >-
+            The stored module read back into the JSON form, or null when it no longer
+            reads back.
+        unreadable_reason:
+          type: [string, 'null']
+          description: Why `workflow` is null, such as a step package this server does not have.
+
+    StoredWorkflowCreate:
+      type: object
+      additionalProperties: false
+      required: [title, workflow]
+      properties:
+        title: {type: string}
+        description: {type: string, default: ''}
+        workflow: {$ref: '#/components/schemas/WorkflowForm'}
+
+    StoredWorkflowUpdate:
+      type: object
+      additionalProperties: false
+      required: [title, workflow]
+      properties:
+        title: {type: string}
+        description: {type: string, default: ''}
+        workflow: {$ref: '#/components/schemas/WorkflowForm'}
+
+    StoredWorkflowRestore:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: [string, 'null']
+          description: The new version's title. Left out, the restored version's own title.
+
+    StoredWorkflowCopy:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string}
+        version_id:
+          type: [string, 'null']
+          description: The version to copy. Left out, the workflow's current version.
+        title: {type: [string, 'null']}
+
     WorkflowRunStep:
       type: object
       description: >-
-        One step, or one loop, that the run started. A step in a loop has one entry for
-        each pass, and its key holds the loop key and the pass number before the step
-        id, as `raise-loop/2/solve`. Passes count from 1.
-      required: [step_key, status, started_at, finished_at, detail]
+        One step, one loop, or one pass of a loop, that the run started. A step in a
+        loop has one entry for each pass, and its key holds the loop key and the pass
+        number before the step id, as `raise-loop/2/solve`. The entry of the pass itself
+        has the key `raise-loop/2`. Passes count from 1.
+      required:
+        [step_key, status, started_at, finished_at, detail, item, reused_from_run_id]
       properties:
         step_key: {type: string}
         status: {$ref: '#/components/schemas/StepStatus'}
@@ -3215,13 +3403,25 @@ components:
           description: >-
             The reason of a failed step, as its error says it, or of an infeasible step,
             as the solve says it. Null for every other status.
+        item:
+          type: [object, array, string, number, boolean, 'null']
+          description: >-
+            The item of a pass of a loop over a list, as JSON, such as `2025`. Null for
+            every other entry, and for a pass of a `loop_until`.
+        reused_from_run_id:
+          type: [string, 'null']
+          description: >-
+            The run that recorded the output that a `reused` entry reads. Null for every
+            other status.
 
     StepStatus:
       type: string
       description: >-
         `infeasible` is a step whose solve was not feasible. `not_converged` is a loop
-        that stopped at its pass limit.
-      enum: [running, succeeded, infeasible, not_converged, failed, cancelled]
+        that stopped at its pass limit. `stopped` is a loop, or a pass, around the step
+        after which a stopped run stopped. `reused` is a step, a pass or a loop of a run
+        from a step that gives the recorded output of an earlier run, and runs nothing.
+      enum: [running, succeeded, infeasible, not_converged, failed, cancelled, stopped, reused]
 
     WorkflowRunStepPage:
       type: object
@@ -3297,17 +3497,23 @@ components:
           description: >-
             The name of the type of the variable: `NetworkRef`, `bool`, `int`, `float`,
             `str`, or the name of an Enum of a step package.
+        framework:
+          type: string
+          description: >-
+            The framework of the network that a network variable names, such as `pypsa`.
+            Absent for every other variable.
         default:
           $ref: '#/components/schemas/WorkflowValue'
           description: Absent when the variable has no default.
 
     WorkflowNode:
       description: >-
-        One node of a workflow. `kind` tells the four kinds apart.
+        One node of a workflow. `kind` tells the five kinds apart.
       oneOf:
         - $ref: '#/components/schemas/WorkflowStepNode'
         - $ref: '#/components/schemas/WorkflowConditionNode'
         - $ref: '#/components/schemas/WorkflowLoopUntilNode'
+        - $ref: '#/components/schemas/WorkflowForEachNode'
         - $ref: '#/components/schemas/WorkflowFinishedWhenNode'
       discriminator:
         propertyName: kind
@@ -3315,6 +3521,7 @@ components:
           step: '#/components/schemas/WorkflowStepNode'
           condition: '#/components/schemas/WorkflowConditionNode'
           loop_until: '#/components/schemas/WorkflowLoopUntilNode'
+          for_each: '#/components/schemas/WorkflowForEachNode'
           finished_when: '#/components/schemas/WorkflowFinishedWhenNode'
 
     WorkflowStepNode:
@@ -3381,6 +3588,34 @@ components:
           description: The nodes of one pass. One of them is the finished-when test.
           items: {$ref: '#/components/schemas/WorkflowNode'}
 
+    WorkflowForEachNode:
+      type: object
+      description: >-
+        A loop over a list, which runs its body once for each item of `items`, in order.
+        Its first pass reads `start`, and each later pass reads the output of the pass
+        before it. The loop gives the output of its last pass.
+      required: [kind, id, items, body]
+      properties:
+        kind: {type: string, const: for_each}
+        id: {type: string}
+        start:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to what the first pass reads. Absent when the first pass reads
+            what it reads by default: the output of the node before the loop, the input
+            of the pass for a loop first in a loop body, or the input of the condition
+            for a loop first in a branch.
+        items:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to the list of items, such as the `$output` of a step that gives
+            a list. Its count of items is known only when the loop starts.
+        body:
+          type: array
+          description: >-
+            The nodes of one pass. A `$loop_item` in it reads the item of the pass.
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+
     WorkflowFinishedWhenNode:
       type: object
       description: >-
@@ -3411,8 +3646,14 @@ components:
           * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
             step, or a field of it.
           * `{"$loop_input": {}}`: the input of the current pass of a loop.
+          * `{"$loop_item": {}}`: the item of the current pass of a loop over a list.
+          * `{"$pass_number": {}}`: the number of the current pass of a loop, from 1.
+          * `{"$previous": <output>}`: what an `$output` gave in the pass before. In
+            pass 1 it gives no value, and a comparison with it does not hold.
           * `{"$set": <value>}`, `{"$add": <value>}`, `{"$scale": <value>}`: a change
             of one value of a component.
+          * `{"$subtract": [<value>, <value>]}`, `{"$divide": [<value>, <value>]}` and
+            `{"$abs": <value>}`: arithmetic in a comparison.
           * `{"$compare": {"left": <value>, "operator": <one of <, <=, >, >=, ==, !=>,
             "right": <value>}}`: a comparison.
           * `{"$all": [<condition>, ...]}`, `{"$any": [<condition>, ...]}` and
@@ -3457,7 +3698,9 @@ components:
           type: array
           description: >-
             One entry for each pass that `nodes` gives a loop. A pass comes before the
-            passes of a loop inside it.
+            passes of a loop inside it. A loop over a list knows its count of passes only
+            when it starts, so it has an entry only for each pass that started, and has
+            no entry for a pass, or for a loop inside a pass, that did not start.
           items: {$ref: '#/components/schemas/WorkflowRunPass'}
 
     WorkflowRunNode:
@@ -3482,7 +3725,7 @@ components:
 
     WorkflowRunPass:
       type: object
-      required: [loop_key, passes, status, detail]
+      required: [loop_key, passes, status, detail, item]
       properties:
         loop_key:
           type: string
@@ -3499,6 +3742,11 @@ components:
           description: >-
             The reason of the first node with the status of the pass, or of the loop.
             Null unless the status is `failed` or `infeasible`.
+        item:
+          type: [object, array, string, number, boolean, 'null']
+          description: >-
+            The item of a pass of a loop over a list, as JSON, such as `2025`. Null for
+            a pass of a `loop_until`.
 
     NodeStatus:
       type: string
@@ -3506,8 +3754,20 @@ components:
         Each value of `StepStatus`, and two more. `not_started` is a node that the run
         did not reach yet, or did not reach before it ended. `skipped` is a node in a
         branch that the run did not take, or after the finished-when test in the last
-        pass of a loop. A condition is `succeeded` when the run went through it.
-      enum: [not_started, running, succeeded, infeasible, not_converged, failed, cancelled, skipped]
+        pass of a loop. A condition is `succeeded` when the run went through it. Each
+        node inside a `reused` pass or loop is `reused`, as is each pass of a `reused`
+        loop.
+      enum:
+        - not_started
+        - running
+        - succeeded
+        - infeasible
+        - not_converged
+        - failed
+        - cancelled
+        - stopped
+        - reused
+        - skipped
 
     MeasureQuery:
       type: object
@@ -7742,6 +8002,11 @@ paths:
         for, such as the old name of a renamed project, lists the runs that name it, and
         is not a 404. A run that names no project is in no list.
       parameters:
+        - name: workflow
+          in: query
+          required: false
+          schema: {type: string, minLength: 1}
+          description: Keep only the runs of this workflow of the project.
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageOffset'
       responses:
@@ -7774,6 +8039,335 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WorkflowPage'}
+    post:
+      tags: [workflows]
+      operationId: create_workflow
+      summary: Store a workflow's first version.
+      description: |
+        The document is replayed as calls to the fluent API, which generates the Python
+        module the version names. The server runs no Python the request carries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowCreate'}
+      responses:
+        '201':
+          description: The workflow's first version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: Project not found (`project-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The project already has a workflow of that name (`workflow-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The document is not a workflow the fluent API accepts (`invalid-workflow`),
+            or the body is malformed (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    get:
+      tags: [workflows]
+      operationId: get_workflow
+      summary: Read a workflow at a version.
+      description: |
+        `code` is the Python module and is the source of truth. `workflow` is that module
+        read back into the JSON form, and is null with `unreadable_reason` set when a step
+        package this server does not have, or has in another version, stops it reading
+        back; `code` answers either way.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: The version to read. Left out, the workflow's current version.
+      responses:
+        '200':
+          description: The workflow at that version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: |
+            Workflow not found (`workflow-not-found`), or the workflow has no such version
+            (`version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A malformed version.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    put:
+      tags: [workflows]
+      operationId: save_workflow
+      summary: Store a new version of a workflow.
+      description: |
+        `If-Match` names the version the editor read, and is required. A write without it
+        could lose another person's edit with no message, and one person edits a workflow
+        at a time.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowUpdate'}
+      responses:
+        '200':
+          description: The new version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: Workflow not found (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The workflow changed since the version the `If-Match` names
+            (`precondition-failed`). The `detail` ends with the remedy: reload, and make
+            the edit again.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The document is not a workflow the fluent API accepts (`invalid-workflow`),
+            the document names another workflow than the path, or the body is malformed
+            (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '428':
+          description: The write carries no `If-Match` (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}/versions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    get:
+      tags: [workflows]
+      operationId: list_workflow_versions
+      summary: List every version of a workflow.
+      description: |
+        Oldest first. A workflow's history is one straight line, so the last version is
+        the current one, and every version is kept whatever the storage keeps for a
+        network.
+      responses:
+        '200':
+          description: Every version, oldest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflowVersionPage'}
+        '404':
+          description: Workflow not found (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}/versions/{version_id}:restore:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+      - name: version_id
+        in: path
+        required: true
+        schema: {type: string}
+        description: The version whose code the new version takes.
+    post:
+      tags: [workflows]
+      operationId: restore_workflow_version
+      summary: Restore a version of a workflow.
+      description: |
+        Stores the code of the named version as a new version on top of the current one,
+        so the history keeps every version. Restoring the current version writes nothing.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowRestore'}
+      responses:
+        '200':
+          description: The restored version, or the current version when it is the one named.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: |
+            Workflow not found (`workflow-not-found`), or no such version
+            (`version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: The workflow changed since the `If-Match` (`precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A malformed body.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '428':
+          description: The write carries no `If-Match` (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}/runs:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    post:
+      tags: [workflow-runs]
+      operationId: create_workflow_run
+      summary: Start a run of the workflow's current version.
+      description: |
+        Starts a run of the workflow's current version, and answers at once. The run is
+        polled at `GET /workflow-runs/{id}`, its steps at `GET /workflow-runs/{id}/steps`
+        and its nodes at `GET /workflow-runs/{id}/nodes`.
+
+        `values` holds the value of each variable, and a variable the body leaves out
+        takes the workflow's own default. A variable of type NetworkRef takes the
+        network's current version: one with no `version_id` is pinned to it, and one that
+        names another version is refused, so a modeller runs the version they saw.
+
+        `If-Match` names the workflow version the modeller saw. The run is of the current
+        version either way, so the header is a guard: a start whose workflow has a newer
+        version is refused with 412 and starts nothing.
+
+        `Idempotency-Key` makes a retried start answer the first run rather than start a
+        second one. A key used for another body is refused with 409.
+
+        One workflow has one run in progress. A second start while a run is queued or
+        running is refused with 409, and the problem names the live run.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorkflowRunCreate'}
+      responses:
+        '202':
+          description: The run, queued.
+          headers:
+            Location:
+              schema: {type: string}
+              description: The path of the run, for polling.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRun'}
+        '404':
+          description: |
+            Project not found (`project-not-found`), or the project holds no workflow of
+            that name (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The workflow has a run in progress (`workflow-run-in-progress`), whose
+            `run_id` names it; the `Idempotency-Key` was used for another body
+            (`idempotency-conflict`); or the run named by `from_run_id` has not ended
+            (`earlier-run-not-ended`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: >-
+            The workflow has a newer version than the one `If-Match` names
+            (`precondition-failed`). Nothing started.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            One or more values are refused (`invalid-workflow-values`), with one `errors`
+            entry at `body.values.<name>` for each; the workflow calls a step this server
+            does not install (`step-not-available`); `up_to` or `from_step_key` names no
+            step, loop or pass of the workflow (`step-key-not-found`); `from_run_id` names
+            a run of another workflow (`earlier-run-of-another-workflow`); that run holds
+            no output the start needs (`earlier-output-not-found`); or the body is
+            malformed (`validation-failed`), which covers one of `from_run_id` and
+            `from_step_key` without the other.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}:copy:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    post:
+      tags: [workflows]
+      operationId: copy_workflow
+      summary: Copy a workflow under a new name.
+      description: |
+        Stores a version of the workflow as the first version of a new one. The copy's
+        code holds its own name, so its hash differs from the source's, and its first
+        version records what it was copied from.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowCopy'}
+      responses:
+        '201':
+          description: The copy's first version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: |
+            Workflow not found (`workflow-not-found`), or no such version
+            (`version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The project already has a workflow of the new name (`workflow-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A malformed body, or a name the grammar refuses.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /workflow-runs/{id}:
     parameters:
@@ -7794,6 +8388,34 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /workflow-runs/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    post:
+      tags: [workflow-runs]
+      operationId: cancel_workflow_run
+      summary: Cancel a workflow run.
+      description: |
+        Cancels a queued or running workflow run. The run stops before its next step, and
+        the solve it runs now, if any, stops within a second or so, which is why the
+        answer is 202. A step that is not a solve runs to its end and keeps its output.
+
+        A run that no live process holds reads `cancelled` at once, so a run waiting for a
+        process with its step package does not hold its workflow for good.
+
+        Cancelling a run that has ended changes nothing, and answers the run as it ended.
+      responses:
+        '202':
+          description: The run, marked to stop or already cancelled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRun'}
+        '404':
+          description: Workflow run not found (`workflow-run-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /workflow-runs/{id}/steps:
     parameters:
       - $ref: '#/components/parameters/WorkflowRunId'
@@ -7802,8 +8424,9 @@ paths:
       operationId: list_workflow_run_steps
       summary: List the steps that a workflow run started, with their statuses.
       description: |
-        One page of the steps and the loops that the run started, in the order that the
-        run first recorded each. A step that did not start is not in the list. The run
+        One page of the steps, the loops and the passes that the run started, in the
+        order that the run first recorded each. A step that did not start is not in the
+        list. The run
         records the status of a fast step late, so a step can go from absent to
         `succeeded` between two polls. The ETag is a digest of the page, so poll with
         `If-None-Match`, which answers 304 while nothing on the page changed.

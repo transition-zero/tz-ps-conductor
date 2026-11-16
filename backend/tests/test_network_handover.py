@@ -6,28 +6,35 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
     OBJECTIVE,
-    HandoverKeys,
     InvalidSolveParamsError,
     NetworkStatus,
     ObjectKey,
 )
 from tz_ps_runner import JobStatus, SolveRun
+from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import get_object_store
+from tz_ps_composer.errors import RunValuesNotHeldError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
+_INPUT = build_handover_keys("workflow-run/run-1/solve/input")
 
-def _build_keys(prefix: str) -> HandoverKeys:
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
-    )
+_TARGET = build_handover_keys("workflow-run/run-1/solve/output")
 
+_MEASURED_TARGET = build_handover_keys_with_run_values("workflow-run/run-1/solve/output")
 
-_INPUT = _build_keys("workflow-run/run-1/solve/input")
+_RECORDED = build_handover_keys_with_run_values("workflow-run/run-1/solve/recorded/value/network")
 
-_TARGET = _build_keys("workflow-run/run-1/solve/output")
+_RECORDED_RUN_VALUES = ObjectKey(
+    "workflow-run/run-1/solve/recorded/value/network/run_values.parquet"
+)
+
+_SUPPLY = "sum(supply(Generator))"
+
+# 50 and 80 MW of load, for one hour each.
+_SUPPLY_MWH = 130.0
 
 
 def _build_network() -> Network:
@@ -101,3 +108,60 @@ def test_a_solve_into_a_handover_refuses_undeclared_params_before_it_writes_the_
         )
 
     assert not get_object_store().exists(_INPUT.topology)
+
+
+def _solve_into_the_measured_target() -> Network:
+    run = _wait_for(_build_network().solve_into_handover(input=_INPUT, target=_MEASURED_TARGET))
+    assert run.get_status() is JobStatus.SUCCEEDED, run.find_outcome()
+    return Network.load_handover(_MEASURED_TARGET)
+
+
+def _calculate_supply_mwh(network: Network) -> float:
+    return float(network.calculate_derived_value(_SUPPLY).values[0, 0])
+
+
+def test_a_network_loaded_from_a_target_that_names_run_values_gives_a_measure() -> None:
+    # Act
+    solved = _solve_into_the_measured_target()
+
+    # Assert
+    assert _calculate_supply_mwh(solved) == pytest.approx(_SUPPLY_MWH)
+
+
+def test_a_network_written_as_a_handover_that_names_run_values_writes_its_own() -> None:
+    # Arrange
+    solved = _solve_into_the_measured_target()
+
+    # Act
+    solved.write_handover(_RECORDED)
+
+    # Assert
+    assert _calculate_supply_mwh(Network.load_handover(_RECORDED)) == pytest.approx(_SUPPLY_MWH)
+
+
+def test_an_edit_leaves_a_network_with_no_run_values_to_read_or_write() -> None:
+    # Arrange
+    solved = _solve_into_the_measured_target()
+    solved.write_handover(_RECORDED)
+
+    # Act
+    solved.update_component("Generator", "gas", set={"marginal_cost": 20.0})
+    solved.write_handover(_RECORDED)
+
+    # Assert
+    assert not solved.has_run_values
+    assert not get_object_store().exists(_RECORDED_RUN_VALUES)
+
+
+def test_a_handover_whose_run_values_are_not_stored_loads_a_network_that_holds_none() -> None:
+    # Arrange
+    _wait_for(_build_network().solve_into_handover(input=_INPUT, target=_TARGET))
+    keys = _TARGET.model_copy(update={"run_values": _MEASURED_TARGET.run_values})
+
+    # Act
+    loaded = Network.load_handover(keys)
+
+    # Assert
+    assert not loaded.has_run_values
+    with pytest.raises(RunValuesNotHeldError, match="'supply'"):
+        loaded.calculate_derived_value(_SUPPLY)

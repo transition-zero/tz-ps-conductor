@@ -4,8 +4,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
-from tz_ps_datawarehouse import ReservedProjectError, WorkflowRunStore
-from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
+from tz_ps_datawarehouse import IdempotencyConflictError, ReservedProjectError, WorkflowRunStore
+from tz_ps_models import (
+    NetworkRef,
+    RequiredStep,
+    StepRecord,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
 
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import (
@@ -13,34 +20,137 @@ from tz_ps_composer.dependencies import (
     get_runner,
     get_workflow_run_executor,
     get_workflow_run_store,
+    read_takeover_seconds,
 )
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._names import build_python_name
+from tz_ps_workflow._recording_runs import build_recording_run_finder
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run import RunContents, WorkflowRun
 from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_solve_params
-from tz_ps_workflow._run_values import build_run_values, serialize_run_values
+from tz_ps_workflow._run_starts import RunStart, load_run_start
+from tz_ps_workflow._run_values import (
+    build_run_from_values,
+    build_run_values,
+    build_stored_run_values,
+    serialize_run_values,
+)
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._stop_keys import validate_start_key, validate_stop_key
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
-from tz_ps_workflow.errors import TypeMismatchError
+from tz_ps_workflow.errors import (
+    EarlierRunNotEndedError,
+    EarlierRunOfAnotherWorkflowError,
+    TypeMismatchError,
+)
 
 
 @dataclass(frozen=True)
 class RunArguments:
-    project: str
+    """``workflow_version_id`` names the stored version the run runs, and is ``None`` for a
+    run of a builder that no project stores. A stored run follows the rules of #1439: every
+    refused value comes back in one error, and a network variable takes the current version
+    alone. ``start`` is the start of a run from a step, which ``run_workflow_from`` checked."""
+
+    project: object
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
+    workflow_version_id: str | None = None
+    up_to: str | None = None
+    start: RunStart = RunStart(None)
 
 
-def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
-    """Checks the project, the steps and the values before anything runs, and answers once
-    the store holds the run and the durable runtime has it."""
+@dataclass(frozen=True)
+class RunFromArguments:
+    """``project`` and ``workflow_version_id`` are the stored workflow the new run belongs
+    to. They are not taken from the earlier run, which may be of another project's workflow
+    of the same name, or of an older version of this one."""
+
+    step_key: object
+    values: Mapping[str, object]
+    solve_params: SolveParamsByFramework | None
+    up_to: str | None
+    project: str | None = None
+    workflow_version_id: str | None = None
+
+
+def run_workflow_from(
+    graph: WorkflowGraph,
+    earlier: object,
+    arguments: RunFromArguments,
+    *,
+    idempotency_key: str | None = None,
+) -> WorkflowRun:
+    store = get_workflow_run_store()
+    record = _get_ended_record(store, earlier)
+    _validate_same_workflow(record, graph, arguments.project)
+    step_key = validate_start_key(graph, arguments.step_key)
+    start = load_run_start(store, graph, earlier_run_id=record.run_id, step_key=step_key)
+    outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
+    start.validate_earlier_outputs(graph, outputs)
+    request = record.request
+    values = build_run_from_values(graph, request.values, arguments.values)
+    solve_params = (
+        request.solve_params if arguments.solve_params is None else arguments.solve_params
+    )
+    run_arguments = RunArguments(
+        arguments.project if arguments.project is not None else request.project,
+        values,
+        solve_params,
+        workflow_version_id=(
+            arguments.workflow_version_id
+            if arguments.workflow_version_id is not None
+            else request.workflow_version_id
+        ),
+        up_to=arguments.up_to,
+        start=start,
+    )
+    return run_workflow(graph, run_arguments, idempotency_key=idempotency_key)
+
+
+def _validate_same_workflow(
+    record: WorkflowRunRecord, graph: WorkflowGraph, project: str | None
+) -> None:
+    """Two projects can each hold a workflow of one name, so the name alone is not the
+    workflow."""
+    request = record.request
+    if request.workflow_name != graph.name or (project is not None and request.project != project):
+        raise EarlierRunOfAnotherWorkflowError(
+            f"the earlier run {record.run_id!r} is a run of the workflow "
+            f"{request.workflow_name!r} of the project {request.project!r}, and a run from a "
+            f"step reuses the outputs of a run of {graph.name!r} of {project!r}"
+        )
+
+
+def _get_ended_record(store: WorkflowRunStore, earlier: object) -> WorkflowRunRecord:
+    if not isinstance(earlier, WorkflowRun):
+        raise TypeMismatchError(f"the run starts from {earlier!r}, which is not a WorkflowRun")
+    record = store.get(earlier.run_id)
+    if not record.status.is_terminal:
+        raise EarlierRunNotEndedError(
+            f"the earlier run {record.run_id!r} is {record.status.value}, and a run from a step "
+            "reuses the outputs of a run that has ended"
+        )
+    return record
+
+
+def run_workflow(
+    graph: WorkflowGraph, arguments: RunArguments, *, idempotency_key: str | None = None
+) -> WorkflowRun:
+    """Checks the project, the step key to stop after, the steps and the values before
+    anything runs, and answers once the store holds the run and the durable runtime has it. A
+    key the store already holds answers that run, and this call submits nothing."""
     project = _validate_project(arguments.project)
+    held = _find_run_already_held(idempotency_key)
+    if held is not None and idempotency_key is not None:
+        _validate_retry_matches(held, graph, arguments, idempotency_key)
+        return _build_handle(get_workflow_run_store(), held.run_id)
+    up_to_step_key = validate_stop_key(graph, arguments.up_to)
     steps = _build_required_steps(graph)
-    values = build_run_values(graph, arguments.values)
+    values = _build_values(graph, arguments)
     run_params = build_run_solve_params(arguments.solve_params)
     text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
     executor = get_workflow_run_executor()
@@ -50,12 +160,20 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
     request = WorkflowRunRequest(
         project=project,
         workflow_name=graph.name,
+        workflow_version_id=arguments.workflow_version_id,
         code_hash=code_hash,
         values=serialize_run_values(graph, values),
         steps=steps,
         solve_params=run_params,
+        up_to_step_key=up_to_step_key,
+        from_run_id=arguments.start.from_run_id,
+        from_step_key=arguments.start.step_key,
     )
-    store.create(run_id, request, executor_id=executor.executor_id)
+    recorded = store.create(
+        run_id, request, executor_id=executor.executor_id, idempotency_key=idempotency_key
+    )
+    if recorded.run_id != run_id:
+        return _build_handle(store, recorded.run_id)
     ended = build_run_end(run_id)
     try:
         executor.submit_workflow_run(run_id)
@@ -65,9 +183,49 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
         )
         set_run_end(run_id)
         raise
-    outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
+    outputs = _build_handle_outputs(store, recorded, graph)
     contents = RunContents(graph, values, run_params, outputs)
-    return WorkflowRun(run_id, store, lambda: contents, ended)
+    return WorkflowRun(run_id, store, lambda: contents, ended, read_takeover_seconds())
+
+
+def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
+    """A handle to a run this call did not start, read from storage, as a retry under a key
+    the store already holds gets."""
+    return WorkflowRun(
+        run_id,
+        store,
+        lambda: _load_contents(store, run_id),
+        find_run_end(run_id),
+        read_takeover_seconds(),
+    )
+
+
+def _build_handle_outputs(
+    store: WorkflowRunStore, record: WorkflowRunRecord, graph: WorkflowGraph
+) -> StepOutputs:
+    own_steps = _OwnSteps(store, record.run_id)
+    finder = build_recording_run_finder(record, own_steps.list_steps, store)
+    return StepOutputs(record.run_id, get_object_store(), build_output_types(graph), finder)
+
+
+class _OwnSteps:
+    """The rows of one run, read again at each read until the run has ended, as a reused row
+    can come after the first."""
+
+    def __init__(self, store: WorkflowRunStore, run_id: str) -> None:
+        self._store = store
+        self._run_id = run_id
+        self._ended_steps: list[StepRecord] | None = None
+
+    def list_steps(self) -> list[StepRecord]:
+        if self._ended_steps is not None:
+            return self._ended_steps
+        # The status goes first, so the rows read after an end are the last rows of the run.
+        is_ended = self._store.get(self._run_id).status.is_terminal
+        steps = self._store.list_steps(self._run_id)
+        if is_ended:
+            self._ended_steps = steps
+        return steps
 
 
 def get_workflow_run(run_id: str) -> WorkflowRun:
@@ -78,13 +236,89 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     get_runner()
     store = get_workflow_run_store()
     store.get(run_id)
-    return WorkflowRun(run_id, store, lambda: _load_contents(store, run_id), find_run_end(run_id))
+    return _build_handle(store, run_id)
 
 
 def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
-    stored = load_stored_run(store.get(run_id), get_object_store())
-    outputs = stored.build_outputs(get_object_store())
+    record = store.get(run_id)
+    stored = load_stored_run(record, get_object_store())
+    outputs = _build_handle_outputs(store, record, stored.graph)
     return RunContents(stored.graph, stored.values, stored.solve_params, outputs)
+
+
+def _validate_retry_matches(
+    held: WorkflowRunRecord,
+    graph: WorkflowGraph,
+    arguments: RunArguments,
+    idempotency_key: str,
+) -> None:
+    """A key answers its first run only for the same request. The comparison leaves out what
+    resolution decides, the pinned version of a ``NetworkRef`` and a variable the body omits,
+    because those move between a start and its retry without the caller changing anything."""
+    stored_values = dict(held.request.values)
+    given = {
+        name: _build_comparable_value(value)
+        for name, value in arguments.values.items()
+        if name in stored_values
+    }
+    differs = any(
+        _build_comparable_value(stored_values[name]) != value for name, value in given.items()
+    )
+    if differs or _build_retry_identity(held) != _build_asked_identity(graph, arguments):
+        raise IdempotencyConflictError(idempotency_key)
+
+
+def _build_comparable_value(value: object) -> object:
+    """A ``NetworkRef`` without the version resolution pins, so the same reference compares
+    equal before and after the network advances."""
+    if isinstance(value, NetworkRef):
+        return (value.project, value.name)
+    if isinstance(value, Mapping) and {"project", "name"} <= set(value):
+        return (value["project"], value["name"])
+    return value
+
+
+def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
+    request = held.request
+    return (
+        request.project,
+        request.workflow_name,
+        request.workflow_version_id,
+        {name: dict(params) for name, params in request.solve_params.items()},
+        request.up_to_step_key,
+        request.from_run_id,
+        request.from_step_key,
+    )
+
+
+def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tuple[object, ...]:
+    return (
+        arguments.project,
+        graph.name,
+        arguments.workflow_version_id,
+        {
+            name: dict(params)
+            for name, params in build_run_solve_params(arguments.solve_params).items()
+        },
+        validate_stop_key(graph, arguments.up_to),
+        arguments.start.from_run_id,
+        arguments.start.step_key,
+    )
+
+
+def _find_run_already_held(idempotency_key: str | None) -> WorkflowRunRecord | None:
+    """The run a key already holds, read before the values are resolved. A ``NetworkRef``
+    with no version pins whatever is current when it is resolved, so resolving first makes a
+    retry look like a different request once the network has moved on."""
+    if idempotency_key is None:
+        return None
+    return get_workflow_run_store().find_by_idempotency_key(idempotency_key)
+
+
+def _build_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[str, object]:
+    if arguments.workflow_version_id is None:
+        return build_run_values(graph, arguments.values)
+    return build_stored_run_values(graph, arguments.values)
 
 
 def _validate_project(project: object) -> str:

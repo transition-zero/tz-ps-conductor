@@ -82,13 +82,21 @@ from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.series_values import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
 from tests.steps.solve_processes import *  # noqa: F401, F403
+from tests.steps.stored_workflows import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403
 from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403
+from tests.steps.workflow_calculate import *  # noqa: F401, F403
+from tests.steps.workflow_constraints import *  # noqa: F401, F403
+from tests.steps.workflow_loop_tests import *  # noqa: F401, F403
+from tests.steps.workflow_network_variables import *  # noqa: F401, F403
+from tests.steps.workflow_run_from import *  # noqa: F401, F403
 from tests.steps.workflow_run_graph import *  # noqa: F401, F403
 from tests.steps.workflow_run_reads import *  # noqa: F401, F403
 from tests.steps.workflow_runs import *  # noqa: F401, F403
+from tests.steps.workflow_runs_over_http import *  # noqa: F401, F403
+from tests.steps.workflow_ten_years_in_the_service import *  # noqa: F401, F403
 from tests.steps.write_preconditions import *  # noqa: F401, F403
 
 scenarios("features")

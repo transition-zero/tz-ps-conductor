@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, SeriesIdentity, VersionId
+from tz_ps_models import NetworkKey, SeriesIdentity, VersionId, WorkflowKey
 
 
 class NetworkNotFoundError(KeyError):
@@ -42,7 +42,10 @@ class RunValuesNotKeptError(RuntimeError):
 
 
 class VersionNotFoundError(KeyError):
-    def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
+    """``key`` names a network or a stored workflow: one fact has one slug, so a
+    workflow's missing version is reported as a network's is (decision 6 of #1438)."""
+
+    def __init__(self, key: NetworkKey | WorkflowKey, version_id: VersionId) -> None:
         super().__init__(
             f"no version {version_id!r} for project {key.project!r}, name {key.name!r}"
         )
@@ -62,6 +65,38 @@ class VersionConflictError(RuntimeError):
         super().__init__(
             f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
             f"to {found!r} while the write was being prepared"
+        )
+        self.key = key
+        self.expected = expected
+        self.found = found
+
+
+class WorkflowNotFoundError(KeyError):
+    def __init__(self, key: WorkflowKey) -> None:
+        super().__init__(f"no workflow for project {key.project!r}, name {key.name!r}")
+        self.key = key
+
+
+class WorkflowAlreadyExistsError(KeyError):
+    def __init__(self, key: WorkflowKey) -> None:
+        super().__init__(f"workflow already exists for project {key.project!r}, name {key.name!r}")
+        self.key = key
+
+
+class WorkflowChangedError(RuntimeError):
+    """Raised when a workflow moved on between the read a write derived from and the write
+    itself. The detail ends with the remedy, because milestone 4 has no frontend to write
+    one: decision 6 of #1438.
+
+    Not a KeyError, as ``VersionConflictError`` is not: both versions exist, and the write
+    is refused by a precondition.
+    """
+
+    def __init__(self, key: WorkflowKey, expected: VersionId, found: VersionId) -> None:
+        super().__init__(
+            f"the workflow {key.name!r} of the project {key.project!r} changed after you "
+            f"opened version {expected!r}; it is now at version {found!r}. Reload it, and "
+            "make the edit again."
         )
         self.key = key
         self.expected = expected
@@ -96,6 +131,18 @@ class ProjectHasNetworksError(RuntimeError):
         )
         self.name = name
         self.network_count = network_count
+
+
+class ProjectHasWorkflowsError(RuntimeError):
+    """Raised by delete() when a project still has workflows. A slug of its own, not
+    ``project-has-networks``: each must say what the client has to remove."""
+
+    def __init__(self, name: str, workflow_count: int) -> None:
+        super().__init__(
+            f"project {name!r} still has {workflow_count} workflow(s) and cannot be deleted"
+        )
+        self.name = name
+        self.workflow_count = workflow_count
 
 
 class ReservedProjectError(RuntimeError):
@@ -244,6 +291,21 @@ class WorkflowRunNotFoundError(KeyError):
 class WorkflowRunAlreadyExistsError(KeyError):
     def __init__(self, run_id: str) -> None:
         super().__init__(f"a workflow run with id {run_id!r} exists")
+        self.run_id = run_id
+
+
+class WorkflowRunInProgressError(RuntimeError):
+    """Raised when a stored workflow already has a queued or running run. Not a KeyError, as
+    ``WorkflowChangedError`` is not: the write is refused by a precondition, and both the
+    workflow and the live run exist. The detail ends with the remedy, as decision 3 of #1439
+    asks."""
+
+    def __init__(self, key: WorkflowKey, run_id: str) -> None:
+        super().__init__(
+            f"the workflow {key.name!r} of the project {key.project!r} has the run "
+            f"{run_id!r} in progress. Wait for it to end, or cancel it."
+        )
+        self.key = key
         self.run_id = run_id
 
 

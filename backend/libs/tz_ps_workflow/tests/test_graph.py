@@ -131,7 +131,8 @@ def test_read_run_graph_answers_the_graph_of_a_stored_run(plain: types.ModuleTyp
         name="raise-value",
         variables=(Variable("start", float), Variable("increment", float, default=1.0)),
         steps=(
-            StepCall("first", plain.add, (Var("start"), 1.0), ()),
+            # The stored module writes each named argument by keyword (#1438, decision 14).
+            StepCall("first", plain.add, (Var("start"),), (("amount", 1.0),)),
             ConditionStep(
                 "is-large",
                 Comparison(Output("first"), ">", 10.0),

@@ -9,9 +9,12 @@ from pydantic import MISSING, BaseModel, Field, JsonValue
 from tz_ps_workflow import (
     All,
     LoopInput,
+    LoopItem,
     Not,
     OnLimit,
     Output,
+    PassNumber,
+    Previous,
     StepDescription,
     UnknownArgumentError,
     Var,
@@ -19,12 +22,16 @@ from tz_ps_workflow import (
 )
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import (
+    Absolute,
     Comparison,
     ConditionStep,
+    Division,
     FinishCheck,
+    ForEachStep,
     LoopStep,
     Step,
     StepCall,
+    Subtraction,
     Variable,
     WorkflowGraph,
     bind_arguments,
@@ -43,6 +50,7 @@ _FINISH_CHECK_PLACE: Final = "a finished-when test"
 class WorkflowVariable(BaseModel):
     name: str
     type: str
+    framework: str | MISSING = MISSING
     default: JsonValue | MISSING = MISSING
 
 
@@ -70,6 +78,14 @@ class WorkflowLoopUntilNode(BaseModel):
     body: list[WorkflowNode]
 
 
+class WorkflowForEachNode(BaseModel):
+    kind: Literal["for_each"]
+    id: str
+    start: JsonValue | MISSING = MISSING
+    items: JsonValue
+    body: list[WorkflowNode]
+
+
 class WorkflowFinishedWhenNode(BaseModel):
     kind: Literal["finished_when"]
     condition: JsonValue
@@ -77,7 +93,11 @@ class WorkflowFinishedWhenNode(BaseModel):
 
 
 WorkflowNode = Annotated[
-    WorkflowStepNode | WorkflowConditionNode | WorkflowLoopUntilNode | WorkflowFinishedWhenNode,
+    WorkflowStepNode
+    | WorkflowConditionNode
+    | WorkflowLoopUntilNode
+    | WorkflowForEachNode
+    | WorkflowFinishedWhenNode,
     Field(discriminator="kind"),
 ]
 
@@ -157,6 +177,8 @@ class _NodeBuilder:
                 return self._build_condition_node(item)
             case LoopStep():
                 return self._build_loop_until_node(item)
+            case ForEachStep():
+                return self._build_for_each_node(item, read_by_default)
             case FinishCheck():
                 return _build_finished_when_node(item)
             case _:
@@ -190,6 +212,19 @@ class _NodeBuilder:
             max_passes=_build_form_value(loop.max_passes, f"the loop {loop.step_id!r}"),
             on_limit=loop.on_limit,
             body=self.build_block(loop.body, LoopInput()),
+        )
+
+    def _build_for_each_node(
+        self, loop: ForEachStep, read_by_default: object
+    ) -> WorkflowForEachNode:
+        place = f"the loop {loop.step_id!r}"
+        is_start_by_default = loop.start == read_by_default
+        return WorkflowForEachNode(
+            kind="for_each",
+            id=loop.step_id,
+            start=MISSING if is_start_by_default else _build_form_value(loop.start, place),
+            items=_build_form_value(loop.items, place),
+            body=self.build_block(loop.steps, LoopInput()),
         )
 
 
@@ -241,6 +276,7 @@ def _build_variable(variable: Variable) -> WorkflowVariable:
     return WorkflowVariable(
         name=variable.name,
         type=variable.value_type.__name__,
+        framework=MISSING if variable.framework is None else variable.framework,
         default=_build_form_value(variable.default, place) if variable.has_default else MISSING,
     )
 
@@ -253,8 +289,14 @@ def _build_step_description(step: StepDescription) -> WorkflowStepDescription:
 
 def _build_form_value(value: object, place: str) -> JsonValue:
     match value:
-        case Var() | Output() | LoopInput():
+        case Var() | Output() | LoopInput() | LoopItem():
             return _build_reference(value)
+        case PassNumber():
+            return {"$pass_number": {}}
+        case Previous():
+            return {"$previous": _build_reference(value.reference)}
+        case Subtraction() | Division() | Absolute():
+            return _build_arithmetic(value, place)
         case Set() | Add() | Scale():
             return {_CHANGE_KEYS[type(value)]: _build_form_value(value.value, place)}
         case Comparison() | All() | AnyOf() | Not():
@@ -263,7 +305,7 @@ def _build_form_value(value: object, place: str) -> JsonValue:
             return _build_plain_value(value, place)
 
 
-def _build_reference(reference: Var | Output | LoopInput) -> JsonValue:
+def _build_reference(reference: Var | Output | LoopInput | LoopItem) -> JsonValue:
     match reference:
         case Var():
             return {"$var": reference.name}
@@ -271,6 +313,22 @@ def _build_reference(reference: Var | Output | LoopInput) -> JsonValue:
             return {"$output": reference.step_id, "attributes": list(reference.attributes)}
         case LoopInput():
             return {"$loop_input": {}}
+        case LoopItem():
+            return {"$loop_item": {}}
+
+
+def _build_arithmetic(arithmetic: Subtraction | Division | Absolute, place: str) -> JsonValue:
+    match arithmetic:
+        case Subtraction():
+            return {"$subtract": _build_operands(arithmetic, place)}
+        case Division():
+            return {"$divide": _build_operands(arithmetic, place)}
+        case Absolute():
+            return {"$abs": _build_form_value(arithmetic.value, place)}
+
+
+def _build_operands(arithmetic: Subtraction | Division, place: str) -> JsonValue:
+    return [_build_form_value(side, place) for side in (arithmetic.left, arithmetic.right)]
 
 
 def _build_condition(condition: Comparison | All | AnyOf | Not, place: str) -> JsonValue:

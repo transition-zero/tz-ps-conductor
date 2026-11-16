@@ -16,6 +16,7 @@ class ParsedVariable:
     node: ast.arg
     value_type: type
     default: object
+    framework: str | None = None
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,17 @@ class ParsedLoop:
 
 
 @dataclass(frozen=True)
+class ParsedForEach:
+    """``pass_name`` names the pass function that holds the loop's body."""
+
+    node: ast.Call
+    loop_id: str
+    pass_name: str
+    start: object
+    items: object
+
+
+@dataclass(frozen=True)
 class ParsedCondition:
     node: ast.If
     condition_id: str
@@ -54,7 +66,9 @@ class ParsedStopTest:
     value: object
 
 
-ParsedStatement: TypeAlias = ParsedStep | ParsedLoop | ParsedCondition | ParsedStopTest
+ParsedStatement: TypeAlias = (
+    ParsedStep | ParsedLoop | ParsedForEach | ParsedCondition | ParsedStopTest
+)
 
 
 @dataclass(frozen=True)

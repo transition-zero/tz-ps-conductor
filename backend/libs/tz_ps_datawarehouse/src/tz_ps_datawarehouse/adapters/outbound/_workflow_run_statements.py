@@ -23,9 +23,16 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import Insert as PostgresqlInsert
 from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
-from tz_ps_models import StepRecord, StepStatus, WorkflowRunRecord, WorkflowRunStatus
+from tz_ps_models import (
+    StepRecord,
+    StepStatus,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
 
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    serialize_item,
     serialize_solve_params,
     serialize_steps,
     serialize_values,
@@ -34,8 +41,25 @@ from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter
 
 _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNING.value)
 
+LIVE_RUN_OF_A_STORED_WORKFLOW: Final = (
+    "status IN ("
+    + ", ".join(f"'{status}'" for status in _LIVE_STATUSES)
+    + ") AND workflow_version_id IS NOT NULL"
+)
+"""The rows that the guard of one live run for each stored workflow covers, as the WHERE
+clause of a partial unique index. Both databases write the same text, so the index and
+``build_live_run_of_workflow_query`` cannot drift apart."""
+
 # Each field of a step but started_at, which keeps the time the step first started.
-_REPLACED_STEP_FIELDS: Final = ("status", "finished_at", "error_type", "error_message", "detail")
+_REPLACED_STEP_FIELDS: Final = (
+    "status",
+    "finished_at",
+    "error_type",
+    "error_message",
+    "detail",
+    "item",
+    "reused_from_run_id",
+)
 
 type UpsertInsert = PostgresqlInsert | SqliteInsert
 
@@ -62,15 +86,20 @@ class WorkflowRunStatements:
         self._serialize_time = serialize_time
         self._build_upsert = build_upsert
 
-    def build_run_insert(self, run: WorkflowRunRecord) -> Insert:
+    def build_run_insert(self, run: WorkflowRunRecord, idempotency_key: str | None) -> Insert:
         return self._runs.insert().values(
+            idempotency_key=idempotency_key,
             run_id=run.run_id,
             project=run.request.project,
             workflow_name=run.request.workflow_name,
+            workflow_version_id=run.request.workflow_version_id,
             code_hash=run.request.code_hash,
             values_json=serialize_values(run.request.values),
             steps_json=serialize_steps(run.request.steps),
             solve_params_json=serialize_solve_params(run.request.solve_params),
+            up_to_step_key=run.request.up_to_step_key,
+            from_run_id=run.request.from_run_id,
+            from_step_key=run.request.from_step_key,
             status=run.status.value,
             created_at=self._serialize_time(run.created_at),
             executor_id=run.executor_id,
@@ -78,6 +107,25 @@ class WorkflowRunStatements:
 
     def build_run_query(self, run_id: str) -> Select[Any]:
         return select(self._runs).where(self._runs.c.run_id == run_id)
+
+    def build_claimed_run_query(self, idempotency_key: str) -> Select[Any]:
+        return select(self._runs).where(self._runs.c.idempotency_key == idempotency_key)
+
+    def build_live_run_of_workflow_query(self, request: WorkflowRunRequest) -> Select[Any]:
+        """The live run that the guard of one live run for each stored workflow refuses a
+        second run against. It answers no row for a request that names no workflow version."""
+        runs = self._runs
+        return (
+            select(runs.c.run_id)
+            .where(
+                runs.c.project == request.project,
+                runs.c.workflow_name == request.workflow_name,
+                runs.c.workflow_version_id.is_not(None),
+                runs.c.status.in_(_LIVE_STATUSES),
+            )
+            .order_by(runs.c.created_at, runs.c.run_id)
+            .limit(1)
+        )
 
     def build_steps_query(self, run_id: str) -> Select[Any]:
         steps = self._steps
@@ -122,6 +170,19 @@ class WorkflowRunStatements:
     def build_cancel_request(self, run_id: str) -> Update:
         return self._build_run_update(run_id, {"is_cancel_requested": True})
 
+    def build_unheld_cancel(self, run_id: str, since: float) -> Update:
+        """Ends a live run that no executor with a beat at or after ``since`` holds, so a
+        cancel of a run no process reads is not left waiting for one."""
+        runs, beats = self._runs, self._heartbeats
+        has_a_live_owner = exists().where(
+            beats.c.executor_id == runs.c.executor_id, beats.c.beat_at >= since
+        )
+        ended = {
+            "status": WorkflowRunStatus.CANCELLED.value,
+            "finished_at": self._build_now(),
+        }
+        return self._build_run_update(run_id, ended, ~has_a_live_owner)
+
     def build_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> Update:
         return self._build_held_update(run_id, held_by, {"executor_id": executor_id, "note": None})
 
@@ -161,6 +222,9 @@ class WorkflowRunStatements:
             .order_by(heartbeats.c.executor_id)
         )
 
+    def build_beat_delete(self, executor_id: str) -> Delete:
+        return delete(self._heartbeats).where(self._heartbeats.c.executor_id == executor_id)
+
     def build_beats_delete(self, before: float) -> Delete:
         return delete(self._heartbeats).where(self._heartbeats.c.beat_at < before)
 
@@ -171,6 +235,8 @@ class WorkflowRunStatements:
         # A project left None is skipped, not compared: `== None` renders as IS NULL.
         if filter.project is not None:
             columns.append(self._runs.c.project == filter.project)
+        if filter.workflow_name is not None:
+            columns.append(self._runs.c.workflow_name == filter.workflow_name)
         if filter.is_latest_of_each_workflow:
             columns.extend(self._build_latest_of_each_workflow())
         return columns
@@ -214,6 +280,7 @@ class WorkflowRunStatements:
             **step.model_dump(mode="json"),
             "started_at": self._serialize_time(step.started_at),
             "finished_at": None if finished_at is None else self._serialize_time(finished_at),
+            "item": serialize_item(step.item),
         }
 
     def _build_now(self) -> object:

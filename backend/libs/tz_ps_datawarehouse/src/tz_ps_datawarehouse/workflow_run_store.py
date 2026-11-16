@@ -22,6 +22,7 @@ class WorkflowRunFilter(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: str | None = None
+    workflow_name: str | None = None
     is_latest_of_each_workflow: bool = False
 
 
@@ -30,11 +31,41 @@ class WorkflowRunStore(Protocol):
     created."""
 
     def create(
-        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+        self,
+        run_id: str,
+        request: WorkflowRunRequest,
+        *,
+        executor_id: str,
+        idempotency_key: str | None = None,
     ) -> WorkflowRunRecord:
-        """Records the run as queued, run by ``executor_id``. Raises
-        WorkflowRunAlreadyExistsError for a run id that the store holds, and NulCharacterError,
-        writing nothing, when ``run_id`` or ``executor_id`` holds the NUL character."""
+        """Records the run as queued, run by ``executor_id``, and answers the record the store
+        now holds for it. Raises WorkflowRunAlreadyExistsError for a run id that the store
+        holds, and NulCharacterError, writing nothing, when ``run_id``, ``executor_id`` or
+        ``idempotency_key`` holds the NUL character.
+
+        A request that names a workflow version is a run of a stored workflow, and one stored
+        workflow has one live run: a second one raises WorkflowRunInProgressError, naming the
+        live run, and writes nothing. A request that names no version takes no guard.
+
+        ``idempotency_key`` lets a client retry a start it never got an answer for without
+        running twice. An implementer must guarantee:
+
+        - key None — always a fresh run, and nothing recorded against any key.
+        - key "" — raises EmptyIdempotencyKeyError. That is what an unset or defaulted config
+          value looks like, and claiming it would collapse unrelated starts onto one run. A
+          caller wanting no deduplication passes None.
+        - key unseen — a fresh run, with the key recorded in the same atomic step as the run.
+          Two concurrent claims on one key must not both create.
+        - key seen, same ``request`` — the run the key holds, however it ended, and no second
+          run. It is answered before the guard above, so a retry of a stored workflow's start
+          is not refused as a second live run.
+        - key seen, different ``request`` — raises IdempotencyConflictError."""
+        ...
+
+    def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
+        """The run a key already holds, or None when the key is unseen. A caller checks this
+        before it resolves a request, because resolution can change between a start and its
+        retry: a ``NetworkRef`` with no version pins whatever is current at that moment."""
         ...
 
     def get(self, run_id: str) -> WorkflowRunRecord: ...
@@ -74,17 +105,21 @@ class WorkflowRunStore(Protocol):
         NUL character."""
         ...
 
-    def record_cancel_request(self, run_id: str) -> RecordResult:
-        """Marks a live run to stop before its next step. A run that has ended is left as it
-        is, and the answer is CONFLICT."""
+    def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        """Cancels a live run: it is marked to stop before its next step, and ended as
+        cancelled at once when no executor with a beat at or after ``since`` holds it. The
+        mark is written first, so a process that reads the run between the two writes stops
+        anyway. ``since`` is the take-over limit, so a run whose process stopped does not wait
+        for one that will never read the mark. A run that has ended is left as it is, and the
+        answer is CONFLICT."""
         ...
 
     def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
     ) -> RecordResult:
         """Ends a live run that ``held_by`` still runs. A process that another took the run from
-        gets CONFLICT. No recorded end is ever replaced. ``note`` says why a run failed before
-        any step could. Raises ValueError when ``status`` is not an end, and NulCharacterError
+        gets CONFLICT. No recorded end is ever replaced. ``note`` says why a run failed where no
+        step's row says it. Raises ValueError when ``status`` is not an end, and NulCharacterError
         when ``note`` holds the NUL character, writing nothing either way."""
         ...
 
@@ -108,8 +143,15 @@ class AsyncWorkflowRunStore(Protocol):
     """Each method keeps the contract that ``WorkflowRunStore`` documents for its namesake."""
 
     async def create(
-        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+        self,
+        run_id: str,
+        request: WorkflowRunRequest,
+        *,
+        executor_id: str,
+        idempotency_key: str | None = None,
     ) -> WorkflowRunRecord: ...
+
+    async def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None: ...
 
     async def get(self, run_id: str) -> WorkflowRunRecord: ...
 
@@ -127,7 +169,7 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult: ...
 
-    async def record_cancel_request(self, run_id: str) -> RecordResult: ...
+    async def record_cancel(self, run_id: str, since: float) -> RecordResult: ...
 
     async def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None

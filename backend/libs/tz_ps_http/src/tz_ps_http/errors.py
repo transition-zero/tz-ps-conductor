@@ -83,3 +83,36 @@ class UnconvertibleGraphError(HttpError): ...
 
 class WorkflowRunUnreadableError(HttpError):
     """Also raised when the JSON form cannot hold a part of the run's graph."""
+
+
+class InvalidWorkflowError(HttpError):
+    """A JSON workflow the builder or a conversion refused. ``location`` is the path in
+    the document, under ``body.workflow``, so a client can point at the fault: decision 7
+    of #1438."""
+
+    def __init__(self, location: str, detail: str) -> None:
+        super().__init__(detail)
+        self.location = location
+
+
+class PreconditionRequiredError(HttpError):
+    """A write to a workflow that exists carries no ``If-Match``. #817 says one person
+    edits a workflow at a time, so there is no form of the write without one: decision 5
+    of #1438."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"a write to the workflow {name!r} carries an If-Match naming the version it "
+            "read; read the workflow, and send its version_id back"
+        )
+
+
+class WorkflowNameMismatchError(HttpError):
+    """The document names one workflow and the path another. One workflow has one name
+    everywhere: decision 8 of #1438."""
+
+    def __init__(self, in_the_path: str, in_the_document: str) -> None:
+        super().__init__(
+            f"the path names the workflow {in_the_path!r} and the document names "
+            f"{in_the_document!r}; a workflow has one name"
+        )

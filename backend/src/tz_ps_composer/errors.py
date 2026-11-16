@@ -149,3 +149,15 @@ class MeasuresNotWorkedOutError(ComposerError):
     def __init__(self, framework: str) -> None:
         super().__init__(f"the {framework} solver cannot work out the measures of a run")
         self.framework = framework
+
+
+class DerivedValuesNotSupportedError(ComposerError):
+    def __init__(self, framework: str) -> None:
+        super().__init__(f"derived values cannot be calculated on {framework} yet")
+        self.framework = framework
+
+    def __reduce__(self) -> tuple[type[DerivedValuesNotSupportedError], tuple[str]]:
+        return (type(self), (self.framework,))
+
+
+class RunValuesNotHeldError(ComposerError): ...

@@ -18,6 +18,7 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
 
+import tz_ps_workflow
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
 from fastapi.exceptions import RequestValidationError
@@ -46,7 +47,6 @@ from tz_ps_datawarehouse import (
 from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
 from tz_ps_models import (
     RESULTS_RUN_ID,
-    UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
     ComponentModel,
     ComponentSelection,
@@ -148,6 +148,7 @@ from tz_ps_composer.dependencies import (
     get_workflow_run_store,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.expression_checks import validate_constraints
 from tz_ps_composer.measures_backfill import read_measure_status
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
@@ -203,7 +204,12 @@ from tz_ps_http.results import (
     build_outputs,
     find_objective,
 )
+from tz_ps_http.segments import parse_if_match, parse_project_segment
 from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
+from tz_ps_http.workflow_run_resources import (
+    build_workflow_run_resource,
+    serialize_run_project,
+)
 
 
 def get_runner_dependency() -> Runner:
@@ -260,21 +266,6 @@ def read_check_releases() -> bool:
 
 def parse_version_query(version: str | None = Query(default=None)) -> VersionId | None:
     return VersionId(version) if version else None
-
-
-# One strong entity-tag. A weak tag, a list and `*` are refused rather than read, and so
-# is a tag starting with `@`, which VersionId reserves and no stored version holds.
-ENTITY_TAG_PATTERN = r'^"[!#-?A-~][!#-~]*"$'
-
-
-def parse_if_match(
-    if_match: Annotated[str | None, Header(pattern=ENTITY_TAG_PATTERN)] = None,
-) -> VersionId | None:
-    return None if if_match is None else VersionId(if_match[1:-1])
-
-
-def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
-    return "" if project == UNASSIGNED_PROJECT_TOKEN else project
 
 
 RunnerDep = Annotated[Runner, Depends(get_runner_dependency)]
@@ -499,7 +490,7 @@ def create_network(
     network.timesteps = body.timesteps
     network.description = body.description
     network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
-    network.model.validate_constraints()
+    validate_constraints(network.model)
     owner.save_network(network, title="create network", description=_build_request_note(request))
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
@@ -4025,19 +4016,21 @@ def _build_failure_reason(outcome: Outcome) -> str:
     description=(
         "One page of the workflow runs that name the project, newest first. A run keeps the "
         "project name that it started with, so a name that the warehouse does not hold lists "
-        "the runs that name it, and a run that names no project is in no list."
+        "the runs that name it, and a run that names no project is in no list. `workflow` "
+        "keeps the runs of one workflow of that project."
     ),
 )
 def list_workflow_runs(
     project: ProjectSegment,
     store: WorkflowRunStoreDep,
+    workflow: RunFilterQuery = None,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
 ) -> schemas.WorkflowRunPage:
-    project_filter = WorkflowRunFilter(project=project)
+    project_filter = WorkflowRunFilter(project=project, workflow_name=workflow)
     records = store.list(project_filter, offset=offset, limit=limit)
     return schemas.WorkflowRunPage(
-        items=[_build_workflow_run_resource(record) for record in records],
+        items=[build_workflow_run_resource(record) for record in records],
         total=store.read_count(project_filter),
         limit=limit,
         offset=offset,
@@ -4069,7 +4062,31 @@ def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schem
 def get_workflow_run(
     run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep
 ) -> schemas.WorkflowRun:
-    return _build_workflow_run_resource(store.get(run_id))
+    return build_workflow_run_resource(store.get(run_id))
+
+
+@router.post(
+    "/workflow-runs/{id}/cancel",
+    operation_id="cancel_workflow_run",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.WorkflowRun,
+    responses=schemas.build_problem_responses(404),
+    tags=["workflow-runs"],
+    description=(
+        "Cancel a queued or running workflow run. The run stops before its next step, and "
+        "the solve it runs now, if any, stops within a second or so, which is why the "
+        "answer is 202. A run that no live process holds reads `cancelled` at once, so a "
+        "run waiting for a process with its step package does not hold its workflow. "
+        "Cancelling a run that has ended changes nothing."
+    ),
+)
+def cancel_workflow_run(
+    run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep
+) -> schemas.WorkflowRun:
+    # Through the module: this file's own `get_workflow_run` is the read route, which the
+    # contract's operation id names.
+    tz_ps_workflow.get_workflow_run(run_id).cancel()
+    return build_workflow_run_resource(store.get(run_id))
 
 
 @router.get(
@@ -4079,9 +4096,9 @@ def get_workflow_run(
     responses={**schemas.build_problem_responses(404, 422), **_NOT_MODIFIED},
     tags=["workflow-runs"],
     description=(
-        "One page of the steps and the loops that the run started, in the order that the run "
-        "first recorded each. The ETag is a digest of the page, so a poll with `If-None-Match` "
-        "answers 304 while nothing on the page changed."
+        "One page of the steps, the loops and the passes that the run started, in the order "
+        "that the run first recorded each. The ETag is a digest of the page, so a poll with "
+        "`If-None-Match` answers 304 while nothing on the page changed."
     ),
 )
 def list_workflow_run_steps(
@@ -4177,7 +4194,7 @@ def _build_workflow_run_graph(
     return schemas.WorkflowRunGraph(
         id=record.run_id,
         name=record.request.workflow_name,
-        project=_serialize_run_project(record),
+        project=serialize_run_project(record),
         code=code,
         workflow=build_workflow_form(graph),
         step_descriptions=build_step_descriptions(graph),
@@ -4217,31 +4234,14 @@ def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
         passes=list(loop_pass.passes),
         status=loop_pass.status,
         detail=loop_pass.detail,
-    )
-
-
-def _serialize_run_project(record: WorkflowRunRecord) -> str | None:
-    project = record.request.project
-    return None if project is None else serialize_project_name(project)
-
-
-def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowRun:
-    return schemas.WorkflowRun(
-        id=record.run_id,
-        name=record.request.workflow_name,
-        project=_serialize_run_project(record),
-        status=record.status,
-        note=record.state.note,
-        submitted_at=record.created_at,
-        started_at=record.started_at,
-        finished_at=record.finished_at,
+        item=loop_pass.item,
     )
 
 
 def _build_workflow(latest_run: WorkflowRunRecord) -> schemas.Workflow:
     name = latest_run.request.workflow_name
     assert name is not None  # the filter keeps no run that names no workflow
-    return schemas.Workflow(name=name, latest_run=_build_workflow_run_resource(latest_run))
+    return schemas.Workflow(name=name, latest_run=build_workflow_run_resource(latest_run))
 
 
 def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
@@ -4251,6 +4251,8 @@ def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
         started_at=step.started_at,
         finished_at=step.finished_at,
         detail=step.reason,
+        item=step.item,
+        reused_from_run_id=step.reused_from_run_id,
     )
 
 

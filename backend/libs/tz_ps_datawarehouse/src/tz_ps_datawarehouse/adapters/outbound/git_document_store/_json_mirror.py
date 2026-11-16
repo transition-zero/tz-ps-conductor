@@ -171,8 +171,17 @@ class NetworkMirror:
 
 class ProjectMirror:
     def __init__(self, root: Path) -> None:
+        # The git adapter, not the plain JSON one: building this finishes a pending rename,
+        # and the only move of a workflow's git ref is the one its adapter makes. With the
+        # JSON adapter the roll-forward moves the document and strands the ref.
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_rename import (
+            build_git_workflows,
+        )
+
         self._root = root
-        self._warehouse = JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
+        self._warehouse = JsonProjectWarehouse(
+            root, JsonNetworkWarehouse(root), build_git_workflows(root)
+        )
 
     @contextmanager
     def hold(self, name: str) -> Iterator[None]:

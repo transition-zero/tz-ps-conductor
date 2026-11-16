@@ -163,6 +163,7 @@ def _superseding_warehouse() -> Warehouse:
     return Warehouse(
         networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)),
         projects=real.projects,
+        workflows=real.workflows,
     )
 
 

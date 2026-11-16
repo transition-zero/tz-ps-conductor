@@ -34,7 +34,9 @@ def save_base(project: str) -> NetworkRef:
 def main(project: str, workflow_name: str, run_id_file: Path, seconds: float) -> None:
     base = save_base(project)
     workflow = (
-        Workflow(workflow_name).add_variable("base", NetworkRef).add_step("load", load, Var("base"))
+        Workflow(workflow_name)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
     )
     run = get_finished_run(workflow.run(project=project, base=base), seconds=seconds)
     run_id_file.write_text(run.run_id, encoding="utf-8")

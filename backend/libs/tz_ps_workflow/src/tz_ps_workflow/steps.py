@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import logging
 import math
 import operator
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, Final
+from typing import Annotated, ClassVar, Final
 
 from pydantic import BaseModel, ConfigDict, JsonValue
+from tz_ps_datawarehouse import IdempotencyConflictError
 from tz_ps_models import (
     AuthoringStep,
     ComponentModel,
@@ -19,18 +22,36 @@ from tz_ps_models import (
     UnpinnedNetworkError,
 )
 from tz_ps_models.values import is_series_value
+from tz_ps_runner import RunWritingResultsError, SolveRun
 
 from tz_ps_composer import ComponentHandle, Network, Project
 from tz_ps_workflow._changes import AttributeChange
-from tz_ps_workflow._engine import get_current_step
+from tz_ps_workflow._constraints import (
+    ConstraintBound,
+    build_constraint,
+    find_constraint_index,
+    get_bound,
+    get_constraint_index,
+)
+from tz_ps_workflow._engine import CurrentStep, RunCancelledError, get_current_step
+from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
-from tz_ps_workflow._solve_handovers import build_solve_handovers
+from tz_ps_workflow._solve_handovers import SolveHandovers, build_solve_handovers
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
+from tz_ps_workflow._year_steps import (
+    build_carried_copies,
+    build_network_copy,
+    get_timesteps_in_year,
+    parse_timestep_year,
+    validate_build_years_framework,
+    validate_new_components,
+)
 from tz_ps_workflow.errors import (
     AttributeHasSeriesError,
     CheckFailedError,
+    DuplicateConstraintError,
     InvalidOperandError,
     MissingArgumentError,
     SaveTargetError,
@@ -38,7 +59,12 @@ from tz_ps_workflow.errors import (
     UnsetAttributeError,
 )
 
+logger = logging.getLogger(__name__)
+
 _SAVE_TITLE: Final = "workflow save"
+
+# How often a solve step looks for a cancel of its run while it waits.
+_CANCEL_POLL_SECONDS: Final = 1.0
 
 
 @dataclass(frozen=True)
@@ -93,12 +119,12 @@ class SolveResult(FeasibilityReport):
     description="Reads one saved version of a network from its project.",
 )
 def load(version: NetworkRef) -> Network:
-    """A run pins a ``NetworkRef`` variable when it starts, so a reference with no version is
-    one written inline, which would read whatever is current when this step runs."""
+    """A run pins a network variable when it starts, so a reference with no version comes
+    from a step, and would read whatever is current when this step runs."""
     if version.version_id is None:
         raise UnpinnedNetworkError(
             f"load names {version.name!r} with no version; give it a version, or pass it in a "
-            "NetworkRef variable, which a run pins when it starts"
+            "network variable, which a run pins when it starts"
         )
     return Project.get(version.project).get_network(version.name, version_id=version.version_id)
 
@@ -145,6 +171,128 @@ def update_component(
 
 
 @step(
+    name="workflow.add_constraint",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Add constraint",
+    group="Model",
+    description="Adds a custom constraint to the network.",
+)
+def add_constraint(net: Network, name: str, expression: str, description: str = "") -> Network:
+    """The solve checks the expression, as it checks a constraint that the network holds."""
+    index = find_constraint_index(net.constraints, name)
+    if index is not None:
+        raise DuplicateConstraintError(
+            f"the network {net.name!r} holds the constraint {net.constraints[index].name!r}, and "
+            "constraint names ignore case"
+        )
+    net.constraints = [*net.constraints, build_constraint(name, expression, description)]
+    return net
+
+
+@step(
+    name="workflow.update_constraint",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Change constraint",
+    group="Model",
+    description="Sets, adds to or multiplies the number alone on one side of a custom constraint.",
+)
+def update_constraint(net: Network, name: str, bound: Set | Add | Scale) -> Network:
+    """Leaves the text outside the bound as the modeller wrote it."""
+    constraints = list(net.constraints)
+    index = get_constraint_index(constraints, name)
+    old_bound = get_bound(constraints[index], index)
+    constraints[index] = old_bound.build_changed_constraint(_calculate_bound(old_bound, bound))
+    net.constraints = constraints
+    return net
+
+
+@step(
+    name="workflow.remove_constraint",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Remove constraint",
+    group="Model",
+    description="Removes a custom constraint from the network.",
+)
+def remove_constraint(net: Network, name: str) -> Network:
+    constraints = list(net.constraints)
+    del constraints[get_constraint_index(constraints, name)]
+    net.constraints = constraints
+    return net
+
+
+@step(
+    name="workflow.list_years",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="List years",
+    group="Model",
+    description="Gives each calendar year of the network's time axis, in the order of the axis.",
+)
+def list_years(net: Network) -> tuple[int, ...]:
+    validate_build_years_framework(net.framework)
+    return tuple(dict.fromkeys(parse_timestep_year(timestep) for timestep in net.timesteps))
+
+
+@step(
+    name="workflow.slice_year",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Slice year",
+    group="Model",
+    description=(
+        "Gives a new network that holds only the timesteps of one calendar year, and no fixed "
+        "asset whose life does not include that year."
+    ),
+)
+def slice_year(net: Network, year: int) -> Network:
+    """Leaves ``net`` as it is, because the carry of the same pass reads it later."""
+    framework = validate_build_years_framework(net.framework)
+    kept = get_timesteps_in_year(net, year)
+    sliced = build_network_copy(net)
+    sliced.slice_timesteps(kept)
+    for retired in framework.list_retired_assets(sliced.model, year):
+        sliced.remove_component(retired.component_type, retired.name)
+    return sliced
+
+
+@step(
+    name="workflow.add_built_assets",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Add built assets",
+    group="Model",
+    description=(
+        "Adds to the network a fixed copy of each asset that the solve of one year built, named "
+        "for the year, with the capacity that it built and that year as its build year."
+    ),
+)
+def add_built_assets(net: Network, solved: Network, year: int) -> Network:
+    """Changes ``net`` in place. Each copy takes its series from ``net``, so it holds a value for
+    each timestep of the axis of ``net``. Adds nothing when ``net`` holds the name of a copy."""
+    framework = validate_build_years_framework(net.framework)
+    carried_assets = framework.build_carried_assets(solved.model, year)
+    copies = build_carried_copies(net, carried_assets, year)
+    validate_new_components(net, copies)
+    for copy in copies:
+        net.add_component(copy)
+    return net
+
+
+@step(
+    name="workflow.calculate",
+    version=1,
+    label="Calculate",
+    group="Calculate",
+    description="Works out one number from an expression over a solved network.",
+)
+def calculate(net: Network, expression: Annotated[str, OneNumberOver("net")]) -> float:
+    return calculate_one_number(net, expression)
+
+
+@step(
     name="workflow.solve",
     version=1,
     label="Solve",
@@ -167,19 +315,31 @@ async def solve(
     solve_params = await asyncio.to_thread(
         build_step_solve_params, current.solve_params, net.framework_name, params or {}
     )
-    run = await asyncio.to_thread(
+    run_id, outcome = await _run_solve(net, handovers, solve_params)
+    return await asyncio.to_thread(
+        _build_solve_result, run_id, outcome, handovers.target, on_infeasible
+    )
+
+
+async def _run_solve(
+    net: Network, handovers: SolveHandovers, params: dict[str, JsonValue]
+) -> tuple[str, Outcome]:
+    submit = functools.partial(
         net.solve_into_handover,
         input=handovers.input,
-        target=handovers.target,
-        params=solve_params,
+        params=params,
         idempotency_key=handovers.idempotency_key,
     )
-    outcome = (await run).find_outcome()
+    try:
+        run = await asyncio.to_thread(submit, target=handovers.target)
+    except IdempotencyConflictError:
+        # A process from before a solve's target named run values submitted this step's run.
+        run = await asyncio.to_thread(submit, target=handovers.target_without_run_values)
+    await _solve_unless_cancelled(run, get_current_step())
+    outcome = run.find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
-    return await asyncio.to_thread(
-        _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
-    )
+    return run.run_id, outcome
 
 
 @step(
@@ -205,6 +365,44 @@ def save(
     if as_new_network is not None and as_new_version_of is None:
         return _save_as_new_network(net, as_new_network, title, authored_by)
     raise SaveTargetError("save takes exactly one of as_new_version_of and as_new_network")
+
+
+async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
+    """Waits for the network run, and cancels it when the workflow run is cancelled, so a
+    cancel does not wait out a long solve (decision 6 of #1439)."""
+    solving = asyncio.ensure_future(_run_to_its_end(run))
+    try:
+        while True:
+            await asyncio.wait({solving}, timeout=_CANCEL_POLL_SECONDS)
+            if solving.done():
+                await solving
+                return
+            if await asyncio.to_thread(current.is_cancel_requested):
+                await _cancel_the_solve(solving, run, current.step_key)
+                return
+    finally:
+        # ``asyncio.wait`` does not stop the task it watches, so a cancel of this step from
+        # outside, such as a take-over, would leave the solve task polling the runner.
+        solving.cancel()
+
+
+async def _cancel_the_solve(solving: Awaitable[None], run: SolveRun, step_key: str) -> None:
+    """Cancels the network run and raises, so the step reads cancelled and the run ends
+    cancelled. A solve that began to write its results refuses the cancel and runs to its
+    end, which decision 6 of #1439 keeps: its result stands, and the run stops before the
+    next step."""
+    try:
+        await asyncio.to_thread(run.cancel)
+    except RunWritingResultsError:
+        logger.info("run %r began to write its results, so the cancel lets it end", run.run_id)
+        await solving
+        return
+    await solving
+    raise RunCancelledError(f"the run was cancelled while the step {step_key!r} was solving")
+
+
+async def _run_to_its_end(run: SolveRun) -> None:
+    await run
 
 
 def _build_solve_result(
@@ -258,15 +456,33 @@ def _build_changed_value(
     return _OPERATIONS[type(changed)](held, _get_operand(changed))
 
 
+def _calculate_bound(old_bound: ConstraintBound, changed: AttributeChange) -> float:
+    operand = _get_operand(changed)
+    if isinstance(changed, Set):
+        return operand
+    bound = _OPERATIONS[type(changed)](old_bound.value, operand)
+    if not math.isfinite(bound):
+        raise InvalidOperandError(
+            f"{changed!r} gives {bound} as the bound of the constraint {old_bound.name!r}, and a "
+            "bound is a finite number"
+        )
+    return bound
+
+
 def _get_operand(changed: AttributeChange) -> float:
-    operand = changed.value
-    if (
-        isinstance(operand, bool)
-        or not isinstance(operand, int | float)
-        or not math.isfinite(operand)
-    ):
+    operand = _find_float(changed.value)
+    if operand is None or not math.isfinite(operand):
         raise InvalidOperandError(f"{changed!r} holds no finite number")
-    return float(operand)
+    return operand
+
+
+def _find_float(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    try:
+        return float(value)
+    except OverflowError:
+        return None
 
 
 def _save_as_new_version(

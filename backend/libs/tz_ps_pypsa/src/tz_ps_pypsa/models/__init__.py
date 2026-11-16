@@ -11,8 +11,8 @@ from __future__ import annotations
 from typing import Annotated, Any, TypeAlias
 
 from pydantic import Field, TypeAdapter
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, ComponentType, PortFamily
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import (
     CurveSupport,
     FieldReference,

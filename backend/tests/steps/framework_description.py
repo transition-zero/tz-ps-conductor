@@ -11,7 +11,6 @@ import yaml
 from httpx import Response
 from jsonschema import Draft202012Validator
 from pytest_bdd import given, parsers, then, when
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -25,6 +24,7 @@ from tz_ps_models import (
     StandardType,
     ValueType,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_pypsa.registry import load_registry_document
 from tz_ps_testing.paths import REPOSITORY
 

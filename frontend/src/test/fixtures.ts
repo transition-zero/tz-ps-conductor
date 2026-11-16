@@ -277,8 +277,10 @@ export function workflowRun(
 		id,
 		name: "raise-gas",
 		project: "Demo",
+		workflow_version_id: null,
 		status: "running",
 		note: null,
+		is_cancel_requested: false,
 		submitted_at: "2026-11-20T09:00:00Z",
 		started_at: "2026-11-20T09:00:01Z",
 		finished_at: null,
@@ -309,7 +311,7 @@ export function workflowRunGraph(
 		workflow: {
 			name: "raise-gas",
 			variables: [
-				{ name: "base", type: "NetworkRef" },
+				{ name: "base", type: "NetworkRef", framework: "pypsa" },
 				{ name: "step_mw", type: "float", default: 20.0 },
 				{ name: "max_passes", type: "int", default: 10 },
 			],
@@ -417,6 +419,8 @@ export function workflowRunStep(
 		started_at: "2026-11-20T09:00:02Z",
 		finished_at: "2026-11-20T09:00:03Z",
 		detail: null,
+		item: null,
+		reused_from_run_id: null,
 		...overrides,
 	};
 }
@@ -452,6 +456,7 @@ export function workflowRunPass(
 		passes,
 		status: "succeeded",
 		detail: null,
+		item: null,
 		...overrides,
 	};
 }
@@ -896,6 +901,12 @@ export function capabilities(
 			is_available: true,
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
+		},
+		workflow_runs: {
+			is_available: true,
+			reason: "configured",
+			detail:
+				"This server shows workflow runs, and starts them with the steps that it installs.",
 		},
 	};
 }

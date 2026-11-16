@@ -1,18 +1,14 @@
 import logging
-from collections.abc import Sequence
 from functools import cache
 from typing import Any
 
-from tz_ps_expressions import ValueLookup
 from tz_ps_models import (
+    CarriedAsset,
+    ComponentKey,
     ComponentModel,
     ComponentType,
-    ConstraintProblem,
     ConstraintVocabulary,
-    CustomConstraint,
-    DerivedValue,
     NetworkModel,
-    QuantityMatchCount,
     RunMethod,
     SolveOptions,
     StandardType,
@@ -25,15 +21,11 @@ from tz_ps_pypsa._constants import (
     FRAMEWORK_NAME,
     SNAPSHOT_WEIGHTING_NAMES,
 )
-from tz_ps_pypsa.constraint_check import (
-    list_constraint_problems,
-    list_derived_problems,
-    list_quantity_match_counts,
-)
-from tz_ps_pypsa.constraint_forms import NetworkLookup
+from tz_ps_pypsa.build_years import build_carried_assets, list_retired_assets
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
+from tz_ps_pypsa.network_lookup import NetworkLookup
 from tz_ps_pypsa.parameters import list_parameter_types
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
 
@@ -78,23 +70,21 @@ class PyPSAFramework(Framework):
     def constraint_vocabulary(self) -> ConstraintVocabulary:
         return build_constraint_vocabulary()
 
-    def check_constraints(
-        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
-    ) -> list[ConstraintProblem]:
-        return list_constraint_problems(network, constraints)
-
-    def list_derived_value_problems(
-        self, network: NetworkModel, derived_values: Sequence[DerivedValue]
-    ) -> list[ConstraintProblem]:
-        return list_derived_problems(network, derived_values)
-
-    def find_value_lookup(self, network: NetworkModel) -> ValueLookup:
+    def find_value_lookup(self, network: NetworkModel | None) -> NetworkLookup:
         return NetworkLookup(network)
 
-    def count_constraint_matches(
-        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
-    ) -> list[QuantityMatchCount]:
-        return list_quantity_match_counts(network, constraints)
+    def find_constraint_lookup(self, network: NetworkModel | None) -> NetworkLookup:
+        return NetworkLookup(network)
+
+    @property
+    def supports_build_years(self) -> bool:
+        return True
+
+    def list_retired_assets(self, network: NetworkModel, year: int) -> list[ComponentKey]:
+        return list_retired_assets(network, year)
+
+    def build_carried_assets(self, solved: NetworkModel, year: int) -> list[CarriedAsset]:
+        return build_carried_assets(solved, year)
 
     def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
         return _list_standard_types(self.get_component_type(component_type).name)

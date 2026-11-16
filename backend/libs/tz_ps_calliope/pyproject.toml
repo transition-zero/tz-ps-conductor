@@ -10,7 +10,6 @@ dependencies = [
     "pandas>=3.0.5",
     "pydantic>=2.12",
     "pyyaml>=6",
-    "tz-ps-expressions",
     "tz-ps-models",
 ]
 
@@ -18,8 +17,10 @@ dependencies = [
 [project.entry-points."tz_ps_composer.frameworks"]
 tz-ps-calliope = "tz_ps_calliope:CalliopeFramework"
 
+# tz-ps-expressions is a test dependency alone: test_registry.py checks each measure the
+# registry must answer for, and the package itself knows nothing of the expressions.
 [dependency-groups]
-dev = ["numpy>=2"]
+dev = ["numpy>=2", "tz-ps-expressions"]
 
 [build-system]
 requires = ["hatchling"]

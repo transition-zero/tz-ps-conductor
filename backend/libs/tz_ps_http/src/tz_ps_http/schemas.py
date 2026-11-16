@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from pydantic import (
     AfterValidator,
@@ -18,7 +18,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import AttributeKind, find_measure
+from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -50,6 +50,7 @@ from tz_ps_models import (
 from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow.graph import NodeStatus
@@ -732,6 +733,7 @@ class Capability(BaseModel):
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
+    workflow_runs: Capability
 
 
 class NewerRelease(BaseModel):
@@ -923,11 +925,49 @@ class WorkflowRun(BaseModel):
     id: str
     name: str | None
     project: str | None
+    workflow_version_id: str | None
     status: WorkflowRunStatus
     note: str | None
+    is_cancel_requested: bool
     submitted_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+# The route expands `values` as keywords beside these three, so a value of any of these
+# names would collide and raise TypeError before any validation could answer for it.
+_RUN_KEYWORDS: Final = frozenset({"solve_params", "idempotency_key", "up_to"})
+
+
+def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    reserved = sorted(_RUN_KEYWORDS.intersection(values))
+    if reserved:
+        raise ValueError(f"a value may not be named {' or '.join(repr(n) for n in reserved)}")
+    return values
+
+
+class WorkflowRunCreate(BaseModel):
+    """``values`` holds the value of each variable of the workflow, as JSON. A variable the
+    body leaves out takes the workflow's own default. ``up_to`` names the step, the pass or
+    the loop the run stops after. ``from_run_id`` with ``from_step_key`` start the run from a
+    step of an earlier run, reusing what that run recorded before it (#1436 decision 7).
+
+    A body that leaves ``solve_params`` out reuses the earlier run's, and one that gives an
+    empty object clears them, so the two cannot share a default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    values: Annotated[dict[str, JsonValue], AfterValidator(_validate_no_reserved_value_name)] = {}
+    solve_params: dict[str, dict[str, JsonValue]] | None = None
+    up_to: str | None = None
+    from_run_id: str | None = None
+    from_step_key: str | None = None
+
+    @model_validator(mode="after")
+    def _check_the_start_is_whole(self) -> WorkflowRunCreate:
+        if (self.from_run_id is None) != (self.from_step_key is None):
+            raise ValueError("from_run_id and from_step_key are given together or not at all")
+        return self
 
 
 class WorkflowRunPage(BaseModel):
@@ -946,12 +986,88 @@ class WorkflowPage(BaseModel):
     items: list[Workflow]
 
 
+class WorkflowCopiedFrom(BaseModel):
+    project: str
+    workflow: str
+    version_id: str
+
+
+class StoredWorkflowVersion(BaseModel):
+    """One version of a stored workflow. ``author`` is always null until the service has
+    log-in: decision 9 of #1438."""
+
+    version_id: str
+    version_number: int
+    title: str
+    description: str
+    author: str | None
+    code_hash: str
+    created_at: datetime
+    parent_version_id: str | None
+    restored_from: str | None
+    copied_from: WorkflowCopiedFrom | None
+
+
+class StoredWorkflowVersionPage(BaseModel):
+    items: list[StoredWorkflowVersion]
+
+
+class StoredWorkflow(BaseModel):
+    """A stored workflow read at one version.
+
+    ``code`` is the Python module the fluent API generates, and is the source of truth.
+    ``workflow`` is that module read back into the JSON form, and is null when the stored
+    code no longer reads back, with ``unreadable_reason`` saying why: decision 11 of
+    #1438. ``code`` answers either way.
+    """
+
+    project: str
+    name: str
+    version: StoredWorkflowVersion
+    version_count: int
+    code: str
+    workflow: WorkflowForm | None
+    unreadable_reason: str | None
+
+
+class StoredWorkflowCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText
+    description: StorableText = ""
+    workflow: WorkflowForm
+
+
+class StoredWorkflowUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText
+    description: StorableText = ""
+    workflow: WorkflowForm
+
+
+class StoredWorkflowRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText | None = None
+
+
+class StoredWorkflowCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    version_id: str | None = None
+    title: StorableText | None = None
+
+
 class WorkflowRunStep(BaseModel):
     step_key: str
     status: StepStatus
     started_at: datetime
     finished_at: datetime | None
     detail: str | None
+    item: JsonValue
+    reused_from_run_id: str | None
 
 
 class WorkflowRunStepPage(BaseModel):
@@ -984,6 +1100,7 @@ class WorkflowRunPass(BaseModel):
     passes: list[int]
     status: NodeStatus
     detail: str | None
+    item: JsonValue
 
 
 class WorkflowRunNodes(BaseModel):

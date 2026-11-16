@@ -4,13 +4,17 @@ import ast
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from inspect import Parameter
-from typing import Final
+from typing import Annotated, Final, TypeIs
 
+from tz_ps_models import NetworkRef
+
+from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._function_names import FunctionNames
-from tz_ps_workflow._import_parser import FINISHED, NEXT_PASS, ImportedName
+from tz_ps_workflow._import_parser import FINISHED, FOR_EACH, NEXT_PASS, ImportedName
 from tz_ps_workflow._module_parts import ModuleParts, build_read_names
-from tz_ps_workflow._names import LOOP_INPUT_NAME
+from tz_ps_workflow._names import CURRENT_PASS_NAME, LOOP_INPUT_NAME, LOOP_ITEM_NAME
 from tz_ps_workflow._parsed import ParsedBody, ParsedPass, ParsedVariable, ParsedWorkflow
+from tz_ps_workflow._pass_read_parser import find_previous_read, parse_previous_reads
 from tz_ps_workflow._source import Positioned, Source
 from tz_ps_workflow._statement_parser import (
     BlockContext,
@@ -22,6 +26,9 @@ from tz_ps_workflow._value_parser import parse_value
 from tz_ps_workflow.errors import NotGeneratedCodeError
 
 _BUILT_IN_TYPES: Final[Mapping[str, type]] = {"bool": bool, "int": int, "float": float, "str": str}
+# NetworkRef, then OfFramework(...).
+_ANNOTATED_PART_COUNT: Final = 2
+_NETWORK_VARIABLE_TYPE: Final = 'Annotated[NetworkRef, OfFramework("<framework>")]'
 
 
 @dataclass(frozen=True)
@@ -74,22 +81,58 @@ class _BodyParse:
             workflow.statements.append(parse_statement(statement, BlockContext(names, passes)))
 
     def _parse_pass(self, function: ast.FunctionDef, passes: PassNames) -> None:
+        passes.add_read(function, self.source)
+        if passes.get_loop(function.name) == FOR_EACH:
+            self._parse_for_each_pass(function, passes)
+        else:
+            self._parse_loop_until_pass(function, passes)
+
+    def _parse_for_each_pass(self, function: ast.FunctionDef, passes: PassNames) -> None:
+        """The return type of the pass function follows from the graph, so the comparison with
+        the generated module reads it."""
+        names = self._parse_for_each_head(function)
+        *statements, last = function.body
+        parsed = tuple(
+            parse_statement(statement, BlockContext(names, passes)) for statement in statements
+        )
+        if not (isinstance(last, ast.Return) and isinstance(last.value, ast.Name)):
+            raise self.source.build_refusal(
+                last, "a pass function of for_each ends with return <the output of its last step>"
+            )
+        self.parsed.passes[function.name] = ParsedPass(function, parsed)
+
+    def _parse_for_each_head(self, function: ast.FunctionDef) -> FunctionNames:
+        _validate_no_decorator(self.source, function)
+        parameters = _list_pass_variables(self.source, function)
+        if parameters[:1] != [LOOP_ITEM_NAME]:
+            raise self.source.build_refusal(
+                function.args.args[1] if parameters else function,
+                f"a pass function of for_each takes {LOOP_ITEM_NAME} after {LOOP_INPUT_NAME}",
+            )
+        _validate_no_type_parameter(self.source, function)
+        names = self._build_names(function, parameters[1:])
+        return replace(names, is_pass=True, has_loop_item=True)
+
+    def _parse_loop_until_pass(self, function: ast.FunctionDef, passes: PassNames) -> None:
         """A pass function ends with ``return NextPass(...)``, and its stop test is an ``if``
         with no ``else`` at its top level."""
-        names = self._parse_pass_head(function, passes)
+        names = self._parse_pass_head(function)
         context = BlockContext(names, passes, can_hold_stop_test=True)
         *statements, last = function.body
-        parsed = tuple(parse_statement(statement, context) for statement in statements)
+        steps = [statement for statement in statements if not find_previous_read(statement, names)]
+        parsed = tuple(parse_statement(statement, context) for statement in steps)
         if find_returned_call(last, NEXT_PASS, names) is None:
             raise self.source.build_refusal(last, "a pass function ends with return NextPass(...)")
         self.parsed.passes[function.name] = ParsedPass(function, parsed)
 
-    def _parse_pass_head(self, function: ast.FunctionDef, passes: PassNames) -> FunctionNames:
-        passes.add_read(function, self.source)
+    def _parse_pass_head(self, function: ast.FunctionDef) -> FunctionNames:
         _validate_no_decorator(self.source, function)
-        variables = _list_pass_variables(self.source, function)
+        has_current_pass = _has_current_pass(function)
+        variables = _list_pass_variables(self.source, function)[int(has_current_pass) :]
         _validate_no_type_parameter(self.source, function)
-        names = replace(self._build_names(function, variables), is_pass=True)
+        names = self._build_names(function, variables)
+        names = replace(names, is_pass=True, has_current_pass=has_current_pass)
+        names = replace(names, previous_reads=parse_previous_reads(function, names))
         _validate_pass_returns(function, names)
         return names
 
@@ -175,27 +218,71 @@ def _list_pass_variables(source: Source, function: ast.FunctionDef) -> list[str]
     return [parameter.arg for parameter in parameters[1:]]
 
 
+def _has_current_pass(function: ast.FunctionDef) -> bool:
+    """The parameter after the loop input; its type follows from the graph, so the comparison
+    with the generated module reads it."""
+    parameters = function.args.args
+    return len(parameters) > 1 and parameters[1].arg == CURRENT_PASS_NAME
+
+
 def _parse_variable(parameter: _Parameter, names: FunctionNames) -> ParsedVariable:
-    value_type = _parse_variable_type(parameter.node, names)
+    node = parameter.node
+    if node.annotation is None:
+        raise names.build_refusal(node, f"the variable {node.arg} has no type")
+    framework = _find_network_framework(node.arg, node.annotation, names)
+    value_type = NetworkRef if framework is not None else _parse_variable_type(node, names)
     default = parameter.default
     value = Parameter.empty if default is None else parse_value(default, names)
-    return ParsedVariable(parameter.node, value_type, value)
+    return ParsedVariable(node, value_type, value, framework)
 
 
 def _parse_variable_type(parameter: ast.arg, names: FunctionNames) -> type:
     annotation = parameter.annotation
-    if annotation is None:
-        raise names.build_refusal(parameter, f"the variable {parameter.arg} has no type")
-    imported = names.find_import(annotation)
+    imported = None if annotation is None else names.find_import(annotation)
     if imported is not None and isinstance(imported.value, type):
         return imported.value
     if isinstance(annotation, ast.Name) and annotation.id in _BUILT_IN_TYPES:
         return _BUILT_IN_TYPES[annotation.id]
     raise names.build_refusal(
-        annotation,
+        annotation or parameter,
         f"the type of the variable {parameter.arg} is neither a class that the module imports "
         "nor bool, int, float or str",
     )
+
+
+def _find_network_framework(name: str, annotation: ast.expr, names: FunctionNames) -> str | None:
+    """The framework of ``Annotated[NetworkRef, OfFramework("<framework>")]``, or None for a
+    type that is not ``Annotated``."""
+    if not _is_annotated(annotation, names):
+        return None
+    framework = _find_framework_text(annotation.slice, names)
+    if framework is None:
+        message = f"the type of the network variable {name} is {_NETWORK_VARIABLE_TYPE}"
+        raise names.build_refusal(annotation, message)
+    return framework
+
+
+def _is_annotated(annotation: ast.expr, names: FunctionNames) -> TypeIs[ast.Subscript]:
+    return isinstance(annotation, ast.Subscript) and _is_import_of(
+        annotation.value, Annotated, names
+    )
+
+
+def _find_framework_text(parts: ast.expr, names: FunctionNames) -> str | None:
+    if not (isinstance(parts, ast.Tuple) and len(parts.elts) == _ANNOTATED_PART_COUNT):
+        return None
+    value_type, marker = parts.elts
+    if not (_is_import_of(value_type, NetworkRef, names) and isinstance(marker, ast.Call)):
+        return None
+    if not _is_import_of(marker.func, OfFramework, names) or marker.keywords:
+        return None
+    text = marker.args[0] if len(marker.args) == 1 else None
+    return text.value if isinstance(text, ast.Constant) and isinstance(text.value, str) else None
+
+
+def _is_import_of(node: ast.expr, value: object, names: FunctionNames) -> bool:
+    imported = names.find_import(node)
+    return imported is not None and imported.value is value
 
 
 def _validate_returns_none(source: Source, function: ast.FunctionDef) -> None:

@@ -10,8 +10,9 @@ import logging
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from pydantic import TypeAdapter, ValidationError
 from tz_ps_models import ProjectAlias, ProjectModel
@@ -40,8 +41,14 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
     build_project_current_ref,
+    has_json_project,
 )
 from tz_ps_datawarehouse.errors import CorruptRecordError, ProjectNotFoundError
+
+if TYPE_CHECKING:
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (  # noqa: E501
+        GitJsonWorkflowWarehouse,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +82,17 @@ class _ProjectMove(NamedTuple):
     commit_sha: str
     stored: StoredProject
     old_stored: StoredProject
+
+
+def build_git_workflows(root: Path) -> GitJsonWorkflowWarehouse:
+    """Built here rather than passed in, as ``ProjectMirror`` builds its own warehouses:
+    a rename being rolled forward at construction has no adapter to borrow. The import is
+    inside the call because the workflow adapter imports this package's paths."""
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (  # noqa: E501
+        GitJsonWorkflowWarehouse,
+    )
+
+    return GitJsonWorkflowWarehouse(root, partial(has_json_project, root))
 
 
 def build_intent_ref(old: str) -> str:
@@ -419,6 +437,10 @@ def _move_the_mirror(
         _json_rename.write_intent(root, intent)
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(root, path, payload, intent.new)
+        # Inside the intent, so a stop here is rolled forward with the networks.
+        workflows = build_git_workflows(root)
+        for record in workflows.list(intent.old):
+            workflows.update_project(record.key, intent.new)
         mtime_ns = mirror.save_project(project.stored)
         old_path.unlink(missing_ok=True)
         _json_rename.add_alias(root, intent)

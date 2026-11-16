@@ -12,6 +12,7 @@ from tz_ps_workflow._names import parse_python_name
 from tz_ps_workflow._parsed import (
     ParsedBody,
     ParsedCondition,
+    ParsedForEach,
     ParsedLoop,
     ParsedStatement,
     ParsedStep,
@@ -70,8 +71,12 @@ def _build_workflow(build: _Build, workflow: ParsedWorkflow) -> WorkflowGraph:
 
 
 def _add_built_variable(source: Source, variable: ParsedVariable, built: WorkflowBuilder) -> None:
+    name, default = variable.node.arg, variable.default
     with raise_builder_errors_as_refusals(source, variable.node):
-        built.add_variable(variable.node.arg, variable.value_type, default=variable.default)
+        if variable.framework is None:
+            built.add_variable(name, variable.value_type, default=default)
+        else:
+            built.add_network_variable(name, framework=variable.framework, default=default)
 
 
 def _add_built_statements(
@@ -90,6 +95,8 @@ def _add_built_statement(build: _Build, statement: ParsedStatement, block: StepB
         _add_built_condition(build, statement, block)
     elif isinstance(statement, ParsedLoop):
         _add_built_loop(build, statement, block)
+    elif isinstance(statement, ParsedForEach):
+        _add_built_for_each(build, statement, block)
     else:
         # The parse reads a stop test at the top level of a pass function alone.
         cast(LoopBody, block).set_finished_when(statement.condition, value=statement.value)
@@ -106,6 +113,27 @@ def _add_built_loop(build: _Build, loop: ParsedLoop, block: StepBlock) -> None:
     body = _build_loop_body(build, loop.pass_name)
     max_passes = cast("int | Reference", loop.max_passes)
     block.add_loop_until(loop.loop_id, body=body, max_passes=max_passes, on_limit=loop.on_limit)
+
+
+def _add_built_for_each(build: _Build, loop: ParsedForEach, block: StepBlock) -> None:
+    body = _build_for_each_body(build, loop.pass_name)
+    start, items = cast(Reference, loop.start), cast(Reference, loop.items)
+    block.add_for_each(loop.loop_id, start=start, items=items, body=body)
+
+
+def _build_for_each_body(build: _Build, pass_name: str) -> LoopBody:
+    parsed_pass = build.parsed.find_pass(pass_name)
+    if parsed_pass is None:
+        # A condition that gives the pass input stands in for an unread body, as a stop test does.
+        return LoopBody().add_condition(
+            parse_python_name(pass_name),
+            Equal(LoopInput(), LoopInput()),
+            then=Branch(),
+            otherwise=Branch(),
+        )
+    body = LoopBody()
+    _add_built_statements(build, parsed_pass.statements, body)
+    return body
 
 
 def _build_loop_body(build: _Build, pass_name: str) -> LoopBody:

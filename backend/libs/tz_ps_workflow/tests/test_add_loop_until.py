@@ -4,7 +4,6 @@ import types
 from collections.abc import Callable
 
 import pytest
-from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import (
     build_unchanged_network,
     calculate_component_count,
@@ -61,7 +60,7 @@ def pick(net: Network) -> Literal["gas", "coal"]:
 def _start_workflow() -> Workflow:
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
@@ -301,7 +300,7 @@ def test_a_variable_that_a_body_reads_must_not_take_a_keyword_of_loop_until(
 ) -> None:
     workflow = (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable(variable, float, default=1.0)
         .add_step("load", load, Var("base"))
     )

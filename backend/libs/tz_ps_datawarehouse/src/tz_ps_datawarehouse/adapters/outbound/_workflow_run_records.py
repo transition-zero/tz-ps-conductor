@@ -12,12 +12,20 @@ from tz_ps_models import (
     RecordResult,
     RequiredStep,
     StepRecord,
+    WorkflowKey,
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
+    validate_storable_text,
 )
 
 from tz_ps_datawarehouse.adapters.outbound._run_records import parse_time, parse_timestamp
+from tz_ps_datawarehouse.errors import (
+    EmptyIdempotencyKeyError,
+    IdempotencyConflictError,
+    WorkflowRunAlreadyExistsError,
+    WorkflowRunInProgressError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +37,8 @@ _SOLVE_PARAMS: Final = TypeAdapter(dict[str, dict[str, JsonValue]])
 
 _STEP_FIELDS: Final = frozenset(StepRecord.model_fields)
 
+_ITEM: Final = TypeAdapter(JsonValue)
+
 
 def serialize_values(values: Mapping[str, JsonValue]) -> str:
     return _VALUES.dump_json(dict(values)).decode()
@@ -36,6 +46,10 @@ def serialize_values(values: Mapping[str, JsonValue]) -> str:
 
 def serialize_steps(steps: tuple[RequiredStep, ...]) -> str:
     return _STEPS.dump_json(steps).decode()
+
+
+def serialize_item(item: JsonValue) -> str | None:
+    return None if item is None else _ITEM.dump_json(item).decode()
 
 
 def serialize_solve_params(solve_params: Mapping[str, Mapping[str, JsonValue]]) -> str:
@@ -47,10 +61,14 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
     request = WorkflowRunRequest(
         project=row.project,
         workflow_name=row.workflow_name,
+        workflow_version_id=row.workflow_version_id,
         code_hash=row.code_hash,
         values=_VALUES.validate_json(row.values_json),
         steps=_STEPS.validate_json(row.steps_json),
         solve_params=_SOLVE_PARAMS.validate_json(row.solve_params_json),
+        up_to_step_key=row.up_to_step_key,
+        from_run_id=row.from_run_id,
+        from_step_key=row.from_step_key,
     )
     return WorkflowRunRecord(
         run_id=row.run_id,
@@ -62,6 +80,57 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         note=row.note,
         executor_id=row.executor_id,
         is_cancel_requested=row.is_cancel_requested,
+    )
+
+
+def find_refused_create(
+    request: WorkflowRunRequest, run_id: str, *, is_run_id_held: bool, live_run_id: str | None
+) -> Exception | None:
+    """Which refusal a violated constraint on ``create`` is, read from what the store holds
+    now. The run id comes first, because the store's contract names that refusal and the
+    live-run guard must not take it over. ``None`` when neither holds: the run that blocked
+    this one ended between the insert and these reads, so the caller raises the constraint
+    failure itself rather than naming a run that was never created."""
+    if is_run_id_held:
+        return WorkflowRunAlreadyExistsError(run_id)
+    if live_run_id is None:
+        return None
+    project, name = request.project, request.workflow_name
+    assert project is not None and name is not None  # the request model refuses any other
+    return WorkflowRunInProgressError(WorkflowKey(project, name), live_run_id)
+
+
+def validate_idempotency_key(idempotency_key: str | None) -> None:
+    """An unset or defaulted config value looks like the empty string, and claiming it would
+    collapse unrelated runs onto one; a caller wanting no deduplication passes None."""
+    if idempotency_key is None:
+        return
+    if not idempotency_key:
+        raise EmptyIdempotencyKeyError
+    validate_storable_text(idempotency_key)
+
+
+def validate_claimed_run(
+    claimed: WorkflowRunRecord, request: WorkflowRunRequest, idempotency_key: str
+) -> WorkflowRunRecord:
+    """The run the key already holds, when it ran the same request. Answering the first run
+    for another request would answer for something other than what was asked for."""
+    if _build_comparable(claimed.request) != _build_comparable(request):
+        raise IdempotencyConflictError(idempotency_key)
+    return claimed
+
+
+def _build_comparable(request: WorkflowRunRequest) -> tuple[object, ...]:
+    """The request in the form the store holds it, because Python compares ``True`` equal to
+    ``1`` while the stored JSON keeps them apart."""
+    return (
+        request.project,
+        request.workflow_name,
+        request.workflow_version_id,
+        request.code_hash,
+        serialize_values(request.values),
+        serialize_steps(request.steps),
+        serialize_solve_params(request.solve_params),
     )
 
 
@@ -78,10 +147,14 @@ def parse_step_or_none(row: Row[Any]) -> StepRecord | None:
     the listing."""
     fields = {field: value for field, value in row._mapping.items() if field in _STEP_FIELDS}
     try:
-        return StepRecord.model_validate(fields)
+        return StepRecord.model_validate({**fields, "item": _parse_item(row.item)})
     except ValidationError:
         logger.error("workflow run %r has an unreadable step: %s", row.run_id, fields)
         return None
+
+
+def _parse_item(text: str | None) -> JsonValue:
+    return None if text is None else _ITEM.validate_json(text)
 
 
 def log_refused_end(

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
 import duckdb
 import pytest
 import tz_ps_models.framework as framework_registry
+from alembic import command
+from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse import (
     DuckdbLimits,
     NetworkWarehouse,
@@ -17,6 +20,8 @@ from tz_ps_datawarehouse import (
     RunRequest,
     RunStore,
 )
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_expressions import AttributeKind
@@ -54,6 +59,7 @@ from tz_ps_ports import (
     SolverDependencies,
     SolveRequest,
     SolveTask,
+    WritableBinaryStream,
 )
 from tz_ps_runner import (
     FailureReason,
@@ -68,6 +74,8 @@ from tz_ps_runner import (
     SolveError,
     SolverRegistry,
 )
+from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
 FRAMEWORK = "faux"
@@ -81,15 +89,9 @@ _GAS_P = SeriesIdentity("Generator", "gas", "p")
 _GAS_P_MAX_PU = SeriesIdentity("Generator", "gas", "p_max_pu")
 
 
-def _build_keys(prefix: str) -> HandoverKeys:
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
-    )
+INPUT_KEYS = build_handover_keys("workflow-run/run-7/load")
 
-
-INPUT_KEYS = _build_keys("workflow-run/run-7/load")
-
-TARGET_KEYS = _build_keys("workflow-run/run-7/solve")
+TARGET_KEYS = build_handover_keys("workflow-run/run-7/solve")
 
 HANDOVER_REQUEST = RunRequest(
     method="optimize",
@@ -97,15 +99,34 @@ HANDOVER_REQUEST = RunRequest(
     target=HandoverTarget(keys=TARGET_KEYS),
 )
 
+MEASURED_TARGET_KEYS = build_handover_keys_with_run_values("workflow-run/run-7/solve")
+
+MEASURED_REQUEST = HANDOVER_REQUEST.model_copy(
+    update={"target": HandoverTarget(keys=MEASURED_TARGET_KEYS)}
+)
+
+# The worker copies the object and does not read it, so any bytes stand for the parquet.
+_RUN_VALUES = b"the run values of the solve"
+
+_REVISION_BEFORE_THE_RUN_VALUES = "0016"
+
+_RUN_BEFORE = "run-before"
+
+_JOB_BEFORE = "job-before"
+
 
 class _DispatchingSolver:
-    """Dispatches gas at 30 and 40 on its first solve, and 10 more on each solve after."""
+    """Dispatches gas at 30 and 40 on its first solve, and 10 more on each solve after, and
+    writes run values as a solver does."""
 
     framework = FRAMEWORK
 
-    def __init__(self, failure: FailureReason | None = None) -> None:
+    def __init__(
+        self, failure: FailureReason | None = None, run_values: bytes | None = _RUN_VALUES
+    ) -> None:
         self.requests: list[SolveRequest] = []
         self._failure = failure
+        self._run_values = run_values
 
     def is_provisioned(self) -> bool:
         return True
@@ -115,6 +136,10 @@ class _DispatchingSolver:
         if self._failure is not None:
             raise SolveError(self._failure, detail="no feasible dispatch")
         extra = 10.0 * (len(self.requests) - 1)
+        run_values = request.output_handover.run_values
+        if run_values is not None and self._run_values is not None:
+            with run_values.open_for_write() as stream:
+                stream.write(self._run_values)
         return write_solved_handover(
             request.output_handover,
             metadata={OBJECTIVE: 1500.0, SOLVE_TIME: 2.5},
@@ -333,7 +358,7 @@ class TestASolveFromAHandoverIntoAHandover:
         self, solving: _Solving, space: HandoverSpace
     ) -> None:
         solving.runner.solve(HANDOVER_REQUEST)
-        later_keys = _build_keys("workflow-run/run-7/solve-again")
+        later_keys = build_handover_keys("workflow-run/run-7/solve-again")
 
         solving.runner.solve(
             RunRequest(
@@ -347,7 +372,142 @@ class TestASolveFromAHandoverIntoAHandover:
         assert _read_rows(later) == {_GAS_P: [40.0, 50.0], _GAS_P_MAX_PU: [0.1, 0.2]}
 
 
+def _read_object(store: ObjectStore, key: ObjectKey | None) -> bytes:
+    assert key is not None
+    with store.open_for_read_seekable(key) as stream:
+        return stream.read()
+
+
+def _write_earlier_run_values(store: ObjectStore) -> ObjectKey:
+    key = MEASURED_TARGET_KEYS.run_values
+    assert key is not None
+    with store.open_for_write(key) as stream:
+        stream.write(b"the run values of an earlier write")
+    return key
+
+
+class TestASolveIntoATargetThatNamesRunValues:
+    def test_the_target_holds_the_run_values_that_the_solve_wrote(
+        self, solving: _Solving, handover_store: ObjectStore
+    ) -> None:
+        solving.runner.solve(MEASURED_REQUEST)
+
+        assert _read_object(handover_store, MEASURED_TARGET_KEYS.run_values) == _RUN_VALUES
+
+    def test_a_solve_that_wrote_no_run_values_leaves_the_target_with_none(
+        self,
+        run_store: RunStore,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        space: HandoverSpace,
+        input_handover: NetworkHandover,
+        handover_store: ObjectStore,
+    ) -> None:
+        # Arrange
+        key = _write_earlier_run_values(handover_store)
+        solver = _DispatchingSolver(run_values=None)
+        runner = _solving(run_store, networks, projects, space, solver).runner
+
+        # Act
+        run_id = runner.solve(MEASURED_REQUEST)
+
+        # Assert
+        assert runner.get_status(run_id) is JobStatus.SUCCEEDED
+        assert not handover_store.exists(key)
+
+
+class _RunValuesRefusingStore(InMemoryObjectStore):
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        if key == MEASURED_TARGET_KEYS.run_values:
+            raise OSError("disk full")
+        with super().open_for_write(key) as stream:
+            yield stream
+
+
+class TestATargetWhoseRunValuesAreNotWritten:
+    @pytest.fixture
+    def handover_store(self) -> ObjectStore:
+        return _RunValuesRefusingStore()
+
+    def test_the_target_is_discarded(self, solving: _Solving, handover_store: ObjectStore) -> None:
+        solving.runner.solve(MEASURED_REQUEST)
+
+        assert not handover_store.exists(MEASURED_TARGET_KEYS.topology)
+
+    def test_the_run_fails_as_a_storage_error(self, solving: _Solving) -> None:
+        run_id = solving.runner.solve(MEASURED_REQUEST)
+
+        outcome = solving.runner.find_outcome(run_id)
+        assert outcome is not None
+        assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+
+
+def _insert_handover_run_at_0016(database_url: str) -> None:
+    configuration = build_migration_config()
+    configuration.set_main_option("sqlalchemy.url", database_url)
+    command.upgrade(configuration, _REVISION_BEFORE_THE_RUN_VALUES)
+    with create_engine(database_url).begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
+                "input_series_key, target_kind, target_topology_key, target_series_key, "
+                "solve_params_json, created_at) VALUES (:run_id, 'handover', :framework, "
+                ":input_topology, :input_series, 'handover', :target_topology, :target_series, "
+                "'{}', '2020-01-01T00:00:00+00:00')"
+            ),
+            {
+                "run_id": _RUN_BEFORE,
+                "framework": FRAMEWORK,
+                "input_topology": INPUT_KEYS.topology,
+                "input_series": INPUT_KEYS.series,
+                "target_topology": TARGET_KEYS.topology,
+                "target_series": TARGET_KEYS.series,
+            },
+        )
+        connection.execute(
+            text(
+                "INSERT INTO jobs (job_id, run_id, status, created_at) "
+                "VALUES (:job_id, :run_id, 'submitted', '2020-01-01T00:00:00+00:00')"
+            ),
+            {"job_id": _JOB_BEFORE, "run_id": _RUN_BEFORE},
+        )
+
+
+class TestARunRecordedBeforeATargetNamedRunValues:
+    def test_its_job_succeeds_after_an_upgrade_and_its_target_holds_the_solved_network(
+        self,
+        database_url: str,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        space: HandoverSpace,
+        input_handover: NetworkHandover,
+    ) -> None:
+        # Arrange
+        _insert_handover_run_at_0016(database_url)
+        store = SqliteRunStore(database_url)
+        worker = _build_runner(store, networks, projects, space, _DispatchingSolver()).worker
+        task = SolveTask(_JOB_BEFORE, HANDOVER_REQUEST.input, HANDOVER_REQUEST.target, {}, 1)
+
+        # Act
+        worker.record_outcome(_JOB_BEFORE, worker.publish(_JOB_BEFORE, worker.solve(task)))
+
+        # Assert
+        assert store.get_job(_JOB_BEFORE).status is JobStatus.SUCCEEDED
+        target = space.build_handover_from_record(TARGET_KEYS)
+        assert _read_rows(target) == {_GAS_P: [30.0, 40.0], _GAS_P_MAX_PU: [0.1, 0.2]}
+
+
 class TestAFailedSolveFromAHandover:
+    def test_the_target_keeps_no_run_values_of_an_earlier_write(
+        self, failing: _Solving, handover_store: ObjectStore
+    ) -> None:
+        key = _write_earlier_run_values(handover_store)
+
+        failing.runner.solve(MEASURED_REQUEST)
+
+        assert not handover_store.exists(key)
+
     def test_the_target_holds_the_input_network_alone(
         self, failing: _Solving, space: HandoverSpace
     ) -> None:
@@ -460,8 +620,18 @@ _RESERVED = "handover/job-1/1/input/topology.json"
         HANDOVER_REQUEST.model_copy(
             update={"target": HandoverTarget(keys=_with_key(TARGET_KEYS, "series", "Handover/x"))}
         ),
+        HANDOVER_REQUEST.model_copy(
+            update={"target": HandoverTarget(keys=_with_key(TARGET_KEYS, "run_values", _RESERVED))}
+        ),
     ],
-    ids=["input topology", "input series", "target topology", "target series", "another case"],
+    ids=[
+        "input topology",
+        "input series",
+        "target topology",
+        "target series",
+        "another case",
+        "target run values",
+    ],
 )
 class TestAKeyUnderTheRunnersHandoversIsRefused:
     def test_the_solve_is_refused(
@@ -488,6 +658,8 @@ class TestAKeyUnderTheRunnersHandoversIsRefused:
         _with_key(TARGET_KEYS, "series", TARGET_KEYS.topology),
         _with_key(TARGET_KEYS, "series", INPUT_KEYS.series.upper()),
         _with_key(_with_key(TARGET_KEYS, "topology", "caf\u00e9/a"), "series", "cafe\u0301/a"),
+        _with_key(TARGET_KEYS, "run_values", INPUT_KEYS.topology),
+        _with_key(TARGET_KEYS, "run_values", TARGET_KEYS.series),
     ],
     ids=[
         "the input's keys",
@@ -496,6 +668,8 @@ class TestAKeyUnderTheRunnersHandoversIsRefused:
         "one key for both target objects",
         "another case",
         "another normalisation",
+        "input topology as target run values",
+        "one key for target series and run values",
     ],
 )
 class TestAKeyTheRunAlreadyNamesIsRefused:
@@ -515,7 +689,7 @@ class TestAKeyTheRunAlreadyNamesIsRefused:
 
 
 def test_a_key_that_only_begins_with_the_word_is_accepted(solving: _Solving) -> None:
-    keys = _build_keys("handovers/run-7/solve")
+    keys = build_handover_keys("handovers/run-7/solve")
 
     run_id = solving.runner.solve(
         HANDOVER_REQUEST.model_copy(update={"target": HandoverTarget(keys=keys)})

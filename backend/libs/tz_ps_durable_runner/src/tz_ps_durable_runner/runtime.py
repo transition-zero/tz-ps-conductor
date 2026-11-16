@@ -86,7 +86,8 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 16: run_scheduled_job joins, which a process on 15 has not registered.
 # 17: ImportOutcome, the recorded result of import_durably's import step, gains dropped_warnings.
 # 18: PyPSA provides optimal_energy_capacity and installed_energy_capacity.
-APPLICATION_VERSION = "18"
+# 19: run_workflow_durably records the output of each pass and each loop, as a step of its own.
+APPLICATION_VERSION = "19"
 
 _SUFFIX_LENGTH = 8
 
@@ -231,11 +232,25 @@ def stop_durable_runtime() -> None:
     with _lock:
         if _runtime is None:
             return
+        executor_id = DBOS.executor_id
         _stop_take_over()
         # Plain destroy: destroy_registry=True would drop solve_durably's registration,
         # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
         DBOS.destroy()
+        _discard_the_beat(_runtime, executor_id)
         _runtime = None
+
+
+def _discard_the_beat(runtime: DurableRuntime, executor_id: str) -> None:
+    """After the destroy, so no cycle of this process writes the beat again. A clean stop
+    leaves no beat, so the next process takes this one's runs in its first cycle rather than
+    after the take-over limit (decision 5 of #1439). A crash leaves the beat, and waits it
+    out as before. A failure to remove it costs the next process that limit, and no more, so
+    it is logged and not raised."""
+    try:
+        runtime.heartbeats.discard_beat(executor_id)
+    except Exception:
+        logger.exception("could not discard the beat of executor %r", executor_id)
 
 
 def _stop_take_over() -> None:

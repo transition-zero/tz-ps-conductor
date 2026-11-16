@@ -60,6 +60,7 @@ from tz_ps_composer.capabilities import (
     CapabilityReason,
     build_network_history,
     build_run_measures,
+    build_workflow_runs,
 )
 from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
 from tz_ps_composer.durability import (
@@ -452,6 +453,12 @@ def build_memory_limits() -> MemoryLimits:
     )
 
 
+def read_takeover_seconds() -> float:
+    """How long a process's work waits for it after its last beat. A caller below the root
+    takes this value, never the config it comes from."""
+    return get_config(DurableConfig).takeover_seconds
+
+
 def _build_durable_runner_dependencies(
     storage: StorageConfig, object_store: ObjectStore
 ) -> DurableRunnerDependencies:
@@ -538,7 +545,14 @@ def build_capabilities() -> Capabilities:
     return Capabilities(
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
+        workflow_runs=build_workflow_runs(_has_a_workflow_engine()),
     )
+
+
+def _has_a_workflow_engine() -> bool:
+    """Read through ``discover_workflow_runs``, the call the runner uses, so the capability
+    and the runner cannot disagree about what this server installs."""
+    return discover_workflow_runs(get_workflow_run_store(), get_object_store()) is not None
 
 
 def _read_raw_sections() -> dict[str, object]:

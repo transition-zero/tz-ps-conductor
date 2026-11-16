@@ -1,0 +1,145 @@
+"""The WorkflowWarehouse contract: the versions of each stored workflow, keyed by
+(project, name).
+
+A workflow's history is one straight line. ``save`` appends a version on top of the
+current one and never branches, so the current version is always the last. That is
+unlike ``NetworkWarehouse``, where a save may name an older parent and the history is a
+tree.
+
+**Every backend keeps every version, the one that keeps no network history included.** A
+version record is a title, a time and a hash, so the whole history of a workflow is small
+enough for each backend to hold. A caller may rely on ``list_versions`` answering every
+version on any backend.
+
+The warehouse never reads a workflow's code. ``code_hash`` names a module in the object
+store, which the caller writes before it saves.
+
+Names: an adapter accepts every name, stores it verbatim and answers it unchanged.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Protocol
+
+from tz_ps_models import (
+    VersionId,
+    WorkflowCopiedFrom,
+    WorkflowKey,
+    WorkflowRecord,
+    WorkflowSave,
+    WorkflowVersionInfo,
+)
+
+
+class WorkflowWarehouse(Protocol):
+    def add(
+        self, workflow: WorkflowSave, *, copied_from: WorkflowCopiedFrom | None = None
+    ) -> WorkflowRecord:
+        """Write a workflow's first version, answering the record.
+
+        ``copied_from`` records the version a copy was made from, and is kept on this
+        first version alone. A copy's code is its own, because the workflow's name is in
+        it, so the caller writes that code and passes its hash like any other save.
+
+        Raises WorkflowAlreadyExistsError if ``workflow.key`` is taken, and
+        ProjectNotFoundError if its project does not exist.
+        """
+        ...
+
+    def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
+        """Append a version on top of the current one, answering the record at it.
+
+        ``expected_version_id`` must be the current version. There is no form of this
+        call without it: #817 says one person edits a workflow at a time, so a save that
+        names no version could lose another person's edit in silence.
+
+        Raises WorkflowNotFoundError if absent, and WorkflowChangedError when the current
+        version is not ``expected_version_id``. A refused save writes nothing.
+        """
+        ...
+
+    def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
+        """The record read at ``version_id``, the current version by default.
+
+        Raises WorkflowNotFoundError if absent, and VersionNotFoundError if the workflow
+        has no such version.
+        """
+        ...
+
+    def exists(self, key: WorkflowKey) -> bool:
+        """Must be side-effect free."""
+        ...
+
+    def list(self, project: str | None = None) -> Sequence[WorkflowRecord]:
+        """Every workflow, or those of one project, each read at its current version, in
+        the order (project, name)."""
+        ...
+
+    def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
+        """Every version, oldest first, on every backend. Raises WorkflowNotFoundError if
+        absent."""
+        ...
+
+    def delete(self, key: WorkflowKey) -> None:
+        """Remove the workflow and every version of it. The code objects stay, under the
+        rule of #956, decision 11.
+
+        #817 asks for no delete of one workflow, so no route reaches this: a project's
+        cascade delete is its one caller. Raises WorkflowNotFoundError if absent.
+        """
+        ...
+
+    def restore_version(
+        self,
+        key: WorkflowKey,
+        version_id: VersionId,
+        *,
+        expected_version_id: VersionId,
+        title: str | None = None,
+    ) -> WorkflowRecord:
+        """Append a version holding the code of ``version_id``, answering the record at it.
+
+        The new version names ``version_id`` as ``restored_from``, so the line stays
+        straight and the history keeps every version. Restoring the current version writes
+        nothing and answers the record as it stands. ``title=None`` takes the restored
+        version's title.
+
+        Raises WorkflowNotFoundError, VersionNotFoundError for an unknown ``version_id``,
+        and WorkflowChangedError as ``save`` does.
+        """
+        ...
+
+
+class AsyncWorkflowWarehouse(Protocol):
+    """Each method keeps the contract that ``WorkflowWarehouse`` documents for its
+    namesake."""
+
+    async def add(
+        self, workflow: WorkflowSave, *, copied_from: WorkflowCopiedFrom | None = None
+    ) -> WorkflowRecord: ...
+
+    async def save(
+        self, workflow: WorkflowSave, *, expected_version_id: VersionId
+    ) -> WorkflowRecord: ...
+
+    async def get(
+        self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST
+    ) -> WorkflowRecord: ...
+
+    async def exists(self, key: WorkflowKey) -> bool: ...
+
+    async def list(self, project: str | None = None) -> Sequence[WorkflowRecord]: ...
+
+    async def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]: ...
+
+    async def delete(self, key: WorkflowKey) -> None: ...
+
+    async def restore_version(
+        self,
+        key: WorkflowKey,
+        version_id: VersionId,
+        *,
+        expected_version_id: VersionId,
+        title: str | None = None,
+    ) -> WorkflowRecord: ...

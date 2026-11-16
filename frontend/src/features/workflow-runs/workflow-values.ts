@@ -8,8 +8,16 @@ const CHANGES = { $set: "=", $add: "+", $scale: "×" } as const;
 
 const JOINS = { $all: " and ", $any: " or " } as const;
 
-// A key that starts with `$` marks a reference, a change or a condition; the server
-// refuses a plain object that has one.
+const OPERATORS = [
+	{ key: "$subtract", sign: "-", precedence: 1 },
+	{ key: "$divide", sign: "/", precedence: 2 },
+] as const;
+
+// A value with no operator binds more tightly than any operator.
+const ATOM = 3;
+
+// A key that starts with `$` marks a reference, a change, arithmetic or a condition; the
+// server refuses a plain object that has one.
 export function formatWorkflowValue(value: Value): string {
 	if (Array.isArray(value)) {
 		return `[${value.map((item) => formatWorkflowValue(item as Value)).join(", ")}]`;
@@ -31,12 +39,43 @@ function formatReference(value: ValueObject): string | undefined {
 	if ("$loop_input" in value) {
 		return "loop input";
 	}
+	if ("$loop_item" in value) {
+		return "loop item";
+	}
+	if ("$pass_number" in value) {
+		return "pass number";
+	}
+	if ("$previous" in value) {
+		return `previous(${formatWorkflowValue(value.$previous as Value)})`;
+	}
 	for (const [key, sign] of Object.entries(CHANGES)) {
 		if (key in value) {
 			return `${sign} ${formatWorkflowValue(value[key] as Value)}`;
 		}
 	}
-	return formatCondition(value);
+	return formatArithmetic(value) ?? formatCondition(value);
+}
+
+function formatArithmetic(value: ValueObject): string | undefined {
+	if ("$abs" in value) {
+		return `abs(${formatWorkflowValue(value.$abs as Value)})`;
+	}
+	for (const { key, sign, precedence } of OPERATORS) {
+		const sides = value[key];
+		if (Array.isArray(sides)) {
+			const [left, right] = sides;
+			return `${formatBound(left, precedence)} ${sign} ${formatBound(right, precedence + 1)}`;
+		}
+	}
+	return undefined;
+}
+
+function formatBound(value: unknown, leastPrecedence: number): string {
+	const text = formatWorkflowValue(value as Value);
+	const operator = isObject(value)
+		? OPERATORS.find(({ key }) => key in value)
+		: undefined;
+	return (operator?.precedence ?? ATOM) < leastPrecedence ? `(${text})` : text;
 }
 
 function formatCondition(value: ValueObject): string | undefined {

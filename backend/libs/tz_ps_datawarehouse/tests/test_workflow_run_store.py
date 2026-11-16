@@ -1,13 +1,20 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_datawarehouse import (
+    EmptyIdempotencyKeyError,
+    ExecutorHeartbeatStore,
+    IdempotencyConflictError,
     WorkflowRunAlreadyExistsError,
     WorkflowRunFilter,
+    WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
     WorkflowRunStore,
 )
@@ -16,6 +23,7 @@ from tz_ps_models import (
     RecordResult,
     StepRecord,
     StepStatus,
+    WorkflowKey,
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
@@ -98,6 +106,33 @@ def test_a_created_run_reads_back_its_project_and_its_workflow_name(
     # Assert
     read = store.get(_RUN).request
     assert (read.project, read.workflow_name) == ("Demo", "raise-gas")
+
+
+def test_a_created_run_reads_back_the_step_key_that_it_stops_after(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    request = _REQUEST.model_copy(update={"up_to_step_key": "years/7/solve"})
+
+    # Act
+    store.create(_RUN, request, executor_id="executor-1")
+
+    # Assert
+    assert store.get(_RUN).request.up_to_step_key == "years/7/solve"
+
+
+def test_a_created_run_reads_back_the_earlier_run_and_the_step_key_that_it_starts_from(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    request = _REQUEST.model_copy(update={"from_run_id": "run-0", "from_step_key": "years/8"})
+
+    # Act
+    store.create(_RUN, request, executor_id="executor-1")
+
+    # Assert
+    read = store.get(_RUN).request
+    assert (read.from_run_id, read.from_step_key) == ("run-0", "years/8")
 
 
 def test_a_second_run_with_one_id_is_refused(store: WorkflowRunStore) -> None:
@@ -198,6 +233,25 @@ def test_an_ended_run_reads_its_status_and_when_it_ended(store: WorkflowRunStore
     assert run.finished_at is not None
 
 
+def test_a_stopped_run_reads_stopped_with_its_note_and_when_it_ended(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+
+    # Act
+    result = store.record_outcome(
+        _RUN, "executor-1", WorkflowRunStatus.STOPPED, note="after 'years/7'"
+    )
+
+    # Assert
+    run = store.get(_RUN)
+    assert result is RecordResult.APPLIED
+    assert (run.status, run.note) == (WorkflowRunStatus.STOPPED, "after 'years/7'")
+    assert run.finished_at is not None
+
+
 @pytest.mark.parametrize("status", [WorkflowRunStatus.QUEUED, WorkflowRunStatus.RUNNING])
 def test_a_status_that_is_not_an_end_is_refused_and_writes_nothing(
     store: WorkflowRunStore, status: WorkflowRunStatus
@@ -288,6 +342,56 @@ def test_a_step_record_reads_back_with_every_field(store: WorkflowRunStore) -> N
     assert store.list_steps(_RUN) == [failed, infeasible]
 
 
+def test_a_stopped_row_reads_back_stopped(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    stopped = _build_ended("years/7", StepStatus.STOPPED)
+
+    # Act
+    store.record_steps(_RUN, [stopped])
+
+    # Assert
+    assert store.list_steps(_RUN) == [stopped]
+
+
+def test_a_reused_row_reads_back_with_the_run_whose_output_it_reads(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    reused = _build_ended("years/7", StepStatus.REUSED, item=2031, reused_from_run_id="run-0")
+
+    # Act
+    store.record_steps(_RUN, [reused])
+
+    # Assert
+    assert store.list_steps(_RUN) == [reused]
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        pytest.param(2025, id="int"),
+        pytest.param(0.5, id="float"),
+        pytest.param("2025", id="text of a number"),
+        pytest.param(True, id="bool"),
+        pytest.param({"project": "Demo", "name": "short-of-supply"}, id="object"),
+    ],
+)
+def test_the_row_of_a_pass_reads_back_with_its_item(store: WorkflowRunStore, item: object) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    running = _build_running("years/1").model_copy(update={"item": item})
+    store.record_steps(_RUN, [running])
+    ended = running.model_copy(update={"status": StepStatus.SUCCEEDED, "finished_at": _ENDED})
+
+    # Act
+    store.record_steps(_RUN, [ended])
+
+    # Assert
+    assert store.list_steps(_RUN) == [ended]
+
+
 def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
     store: WorkflowRunStore,
 ) -> None:
@@ -303,6 +407,21 @@ def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
 
     # Assert
     assert store.list_steps(_RUN) == [replayed.model_copy(update={"started_at": _STARTED})]
+
+
+def test_a_running_pass_is_replaced_with_the_item_of_the_later_row(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("years/1").model_copy(update={"item": 2025})])
+    replayed = _build_ended("years/1", StepStatus.SUCCEEDED, item=2026)
+
+    # Act
+    store.record_steps(_RUN, [replayed])
+
+    # Assert
+    assert store.list_steps(_RUN) == [replayed]
 
 
 def test_a_step_that_ended_is_never_replaced(store: WorkflowRunStore) -> None:
@@ -353,7 +472,7 @@ def test_a_batch_larger_than_one_statement_takes_is_recorded_in_order(
     store: WorkflowRunStore,
 ) -> None:
     """SQLite takes 32766 bound values in one statement, asyncpg 32767, and a step row binds
-    8."""
+    10."""
     # Arrange
     store.create(_RUN, _REQUEST, executor_id="executor-1")
     steps = [_build_running(f"raise-loop/{number}/raise") for number in range(1, 5001)]
@@ -567,3 +686,440 @@ def test_of_two_runs_of_a_workflow_created_at_one_time_the_one_listed_first_is_i
 
     # Assert
     assert [run.run_id for run in listed] == [store.list(_DEMO)[0].run_id] == ["b"]
+
+
+_STORED = _REQUEST.model_copy(
+    update={"project": "Demo", "workflow_name": "raise-gas", "workflow_version_id": "c41d07"}
+)
+
+
+def _create_stored(store: WorkflowRunStore, run_id: str, **fields: object) -> None:
+    store.create(run_id, _STORED.model_copy(update=fields), executor_id="executor-1")
+
+
+def test_a_created_run_reads_back_the_workflow_version_it_runs(store: WorkflowRunStore) -> None:
+    # Act
+    _create_stored(store, _RUN)
+
+    # Assert
+    assert store.get(_RUN).request.workflow_version_id == "c41d07"
+
+
+def test_a_second_live_run_of_one_stored_workflow_is_refused(store: WorkflowRunStore) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        _create_stored(store, "second")
+
+    # Assert
+    assert refused.value.run_id == "first"
+    assert refused.value.key == WorkflowKey("Demo", "raise-gas")
+
+
+def test_a_second_live_run_of_one_stored_workflow_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    with pytest.raises(WorkflowRunInProgressError):
+        _create_stored(store, "second")
+
+    # Assert
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get("second")
+
+
+def test_a_run_of_a_stored_workflow_is_refused_while_the_first_one_runs(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+    store.mark_running("first")
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunInProgressError):
+        _create_stored(store, "second")
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        WorkflowRunStatus.SUCCEEDED,
+        WorkflowRunStatus.FAILED,
+        WorkflowRunStatus.CANCELLED,
+        WorkflowRunStatus.NOT_CONVERGED,
+    ],
+)
+def test_a_run_frees_its_workflow_in_the_write_that_ends_it(
+    store: WorkflowRunStore, status: WorkflowRunStatus
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+    store.record_outcome("first", "executor-1", status)
+
+    # Act
+    _create_stored(store, "second")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_live_run_of_another_workflow_of_the_project_is_not_refused(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    _create_stored(store, "second", workflow_name="price-check")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_live_run_of_the_same_workflow_name_in_another_project_is_not_refused(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    _create_stored(store, "second", project="Other")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_run_that_names_no_workflow_version_takes_no_guard(store: WorkflowRunStore) -> None:
+    # Arrange
+    _create_stored(store, "first", workflow_version_id=None)
+
+    # Act
+    _create_stored(store, "second", workflow_version_id=None)
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_two_creates_at_one_time_for_one_stored_workflow_make_one_run(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    started = threading.Barrier(2)
+
+    def create(run_id: str) -> str | None:
+        started.wait()
+        try:
+            _create_stored(store, run_id)
+        except WorkflowRunInProgressError:
+            return None
+        return run_id
+
+    # Act
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        created = [answer for answer in pool.map(create, ("first", "second")) if answer]
+
+    # Assert
+    assert len(created) == 1
+    assert [run.run_id for run in store.list(_DEMO)] == created
+
+
+_RAISE_GAS_IN_DEMO = WorkflowRunFilter(project="Demo", workflow_name="raise-gas")
+
+
+def test_the_runs_of_one_workflow_are_listed_newest_first_and_no_run_of_another(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("raise-1", "raise-gas", 0))
+    write_workflow_run_row({**_build_workflow_row("elsewhere", "raise-gas", 1), "project": "Other"})
+    write_workflow_run_row(_build_workflow_row("price-1", "price-check", 2))
+    write_workflow_run_row(_build_workflow_row("raise-2", "raise-gas", 3))
+    write_workflow_run_row(_build_workflow_row("unnamed", None, 4))
+
+    # Act
+    listed = store.list(_RAISE_GAS_IN_DEMO)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["raise-2", "raise-1"]
+
+
+def test_the_count_of_the_runs_of_one_workflow_holds_every_window(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("raise-1", "raise-gas", 0))
+    write_workflow_run_row(_build_workflow_row("raise-2", "raise-gas", 1))
+    write_workflow_run_row(_build_workflow_row("price-1", "price-check", 2))
+
+    # Act
+    count = store.read_count(_RAISE_GAS_IN_DEMO)
+
+    # Assert
+    assert count == 2
+    assert [run.run_id for run in store.list(_RAISE_GAS_IN_DEMO, offset=1, limit=1)] == ["raise-1"]
+
+
+def test_a_second_run_with_one_id_is_refused_though_the_workflow_has_a_live_run(
+    store: WorkflowRunStore,
+) -> None:
+    """The run id is the first thing checked: the store's contract names that refusal, and
+    the live-run guard must not take it over."""
+    # Arrange
+    _create_stored(store, _RUN)
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunAlreadyExistsError):
+        _create_stored(store, _RUN)
+
+
+def test_a_run_that_names_a_version_without_a_project_is_refused(store: WorkflowRunStore) -> None:
+    """The guard's index is on (project, workflow_name), and a unique index treats a NULL as
+    distinct, so such a row could never be guarded."""
+    with pytest.raises(ValidationError):
+        WorkflowRunRequest(workflow_version_id="c41d07", code_hash=_REQUEST.code_hash, values={})
+
+
+def test_a_run_that_names_a_version_without_a_workflow_name_is_refused(
+    store: WorkflowRunStore,
+) -> None:
+    with pytest.raises(ValidationError):
+        WorkflowRunRequest(
+            project="Demo",
+            workflow_version_id="c41d07",
+            code_hash=_REQUEST.code_hash,
+            values={},
+        )
+
+
+def test_a_run_that_names_no_version_needs_neither_a_project_nor_a_workflow_name() -> None:
+    """A notebook's ``Workflow.run`` of a builder no project stores names neither."""
+    request = WorkflowRunRequest(code_hash=_REQUEST.code_hash, values={})
+
+    assert (request.project, request.workflow_name, request.workflow_version_id) == (
+        None,
+        None,
+        None,
+    )
+
+
+_KEY = "0b7e2f4a-run-1"
+
+
+def test_a_run_created_under_a_key_is_answered_again_by_a_retry(store: WorkflowRunStore) -> None:
+    # Arrange
+    created = store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act
+    retried = store.create("another", _REQUEST, executor_id="executor-2", idempotency_key=_KEY)
+
+    # Assert
+    assert retried == created
+    assert [run.run_id for run in store.list()] == [_RUN]
+
+
+def test_a_retry_under_a_key_answers_the_first_run_however_it_ended(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.FAILED)
+
+    # Act
+    retried = store.create("another", _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Assert
+    assert (retried.run_id, retried.status) == (_RUN, WorkflowRunStatus.FAILED)
+
+
+def test_a_key_used_for_another_request_is_refused(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        store.create(
+            "another",
+            _REQUEST.model_copy(update={"code_hash": "other"}),
+            executor_id="executor-1",
+            idempotency_key=_KEY,
+        )
+
+
+def test_a_retry_whose_value_is_1_does_not_match_a_run_created_with_true(
+    store: WorkflowRunStore,
+) -> None:
+    """Python compares ``True`` equal to ``1``, so comparing the requests themselves would
+    answer the boolean run for a numeric retry. The stored JSON keeps the two apart."""
+    # Arrange
+    store.create(
+        _RUN,
+        _REQUEST.model_copy(update={"values": {"input": True}}),
+        executor_id="executor-1",
+        idempotency_key=_KEY,
+    )
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        store.create(
+            "another",
+            _REQUEST.model_copy(update={"values": {"input": 1}}),
+            executor_id="executor-1",
+            idempotency_key=_KEY,
+        )
+
+
+def test_an_empty_idempotency_key_is_refused_and_writes_nothing(store: WorkflowRunStore) -> None:
+    # Act, Assert
+    with pytest.raises(EmptyIdempotencyKeyError):
+        store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key="")
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get(_RUN)
+
+
+def test_an_idempotency_key_that_holds_the_nul_character_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Act, Assert
+    with pytest.raises(NulCharacterError):
+        store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key="a\x00b")
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get(_RUN)
+
+
+def test_a_run_created_under_no_key_is_never_answered_again(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    store.create("another", _REQUEST, executor_id="executor-1")
+
+    # Assert
+    assert {run.run_id for run in store.list()} == {_RUN, "another"}
+
+
+def test_two_creates_at_one_time_under_one_key_make_one_run(store: WorkflowRunStore) -> None:
+    # Arrange
+    started = threading.Barrier(2)
+
+    def create(run_id: str) -> str:
+        started.wait()
+        return store.create(run_id, _REQUEST, executor_id="executor-1", idempotency_key=_KEY).run_id
+
+    # Act
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        answered = set(pool.map(create, ("first", "second")))
+
+    # Assert
+    assert len(answered) == 1
+    assert [run.run_id for run in store.list()] == list(answered)
+
+
+def test_a_retry_of_a_stored_workflow_run_answers_the_first_run_rather_than_the_guard(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    created = store.create(_RUN, _STORED, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act
+    retried = store.create("another", _STORED, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Assert
+    assert retried == created
+
+
+_NOW = 1_800_000_000.0
+
+_TAKEOVER_SECONDS = 300.0
+
+_SINCE = _NOW - _TAKEOVER_SECONDS
+
+
+def _beat(store: ExecutorHeartbeatStore, executor_id: str, beat_at: float) -> None:
+    store.record_beat(executor_id, beat_at)
+
+
+def test_a_cancel_of_a_run_a_live_process_holds_marks_it_and_leaves_it_running(
+    store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+    _beat(heartbeat_store, "executor-1", _NOW)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.APPLIED
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.RUNNING, True)
+
+
+def test_a_cancel_of_a_run_no_live_process_holds_ends_it_as_cancelled(
+    store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    _beat(heartbeat_store, "executor-1", _SINCE - 1.0)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.APPLIED
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.CANCELLED, True)
+    assert read.finished_at is not None
+
+
+def test_a_cancel_of_a_run_whose_executor_never_beat_ends_it_as_cancelled(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert store.get(_RUN).status is WorkflowRunStatus.CANCELLED
+
+
+def test_a_cancel_of_an_unheld_run_frees_its_workflow(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+    store.record_cancel("first", _SINCE)
+
+    # Act
+    _create_stored(store, "second")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_cancel_of_a_run_that_has_ended_changes_nothing(
+    store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.CONFLICT
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.SUCCEEDED, False)
+
+
+def test_a_cancel_of_a_run_that_nobody_created_is_not_found(store: WorkflowRunStore) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.record_cancel(_RUN, _SINCE)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -44,12 +45,14 @@ class _FileWarehouseBackend(ABC):
         from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
             ThreadedNetworkWarehouse,
             ThreadedProjectWarehouse,
+            ThreadedWorkflowWarehouse,
         )
 
         warehouse = self.build_warehouse(storage)
         return AsyncWarehouse(
             networks=ThreadedNetworkWarehouse(warehouse.networks),
             projects=ThreadedProjectWarehouse(warehouse.projects),
+            workflows=ThreadedWorkflowWarehouse(warehouse.workflows),
         )
 
     def build_persistence(self, storage: StorageConfig, log_cap: LogCap) -> Persistence:
@@ -115,8 +118,10 @@ class GitBackend(_FileWarehouseBackend):
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
             _git,
             _network_index,
+            _project_gate,
             git_json_network_warehouse,
             git_json_project_warehouse,
+            git_json_workflow_warehouse,
         )
 
         _git.configure_git(storage.get_warehouse_settings(GitSettings).git_path)
@@ -127,8 +132,11 @@ class GitBackend(_FileWarehouseBackend):
             storage.duckdb_limits,
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
         )
-        projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
-        return Warehouse(networks=networks, projects=projects)
+        workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(
+            root, partial(_project_gate.has_json_project, root)
+        )
+        projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks, workflows)
+        return Warehouse(networks=networks, projects=projects, workflows=workflows)
 
     def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
@@ -147,15 +155,24 @@ class NonVersionedBackend(_FileWarehouseBackend):
     retired_keys: Mapping[str, str] = MappingProxyType({})
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store import _project_gate
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (  # noqa: E501
             JsonNetworkWarehouse,
         )
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (  # noqa: E501
             JsonProjectWarehouse,
         )
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (  # noqa: E501
+            JsonWorkflowWarehouse,
+        )
 
         root = storage.resolved_root_path
         networks = JsonNetworkWarehouse(
             root, storage.max_inline_series_length, storage.duckdb_limits
         )
-        return Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+        workflows = JsonWorkflowWarehouse(root, partial(_project_gate.has_json_project, root))
+        return Warehouse(
+            networks=networks,
+            projects=JsonProjectWarehouse(root, networks, workflows),
+            workflows=workflows,
+        )

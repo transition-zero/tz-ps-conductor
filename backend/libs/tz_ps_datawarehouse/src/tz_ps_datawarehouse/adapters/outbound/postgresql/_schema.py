@@ -23,9 +23,14 @@ from sqlalchemy import (
     collate,
     false,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from tz_ps_models import UNASSIGNED_PROJECT_TOKEN
+
+from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
+    LIVE_RUN_OF_A_STORED_WORKFLOW,
+)
 
 METADATA = MetaData(
     naming_convention={
@@ -182,6 +187,46 @@ def _removal(name: str, removed: str) -> Table:
     )
 
 
+WORKFLOW = Table(
+    "workflow",
+    METADATA,
+    Column("workflow_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
+    Column("name", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    # The current version is always the last: a workflow's history is one straight line.
+    Column("current_version_number", Integer, nullable=False),
+    Column("current_version_id", Text, nullable=False),
+    UniqueConstraint("project_id", "name"),
+)
+
+Index("ix_workflow_project_name_c", WORKFLOW.c.project_id, collate(WORKFLOW.c.name, "C"))
+
+WORKFLOW_VERSION = Table(
+    "workflow_version",
+    METADATA,
+    Column(
+        "workflow_id",
+        BigInteger,
+        ForeignKey("workflow.workflow_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("version_number", Integer, primary_key=True),
+    Column("version_id", Text, nullable=False),
+    Column("title", Text, nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    # Names the module in the object store; the warehouse never reads the code itself.
+    Column("code_hash", Text, nullable=False),
+    Column("parent_version_id", Text, nullable=True),
+    Column("author", Text, nullable=True),
+    Column("restored_from", Text, nullable=True),
+    Column("copied_from_project", Text, nullable=True),
+    Column("copied_from_workflow", Text, nullable=True),
+    Column("copied_from_version_id", Text, nullable=True),
+    UniqueConstraint("workflow_id", "version_id"),
+)
+
 COMPONENT = Table(
     "component",
     METADATA,
@@ -316,9 +361,11 @@ RUNS = Table(
     Column("input_framework", Text, nullable=True),
     Column("input_topology_key", Text, nullable=True),
     Column("input_series_key", Text, nullable=True),
+    Column("input_run_values_key", Text, nullable=True),
     Column("target_kind", Text, nullable=False),
     Column("target_topology_key", Text, nullable=True),
     Column("target_series_key", Text, nullable=True),
+    Column("target_run_values_key", Text, nullable=True),
     Column("solve_params_json", Text, nullable=False),
     # A run stored before methods ran its framework's default method; revision 0007 says
     # which.
@@ -421,6 +468,19 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", Text, nullable=True),
     Column("workflow_name", Text, nullable=True),
+    Column("up_to_step_key", Text, nullable=True),
+    Column("from_run_id", Text, nullable=True),
+    Column("from_step_key", Text, nullable=True),
+    Column("workflow_version_id", Text, nullable=True),
+    Column("idempotency_key", Text, nullable=True),
+    Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
+    Index(
+        "ux_workflow_runs_live_workflow",
+        "project",
+        "workflow_name",
+        unique=True,
+        postgresql_where=text(LIVE_RUN_OF_A_STORED_WORKFLOW),
+    ),
 )
 
 WORKFLOW_STEPS = Table(
@@ -435,6 +495,8 @@ WORKFLOW_STEPS = Table(
     Column("error_type", Text, nullable=True),
     Column("error_message", Text, nullable=True),
     Column("detail", Text, nullable=True),
+    Column("item", Text, nullable=True),
+    Column("reused_from_run_id", Text, nullable=True),
     UniqueConstraint("run_id", "step_key"),
 )
 

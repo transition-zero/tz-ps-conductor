@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TypeAlias
 
 from tz_ps_workflow._comparisons import Comparable
+from tz_ps_workflow.errors import UnsupportedConditionError
 
 
 @dataclass(frozen=True)
@@ -30,4 +31,31 @@ class LoopInput(Comparable):
     """The input of a pass: the loop's start in the first pass, then the last pass's output."""
 
 
-Reference: TypeAlias = Var | Output | LoopInput
+@dataclass(frozen=True)
+class LoopItem(Comparable):
+    """One member of the items of a loop over a list: each pass takes the next member."""
+
+
+@dataclass(frozen=True)
+class PassNumber(Comparable):
+    """Counts from 1."""
+
+
+@dataclass(frozen=True)
+class Previous(Comparable):
+    """What ``reference`` gave in the pass before, read from its record. A loop test reads it,
+    and in pass 1 it gives no value, so a comparison with it does not hold."""
+
+    reference: Output
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.reference, Output):
+            raise UnsupportedConditionError(
+                f"Previous(...) holds {self.reference!r}; it reads the output of a step, or a "
+                "field of one, such as Previous(Output('wind-mw'))"
+            )
+
+
+Reference: TypeAlias = Var | Output | LoopInput | LoopItem
+
+PassRead: TypeAlias = PassNumber | Previous

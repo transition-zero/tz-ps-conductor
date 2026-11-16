@@ -65,7 +65,11 @@ def _(lifecycle_context: LifecycleContext, batch_context: BatchContext) -> None:
     warehouse = get_warehouse()
     counting = _CountingNetworks(warehouse.networks)
     batch_context.networks = counting
-    counted = Warehouse(networks=cast(NetworkWarehouse, counting), projects=warehouse.projects)
+    counted = Warehouse(
+        networks=cast(NetworkWarehouse, counting),
+        projects=warehouse.projects,
+        workflows=warehouse.workflows,
+    )
     app: Any = _client(lifecycle_context).app
     app.dependency_overrides[get_warehouse_dependency] = lambda: counted
 

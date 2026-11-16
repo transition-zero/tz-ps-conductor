@@ -4,11 +4,15 @@ import ast
 import importlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Annotated, Final
 
 from tz_ps_models import NetworkRef
 
 from tz_ps_composer import Network
+from tz_ps_workflow import three_valued
+from tz_ps_workflow._conditions import THREE_VALUED_FUNCTIONS
+from tz_ps_workflow._frameworks import OfFramework
+from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._registry import (
     STEP_ENTRY_POINT_GROUP,
@@ -28,19 +32,29 @@ class ImportedName:
 
 FINISHED: Final = ImportedName("tz_ps_workflow", "Finished", Finished)
 NEXT_PASS: Final = ImportedName("tz_ps_workflow", "NextPass", NextPass)
-# The parser reads a loop_until call by its name alone, so it needs no object.
+LOOP_PASS: Final = ImportedName("tz_ps_workflow", "LoopPass", LoopPass)
+# The parser reads a loop call by its name alone, so it needs no object.
 LOOP_UNTIL: Final = ImportedName("tz_ps_workflow", "loop_until", None)
+FOR_EACH: Final = ImportedName("tz_ps_workflow", "for_each", None)
 
-# Each name that the generator imports from a package of the workflow itself.
+# Each name that the generator imports from a module that is not a step module.
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
+    "typing": {"Annotated": ImportedName("typing", "Annotated", Annotated)},
     "tz_ps_composer": {"Network": ImportedName("tz_ps_composer", "Network", Network)},
     "tz_ps_models": {"NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef)},
     "tz_ps_workflow": {
         "Finished": FINISHED,
+        "LoopPass": LOOP_PASS,
         "LoopResult": ImportedName("tz_ps_workflow", "LoopResult", LoopResult),
         "NextPass": NEXT_PASS,
+        "OfFramework": ImportedName("tz_ps_workflow", "OfFramework", OfFramework),
         "OnLimit": ImportedName("tz_ps_workflow", "OnLimit", OnLimit),
+        "for_each": FOR_EACH,
         "loop_until": LOOP_UNTIL,
+    },
+    three_valued.__name__: {
+        function.__name__: ImportedName(three_valued.__name__, function.__name__, function)
+        for function in THREE_VALUED_FUNCTIONS.values()
     },
 }
 
@@ -85,10 +99,11 @@ class _ImportCheck:
                 statement, "a generated module names each module in full"
             )
         if module not in self.announced and module not in _WORKFLOW_NAMES:
-            raise self.source.build_refusal(
+            raise self.source.build_unannounced_module_refusal(
                 statement,
                 f"no {STEP_ENTRY_POINT_GROUP} entry point announces the module {module!r}, and a "
                 "generated module imports steps from an announced module alone",
+                module,
             )
         return module
 

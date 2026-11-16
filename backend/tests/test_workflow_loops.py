@@ -64,7 +64,7 @@ def _build_raise_gas() -> Workflow:
     """The design's sample."""
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
@@ -159,10 +159,13 @@ def test_with_a_pass_limit_of_3_the_loop_ends_not_converged_and_keeps_its_last_p
     steps = list_step_keys_and_statuses(run)
     assert steps[2:] == [
         ("raise-loop", StepStatus.NOT_CONVERGED),
+        ("raise-loop/1", StepStatus.INFEASIBLE),
         ("raise-loop/1/solve", StepStatus.INFEASIBLE),
         ("raise-loop/1/raise", StepStatus.SUCCEEDED),
+        ("raise-loop/2", StepStatus.INFEASIBLE),
         ("raise-loop/2/solve", StepStatus.INFEASIBLE),
         ("raise-loop/2/raise", StepStatus.SUCCEEDED),
+        ("raise-loop/3", StepStatus.INFEASIBLE),
         ("raise-loop/3/solve", StepStatus.INFEASIBLE),
         ("raise-loop/3/raise", StepStatus.SUCCEEDED),
     ]
