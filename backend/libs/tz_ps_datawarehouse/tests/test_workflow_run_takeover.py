@@ -4,6 +4,7 @@ that gives each run to one process alone."""
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any
 
 import pytest
@@ -34,7 +35,6 @@ _STEP = RequiredStep(name="costs.set_fuel_cost", version=2, module="costs.steps"
 _REQUEST = WorkflowRunRequest(code_hash="abc", values={"step_mw": 20.0}, steps=(_STEP,))
 _RUN = "run-1"
 _REPORT = '{"step_key": "table", "columns": ["cost_eur"], "rows": []}'
-_LOCK_WAIT_SECONDS = 2.0
 _JOIN_SECONDS = 30.0
 
 
@@ -258,17 +258,42 @@ def test_a_report_is_dropped_when_a_takeover_commits_while_the_write_waits(
             await held["transaction"].commit()
             await held["connection"].close()
 
+        async def count_the_backends_waiting_on_a_lock() -> int:
+            async with competing.connect() as watching:
+                waiting = await watching.execute(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()"
+                    )
+                )
+                return int(waiting.scalar_one())
+
+        def wait_until_the_writer_blocks_on_the_lock() -> bool:
+            """True once PostgreSQL itself reports a backend waiting on a lock. A live thread
+            after a timed join would not prove the write had reached the database."""
+            deadline = time.monotonic() + _JOIN_SECONDS
+            while time.monotonic() < deadline:
+                if taking_over.run_until_complete(count_the_backends_waiting_on_a_lock()) > 0:
+                    return True
+                time.sleep(0.05)
+            return False
+
+        outcome: list[BaseException | None] = []
+
+        def write_the_report_as_the_old_executor() -> None:
+            try:
+                store.record_report(_RUN, "table", stale, held_by="executor-1")
+            except BaseException as error:  # noqa: BLE001
+                outcome.append(error)
+            else:
+                outcome.append(None)
+
         taking_over.run_until_complete(take_the_run_over_without_committing())
-        writing_the_report = threading.Thread(
-            target=store.record_report,
-            args=(_RUN, "table", stale),
-            kwargs={"held_by": "executor-1"},
-        )
+        writing_the_report = threading.Thread(target=write_the_report_as_the_old_executor)
 
         # Act
         writing_the_report.start()
-        writing_the_report.join(timeout=_LOCK_WAIT_SECONDS)
-        waited_for_the_lock = writing_the_report.is_alive()
+        blocked_on_the_lock = wait_until_the_writer_blocks_on_the_lock()
         taking_over.run_until_complete(commit_the_takeover())
         writing_the_report.join(timeout=_JOIN_SECONDS)
 
@@ -276,5 +301,6 @@ def test_a_report_is_dropped_when_a_takeover_commits_while_the_write_waits(
         found = store.find_report(_RUN, "table")
         taking_over.run_until_complete(competing.dispose())
         writing.run_until_complete(engine.dispose())
-    assert waited_for_the_lock
+    assert blocked_on_the_lock
+    assert outcome == [None]
     assert found is not None and found.report_json == _REPORT

@@ -173,8 +173,15 @@ class WorkflowRunStatements:
         self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None
     ) -> Insert:
         """A replay of the collect step writes the same report again. ``held_by`` tests the
-        run's executor inside this one statement, so a takeover cannot commit between the
-        test and the write; a write whose executor lost the run inserts no row."""
+        run's executor inside this one statement, so a write whose executor lost the run
+        inserts no row.
+
+        This alone orders nothing on PostgreSQL: at READ COMMITTED the test reads the
+        statement's snapshot and takes no lock, so a takeover can commit after the test
+        passes and the write still lands. The PostgreSQL adapter therefore locks the run's
+        row with ``build_owned_run_lock`` first. SQLite has one writer, so its write
+        transaction serialises against the takeover and this test is enough there.
+        """
         reports = self._reports
         source = select(
             literal(run_id).label("run_id"),
