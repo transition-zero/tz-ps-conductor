@@ -199,6 +199,8 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
                 await _get_run(connection, run_id)
                 return RecordResult.CONFLICT
             ending = await connection.execute(STATEMENTS.build_unheld_cancel(run_id, since))
+            if ending.rowcount:
+                await connection.execute(STATEMENTS.build_running_steps_cancel(run_id))
         logger.info("workflow run %r was cancelled; ended here: %s", run_id, bool(ending.rowcount))
         return RecordResult.APPLIED
 
