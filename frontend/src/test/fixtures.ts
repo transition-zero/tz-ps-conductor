@@ -813,6 +813,7 @@ export function pypsaMethods(solvers: string[] = ["highs"]): RunMethodPage {
 				has_objective: false,
 				options: [
 					solveOption("x_tol", "number", {
+						label: "Tolerance",
 						default: 1e-6,
 						minimum: 0,
 						description:
