@@ -200,6 +200,20 @@ class WorkflowRunStatements:
             },
         )
 
+    def build_owned_run_lock(self, run_id: str, held_by: str) -> Select[Any]:
+        """Locks the run's row and answers it only while ``held_by`` holds it, so a takeover
+        cannot commit between the test and the caller's write. PostgreSQL needs this: at
+        READ COMMITTED an EXISTS inside the write reads a snapshot and takes no lock, so the
+        write can pass the test and still land after a takeover. SQLite has one writer, so
+        its write transaction serialises against the takeover on its own.
+        """
+        runs = self._runs
+        return (
+            select(runs.c.executor_id)
+            .where(runs.c.run_id == run_id, runs.c.executor_id == held_by)
+            .with_for_update()
+        )
+
     def build_report_query(self, run_id: str, step_key: str) -> Select[Any]:
         reports = self._reports
         return select(reports).where(reports.c.run_id == run_id, reports.c.step_key == step_key)

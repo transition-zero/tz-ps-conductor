@@ -3,11 +3,24 @@ that gives each run to one process alone."""
 
 from __future__ import annotations
 
+import threading
+from typing import Any
+
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
     ExecutorHeartbeatStore,
+    PostgresqlLimits,
     WorkflowRunStore,
 )
+from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
+from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
+    PostgresqlWorkflowRunStore,
+)
+from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import SyncWorkflowRunStore
 from tz_ps_models import (
     NulCharacterError,
     RecordResult,
@@ -19,6 +32,10 @@ from tz_ps_models import (
 _STEP = RequiredStep(name="costs.set_fuel_cost", version=2, module="costs.steps", package="costs")
 
 _REQUEST = WorkflowRunRequest(code_hash="abc", values={"step_mw": 20.0}, steps=(_STEP,))
+_RUN = "run-1"
+_REPORT = '{"step_key": "table", "columns": ["cost_eur"], "rows": []}'
+_LOCK_WAIT_SECONDS = 2.0
+_JOIN_SECONDS = 30.0
 
 
 @pytest.fixture
@@ -201,3 +218,63 @@ def test_a_cancel_request_marks_a_live_run_and_leaves_an_ended_one(
         False,
     )
     assert str(store.get("live").state) == "queued, cancel requested"
+
+
+def test_a_report_is_dropped_when_a_takeover_commits_while_the_write_waits(
+    postgresql_url: str,
+) -> None:
+    """A takeover that commits while the report write waits must win. On PostgreSQL an
+    EXISTS inside the write reads the statement's snapshot and takes no lock, so the write
+    locks the run's row first; the lock makes it read the owner again after the takeover
+    commits, and it then drops the report of the executor that lost the run.
+
+    Two loop threads, because each call blocks the thread it runs on: one carries the
+    store's write and the other holds the competing transaction open.
+    """
+    # Arrange
+    limits = PostgresqlLimits()
+    migrate_to_head(postgresql_url, limits)
+    stale = _REPORT.replace("cost_eur", "stale_eur")
+    with EventLoopThread() as writing, EventLoopThread() as taking_over:
+        engine = build_engine(postgresql_url, limits)
+        store = SyncWorkflowRunStore(PostgresqlWorkflowRunStore(engine), writing)
+        store.create(_RUN, _REQUEST, executor_id="executor-1")
+        store.record_report(_RUN, "table", _REPORT, held_by="executor-1")
+
+        competing = create_async_engine(postgresql_url, poolclass=NullPool)
+        held: dict[str, Any] = {}
+
+        async def take_the_run_over_without_committing() -> None:
+            connection = await competing.connect()
+            transaction = await connection.begin()
+            await connection.execute(
+                text("UPDATE workflow_runs SET executor_id = :new WHERE run_id = :run_id"),
+                {"new": "executor-2", "run_id": _RUN},
+            )
+            held["connection"] = connection
+            held["transaction"] = transaction
+
+        async def commit_the_takeover() -> None:
+            await held["transaction"].commit()
+            await held["connection"].close()
+
+        taking_over.run_until_complete(take_the_run_over_without_committing())
+        writing_the_report = threading.Thread(
+            target=store.record_report,
+            args=(_RUN, "table", stale),
+            kwargs={"held_by": "executor-1"},
+        )
+
+        # Act
+        writing_the_report.start()
+        writing_the_report.join(timeout=_LOCK_WAIT_SECONDS)
+        waited_for_the_lock = writing_the_report.is_alive()
+        taking_over.run_until_complete(commit_the_takeover())
+        writing_the_report.join(timeout=_JOIN_SECONDS)
+
+        # Assert
+        found = store.find_report(_RUN, "table")
+        taking_over.run_until_complete(competing.dispose())
+        writing.run_until_complete(engine.dispose())
+    assert waited_for_the_lock
+    assert found is not None and found.report_json == _REPORT
