@@ -20,12 +20,34 @@ interface VariableRowState {
 	variable: WorkflowVariable;
 }
 
-function readRows(variables: readonly WorkflowVariable[]): VariableRowState[] {
-	return variables.map((variable) => ({ id: variable.name, variable }));
+function readRows(
+	variables: readonly WorkflowVariable[],
+	held: readonly VariableRowState[] = [],
+): VariableRowState[] {
+	return variables.map((variable, at) => ({
+		id: held[at]?.id ?? `row-${at}`,
+		variable,
+	}));
 }
 
-function namesOf(rows: readonly VariableRowState[]): string {
-	return rows.map((row) => row.variable.name).join(" ");
+function buildRowId(rows: readonly VariableRowState[]): string {
+	const taken = new Set(rows.map((row) => row.id));
+	for (let count = rows.length; ; count += 1) {
+		const id = `row-${count}`;
+		if (!taken.has(id)) {
+			return id;
+		}
+	}
+}
+
+function holdsAll(
+	rows: readonly VariableRowState[],
+	variables: readonly WorkflowVariable[],
+): boolean {
+	return (
+		rows.length === variables.length &&
+		rows.every((row, at) => row.variable === variables[at])
+	);
 }
 
 export function WorkflowVariablesPanel({
@@ -39,11 +61,11 @@ export function WorkflowVariablesPanel({
 	const [rows, setRows] = useState<VariableRowState[]>(() =>
 		readRows(variables),
 	);
+	// The panel's own writes come back as the same variables, so a row that holds them all
+	// stands; any other change, such as an Undo, writes each variable into its row.
 	useEffect(() => {
 		setRows((held) =>
-			namesOf(held) === namesOf(readRows(variables))
-				? held
-				: readRows(variables),
+			holdsAll(held, variables) ? held : readRows(variables, held),
 		);
 	}, [variables]);
 	const change = (next: VariableRowState[]) => {
@@ -74,7 +96,7 @@ export function WorkflowVariablesPanel({
 					change([
 						...rows,
 						{
-							id: `row-${rows.length}`,
+							id: buildRowId(rows),
 							variable: buildVariable(rows.map((row) => row.variable)),
 						},
 					])
