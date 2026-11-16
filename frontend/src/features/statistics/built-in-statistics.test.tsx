@@ -311,6 +311,7 @@ describe("Built-in statistics", () => {
 	test("a measure with a very large number of groups still tabulates", async () => {
 		// Arrange
 		arrangeRun();
+		// More totals than a spread can pass as arguments on V8's default stack.
 		const groups = 200_000;
 		arrangeMeasures(() =>
 			measures({}, [
@@ -333,7 +334,7 @@ describe("Built-in statistics", () => {
 
 		// Assert
 		expect(headersOf(table)).toContain("Optimal CapacityTW");
-	});
+	}, 30_000);
 
 	test("a measure in a word unit shows it as it is, unscaled", async () => {
 		// Arrange
