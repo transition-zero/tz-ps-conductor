@@ -103,3 +103,14 @@ def test_a_field_the_start_does_not_have_is_refused_when_the_step_joins() -> Non
         workflow.add_branches("sweep", over={"price": _PRICES}, body=body)
 
     assert "not_a_field" in str(refusal.value)
+
+
+@pytest.mark.parametrize("reference", [Output("solve"), BranchStart()])
+def test_a_field_named_as_the_helper_still_reads_as_a_field(
+    reference: Output | BranchStart,
+) -> None:
+    """A helper on the class is found by normal attribute lookup, so a public one shadows a
+    field of that name and ``__getattr__`` never runs for it."""
+    read = reference.build_field_read
+
+    assert read.attributes[-1] == "build_field_read"

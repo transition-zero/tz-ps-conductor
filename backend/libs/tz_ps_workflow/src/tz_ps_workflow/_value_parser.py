@@ -140,7 +140,7 @@ def _parse_output_field(node: ast.Attribute, base: object, names: FunctionNames)
             f"{names.build_code_quote(node)} is not a public field of a step output, nor an Enum "
             "member",
         )
-    return base.build_field_read(node.attr)
+    return base._build_field_read(node.attr)
 
 
 def _parse_member(node: ast.Attribute, enum: type[Enum], names: FunctionNames) -> Enum:
