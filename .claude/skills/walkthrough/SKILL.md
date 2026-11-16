@@ -211,9 +211,8 @@ Create the `walkthrough` label once if `gh label list` lacks it:
    layout while FFmpeg is missing.
 4. **Upload into the "Walkthrough videos" issue.** Find it with
    `gh issue list -R transition-zero/tz-ps-composer --state all --search '"Walkthrough videos" in:title' --json number,title`.
-   If there is none, create it with a body that says what it holds and asks that it
-   stay open, then `gh issue pin <n>`. GitHub pins at most three issues: if the pin is
-   refused, say so in the report and leave the other pins alone.
+   If there is none, create it with a body that says what it holds. It may be closed;
+   a closed issue still holds the videos, so leave it as it is.
    - Write the section to `$run/section.md`: `## [<walkthrough>](<wiki page url>)`, a
      line `Built with <short sha> on <d MMM yyyy>.`, and `![](./<slug>.mp4)`.
    - `gh issue view <n> -R transition-zero/tz-ps-composer --json body --jq .body > $run/body.md`
