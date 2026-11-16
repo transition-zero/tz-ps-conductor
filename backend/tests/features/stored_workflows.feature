@@ -14,12 +14,16 @@ Feature: Keeping the proving workflow of milestone 1 in a project
   Scenario: The stored workflow reads back as the Python code the fluent API makes
     When the proving workflow of milestone 1 is saved as "raise-gas" in project "Demo"
     Then the API answers 201
+    When "raise-gas" in project "Demo" is read
+    Then the API answers 200
     And the stored code is the text the fluent API writes for that workflow
     And the stored version is number 1
 
   Scenario: The stored ten-year workflow reads back as the Python code the fluent API makes
     When the proving workflow of milestone 2 is saved as "ten-years" in project "Demo"
     Then the API answers 201
+    When "ten-years" in project "Demo" is read
+    Then the API answers 200
     And the stored code is the text the fluent API writes for the ten-year workflow
     And the stored version is number 1
 
