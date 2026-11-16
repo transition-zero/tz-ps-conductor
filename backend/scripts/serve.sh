@@ -44,11 +44,13 @@ fi
 # tz-highspy and tz-highspy-extras write the same files as highspy and highspy-extras, so
 # the sync that removes them deletes those files and keeps the locked wheels' metadata.
 # Without the reinstall, uv takes the locked wheels as installed and HiGHS is gone.
-sync=(--package tz-ps-http --no-dev --extra pypsa --extra "$database")
+locked_highs=(--reinstall-package highspy --reinstall-package highspy-extras)
 if [[ "${CALLIOPE:-}" == "1" ]]; then
-  sync+=(--extra calliope)
+  uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database" --extra calliope \
+    "${locked_highs[@]}"
+else
+  uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database" "${locked_highs[@]}"
 fi
-uv sync "${sync[@]}" --reinstall-package highspy --reinstall-package highspy-extras
 # After the sync. The sync is exact, so it removes these wheels. The username has to be
 # in the URL: uv only asks the keyring for this index when it is. --no-deps, because this
 # index is the only one this command searches, and it does not hold the wheels' dependencies.
