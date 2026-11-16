@@ -61,6 +61,19 @@ Feature: Previews, saves and saved versions through the HTTP API
     And the output of the step "solve" is saved with no target
     Then the API answers 422
 
+  Scenario: A save that names a version for a new network is refused, not a server fault
+    Given the proving network with 110 MW of gas
+    When the one-solve workflow runs to its end
+    And the output of the step "solve" is saved as the new network "data-centre-160" at a version
+    Then the API answers 422
+
+  Scenario: A save back to an unassigned network reads the project the API gave
+    Given the proving network with 110 MW of gas
+    When the one-solve workflow runs to its end
+    And the output of the step "solve" is saved as the new network "data-centre-160" in the unassigned project
+    Then the API answers 201
+    And the saved network is "_unassigned" / "data-centre-160"
+
   Scenario: A workflow that saved nothing answers an empty page
     When the saved versions of the workflow "one-solve" in project "Demo" are listed
     Then the API answers 200
