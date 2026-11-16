@@ -173,6 +173,15 @@ export type ListWorkflowStepsQueryResult = NonNullable<Awaited<ReturnType<typeof
 export type ListWorkflowStepsQueryError = ErrorType<void>
 
 
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used.
+ *
+ * The registry is read once per process, so the listing changes only when the
+ * server starts again; revalidate with `If-None-Match`.
+ * @summary List the steps that this server installs.
+ */
 export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -183,6 +192,15 @@ export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkf
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used.
+ *
+ * The registry is read once per process, so the listing changes only when the
+ * server starts again; revalidate with `If-None-Match`.
+ * @summary List the steps that this server installs.
+ */
 export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -193,14 +211,28 @@ export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkf
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used.
+ *
+ * The registry is read once per process, so the listing changes only when the
+ * server starts again; revalidate with `If-None-Match`.
+ * @summary List the steps that this server installs.
+ */
 export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used.
+ *
+ * The registry is read once per process, so the listing changes only when the
+ * server starts again; revalidate with `If-None-Match`.
  * @summary List the steps that this server installs.
  */
-
 export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -240,22 +272,54 @@ export type ListWorkflowStepsSuspenseQueryResult = NonNullable<Awaited<ReturnTyp
 export type ListWorkflowStepsSuspenseQueryError = ErrorType<void>
 
 
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used.
+ *
+ * The registry is read once per process, so the listing changes only when the
+ * server starts again; revalidate with `If-None-Match`.
+ * @summary List the steps that this server installs.
+ */
 export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
   options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used.
+ *
+ * The registry is read once per process, so the listing changes only when the
+ * server starts again; revalidate with `If-None-Match`.
+ * @summary List the steps that this server installs.
+ */
 export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used.
+ *
+ * The registry is read once per process, so the listing changes only when the
+ * server starts again; revalidate with `If-None-Match`.
  * @summary List the steps that this server installs.
  */
-
+export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used.
+ *
+ * The registry is read once per process, so the listing changes only when the
+ * server starts again; revalidate with `If-None-Match`.
+ * @summary List the steps that this server installs.
+ */
 export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
