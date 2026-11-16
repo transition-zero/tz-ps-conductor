@@ -208,6 +208,24 @@ draft pull requests on seven correctly based stacks. Five epics built in full: m
   SHAs, so the join held none of them and all three rungs were merged again and
   re-checked. Expect that cost after every rebase below this stack.
 
+- **The thing that kept seven workspaces from wasting reviews is not committed.**
+  `.context/super-epic-817/may-i-ask.py`, with 38 tests beside it, is the single gate every
+  workspace asks before it requests a CodeRabbit review. It exists because the review
+  allowance is shared and an attempt spent is gone for a week. It was corrected ten times on
+  2026-11-15, nine of those from a workspace reporting a bug in it, and what it encodes is
+  CodeRabbit's real behaviour rather than the behaviour we assumed:
+
+  - one accepted review each hour, timed from the **accepted** request, not from the review;
+  - an acceptance that never delivers a review lapses after 15 minutes, so it cannot spend
+    an hour the fleet does not owe;
+  - a refusal for size spends nothing, unlike a refusal for rate, which names its own wait;
+  - a place in the queue ages only while its holder could have asked, so neither hold
+    demotes a workspace for waiting, and a holder that goes silent for two hours is dropped.
+
+  **Keep it or discard it: it is throwaway coordination, not product code.** But the four
+  rules above cost a day to learn, and the next run that asks a bot for reviews will pay
+  that again from nothing.
+
 - **Still blocked:** milestone 4's #2004, on milestone 1c, by design.
 
 ### Two things about this run's evidence that the next person should not assume away
