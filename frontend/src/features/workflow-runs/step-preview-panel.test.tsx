@@ -51,11 +51,12 @@ function answerRun() {
 	);
 }
 
+// The Output region is rendered before a step is opened, so waiting for it proves nothing
+// about the preview. Each test waits for the content it reads.
 async function openStep(title: string) {
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("application", { name: "Workflow raise-gas" });
 	await userEvent.click(await screen.findByRole("button", { name: title }));
-	return screen.findByRole("region", { name: "Output" });
 }
 
 function panel() {
@@ -85,7 +86,9 @@ test("an opened step shows the first rows of its output and the whole count", as
 	await openStep("Load");
 
 	// Assert
-	const table = within(panel()).getByRole("region", { name: "Generator" });
+	const table = await within(panel()).findByRole("region", {
+		name: "Generator",
+	});
 	expect(table).toHaveTextContent("2 of 25 rows");
 	expect(within(table).getByRole("cell", { name: "gas" })).toBeInTheDocument();
 	expect(panel()).toHaveTextContent("objective");
@@ -104,6 +107,7 @@ test("a step whose outputs the cache deleted says they are gone", async () => {
 	await openStep("Load");
 
 	// Assert
+	await screen.findByText(/The outputs of this run are gone\./);
 	expect(panel()).toHaveTextContent("The outputs of this run are gone.");
 });
 
@@ -126,6 +130,7 @@ test("a step with no preview names its status in words, not in the wire value", 
 	await openStep("Load");
 
 	// Assert
+	await screen.findByText(/This step is not started\./);
 	expect(panel()).toHaveTextContent("This step is not started.");
 	expect(panel()).not.toHaveTextContent("not_started");
 });
@@ -143,6 +148,7 @@ test("a step that answered nothing says why", async () => {
 	await openStep("Load");
 
 	// Assert
+	await screen.findByText(/This step answered nothing/);
 	expect(panel()).toHaveTextContent("This step answered nothing");
 });
 
@@ -180,6 +186,81 @@ test("the panel saves the output as a new network", async () => {
 		step_key: "load",
 		as_new_network: { project: "Demo", name: "data-centre-160" },
 	});
+});
+
+test("a name typed with spaces at either end is saved trimmed", async () => {
+	// Arrange
+	answerRun();
+	let sent: unknown;
+	server.use(
+		getGetWorkflowRunStepPreviewMockHandler(PREVIEW),
+		getListProjectsMockHandler(projectPage([project("Demo")])),
+		getListNetworksMockHandler(networkPage([])),
+		getSaveWorkflowRunStepOutputMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return { project: "Demo", name: "data-centre-160", version_id: "v-1" };
+		}),
+	);
+	await openStep("Load");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Save output…" }));
+	const dialog = await screen.findByRole("dialog");
+	await userEvent.click(within(dialog).getByLabelText("Project"));
+	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+	await userEvent.type(
+		within(dialog).getByLabelText("Name"),
+		"  data-centre-160  ",
+	);
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Save network" }),
+	);
+
+	// Assert
+	await screen.findByText("Saved data-centre-160.");
+	expect(sent).toEqual({
+		step_key: "load",
+		as_new_network: { project: "Demo", name: "data-centre-160" },
+	});
+});
+
+test("the save dialog stays open while it submits, and Escape does not close it", async () => {
+	// Arrange
+	answerRun();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetWorkflowRunStepPreviewMockHandler(PREVIEW),
+		getListProjectsMockHandler(projectPage([project("Demo")])),
+		getListNetworksMockHandler(networkPage([])),
+		getSaveWorkflowRunStepOutputMockHandler(async () => {
+			await held;
+			return { project: "Demo", name: "data-centre-160", version_id: "v-1" };
+		}),
+	);
+	await openStep("Load");
+	await userEvent.click(screen.getByRole("button", { name: "Save output…" }));
+	const dialog = await screen.findByRole("dialog");
+	await userEvent.click(within(dialog).getByLabelText("Project"));
+	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+	await userEvent.type(
+		within(dialog).getByLabelText("Name"),
+		"data-centre-160",
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Save network" }),
+	);
+	await screen.findByRole("button", { name: "Saving…" });
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("dialog")).toBeInTheDocument();
+	release();
+	await screen.findByText("Saved data-centre-160.");
 });
 
 test("the save dialog shows no error before the modeller types a name", async () => {

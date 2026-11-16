@@ -3,7 +3,7 @@ import type { PreviewTable } from "@tz-ps-composer/sdk/generated/model/previewTa
 import type { StepPreview } from "@tz-ps-composer/sdk/generated/model/stepPreview";
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import { getGetWorkflowRunStepPreviewQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { formatCount, plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
@@ -62,6 +62,15 @@ function StepOutput({
 	const read = useQuery(
 		getGetWorkflowRunStepPreviewQueryOptions(runId, { step: stepKey }),
 	);
+	const status = nodes.nodes.find((each) => each.step_key === stepKey)?.status;
+	const { isError, refetch } = read;
+	// A step that had not started answers 404, and nothing invalidates this key when the
+	// step ends, so the panel would hold that refusal beside a step that has succeeded.
+	useEffect(() => {
+		if (isError && status === "succeeded") {
+			void refetch();
+		}
+	}, [isError, status, refetch]);
 	if (read.isPending) {
 		return <Skeleton className="h-24 w-full" />;
 	}
