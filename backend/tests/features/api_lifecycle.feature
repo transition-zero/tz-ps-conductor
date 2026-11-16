@@ -130,6 +130,34 @@ Feature: Driving a solve over the HTTP API
     And the body names "gas" with a capital_cost of {"0.0": 0.0, "100.0": 4000.0}
     And network "baseline" of project "acme" holds a capital_cost curve on generator "gas" through (0.0, 0.0) and (100.0, 4000.0)
 
+  Scenario Outline: A create in the media type "<media_type>" is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When a bus named "zone_9" is posted in "<media_type>"
+    Then the API answers 415
+    And the problem is a "unsupported-media-type"
+    And the response is served as application/problem+json
+
+    Examples:
+      | media_type              |
+      | text/plain              |
+      | application/vnd.x+json  |
+
+  Scenario: A malformed body in an unsupported media type is refused for the media type
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When a malformed body is posted in "application/vnd.x+json"
+    Then the API answers 415
+    And the problem is a "unsupported-media-type"
+    And the response is served as application/problem+json
+
+  Scenario: A create whose media type carries a charset is accepted
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When a bus named "zone_9" is posted in "application/json; charset=utf-8"
+    Then the API answers 201
+    And the response is served as application/json
+
   Scenario: A body naming a different type is refused, naming the type the path meant
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline"

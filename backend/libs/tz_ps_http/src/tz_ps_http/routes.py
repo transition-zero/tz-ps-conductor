@@ -5,7 +5,15 @@ import hashlib
 import itertools
 import json
 import math
-from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Coroutine,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
@@ -665,7 +673,7 @@ def write_network_timesteps(
         info = projects.get(project).update_timesteps(
             name,
             body.timesteps,
-            title="replace timesteps",
+            title=body.title or "replace timesteps",
             description=_build_request_note(request),
             expected_version_id=if_match,
             snapshot_weightings=(
@@ -703,7 +711,7 @@ def write_network_constraints(
         info = projects.get(project).update_constraints(
             name,
             [_build_custom_constraint(sent) for sent in body.constraints],
-            title="replace constraints",
+            title=body.title or "replace constraints",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -762,7 +770,7 @@ def write_network_snapshot_weightings(
         info = projects.get(project).update_snapshot_weightings(
             name,
             _build_weighting_values(body.weightings),
-            title="replace snapshot weightings",
+            title=body.title or "replace snapshot weightings",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -803,7 +811,7 @@ def write_network_derived_values(
         info = projects.get(project).update_derived_values(
             name,
             [DerivedValue.model_validate(sent.model_dump()) for sent in body.derived_values],
-            title="replace derived values",
+            title=body.title or "replace derived values",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -1887,15 +1895,21 @@ def _find_curve_failures(
     return ()
 
 
-@router.post(
-    "/projects/{project}/networks/{name}/components/{type}",
-    operation_id="create_component",
-    status_code=status.HTTP_201_CREATED,
-    response_model=schemas.ComponentWrite,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
-    tags=["components"],
-    description="Append one component to the network and save a new version.",
-)
+class _JsonBodyRoute(APIRoute):
+    """Refuses a body that is not JSON before FastAPI decodes it, which it does ahead of
+    any dependency."""
+
+    @override
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def run_validated_handler(request: Request) -> Response:
+            _validate_media_type(request)
+            return await handler(request)
+
+        return run_validated_handler
+
+
 def create_component(
     project: ProjectSegment,
     name: NetworkNameSegment,
@@ -1933,9 +1947,26 @@ def create_component(
     return schemas.ComponentWrite(
         version_id=info.version_id,
         component=_build_component_body(component, spellings),
-        warnings=[*_list_reference_warnings(network), *_list_capacity_warnings([component])],
+        warnings=[
+            *_list_reference_warnings(network, written=[component], removed=[]),
+            *_list_capacity_warnings([component]),
+        ],
         removed=[],
     )
+
+
+router.add_api_route(
+    "/projects/{project}/networks/{name}/components/{type}",
+    create_component,
+    methods=["POST"],
+    operation_id="create_component",
+    status_code=status.HTTP_201_CREATED,
+    response_model=schemas.ComponentWrite,
+    responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 503),
+    tags=["components"],
+    description="Append one component to the network and save a new version.",
+    route_class_override=_JsonBodyRoute,
+)
 
 
 @router.delete(
@@ -1983,7 +2014,7 @@ def delete_component(
     return schemas.ComponentWrite(
         version_id=info.version_id,
         component=None,
-        warnings=_list_reference_warnings(network),
+        warnings=_list_reference_warnings(network, written=[], removed=removed),
         removed=[
             _build_removed_component(component.component_type, component.name, spellings)
             for component in removed
@@ -2006,7 +2037,13 @@ def _build_delete_title(url_token: str, component_name: str, referrers: int) -> 
     return f"{title} and {referrers} referrer{'' if referrers == 1 else 's'}"
 
 
-def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
+def _list_reference_warnings(
+    network: Network, *, written: list[ComponentModel], removed: list[ComponentModel]
+) -> list[schemas.WriteWarning]:
+    """Only the dangling references a write caused: those its written components hold, and
+    those that name a component it removed."""
+    held = {(component.component_type, component.name) for component in written}
+    gone = {(component.component_type.strip().lower(), component.name) for component in removed}
     return [
         schemas.WriteWarning(
             type="unresolved-advisory-reference",
@@ -2015,6 +2052,13 @@ def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
         )
         for unresolved in network.list_unresolved_references()
         if unresolved.strength is ReferenceStrength.ADVISORY
+        and (
+            (unresolved.component_type, unresolved.name) in held
+            or any(
+                (target.strip().lower(), unresolved.value) in gone
+                for target in unresolved.target_types
+            )
+        )
     ]
 
 
@@ -2274,7 +2318,9 @@ def _build_batch_write(
         version_id=version_id,
         components=edits.components,
         warnings=[
-            *_list_reference_warnings(network),
+            *_list_reference_warnings(
+                network, written=edits.list_written_components(), removed=edits.list_removed()
+            ),
             *_list_capacity_warnings(edits.list_written_components()),
         ],
         removed=edits.removed,
@@ -2302,6 +2348,7 @@ class _ComponentEdits:
         self._network = network
         self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
         self._deleted: list[tuple[int, str, str]] = []
+        self._removed: list[ComponentModel] = []
         self.components: list[schemas.ComponentBody | None] = []
         self.removed: list[schemas.RemovedComponent] = []
         self.written_by: dict[tuple[str, str], int] = {}
@@ -2337,6 +2384,14 @@ class _ComponentEdits:
             for component in held
             if component is not None
             and component != self._loaded.get((component.component_type, component.name))
+        ]
+
+    def list_removed(self) -> list[ComponentModel]:
+        """Only those the network held before the batch."""
+        return [
+            component
+            for component in self._removed
+            if (component.component_type, component.name) in self._loaded
         ]
 
     def validate_no_required_referrers(self) -> None:
@@ -2378,6 +2433,7 @@ class _ComponentEdits:
             removed = self._network.remove_component_and_dependents(held.component_type, held.name)
         else:
             removed = [self._network.remove_component(held.component_type, held.name)]
+        self._removed.extend(removed)
         for component in removed:
             self.written_by.pop((component.component_type, component.name), None)
             self._deleted.append((index, component.component_type, component.name))
@@ -3520,6 +3576,7 @@ def _build_import_resource(
             )
             for warning in (outcome.warnings if outcome else ())
         ],
+        dropped_warnings=outcome.dropped_warnings if outcome else 0,
     )
 
 

@@ -91,6 +91,7 @@ import type {
 
 import { customFetch } from '../../client.ts';
 import type { ErrorType } from '../../client.ts';
+import { customEditComponentsFormData } from '../../client.ts';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -673,12 +674,7 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
 export const editComponentsWithFormData = async (project: string,
     name: string,
     componentBatchWithSeries: ComponentBatchWithSeries, options?: Parameters<typeof customFetch>[1]): Promise<ComponentBatchWrite> => {
-    const formData = new FormData();
-formData.append(`batch`, JSON.stringify(componentBatchWithSeries.batch));
-if(componentBatchWithSeries.series !== undefined) {
- formData.append(`series`, JSON.stringify(componentBatchWithSeries.series));
- }
-
+    const formData = customEditComponentsFormData(componentBatchWithSeries)
   return customFetch<ComponentBatchWrite>(getEditComponentsWithFormDataUrl(project,name),
   {
     ...options,

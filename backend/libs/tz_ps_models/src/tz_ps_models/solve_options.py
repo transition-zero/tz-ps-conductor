@@ -40,6 +40,7 @@ class SolveOption(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str
+    label: str | None = None
     value_type: SolveOptionType
     default: JsonValue = None
     """What the solve uses when the option is not chosen; ``None`` leaves it to the

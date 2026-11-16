@@ -19,8 +19,8 @@ const rounded = (values: readonly ExtendedFloat[]) =>
 		typeof value === "number" ? Math.round(value * 1e9) / 1e9 : value,
 	);
 
-const LINE: FitChoices = { years: "calendar", between: "line" };
-const HOLD: FitChoices = { years: "calendar", between: "hold" };
+const LINE: FitChoices = { years: "calendar", between: "line", finer: "mean" };
+const HOLD: FitChoices = { years: "calendar", between: "hold", finer: "mean" };
 
 interface Row {
 	name: string;
@@ -29,7 +29,7 @@ interface Row {
 	choices: FitChoices;
 	values: ExtendedFloat[];
 	notes: string[];
-	offers?: { years: boolean; between: boolean };
+	offers?: { years: boolean; between: boolean; finer: boolean };
 }
 
 const ROWS: Row[] = [
@@ -44,7 +44,7 @@ const ROWS: Row[] = [
 		choices: LINE,
 		values: [0, 1, 2, 3, 4, 5, 6],
 		notes: ["The file's 2019 is matched to 2030 by month, day and hour."],
-		offers: { years: true, between: true },
+		offers: { years: true, between: true, finer: false },
 	},
 	{
 		name: "holding the last value between a coarser file's points",
@@ -109,7 +109,7 @@ const ROWS: Row[] = [
 		choices: LINE,
 		values: [1, 2, 3],
 		notes: ["Times are converted from UTC+01:00."],
-		offers: { years: false, between: false },
+		offers: { years: false, between: false, finer: false },
 	},
 	{
 		name: "a local-time file's repeated autumn hour keeps its first value",
@@ -157,13 +157,72 @@ const ROWS: Row[] = [
 		notes: ["Each timestep takes the mean of the file's values within it."],
 	},
 	{
+		name: "a finer file gives each timestep the mean by default and offers the choice",
+		file: csv([
+			["2030-01-01T00:00", "0"],
+			["2030-01-01T01:00", "1"],
+			["2030-01-01T02:00", "2"],
+			["2030-01-01T03:00", "3"],
+			["2030-01-01T04:00", "4"],
+			["2030-01-01T05:00", "5"],
+		]),
+		axis: hours("2030-01-01T00:00", 2, 3),
+		choices: LINE,
+		values: [1, 4],
+		notes: ["Each timestep takes the mean of the file's values within it."],
+		offers: { years: false, between: false, finer: true },
+	},
+	{
+		name: "a finer file gives each timestep its own value when chosen",
+		file: csv([
+			["2030-01-01T00:00", "0"],
+			["2030-01-01T01:00", "1"],
+			["2030-01-01T02:00", "2"],
+			["2030-01-01T03:00", "3"],
+			["2030-01-01T04:00", "4"],
+			["2030-01-01T05:00", "5"],
+		]),
+		axis: hours("2030-01-01T00:00", 2, 3),
+		choices: { ...LINE, finer: "timestep" },
+		values: [0, 3],
+		notes: ["Each timestep takes the file's value at its start."],
+		offers: { years: false, between: false, finer: true },
+	},
+	{
+		name: "the value-at-the-timestep choice is ignored for a file that is not finer than the axis",
+		file: csv([
+			["2030-01-01T00:00", "0"],
+			["2030-01-01T03:00", "3"],
+			["2030-01-01T06:00", "6"],
+		]),
+		axis: hours("2030-01-01T01:00", 2, 3),
+		choices: { ...LINE, finer: "timestep" },
+		values: [3, 6],
+		notes: [],
+		offers: { years: false, between: false, finer: false },
+	},
+	{
+		name: "a timestep with no value of its own is filled from the file's values around it",
+		file: csv([
+			["2030-01-01T00:00", "0"],
+			["2030-01-01T01:00", "100"],
+			["2030-01-01T04:00", "4"],
+			["2030-01-01T05:00", "100"],
+			["2030-01-01T06:00", "6"],
+		]),
+		axis: hours("2030-01-01T00:00", 3, 3),
+		choices: { ...LINE, finer: "timestep" },
+		values: [0, 36, 6],
+		notes: [],
+	},
+	{
 		name: "match by position from the start keeps elapsed time",
 		file: csv([
 			["2019-06-01T00:00", "0"],
 			["2019-06-01T03:00", "3"],
 		]),
 		axis: hours("2030-01-01T00:00", 4),
-		choices: { years: "position", between: "line" },
+		choices: { years: "position", between: "line", finer: "mean" },
 		values: [0, 1, 2, 3],
 		notes: [
 			"The file's first time, 1 Jun 2019 00:00, is matched to the network's first, keeping the time between them.",
@@ -183,7 +242,7 @@ const ROWS: Row[] = [
 			"1 row is not on the network's timesteps, so it is left out.",
 			"1 timestep has no row in the file, so it is filled the same way.",
 		],
-		offers: { years: false, between: true },
+		offers: { years: false, between: true, finer: false },
 	},
 	{
 		name: "empty values in the file are filled the same way",
@@ -207,7 +266,7 @@ const ROWS: Row[] = [
 		choices: LINE,
 		values: [0.5, "NaN"],
 		notes: ["Same resolution, so nothing is filled."],
-		offers: { years: false, between: false },
+		offers: { years: false, between: false, finer: false },
 	},
 	{
 		name: "a semicolon file with no header row keeps its first row's decimal-comma value",

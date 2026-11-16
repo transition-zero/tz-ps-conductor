@@ -7,9 +7,10 @@ import json
 import logging
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
+import pypsa
 import pytest
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import HandoverKeys, LogLine, ObjectKey
@@ -211,6 +212,7 @@ def _solve_in_a_solve_process(
     records: Sequence[tuple[str, int, str]],
     lowered_to_info: Sequence[str] = (),
     log_context: Mapping[str, str] | None = None,
+    first: Callable[[], object] | None = None,
 ) -> str:
     """Solves through the composer's own preparation under the default config, with the
     parent's logging configured as the API configures it, and answers the parent's file.
@@ -225,6 +227,7 @@ def _solve_in_a_solve_process(
         functools.partial(solve_process.build_prepared_solve, storage),
         lowered_to_info,
         records,
+        first=first,
     )
     settings = SolveProcessSettings(
         build, tmp_path / "work", stand_ins.ROOMY_MEMORY_LIMIT_BYTES, _POLL_SECONDS
@@ -290,6 +293,26 @@ def test_a_record_from_a_solve_process_names_the_attempts_run_and_job_in_the_par
     )
 
     assert "INFO tz_ps_solver_pypsa.solve [run=run-1 job=job-1] solve finished" in text
+
+
+@pytest.mark.slow
+def test_a_solve_process_that_builds_a_network_puts_only_an_unrouted_warning_in_the_parents_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    text = _solve_in_a_solve_process(
+        monkeypatch,
+        tmp_path,
+        [
+            ("tz_test_unrouted", logging.INFO, "unrouted detail"),
+            ("tz_test_unrouted", logging.WARNING, "unrouted warning"),
+        ],
+        first=pypsa.Network,
+    )
+
+    assert ("WARNING tz_test_unrouted unrouted warning" in text, "unrouted detail" in text) == (
+        True,
+        False,
+    )
 
 
 def _list_entry_point_names(group: str) -> list[str]:

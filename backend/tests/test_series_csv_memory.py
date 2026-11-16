@@ -1,7 +1,7 @@
 """A series CSV is written a block of rows at a time, so what Python holds does not grow
 with the length of the time axis.
 
-Measured as ``test_series_read_memory.py`` measures the JSON read: ``tracemalloc`` counts
+Measured as ``contract/test_series_read_memory.py`` measures the JSON read: ``tracemalloc`` counts
 what Python's own allocator holds, which is where a file built whole would sit. It does
 not see what DuckDB holds; the RSS of the 17-million-value case is measured by hand and
 reported on the pull request that built the route.

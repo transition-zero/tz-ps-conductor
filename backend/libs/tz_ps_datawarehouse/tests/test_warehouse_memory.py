@@ -8,6 +8,7 @@ cost of the process does not count.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterator, Sequence
@@ -134,18 +135,22 @@ def storages(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[_Storag
     holds it under a root of its own."""
     kind: WarehouseKind = request.param
     roots = [(tmp_path / f"small-{run}", tmp_path / f"large-{run}") for run in range(_REPEATS)]
-    if kind is not WarehouseKind.POSTGRESQL:
-        yield _Storages(
-            kind, tuple((_Storage(small, None), _Storage(large, None)) for small, large in roots)
-        )
-        return
-    from tz_ps_testing.postgresql import create_test_database
+    with ExitStack() as cleanup:
+        # pytest keeps every tmp_path until the session ends, and one test's roots hold up
+        # to 2 GB, which fills a GitHub Linux runner's disk partway through the suite.
+        cleanup.callback(shutil.rmtree, tmp_path, ignore_errors=True)
+        if kind is not WarehouseKind.POSTGRESQL:
+            yield _Storages(
+                kind,
+                tuple((_Storage(small, None), _Storage(large, None)) for small, large in roots),
+            )
+            return
+        from tz_ps_testing.postgresql import create_test_database
 
-    server = request.getfixturevalue("postgresql_server")
-    with ExitStack() as databases:
+        server = request.getfixturevalue("postgresql_server")
 
         def create() -> str:
-            return databases.enter_context(contextmanager(create_test_database)(server))
+            return cleanup.enter_context(contextmanager(create_test_database)(server))
 
         yield _Storages(
             kind,
