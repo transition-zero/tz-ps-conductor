@@ -205,13 +205,13 @@ class _ReportingServer(uvicorn.Server):
         # uvicorn logs a failed bind as the exception itself, then exits without raising it.
         bind_errors: list[OSError] = []
 
-        def _capture(record: logging.LogRecord) -> bool:
+        def _record_bind_error(record: logging.LogRecord) -> bool:
             if isinstance(record.msg, OSError):
                 bind_errors.append(record.msg)
             return True
 
         uvicorn_logger = logging.getLogger("uvicorn.error")
-        uvicorn_logger.addFilter(_capture)
+        uvicorn_logger.addFilter(_record_bind_error)
         try:
             await super().startup(sockets)
         except SystemExit:
@@ -219,7 +219,7 @@ class _ReportingServer(uvicorn.Server):
                 _write_startup_failed(bind_errors[0])
             raise
         finally:
-            uvicorn_logger.removeFilter(_capture)
+            uvicorn_logger.removeFilter(_record_bind_error)
         # The socket's own address, not the configured host: under port 0 a host that
         # resolves to two addresses gets a different port on each.
         address, port = self.servers[0].sockets[0].getsockname()[:2]
