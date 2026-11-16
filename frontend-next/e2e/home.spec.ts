@@ -186,3 +186,33 @@ test("a network is renamed and deleted from its row, and its project deleted fro
 	await expect(card).toBeHidden();
 	await expect(page).toHaveURL("/");
 });
+
+test("a copy made from a network's row opens, and Home lists it beside the original", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { project, network } = await solvedNetwork(request);
+	const copy = `${network}-variant`;
+	await page.goto("/");
+	const networks = page.getByRole("region", { name: "Networks" });
+
+	// Act
+	await networks
+		.getByRole("button", { name: `Actions for ${network}` })
+		.click();
+	await page.getByRole("menuitem", { name: "Make a copy…" }).click();
+	const dialog = page.getByRole("dialog", { name: "Make a copy" });
+	await expect(dialog.getByLabel("Project")).toContainText(project);
+	await expect(dialog.getByLabel("Name")).toHaveValue(`${network} · copy`);
+	await dialog.getByLabel("Name").fill(copy);
+	await dialog.getByRole("button", { name: "Make a copy" }).click();
+
+	// Assert
+	await expect(page).toHaveURL(`/projects/${project}/networks/${copy}`);
+	await page.goto("/");
+	await expect(networks.getByRole("link", { name: copy })).toBeVisible();
+	await expect(
+		networks.getByRole("link", { name: network, exact: true }),
+	).toBeVisible();
+});

@@ -12,6 +12,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
+import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
 import { useCurrentPlace } from "@/features/shell/use-current-place";
@@ -43,6 +44,7 @@ type FooterItem = {
 	label: string;
 	Icon: LucideIcon;
 	link: ReactElement | null;
+	onSelect?: () => void;
 };
 
 function Switcher({
@@ -101,8 +103,17 @@ function Switcher({
 							</>
 						)}
 						<div className="shrink-0">
-							{footer.map(({ label, Icon, link }) =>
-								link ? (
+							{footer.map(({ label, Icon, link, onSelect }) =>
+								onSelect ? (
+									<DropdownMenuItem
+										key={label}
+										label={label}
+										onClick={onSelect}
+									>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
+								) : link ? (
 									<DropdownMenuItem key={label} label={label} render={link}>
 										<Icon />
 										<span className="truncate">{label}</span>
@@ -451,7 +462,15 @@ export function VersionBadge({
 							},
 						]
 					: []),
-				{ label: t`Make a copy…`, Icon: CopyIcon, link: null },
+				{
+					label: t`Make a copy…`,
+					Icon: CopyIcon,
+					link: null,
+					onSelect: () =>
+						useMakeCopy
+							.getState()
+							.open({ project, name, versionId: readOnly?.version_id }),
+				},
 			]}
 		>
 			{keepsHistory ? (

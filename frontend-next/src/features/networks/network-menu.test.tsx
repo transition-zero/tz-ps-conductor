@@ -308,16 +308,3 @@ test("Enter on a row's menu button opens the menu, not the network", async () =>
 	).toBeVisible();
 	expect(router.history.location.pathname).toBe("/");
 });
-
-test("Make a copy is in the menu, not yet available", async () => {
-	// Act
-	await renderWithRouter({ initialLocation: "/" });
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Actions for base" }),
-	);
-
-	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: "Make a copy…" }),
-	).toHaveAttribute("aria-disabled", "true");
-});
