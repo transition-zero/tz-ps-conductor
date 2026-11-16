@@ -1,13 +1,28 @@
-import type { QueryClient } from "@tanstack/react-query";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { I18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import type {
+	Run,
+	RunCreateSolveParams,
+	RunPage,
+	SolveOption,
+	SolveOptionCondition,
+} from "@tz-ps-composer/sdk/generated/model";
 import { getListAllNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
+import {
+	getListRunsQueryKey,
+	listRuns,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
+import { RUN_POLL_MS, UNSET_OPTION_VALUE } from "@/features/runs/constants";
+import { isClientError, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 
-export const isUnfinished = (
-	run: Run,
-): run is Run & { status: "queued" | "running" } =>
-	run.status === "queued" || run.status === "running";
+export function isInFlight(
+	run: Run | undefined,
+): run is Run & { status: "queued" | "running" } {
+	return run?.status === "queued" || run?.status === "running";
+}
 
 export const refreshAfterRun = (queryClient: QueryClient) =>
 	Promise.all(
@@ -15,3 +30,241 @@ export const refreshAfterRun = (queryClient: QueryClient) =>
 			(path) => invalidatePath(queryClient, path),
 		),
 	);
+
+export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
+	was.some(
+		(run) =>
+			isInFlight(run) &&
+			!now.some((each) => each.id === run.id && isInFlight(each)),
+	);
+
+export const latestRunQueryOptions = (project: string, network: string) => {
+	const params = { project, network, limit: 1 };
+	return queryOptions({
+		queryKey: getListRunsQueryKey(params),
+		queryFn: async ({ client, queryKey, signal }) => {
+			const was = client.getQueryData<RunPage>(queryKey)?.items;
+			const page = await listRuns(params, { signal });
+			if (hasSettled(was, page.items)) {
+				void refreshAfterRun(client);
+			}
+			return page;
+		},
+		refetchInterval: ({ state }) =>
+			isInFlight(state.data?.items[0]) && !isClientError(state.error)
+				? RUN_POLL_MS
+				: false,
+	});
+};
+
+export interface RawRow {
+	id: string;
+	key: string;
+	value: string;
+}
+
+export type ChoiceValue = string | boolean | RawRow[];
+
+export type SolveChoice = Record<string, ChoiceValue>;
+
+export type Control = "switch" | "select" | "text" | "number" | "rows";
+
+export function controlOf(option: SolveOption): Control {
+	switch (option.value_type) {
+		case "boolean":
+			return option.default == null ? "select" : "switch";
+		case "string":
+			return option.allowed_values == null ? "text" : "select";
+		case "integer":
+		case "number":
+			return "number";
+		case "mapping":
+			return "rows";
+	}
+}
+
+const SHOWN_WHOLE = 6;
+
+export function layOutOptions(options: readonly SolveOption[]) {
+	if (options.length <= SHOWN_WHOLE) {
+		return { top: [], rest: [...options], advanced: false };
+	}
+	const isTop = (option: SolveOption) =>
+		option.name === "solver" || option.name === "algorithm";
+	const rest = options.filter((option) => !isTop(option));
+	const isRows = (option: SolveOption) => controlOf(option) === "rows";
+	return {
+		top: options.filter(isTop),
+		rest: [...rest.filter((option) => !isRows(option)), ...rest.filter(isRows)],
+		advanced: true,
+	};
+}
+
+function shownValue(option: SolveOption, sent: unknown): ChoiceValue {
+	const value = sent ?? option.default;
+	switch (controlOf(option)) {
+		case "rows":
+			return value != null && typeof value === "object"
+				? Object.entries(value).map(([key, each]) => ({
+						id: crypto.randomUUID(),
+						key,
+						value: String(each),
+					}))
+				: [];
+		case "switch":
+			return value === true;
+		default:
+			return value == null ? UNSET_OPTION_VALUE : String(value);
+	}
+}
+
+export function choiceFor(
+	options: readonly SolveOption[],
+	params: Record<string, unknown> = {},
+): SolveChoice {
+	return Object.fromEntries(
+		options.map((option) => [
+			option.name,
+			shownValue(option, params[option.name]),
+		]),
+	);
+}
+
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
+function rawValue(text: string): string | number | boolean {
+	const trimmed = text.trim();
+	if (trimmed === "true" || trimmed === "false") {
+		return trimmed === "true";
+	}
+	const number = Number(trimmed);
+	return DECIMAL.test(trimmed) && Number.isFinite(number) ? number : trimmed;
+}
+
+function parse(option: SolveOption, value: ChoiceValue): unknown {
+	if (typeof value === "boolean") {
+		return value;
+	}
+	if (Array.isArray(value)) {
+		const rows = value.filter((row) => row.key.trim() !== "");
+		return rows.length === 0
+			? undefined
+			: Object.fromEntries(
+					rows.map((row) => [row.key.trim(), rawValue(row.value)]),
+				);
+	}
+	const text = value.trim();
+	if (text === UNSET_OPTION_VALUE) {
+		return undefined;
+	}
+	switch (option.value_type) {
+		case "boolean":
+			return text === "true";
+		case "integer":
+		case "number":
+			return Number(text);
+		default:
+			return value;
+	}
+}
+
+export function blockingCondition(
+	option: SolveOption,
+	options: readonly SolveOption[],
+	choice: SolveChoice,
+): SolveOptionCondition | undefined {
+	return option.applies_when?.find((condition) => {
+		const other = options.find((each) => each.name === condition.option);
+		const chosen = other && choice[other.name];
+		const current =
+			other === undefined || chosen === undefined
+				? undefined
+				: (parse(other, chosen) ?? other.default);
+		return !condition.values.some((value) => value === current);
+	});
+}
+
+export function problemOfChoice(
+	option: SolveOption,
+	value: ChoiceValue,
+	i18n: I18n,
+): string | undefined {
+	if (Array.isArray(value)) {
+		const names = value.map((row) => row.key.trim());
+		if (value.some((row, at) => names[at] === "" && row.value.trim() !== "")) {
+			return i18n._(msg`Name each option.`);
+		}
+		if (value.some((row, at) => names[at] !== "" && row.value.trim() === "")) {
+			return i18n._(msg`Give each option a value.`);
+		}
+		const named = names.filter((name) => name !== "");
+		return new Set(named).size < named.length
+			? i18n._(msg`Name each option once.`)
+			: undefined;
+	}
+	if (typeof value === "boolean" || controlOf(option) !== "number") {
+		return undefined;
+	}
+	const text = value.trim();
+	if (text === "") {
+		return undefined;
+	}
+	const number = Number(text);
+	if (!DECIMAL.test(text) || !Number.isFinite(number)) {
+		return i18n._(msg`Enter a number.`);
+	}
+	if (option.value_type === "integer" && !Number.isInteger(number)) {
+		return i18n._(msg`Enter a whole number.`);
+	}
+	if (option.minimum != null && number < option.minimum) {
+		const minimum = i18n.number(option.minimum);
+		return i18n._(msg`At least ${minimum}.`);
+	}
+	return undefined;
+}
+
+export function solveParams(
+	options: readonly SolveOption[],
+	choice: SolveChoice,
+): RunCreateSolveParams | undefined {
+	const params: RunCreateSolveParams = {};
+	for (const option of options) {
+		const chosen = choice[option.name];
+		if (
+			chosen === undefined ||
+			blockingCondition(option, options, choice) !== undefined
+		) {
+			continue;
+		}
+		const value = parse(option, chosen);
+		if (value !== undefined && value !== option.default) {
+			params[option.name] = value;
+		}
+	}
+	return Object.keys(params).length === 0 ? undefined : params;
+}
+
+export function solveRefusal(
+	error: unknown,
+	options: readonly SolveOption[],
+): { fields: Record<string, string>; form?: string } | undefined {
+	const problem = problemOf(error);
+	if (problem?.type !== "/problems/invalid-solve-params") {
+		return undefined;
+	}
+	const mapping: { fields: Record<string, string>; form?: string } = {
+		fields: {},
+	};
+	for (const { location, message } of problem.errors ?? []) {
+		const name = location.replace(/^body\.solve_params\./, "").split(".")[0];
+		if (name !== undefined && options.some((option) => option.name === name)) {
+			mapping.fields[name] ??= message;
+		} else {
+			mapping.form ??= message;
+		}
+	}
+	if (Object.keys(mapping.fields).length === 0) {
+		mapping.form ??= problem.detail;
+	}
+	return mapping;
+}

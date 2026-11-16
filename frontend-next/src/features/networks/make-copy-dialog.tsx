@@ -237,7 +237,7 @@ function MakeCopyForm({
 							value={field.state.value}
 							onValueChange={(value) => value && field.handleChange(value)}
 						>
-							<SelectTrigger id="make-copy-project">
+							<SelectTrigger id="make-copy-project" className="w-full">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
@@ -294,6 +294,7 @@ function MakeCopyForm({
 						>
 							<SelectTrigger
 								id="make-copy-version"
+								className="w-full"
 								aria-describedby="make-copy-version-hint"
 							>
 								<SelectValue />

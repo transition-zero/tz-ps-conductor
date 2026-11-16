@@ -13,6 +13,27 @@ const STATISTIC = "statistic:";
 export const isStatisticName = (name: string) =>
 	name.startsWith(MEASURE) || name.startsWith(STATISTIC);
 
+const ENERGY_CAPACITIES = [
+	"optimal_energy_capacity",
+	"installed_energy_capacity",
+];
+
+const STORAGE_TYPES = ["Store", "StorageUnit"];
+
+// A Store's capacity is its energy capacity, in MWh, so it has no row of these.
+function isOffered(measure: string, componentType: string) {
+	return !(
+		componentType === "Store" &&
+		(measure === "optimal_capacity" || measure === "installed_capacity")
+	);
+}
+
+export function defaultStatistics(componentType: string): string[] {
+	return STORAGE_TYPES.includes(componentType)
+		? ENERGY_CAPACITIES.map((measure) => MEASURE + measure)
+		: [];
+}
+
 type ByComponent = Record<string, Record<string, number>>;
 
 function statisticField(
@@ -65,6 +86,7 @@ export function useStatisticFields(
 				.filter(
 					(measure) =>
 						measure.dimensions.includes("components") &&
+						isOffered(measure.name, componentType) &&
 						(measure.component_types === null ||
 							measure.component_types.includes(componentType)),
 				)

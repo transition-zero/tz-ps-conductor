@@ -935,6 +935,82 @@ test("an import that left invalid values out counts them and leads to its warnin
 	).toHaveFocus();
 });
 
+test("an import that dropped warnings says how many were not kept", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, { ...SUCCEEDED, dropped_warnings: 4812 });
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	const summary = await screen.findByRole("status", {
+		name: "Imported example_3.nc",
+	});
+	expect(summary).toHaveTextContent(
+		"4,812 more warnings were not kept; the server log holds them all.",
+	);
+});
+
+test("an import that dropped warnings counts its invalid values as at least those kept", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, {
+		...SUCCEEDED,
+		warnings: [
+			{
+				type: "network-file-value-left-out",
+				location: "Generator.g0.p_nom",
+				message: "'lots' is not a valid p_nom, so it was left unset.",
+			},
+			{
+				type: "network-file-value-left-out",
+				location: "Generator.g1.p_nom",
+				message: "'many' is not a valid p_nom, so it was left unset.",
+			},
+		],
+		dropped_warnings: 120,
+	});
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	const summary = await screen.findByRole("status", {
+		name: "Imported example_3.nc",
+	});
+	expect(summary).toHaveTextContent(
+		"At least 2 values were left unset because they were not valid. Put them right in the grid.",
+	);
+});
+
+test("an import that dropped no warnings does not mention any", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, SUCCEEDED);
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	const summary = await screen.findByRole("status", {
+		name: "Imported example_3.nc",
+	});
+	expect(summary).not.toHaveTextContent("were not kept");
+});
+
 test("an import of a .nc file with no constraints says that a .nc file carries none", async () => {
 	// Arrange
 	pollEveryTick();

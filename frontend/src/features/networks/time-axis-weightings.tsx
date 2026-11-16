@@ -100,6 +100,7 @@ export function TimeAxisWeightings({ network }: { network: Network }) {
 				name,
 				data: {
 					weightings: Object.fromEntries(names.map((each) => [each, hours])),
+					title: "Set snapshot weightings from spacing",
 				},
 			});
 		} catch (error) {

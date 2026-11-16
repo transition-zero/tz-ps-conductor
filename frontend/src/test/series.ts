@@ -311,6 +311,29 @@ export function serveSeriesCsv(
 	return requests;
 }
 
+// Node's multipart parser fails on a file part under jsdom, so a handler reads the
+// body as text and splits it here.
+export function formParts(body: string) {
+	const parts: Record<
+		string,
+		{
+			filename: string | undefined;
+			contentType: string | undefined;
+			text: string;
+		}
+	> = {};
+	const part =
+		/Content-Disposition: form-data; name="([^"]+)"(?:; filename="([^"]*)")?\r\n(?:Content-Type: ([^\r\n]+)\r\n)?\r\n([\s\S]*?)\r\n--/gi;
+	for (const match of body.matchAll(part)) {
+		parts[match[1] as string] = {
+			filename: match[2],
+			contentType: match[3],
+			text: match[4] as string,
+		};
+	}
+	return parts;
+}
+
 export interface Batch {
 	ifMatch: string | null;
 	form: boolean;
@@ -334,13 +357,15 @@ export function captureBatches(
 					false;
 				let sent: Batch;
 				if (form) {
-					const parts = await request.formData();
-					const series = parts.get("series");
+					const parts = formParts(await request.text());
 					sent = {
 						ifMatch,
 						form,
-						batch: JSON.parse(String(parts.get("batch"))),
-						series: series === null ? undefined : JSON.parse(String(series)),
+						batch: JSON.parse(parts.batch?.text ?? ""),
+						series:
+							parts.series === undefined
+								? undefined
+								: JSON.parse(parts.series.text),
 					};
 				} else {
 					sent = {
