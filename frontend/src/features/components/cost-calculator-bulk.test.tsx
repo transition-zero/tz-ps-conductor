@@ -101,7 +101,7 @@ function arrange({
 }: {
 	timesteps?: string[];
 	objective?: number;
-	weightings?: "read" | "pending" | "failing";
+	weightings?: "read" | "pending" | "failing" | "stale";
 } = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-8",
@@ -133,9 +133,9 @@ function arrange({
 			version_id: "v-8",
 			series: { links: { capital_cost: { L7: 3 } } },
 		}),
-		weightings === "read"
+		weightings === "read" || weightings === "stale"
 			? getGetNetworkSnapshotWeightingsMockHandler({
-					version_id: "v-8",
+					version_id: weightings === "stale" ? "v-7" : "v-8",
 					weightings: { objective: timesteps.map(() => objective) },
 				})
 			: http.get(
@@ -347,6 +347,22 @@ test("Apply stays off and says so when the objective weightings could not be rea
 	const apply = panel.getByRole("button", { name: "Apply to 2 selected" });
 	await waitFor(() => expect(apply).toHaveAccessibleDescription(/weightings/));
 	expect(apply).toBeDisabled();
+});
+
+test("Apply stays off when the objective weightings were read at another network version", async () => {
+	// Arrange
+	await renderLinks({ weightings: "stale" });
+	await select("L1", "L2");
+	const panel = await openCalculator();
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	const apply = panel.getByRole("button", { name: "Apply to 2 selected" });
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(apply).toBeDisabled();
+	expect(patches()).toEqual({});
 });
 
 test("the panel warns how many selected links have an overnight cost set", async () => {

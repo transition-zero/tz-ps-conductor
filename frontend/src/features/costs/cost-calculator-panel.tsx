@@ -11,7 +11,7 @@ import {
 } from "react";
 import { withoutGrouping } from "#/features/components/grid/values";
 import { FieldControl } from "#/features/forms/field-message";
-import { axisStep, stepWords } from "#/features/networks/timesteps";
+import { axisHours, axisStep, stepWords } from "#/features/networks/timesteps";
 import { formatNumber } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
@@ -131,12 +131,6 @@ function withUnit(text: string, unit: string): string {
 	return unit === "" ? text : `${text} ${unit}`;
 }
 
-const UNIT_HOURS: Partial<Record<string, number>> = {
-	minutes: 1 / 60,
-	hours: 1,
-	days: 24,
-};
-
 function stepNote(
 	timesteps: readonly string[],
 	hours: number,
@@ -145,12 +139,8 @@ function stepNote(
 		return undefined;
 	}
 	const span = axisStep(timesteps);
-	const unitHours = span === undefined ? undefined : UNIT_HOURS[span.unit];
-	if (
-		span !== undefined &&
-		unitHours !== undefined &&
-		Math.abs(timesteps.length * Number(span.every) * unitHours - hours) < 1e-6
-	) {
+	const axisLength = axisHours(timesteps);
+	if (axisLength !== undefined && Math.abs(axisLength - hours) < 1e-6) {
 		return undefined;
 	}
 	const axis =

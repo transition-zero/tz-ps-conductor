@@ -421,6 +421,32 @@ test("an axis that steps every 3 hours, weighted 3, scales by its weighted hours
 	);
 });
 
+test("a monthly axis whose weightings cover its calendar span has no note", async () => {
+	// Arrange
+	const monthly = generateTimesteps({
+		start: "2030-01-01T00:00",
+		connector: "for",
+		length: "1",
+		lengthUnit: "years",
+		until: "",
+		every: "1",
+		unit: "months",
+	});
+	arrange({ timesteps: monthly, objective: 730 });
+	await renderComponentGrid();
+	const sheet = await openAdd();
+
+	// Act
+	const panel = await openCalculator(sheet);
+	await enterCost(panel);
+
+	// Assert
+	await waitFor(() =>
+		expect(breakdown(panel)).toContain("Model horizon× 8,760 / 8,760"),
+	);
+	expect(panel.queryByText(/objective weightings add up/)).toBeNull();
+});
+
 test("an hourly axis has no note on the step", async () => {
 	// Arrange
 	arrange();

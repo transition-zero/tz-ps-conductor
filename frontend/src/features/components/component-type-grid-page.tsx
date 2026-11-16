@@ -457,6 +457,8 @@ export function ComponentTypeGridPage({
 		...getGetNetworkSnapshotWeightingsQueryOptions(project, network),
 		enabled: costField !== undefined,
 	});
+	const weightingsCurrent =
+		weightings.data !== undefined && weightings.data.version_id === versionId;
 	const costLength = fields.find((field) => field.name === "length");
 	const costMaxHours = fields.find((field) => field.name === "max_hours");
 	const costRows = useMemo(
@@ -603,8 +605,12 @@ export function ComponentTypeGridPage({
 										? {}
 										: { maxHoursLabel: costMaxHours.display_name })}
 									timesteps={networkRead.timesteps ?? NONE}
-									objective={weightings.data?.weightings.objective}
-									{...(weightings.data !== undefined
+									objective={
+										weightingsCurrent
+											? weightings.data?.weightings.objective
+											: undefined
+									}
+									{...(weightingsCurrent
 										? {}
 										: {
 												weightingsRead: weightings.isError
