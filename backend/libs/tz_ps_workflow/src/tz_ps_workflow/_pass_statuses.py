@@ -8,11 +8,11 @@ from pydantic import JsonValue
 from tz_ps_models import StepRecord, WorkflowRunStatus
 
 from tz_ps_workflow._graph import (
+    BodyStep,
     ForEachStep,
-    Loop,
     Step,
     WorkflowGraph,
-    iterate_loops_in_pass,
+    iterate_body_steps_in_pass,
     iterate_steps_in_pass,
 )
 from tz_ps_workflow._node_statuses import NodeState, NodeStatus, list_node_statuses
@@ -56,7 +56,7 @@ class _PassWalk:
     rows: Mapping[str, StepRecord]
 
     def iterate_pass_states(self, steps: Iterable[Step], pass_key: str) -> Iterator[PassState]:
-        for loop in iterate_loops_in_pass(steps):
+        for loop in iterate_body_steps_in_pass(steps):
             loop_state = self.states[build_step_key_in_pass(pass_key, loop.step_id)]
             for number in self._iterate_pass_numbers(loop, loop_state):
                 row = self.rows.get(build_pass_row_key(loop_state.step_key, number))
@@ -66,7 +66,7 @@ class _PassWalk:
                 inner_pass_key = build_pass_key(loop_state.step_key, number)
                 yield from self.iterate_pass_states(loop.steps, inner_pass_key)
 
-    def _iterate_pass_numbers(self, loop: Loop, loop_state: NodeState) -> Iterator[int]:
+    def _iterate_pass_numbers(self, loop: BodyStep, loop_state: NodeState) -> Iterator[int]:
         """``list_node_statuses`` gives all the nodes of a pass, or none of them."""
         first_step = next(iterate_steps_in_pass(loop.steps), None)
         if first_step is None:

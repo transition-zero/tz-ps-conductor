@@ -100,19 +100,21 @@ class ComponentId(BaseModel):
     name: str
 
 
-@dataclass(frozen=True)
-class ComponentResult:
-    """One solved value of one component, as ``ComponentResult("Generator", "solar",
-    "p_nom_opt")``. A ``read_results`` keyword holds one."""
+class ComponentResult(BaseModel):
+    """One solved value of one component, as ``ComponentResult(component_type="Generator",
+    name="solar", attribute="p_nom_opt")``. A ``read_results`` keyword holds one."""
+
+    model_config = ConfigDict(frozen=True)
 
     component_type: str
     name: str
     attribute: str
 
 
-@dataclass(frozen=True)
-class Objective:
+class Objective(BaseModel):
     """The objective of the solve. A ``read_results`` keyword holds one."""
+
+    model_config = ConfigDict(frozen=True)
 
 
 class SolveResult(FeasibilityReport):

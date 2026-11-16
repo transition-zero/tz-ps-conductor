@@ -7,7 +7,9 @@ from typing import Final
 
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
 
+from tz_ps_workflow._branch_runs import FIRST_BRANCH
 from tz_ps_workflow._graph import (
+    BranchesStep,
     ConditionStep,
     FinishCheck,
     ForEachStep,
@@ -145,8 +147,30 @@ class _Walk:
                 yield self._build_state(step.step_id, place, place.unrecorded_status)
             case LoopStep() | ForEachStep():
                 yield from self._iterate_loop(step, place)
+            case BranchesStep():
+                yield from self._iterate_branches(step, place)
             case ConditionStep():
                 yield from self._iterate_condition(step, place)
+
+    def _iterate_branches(self, step: BranchesStep, place: _Place) -> Iterator[NodeState]:
+        """A branches step knows its branches from its own values, so every branch has a
+        place, whether or not the run reached it."""
+        yield self._build_state(step.step_id, place, place.unrecorded_status)
+        branches_key = place.build_step_key(step.step_id)
+        for number in range(FIRST_BRANCH, step.branch_count + FIRST_BRANCH):
+            yield from self.iterate_block(
+                step.steps, self._build_branch_place(place, branches_key, number)
+            )
+
+    def _build_branch_place(self, place: _Place, branches_key: str, number: int) -> _Place:
+        """A branch that succeeded ran its whole body, so a condition at its end that wrote no
+        record was still reached. Only a branches step does this: a loop's last pass may stop
+        part way through its body, and its place must not say the run went past."""
+        branch_place = self._build_pass_place(place, branches_key, number)
+        row = build_pass_row_key(branches_key, number)
+        if self._find_status(row) is StepStatus.SUCCEEDED:
+            return branch_place.build_gone_past_place()
+        return branch_place
 
     def _iterate_loop(self, loop: Loop, place: _Place) -> Iterator[NodeState]:
         yield self._build_state(loop.step_id, place, place.unrecorded_status)
