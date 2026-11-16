@@ -529,6 +529,26 @@ def test_serve_on_a_bound_port_exits_with_the_startup_code_and_says_the_port_is_
     assert re.search(r"error while attempting to bind on address", refused.read_stderr())
 
 
+def test_a_bound_port_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    with socket.socket() as holder:
+        holder.bind(("127.0.0.1", 0))
+        holder.listen()
+        port = holder.getsockname()[1]
+
+        # Act
+        refused = start_serve(tmp_path / "root", "--port", str(port))
+        returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    failure = _read_startup_failed(refused)
+    assert failure["reason"] == "OSError"
+    assert str(port) in failure["detail"]
+
+
 def test_a_second_serve_on_the_same_root_is_refused(
     start_serve: Callable[..., _Process], tmp_path: Path
 ) -> None:
