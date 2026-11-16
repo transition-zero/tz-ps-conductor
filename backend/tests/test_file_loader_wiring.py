@@ -25,16 +25,16 @@ def _loader_entry_points() -> dict[str, str]:
 
 
 def test_the_reader_is_its_own_package() -> None:
-    from tz_ps_reader_pypsa import load_pypsa_network
+    from tz_ps_files_pypsa import load_pypsa_network
 
     assert callable(load_pypsa_network)
 
 
-def test_the_advertised_reader_comes_from_the_reader_package() -> None:
+def test_the_advertised_reader_comes_from_the_file_package() -> None:
     # The composer resolves this by name, so the entry point is the only thing that says
     # which package answers. A move that left this pointing at the old one would look
     # like nothing had changed.
-    assert _loader_entry_points()["pypsa"].startswith("tz_ps_reader_pypsa")
+    assert _loader_entry_points()["pypsa"].startswith("tz_ps_files_pypsa")
 
 
 def test_the_solver_no_longer_advertises_a_reader() -> None:
@@ -57,7 +57,7 @@ def test_only_one_package_answers_for_a_framework() -> None:
 def test_the_composer_still_resolves_it() -> None:
     from tz_ps_composer.dependencies import get_file_loader
 
-    assert get_file_loader("pypsa").__module__.startswith("tz_ps_reader_pypsa")
+    assert get_file_loader("pypsa").__module__.startswith("tz_ps_files_pypsa")
 
 
 class TestTheFrameworkIsNamedTheWayTheRestOfTheComposerNamesIt:

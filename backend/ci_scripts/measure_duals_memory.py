@@ -321,12 +321,12 @@ def watch_footprint(until_done: threading.Thread) -> int:
 
 def measure_one(case: str, setting: str) -> dict[str, Any]:
     import tz_ps_pypsa  # noqa: F401
+    from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
     from tz_ps_local_objectstore import LocalObjectStore
     from tz_ps_models import NetworkModel, ObjectKey
     from tz_ps_ports import NetworkHandover, SolveRequest
     from tz_ps_runner import LocalProcessSolver, SolveProcessSettings
     from tz_ps_solver_pypsa._size_estimate import calculate_estimated_solve_bytes
-    from tz_ps_solver_pypsa.statics import build_pypsa_network
     from tz_ps_testing.input_handover import write_input_handover
 
     model = NetworkModel.model_validate({"name": case, "framework_name": "PyPSA", **CASES[case]()})

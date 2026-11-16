@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from tz_ps_reader_calliope.loader import load_calliope_model
+from tz_ps_files_calliope.loader import load_calliope_model
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 

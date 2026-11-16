@@ -1,8 +1,8 @@
 """A Calliope model.yaml read by Calliope itself.
 
 Only Calliope resolves a definition's ``import`` list, templates, data tables on disk and
-``math_paths``, so this is the one reader module that imports it, and only the ``yaml``
-extra installs it. No scenario or override is applied: the file loader takes a path alone.
+``math_paths``, so this is the one reader module that imports it. No scenario or override
+is applied: the file loader takes a path alone.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from tz_ps_calliope import ReadModel
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_reader_support import as_load_failure, validate_path_is_openable
 
-from tz_ps_reader_calliope._read_model import build_read_model
+from tz_ps_files_calliope._read_model import build_read_model
 
 
 def read_model_yaml(path: Path | str) -> ReadModel:

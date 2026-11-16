@@ -115,7 +115,7 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
     }
     assert project["entry-points"] == {
         "tz_ps_composer.frameworks": {"tz-ps-pypsa": "tz_ps_pypsa:PyPSAFramework"},
-        "tz_ps_composer.file_loaders": {"pypsa": "tz_ps_reader_pypsa.loader:load_pypsa_network"},
+        "tz_ps_composer.file_loaders": {"pypsa": "tz_ps_files_pypsa.loader:load_pypsa_network"},
         "tz_ps_runner.solvers": {"pypsa": "tz_ps_solver_pypsa:PyPSASolver"},
         "tz_ps_composer.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
         "tz_ps_composer.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
@@ -203,7 +203,7 @@ def test_no_package_in_the_not_released_set_is_shipped() -> None:
     assert {
         "tz-ps-testing",
         "tz-ps-calliope",
-        "tz-ps-reader-calliope",
+        "tz-ps-files-calliope",
         "tz-ps-solver-calliope",
     } == gen._NOT_RELEASED
     assert shipped & _not_released_directories() == set()

@@ -5,7 +5,7 @@ from pathlib import Path
 from tz_ps_calliope import ReadModel
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
-from tz_ps_reader_calliope._netcdf import read_netcdf_model
+from tz_ps_files_calliope._netcdf import read_netcdf_model
 
 _YAML_SUFFIXES = frozenset({".yaml", ".yml"})
 
@@ -24,14 +24,7 @@ def load_calliope_model(path: Path | str) -> ReadModel:
 
 
 def _read_model_yaml(path: Path | str) -> ReadModel:
-    # Imported here, not at the top: a host reading only .nc files has no Calliope.
-    try:
-        from tz_ps_reader_calliope._model_yaml import read_model_yaml
-    except ModuleNotFoundError as error:
-        if (error.name or "").split(".")[0] != "calliope":
-            raise
-        raise NetworkLoadError(
-            LoadFailureReason.LOAD_FAILED,
-            "reading a model.yaml needs Calliope; install tz-ps-reader-calliope[yaml]",
-        ) from error
+    # Imported here, not at the top, so a .nc read does not import Calliope.
+    from tz_ps_files_calliope._model_yaml import read_model_yaml
+
     return read_model_yaml(path)

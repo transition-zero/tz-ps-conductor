@@ -1,10 +1,8 @@
 [project]
-name = "tz-ps-reader-calliope"
+name = "tz-ps-files-calliope"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
-# No calliope for a NetCDF file: it is read through xarray and described by the registry
-# in tz-ps-calliope, so a host that only imports .nc files installs no Calliope. A
-# model.yaml needs Calliope to resolve it, which the `yaml` extra installs.
+# A NetCDF file is read through xarray, and a model.yaml through Calliope.
 # tz-ps-reader-support opens the file. pyyaml decodes the model's config and maths, which
 # Calliope writes into the file's attributes as YAML.
 dependencies = [
@@ -12,6 +10,8 @@ dependencies = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-reader-support",
+    # The pin matches tz-ps-calliope's registry and tz-ps-solver-calliope's runtime.
+    "calliope==0.7.0",
     # Imported directly, not merely reached through xarray: a transitive arrival is not a
     # dependency this package may rely on.
     "pandas>=3.0.5",
@@ -19,16 +19,12 @@ dependencies = [
     "pyyaml>=6",
 ]
 
-[project.optional-dependencies]
-# The pin matches tz-ps-calliope's registry and tz-ps-solver-calliope's runtime.
-yaml = ["calliope==0.7.0"]
-
 # Advertised rather than imported: the composer must name no framework package, which
 # the `composer does not know about frameworks` import contract enforces.
 [project.entry-points."tz_ps_composer.file_loaders"]
-calliope = "tz_ps_reader_calliope.loader:load_calliope_model"
+calliope = "tz_ps_files_calliope.loader:load_calliope_model"
 
-# The `yaml` extra reads a model through Calliope, which then logs in this process.
+# A model.yaml is read through Calliope, which then logs in this process.
 [project.entry-points."tz_ps_composer.library_loggers"]
 calliope = "calliope"
 
@@ -37,7 +33,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/tz_ps_reader_calliope"]
+packages = ["src/tz_ps_files_calliope"]
 
 [tool.uv.sources]
 tz-ps-calliope = { workspace = true }

@@ -10,11 +10,11 @@ from typing import Any
 import pandas as pd
 import pypsa
 import pytest
+from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel
 from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_solver_pypsa._measures import build_measure_values
-from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
 
 requires_pypsa = pytest.mark.skipif(
