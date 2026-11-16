@@ -8,6 +8,7 @@ import math
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -21,7 +22,7 @@ from tz_ps_models import (
     LogSource,
 )
 from tz_ps_models.values import MetadataValue
-from tz_ps_ports import SolveError, SolveLimits, SolveRequest
+from tz_ps_ports import SolveError, SolveLimits, SolveRequest, SolverLog
 from tz_ps_pypsa.solve_options import DISTRIBUTE_SLACK, SLACK_WEIGHTS, USE_SEED, X_TOL
 from tz_ps_solver_support import (
     SolvedFrame,
@@ -32,6 +33,7 @@ from tz_ps_solver_support import (
 
 from tz_ps_solver_pypsa._input_handover import read_input_handover
 from tz_ps_solver_pypsa._measures import build_measure_values, list_measure_names
+from tz_ps_solver_pypsa._solve_log import collect_solve_output
 from tz_ps_solver_pypsa.statics import build_component_types_by_name, list_output_attributes
 
 if TYPE_CHECKING:
@@ -53,7 +55,9 @@ def build_pf_arguments(params: Mapping[str, object]) -> dict[str, Any]:
     return {name: params[name] for name in _PF_PARAMETERS if params.get(name) is not None}
 
 
-def solve_power_flow(request: SolveRequest, limits: SolveLimits | None) -> None:
+def solve_power_flow(
+    request: SolveRequest, limits: SolveLimits | None, log_poll_seconds: float
+) -> None:
     arguments = build_pf_arguments(request.params)
     listed = ", ".join(f"{name}={value!r}" for name, value in arguments.items())
     request.log.write(
@@ -64,7 +68,8 @@ def solve_power_flow(request: SolveRequest, limits: SolveLimits | None) -> None:
     # PyPSA's power flow assigns a new frame to each output it writes, so a frame that is
     # not the one held before is one it wrote; any other is an earlier run's result.
     held = {name: dict(read.network.components[name].dynamic) for name in declared_types}
-    convergence = _run_pf(read.network, arguments)
+    scratch = limits.spill_directory if limits is not None else None
+    convergence = _run_pf(read.network, arguments, request.log, scratch, log_poll_seconds)
     if convergence.timestep_count and convergence.max_error is None:
         raise SolveError(
             FailureReason.SOLVER_ERROR,
@@ -88,10 +93,20 @@ def solve_power_flow(request: SolveRequest, limits: SolveLimits | None) -> None:
     write_output_handover(request.output_handover, solved, limits)
 
 
-def _run_pf(network: pypsa.Network, arguments: Mapping[str, Any]) -> _Convergence:
+def _run_pf(
+    network: pypsa.Network,
+    arguments: Mapping[str, Any],
+    log: SolverLog,
+    scratch: Path | None,
+    log_poll_seconds: float,
+) -> _Convergence:
     """A timestep converged when it converged in every sub-network."""
     _validate_no_dc_lines(network)
-    result = network.pf(**arguments)
+    with collect_solve_output(log, scratch, log_poll_seconds):
+        result = network.pf(**arguments)
+    lines = _build_convergence_lines(result)
+    if lines:
+        log.write(lines)
     by_sub_network = result["converged"].fillna(False).astype(bool)
     converged = by_sub_network.all(axis=1)
     errors = result["error"].astype(float).where(by_sub_network)
@@ -101,6 +116,35 @@ def _run_pf(network: pypsa.Network, arguments: Mapping[str, Any]) -> _Convergenc
         timestep_count=len(converged),
         max_error=float(largest) if math.isfinite(largest) else None,
     )
+
+
+def _build_convergence_lines(result: Mapping[str, DataFrame]) -> list[LogLine]:
+    converged = result["converged"].fillna(False).astype(bool)
+    iterations = result["n_iter"].astype(int)
+    errors = result["error"].astype(float)
+    texts: list[str] = []
+    for sub_network in converged.columns:
+        flags = converged[sub_network]
+        total = len(flags)
+        summary = f"sub-network {sub_network}: {flags.sum():,} of {total:,} timesteps converged"
+        if flags.any():
+            summary += (
+                f", at most {iterations.loc[flags, sub_network].max()} iterations"
+                f", largest error {errors.loc[flags, sub_network].max():.3g}"
+            )
+        texts.append(summary)
+        texts.extend(
+            f"{timestep}, sub-network {sub_network}: did not converge after "
+            f"{count} iterations, error {error:.3g}"
+            for timestep, count, error in zip(
+                flags.index[~flags],
+                iterations.loc[~flags, sub_network].to_numpy(),
+                errors.loc[~flags, sub_network].to_numpy(),
+                strict=True,
+            )
+        )
+    at = datetime.now(UTC)
+    return [LogLine(at=at, source=LogSource.COMPOSER, text=text) for text in texts]
 
 
 def _validate_no_dc_lines(network: pypsa.Network) -> None:
