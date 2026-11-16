@@ -16,11 +16,15 @@ from tz_ps_workflow._engine import (
     get_active_branch_runner,
     get_active_output_recorder,
     get_active_report,
+    get_active_reused_output_reader,
+    get_active_start,
     get_active_stop,
+    record_reused_read_error_end,
     validate_run_not_cancelled,
 )
-from tz_ps_workflow._progress_logs import log_pass_ended, log_pass_started
+from tz_ps_workflow._progress_logs import log_pass_ended, log_pass_started, log_row_reused
 from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._run_starts import ReusedOutput, RunStart
 from tz_ps_workflow._run_stops import RunStop, RunStoppedError
 
 
@@ -39,6 +43,8 @@ def run_branches[T](
     only itself. The branches step has a row of its own in the run's statuses, and so does each
     branch, with its values."""
     rows = _build_branch_rows(id)
+    if rows.is_reused():
+        return cast("BranchResults[T]", rows.run_reused_branches())
     rows.record_started()
     with rows.record_end():
         outcomes = rows.run_branches(body_function, over, start, max_parallel, variables)
@@ -57,10 +63,40 @@ class _BranchRows:
     stop: RunStop
     run_in_parallel: Callable[[BranchRun], tuple[BranchOutcome[object], ...]]
     record_output: Callable[[str, object], None]
+    start: RunStart
+    read_reused_output: Callable[[str], ReusedOutput]
 
     def record_results(self, results: BranchResults[Any]) -> None:
         """Kept before the branches step's own row ends, as a loop keeps its output."""
         self.record_output(self.key, results)
+
+    def is_reused(self) -> bool:
+        return self.start.is_reused(self.key)
+
+    def run_reused_branches(self) -> BranchResults[Any]:
+        """Runs no branch: a run from a step after a branches step reuses it whole, and each
+        of its branches reads ``reused`` (decision 7 of #1437). A run from the branches step
+        itself runs every branch again, as a run from any other step runs that step again."""
+        validate_run_not_cancelled(self.report)
+        self.report.record_step_started(self.key)
+        with record_reused_read_error_end(self.report, self.key):
+            reused = self.read_reused_output(self.key)
+        results = cast("BranchResults[Any]", reused.output)
+        self.report.record_row_reused(self.key, reused.run_id)
+        log_row_reused("branches step", self.report.get_step(self.key))
+        self._record_reused_branches(results, reused.run_id)
+        self._validate_not_stop_within()
+        return results
+
+    def _record_reused_branches(self, results: BranchResults[Any], run_id: str) -> None:
+        for outcome in results.outcomes:
+            self.report.record_pass_started(outcome.branch_key, dict(outcome.values))
+            self.report.record_row_reused(outcome.branch_key, run_id)
+
+    def _validate_not_stop_within(self) -> None:
+        if self.stop.holds_stop(self.key):
+            validate_run_not_cancelled(self.report)
+        self.stop.validate_not_stop_within(self.key)
 
     def record_started(self) -> None:
         self.report.record_step_started(self.key)
@@ -75,6 +111,7 @@ class _BranchRows:
     ) -> tuple[BranchOutcome[object], ...]:
         branches = build_branches(self.key, over)
         limit = validate_parallel_limit(self.key, max_parallel)
+        self.report.load_prior_rows([branch.row_key for branch in branches])
         self.report.record_rows_not_started(
             [branch.row_key for branch in branches],
             [dict(branch.stored_values) for branch in branches],
@@ -135,6 +172,8 @@ def _build_branch_rows(branches_id: str) -> _BranchRows:
         get_active_stop(caller),
         get_active_branch_runner(caller),
         get_active_output_recorder(caller),
+        get_active_start(caller),
+        get_active_reused_output_reader(caller),
     )
     validate_run_not_cancelled(rows.report)
     return rows

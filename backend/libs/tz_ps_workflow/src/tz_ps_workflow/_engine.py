@@ -115,17 +115,24 @@ class _ActiveRun:
         return running.result()
 
     async def _run_branches(self, run: BranchRun) -> tuple[BranchOutcome[object], ...]:
-        """``return_exceptions`` keeps the gather from raising while a branch still runs, and
+        """Each branch takes its place with the recorder before the next one does, so a replay
+        meets the same branch at each recorded place (decision 3 of #1437). The bodies still
+        overlap: a branch signals that its record began before its body runs.
+
+        ``return_exceptions`` keeps the gather from raising while a branch still runs, and
         the shutdown then waits for nothing. Never wait for the pool here: a branch's step
         answers on the loop, so a wait on the loop would hold the loop against it."""
         pool = ThreadPoolExecutor(
             max_workers=run.max_parallel, thread_name_prefix=f"branch-{run.branches_key}"
         )
         slots = asyncio.Semaphore(run.max_parallel)
-        # Created in list order, so each branch reaches the recorder in that order.
+        gates = [asyncio.Event() for _ in run.branches]
+        first = asyncio.Event()
+        first.set()
+        waits = [first, *gates[:-1]]
         started = [
-            asyncio.ensure_future(self._run_one_branch(run, branch, pool, slots))
-            for branch in run.branches
+            asyncio.ensure_future(self._run_one_branch(run, branch, pool, slots, wait, gate))
+            for branch, wait, gate in zip(run.branches, waits, gates, strict=True)
         ]
         try:
             answered = await asyncio.gather(*started, return_exceptions=True)
@@ -139,20 +146,24 @@ class _ActiveRun:
         branch: Branch,
         pool: ThreadPoolExecutor,
         slots: asyncio.Semaphore,
+        wait_for_the_branch_before: asyncio.Event,
+        record_began: asyncio.Event,
     ) -> BranchOutcome[object]:
         """A branch that fails stops only itself, so its error becomes its outcome. A branch
         takes a slot before its row starts, so a branch that waits for one reads not
         started."""
         async with slots:
             with set_log_context(step=branch.row_key):
-                return await self._run_the_branch(run, branch, pool)
+                await wait_for_the_branch_before.wait()
+                return await self._run_the_branch(run, branch, pool, record_began)
 
     async def _run_the_branch(
-        self, run: BranchRun, branch: Branch, pool: ThreadPoolExecutor
+        self, run: BranchRun, branch: Branch, pool: ThreadPoolExecutor, record_began: asyncio.Event
     ) -> BranchOutcome[object]:
         self.report.record_pass_started(branch.row_key, dict(branch.stored_values))
+        attempt = _ThisAttempt()
         try:
-            output = await self._record_branch(run, branch, pool)
+            output = await self._record_branch(run, branch, pool, record_began, attempt)
         except StepNotRecordedError:
             raise
         except RunCancelledError as cancelled:
@@ -164,25 +175,43 @@ class _ActiveRun:
         except Exception as error:
             self.report.record_step_failed(branch.row_key, error)
             return _build_failed_outcome(branch, error)
-        self.report.record_pass_ended(branch.row_key, StepStatus.SUCCEEDED)
+        self._record_branch_ended(branch.row_key, attempt)
         return _build_ended_outcome(branch, self.report.get_step(branch.row_key), output)
 
+    def _record_branch_ended(self, row_key: str, attempt: _ThisAttempt) -> None:
+        """A branch that replayed ran no step, so the report holds none of its children and
+        its end comes from the row that the attempt which ran it wrote."""
+        if attempt.has_output:
+            self.report.record_pass_ended(row_key, StepStatus.SUCCEEDED)
+            return
+        self.report.record_pass_replayed(row_key)
+
     async def _record_branch(
-        self, run: BranchRun, branch: Branch, pool: ThreadPoolExecutor
+        self,
+        run: BranchRun,
+        branch: Branch,
+        pool: ThreadPoolExecutor,
+        record_began: asyncio.Event,
+        attempt: _ThisAttempt,
     ) -> object:
         """The recorder keeps the JSON record of the branch's output, never the output."""
-        attempt = _ThisAttempt()
 
         async def run_and_write() -> str:
+            # The recorder has taken this branch's place, so the next branch may take its own.
+            record_began.set()
             output = await self._run_branch_body(run, branch, pool)
             return await asyncio.to_thread(self._write_output, branch.row_key, output, attempt)
 
         try:
             record = await self.recorder.run_async_step(branch.row_key, run_and_write)
         except StepNotRecordedError:
+            record_began.set()
             raise
         except Exception as recorded:
+            record_began.set()
             raise attempt.error or recorded from None
+        # A replay answers the record without running the function, which never set the gate.
+        record_began.set()
         if attempt.has_output:
             return attempt.output
         return await asyncio.to_thread(self.outputs.load_output, branch.row_key, record)
@@ -199,6 +228,7 @@ class _ActiveRun:
     def _run_branch_body_on_this_thread(self, run: BranchRun, branch: Branch) -> object:
         """Each branch starts from a copy of the start, because the branches run at the same
         time and a step such as ``update_component`` changes its network in place."""
+        _IN_BRANCH.set(True)
         with set_pass_key(run.branches_key, branch.number):
             return run_module_function(
                 run.body_function, _build_branch_start(run.start), **branch.values, **run.variables
@@ -301,6 +331,8 @@ class _ActiveRun:
         replay."""
         if invocation.definition.recovery is Recovery.RECOMPUTE:
             return await _run_invocation(invocation)
+        if _IN_BRANCH.get():
+            return await self._run_recorded_step_in_branch(step_key, invocation)
         attempt = _ThisAttempt()
         try:
             record = await self._record_through_recorder(step_key, invocation, attempt)
@@ -313,6 +345,18 @@ class _ActiveRun:
             return attempt.output
         # A replay answers the record, and the step did not run, so its output is read back.
         return await asyncio.to_thread(self.outputs.load_output, step_key, record)
+
+    async def _run_recorded_step_in_branch(
+        self, step_key: str, invocation: StepInvocation
+    ) -> object:
+        """A branch runs inside the recorder's own record of that branch, and a recorder does
+        not record a step inside a step, so the written output is what a replay reads
+        (decision 3 of #1437). A step that stopped before it wrote its output runs again."""
+        if await asyncio.to_thread(self.outputs.has_output_of_run, self.run_id, step_key):
+            return await asyncio.to_thread(self.outputs.read_output_of_run, self.run_id, step_key)
+        output = await _run_invocation(invocation)
+        await asyncio.to_thread(self.outputs.write_output, step_key, output)
+        return output
 
     async def _record_through_recorder(
         self, step_key: str, invocation: StepInvocation, attempt: _ThisAttempt
@@ -453,6 +497,8 @@ _CURRENT_STEP: Final[ContextVar[CurrentStep]] = ContextVar("tz_ps_workflow_curre
 _MODULE_CALLER: Final = "a function of a generated module"
 # The key of the pass that the generated module runs, with its trailing "/".
 _PASS_KEY: Final[ContextVar[str]] = ContextVar("tz_ps_workflow_pass_key", default="")
+# True inside the body of a branch, whose own record is the recorder's step.
+_IN_BRANCH: Final[ContextVar[bool]] = ContextVar("tz_ps_workflow_in_branch", default=False)
 
 
 def run_to_end(run: EngineRun) -> None:
