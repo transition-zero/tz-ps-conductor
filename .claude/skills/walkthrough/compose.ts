@@ -11,6 +11,15 @@ import type { Box, Result, WalkRecord } from "./runner.ts";
 const WIDTH = 1920;
 const HEIGHT = 1080;
 const CAPTION = 150;
+const CAPTION_PAD = 20;
+const CAPTION_SIZE = 34;
+const CAPTION_FLOOR = 24;
+const CAPTION_LINE = 1.3;
+const CAPTION_TEXT_HEIGHT = CAPTION - 2 * CAPTION_PAD;
+// Side padding, the number badge and its gap.
+const CAPTION_TEXT_WIDTH = WIDTH - 2 * 80 - 56 - 24;
+// Average glyph width as a fraction of the font size, with room for bold.
+const GLYPH_WIDTH = 0.55;
 const TITLE_SECONDS = 4;
 const RESULTS_SECONDS = 8;
 const MIN_RESULTS_CARD_SECONDS = 4;
@@ -44,6 +53,30 @@ export function captionHtml(text: string): string {
 	return escape(text)
 		.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
 		.replaceAll("`", "");
+}
+
+export function captionFit(text: string): { size: number; fits: boolean } {
+	const chars = text.replaceAll("**", "").replaceAll("`", "").length;
+	for (let size = CAPTION_SIZE; ; size -= 2) {
+		const lines = Math.max(
+			1,
+			Math.ceil((chars * GLYPH_WIDTH * size) / CAPTION_TEXT_WIDTH),
+		);
+		const fits = lines * size * CAPTION_LINE <= CAPTION_TEXT_HEIGHT;
+		if (fits || size <= CAPTION_FLOOR) {
+			return { size, fits };
+		}
+	}
+}
+
+export function captionsTooLong(
+	record: WalkRecord,
+): { step: number; title: string; length: number }[] {
+	return record.steps.flatMap((s, i) =>
+		captionFit(s.caption).fits
+			? []
+			: [{ step: i + 1, title: s.title, length: s.caption.length }],
+	);
 }
 
 export function readingSeconds(text: string): number {
@@ -110,8 +143,11 @@ export function scenes(
 		},
 	];
 	let at = TITLE_SECONDS;
-	const caption = (n: number, text: string) =>
-		`<div class="caption"><span class="n">${n}</span><span class="text">${captionHtml(text)}</span></div>`;
+	const caption = (n: number, text: string) => {
+		const { size } = captionFit(text);
+		const style = size < CAPTION_SIZE ? ` style="font-size:${size}px"` : "";
+		return `<div class="caption"><span class="n">${n}</span><span class="text"${style}>${captionHtml(text)}</span></div>`;
+	};
 
 	record.steps.forEach((step, index) => {
 		const reading = readingSeconds(step.caption);
@@ -185,7 +221,7 @@ body { margin: 0; background: #0f172a; }
 video { z-index: 0; }
 .clip { z-index: 1; }
 .hl { position: absolute; border: 5px solid #f59e0b; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.25); }
-.caption { position: absolute; left: 0; right: 0; bottom: 0; height: ${CAPTION}px; box-sizing: border-box; padding: 20px 80px; font-size: 34px; line-height: 1.3; background: #0f172a; display: flex; align-items: center; gap: 24px; }
+.caption { position: absolute; left: 0; right: 0; bottom: 0; height: ${CAPTION}px; box-sizing: border-box; padding: ${CAPTION_PAD}px 80px; font-size: ${CAPTION_SIZE}px; line-height: ${CAPTION_LINE}; overflow: hidden; background: #0f172a; display: flex; align-items: center; gap: 24px; }
 .caption .text { flex: 1; min-width: 0; }
 .caption .n { flex: none; width: 56px; height: 56px; border-radius: 28px; background: #f59e0b; color: #0f172a; font-weight: 700; display: grid; place-items: center; }
 .card { position: absolute; inset: 0 0 0 0; display: grid; place-content: center; text-align: center; }
@@ -231,6 +267,11 @@ if (import.meta.main) {
 	}
 	for (const file of files) {
 		await copyFile(join(run, file), join(to, "assets", file));
+	}
+	for (const c of captionsTooLong(record)) {
+		console.error(
+			`warning: step ${c.step} "${c.title}" has a ${c.length}-character caption that does not fit the band at ${CAPTION_FLOOR} px; shorten it`,
+		);
 	}
 	const all = scenes(record, title, subtitle);
 	await writeFile(join(to, "index.html"), composition(all));
