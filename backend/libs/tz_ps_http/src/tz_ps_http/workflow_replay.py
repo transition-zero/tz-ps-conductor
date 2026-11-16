@@ -375,7 +375,7 @@ def _build_plain_value(given: JsonValue, annotation: Any, place: str) -> Any:
     if annotation is None or annotation is inspect.Parameter.empty:
         return given
     members = [member for member in _list_union_members(annotation) if member is not type(None)]
-    built = [_convert(given, member) for member in members]
+    built = [_build_conversion(given, member) for member in members]
     answered = [held.value for held in built if held.is_converted]
     if len(answered) > 1:
         raise InvalidWorkflowError(
@@ -404,7 +404,7 @@ class _Converted:
     value: object = None
 
 
-def _convert(given: JsonValue, annotation: Any) -> _Converted:
+def _build_conversion(given: JsonValue, annotation: Any) -> _Converted:
     """Whether ``annotation`` reads ``given`` as something other than the JSON value, and
     what it reads. A value the annotation already holds converts to itself and is not
     counted as a second reading."""
