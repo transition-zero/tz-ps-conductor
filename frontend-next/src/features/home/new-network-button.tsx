@@ -6,7 +6,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { ChevronDownIcon, CopyIcon, PlusIcon, UploadIcon } from "@/ui/icons";
+import { ChevronDownIcon, CopyIcon, FileUpIcon, PlusIcon } from "@/ui/icons";
 
 type Select = () => void;
 
@@ -42,7 +42,7 @@ export function NewNetworkButton({
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
 					<DropdownMenuItem onClick={onImport}>
-						<UploadIcon />
+						<FileUpIcon />
 						{t`Import a network…`}
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={onBlank}>

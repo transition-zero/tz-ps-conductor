@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { UNASSIGNED } from "@/features/projects/constants";
 import { ProjectCard } from "@/features/projects/project-card";
 import { buttonVariants } from "@/ui/button";
 import { ArrowRightIcon } from "@/ui/icons";
@@ -14,6 +13,7 @@ import {
 	HomeSectionHeader,
 	HomeSectionTitle,
 } from "./home-section";
+import { isShownProject } from "./utils";
 
 const MAX_PROJECTS = 6;
 const PLACEHOLDERS = Array.from({ length: 3 }, (_, i) => `project-${i}`);
@@ -27,9 +27,7 @@ export const recentProjectsQueryOptions = () =>
 export function RecentProjects() {
 	const { t } = useLingui();
 	const { data, error } = useQuery(recentProjectsQueryOptions());
-	const shown = data?.items
-		.filter((p) => p.name !== UNASSIGNED || p.network_count > 0)
-		.slice(0, MAX_PROJECTS);
+	const shown = data?.items.filter(isShownProject).slice(0, MAX_PROJECTS);
 	if (shown?.length === 0) return null;
 	return (
 		<HomeSection>
