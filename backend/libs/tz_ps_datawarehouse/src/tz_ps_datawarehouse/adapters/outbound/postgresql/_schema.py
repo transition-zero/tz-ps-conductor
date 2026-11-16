@@ -523,6 +523,16 @@ Index(
     WORKFLOW_RUN_SAVES.c.saved_at,
 )
 
+WORKFLOW_REPORTS = Table(
+    "workflow_reports",
+    METADATA,
+    Column("run_id", Text, primary_key=True),
+    Column("step_key", Text, primary_key=True),
+    # The whole report as JSON, as its columns and rows differ from workflow to workflow.
+    Column("report_json", Text, nullable=False),
+    Column("recorded_at", DateTime(timezone=True), nullable=False),
+)
+
 WORKFLOW_STEPS = Table(
     "workflow_steps",
     METADATA,
