@@ -160,6 +160,39 @@ Moderate, not an unfinished one. The owner may disagree with the push-back.
 | A CodeRabbit reply body | **rewritten in place** minutes later | a walkthrough whose `coveredCommitId` names your head |
 | PR `merge-risk:` labels | go stale the moment a fix moves the head | the workspace's own review document |
 | The pre-commit hook | **reformats and aborts** the commit, leaving the change unstaged | `git status --short` and `git log --oneline -1` after every commit |
+| A silent `git rerere` resolution | it settles a conflict from an earlier round and prints only "Resolved using previous resolution", so the conflict never reaches your eyes | diff each side against the merge base, even when git reports no markers |
+| `uv run mypy .` in `backend/` | checks more than the hook does, so it reports errors the gate never sees | the hook's own command, `mypy src tests libs` |
+| A `claim` line with no outcome in `coderabbit-asks.log` | the asker is broken, not busy | `/tmp/ask<PR>.txt`, and check the script the waiter calls still exists |
+
+### One piece of shared state changed, and it is still in place
+
+Milestone 5's waiter wrote an ignore rule for its own directory, and the `git exclude` it
+edited resolved to the **main checkout's** `.git/info/exclude`, which every worktree shares.
+So the rule `.waiter/` now applies in every worktree of this repository. Nothing commits
+such a directory, so no work is affected, and milestone 5 disclosed it rather than leaving
+it to be found. Remove the line if you want the file back as it was.
+
+### The hook list of type-checked notebooks can lose an entry and stay green
+
+The `mypy-notebooks` hook names every notebook it checks on one very long line of
+`.pre-commit-config.yaml`. Two branches that each add a notebook conflict on that line. If a
+resolution keeps one side only, the other side's notebook **stops being type-checked and
+nothing fails**, because the hook still passes on the shorter list. This run resolved that
+conflict four times. Each resolution kept the superset, and the tenth base merge proved it
+by diffing both sides against the merge base.
+
+### A fourth kind of stall: running, permitted, and achieving nothing
+
+At 13:08 milestone 5 held the oldest queue place and the review gate said yes. Its waiter
+was alive, and it still could not ask, because the script the waiter calls had been written
+to the scratchpad of a session that had since ended. Each cycle read the permission, failed
+to run the missing script, and wrote one `claim` line. Twelve minutes of an hourly window
+went that way before the coordinator read `/tmp/ask2076.txt` and found the error.
+
+The lesson is about where a long-lived loop keeps its tools: **a scratchpad path carries a
+session id and dies with that session**, so a waiter that runs for hours outlives its own
+tools. The fleet's three earlier stall tests all ask whether a workspace is running. This
+one was running.
 
 **Any CI status this run reported through `gh pr checks` may be stale**, including the
 figures quoted for #1910 on 2026-11-12.
