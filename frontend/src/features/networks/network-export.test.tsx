@@ -492,7 +492,11 @@ test("a cancel the server refuses says why", async () => {
 	arrangeExport(QUEUED, SUCCEEDED);
 	server.use(
 		http.post("*/exports/:id\\:cancel", () =>
-			problemResponse(409, "export-finished", "The export had finished."),
+			problemResponse(
+				409,
+				"export-finished",
+				"export 'e-1' cannot be cancelled: it has succeeded",
+			),
 		),
 	);
 	await renderWithRouter({ initialLocation: NETWORK_PAGE });
@@ -503,5 +507,9 @@ test("a cancel the server refuses says why", async () => {
 	await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
 
 	// Assert
-	expect(await screen.findByText("The export had finished.")).toBeVisible();
+	expect(
+		await screen.findByText(
+			"The export had finished, so it was not cancelled.",
+		),
+	).toBeVisible();
 });

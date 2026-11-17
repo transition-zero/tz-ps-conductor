@@ -8,7 +8,12 @@ import {
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import type { NetworkExport } from "@tz-ps-composer/sdk/generated/model/networkExport";
 import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
-import { readProblem, toastProblem } from "#/features/forms/problem";
+import { toast } from "sonner";
+import {
+	problemSlug,
+	readProblem,
+	toastProblem,
+} from "#/features/forms/problem";
 import { type ProgressToast, progressToast } from "#/lib/progress-toast";
 import { downloadFile } from "#/lib/save-file";
 import { settleJob } from "#/lib/settle-job";
@@ -47,14 +52,28 @@ export async function exportInBackground(
 	}
 }
 
+const REFUSAL: Record<string, string> = {
+	"export-finished": "The export had finished, so it was not cancelled.",
+};
+
 // Its own toast for a refusal: the click closed the progress toast, and the poll shows
 // the outcome of a cancel the server took.
 async function stopExport(accepted: NetworkExport): Promise<void> {
 	try {
 		await cancelExport(accepted.id);
 	} catch (error) {
-		toastProblem(error, `Could not cancel the export of ${accepted.name}.`);
+		const refusal = readRefusal(error);
+		if (refusal !== undefined) {
+			toast.error(refusal);
+		} else {
+			toastProblem(error, `Could not cancel the export of ${accepted.name}.`);
+		}
 	}
+}
+
+function readRefusal(error: unknown): string | undefined {
+	const problem = readProblem(error);
+	return problem === undefined ? undefined : REFUSAL[problemSlug(problem)];
 }
 
 function submitExport({
