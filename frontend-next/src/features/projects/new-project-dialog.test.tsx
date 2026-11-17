@@ -39,7 +39,7 @@ async function openDialog({ keepName = false } = {}) {
 	return { ...rendered, dialog };
 }
 
-test("the name starts as the next free New Project number", async () => {
+test("the name starts as the next free Project number", async () => {
 	// Arrange
 	const named = (names: string[]) => ({
 		...empty,
@@ -48,7 +48,7 @@ test("the name starts as the next free New Project number", async () => {
 	});
 	server.use(
 		getListProjectsMockHandler(
-			named(["New Project 2", "new project 7", "New Project 9a", "Vietnam"]),
+			named(["Project 2", "project 7", "Project 9a", "Vietnam"]),
 		),
 	);
 
@@ -56,8 +56,25 @@ test("the name starts as the next free New Project number", async () => {
 	const { dialog } = await openDialog({ keepName: true });
 
 	// Assert
-	expect(dialog.getByLabelText("Name")).toHaveValue("New Project 8");
+	expect(dialog.getByLabelText("Name")).toHaveValue("Project 8");
 	expect(dialog.getByRole("button", { name: "Create project" })).toBeEnabled();
+});
+
+test("a project called just Project makes the suggestion Project 2", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler({
+			...empty,
+			items: [getGetProjectResponseMock({ name: "Project" })],
+			total: 1,
+		}),
+	);
+
+	// Act
+	const { dialog } = await openDialog({ keepName: true });
+
+	// Assert
+	expect(dialog.getByLabelText("Name")).toHaveValue("Project 2");
 });
 
 test("a name suggested after a slow read still fills the field once the description is typed in", async () => {
@@ -84,14 +101,14 @@ test("a name suggested after a slow read still fills the field once the descript
 
 	// Assert
 	await waitFor(() =>
-		expect(dialog.getByLabelText("Name")).toHaveValue("New Project 1"),
+		expect(dialog.getByLabelText("Name")).toHaveValue("Project 1"),
 	);
 	expect(dialog.getByRole("button", { name: "Create project" })).toBeEnabled();
 });
 
 test("the suggested name counts the projects past the first page of 200", async () => {
 	// Arrange
-	const names = Array.from({ length: 201 }, (_, i) => `New Project ${i + 1}`);
+	const names = Array.from({ length: 201 }, (_, i) => `Project ${i + 1}`);
 	server.use(
 		getListProjectsMockHandler(({ request }) => {
 			const offset = Number(new URL(request.url).searchParams.get("offset"));
@@ -107,7 +124,7 @@ test("the suggested name counts the projects past the first page of 200", async 
 
 	// Assert
 	await waitFor(() =>
-		expect(dialog.getByLabelText("Name")).toHaveValue("New Project 202"),
+		expect(dialog.getByLabelText("Name")).toHaveValue("Project 202"),
 	);
 });
 
@@ -128,7 +145,7 @@ test("Cancel discards what was typed, so the dialog opens fresh", async () => {
 	const reopened = within(
 		await screen.findByRole("dialog", { name: "New project" }),
 	);
-	expect(reopened.getByLabelText("Name")).toHaveValue("New Project 1");
+	expect(reopened.getByLabelText("Name")).toHaveValue("Project 1");
 	expect(reopened.getByLabelText("Description")).toHaveValue("");
 });
 
