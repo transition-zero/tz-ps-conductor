@@ -73,9 +73,7 @@ def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
             return server
 
         if protocol is AcceptanceProtocol.PYTHON:
-            config = json.loads(os.environ.get(ENV_VAR, "{}"))
-            monkeypatch.setenv(ENV_VAR, json.dumps({**config, "solver_harness": solver_harness}))
-            clear_dependencies()
+            _configure_library(monkeypatch, {"solver_harness": solver_harness})
         return Dsl(aliases, build_drivers(protocol, start_worker_server, tmp_path))
 
     servers: OwnServers = request.getfixturevalue("own_servers")
@@ -85,10 +83,9 @@ def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
             # The library reads its warehouse from the config, as a notebook's does, so
             # it is pointed at the scenario's warehouse the way `isolated_dependencies`
             # points it at the test's.
-            monkeypatch.setenv(
-                ENV_VAR, json.dumps({"storage": dict(storage), "solver_harness": solver_harness})
+            _configure_library(
+                monkeypatch, {"storage": dict(storage), "solver_harness": solver_harness}
             )
-            clear_dependencies()
         return build_drivers(protocol, lambda: servers.start(storage), tmp_path)
 
     def restore_warehouse(kind: WarehouseFromBefore) -> Mapping[str, str]:
@@ -100,3 +97,9 @@ def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
         return write_warehouse_from_before(kind, tmp_path / "warehouse", url)
 
     return Dsl(aliases, None, start_own_server, restore_warehouse)
+
+
+def _configure_library(monkeypatch: pytest.MonkeyPatch, sections: Mapping[str, object]) -> None:
+    held = json.loads(os.environ.get(ENV_VAR, "{}"))
+    monkeypatch.setenv(ENV_VAR, json.dumps({**held, **sections}))
+    clear_dependencies()
