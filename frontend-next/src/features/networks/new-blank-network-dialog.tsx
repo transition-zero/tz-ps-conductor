@@ -1,8 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
-import { useCreateNetwork } from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getListNetworksQueryKey,
+	useCreateNetwork,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useEffect, useRef, useState } from "react";
 import { nameRefusal, nextNewName } from "@/features/forms/names";
 import { NetworkDestinationFields } from "@/features/networks/network-destination-fields";
@@ -64,6 +68,7 @@ function NewBlankNetworkForm({
 }) {
 	const { t } = useLingui();
 	const refreshLists = useRefreshLists();
+	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const createNetwork = useCreateNetwork();
 	const destination = useNetworkDestination(initialProject);
@@ -101,6 +106,9 @@ function NewBlankNetworkForm({
 						...(timesteps && { timesteps }),
 					},
 				});
+				await queryClient.cancelQueries({
+					queryKey: getListNetworksQueryKey(project),
+				});
 				onDone();
 				void refreshLists();
 				void navigate({
@@ -108,9 +116,10 @@ function NewBlankNetworkForm({
 					params: { project: created.project, name: created.name },
 				});
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 409)
+				if (error instanceof ApiError && error.status === 409) {
 					setTakenNetwork({ project, name });
-				else
+					void refreshLists();
+				} else
 					setProblem(
 						problemOf(error)?.detail ??
 							t`Could not create the network. Try again.`,
@@ -129,8 +138,11 @@ function NewBlankNetworkForm({
 		form.store,
 		(state) => !state.fieldMeta.name?.isDirty,
 	);
+	const nameSelected = useRef(false);
 	useEffect(() => {
-		if (nameIsSuggested && values.name !== "") nameInput.current?.select();
+		if (nameSelected.current || !nameIsSuggested || values.name === "") return;
+		nameSelected.current = true;
+		nameInput.current?.select();
 	}, [nameIsSuggested, values.name]);
 
 	const { networkNames, networksSettled } = destination;

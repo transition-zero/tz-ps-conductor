@@ -60,6 +60,23 @@ test("the name starts as the next free Project number", async () => {
 	expect(dialog.getByRole("button", { name: "Create project" })).toBeEnabled();
 });
 
+test("a project called just Project makes the suggestion Project 2", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler({
+			...empty,
+			items: [getGetProjectResponseMock({ name: "Project" })],
+			total: 1,
+		}),
+	);
+
+	// Act
+	const { dialog } = await openDialog({ keepName: true });
+
+	// Assert
+	expect(dialog.getByLabelText("Name")).toHaveValue("Project 2");
+});
+
 test("a name suggested after a slow read still fills the field once the description is typed in", async () => {
 	// Arrange
 	let answer = () => {};
