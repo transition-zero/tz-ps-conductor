@@ -22,9 +22,9 @@ class ReadsFields:
         # copy and pickle look names up on an instance that may not hold its fields yet.
         if name.startswith("_") or "attributes" not in vars(self):
             raise AttributeError(name)
-        return self.build_field_read(name)
+        return self._build_field_read(name)
 
-    def build_field_read(self, name: str) -> Self:
+    def _build_field_read(self, name: str) -> Self:
         # Every reference that reads fields is a frozen dataclass, which replace() needs.
         return replace(self, attributes=(*self.attributes, name))  # type: ignore[type-var]
 
