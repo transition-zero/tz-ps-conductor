@@ -32,7 +32,10 @@ import {
 	isInFlight,
 	latestRunQueryOptions,
 	layOutOptions,
+	networkRunsQueryOptions,
 	problemOfChoice,
+	repeatedRun,
+	shortId,
 	solveParams,
 	solveRefusal,
 } from "@/features/runs/utils";
@@ -109,6 +112,7 @@ export function SolveForm({
 					versionId={versionId}
 					methods={declared ?? []}
 					last={latest.data?.items[0]}
+					resultsRunId={network.data?.results_run_id}
 					post={post}
 					onMoved={setPinned}
 					onDone={onDone}
@@ -124,6 +128,7 @@ function OptionsForm({
 	versionId,
 	methods: declared,
 	last,
+	resultsRunId,
 	post,
 	onMoved,
 	onDone,
@@ -133,6 +138,7 @@ function OptionsForm({
 	versionId: string;
 	methods: RunMethod[];
 	last: Run | undefined;
+	resultsRunId: string | null | undefined;
 	post: Post;
 	onMoved: (versionId: string | undefined) => void;
 	onDone: () => void;
@@ -144,6 +150,7 @@ function OptionsForm({
 		...getListNetworkMethodsQueryOptions(project, name),
 		staleTime: 0,
 	});
+	const runs = useQuery(networkRunsQueryOptions(project, name));
 	const [alert, setAlert] = useState<string>();
 	const [refused, setRefused] = useState<{ method: string; detail: string }>();
 	const [refusals, setRefusals] = useState<Record<string, string>>({});
@@ -189,6 +196,24 @@ function OptionsForm({
 			setRefusals({});
 			const options = optionsOf(value.method);
 			const solve_params = solveParams(options, value.params);
+			try {
+				const fresh = await queryClient.fetchQuery(
+					networkRunsQueryOptions(project, name),
+				);
+				const chosen = methods.find((each) => each.name === value.method);
+				if (
+					chosen !== undefined &&
+					repeatedRun(
+						methods,
+						fresh,
+						{ version_id: versionId, results_run_id: resultsRunId },
+						chosen,
+						solve_params,
+					) !== undefined
+				) {
+					return;
+				}
+			} catch {}
 			const method =
 				value.method === (methods[0]?.name ?? "") ? undefined : value.method;
 			const data =
@@ -276,6 +301,7 @@ function OptionsForm({
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
 	const options = optionsOf(values.method);
+	const method = methods.find((each) => each.name === values.method);
 	const layout = layOutOptions(options);
 	const isBlocked = (option: SolveOption) =>
 		blockingCondition(option, options, values.params) !== undefined;
@@ -298,6 +324,16 @@ function OptionsForm({
 			: judged?.is_available === false
 				? judged.detail
 				: undefined;
+	const repeated =
+		method === undefined || runs.data === undefined
+			? undefined
+			: repeatedRun(
+					methods,
+					runs.data,
+					{ version_id: versionId, results_run_id: resultsRunId },
+					method,
+					solveParams(options, values.params),
+				);
 	const chosen = Object.keys(solveParams(options, values.params) ?? {}).filter(
 		(name) => layout.rest.some((option) => option.name === name),
 	).length;
@@ -354,8 +390,6 @@ function OptionsForm({
 			{layout.rest.map((option) => optionField(option))}
 		</FieldGroup>
 	);
-	const method = methods.find((each) => each.name === values.method);
-
 	return (
 		<form
 			noValidate
@@ -431,6 +465,15 @@ function OptionsForm({
 				)}
 			</div>
 			<DialogFooter>
+				{repeated !== undefined && (
+					<p
+						id="repeated-run"
+						role="status"
+						className="text-muted-foreground text-sm sm:me-auto sm:self-center"
+					>
+						{t`Run ${shortId(repeated.id)} already solved this version with these options.`}
+					</p>
+				)}
 				<form.Subscribe selector={(state) => state.isSubmitting}>
 					{(submitting) => (
 						<>
@@ -447,7 +490,14 @@ function OptionsForm({
 								type="submit"
 								size="lg"
 								disabled={
-									submitting || versionId === "" || unavailable !== undefined
+									submitting ||
+									versionId === "" ||
+									unavailable !== undefined ||
+									repeated !== undefined ||
+									runs.isPending
+								}
+								aria-describedby={
+									repeated === undefined ? undefined : "repeated-run"
 								}
 							>
 								<PlayIcon className="fill-current" />
