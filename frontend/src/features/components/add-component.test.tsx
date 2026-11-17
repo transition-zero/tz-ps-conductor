@@ -276,7 +276,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 	expect(within(types).getByText("+ 1 empty type")).toBeVisible();
 });
 
-test("the sheet offers the required and common fields first, then all, never series or outputs", async () => {
+test("the sheet offers the required and common fields first, then all, never outputs, and a series-only field without an input", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -285,7 +285,7 @@ test("the sheet offers the required and common fields first, then all, never ser
 	// Act
 	const before = sheet.queryByRole("textbox", { name: "Efficiency" });
 	await userEvent.click(
-		sheet.getByRole("button", { name: "Show all 6 fields" }),
+		sheet.getByRole("button", { name: "Show all 7 fields" }),
 	);
 
 	// Assert
@@ -300,6 +300,9 @@ test("the sheet offers the required and common fields first, then all, never ser
 		sheet.getByRole("textbox", { name: "Efficiency" }),
 	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P Max Pu" })).toBeNull();
+	expect(
+		sheet.getByRole("button", { name: "Add series for P Max Pu" }),
+	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
 });
 
@@ -311,7 +314,7 @@ test("a field whose default is NaN shows no default", async () => {
 
 	// Act
 	await userEvent.click(
-		sheet.getByRole("button", { name: "Show all 6 fields" }),
+		sheet.getByRole("button", { name: "Show all 7 fields" }),
 	);
 
 	// Assert
