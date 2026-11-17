@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from tz_ps_ports import ScheduledJobs
 
     from tz_ps_datawarehouse.config import StorageConfig
+    from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
     from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
     from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
     from tz_ps_datawarehouse.log_cap import LogCap
@@ -58,6 +59,7 @@ class _FileWarehouseBackend(ABC):
             warehouse=warehouse,
             run_store=self.build_run_store(storage, log_cap),
             import_store=self.build_import_store(storage),
+            export_store=self.build_export_store(storage),
             workflow_run_store=self.build_workflow_run_store(storage),
             heartbeat_store=self.build_heartbeat_store(storage),
             stop=warehouse.stop,
@@ -90,6 +92,16 @@ class _FileWarehouseBackend(ABC):
         from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedImportStore
 
         return ThreadedImportStore(self.build_import_store(storage))
+
+    def build_export_store(self, storage: StorageConfig) -> ExportStore:
+        from tz_ps_datawarehouse.adapters.outbound.sqlite.export_store import SqliteExportStore
+
+        return SqliteExportStore(storage.jobs_url)
+
+    def build_async_export_store(self, storage: StorageConfig) -> AsyncExportStore:
+        from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedExportStore
+
+        return ThreadedExportStore(self.build_export_store(storage))
 
     def build_workflow_run_store(self, storage: StorageConfig) -> WorkflowRunStore:
         from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (

@@ -240,6 +240,12 @@ class ImportNotFoundError(KeyError):
         self.import_id = import_id
 
 
+class ExportNotFoundError(KeyError):
+    def __init__(self, export_id: str) -> None:
+        super().__init__(f"no export with id {export_id!r}")
+        self.export_id = export_id
+
+
 class WorkflowRunNotFoundError(KeyError):
     def __init__(self, run_id: str) -> None:
         super().__init__(f"no workflow run with id {run_id!r}")

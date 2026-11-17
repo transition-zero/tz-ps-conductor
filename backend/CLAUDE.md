@@ -248,8 +248,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   each call. `clear_dependencies()` is the only way to start over, and exists for tests.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called from
   the transport's shutdown path and from `clear_dependencies()`.
-- **One `Persistence` holds the warehouse and every store: runs, imports, workflow runs and
-  heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
+- **One `Persistence` holds the warehouse and every store: runs, imports, exports, workflow
+  runs and heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
   `get_warehouse()`, `get_import_store()`, `get_workflow_run_store()` and the runner's run
   store read their part of it. For a `POSTGRESQL` warehouse every part shares one engine, so
   `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs

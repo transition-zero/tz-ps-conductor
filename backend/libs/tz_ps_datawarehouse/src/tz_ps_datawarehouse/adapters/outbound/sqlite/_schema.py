@@ -147,6 +147,27 @@ IMPORTS = Table(
     Column("cleaned_up_at", String, nullable=True),
 )
 
+EXPORTS = Table(
+    "exports",
+    METADATA,
+    Column("sequence", Integer, primary_key=True, autoincrement=True),
+    Column("export_id", String, nullable=False, unique=True),
+    Column("project", String, nullable=False),
+    Column("network_name", String, nullable=False),
+    Column("version_id", String, nullable=False),
+    Column("framework", String, nullable=False),
+    Column("format", String, nullable=False),
+    Column("file_name", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("workflow_id", String, nullable=True),
+    Column("started_at", String, nullable=True),
+    Column("finished_at", String, nullable=True),
+    Column("file_key", String, nullable=True),
+    Column("failure_reason", String, nullable=True),
+    Column("failure_detail", Text, nullable=True),
+)
+
 WORKFLOW_RUNS = Table(
     "workflow_runs",
     METADATA,

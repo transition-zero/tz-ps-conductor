@@ -11,6 +11,7 @@ from tz_ps_models import (
     ImportRequest,
     ImportStatus,
     NetworkFileWarning,
+    NulCharacterError,
     RecordResult,
     VersionId,
 )
@@ -413,6 +414,35 @@ def test_a_redispatch_of_a_finished_import_moves_nothing(import_store: ImportSto
         RecordResult.DUPLICATE,
         "workflow-1",
     )
+
+
+def test_a_dispatch_to_a_workflow_id_holding_the_nul_character_is_refused(
+    import_store: ImportStore,
+) -> None:
+    # Arrange
+    import_id = _submit(import_store)
+
+    # Act
+    with pytest.raises(NulCharacterError):
+        import_store.record_dispatch(import_id, "workflow\x00name")
+
+    # Assert
+    assert import_store.get(import_id).workflow_id is None
+
+
+def test_a_redispatch_to_a_workflow_id_holding_the_nul_character_is_refused(
+    import_store: ImportStore,
+) -> None:
+    # Arrange
+    import_id = _submit(import_store)
+    import_store.record_dispatch(import_id, "workflow-1")
+
+    # Act
+    with pytest.raises(NulCharacterError):
+        import_store.record_redispatch(import_id, "workflow-1", "workflow\x00name")
+
+    # Assert
+    assert import_store.get(import_id).workflow_id == "workflow-1"
 
 
 @pytest.mark.parametrize(
