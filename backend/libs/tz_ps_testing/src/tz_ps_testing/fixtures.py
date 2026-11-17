@@ -118,10 +118,19 @@ def run_project() -> Project:
 
 
 @pytest.fixture(scope="session")
-def postgresql_server() -> Iterator[URL]:
-    """One server for each test process, so each pytest-xdist worker starts its own."""
+def postgresql_server(duckdb_folder: Path) -> Iterator[URL]:
+    """One server for each test process, so each pytest-xdist worker starts its own.
+
+    DuckDB's ``postgres`` extension is installed here because the first series read would
+    otherwise download it inside an HTTP request, past the test client's timeout."""
+    import duckdb
     from tz_ps_testing.postgresql import build_server_url, run_embedded_server
 
+    with duckdb.connect() as connection:
+        connection.execute(
+            f"SET extension_directory = '{(duckdb_folder / 'extensions').as_posix()}'"
+        )
+        connection.execute("INSTALL postgres")
     with run_embedded_server() as server:
         yield build_server_url(server)
 
