@@ -283,7 +283,7 @@ Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn i
 `make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
 `tz-highspy-extras` from the private registry after that sync. They overwrite the files of
 `highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
-without the variable reinstalls the locked pair. Any other sync does not: after
+without the variable finds them and reinstalls the locked pair. Any other sync does not: after
 `make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
 --reinstall-package highspy-extras`. uv reads the registry
 with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)

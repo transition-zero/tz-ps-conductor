@@ -5,7 +5,7 @@ from __future__ import annotations
 import gc
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -50,13 +50,17 @@ _OPTIMAL_CONDITION = "optimal"
 
 
 def solve_handover(
-    request: SolveRequest, limits: SolveLimits | None, log_poll_seconds: float
+    request: SolveRequest,
+    limits: SolveLimits | None,
+    log_poll_seconds: float,
+    highs_algorithms: Collection[str],
 ) -> None:
     read = read_input_handover(request.input_handover, limits)
     compiled = compile_constraints(read.model, read.model.constraints)
     added: list[AddedConstraint] = []
     arguments = build_optimize_arguments(
-        request.params, default_algorithm=find_default_algorithm(read.network)
+        request.params,
+        default_algorithm=find_default_algorithm(read.network, highs_algorithms),
     )
     request.log.write(
         [

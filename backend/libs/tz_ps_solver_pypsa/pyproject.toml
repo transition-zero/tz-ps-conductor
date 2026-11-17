@@ -10,8 +10,8 @@ requires-python = ">=3.13,<3.15"
 # extract_solution reads solved values out of pypsa's own frames. A lower bound, not a
 # pin: nothing is generated from it, unlike the exact pypsa pin the registry artefact is
 # built against.
-# highspy-extras must match the highspy PyPSA resolves. It is Apache-2.0 AND
-# BSD-3-Clause, because HiPO's libraries are.
+# highspy-extras loads only into a highspy of its own version, so the two are bumped
+# together. It is Apache-2.0 AND BSD-3-Clause, because HiPO's libraries are.
 dependencies = [
     "tz-ps-expressions",
     "tz-ps-models",
@@ -19,6 +19,7 @@ dependencies = [
     "tz-ps-pypsa",
     "tz-ps-solver-support",
     "pypsa==1.4.0",
+    "highspy==1.15.1",
     "highspy-extras==1.15.1",
     "xarray>=2023.1",
 ]

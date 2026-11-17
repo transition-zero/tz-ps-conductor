@@ -44,12 +44,20 @@ fi
 # tz-highspy and tz-highspy-extras write the same files as highspy and highspy-extras, so
 # the sync that removes them deletes those files and keeps the locked wheels' metadata.
 # Without the reinstall, uv takes the locked wheels as installed and HiGHS is gone.
-locked_highs=(--reinstall-package highspy --reinstall-package highspy-extras)
+# TZ_HIGHSPY=1 skips it, because the install below writes those files again.
+venv="${UV_PROJECT_ENVIRONMENT:-.venv}"
+locked_highs=()
+if [[ "${TZ_HIGHSPY:-}" != "1" ]] &&
+  compgen -G "$venv/lib/python*/site-packages/tz_highspy*.dist-info" >/dev/null; then
+  locked_highs=(--reinstall-package highspy --reinstall-package highspy-extras)
+fi
+# bash 3.2, macOS's, refuses an empty array under `set -u` without the `+` form.
 if [[ "${CALLIOPE:-}" == "1" ]]; then
   uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database" --extra calliope \
-    "${locked_highs[@]}"
+    ${locked_highs[@]+"${locked_highs[@]}"}
 else
-  uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database" "${locked_highs[@]}"
+  uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database" \
+    ${locked_highs[@]+"${locked_highs[@]}"}
 fi
 # After the sync. The sync is exact, so it removes these wheels. The username has to be
 # in the URL: uv only asks the keyring for this index when it is. --no-deps, because this
@@ -57,7 +65,7 @@ fi
 # --python, because uv pip installs into an active VIRTUAL_ENV, which the sync ignores.
 if [[ "${TZ_HIGHSPY:-}" == "1" ]]; then
   uv pip install --no-deps \
-    --python "${UV_PROJECT_ENVIRONMENT:-.venv}" \
+    --python "$venv" \
     --reinstall-package tz-highspy \
     --reinstall-package tz-highspy-extras \
     --keyring-provider subprocess \

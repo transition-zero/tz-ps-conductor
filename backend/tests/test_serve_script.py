@@ -32,6 +32,15 @@ class _ServeRun(NamedTuple):
     config: dict[str, dict[str, object]] | None
 
 
+def _venv(tmp_path: Path) -> Path:
+    return tmp_path / "venv"
+
+
+def _install_private_highs(tmp_path: Path) -> None:
+    site_packages = _venv(tmp_path) / "lib" / "python3.13" / "site-packages"
+    (site_packages / "tz_highspy-1.15.1.dist-info").mkdir(parents=True)
+
+
 def _run_serve(tmp_path: Path, environment: dict[str, str]) -> _ServeRun:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -45,6 +54,7 @@ def _run_serve(tmp_path: Path, environment: dict[str, str]) -> _ServeRun:
             "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
             "FAKE_CALLS": str(calls),
             "FAKE_CONFIG": str(config),
+            "UV_PROJECT_ENVIRONMENT": str(_venv(tmp_path)),
             **environment,
         },
         capture_output=True,
@@ -62,10 +72,7 @@ def test_serve_installs_the_git_database_by_default(tmp_path: Path) -> None:
 
     # Assert
     assert run.returncode == 0
-    assert (
-        run.calls[0]
-        == "sync --package tz-ps-http --no-dev --extra pypsa --extra git" + _RESTORE_LOCKED_HIGHS
-    )
+    assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra git"
     assert run.config is not None
     assert "warehouse_kind" not in run.config["storage"]
 
@@ -76,11 +83,7 @@ def test_serve_installs_postgresql_alone_and_serves_the_named_database(tmp_path:
 
     # Assert
     assert run.returncode == 0
-    assert (
-        run.calls[0]
-        == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
-        + _RESTORE_LOCKED_HIGHS
-    )
+    assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
     assert run.config is not None
     assert run.config["storage"]["warehouse_kind"] == "POSTGRESQL"
     assert run.config["storage"]["warehouse_settings"] == {"url": _WAREHOUSE_URL}
@@ -112,11 +115,7 @@ def test_serve_keeps_a_config_the_caller_set(tmp_path: Path) -> None:
 
     # Assert
     assert run.returncode == 0
-    assert (
-        run.calls[0]
-        == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
-        + _RESTORE_LOCKED_HIGHS
-    )
+    assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
     assert run.config == config
 
 
@@ -134,12 +133,27 @@ def test_serve_keeps_the_locked_solver_unless_asked(tmp_path: Path) -> None:
 def test_serve_reinstalls_the_locked_solver_the_private_build_overwrote(
     tmp_path: Path, calliope: str
 ) -> None:
+    # Arrange
+    _install_private_highs(tmp_path)
+
     # Act
     run = _run_serve(tmp_path, {"CALLIOPE": calliope})
 
     # Assert
     assert run.returncode == 0
     assert run.calls[0].endswith(_RESTORE_LOCKED_HIGHS)
+
+
+def test_serve_leaves_the_private_build_to_overwrite_the_locked_solver(tmp_path: Path) -> None:
+    # Arrange
+    _install_private_highs(tmp_path)
+
+    # Act
+    run = _run_serve(tmp_path, {"TZ_HIGHSPY": "1"})
+
+    # Assert
+    assert run.returncode == 0
+    assert "--reinstall-package highspy" not in run.calls[0]
 
 
 def test_serve_installs_the_private_solver_after_the_sync(tmp_path: Path) -> None:
@@ -152,7 +166,7 @@ def test_serve_installs_the_private_solver_after_the_sync(tmp_path: Path) -> Non
     install = run.calls[1]
     assert install.startswith("pip install ")
     assert "--no-deps" in install.split()
-    assert "--python .venv" in install
+    assert f"--python {_venv(tmp_path)}" in install
     assert "--default-index" in install
     assert (
         "https://oauth2accesstoken@europe-west4-python.pkg.dev/tz-ml-dev/tz-python/simple/"

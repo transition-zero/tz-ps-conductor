@@ -20,6 +20,7 @@ dependencies = [
     "fastapi>=0.142.2",
     "filelock>=3.13",
     "fsspec>=2024.6",
+    "highspy==1.15.1",
     "highspy-extras==1.15.1",
     "netcdf4>=1.6",
     "numpy>=2",

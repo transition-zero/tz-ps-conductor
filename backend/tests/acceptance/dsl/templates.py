@@ -157,6 +157,9 @@ _THREE_HOURLY_CO2_LIMIT = BuiltTemplate(
     snapshots=8,
     spacing_hours=3,
     weightings=_THREE_HOURS,
+    # Its curtailment in each snapshot has more than one optimum, and an interior point
+    # lands on another than simplex does, so both sides solve with simplex.
+    solve_params={"algorithm": "simplex"},
     components=(
         TemplateComponent("Carrier", "gas", {"co2_emissions": 0.4}),
         TemplateComponent("Carrier", "wind", {"co2_emissions": 0.0}),
@@ -178,7 +181,7 @@ _THREE_HOURLY_CO2_LIMIT = BuiltTemplate(
     reference=Reference(
         objective=81433.35733069916,
         derived_values={
-            ("sum(curtailment)", "Generator", "wind"): (51.75,),
+            ("curtailment", "Generator", "wind"): (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 51.75, 0.0),
         },
     ),
 )

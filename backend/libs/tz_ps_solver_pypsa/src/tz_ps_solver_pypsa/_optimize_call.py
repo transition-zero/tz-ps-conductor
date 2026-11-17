@@ -9,8 +9,7 @@ HiGHS's, and a run may turn it on. ``assign_all_duals`` is on unless a run turns
 
 from __future__ import annotations
 
-import importlib.util
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from tz_ps_pypsa.solve_options import (
@@ -24,7 +23,6 @@ from tz_ps_pypsa.solve_options import (
     MIP_GAP,
     PASS_NAMES_TO_SOLVER,
     PYPSA_KEYWORD_OPTIONS,
-    PYPSA_SOLVE_OPTIONS,
     SOLVER,
     SOLVER_OPTIONS,
     THREADS,
@@ -59,30 +57,15 @@ def build_optimize_arguments(
     return arguments
 
 
-def find_default_algorithm(network: pypsa.Network) -> str | None:
-    """HiPO, unless the installed HiGHS refuses it or the objective is quadratic: HiPO has no
+def find_default_algorithm(
+    network: pypsa.Network, accepted_algorithms: Collection[str]
+) -> str | None:
+    """The algorithm option declares no default, so this is the one place it is decided.
+    HiPO, unless the installed HiGHS refuses it or the objective is quadratic: HiPO has no
     crossover for a QP, and HiGHS's own choice, its active-set QP solver, answers exactly."""
-    if _has_quadratic_cost(network) or HIPO not in read_accepted_highs_algorithms():
+    if HIPO not in accepted_algorithms or _has_quadratic_cost(network):
         return None
     return HIPO
-
-
-def read_accepted_highs_algorithms() -> tuple[str, ...]:
-    """A HiGHS built without an algorithm's features refuses it, and linopy ignores the
-    refusal and solves with the default, so only an algorithm a throwaway instance accepts
-    counts."""
-    if importlib.util.find_spec("highspy") is None:
-        return ()
-    import highspy
-
-    highs = highspy.Highs()  # type: ignore[no-untyped-call]
-    highs.setOptionValue("output_flag", False)
-    declared = PYPSA_SOLVE_OPTIONS.get_option(ALGORITHM).allowed_values or ()
-    return tuple(
-        algorithm
-        for algorithm in declared
-        if highs.setOptionValue("solver", algorithm) == highspy.HighsStatus.kOk
-    )
 
 
 def describe_optimize_call(arguments: Mapping[str, object]) -> str:
@@ -131,9 +114,9 @@ def _build_highs_options(
 def _has_quadratic_cost(network: pypsa.Network) -> bool:
     for component in network.components:
         static = component.static
-        if _QUADRATIC_COST in static.columns and (static[_QUADRATIC_COST] != 0).any():
+        if _QUADRATIC_COST in static.columns and static[_QUADRATIC_COST].fillna(0).ne(0).any():
             return True
         varying = component.dynamic.get(_QUADRATIC_COST)
-        if varying is not None and (varying.to_numpy() != 0).any():
+        if varying is not None and varying.fillna(0).ne(0).to_numpy().any():
             return True
     return False

@@ -114,7 +114,6 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             "Algorithm",
             SolveOptionType.STRING,
             build_algorithm_description(HIGHS_ALGORITHMS),
-            default=HIPO,
             allowed_values=tuple(HIGHS_ALGORITHMS),
         ),
         _build_highs_option(

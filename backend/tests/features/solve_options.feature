@@ -12,7 +12,7 @@ Feature: Choosing how a run is solved
     When the solve options of framework "pypsa" are read
     Then the API answers 200
     And option "solver" is a string defaulting to "highs", offering the solvers licensed here
-    And option "algorithm" offers simplex, ipm, ipx, hipo and pdlp, defaulting to "hipo", and applies only when "solver" is "highs"
+    And option "algorithm" offers simplex, ipm, ipx, hipo and pdlp, declares no default, and applies only when "solver" is "highs"
     And option "solver_options" accepts only these keys, and applies only when "solver" is "highs"
       | key                          |
       | presolve                     |

@@ -86,12 +86,15 @@ def solve(template: BuiltTemplate, constraints: Constraints) -> pypsa.Network:
         for name in constraints:
             _CONSTRAINTS[name](n, snapshots)
 
+    params = dict(template.solve_params)
+    if (algorithm := params.pop("algorithm", None)) is not None:
+        params["solver_options"] = {"solver": algorithm}
     status, _ = network.optimize(
         solver_name="highs",
         extra_functionality=add_constraints,
         include_objective_constant=False,
         log_to_console=False,
-        **template.solve_params,
+        **params,
     )
     if status != "ok":
         raise RuntimeError(f"PyPSA did not solve the template with constraints {constraints}")
@@ -128,10 +131,10 @@ def _derived(
     statistics = network.statistics
     if expression == "capacity_factor":
         return (float(statistics.capacity_factor(**_STATISTICS).loc[(component_type, name)]),)
-    if expression == "sum(curtailment)":
+    if expression == "curtailment":
         frame = statistics.curtailment(groupby_time=False, **_STATISTICS)
         series = frame.loc[(component_type, name)] * network.snapshot_weightings.generators
-        return (float(series.sum()),)
+        return tuple(float(value) for value in series)
     weighting = {"mean(marginal_price)": "time", "load_weighted_price": "load"}[expression]
     return (float(statistics.prices(weighting=weighting, round=0, drop_zero=False).loc[name]),)
 

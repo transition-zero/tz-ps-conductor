@@ -1147,7 +1147,7 @@ def test_a_quadratic_cost_leaves_the_algorithm_to_highs() -> None:
     network.add("Generator", "elastic", bus="b", p_nom=10, marginal_cost_quadratic=0.1)
 
     # Act
-    default = find_default_algorithm(network)
+    default = find_default_algorithm(network, (HIPO,))
 
     # Assert
     assert default is None
@@ -1163,14 +1163,35 @@ def test_a_linear_network_defaults_to_hipo() -> None:
     network.add("Generator", "gas", bus="b", p_nom=10, marginal_cost=60)
 
     # Act
-    default = find_default_algorithm(network)
+    default = find_default_algorithm(network, (HIPO,))
 
     # Assert
     assert default == "hipo"
 
 
 @requires_pypsa
-@pytest.mark.usefixtures("highs_without_hipo")
+def test_a_nan_quadratic_cost_counts_as_linear() -> None:
+    # Arrange
+    import pypsa
+
+    network = pypsa.Network()
+    network.set_snapshots(range(2))
+    network.add("Bus", "b")
+    network.add("Generator", "gas", bus="b", p_nom=10)
+    network.add(
+        "Generator", "wind", bus="b", p_nom=10, marginal_cost_quadratic=[math.nan, math.nan]
+    )
+    # add() fills a static NaN with the default, so it is written after.
+    network.generators.loc["gas", "marginal_cost_quadratic"] = math.nan
+
+    # Act
+    default = find_default_algorithm(network, (HIPO,))
+
+    # Assert
+    assert default == "hipo"
+
+
+@requires_pypsa
 def test_a_highs_that_refuses_hipo_gets_no_default_algorithm() -> None:
     # Arrange
     import pypsa
@@ -1179,10 +1200,34 @@ def test_a_highs_that_refuses_hipo_gets_no_default_algorithm() -> None:
     network.add("Bus", "b")
 
     # Act
-    default = find_default_algorithm(network)
+    default = find_default_algorithm(network, ("simplex", "ipm"))
 
     # Assert
     assert default is None
+
+
+@requires_pypsa
+def test_the_solve_defaults_by_the_algorithms_the_solver_read_when_created(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    import highspy
+
+    monkeypatch.setattr(highspy, "Highs", _HighsWithoutHipo)
+    solver = _logging_solver(tmp_path)
+    monkeypatch.undo()
+    log = _KeptLog()
+    request = replace(
+        _request_for(_single_bus_network(generator_capacity=2000)),
+        params={"solver_options": {"presolve": "off"}},
+        log=log,
+    )
+
+    # Act
+    solver.solve(request)
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Running HiPO") == 0
 
 
 @requires_pypsa
@@ -1488,13 +1533,6 @@ class _HighsWithoutHipo:
         return highspy.HighsStatus.kError if refused else highspy.HighsStatus.kOk
 
 
-@pytest.fixture
-def highs_without_hipo(monkeypatch: pytest.MonkeyPatch) -> None:
-    import highspy
-
-    monkeypatch.setattr(highspy, "Highs", _HighsWithoutHipo)
-
-
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
 def test_an_algorithm_the_installed_highs_refuses_is_not_offered() -> None:
@@ -1523,7 +1561,7 @@ def test_the_algorithm_description_names_only_the_algorithms_offered() -> None:
         "(hipo) or first-order PDLP (pdlp). The default is the HiPO interior point (hipo), "
         "except with a quadratic cost, where HiGHS chooses."
     )
-    assert offered.get_option("algorithm").default == "hipo"
+    assert offered.get_option("algorithm").default is None
 
 
 def test_the_algorithm_description_leaves_the_choice_to_highs_without_hipo() -> None:
@@ -1555,10 +1593,7 @@ def test_an_allowed_raw_option_reaches_highs(tmp_path: Path) -> None:
     log = _solve_with({"solver_options": {"presolve": "off"}}, tmp_path)
 
     # Assert
-    # HiGHS 1.15 says "Not presolved"; an earlier build says "Solving LP without presolve".
-    without_presolve = log.count(LogSource.SOLVER, "Solving LP without presolve")
-    not_presolved = log.count(LogSource.SOLVER, "Not presolved: solving the LP")
-    assert without_presolve + not_presolved == 1
+    assert log.count(LogSource.SOLVER, "Not presolved: solving the LP") == 1
 
 
 @requires_pypsa

@@ -4072,6 +4072,7 @@ name = "tz-ps-solver-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_solver_pypsa" }
 dependencies = [
+    { name = "highspy" },
     { name = "highspy-extras" },
     { name = "pypsa" },
     { name = "tz-ps-expressions" },
@@ -4089,6 +4090,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "highspy", specifier = "==1.15.1" },
     { name = "highspy-extras", specifier = "==1.15.1" },
     { name = "pypsa", specifier = "==1.4.0" },
     { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
