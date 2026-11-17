@@ -356,6 +356,49 @@ test("a long network name stays on one line in the rail, inside it, with the who
 	expect(shape).toEqual({ oneLine: true, cutShort: true, inside: true });
 });
 
+test.describe("below the md breakpoint", () => {
+	test.use({ viewport: { width: 700, height: 800 } });
+
+	test("a rail row's name takes the tap, and its ... still opens the menu", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const project = uniqueName(testInfo, "Narrow");
+		const network = "narrow-base";
+		await createProject(request, { name: project });
+		await createNetwork(request, project, {
+			name: network,
+			framework: "PyPSA",
+			timesteps: hourlyTimesteps("2030-01-01T00:00", 24),
+		});
+		await page.goto("/projects");
+		const rail = page.getByRole("navigation", { name: "Projects" });
+
+		// Act
+		await rail.getByRole("link", { name: project, exact: true }).click();
+
+		// Assert
+		await expect(page).toHaveURL(`/projects/${encodeURIComponent(project)}`);
+		await expect(page.getByRole("menu")).toBeHidden();
+
+		// Act
+		await rail.getByRole("link", { name: network, exact: true }).click();
+
+		// Assert
+		await expect(page).toHaveURL(
+			`/projects/${encodeURIComponent(project)}/networks/${network}`,
+		);
+		await expect(page.getByRole("menu")).toBeHidden();
+
+		// Act
+		await rail.getByRole("button", { name: `${network} actions` }).click();
+
+		// Assert
+		await expect(page.getByRole("menu")).toBeVisible();
+	});
+});
+
 test("a deep link scrolls its network's row into view in a long rail", async ({
 	page,
 	request,

@@ -83,6 +83,8 @@ export function TreeCount({
 
 // The row's actions trigger sits over its count and replaces it only while the pointer
 // is on the count, so hovering a child row leaves its parent's count in place.
+// `relative` holds the trigger's enlarged touch target to this slot; without it the target
+// covers the whole row below `md`.
 export function TreeCountActions({
 	count,
 	one,
@@ -93,7 +95,7 @@ export function TreeCountActions({
 	actions: ReactNode;
 }) {
 	return (
-		<span className="group/count grid w-7 shrink-0 place-items-center *:[grid-area:1/1]">
+		<span className="group/count relative grid w-7 shrink-0 place-items-center *:[grid-area:1/1]">
 			{count !== undefined && (
 				<TreeCount
 					count={count}

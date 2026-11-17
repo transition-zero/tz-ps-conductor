@@ -12,6 +12,7 @@ import {
 import { getListFrameworksMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { tree } from "#/test/explorer";
 import {
 	framework,
 	frameworkPage,
@@ -154,6 +155,46 @@ test("several installed frameworks without PyPSA are offered, and one must be ch
 	]);
 	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
 	expect(sent).toEqual({ name: "scratch", framework: "Calliope" });
+});
+
+test("creating a network raises its project's count in the rail", async () => {
+	// Arrange
+	let created = false;
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getCreateNetworkMockHandler(() => {
+			created = true;
+			return network("Sandbox", "scratch");
+		}),
+		getGetNetworkMockHandler(network("Sandbox", "scratch")),
+	);
+	const dialog = await openDialog();
+	server.use(
+		getListProjectsMockHandler(() =>
+			projectPage([
+				project("_unassigned"),
+				project("Sandbox", { network_count: created ? 1 : 0 }),
+			]),
+		),
+	);
+
+	// Act
+	await typeName(dialog, "scratch{Enter}");
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	const sandbox = within(
+		(await tree().findByRole("link", { name: "Sandbox" })).closest(
+			"li",
+		) as HTMLElement,
+	);
+	expect(
+		await sandbox.findByText(
+			(_, element) =>
+				element?.textContent === "1 network" &&
+				element.firstChild?.nodeType === Node.TEXT_NODE,
+		),
+	).toBeInTheDocument();
 });
 
 test("a taken network name is shown on the name field", async () => {

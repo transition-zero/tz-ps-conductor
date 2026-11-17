@@ -230,11 +230,15 @@ test("the + beside the open network asks for a type and opens its Add sheet, wit
 			name: "Add component to iberia-base",
 		}),
 	);
+	const typesWhileChoosing = tree().queryByRole("list", {
+		name: "iberia-base types",
+	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Generator" }),
 	);
 
 	// Assert
+	expect(typesWhileChoosing).not.toBeInTheDocument();
 	expect(
 		await screen.findByRole("dialog", { name: "Add generator" }),
 	).toBeVisible();

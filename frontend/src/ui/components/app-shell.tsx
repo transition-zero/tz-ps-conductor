@@ -148,6 +148,8 @@ export function AppShell({
 						<header className="flex shrink-0 flex-col gap-0.5 px-1">
 							<div className="flex min-h-10 items-center justify-between gap-2">
 								<div className="flex min-w-0 items-center gap-1">
+									{/* Borrows the rail's collapsed group so the brand shows its mark alone;
+									    the details row's `ps-19.5` lines up with this mark plus the toggle. */}
 									{!railOpen && (
 										<div
 											data-collapsed=""
