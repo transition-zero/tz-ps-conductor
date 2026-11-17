@@ -146,23 +146,54 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   service logs adds to the count; find the record by its body, as
   `tests/test_log_export.py` does.
 - **BDD acceptance tests:** app-level behaviour that crosses components, or is a
-  user-visible workflow, is a Gherkin scenario in `tests/features/`, described before it
-  is built. Star-import each new steps module in `tests/test_features.py`; its comment
-  says why. **All step modules share one namespace,** so a duplicate fixture name or step
-  wording silently overwrites another across the suite: give state fixtures
-  feature-specific names (`series_context`), and define shared wording once.
+  user-visible workflow, is a Gherkin scenario, described before it is built. **A new or
+  changed feature goes in `tests/acceptance/`.** `tests/features/` holds only the
+  features not yet converted. Unit tests, including those under `libs/*/tests/`, stay
+  plain pytest.
 
-  Unit tests, including those under `libs/*/tests/`, stay plain pytest. BDD is for
-  app-level acceptance behaviour: a scenario describes behaviour. A check that names a
-  route, status code, media type, JSON body or problem slug is plain pytest under
-  `tests/contract/`, and a scenario in `tests/acceptance/` names none of them. In
-  `tests/features/`, HTTP and library scenarios share no driver: an HTTP scenario there
-  names the status code, media type and problem slug it expects.
+  `tests/acceptance/` uses the four-layer model of acceptance tests from Dave Farley
+  (*Continuous Delivery*):
 
-  **A scenario names its warehouse by what it keeps, never by its adapter:** `versioned`
-  or `unversioned`, through the `storage_by_backend` fixture. A step that writes its own
-  config lays it over `default_storage` with `api_client.build_config`, or its scenario
-  leaves the run's warehouse. A scenario that fails under
+  1. **Scenario** (`features/`, bound in `steps/`): what the modeller does, in the
+     modeller's words. Each step is one DSL call.
+  2. **DSL** (`dsl/`): `has_x` sets up, a business verb acts, `confirm_x` checks. It
+     aliases each identifier, fills in defaults and reads no payload.
+  3. **Driver** (`drivers/`): one `Protocol` per DSL part in `interfaces.py`, with an
+     `http/` and a `python_api/` implementation. It holds every check and raises a plain
+     exception that shows the expected and found values.
+  4. **System under test:** a `tz-ps-composer serve` process, or the `tz_ps_composer`
+     package. Only a third party, such as the solver, is stubbed, and only through the
+     server's own config.
+
+  - **A scenario must be one every driver can answer.** A check only HTTP can make, such
+    as a route, status code, media type or problem slug, is plain pytest under
+    `tests/contract/`.
+  - **A Then line checks only components that the scenario's own Given lines name,**
+    never what a network template happens to hold.
+  - Three tags mark the exceptions: `@http_only` and `@python_only` skip the scenario
+    under the other driver, and `@own_server` gives the scenario a server of its own on
+    a warehouse it names.
+  - **Build a feature in three stages, and stop for review after each** unless the owner
+    has said to run all three. Each stage is a commit of its own, so a reviewer reads the
+    scenarios before the driver code:
+    1. the scenarios, the DSL with bodies that raise `NotImplementedError`, and the
+       driver `Protocol`, with the feature tagged `@skip`;
+    2. the drivers;
+    3. tidy up, then prove isolation with `-n logical` and `make test-bdd-repeat`.
+
+  `/atdd` applies the same rules for TZ engineers.
+
+  Star-import each new steps module in its suite's `test_features.py`; its comment says
+  why. **All step modules of a suite share one namespace,** so a duplicate fixture name
+  or step wording silently overwrites another across the suite: give state fixtures
+  feature-specific names (`series_context`), and define shared wording once. In
+  `tests/features/`, HTTP and library scenarios share no driver: an HTTP scenario names
+  the status code, media type and problem slug it expects.
+
+  **A scenario in `tests/features/` names its warehouse by what it keeps, never by its
+  adapter:** `versioned` or `unversioned`, through the `storage_by_backend` fixture. A
+  step that writes its own config lays it over `default_storage` with
+  `api_client.build_config`, or its scenario leaves the run's warehouse. A scenario that fails under
   `--versioned-warehouse=postgresql` until a later part of the PostgreSQL warehouse is
   built is a line of `tests/postgresql_expected_failures.txt`, under its reason.
 - **A guarantee a backend does not keep is asserted, not skipped.** The warehouse contract
