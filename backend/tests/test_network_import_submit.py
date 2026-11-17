@@ -33,7 +33,7 @@ def test_a_request_refused_after_its_file_is_staged_leaves_no_file_staged(
             "acme",
             "iberia",
             [b"netcdf"],
-            framework="pypsa",
+            file_format="pypsa-netcdf",
             file_name="iberia.nc",
             max_bytes=1024,
             title="2030\x00",
@@ -55,7 +55,7 @@ def test_an_import_saves_into_the_unassigned_project_an_opening_deleted_after_it
         "",
         "iberia",
         [(Path(__file__).parent / "fixtures" / "example_3.nc").read_bytes()],
-        framework="pypsa",
+        file_format="pypsa-netcdf",
         file_name="example_3.nc",
         max_bytes=10**9,
     )

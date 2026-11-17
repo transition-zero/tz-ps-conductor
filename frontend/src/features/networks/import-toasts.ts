@@ -17,15 +17,15 @@ export interface ImportRequest {
 	project: string;
 	file: File;
 	name: string;
-	framework: string;
+	format: string;
 	description?: string;
 }
 
 export interface ImportToastContext {
 	queryClient: QueryClient;
 	openNetwork: (imported: NetworkImport) => void;
-	// Offered when the framework cannot read the file.
-	chooseFramework?: () => void;
+	// Offered when the format cannot read the file.
+	chooseFormat?: () => void;
 }
 
 export interface ImportToast {
@@ -77,12 +77,12 @@ export function importToast(
 				});
 				return;
 			}
-			const { chooseFramework } = context;
+			const { chooseFormat } = context;
 			shown.fail(failed, {
 				description,
 				...(imported.failure_reason === "network-file-unreadable" &&
-				chooseFramework !== undefined
-					? { action: { label: "Choose framework", onClick: chooseFramework } }
+				chooseFormat !== undefined
+					? { action: { label: "Choose format", onClick: chooseFormat } }
 					: {}),
 			});
 		},
@@ -116,7 +116,7 @@ export async function importInBackground(
 			{ file: request.file },
 			{
 				name: request.name,
-				framework: request.framework,
+				format: request.format,
 				...(request.description !== undefined
 					? { description: request.description }
 					: {}),

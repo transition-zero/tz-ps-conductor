@@ -70,7 +70,12 @@ from tz_ps_models.values import (
     is_indexed_series,
     is_series_value,
 )
-from tz_ps_ports import LoadFailureReason, NetworkHandover, NetworkLoadError
+from tz_ps_ports import (
+    LoadFailureReason,
+    NetworkFileReader,
+    NetworkHandover,
+    NetworkLoadError,
+)
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
@@ -90,6 +95,7 @@ from tz_ps_composer.errors import (
 )
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_composer.network_file_formats import (
+    get_importable_format,
     get_network_file_reader,
     validate_framework_has_a_reader,
 )
@@ -292,6 +298,28 @@ class Network:
         validate_framework_has_a_reader(formats, framework_name)
         _validate_path_names_a_file(Path(path))
         reader = get_network_file_reader(formats, framework_name, Path(path).suffix)
+        return cls._read_network_file(framework, reader, path, name=name, file_name=file_name)
+
+    @classmethod
+    def load_uploaded_network_file(
+        cls, file_format: str, path: Path, *, name: str, file_name: str | None
+    ) -> Network:
+        """Reads the file by the format it was uploaded as, whatever its file extension,
+        so the staged copy's invented name does not choose the reader."""
+        reader = get_importable_format(get_network_file_formats(), file_format)
+        framework = _get_registered(reader.framework)
+        return cls._read_network_file(framework, reader, path, name=name, file_name=file_name)
+
+    @classmethod
+    def _read_network_file(
+        cls,
+        framework: Framework | str,
+        reader: NetworkFileReader,
+        path: Path | str,
+        *,
+        name: str | None,
+        file_name: str | None,
+    ) -> Network:
         warnings: list[NetworkFileWarning] = []
         with add_log_handler(NetworkFileWarningHandler(warnings)):
             network = cls.import_network(framework, reader.read(Path(path)), name=name)

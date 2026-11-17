@@ -19,7 +19,7 @@ from tz_ps_datawarehouse import StorageTimeoutError
 import tz_ps_composer.network as network_module
 from tests.steps.api_client import build_client, build_config, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
-from tests.steps.network_file_uploads import read_upload
+from tests.steps.network_file_uploads import PYPSA_NETCDF, read_upload
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import (
@@ -28,7 +28,7 @@ from tz_ps_composer.dependencies import (
     get_import_staging_space,
     get_import_store,
 )
-from tz_ps_composer.network_file_formats import get_network_file_reader
+from tz_ps_composer.network_file_formats import get_importable_format
 
 _ADDED_AGAIN = "Added again"
 # Taken before any scenario holds imports at their save.
@@ -67,14 +67,16 @@ def import_gates() -> Iterator[ImportGates]:
 
 
 def _hold_imports(gates: ImportGates, monkeypatch: pytest.MonkeyPatch) -> None:
-    def get_held_reader(formats: Any, framework_name: str, file_extension: str) -> Any:
-        reader = get_network_file_reader(formats, framework_name, file_extension)
+    def get_held_format(formats: Any, slug: str) -> Any:
+        importable = get_importable_format(formats, slug)
 
         class _ReadWhenLet:
+            framework = importable.framework
+
             def read(self, path: Path) -> Any:
                 gates.reading.set()
                 assert gates.let_read.wait(TIMEOUT_SECONDS), "the import was never let read"
-                return reader.read(path)
+                return importable.read(path)
 
         return _ReadWhenLet()
 
@@ -86,7 +88,7 @@ def _hold_imports(gates: ImportGates, monkeypatch: pytest.MonkeyPatch) -> None:
         assert gates.let_finish.wait(TIMEOUT_SECONDS), "the import was never let finish"
         return added
 
-    monkeypatch.setattr(network_module, "get_network_file_reader", get_held_reader)
+    monkeypatch.setattr(network_module, "get_importable_format", get_held_format)
     monkeypatch.setattr(Project, "add_imported_network", add_then_hold)
 
 
@@ -262,7 +264,7 @@ def _(
     import_gates.let_everything_go()
     response: Response = _client(lifecycle_context).post(
         f"/api/projects/{project}/networks:import",
-        params={"name": network, "framework": "pypsa"},
+        params={"name": network, "format": PYPSA_NETCDF},
         files={"file": (file_name, read_upload(file_name), "application/x-netcdf")},
     )
     assert response.status_code == 202, response.text

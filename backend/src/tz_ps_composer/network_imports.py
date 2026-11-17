@@ -24,18 +24,17 @@ from tz_ps_models import (
     NetworkImport,
     NetworkKey,
     RecordResult,
-    UnknownFrameworkError,
     VersionId,
     VersionInfo,
 )
-from tz_ps_ports import ImportExecutor, NetworkLoadError
+from tz_ps_ports import ImportExecutor, NetworkFileFormat, NetworkLoadError
 
 from tz_ps_composer.dependencies import get_network_file_formats
 from tz_ps_composer.errors import ImportFinishedError, UnsupportedImportFileError
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_composer.network import Network
-from tz_ps_composer.network_file_formats import can_import_over_http, is_of_framework
+from tz_ps_composer.network_file_formats import get_importable_format
 from tz_ps_composer.project import Project, ProjectFactory, run_in_project
 
 logger = logging.getLogger(__name__)
@@ -52,7 +51,6 @@ _REASON_BY_ERROR: tuple[
     (InvalidNetworkValuesError, ImportFailureReason.INVALID_NETWORK_VALUES),
     ((ValueError, TypeError), ImportFailureReason.NETWORK_FILE_UNREADABLE),
 )
-_YAML_SUFFIXES = frozenset({".yaml", ".yml"})
 _UNEXPECTED_DETAIL = "the import failed unexpectedly; the server log holds the cause"
 _DISPATCH_DETAIL = "the import could not be queued to run"
 MAX_KEPT_WARNINGS = 500
@@ -94,27 +92,30 @@ class NetworkImports:
         name: str,
         chunks: Iterable[bytes],
         *,
-        framework: str,
+        file_format: str,
         file_name: str,
         max_bytes: int,
         title: str | None = None,
         description: str | None = None,
     ) -> NetworkImport:
-        """Refuses what can be refused before a byte is staged: a YAML file, a missing
-        project, a name the project holds, and a framework with no registration or no file
-        reader. The name is checked again when the import runs, since another write may
-        take it."""
-        _validate_importable_file_name(file_name)
-        _validate_importable_framework(framework)
+        """Refuses what can be refused before a byte is staged: a format the server cannot
+        import over HTTP, a format whose framework has no registration, a file name that
+        does not end as the format does, a missing project and a name the project holds.
+        The name is checked again when the import runs, since another write may take it."""
+        importable = _find_importable_format(file_format)
+        _validate_the_name_ends_as_the_format_does(file_name, importable)
         owner = run_in_project(self.projects, project, lambda owner: owner)
         if owner.has_network(name):
             raise NetworkAlreadyExistsError(NetworkKey(project=owner.name, name=name))
-        staged_file = self.staging.write_staged_file(chunks, max_bytes=max_bytes)
+        staged_file = self.staging.write_staged_file(
+            chunks, max_bytes=max_bytes, file_extension=importable.file_extension
+        )
         try:
             request = ImportRequest(
                 project=owner.name,
                 name=name,
-                framework=framework,
+                framework=importable.framework,
+                format=importable.format,
                 # Splits on both separators, for a client that sends the whole path.
                 file_name=PureWindowsPath(file_name).name,
                 staged_file=staged_file,
@@ -187,8 +188,8 @@ class NetworkImports:
         )
 
     def _read_network(self, request: ImportRequest) -> Network:
-        return Network.load_network_file(
-            request.framework,
+        return Network.load_uploaded_network_file(
+            request.format,
             self._build_path(request),
             name=request.name,
             file_name=request.file_name,
@@ -330,20 +331,19 @@ def _find_version_writers(import_id: str, versions: list[VersionInfo]) -> tuple[
     return any(written), not all(written)
 
 
-def _validate_importable_file_name(file_name: str) -> None:
-    # Staging gives every upload the suffix .nc, so a model.yaml would reach the reader as
-    # NetCDF and fail with a parse error that does not say why. It is refused by name.
-    if PureWindowsPath(file_name).suffix.lower() in _YAML_SUFFIXES:
-        raise UnsupportedImportFileError(PureWindowsPath(file_name).name)
+def _validate_the_name_ends_as_the_format_does(
+    file_name: str, importable: NetworkFileFormat
+) -> None:
+    # The staged file takes this extension, so a name that does not match would reach the
+    # reader renamed, and fail with a parse error that does not say why.
+    if PureWindowsPath(file_name).suffix.lower() != importable.file_extension.lower():
+        raise UnsupportedImportFileError(PureWindowsPath(file_name).name, importable.file_extension)
 
 
-def _validate_importable_framework(framework: str) -> None:
-    Framework.validate_framework_name(framework)
-    if not any(
-        can_import_over_http(file_format) and is_of_framework(file_format, framework)
-        for file_format in get_network_file_formats()
-    ):
-        raise UnknownFrameworkError(f"framework {framework!r} has no file reader installed")
+def _find_importable_format(file_format: str) -> NetworkFileFormat:
+    importable = get_importable_format(get_network_file_formats(), file_format)
+    Framework.validate_framework_name(importable.framework)
+    return importable
 
 
 def _build_failure(

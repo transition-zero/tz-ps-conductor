@@ -262,7 +262,7 @@ solve flow is:
 
 A network file is imported the same way, as a job:
 
-- `POST /api/projects/{project}/networks:import?name=&framework=` — a `multipart/form-data`
+- `POST /api/projects/{project}/networks:import?name=&format=` — a `multipart/form-data`
   body whose `file` part is the `.nc` file; returns 202 and the import's id.
 - `GET /api/imports/{id}` — the import's status, and on success the new network and the
   reader's warnings.

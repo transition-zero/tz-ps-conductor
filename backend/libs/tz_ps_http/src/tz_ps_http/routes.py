@@ -3482,11 +3482,11 @@ IMPORT_FILE_PART = "file"
     tags=["imports"],
     description=(
         "Upload a network file to import as version 1 of a new network. The file is the "
-        "form's one part; the network's name, framework, title and description travel in "
+        "form's one part; the network's name, file format, title and description travel in "
         "the query. The import is queued and runs as a job: poll the Location until it "
-        "ends. A missing project, a name the project holds and a framework this "
-        "deployment cannot read are refused before the file is kept, as is a file over "
-        "the server's size limit."
+        "ends. A missing project, a name the project holds and a format this deployment "
+        "cannot import are refused before the file is kept, as is a file over the "
+        "server's size limit."
     ),
     # Stated here because the route reads the form as it streams rather than through
     # FastAPI, which would leave nothing to describe it from.
@@ -3510,7 +3510,7 @@ IMPORT_FILE_PART = "file"
 async def import_network(
     project: ProjectSegment,
     name: Annotated[schemas.AddressableName, Query()],
-    framework: Annotated[schemas.TrimmedName, Query()],
+    file_format: Annotated[schemas.TrimmedName, Query(alias="format")],
     request: Request,
     response: Response,
     imports: NetworkImportsDep,
@@ -3527,7 +3527,7 @@ async def import_network(
             project,
             name,
             part.chunks,
-            framework=framework,
+            file_format=file_format,
             file_name=part.file_name,
             max_bytes=max_bytes,
             title=title,
@@ -3585,6 +3585,7 @@ def _build_import_resource(
         project=serialize_project_name(request.project),
         name=request.name,
         framework=request.framework,
+        format=request.format,
         file_name=request.file_name,
         submitted_at=imported.created_at,
         started_at=imported.started_at,

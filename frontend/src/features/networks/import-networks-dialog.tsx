@@ -1,15 +1,25 @@
-import { FileIcon, FolderOpenIcon, SpinnerIcon } from "@phosphor-icons/react";
+import {
+	FileIcon,
+	FolderOpenIcon,
+	SpinnerIcon,
+	WarningIcon,
+} from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
 import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import {
 	type ReactNode,
 	type RefObject,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { toast } from "sonner";
+import {
+	importableOf,
+	networkFileFormatsQueryOptions,
+} from "#/features/capabilities/capabilities";
 import { FieldControl } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal } from "#/features/forms/names";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -35,13 +45,6 @@ import {
 } from "#/ui/components/dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "#/ui/components/select";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import { formatSize } from "#/ui/lib/format-size";
 import { startFolderImport } from "./folder-imports";
@@ -49,10 +52,10 @@ import {
 	addToFolder,
 	type FolderFile,
 	type FolderList,
-	NETWORK_FILE_EXTENSIONS,
 	readFolder,
 	shownLeftOut,
 } from "./folder-read";
+import { FormatSelect, FormatsNotRead } from "./format-select";
 import {
 	chooseFolderToImport,
 	closeImportNetworks,
@@ -61,7 +64,13 @@ import {
 	useImportNetworksOpening,
 } from "./import-networks-opener";
 import { ProgressList } from "./import-progress-list";
-import { preselectFramework } from "./network-import";
+import {
+	CANNOT_IMPORT,
+	extensionWords,
+	fileExtensions,
+	formatsOf,
+	preselectFormat,
+} from "./network-import";
 
 // The one host of the Import networks dialog, with the folder input that
 // `chooseFolderToImport` opens.
@@ -141,15 +150,53 @@ function rootOf(source: FileSource): string | undefined {
 
 type Receiver = RefObject<((drop: FileDrop) => void) | undefined>;
 
-function ImportNetworks({
-	project,
-	source,
-	receive,
-}: {
+interface ImportProps {
 	project: string;
 	source: FileSource;
 	receive: Receiver;
-}) {
+}
+
+function ImportNetworks(props: ImportProps) {
+	const formats = useQuery(networkFileFormatsQueryOptions());
+	// A folder import collects by file extension, so it only ever offers the importable
+	// formats; a format the server cannot import must not draw a file in. The array must
+	// keep its identity between renders: ImportFiles reads the whole folder again when it
+	// changes, and a drag over the dialog renders the host again.
+	const importable = useMemo(
+		() => importableOf(formats.data ?? []),
+		[formats.data],
+	);
+	if (formats.data === undefined && formats.isError) {
+		return (
+			<CannotReadFormats
+				project={props.project}
+				isRetrying={formats.isFetching}
+				onRetry={() => void formats.refetch()}
+			/>
+		);
+	}
+	if (formats.data === undefined) {
+		return (
+			<Reading
+				project={props.project}
+				root={rootOf(props.source)}
+				progress={undefined}
+				formats={[]}
+			/>
+		);
+	}
+	if (importable.length === 0) {
+		return <CannotImport project={props.project} />;
+	}
+	return <ImportFiles {...props} formats={importable} />;
+}
+
+function ImportFiles({
+	project,
+	source,
+	receive,
+	formats,
+}: ImportProps & { formats: readonly NetworkFileFormat[] }) {
 	const queryClient = useQueryClient();
 	const [progress, setProgress] = useState<CollectProgress | undefined>();
 	const [collected, setCollected] = useState<CollectedFiles | undefined>();
@@ -158,7 +205,7 @@ function ImportNetworks({
 	useEffect(() => {
 		let current = true;
 		void collectFiles(source, {
-			extensions: NETWORK_FILE_EXTENSIONS,
+			extensions: fileExtensions(formats),
 			onProgress: (next) => current && setProgress(next),
 		})
 			.then((read) => current && setCollected(read))
@@ -166,7 +213,7 @@ function ImportNetworks({
 		return () => {
 			current = false;
 		};
-	}, [source]);
+	}, [source, formats]);
 
 	const listed = useQuery(getListNetworksQueryOptions(project));
 
@@ -177,20 +224,28 @@ function ImportNetworks({
 	}
 	if (collected === undefined || listed.isPending) {
 		return (
-			<Reading project={project} root={rootOf(source)} progress={progress} />
+			<Reading
+				project={project}
+				root={rootOf(source)}
+				progress={progress}
+				formats={formats}
+			/>
 		);
 	}
 	if (collected.files.length === 0) {
-		return <NoFiles project={project} collected={collected} />;
+		return (
+			<NoFiles project={project} collected={collected} formats={formats} />
+		);
 	}
 	return (
 		<ReviewList
 			project={project}
 			collected={collected}
+			formats={formats}
 			networks={listed.data?.items.map((network) => network.name) ?? []}
 			receive={receive}
-			onImport={(files, framework) =>
-				startFolderImport(queryClient, project, framework, files)
+			onImport={(files, format) =>
+				startFolderImport(queryClient, project, format, files)
 			}
 		/>
 	);
@@ -222,10 +277,12 @@ function Reading({
 	project,
 	root,
 	progress,
+	formats,
 }: {
 	project: string;
 	root: string | undefined;
 	progress: CollectProgress | undefined;
+	formats: readonly NetworkFileFormat[];
 }) {
 	return (
 		<>
@@ -237,7 +294,7 @@ function Reading({
 				<span>
 					Reading {root === undefined ? "the files" : <Path>{root}/</Path>}.
 					{progress !== undefined &&
-						` ${plural(progress.found, "file")} found, ${progress.kept} of them .nc files.`}
+						` ${plural(progress.found, "file")} found, ${progress.kept} of them ${extensionWords(formats)} files.`}
 				</span>
 			</output>
 			<Footer>
@@ -262,10 +319,13 @@ function leftOutWords(leftOut: readonly LeftOutFile[]): string {
 function NoFiles({
 	project,
 	collected: { root, leftOut },
+	formats,
 }: {
 	project: string;
 	collected: CollectedFiles;
+	formats: readonly NetworkFileFormat[];
 }) {
+	const words = extensionWords(formats);
 	return (
 		<>
 			<DialogHeader>
@@ -277,10 +337,10 @@ function NoFiles({
 				</span>
 				<p className="font-medium">
 					{root === undefined ? (
-						"The folder holds no .nc files."
+						`The folder holds no ${words} files.`
 					) : (
 						<>
-							<Path>{root}/</Path> holds no .nc files.
+							<Path>{root}/</Path> holds no {words} files.
 						</>
 					)}
 				</p>
@@ -293,6 +353,45 @@ function NoFiles({
 			<Footer>
 				<CancelButton />
 				<ChooseAnotherFolder project={project} />
+			</Footer>
+		</>
+	);
+}
+
+function CannotImport({ project }: { project: string }) {
+	return (
+		<>
+			<DialogHeader>
+				<Title project={project} />
+			</DialogHeader>
+			<Alert className="text-warning">
+				<WarningIcon className="text-warning-accent" />
+				<AlertTitle>{CANNOT_IMPORT}</AlertTitle>
+			</Alert>
+			<Footer>
+				<CancelButton />
+			</Footer>
+		</>
+	);
+}
+
+function CannotReadFormats({
+	project,
+	isRetrying,
+	onRetry,
+}: {
+	project: string;
+	isRetrying: boolean;
+	onRetry: () => void;
+}) {
+	return (
+		<>
+			<DialogHeader>
+				<Title project={project} />
+			</DialogHeader>
+			<FormatsNotRead isRetrying={isRetrying} onRetry={onRetry} />
+			<Footer>
+				<CancelButton />
 			</Footer>
 		</>
 	);
@@ -339,17 +438,19 @@ function ChooseAnotherFolder({ project }: { project: string }) {
 function ReviewList({
 	project,
 	collected,
+	formats,
 	networks,
 	receive,
 	onImport,
 }: {
 	project: string;
 	collected: CollectedFiles;
+	formats: readonly NetworkFileFormat[];
 	networks: readonly string[];
 	receive: Receiver;
 	onImport: (
 		files: { shown: string; name: string; file: File }[],
-		framework: string,
+		format: string,
 	) => void;
 }) {
 	const { root } = collected;
@@ -358,11 +459,13 @@ function ReviewList({
 		rows: readFolder(collected, project, networks),
 		leftOut: shownLeftOut(collected),
 	}));
-	const installed = useQuery(getListFrameworksQueryOptions());
-	const frameworks =
-		installed.data?.items.map((framework) => framework.name) ?? [];
-	const [chosenFramework, setFramework] = useState<string | undefined>();
-	const framework = chosenFramework ?? preselectFramework(frameworks);
+	const offered = formats.filter((format) =>
+		rows.some((row) => formatsOf(row.file, [format]).length > 0),
+	);
+	const [chosenFormat, setFormat] = useState<string | undefined>();
+	const format = offered.find(
+		(each) => each.format === (chosenFormat ?? preselectFormat(offered)),
+	);
 	const [selected, setSelected] = useState<ReadonlySet<string>>(
 		() =>
 			new Set(
@@ -395,7 +498,7 @@ function ReviewList({
 	const merge = async (entries: FileDrop["entries"]) => {
 		const read = await collectFiles(
 			{ kind: "dropped", entries },
-			{ extensions: NETWORK_FILE_EXTENSIONS },
+			{ extensions: fileExtensions(formats) },
 		);
 		const { list, typed: typedNow } = latest.current;
 		const next = addToFolder(
@@ -427,7 +530,17 @@ function ReviewList({
 	});
 	const inRoot =
 		root !== undefined && rows.every((row) => row.shown.startsWith(`${root}/`));
-	const chosen = rows.filter((row) => selected.has(row.shown));
+	const formatRefusal = (row: FolderFile): string | undefined =>
+		format === undefined || formatsOf(row.file, [format]).length > 0
+			? undefined
+			: `${row.shown.split("/").at(-1)} is not a ${format.title} file.`;
+	const refusalOf = (row: FolderFile) => row.refusal ?? formatRefusal(row);
+	const shownSelected = new Set(
+		rows
+			.filter((row) => selected.has(row.shown) && refusalOf(row) === undefined)
+			.map((row) => row.shown),
+	);
+	const chosen = rows.filter((row) => shownSelected.has(row.shown));
 	const problemOf = (row: FolderFile): string | undefined => {
 		const name = nameOf(row);
 		const others = chosen.filter((other) => other !== row).map(nameOf);
@@ -442,7 +555,7 @@ function ReviewList({
 	const blocked =
 		reading > 0 ||
 		chosen.length === 0 ||
-		framework === undefined ||
+		format === undefined ||
 		chosen.some((row) => problemOf(row) !== undefined);
 	const bytes = chosen.reduce((sum, row) => sum + row.file.size, 0);
 
@@ -452,7 +565,7 @@ function ReviewList({
 				<Title project={project} />
 				<DialogDescription>
 					Each file you select becomes a new network.{" "}
-					{plural(rows.length, ".nc file")} found
+					{plural(rows.length, `${extensionWords(formats)} file`)} found
 					{inRoot && (
 						<>
 							{" "}
@@ -463,31 +576,32 @@ function ReviewList({
 				</DialogDescription>
 			</DialogHeader>
 			<Field className="max-w-80">
-				<FieldLabel htmlFor="import-networks-framework">Framework</FieldLabel>
-				<Select
-					value={framework ?? null}
-					onValueChange={(next) => setFramework(next ?? undefined)}
-				>
-					<SelectTrigger id="import-networks-framework" className="w-full">
-						<SelectValue placeholder="Select a framework" />
-					</SelectTrigger>
-					<SelectContent>
-						{frameworks.map((name) => (
-							<SelectItem key={name} value={name}>
-								{name}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+				<FieldLabel htmlFor="import-networks-format">Format</FieldLabel>
+				<FormatSelect
+					id="import-networks-format"
+					formats={offered}
+					value={format?.format}
+					onChange={setFormat}
+				/>
 			</Field>
 			<CheckTree
 				items={rows}
 				id={(row) => row.shown}
 				folders={(row) => row.folders}
 				label={(row) => row.shown}
-				disabled={(row) => row.refusal !== undefined}
-				selected={selected}
-				onSelectedChange={setSelected}
+				disabled={(row) => refusalOf(row) !== undefined}
+				selected={shownSelected}
+				onSelectedChange={(next) =>
+					setSelected(
+						new Set([
+							...next,
+							...rows
+								.filter((row) => formatRefusal(row) !== undefined)
+								.map((row) => row.shown)
+								.filter((shown) => selected.has(shown)),
+						]),
+					)
+				}
 				className="max-h-[min(22rem,45vh)]"
 				header={
 					<div className="sticky top-0 z-10 flex gap-3 border-b bg-popover px-3 py-2 text-muted-foreground text-xs">
@@ -498,7 +612,7 @@ function ReviewList({
 				}
 			>
 				{(row) => {
-					const on = selected.has(row.shown);
+					const on = shownSelected.has(row.shown);
 					const name = nameOf(row);
 					return (
 						<div className="flex items-start gap-3">
@@ -511,7 +625,7 @@ function ReviewList({
 							</span>
 							<div className="w-80">
 								<FieldControl
-									error={row.refusal ?? (on ? problemOf(row) : undefined)}
+									error={refusalOf(row) ?? (on ? problemOf(row) : undefined)}
 									warning={
 										on && !typed.has(row.shown) && row.warnings.length > 0
 											? row.warnings.join(" ")
@@ -572,14 +686,14 @@ function ReviewList({
 					type="button"
 					disabled={blocked}
 					onClick={() =>
-						framework !== undefined &&
+						format !== undefined &&
 						onImport(
 							chosen.map((row) => ({
 								shown: row.shown,
 								name: nameOf(row).trim(),
 								file: row.file,
 							})),
-							framework,
+							format.format,
 						)
 					}
 				>

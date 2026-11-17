@@ -386,6 +386,7 @@ IMPORTS = Table(
     Column("project", Text, nullable=False),
     Column("network_name", Text, nullable=False),
     Column("framework", Text, nullable=False),
+    Column("format", Text, nullable=False),
     Column("file_name", Text, nullable=False),
     Column("staged_file", Text, nullable=False),
     Column("title", Text, nullable=True),
