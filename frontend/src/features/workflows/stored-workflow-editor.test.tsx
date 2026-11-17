@@ -209,6 +209,29 @@ test("a run stops after the step the modeller picks", async () => {
 	await waitFor(() => expect(sent?.up_to).toBe("solve"));
 });
 
+test("a refused run shows the sentence the server gives", async () => {
+	// Arrange
+	await openStored(
+		http.post("*/projects/:project/workflows/:name/runs", () =>
+			problemResponse(
+				409,
+				"workflow-run-in-progress",
+				"the workflow already has a run in progress",
+			),
+		),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"the workflow already has a run in progress",
+	);
+});
+
 test("a run in flight can be cancelled", async () => {
 	// Arrange
 	let cancelled = false;
