@@ -3,6 +3,7 @@ import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workf
 import { useCreateWorkflowRun } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import { useState } from "react";
 import { readProblem } from "#/features/forms/problem";
+import { isWorkflowRunInFlight } from "#/features/workflow-runs/workflow-run-status";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -24,6 +25,7 @@ export function RunWorkflowDialog({
 	name,
 	variables,
 	stepKeys,
+	earlierRun,
 	open,
 	onOpenChange,
 	onStarted,
@@ -31,9 +33,12 @@ export function RunWorkflowDialog({
 	project: string;
 	name: string;
 	variables: readonly WorkflowVariable[];
-	// The keys a run may stop after, newest graph first; empty while the workflow holds no
-	// step the editor can name.
+	// The keys a run may stop after or start from, newest graph first; empty while the
+	// workflow holds no step the editor can name.
 	stepKeys: readonly string[];
+	// The run the editor shows. A run that it can start from must have ended, so a run in
+	// flight offers no start from a step.
+	earlierRun?: WorkflowRun;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	onStarted: (run: WorkflowRun) => void;
@@ -41,6 +46,9 @@ export function RunWorkflowDialog({
 	const start = useCreateWorkflowRun();
 	const [values, setValues] = useState<Record<string, string>>({});
 	const [upTo, setUpTo] = useState<string>("");
+	const [fromStepKey, setFromStepKey] = useState<string>("");
+	const canStartFromAStep =
+		earlierRun !== undefined && !isWorkflowRunInFlight(earlierRun);
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
@@ -73,9 +81,19 @@ export function RunWorkflowDialog({
 							onChange={setUpTo}
 						/>
 					)}
+					{stepKeys.length > 0 && canStartFromAStep && (
+						<StartFromField
+							stepKeys={stepKeys}
+							value={fromStepKey}
+							onChange={setFromStepKey}
+						/>
+					)}
 					{start.isError && (
 						<Alert variant="destructive">
-							<AlertDescription>{readRefusal(start.error)}</AlertDescription>
+							<AlertDescription>
+								{readRefusal(start.error)}
+								{fromStepKey !== "" && ` The run starts from ${fromStepKey}.`}
+							</AlertDescription>
 						</Alert>
 					)}
 				</div>
@@ -91,6 +109,8 @@ export function RunWorkflowDialog({
 									data: {
 										values: readValues(variables, values),
 										up_to: upTo === "" ? null : upTo,
+										from_run_id: readStart(earlierRun, fromStepKey),
+										from_step_key: fromStepKey === "" ? null : fromStepKey,
 									},
 								})
 								.then(onStarted)
@@ -153,6 +173,47 @@ function StopAfterField({
 			</select>
 		</div>
 	);
+}
+
+function StartFromField({
+	stepKeys,
+	value,
+	onChange,
+}: {
+	stepKeys: readonly string[];
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	return (
+		<div className="flex flex-col gap-1">
+			<Label htmlFor="run-from-step">Start from</Label>
+			<select
+				id="run-from-step"
+				className="h-8 rounded-md border bg-background px-2 text-sm"
+				value={value}
+				onChange={(event) => onChange(event.target.value)}
+			>
+				<option value="">The first step</option>
+				{stepKeys.map((key) => (
+					<option key={key} value={key}>
+						{key}
+					</option>
+				))}
+			</select>
+		</div>
+	);
+}
+
+/** The two fields go together or not at all, which the server refuses with 422, so the
+ * run the editor shows names the start only once a step is picked. */
+function readStart(
+	earlierRun: WorkflowRun | undefined,
+	fromStepKey: string,
+): string | null {
+	if (fromStepKey === "" || earlierRun === undefined) {
+		return null;
+	}
+	return earlierRun.id;
 }
 
 /** A value a modeller typed is JSON where it parses, and the text itself otherwise, so a
