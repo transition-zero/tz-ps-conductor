@@ -7,10 +7,12 @@ import {
 import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListWorkflowRunNodesMockHandler } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
 import {
 	project,
+	storedWorkflow,
 	workflowRunGraph,
 	workflowRunNode,
 	workflowRunNodes,
@@ -83,22 +85,14 @@ async function openStoredEditor(stored: unknown) {
 	return await renderWithRouter({ initialLocation: EDITOR });
 }
 
-function readDraft() {
-	const raw = localStorage.getItem(draftKey("Demo", "new"));
+function readDraft(name = "new") {
+	const raw = localStorage.getItem(draftKey("Demo", name));
 	return raw === null ? undefined : JSON.parse(raw);
 }
 
 async function addSolve() {
 	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
 }
-
-test("the editor says that it keeps the workflow in the browser alone", async () => {
-	// Arrange and act
-	await openEditor();
-
-	// Assert
-	expect(await screen.findByText(/browser alone/)).toBeVisible();
-});
 
 test("a step picked from the palette joins the draft and the graph", async () => {
 	// Arrange
@@ -380,7 +374,9 @@ test("a stored draft whose steps are not nodes opens an empty workflow", async (
 	});
 
 	// Assert
-	expect(await screen.findByText(/browser alone/)).toBeVisible();
+	expect(
+		(await screen.findAllByRole("region", { name: "Steps" }))[0],
+	).toBeVisible();
 });
 
 test("a stored draft with no layout opens an empty workflow", async () => {
@@ -395,7 +391,9 @@ test("a stored draft with no layout opens an empty workflow", async () => {
 	});
 
 	// Assert
-	expect(await screen.findByText(/browser alone/)).toBeVisible();
+	expect(
+		(await screen.findAllByRole("region", { name: "Steps" }))[0],
+	).toBeVisible();
 });
 
 test("a parameter the step leaves out shows the default of the step", async () => {
@@ -445,10 +443,13 @@ test("the editor tells the modeller when the workflow changed since their draft"
 		getGetProjectMockHandler(project("Demo")),
 		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
 	);
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("raise-gas", "v2", null)),
+	);
 	localStorage.setItem(
-		draftKey("Demo", "new"),
+		draftKey("Demo", "raise-gas"),
 		JSON.stringify({
-			workflow: { name: "new", variables: [], steps: [] },
+			workflow: { name: "raise-gas", variables: [], steps: [] },
 			layout: {},
 			baseVersionId: "v1",
 		}),
@@ -457,7 +458,7 @@ test("the editor tells the modeller when the workflow changed since their draft"
 	// Act
 	renderWithQuery(
 		<ThemeProvider>
-			<WorkflowEditorPage project="Demo" currentVersionId="v2" />
+			<WorkflowEditorPage project="Demo" name="raise-gas" />
 		</ThemeProvider>,
 	);
 
@@ -473,11 +474,14 @@ test("discarding the draft from the banner empties it", async () => {
 		getGetProjectMockHandler(project("Demo")),
 		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
 	);
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("raise-gas", "v2", null)),
+	);
 	localStorage.setItem(
-		draftKey("Demo", "new"),
+		draftKey("Demo", "raise-gas"),
 		JSON.stringify({
 			workflow: {
-				name: "new",
+				name: "raise-gas",
 				variables: [],
 				steps: [{ kind: "step", id: "solve", step: "workflow.solve" }],
 			},
@@ -487,7 +491,7 @@ test("discarding the draft from the banner empties it", async () => {
 	);
 	renderWithQuery(
 		<ThemeProvider>
-			<WorkflowEditorPage project="Demo" currentVersionId="v2" />
+			<WorkflowEditorPage project="Demo" name="raise-gas" />
 		</ThemeProvider>,
 	);
 
@@ -497,7 +501,7 @@ test("discarding the draft from the banner empties it", async () => {
 	);
 
 	// Assert
-	await waitFor(() => expect(readDraft()).toBeUndefined());
+	await waitFor(() => expect(readDraft("raise-gas")).toBeUndefined());
 });
 
 function seedSolveDraft() {
@@ -517,7 +521,6 @@ function seedSolveDraft() {
 function renderEditorInRouter(props: {
 	runId?: string;
 	runVersionId?: string;
-	currentVersionId?: string;
 }) {
 	const router = createRouter({
 		routeTree: createRootRoute({
@@ -584,16 +587,15 @@ test("the editor marks no node while the run is of another version", async () =>
 	);
 
 	// Act
-	renderEditorInRouter({
-		runId: "run-1",
-		runVersionId: "v2",
-		currentVersionId: "v2",
-	});
+	renderEditorInRouter({ runId: "run-1", runVersionId: "v2" });
 
 	// Assert
 	expect(await screen.findByText(/another version/)).toBeVisible();
-	// findBy waits, so this fails if the status arrives late rather than never.
-	await expect(screen.findByText("Running")).rejects.toThrow();
+	// The run's own pill reads Running in the header, which is right for a run of any
+	// version, so the node is where this reads. findBy waits, so a status that arrives
+	// late fails here rather than passing.
+	const solve = await screen.findByRole("group", { name: /Solve \(solve\)/ });
+	await expect(within(solve).findByText("Running")).rejects.toThrow();
 });
 
 test("a pass the modeller selects sets the statuses of the body's nodes", async () => {

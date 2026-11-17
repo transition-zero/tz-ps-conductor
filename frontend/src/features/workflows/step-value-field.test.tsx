@@ -1,6 +1,11 @@
 import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
+import {
+	componentTypeSummary,
+	componentTypeSummaryPage,
+} from "#/test/fixtures";
 import {
 	renderWithQuery,
 	screen,
@@ -8,6 +13,7 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
+import { server } from "#/test/server";
 import { StepValueField } from "./step-value-field";
 
 // The field is controlled, so the test holds the value as the side panel will.
@@ -16,11 +22,13 @@ function HeldField({
 	first,
 	onChange,
 	references,
+	framework,
 }: {
 	type: WorkflowStepValueType;
 	first: unknown;
 	onChange: (value: unknown) => void;
 	references?: readonly string[];
+	framework?: string;
 }) {
 	const [value, setValue] = useState(first);
 	return (
@@ -30,6 +38,7 @@ function HeldField({
 			type={type}
 			value={value}
 			references={references}
+			framework={framework}
 			onChange={(next) => {
 				setValue(next);
 				onChange(next);
@@ -391,4 +400,34 @@ test("a reference whose variable is gone can still be cleared", async () => {
 
 	// Assert
 	expect(onChange).toHaveBeenLastCalledWith(null);
+});
+
+test("an expression parameter offers the component types of the workflow's framework", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Line", "lines"),
+				componentTypeSummary("Link", "links"),
+			]),
+		),
+	);
+	renderWithQuery(
+		<HeldField
+			type={{ kind: "expression", is_optional: false }}
+			first=""
+			onChange={vi.fn()}
+			framework="pypsa"
+		/>,
+	);
+
+	// Act
+	await userEvent.type(screen.getByRole("combobox", { name: "Held" }), "sum(Li");
+
+	// Assert
+	expect(
+		within(await screen.findByRole("listbox", { name: "Completions" }))
+			.getAllByRole("option")
+			.map((option) => option.firstChild?.textContent),
+	).toEqual(["Line", "Link"]);
 });

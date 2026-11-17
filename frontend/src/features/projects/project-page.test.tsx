@@ -11,6 +11,7 @@ import {
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListStoredWorkflowsMockHandler } from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
 import { delay, http } from "msw";
 import { expect, test } from "vitest";
 import { gridEdition } from "#/lib/data-grid";
@@ -20,6 +21,7 @@ import {
 	networkPage,
 	project,
 	projectPage,
+	storedWorkflow,
 	version,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -1157,5 +1159,28 @@ test("the header opens the workflow editor of the project it sits on", async () 
 	await userEvent.click(open);
 
 	// Assert
-	expect(await screen.findByText(/browser alone/)).toBeVisible();
+	expect(
+		(await screen.findAllByRole("region", { name: "Steps" }))[0],
+	).toBeVisible();
+});
+
+test("the project page lists the workflows it stores", async () => {
+	// Arrange
+	projectWith("Iberia 2035", []);
+	server.use(
+		getListStoredWorkflowsMockHandler({
+			items: [storedWorkflow("raise-gas", "v1", null).version].map(
+				(version) => ({ name: "raise-gas", version }),
+			),
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	const section = await screen.findByRole("region", { name: "Workflows" });
+	expect(
+		within(section).getByRole("link", { name: "raise-gas" }),
+	).toHaveAttribute("href", "/projects/Iberia%202035/workflows/raise-gas");
 });

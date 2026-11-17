@@ -280,7 +280,18 @@ def _run_builder_call(work: Callable[[], object], place: str) -> None:
     try:
         work()
     except ValueError as refusal:
-        raise InvalidWorkflowError(place, str(refusal)) from refusal
+        raise _build_refusal(place, refusal) from refusal
+
+
+def _build_refusal(place: str, refusal: ValueError) -> InvalidWorkflowError:
+    """The builder puts the step and the parameter on a ``WorkflowError`` through
+    ``set_refusal_place``, and a check shows the refusal on that node and that field."""
+    return InvalidWorkflowError(
+        place,
+        str(refusal),
+        getattr(refusal, "step_id", None),
+        getattr(refusal, "parameter", None),
+    )
 
 
 @dataclass(frozen=True)

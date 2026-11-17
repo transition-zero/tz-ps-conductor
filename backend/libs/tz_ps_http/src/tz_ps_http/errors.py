@@ -94,9 +94,17 @@ class InvalidWorkflowError(HttpError):
     the document, under ``body.workflow``, so a client can point at the fault: decision 7
     of #1438."""
 
-    def __init__(self, location: str, detail: str) -> None:
+    def __init__(
+        self,
+        location: str,
+        detail: str,
+        step_id: str | None = None,
+        parameter: str | None = None,
+    ) -> None:
         super().__init__(detail)
         self.location = location
+        self.step_id = step_id
+        self.parameter = parameter
 
 
 class PreconditionRequiredError(HttpError):
