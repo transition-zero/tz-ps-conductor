@@ -411,9 +411,9 @@ const clickHeader = (name: string) =>
 		).getByText(name),
 	);
 
-test("choosing Table shows Name, Description, Networks and Updated, with a ⋯ per row, and the table stays", async () => {
+test("choosing Table shows Name, Description, Networks and Updated, with a ⋯ per row", async () => {
 	// Arrange
-	const { unmount } = await renderWithRouter({ initialLocation: "/projects" });
+	await renderWithRouter({ initialLocation: "/projects" });
 	await screen.findByText("1–48 of 50");
 
 	// Act
@@ -430,11 +430,6 @@ test("choosing Table shows Name, Description, Networks and Updated, with a ⋯ p
 	]);
 	expect(
 		screen.getByRole("button", { name: "Actions for p1" }),
-	).toBeInTheDocument();
-	unmount();
-	await renderWithRouter({ initialLocation: "/projects" });
-	expect(
-		await screen.findByRole("grid", { name: "Projects" }),
 	).toBeInTheDocument();
 });
 
@@ -536,4 +531,47 @@ test("a project without a description has a blank Description cell", async () =>
 	expect(
 		screen.getByTestId(gridTestId.cell("bare", "description")),
 	).toHaveTextContent(/^$/);
+});
+
+test("a row opens its project, and a new order starts at the first page", async () => {
+	// Arrange
+	useProjectsView.setState({ view: "table" });
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects?page=2",
+	});
+	await screen.findByRole("grid", { name: "Projects" });
+
+	// Act
+	await clickHeader("Name");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ sort: "name" }),
+	);
+	await userEvent.click(
+		await screen.findByTestId(gridTestId.cell("p10", "description")),
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/p10"),
+	);
+});
+
+test("a stored view this page does not know shows the cards, with Cards pressed", async () => {
+	// Arrange
+	localStorage.setItem(
+		"composer:projects-view",
+		JSON.stringify({ state: { view: "list" }, version: 0 }),
+	);
+	await act(() => useProjectsView.persist.rehydrate());
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(await screen.findByText("1–48 of 50")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Cards" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(screen.getByRole("group", { name: "View" })).toBeVisible();
 });

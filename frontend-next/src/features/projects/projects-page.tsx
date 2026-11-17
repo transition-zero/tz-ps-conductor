@@ -59,7 +59,9 @@ export function ProjectsPage() {
 	const params = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
 	const { search, sort, page = 1 } = params;
-	const view = useProjectsView((state) => state.view);
+	const view = useProjectsView((state) =>
+		state.view === "table" ? "table" : "cards",
+	);
 	const [typed, setTyped] = useState(search ?? "");
 	const [shown, setShown] = useState(search);
 	const [written, setWritten] = useState(search);
@@ -201,6 +203,7 @@ export function ProjectsPage() {
 							/>
 						</InputGroup>
 						<ToggleGroup
+							aria-label={t`View`}
 							size="lg"
 							value={[view]}
 							onValueChange={([next]) => {

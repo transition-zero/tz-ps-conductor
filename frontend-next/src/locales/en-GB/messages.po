@@ -1507,6 +1507,10 @@ msgstr "Value"
 msgid "Version {0}, open versions"
 msgstr "Version {0}, open versions"
 
+#: src/features/projects/projects-page.tsx
+msgid "View"
+msgstr "View"
+
 #: src/features/home/recent-projects.tsx
 msgid "View all"
 msgstr "View all"
