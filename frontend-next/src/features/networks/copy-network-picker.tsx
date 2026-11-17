@@ -7,8 +7,8 @@ import {
 import { useEffect, useState } from "react";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import { UNASSIGNED } from "@/features/projects/constants";
 import { ProjectName } from "@/features/projects/project-name";
+import { useProjectLabel } from "@/features/projects/use-project-label";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -48,6 +48,7 @@ export function CopyNetworkPicker() {
 
 function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 	const { t } = useLingui();
+	const projectLabel = useProjectLabel();
 	const openMakeCopy = useMakeCopy((state) => state.open);
 	const [search, setSearch] = useState("");
 	const [chosen, setChosen] = useState<Source>();
@@ -63,27 +64,29 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 				? last.offset + last.items.length
 				: undefined,
 	});
-	const {
-		hasNextPage,
-		isFetchingNextPage,
-		isFetchNextPageError,
-		fetchNextPage,
-	} = networks;
+	const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } =
+		networks;
 	useEffect(() => {
-		if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
+		if (hasNextPage && !isFetching && !isFetchNextPageError)
 			void fetchNextPage();
-	}, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+	}, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 
 	const query = search.trim();
 	const needle = query.toLowerCase();
+	const seen = new Set<string>();
 	const rows = (
 		networks.data?.pages.flatMap((page) => page.items) ?? []
-	).filter(
-		(row) =>
+	).filter((row) => {
+		const key = `${row.project}/${row.name}`;
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return (
 			row.name.toLowerCase().includes(needle) ||
-			(row.project === UNASSIGNED ? t`Unassigned` : row.project)
-				.toLowerCase()
-				.includes(needle),
+			projectLabel(row.project).toLowerCase().includes(needle)
+		);
+	});
+	const picked = rows.find(
+		(row) => row.project === chosen?.project && row.name === chosen?.name,
 	);
 	const loaded = networks.data !== undefined && !hasNextPage;
 
@@ -123,14 +126,13 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 									<Skeleton className="h-4 w-full bg-secondary" />
 								</div>
 							))}
-						{loaded && rows.length === 0 && (
+						{loaded && query !== "" && rows.length === 0 && (
 							<p className="px-3 py-6 text-center text-foreground-secondary">
-								{t`No networks match “${query}”`}
+								{t`No networks match “${search.trim()}”`}
 							</p>
 						)}
 						{rows.map((row) => {
-							const selected =
-								chosen?.project === row.project && chosen.name === row.name;
+							const selected = row === picked;
 							return (
 								<button
 									key={`${row.project}/${row.name}`}
@@ -164,11 +166,11 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 				<Button
 					type="button"
 					size="lg"
-					disabled={!chosen}
+					disabled={!picked}
 					onClick={() => {
-						if (!chosen) return;
+						if (!picked) return;
 						onClose();
-						openMakeCopy(chosen);
+						openMakeCopy({ project: picked.project, name: picked.name });
 					}}
 				>
 					{t`Next`}

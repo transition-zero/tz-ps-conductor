@@ -49,8 +49,7 @@ export function useNetworkDestination(initialProject?: string) {
 		enabled: values.project !== "" && !isNewProject,
 	});
 	const networksSettled =
-		values.project !== "" &&
-		(isNewProject || networks.isSuccess || networks.isError);
+		values.project !== "" && (isNewProject || networks.isSuccess);
 	const networkNames = networks.data?.items.map((item) => item.name) ?? [];
 	const projectNameSuggestion = nextNewName(t`Project`, projectNames);
 
@@ -83,7 +82,7 @@ export function useNetworkDestination(initialProject?: string) {
 				? projectTaken
 				: undefined))
 		: undefined;
-	const loadError = projects.error ?? frameworks.error;
+	const loadError = projects.error ?? frameworks.error ?? networks.error;
 	const loadProblem = loadError
 		? (problemOf(loadError)?.detail ??
 			t`Could not load what this needs. Try again.`)
