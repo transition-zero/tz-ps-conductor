@@ -11,10 +11,11 @@ type EditableContextValue = {
 	readOnly: boolean;
 	placeholder?: string;
 	label?: string;
-	rootRef: React.RefObject<HTMLDivElement | null>;
+	previewRef: React.RefObject<HTMLElement | null>;
+	multiline: React.RefObject<boolean>;
 	start: () => void;
-	cancel: () => void;
-	submit: (draft: string, multiline: boolean) => void;
+	cancel: (refocus: boolean) => void;
+	submit: (draft: string, refocus: boolean) => void;
 };
 
 const EditableContext = React.createContext<EditableContextValue | null>(null);
@@ -28,8 +29,9 @@ function useEditable() {
 
 type EditableProps = Omit<React.ComponentProps<"div">, "onSubmit" | "ref"> & {
 	value: string;
-	/** A rejection reopens the editor with the draft; the caller reports why. */
-	onSubmit: (next: string) => Promise<unknown> | undefined;
+	/** May return a Promise, which the preview waits on showing `next`. A rejection
+	 * reopens the editor with the draft; the caller reports why. */
+	onSubmit: (next: string) => unknown;
 	placeholder?: string;
 	readOnly?: boolean;
 	editing?: boolean;
@@ -51,12 +53,16 @@ function Editable({
 	className,
 	...props
 }: EditableProps) {
-	const rootRef = React.useRef<HTMLDivElement>(null);
 	const [ownEditing, setOwnEditing] = React.useState(false);
 	// Null follows `value`, so the editor opens on what the page shows now.
 	const [draft, setDraft] = React.useState<string | null>(null);
 	const [pending, setPending] = React.useState<string>();
-	const editing = !readOnly && (editingProp ?? ownEditing);
+	const pressedInside = React.useRef(false);
+	const refocusPreview = React.useRef(false);
+	const previewRef = React.useRef<HTMLElement>(null);
+	const multiline = React.useRef(false);
+	const editing =
+		!readOnly && pending === undefined && (editingProp ?? ownEditing);
 
 	const setEditing = (next: boolean) => {
 		setOwnEditing(next);
@@ -69,18 +75,20 @@ function Editable({
 		setEditing(true);
 	};
 
-	const cancel = () => {
+	const cancel = (refocus: boolean) => {
+		refocusPreview.current = refocus;
 		setDraft(null);
 		setEditing(false);
 		onCancel?.();
 	};
 
-	const submit = async (next: string, multiline: boolean) => {
+	const submit = async (next: string, refocus: boolean) => {
 		const trimmed = next.trim();
-		if (trimmed === value.trim() || (!multiline && trimmed === "")) {
-			cancel();
+		if (trimmed === value.trim() || (!multiline.current && trimmed === "")) {
+			cancel(refocus);
 			return;
 		}
+		refocusPreview.current = refocus;
 		setPending(trimmed);
 		setEditing(false);
 		try {
@@ -94,6 +102,12 @@ function Editable({
 		}
 	};
 
+	React.useEffect(() => {
+		if (editing || !refocusPreview.current) return;
+		refocusPreview.current = false;
+		previewRef.current?.focus();
+	});
+
 	const context: EditableContextValue = {
 		shown: pending ?? value,
 		draft: draft ?? value,
@@ -102,22 +116,43 @@ function Editable({
 		readOnly,
 		placeholder,
 		label,
-		rootRef,
+		previewRef,
+		multiline,
 		start,
 		cancel,
-		submit: (next, multiline) => void submit(next, multiline),
+		submit: (next, refocus) => void submit(next, refocus),
 	};
 
 	return (
 		<EditableContext.Provider value={context}>
 			<div
-				ref={rootRef}
 				data-slot="editable"
 				data-editing={editing ? "" : undefined}
 				data-readonly={readOnly ? "" : undefined}
 				data-empty={context.shown === "" ? "" : undefined}
 				className={cn("group/editable min-w-0", className)}
-				{...props}
+				{...mergeProps<"div">(
+					{
+						// Safari and Firefox on macOS give a pressed button no focus, so the
+						// editor's blur names no target; the press says it stayed inside.
+						onPointerDown: () => {
+							pressedInside.current = true;
+							window.addEventListener(
+								"pointerup",
+								() => {
+									pressedInside.current = false;
+								},
+								{ once: true, capture: true },
+							);
+						},
+						onBlur: (event) => {
+							if (!editing || pressedInside.current) return;
+							if (event.currentTarget.contains(event.relatedTarget)) return;
+							void submit(draft ?? value, false);
+						},
+					},
+					props,
+				)}
 			/>
 		</EditableContext.Provider>
 	);
@@ -128,14 +163,25 @@ const box =
 
 function EditablePreview({
 	className,
+	ref,
 	...props
-}: React.ComponentProps<"button">) {
-	const { shown, editing, readOnly, placeholder, start } = useEditable();
+}: Omit<React.ComponentProps<"button">, "ref"> & {
+	ref?: React.Ref<HTMLElement>;
+}) {
+	const { shown, editing, readOnly, placeholder, previewRef, start } =
+		useEditable();
 	if (editing) return null;
 	const text = shown === "" ? placeholder : shown;
+	const refs = (node: HTMLElement | null) => {
+		previewRef.current = node;
+		if (typeof ref === "function") ref(node);
+		else if (ref) ref.current = node;
+	};
 	if (readOnly)
 		return (
 			<span
+				{...(props as React.ComponentProps<"span">)}
+				ref={refs}
 				data-slot="editable-preview"
 				data-empty={shown === "" ? "" : undefined}
 				className={cn(box, "block max-w-full border-transparent", className)}
@@ -148,13 +194,13 @@ function EditablePreview({
 			type="button"
 			data-slot="editable-preview"
 			data-empty={shown === "" ? "" : undefined}
-			onClick={start}
 			className={cn(
 				box,
 				"relative block max-w-full border-transparent pe-8 text-start transition-colors outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
 				className,
 			)}
-			{...props}
+			{...mergeProps<"button">({ onClick: start }, props)}
+			ref={refs}
 		>
 			{text}
 			<PencilIcon
@@ -168,14 +214,22 @@ function EditablePreview({
 function useEditorProps<E extends HTMLInputElement | HTMLTextAreaElement>(
 	multiline: boolean,
 ) {
-	const { draft, setDraft, editing, label, rootRef, cancel, submit } =
-		useEditable();
+	const {
+		draft,
+		setDraft,
+		editing,
+		label,
+		cancel,
+		submit,
+		multiline: kind,
+	} = useEditable();
 	const ref = React.useRef<E>(null);
 	React.useEffect(() => {
 		if (!editing) return;
+		kind.current = multiline;
 		ref.current?.focus();
 		ref.current?.select();
-	}, [editing]);
+	}, [editing, kind, multiline]);
 	return {
 		editing,
 		ref,
@@ -183,18 +237,14 @@ function useEditorProps<E extends HTMLInputElement | HTMLTextAreaElement>(
 			value: draft,
 			"aria-label": label,
 			onChange: (event: React.ChangeEvent<E>) => setDraft(event.target.value),
-			onBlur: (event: React.FocusEvent<E>) => {
-				if (rootRef.current?.contains(event.relatedTarget)) return;
-				submit(event.currentTarget.value, multiline);
-			},
 			onKeyDown: (event: React.KeyboardEvent<E>) => {
 				if (event.nativeEvent.isComposing) return;
 				if (event.key === "Escape") {
 					event.preventDefault();
-					cancel();
+					cancel(true);
 				} else if (event.key === "Enter" && !event.shiftKey) {
 					event.preventDefault();
-					submit(event.currentTarget.value, multiline);
+					submit(event.currentTarget.value, true);
 				}
 			},
 		},

@@ -1,7 +1,14 @@
 import axe from "axe-core";
 import { useState } from "react";
 import { expect, test } from "vitest";
-import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
+import {
+	act,
+	fireEvent,
+	renderWithQuery,
+	screen,
+	userEvent,
+	waitFor,
+} from "@/test/render";
 import {
 	Editable,
 	EditableInput,
@@ -97,15 +104,42 @@ test("blurring the editor saves it", async () => {
 	expect(sent).toEqual(["Aurelia!"]);
 });
 
-test("moving focus within the Editable keeps the editor open and saves nothing", async () => {
+test("tabbing to a control inside the Editable saves nothing, and moving on out of it saves the draft", async () => {
 	// Arrange
 	const sent: string[] = [];
-	renderWithQuery(<Title sent={sent} />);
+	renderWithQuery(
+		<>
+			<Title sent={sent} />
+			<button type="button">Outside</button>
+		</>,
+	);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "!");
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
+	await userEvent.tab();
+	expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+	const inside = [...sent];
+	const open = screen.queryByRole("textbox", { name: "Name" });
+	await userEvent.click(screen.getByRole("button", { name: "Outside" }));
+
+	// Assert
+	expect(inside).toEqual([]);
+	expect(open).toHaveValue("Aurelia!");
+	expect(sent).toEqual(["Aurelia!"]);
+});
+
+test("a press inside the Editable that takes no focus does not save the draft", async () => {
+	// Arrange
+	const sent: string[] = [];
+	renderWithQuery(<Title sent={sent} />);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	const input = screen.getByRole("textbox", { name: "Name" });
+	await userEvent.type(input, "!");
+
+	// Act
+	fireEvent.pointerDown(screen.getByRole("button", { name: "Elsewhere" }));
+	act(() => input.blur());
 
 	// Assert
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aurelia!");
@@ -221,4 +255,237 @@ test("a read-only Editable stays closed when asked to edit", () => {
 	// Assert
 	expect(screen.queryByRole("textbox")).toBeNull();
 	expect(screen.getByText("Aurelia")).toBeVisible();
+});
+
+function deferred() {
+	let settle = (_: boolean) => {};
+	const promise = new Promise<void>((resolve, reject) => {
+		settle = (ok) => (ok ? resolve() : reject(new Error("refused")));
+	});
+	return { promise, settle };
+}
+
+function Pending({
+	answers,
+	sent,
+	editing,
+	onEditingChange,
+}: {
+	answers: ReturnType<typeof deferred>[];
+	sent: string[];
+	editing?: boolean;
+	onEditingChange?: (editing: boolean) => void;
+}) {
+	const [value, setValue] = useState("Aurelia");
+	return (
+		<Editable
+			value={value}
+			aria-label="Name"
+			editing={editing}
+			onEditingChange={onEditingChange}
+			onSubmit={async (next) => {
+				sent.push(next);
+				await answers[sent.length - 1]?.promise;
+				setValue(next);
+			}}
+		>
+			<EditablePreview />
+			<EditableInput />
+		</Editable>
+	);
+}
+
+function ControlledPending({
+	answer,
+	sent,
+}: {
+	answer: ReturnType<typeof deferred>;
+	sent: string[];
+}) {
+	const [editing, setEditing] = useState(false);
+	return (
+		<>
+			<Pending
+				answers={[answer]}
+				sent={sent}
+				editing={editing}
+				onEditingChange={setEditing}
+			/>
+			<button type="button" onClick={() => setEditing(true)}>
+				Rename
+			</button>
+		</>
+	);
+}
+
+function Controlled({ changes }: { changes: boolean[] }) {
+	const [editing, setEditing] = useState(false);
+	return (
+		<>
+			<Editable
+				value="Aurelia"
+				aria-label="Name"
+				editing={editing}
+				onEditingChange={(next) => {
+					changes.push(next);
+					setEditing(next);
+				}}
+				onSubmit={async () => {}}
+			>
+				<EditablePreview />
+				<EditableInput />
+			</Editable>
+			<button type="button" onClick={() => setEditing(true)}>
+				Rename
+			</button>
+		</>
+	);
+}
+
+test("while a save is pending the preview shows the new value, and a click does not reopen it", async () => {
+	// Arrange
+	const answer = deferred();
+	const sent: string[] = [];
+	renderWithQuery(<Pending answers={[answer]} sent={sent} />);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Name" }),
+		" v2{Enter}",
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia v2" }));
+
+	// Assert
+	expect(screen.queryByRole("textbox")).toBeNull();
+	await act(async () => answer.settle(true));
+	expect(screen.queryByRole("textbox")).toBeNull();
+	expect(sent).toEqual(["Aurelia v2"]);
+});
+
+test("a controlled editor asked to open while a save is pending waits, and sends no second save", async () => {
+	// Arrange
+	const answer = deferred();
+	const sent: string[] = [];
+	renderWithQuery(<ControlledPending answer={answer} sent={sent} />);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Name" }),
+		" v2{Enter}",
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+	const whilePending = screen.queryByRole("textbox");
+	await act(async () => answer.settle(true));
+
+	// Assert
+	expect(whilePending).toBeNull();
+	expect(sent).toEqual(["Aurelia v2"]);
+});
+
+test("a controlled Editable opens and closes with its editing prop, and reports each change", async () => {
+	// Arrange
+	const changes: boolean[] = [];
+	renderWithQuery(<Controlled changes={changes} />);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+	const opened = screen.getByRole("textbox", { name: "Name" });
+	await userEvent.type(opened, "{Escape}");
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+
+	// Assert
+	expect(opened).not.toBeInTheDocument();
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aurelia");
+	expect(changes).toEqual([false, true]);
+});
+
+test.each([
+	["Escape", "{Escape}"],
+	["an unchanged save", "{Enter}"],
+])("%s calls onCancel", async (_, keys) => {
+	// Arrange
+	let cancels = 0;
+	renderWithQuery(
+		<Editable
+			value="Aurelia"
+			aria-label="Name"
+			onCancel={() => {
+				cancels += 1;
+			}}
+			onSubmit={async () => {}}
+		>
+			<EditablePreview />
+			<EditableInput />
+		</Editable>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+
+	// Act
+	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), keys);
+
+	// Assert
+	expect(cancels).toBe(1);
+});
+
+test.each([
+	["Escape", "{Escape}"],
+	["a save", " v2{Enter}"],
+])("after %s the preview has focus", async (_, keys) => {
+	// Arrange
+	renderWithQuery(<Title />);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+
+	// Act
+	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), keys);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("heading").querySelector("button")).toHaveFocus(),
+	);
+});
+
+test("a caller's onClick on the preview runs and the preview still opens", async () => {
+	// Arrange
+	let clicks = 0;
+	renderWithQuery(
+		<Editable value="Aurelia" aria-label="Name" onSubmit={async () => {}}>
+			<EditablePreview
+				onClick={() => {
+					clicks += 1;
+				}}
+			/>
+			<EditableInput />
+		</Editable>,
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+
+	// Assert
+	expect(clicks).toBe(1);
+	expect(screen.getByRole("textbox", { name: "Name" })).toBeVisible();
+});
+
+test("a read-only preview forwards its ref and props", () => {
+	// Arrange
+	let element: HTMLElement | null = null;
+	const ignore = (_: string): void => {};
+
+	// Act
+	renderWithQuery(
+		<Editable value="Aurelia" readOnly onSubmit={ignore}>
+			<EditablePreview
+				ref={(node) => {
+					element = node;
+				}}
+				title="The name"
+			/>
+		</Editable>,
+	);
+
+	// Assert
+	expect(element).toHaveTextContent("Aurelia");
+	expect(element).toHaveAttribute("title", "The name");
 });

@@ -56,7 +56,7 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
 | 2. The same, dark. | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/solved-dark.png?raw=true" alt="Mockup: solved network, dark" width="420"> |
 | 3. A copy with a solve running. Copied from shows in the facts and on top of history. Weightings differ by kind, with a line for each. Last solve tracks the run pill (decisions 3, 5). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/running.png?raw=true" alt="Mockup: running copy" width="420"> |
 | 4. A blank network: no axis ("Not set"), no constraints, capacity hidden. | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/blank.png?raw=true" alt="Mockup: blank network" width="420"> |
-| 5. An earlier version, read-only. There are no actions and no editing, and Restore this version shows in the tab bar. | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/read-only.png?raw=true" alt="Mockup: read-only version" width="420"> |
+| 5. An earlier version, read-only. The Overview header has no actions and no editing; the tab bar shows Restore this version and still offers Make a copy… (Design change 16). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/read-only.png?raw=true" alt="Mockup: read-only version" width="420"> |
 | 6. Loading skeletons for each card, and a card whose read failed (decision 12). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/loading.png?raw=true" alt="Mockup: loading and error" width="420"> |
 | 7. Just imported: the Imported tile with the values left out (decision 11). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/imported.png?raw=true" alt="Mockup: just imported" width="420"> |
 | 8. Rename in place, and the header's ⋯ menu, dark (decisions 9, 10). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/menu-edit.png?raw=true" alt="Mockup: rename and menu" width="420"> |
@@ -192,10 +192,9 @@ A write whose values match what the network holds saves nothing (`core-api.yaml:
   - the edit time axis and set weightings dialogs.
 - `frontend-next/src/features/shell/network-menu.tsx`: turn on Make a copy…, copying the version being viewed.
 - `frontend-next/src/features/networks/import-network-dialog.tsx`: pass `imported` router state when it, or its toast, opens the network.
-- `frontend-next/src/ui/`, each through `pnpm dlx shadcn@latest add`, restyled to the tokens:
-  - `card.tsx` (sub-issue 1);
-  - `editable.tsx` with `EditableTextarea`, unless #1741 has added them first (sub-issue 1);
-  - `badge.tsx` (sub-issue 5, its first consumer).
+- `frontend-next/src/ui/`, restyled to the tokens:
+  - `card.tsx` (sub-issue 1) and `badge.tsx` (sub-issue 5, its first consumer), each through `pnpm dlx shadcn@latest add`;
+  - `editable.tsx` with `EditableTextarea`, unless #1741 has added them first (sub-issue 1): Dice UI's Editable rewritten on Base UI, as #1741 specifies.
 - `frontend-next/src/locales/`: new messages.
 - `docs/specs/2026-11-17-network-overview-design.md`: the spec, with sub-issue 1.
 - **Contract, backend and SDK (decision 15):** `contracts/openapi/core-api.yaml`, the backend's weightings read, and the SDK gain a `version` query parameter on `get_network_snapshot_weightings` (sub-issue 2).
