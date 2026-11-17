@@ -24,6 +24,7 @@ import {
 	PageSection,
 } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
+import { DocumentRefusal } from "./document-refusal";
 import { DraftVersionBanner } from "./draft-version-banner";
 import { EditorRunStatus, editorRunQueryOptions } from "./editor-run";
 import { RunVersionBanner } from "./run-version-banner";
@@ -209,6 +210,7 @@ export function WorkflowEditorPage({
 						}}
 					/>
 				)}
+				<DocumentRefusal refusal={check?.refusal ?? undefined} />
 				{openRunId !== undefined && (
 					<RunVersionBanner
 						runId={openRunId}
