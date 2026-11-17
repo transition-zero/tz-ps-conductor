@@ -791,7 +791,7 @@ test("the network page shows its time axis and how many input series it holds", 
 
 	// Assert
 	const axis = timeAxisOf();
-	expect(axis.getByText("3")).toBeInTheDocument();
+	expect(axis.getByText("Hourly · 3 timesteps")).toBeInTheDocument();
 	expect(axis.getByText("2030-01-01 00:00")).toBeInTheDocument();
 	expect(axis.getByText("2030-01-01 02:00")).toBeInTheDocument();
 	expect(await axis.findByText("3 held")).toBeInTheDocument();
@@ -822,6 +822,12 @@ test("a network with no time axis and no series says so", async () => {
 		),
 	).toBeInTheDocument();
 	expect(await timeAxisOf().findByText("None")).toBeInTheDocument();
+	expect(
+		timeAxisOf().queryByRole("button", { name: "Edit weightings…" }),
+	).toBeNull();
+	expect(
+		timeAxisOf().queryByRole("button", { name: "Weight by spacing" }),
+	).toBeNull();
 });
 
 function cacheSeriesReads(

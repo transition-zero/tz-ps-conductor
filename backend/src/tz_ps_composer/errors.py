@@ -161,6 +161,13 @@ class ExportNotSucceededError(ComposerError):
         self.status = status
 
 
+class ExportFinishedError(ComposerError):
+    def __init__(self, export_id: str, reason: str) -> None:
+        super().__init__(f"export {export_id!r} cannot be cancelled: {reason}")
+        self.export_id = export_id
+        self.reason = reason
+
+
 class ExportFileGoneError(ComposerError):
     def __init__(self, export_id: str) -> None:
         super().__init__(

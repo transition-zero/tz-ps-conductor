@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import ExportStore
-from tz_ps_models import ObjectKey
+from tz_ps_models import ExportStatus, NetworkExport, ObjectKey
 from tz_ps_ports import NetworkHandover, ObjectStore, SeekableBinaryStream
 
 logger = logging.getLogger(__name__)
@@ -46,6 +46,9 @@ class ExportSpace:
         self.build_input_handover(export_id).discard()
 
     def discard_objects(self, export_id: str) -> None:
+        # A write a kill left unfinished is listed nowhere, so each key goes by name too.
+        self.discard_file(export_id)
+        self.discard_input(export_id)
         # Read the listing whole first: the loop deletes what the iterator walks.
         prefix = ObjectKey(_build_export_prefix(export_id))
         for key in list(self.object_store.iterate_keys_under(prefix)):
@@ -61,14 +64,20 @@ def _build_export_prefix(export_id: str) -> str:
     return f"{EXPORT_PREFIX}{_SEPARATOR}{export_id}"
 
 
+def _has_ended(exported: NetworkExport) -> bool:
+    return exported.outcome is not None or exported.status is ExportStatus.CANCELLED
+
+
 def discard_ended_export_objects(space: ExportSpace, store: ExportStore) -> list[str]:
     """Call it before the durable runtime starts, so no export of this process can end
     while it runs. Do not add an age to this test: an export with no outcome keeps its
-    input for the replay, and an ended one keeps nothing past a restart."""
+    input for the replay, and an ended one keeps nothing past a restart. A cancelled
+    export has ended with no outcome, and this is what finishes a cancel whose own
+    clean-up never ran."""
     ended = [
         export_id
         for export_id in space.list_export_ids()
-        if not store.has_export(export_id) or store.get(export_id).outcome is not None
+        if not store.has_export(export_id) or _has_ended(store.get(export_id))
     ]
     for export_id in ended:
         space.discard_objects(export_id)

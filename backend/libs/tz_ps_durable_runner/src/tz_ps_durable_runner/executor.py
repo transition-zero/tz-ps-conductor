@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from dbos import DBOS, SetWorkflowID, WorkflowStatusString
 from tz_ps_datawarehouse import DurableRunStore, ExportStore, ImportStore
@@ -63,12 +63,9 @@ class DbosExecutor(Executor):
         )
 
     def cancel_solve(self, job_id: str) -> None:
-        workflow_id = self._dispatches.get_job(job_id).workflow_id
-        if workflow_id is None:
-            return
-        # cancel_workflow refuses to run on a thread with a running event loop.
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            pool.submit(DBOS.cancel_workflow, workflow_id).result()
+        _cancel_off_the_event_loop(
+            DBOS.cancel_workflow, self._dispatches.get_job(job_id).workflow_id
+        )
 
 
 class DbosImportExecutor(ImportExecutor):
@@ -82,12 +79,9 @@ class DbosImportExecutor(ImportExecutor):
         submit_import_workflow(import_id, workflow_id)
 
     def cancel_import(self, import_id: str) -> None:
-        workflow_id = self._dispatches.get(import_id).workflow_id
-        if workflow_id is None:
-            return
-        # cancel_workflow refuses to run on a thread with a running event loop.
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            pool.submit(_cancel_waiting_workflow, workflow_id).result()
+        _cancel_off_the_event_loop(
+            _cancel_waiting_workflow, self._dispatches.get(import_id).workflow_id
+        )
 
 
 class DbosExportExecutor(ExportExecutor):
@@ -100,6 +94,11 @@ class DbosExportExecutor(ExportExecutor):
             return
         submit_export_workflow(export_id, workflow_id)
 
+    def cancel_export(self, export_id: str) -> None:
+        _cancel_off_the_event_loop(
+            _cancel_waiting_workflow, self._dispatches.get(export_id).workflow_id
+        )
+
 
 class DbosWorkflowRunExecutor(WorkflowRunExecutor):
     @property
@@ -110,11 +109,20 @@ class DbosWorkflowRunExecutor(WorkflowRunExecutor):
         submit_workflow_run(run_id)
 
 
+def _cancel_off_the_event_loop(cancel: Callable[[str], None], workflow_id: str | None) -> None:
+    """A job no dispatch reached has no workflow to cancel. ``cancel_workflow`` refuses to
+    run on a thread with a running event loop, so the cancel goes to a pool of one."""
+    if workflow_id is None:
+        return
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(cancel, workflow_id).result()
+
+
 def _cancel_waiting_workflow(workflow_id: str) -> None:
     """A workflow that left the queue reads the cancel itself, before its next step. One
-    that has run must not be cancelled: only its outcome step deletes a network it saved.
-    Recovery puts a workflow that ran back in the queue, so a waiting workflow with a
-    recorded step is one that ran."""
+    that has run must not be cancelled: only its outcome step deletes what the job wrote,
+    the network an import saved or the file an export wrote. Recovery puts a workflow that
+    ran back in the queue, so a waiting workflow with a recorded step is one that ran."""
     status = DBOS.get_workflow_status(workflow_id)
     if status is None or status.status != WorkflowStatusString.ENQUEUED.value:
         return

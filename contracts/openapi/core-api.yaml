@@ -3244,8 +3244,9 @@ components:
           type: [string, 'null']
           format: date-time
           description: >-
-            When the export succeeded or failed. Null until it does. An export that
-            failed before it started has this and no `started_at`.
+            When the export succeeded, failed or was cancelled. Null until it does. An
+            export that failed or was cancelled before it started has this and no
+            `started_at`.
         error:
           type: [string, 'null']
           description: Why the export failed, in words. Null unless `status` is `failed`.
@@ -3257,7 +3258,10 @@ components:
 
     ExportStatus:
       type: string
-      enum: [queued, running, succeeded, failed]
+      description: >-
+        `cancelled` is an export `cancel_export` stopped; it wrote no file, and every
+        object it had written is deleted.
+      enum: [queued, running, succeeded, failed, cancelled]
 
     ExportFailureReason:
       type: string
@@ -4754,7 +4758,8 @@ paths:
       operationId: get_export
       summary: Get an export's status.
       description: |
-        Poll this until `status` is `succeeded` or `failed`. A failed export says why.
+        Poll this until `status` is `succeeded`, `failed` or `cancelled`. A failed export
+        says why.
       responses:
         '200':
           description: The export.
@@ -4763,6 +4768,37 @@ paths:
               schema: {$ref: '#/components/schemas/NetworkExport'}
         '404':
           description: Export not found (`export-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /exports/{id}:cancel:
+    parameters:
+      - $ref: '#/components/parameters/ExportId'
+    post:
+      tags: [exports]
+      operationId: cancel_export
+      summary: Cancel a queued or running export.
+      description: >-
+        The export reads as `cancelled` at once. A queued export never starts. A running
+        one stops the write of its file, which is why the answer is 202. Every object the
+        export left, its file included, is deleted. Cancelling a cancelled export changes
+        nothing and answers 202 again.
+      responses:
+        '202':
+          description: The export, cancelled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkExport'}
+        '404':
+          description: Export not found (`export-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            The export succeeded or failed, so its outcome stands and nothing was
+            cancelled (`export-finished`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -4800,7 +4836,7 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            The export is queued, running or failed, so it has no file
+            The export is queued, running, failed or cancelled, so it has no file
             (`export-not-succeeded`).
           content:
             application/problem+json:

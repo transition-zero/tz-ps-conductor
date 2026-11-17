@@ -51,7 +51,7 @@ export function SetWeightingsButton({
 					setOpen(true);
 				}}
 			>
-				Set weightings
+				Edit weightings…
 			</Button>
 			<Dialog
 				open={open}
@@ -156,7 +156,7 @@ function SetWeightings({
 			className="grid min-w-0 gap-4"
 		>
 			<DialogHeader>
-				<DialogTitle>Set snapshot weightings</DialogTitle>
+				<DialogTitle>Edit snapshot weightings</DialogTitle>
 				<DialogDescription>
 					The hours each snapshot stands for in a solve. A value here applies to
 					every snapshot.

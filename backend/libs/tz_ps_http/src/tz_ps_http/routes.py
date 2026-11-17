@@ -3639,6 +3639,25 @@ def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schema
     return _build_export_resource(exports.get(export_id))
 
 
+@router.post(
+    "/exports/{id}:cancel",
+    operation_id="cancel_export",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.NetworkExport,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["exports"],
+    description=(
+        "Cancel a queued or running export. The export reads as `cancelled` at once; a "
+        "running one stops the write of its file, which is why the answer is 202. Every "
+        "object the export left, its file included, is deleted. Cancelling a cancelled "
+        "export changes nothing. An export that succeeded or failed is refused with 409 "
+        "`export-finished`."
+    ),
+)
+def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
+    return _build_export_resource(exports.cancel(export_id))
+
+
 @router.get(
     "/exports/{id}/file",
     operation_id="get_export_file",

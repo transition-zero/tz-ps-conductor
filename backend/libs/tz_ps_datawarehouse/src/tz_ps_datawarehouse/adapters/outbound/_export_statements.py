@@ -33,6 +33,12 @@ class ExportStatements(JobStatements):
             created_at=self._serialize_time(submitted.created_at),
         )
 
+    def build_cancel(self, export_id: str) -> Update:
+        return self.build_advance(
+            export_id,
+            {"status": ExportStatus.CANCELLED.value, "finished_at": self.build_now()},
+        )
+
     def build_outcome(self, export_id: str, outcome: ExportOutcome) -> Update:
         failure_reason = outcome.failure_reason
         return self.build_advance(

@@ -4,17 +4,17 @@ Feature: The time axis shows and sets snapshot weightings
   Scenario: The time axis shows each snapshot weighting
     Given a project with the "model energy" network
     When the modeller opens the network's time axis
-    Then the time axis shows the objective, generators and stores weightings as 3 on 2,920 snapshots
+    Then the time axis shows the weightings as 3 at every snapshot
 
   Scenario: The modeller sets one weighting for every snapshot
     Given a project with a PyPSA network over 4 three-hourly snapshots
     When the modeller sets the objective weighting to 3 for every snapshot on the time axis
-    Then the time axis shows the objective weighting as 3 on 4 snapshots
+    Then the time axis shows the objective weighting as 3 at every snapshot, and the generators and stores weightings as 1 at every snapshot
 
   Scenario: The modeller sets every weighting from the snapshot spacing
     Given a project with a PyPSA network whose snapshots are at 00:00, 01:00, 03:00 and 06:00
     When the modeller sets the weightings from the snapshot spacing
-    Then the time axis shows every weighting as 1, 2, 3, 3
+    Then the time axis shows the weightings as 1 to 3, 3 values
 
   Scenario: Setting the weightings from the spacing needs dated snapshots
     Given a project with a PyPSA network whose snapshots are labelled "a", "b" and "c"
