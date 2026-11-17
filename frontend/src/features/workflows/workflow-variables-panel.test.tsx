@@ -1,7 +1,11 @@
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
-import { getListWorkflowVariableTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import {
+	getListFrameworksMockHandler,
+	getListWorkflowVariableTypesMockHandler,
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { type ReactNode, Suspense, useState } from "react";
 import { expect, test, vi } from "vitest";
+import { framework, frameworkPage } from "#/test/fixtures";
 import {
 	renderWithQuery,
 	screen,
@@ -147,4 +151,102 @@ test("a variable's type shows the label the server gives, not the class name", a
 	expect(
 		(await screen.findAllByRole("option")).map((held) => held.textContent),
 	).toEqual(["Network", "Number"]);
+});
+
+test("a network variable carries the framework the row shows", async () => {
+	// Arrange
+	const onChange = vi.fn();
+	server.use(
+		getListFrameworksMockHandler(frameworkPage([framework("pypsa")])),
+		getListWorkflowVariableTypesMockHandler({
+			items: [
+				{ name: "float", label: "Number" },
+				{ name: "NetworkRef", label: "Network" },
+			],
+		}),
+	);
+	renderWithQuery(
+		<HeldPanel first={[{ name: "base", type: "float" }]} onChange={onChange} />,
+	);
+
+	// Act
+	await userEvent.click(await screen.findByRole("combobox", { name: /type/ }));
+	await userEvent.click(await screen.findByRole("option", { name: "Network" }));
+
+	// Assert
+	// The server refuses a network variable with no framework, so the row names one.
+	await waitFor(() =>
+		expect(onChange).toHaveBeenLastCalledWith([
+			{ name: "base", type: "NetworkRef", framework: "pypsa" },
+		]),
+	);
+	expect(
+		await screen.findByRole("combobox", { name: /framework/ }),
+	).toHaveTextContent("pypsa");
+});
+
+test("a variable that stops naming a network loses its framework", async () => {
+	// Arrange
+	const onChange = vi.fn();
+	server.use(
+		getListFrameworksMockHandler(frameworkPage([framework("pypsa")])),
+		getListWorkflowVariableTypesMockHandler({
+			items: [
+				{ name: "float", label: "Number" },
+				{ name: "NetworkRef", label: "Network" },
+			],
+		}),
+	);
+	renderWithQuery(
+		<HeldPanel
+			first={[{ name: "base", type: "NetworkRef", framework: "pypsa" }]}
+			onChange={onChange}
+		/>,
+	);
+
+	// Act
+	await userEvent.click(await screen.findByRole("combobox", { name: /type/ }));
+	await userEvent.click(await screen.findByRole("option", { name: "Number" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(onChange).toHaveBeenLastCalledWith([
+			{ name: "base", type: "float" },
+		]),
+	);
+	expect(screen.queryByRole("combobox", { name: /framework/ })).toBeNull();
+});
+
+test("a network variable names the framework the modeller picks", async () => {
+	// Arrange
+	const onChange = vi.fn();
+	server.use(
+		getListFrameworksMockHandler(
+			frameworkPage([framework("pypsa"), framework("calliope")]),
+		),
+		getListWorkflowVariableTypesMockHandler({
+			items: [{ name: "NetworkRef", label: "Network" }],
+		}),
+	);
+	renderWithQuery(
+		<HeldPanel
+			first={[{ name: "base", type: "NetworkRef", framework: "pypsa" }]}
+			onChange={onChange}
+		/>,
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("combobox", { name: /framework/ }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "calliope" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(onChange).toHaveBeenLastCalledWith([
+			{ name: "base", type: "NetworkRef", framework: "calliope" },
+		]),
+	);
 });

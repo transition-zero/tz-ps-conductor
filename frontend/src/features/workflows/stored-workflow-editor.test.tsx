@@ -137,6 +137,28 @@ test("a refusal shows on the field the check names", async () => {
 	).toBeVisible();
 });
 
+test("a refusal that names no step shows beside Save, with the place it names", async () => {
+	// Arrange and act
+	await openStored(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: {
+				message:
+					"the variable 'input_network' names a network; add it with add_network_variable",
+				location: "variables.0",
+				step_id: null,
+				parameter: null,
+			},
+		}),
+	);
+
+	// Assert
+	// No node holds this refusal, so the editor shows it where a save is made.
+	const refusal = await screen.findByRole("alert");
+	expect(refusal).toHaveTextContent(/add it with add_network_variable/);
+	expect(refusal).toHaveTextContent(/Variables/);
+});
+
 test("the code view shows the code the check answered", async () => {
 	// Arrange and act
 	await openStored(

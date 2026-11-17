@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
+	getListFrameworksQueryOptions,
 	getListWorkflowVariableTypesQueryOptions,
 	getListWorkflowVariableTypesSuspenseQueryOptions,
 } from "@tz-ps-composer/sdk/generated/registry/registry";
@@ -11,9 +12,13 @@ export function variableTypesQueryOptions() {
 }
 
 /** Read before the editor draws: a panel that drew first would show the name the form
- * carries, which is the Python class name. */
+ * carries, which is the Python class name. The frameworks go with them, because the same
+ * panel names the framework of a network variable. */
 export async function loadVariableTypes(
 	queryClient: QueryClient,
 ): Promise<void> {
-	await queryClient.ensureQueryData(getListWorkflowVariableTypesQueryOptions());
+	await Promise.all([
+		queryClient.ensureQueryData(getListWorkflowVariableTypesQueryOptions()),
+		queryClient.ensureQueryData(getListFrameworksQueryOptions()),
+	]);
 }
