@@ -19,6 +19,10 @@ export default defineConfig({
 		baseURL: url,
 		trace: "retain-on-failure",
 	},
+	projects: [
+		{ name: "app", testIgnore: "projects.spec.ts" },
+		{ name: "projects", testMatch: "projects.spec.ts", dependencies: ["app"] },
+	],
 	// shortcut: Playwright refuses a port that already answers, so a second run fails
 	// rather than wiping a running warehouse, but only once the first backend answers.
 	// A second run started in that window still wipes it; add a run lock outside the
