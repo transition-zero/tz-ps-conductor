@@ -807,13 +807,11 @@ msgid "Next"
 msgstr "Next"
 
 #. placeholder {0}: query.trim()
+#. placeholder {0}: search.trim()
+#: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
 msgid "No networks match “{0}”"
 msgstr "No networks match “{0}”"
-
-#: src/features/networks/copy-network-picker.tsx
-msgid "No networks match “{query}”"
-msgstr "No networks match “{query}”"
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
@@ -1130,8 +1128,7 @@ msgstr "To"
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
 
-#: src/features/networks/copy-network-picker.tsx
-#: src/features/projects/project-name.tsx
+#: src/features/projects/use-project-label.ts
 msgid "Unassigned"
 msgstr "Unassigned"
 

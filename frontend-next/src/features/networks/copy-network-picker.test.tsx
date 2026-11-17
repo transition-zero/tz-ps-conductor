@@ -373,3 +373,69 @@ test("a failed later page shows the problem's detail and keeps the rows already 
 	);
 	expect(dialog.getByRole("button", { name: /Network 199/ })).toBeVisible();
 });
+
+test("Next stays disabled once the search hides the chosen network", async () => {
+	// Arrange
+	const { dialog } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+
+	// Act
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Search networks" }),
+		"Base",
+	);
+
+	// Assert
+	expect(rowNames(dialog)).toEqual(["Base case"]);
+	expect(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
+});
+
+test("a network that two pages both return is listed once", async () => {
+	// Arrange
+	const first = Array.from({ length: 200 }, (_, index) =>
+		network("gb", `Network ${index}`, index + 1),
+	);
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			const offset = Number(new URL(request.url).searchParams.get("offset"));
+			return offset === 0
+				? { items: first, total: 201, limit: 200, offset }
+				: { items: first.slice(199), total: 201, limit: 200, offset };
+		}),
+	);
+
+	// Act
+	const { dialog } = await openPicker();
+	await waitFor(() =>
+		expect(dialog.getByRole("group", { name: "Networks" })).not.toHaveAttribute(
+			"aria-busy",
+			"true",
+		),
+	);
+
+	// Assert
+	expect(
+		rowNames(dialog).filter((name) => name === "Network 199"),
+	).toHaveLength(1);
+});
+
+test("an empty search with no networks does not say nothing matches", async () => {
+	// Arrange
+	server.use(holding([]));
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Act
+	act(() => useNewNetwork.getState().open("copy"));
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Copy a network" }),
+	);
+	await waitFor(() =>
+		expect(dialog.getByRole("group", { name: "Networks" })).not.toHaveAttribute(
+			"aria-busy",
+			"true",
+		),
+	);
+	expect(dialog.queryByText(/No networks match/)).toBeNull();
+});
