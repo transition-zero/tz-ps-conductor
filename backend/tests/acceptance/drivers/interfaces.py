@@ -244,6 +244,12 @@ class RunDriver(Protocol):
         """``prices`` holds each bus's marginal price at each snapshot."""
         ...
 
+    def confirm_output(
+        self, component_type: str, component: str, attribute: str, values: Sequence[float]
+    ) -> None:
+        """The run's results hold the output attribute's value at each snapshot."""
+        ...
+
     def confirm_measure(
         self, measure: str, component_type: str, component: str, values: Sequence[float]
     ) -> None:

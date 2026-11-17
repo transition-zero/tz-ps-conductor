@@ -116,9 +116,9 @@ def _confirm_shape_drawn_for(dsl: Dsl, name: str, component_type: str, component
 
 @then(
     parsers.re(
-        r'the (?P<measure>\w+) of (?P<component>\w+ "[^"]+") in each snapshot is '
-        r"(?P<values>[\d., ]+)"
+        r'(?P<component>\w+ "[^"]+") has output (?P<attribute>\w+) of (?P<values>[\d., ]+) '
+        r"in each snapshot"
     )
 )
-def _confirm_measure(dsl: Dsl, measure: str, component: str, values: str) -> None:
-    dsl.run.confirm_measure(measure, component, _parse_values(values))
+def _confirm_output(dsl: Dsl, component: str, attribute: str, values: str) -> None:
+    dsl.run.confirm_output(component, attribute, _parse_values(values))

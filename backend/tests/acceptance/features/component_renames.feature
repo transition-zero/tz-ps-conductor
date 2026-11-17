@@ -42,7 +42,7 @@ Feature: Renaming a component
     And the modeller renames bus "zone_1" to "north"
     And the modeller solves the network
     Then the run succeeds
-    And the supply of generator "gas" in each snapshot is 30, 20
+    And generator "gas" has output p of 30, 20 in each snapshot
     And load "city" is connected to bus "north"
 
   Scenario: A rename onto a name the type already holds is refused, and nothing is written
