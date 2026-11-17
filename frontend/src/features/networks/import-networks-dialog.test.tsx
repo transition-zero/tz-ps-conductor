@@ -193,6 +193,31 @@ test("a drop of two folders keeps each top folder's name", async () => {
 	expect(nameOf("b/x.nc")).toHaveValue("b - x");
 });
 
+test("a drag over the dialog does not read the dropped folder again", async () => {
+	// Arrange
+	await openShell();
+	const entries = droppedEntries(directory("cases", [fakeFile("one.nc")]));
+	const folder = entries[0] as FileSystemDirectoryEntry;
+	const reads = vi.spyOn(folder, "createReader");
+	act(() => openImportNetworks("Sandbox", { kind: "dropped", entries }));
+	expect(
+		await screen.findByLabelText("Network name for cases/one.nc"),
+	).toHaveValue("one");
+	expect(reads).toHaveBeenCalledTimes(1);
+
+	// Act
+	const target = screen.getByRole("dialog");
+	const dragged = drop(fakeFile("two.nc"));
+	fireEvent.dragEnter(target, { dataTransfer: dragged });
+	fireEvent.dragLeave(target, { dataTransfer: dragged });
+	await act(async () => {
+		await Promise.resolve();
+	});
+
+	// Assert
+	expect(reads).toHaveBeenCalledTimes(1);
+});
+
 function dropOnDialog(dataTransfer: object) {
 	const target = screen.getByRole("dialog");
 	fireEvent.dragEnter(target, { dataTransfer });
