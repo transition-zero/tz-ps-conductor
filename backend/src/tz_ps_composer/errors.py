@@ -133,6 +133,17 @@ class UnknownFileFormatError(ComposerError):
         self.file_format = file_format
 
 
+class UnknownExportFormatError(ComposerError):
+    """Published under the problem slug of ``UnknownFileFormatError``."""
+
+    def __init__(self, file_format: str, framework: str) -> None:
+        super().__init__(
+            f"this server cannot export a {framework} network in the format {file_format!r}"
+        )
+        self.file_format = file_format
+        self.framework = framework
+
+
 class FileTooLargeError(ComposerError):
     def __init__(self, max_bytes: int) -> None:
         super().__init__(f"the file is larger than the {max_bytes} bytes an import takes")
