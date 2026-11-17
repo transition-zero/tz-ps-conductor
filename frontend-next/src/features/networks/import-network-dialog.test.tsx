@@ -1,4 +1,5 @@
 import { File as NodeFile } from "node:buffer";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import {
 	getCancelImportMockHandler,
 	getGetImportMockHandler,
@@ -114,9 +115,33 @@ const leftOut = (n: number) =>
 
 let current: NetworkImport;
 
+const available = {
+	is_available: true,
+	reason: "configured",
+	detail: "",
+} as const;
+const importsPyPSANetCDF = getGetCapabilitiesMockHandler({
+	network_history: available,
+	run_measures: available,
+	network_files: {
+		...available,
+		formats: [
+			{
+				format: "pypsa-netcdf",
+				framework: "PyPSA",
+				title: "PyPSA NetCDF",
+				file_extension: ".nc",
+				can_import: true,
+				can_export: true,
+			},
+		],
+	},
+});
+
 beforeEach(() => {
 	current = anImport({});
 	server.use(
+		importsPyPSANetCDF,
 		getListRunsMockHandler(empty),
 		listAllNetworks(3),
 		listProjects(["vn", "gb"]),
@@ -271,7 +296,7 @@ test("the steps follow the import, and success opens the network", async () => {
 	);
 	const { dialog, router } = await startImport();
 	expect(sent?.get("name")).toBe("scigrid-de 2");
-	expect(sent?.get("framework")).toBe("pypsa");
+	expect(sent?.get("format")).toBe("pypsa-netcdf");
 	expect(currentStep(dialog)).toHaveTextContent("Waiting");
 
 	// Act
