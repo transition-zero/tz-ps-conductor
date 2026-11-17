@@ -23,12 +23,7 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@/ui/empty";
-import {
-	CircleAlertIcon,
-	FolderIcon,
-	FolderPlusIcon,
-	SearchIcon,
-} from "@/ui/icons";
+import { CircleAlertIcon, FolderPlusIcon, SearchIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 
@@ -135,7 +130,7 @@ export function ProjectsPage() {
 	} else if (data.total === 0) {
 		body = (
 			<ProjectsEmpty
-				icon={<FolderIcon />}
+				icon={<FolderPlusIcon />}
 				title={t`No projects yet`}
 				description={t`A project holds your networks and their versions.`}
 			>
