@@ -1,0 +1,62 @@
+import { useLingui } from "@lingui/react/macro";
+import type { ComponentProps, ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { XIcon } from "@/ui/icons";
+import { Separator } from "@/ui/separator";
+
+export function SelectionBar({
+	count,
+	onClear,
+	children,
+}: {
+	count: number;
+	onClear: () => void;
+	children: ReactNode;
+}) {
+	const { t, i18n } = useLingui();
+	if (count === 0) return null;
+	const selected = i18n.number(count);
+	return (
+		<div
+			role="toolbar"
+			aria-label={t`Selected`}
+			className="dark fixed inset-x-0 bottom-8 z-30 mx-auto flex w-fit animate-in items-center gap-1 rounded-2xl bg-popover p-1.5 ps-2 text-foreground shadow-float ring-1 ring-border-strong fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
+		>
+			<span className="me-1 flex h-9 items-center rounded-lg bg-accent px-3 text-sm font-medium tabular-nums">
+				{t`${selected} selected`}
+			</span>
+			{children}
+			<Separator orientation="vertical" className="mx-1 h-5" />
+			<Button
+				variant="ghost"
+				size="icon-lg"
+				aria-label={t`Clear selection`}
+				title={t`Clear selection`}
+				onClick={onClear}
+			>
+				<XIcon />
+			</Button>
+		</div>
+	);
+}
+
+export function SelectionBarAction({
+	variant = "default",
+	className,
+	...props
+}: Omit<ComponentProps<typeof Button>, "variant" | "size"> & {
+	variant?: "default" | "destructive";
+}) {
+	return (
+		<Button
+			variant="ghost"
+			size="lg"
+			className={cn(
+				variant === "destructive" && "text-destructive hover:text-destructive",
+				className,
+			)}
+			{...props}
+		/>
+	);
+}

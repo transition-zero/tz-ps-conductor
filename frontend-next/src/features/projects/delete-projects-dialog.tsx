@@ -1,0 +1,79 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import { useRef } from "react";
+import { Button } from "@/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/ui/dialog";
+
+const SHOWN = 6;
+
+export function DeleteProjectsDialog({
+	projects,
+	onOpenChange,
+	onDelete,
+}: {
+	projects: Project[] | undefined;
+	onOpenChange: (open: boolean) => void;
+	onDelete: (projects: Project[]) => void;
+}) {
+	const { t, i18n } = useLingui();
+	const cancel = useRef<HTMLButtonElement>(null);
+	const chosen = projects ?? [];
+	const count = chosen.length;
+	const networks = chosen.reduce((sum, p) => sum + p.network_count, 0);
+	const more = i18n.number(count - SHOWN);
+	return (
+		<Dialog open={projects !== undefined} onOpenChange={onOpenChange}>
+			<DialogContent initialFocus={cancel}>
+				<DialogHeader>
+					<DialogTitle>
+						{t`Delete ${plural(count, { one: "# project", other: "# projects" })}`}
+					</DialogTitle>
+				</DialogHeader>
+				<ul className="rounded-md bg-background py-1 text-sm">
+					{chosen.slice(0, SHOWN).map((project) => (
+						<li
+							key={project.name}
+							className="flex items-center justify-between gap-4 px-4 py-2"
+						>
+							<span className="min-w-0 truncate">{project.name}</span>
+							<span className="shrink-0 text-foreground-secondary tabular-nums">
+								{plural(project.network_count, {
+									one: "# network",
+									other: "# networks",
+								})}
+							</span>
+						</li>
+					))}
+					{count > SHOWN && (
+						<li className="px-4 py-2 text-muted-foreground">{t`and ${more} more`}</li>
+					)}
+				</ul>
+				<p className="text-sm/relaxed text-foreground-secondary">
+					{networks > 0
+						? t`Their ${plural(networks, { one: "# network is", other: "# networks are" })} deleted with them, with every version. This cannot be undone.`
+						: t`This cannot be undone.`}
+				</p>
+				<DialogFooter>
+					<Button
+						variant="destructive"
+						size="lg"
+						className="me-auto"
+						onClick={() => onDelete(chosen)}
+					>
+						{t`Delete`}
+					</Button>
+					<Button ref={cancel} size="lg" onClick={() => onOpenChange(false)}>
+						{t`Cancel`}
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	);
+}

@@ -3,10 +3,12 @@ import { resolve } from "node:path";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
+import { createRef } from "react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { gridTheme } from "@/components/data-grid/theme";
 import {
+	act,
 	renderWithQuery as render,
 	// biome-ignore lint/plugin/no-bare-render: the locale test supplies its own I18nProvider.
 	render as renderBare,
@@ -15,7 +17,12 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { DataGrid, type DataGridColumn, gridEdition } from ".";
+import {
+	DataGrid,
+	type DataGridColumn,
+	type DataGridHandle,
+	gridEdition,
+} from ".";
 
 interface Plant {
 	id: string;
@@ -718,4 +725,76 @@ test("a header click asks for the next step of that column's cycle", async () =>
 	expect(name).toHaveAttribute("aria-sort", "descending");
 	expect(capacity).toHaveAttribute("aria-sort", "none");
 	expect(rowOrder()).toEqual(["p1", "p2", "p3"]);
+});
+
+const tick = (rowId: string) =>
+	userEvent.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox(rowId)),
+	);
+
+const lastTicked = (onSelectionChange: ReturnType<typeof vi.fn>) =>
+	((onSelectionChange.mock.lastCall?.[0] ?? []) as Plant[]).map(plantId).sort();
+
+test("ticked rows are reported, and the header box ticks every row on the page", async () => {
+	// Arrange
+	const onSelectionChange = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			onSelectionChange={onSelectionChange}
+		/>,
+	);
+	await screen.findByText("Cestas");
+
+	// Act
+	await tick("p1");
+	await tick("p3");
+
+	// Assert
+	expect(lastTicked(onSelectionChange)).toEqual(["p1", "p3"]);
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	expect(lastTicked(onSelectionChange)).toEqual(["p1", "p2", "p3"]);
+});
+
+test("new rows clear the ticks, and so does deselectAll", async () => {
+	// Arrange
+	const onSelectionChange = vi.fn();
+	const grid = createRef<DataGridHandle>();
+	const { rerender } = render(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			onSelectionChange={onSelectionChange}
+		/>,
+	);
+	await screen.findByText("Cestas");
+	await tick("p1");
+	await tick("p2");
+
+	// Act
+	rerender(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[...PLANTS].reverse()}
+			onSelectionChange={onSelectionChange}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
+	await tick("p3");
+	expect(lastTicked(onSelectionChange)).toEqual(["p3"]);
+	act(() => grid.current?.deselectAll());
+	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
 });

@@ -3,14 +3,33 @@ import type {
 	GetRowIdParams,
 	RowClassParams,
 	RowClickedEvent,
+	SelectionChangedEvent,
 	SortChangedEvent,
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
+import {
+	type ReactNode,
+	type Ref,
+	useCallback,
+	useEffect,
+	useImperativeHandle,
+	useMemo,
+	useRef,
+} from "react";
 import { type DataGridColumn, toColDef } from "@/components/data-grid/columns";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import { gridEdition } from "@/components/data-grid/register";
 import { gridTheme } from "@/components/data-grid/theme";
+
+export interface DataGridHandle {
+	deselectAll: () => void;
+}
+
+const ROW_SELECTION = {
+	mode: "multiRow",
+	selectAll: "currentPage",
+	enableClickSelection: false,
+} as const;
 
 export interface DataGridSort {
 	colId: string;
@@ -31,6 +50,8 @@ interface DataGridProps<TRow> {
 	onRowOpen?: (row: TRow) => void;
 	sort?: DataGridSort | null;
 	onSortChange?: (sort: DataGridSort | null) => void;
+	onSelectionChange?: (rows: TRow[]) => void;
+	ref?: Ref<DataGridHandle>;
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
@@ -53,9 +74,14 @@ export function DataGrid<TRow>({
 	onRowOpen,
 	sort,
 	onSortChange,
+	onSelectionChange,
+	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
 	const grid = useRef<AgGridReact<TRow>>(null);
+	useImperativeHandle(ref, () => ({
+		deselectAll: () => grid.current?.api?.deselectAll(),
+	}));
 
 	// The grid's api does not exist yet at the first effect, so onGridReady names it
 	// at mount and this follows a later label.
@@ -128,6 +154,13 @@ export function DataGrid<TRow>({
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				localeText={localeText}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
+				rowSelection={onSelectionChange && ROW_SELECTION}
+				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
+				onSelectionChanged={
+					onSelectionChange &&
+					(({ api }: SelectionChangedEvent<TRow>) =>
+						onSelectionChange(api.getSelectedRows()))
+				}
 				onSortChanged={
 					controlled
 						? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
