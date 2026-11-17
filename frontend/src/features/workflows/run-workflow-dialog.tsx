@@ -2,6 +2,7 @@ import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRu
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import { useCreateWorkflowRun } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import { useState } from "react";
+import { readProblem } from "#/features/forms/problem";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -179,6 +180,5 @@ function readValue(text: string): unknown {
 }
 
 function readRefusal(error: unknown): string {
-	const detail = (error as { detail?: unknown } | null)?.detail;
-	return typeof detail === "string" ? detail : "The run could not start.";
+	return readProblem(error)?.detail ?? "The run could not start.";
 }
