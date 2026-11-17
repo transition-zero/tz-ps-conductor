@@ -71,6 +71,9 @@ interface CopySeriesDialogProps {
 	held: NetworkSeriesItem | undefined;
 	// Where given, the copy goes into the draft instead of a new version.
 	intoDraft?: (values: ExtendedFloat[]) => void;
+	// Where given, the copy goes back to the form that opened the dialog, which shows
+	// it, so nothing is written or announced.
+	intoForm?: (values: ExtendedFloat[]) => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -137,6 +140,7 @@ function CopySeries({
 	unit,
 	held,
 	intoDraft,
+	intoForm,
 	onSubmittingChange,
 	onDone,
 }: Omit<CopySeriesDialogProps, "open" | "onOpenChange"> & {
@@ -165,6 +169,11 @@ function CopySeries({
 		defaultValues,
 		onSubmit: async ({ value }) => {
 			if (source === undefined || values === undefined) {
+				return;
+			}
+			if (intoForm !== undefined) {
+				intoForm(values);
+				onDone();
 				return;
 			}
 			if (intoDraft !== undefined) {
@@ -361,9 +370,11 @@ function CopySeries({
 				<DialogTitle>Copy from another series</DialogTitle>
 				<DialogDescription>
 					Into <Mono>{attribute}</Mono> of <Mono>{component}</Mono>,{" "}
-					{intoDraft === undefined
-						? `as a new version of ${name}.`
-						: "in the draft."}
+					{intoForm !== undefined
+						? "for the component you are adding."
+						: intoDraft === undefined
+							? `as a new version of ${name}.`
+							: "in the draft."}
 				</DialogDescription>
 			</DialogHeader>
 			<SaveProblems
@@ -518,7 +529,7 @@ function CopySeries({
 					onFinerChange={setFiner}
 				/>
 			)}
-			{intoDraft === undefined && (
+			{intoDraft === undefined && intoForm === undefined && (
 				<VersionTextFields
 					form={form}
 					fields="version"
@@ -535,6 +546,7 @@ function CopySeries({
 						ready={values !== undefined}
 						onCancel={onDone}
 						{...(intoDraft !== undefined && { label: "Copy into the draft" })}
+						{...(intoForm !== undefined && { label: "Copy" })}
 					/>
 				)}
 			</form.Subscribe>
