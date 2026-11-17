@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
@@ -57,6 +58,9 @@ import { WorkflowVariablesPanel } from "./workflow-variables-panel";
 // The draft of a workflow the project does not store yet.
 export const NEW_WORKFLOW = "new";
 
+const STALE_CODE =
+	"The check could not run, so this code is the answer to an earlier draft.";
+
 export function WorkflowEditorPage({
 	project,
 	name = NEW_WORKFLOW,
@@ -73,13 +77,19 @@ export function WorkflowEditorPage({
 	runVersionId?: string;
 }) {
 	const isStored = name !== NEW_WORKFLOW;
+	const navigate = useNavigate();
 	const stored = useQuery({
 		...storedWorkflowQueryOptions(project, name),
 		enabled: isStored,
 	});
 	const currentVersionId = stored.data?.version.version_id;
-	const draft =
-		useWorkflowDraft(project, name) ?? buildFirstDraft(name, stored.data);
+	// The first draft is held, not built on each render: a new object would start a check,
+	// whose answer renders again, which would build another object and check for ever.
+	const first = useMemo(
+		() => buildFirstDraft(name, stored.data),
+		[name, stored.data],
+	);
+	const draft = useWorkflowDraft(project, name) ?? first;
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
 	const { data } = useQuery(stepListQueryOptions());
 	const nodesRead = useQuery(runNodesQueryOptions(runId));
@@ -98,15 +108,34 @@ export function WorkflowEditorPage({
 		() => byStepName(data?.items ?? []),
 		[data?.items],
 	);
-	const { check } = useWorkflowCheck(project, draft.workflow);
+	const { check, hasFailed } = useWorkflowCheck(project, draft.workflow);
 	const history = useUndoHistory(
 		`${project}/${name}`,
 		draft,
-		() => readWorkflowDraft(project, name) ?? buildEmptyDraft(name),
+		() => readWorkflowDraft(project, name) ?? first,
 		(held) => writeWorkflowDraft(project, name, held),
 	);
 	const change = (next: WorkflowDraft) =>
 		history.undoable(() => writeWorkflowDraft(project, name, next));
+	// A first save stores the workflow under the name the modeller gave it, so the editor
+	// moves to that workflow's own route: the draft of the new workflow is its draft, and
+	// the next save is a save rather than another create.
+	const keepSaved = (saved: StoredWorkflow) => {
+		// The draft is read again here, not taken from the render that started the save: a
+		// modeller edits while the save is in flight, and those edits are the draft now.
+		// The version is not an edit either, so it goes in without the undo history.
+		const held = readWorkflowDraft(project, name) ?? first;
+		const kept = { ...held, baseVersionId: saved.version.version_id };
+		writeWorkflowDraft(project, saved.name, kept);
+		if (saved.name === name) {
+			return;
+		}
+		writeWorkflowDraft(project, name, undefined);
+		void navigate({
+			to: "/projects/$project/workflows/$name",
+			params: { project, name: saved.name },
+		});
+	};
 	// The code wins, so a place whose node the change removed goes with it.
 	const changeForm = (form: WorkflowForm) =>
 		change({
@@ -135,9 +164,7 @@ export function WorkflowEditorPage({
 						name={isStored ? name : undefined}
 						form={draft.workflow}
 						baseVersionId={draft.baseVersionId}
-						onSaved={(saved) =>
-							change({ ...draft, baseVersionId: saved.version.version_id })
-						}
+						onSaved={(saved) => keepSaved(saved)}
 					/>
 				</PageHeaderActions>
 			</PageHeader>
@@ -286,7 +313,10 @@ export function WorkflowEditorPage({
 						/>
 					</PageSection>
 				</div>
-				<WorkflowCodeSection code={check?.code ?? undefined} />
+				<WorkflowCodeSection
+					code={check?.code ?? undefined}
+					hasFailed={hasFailed}
+				/>
 			</PageBody>
 		</>
 	);
@@ -294,12 +324,21 @@ export function WorkflowEditorPage({
 
 /** The code the fluent API writes for the draft, as the check answers it. The modeller
  * reads it and does not edit it: the graph is what they edit. */
-function WorkflowCodeSection({ code }: { code: string | undefined }) {
+function WorkflowCodeSection({
+	code,
+	hasFailed,
+}: {
+	code: string | undefined;
+	hasFailed: boolean;
+}) {
 	if (code === undefined) {
 		return null;
 	}
 	return (
 		<PageSection title="Code">
+			{hasFailed && (
+				<p className="text-muted-foreground text-sm">{STALE_CODE}</p>
+			)}
 			<pre className="overflow-x-auto rounded-md border bg-background p-3 text-xs">
 				<code>{code}</code>
 			</pre>

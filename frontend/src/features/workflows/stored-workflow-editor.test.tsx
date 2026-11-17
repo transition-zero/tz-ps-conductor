@@ -2,10 +2,11 @@ import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects
 import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import {
 	getCheckWorkflowMockHandler,
+	getCreateWorkflowMockHandler,
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import {
 	project,
@@ -151,4 +152,136 @@ test("a save from an out-of-date copy tells the modeller to reload", async () =>
 
 	// Assert
 	expect(await screen.findByText(/Reload it/)).toBeVisible();
+});
+
+test("a refusal on the step alone shows on the node", async () => {
+	// Arrange
+	await openStored(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: {
+				message: "a step of this name is already in the workflow",
+				location: "steps.0",
+				step_id: "solve",
+				parameter: null,
+			},
+		}),
+	);
+
+	// Act
+	fireEvent.click(
+		await screen.findByRole("group", { name: /Solve \(solve\)/ }),
+	);
+
+	// Assert
+	const panel = screen.getByRole("region", { name: "Node" });
+	expect(
+		await within(panel).findByText(/already in the workflow/),
+	).toBeVisible();
+});
+
+test("a first save moves the editor to the workflow it stored", async () => {
+	// Arrange
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
+		getCreateWorkflowMockHandler(storedWorkflow("raise-gas", "v1", FORM)),
+		getGetWorkflowMockHandler(storedWorkflow("raise-gas", "v1", FORM)),
+	);
+	localStorage.removeItem(draftKey("Demo", "new"));
+	localStorage.removeItem(draftKey("Demo", "raise-gas"));
+	await renderWithRouter({ initialLocation: "/projects/Demo/workflows/new" });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save workflow" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(localStorage.getItem(draftKey("Demo", "raise-gas")) ?? "{}"),
+		).toMatchObject({ baseVersionId: "v1" }),
+	);
+	expect(localStorage.getItem(draftKey("Demo", "new"))).toBeNull();
+});
+
+test("a workflow the project does not hold shows the not-found page", async () => {
+	// Arrange
+	server.use(
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		http.get("*/projects/:project/workflows/:name", () =>
+			problemResponse(404, "workflow-not-found", "no workflow 'ghost'"),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Demo/workflows/ghost",
+	});
+
+	// Assert
+	expect(await screen.findByText("Workflow not found")).toBeVisible();
+});
+
+test("the first Undo restores the workflow that was opened", async () => {
+	// Arrange
+	await openStored();
+	fireEvent.click(
+		await screen.findByRole("group", { name: /Solve \(solve\)/ }),
+	);
+	await userEvent.click(
+		within(screen.getByRole("region", { name: "Node" })).getByRole("button", {
+			name: "Remove",
+		}),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("group", { name: /Solve \(solve\)/ }),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("group", { name: /Solve \(solve\)/ }),
+	).toBeVisible();
+	expect(
+		JSON.parse(localStorage.getItem(draftKey("Demo", "raise-gas")) ?? "{}"),
+	).toMatchObject({ baseVersionId: "v7" });
+});
+
+test("a save keeps the edit a modeller makes while it is in flight", async () => {
+	// Arrange
+	let answer: (() => void) | undefined;
+	await openStored(
+		http.put("*/projects/:project/workflows/:name", async () => {
+			await new Promise<void>((settle) => {
+				answer = settle;
+			});
+			return HttpResponse.json(storedWorkflow("raise-gas", "v8", FORM));
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save workflow" }),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add a loop" }));
+	answer?.();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(localStorage.getItem(draftKey("Demo", "raise-gas")) ?? "{}"),
+		).toMatchObject({ baseVersionId: "v8" }),
+	);
+	const held = JSON.parse(
+		localStorage.getItem(draftKey("Demo", "raise-gas")) ?? "{}",
+	);
+	expect(held.workflow.steps).toHaveLength(2);
 });
