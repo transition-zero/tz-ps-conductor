@@ -129,17 +129,24 @@ export function DataGrid<TRow>({
 				localeText={localeText}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				onSortChanged={
-					onSortChange &&
-					(({ columns: changed, source }: SortChangedEvent<TRow>) => {
-						if (source !== "uiColumnSorted") return;
-						const sorted = changed?.find((column) => column.getSort());
-						const direction = sorted?.getSort();
-						onSortChange(
-							sorted && (direction === "asc" || direction === "desc")
-								? { colId: sorted.getColId(), direction }
-								: null,
-						);
-					})
+					controlled
+						? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
+								if (source !== "uiColumnSorted") return;
+								const sorted = changed?.find((column) => column.getSort());
+								const direction = sorted?.getSort();
+								onSortChange?.(
+									sorted && (direction === "asc" || direction === "desc")
+										? { colId: sorted.getColId(), direction }
+										: null,
+								);
+								api.applyColumnState({
+									state: sortColId
+										? [{ colId: sortColId, sort: sortDirection }]
+										: [],
+									defaultState: { sort: null },
+								});
+							}
+						: undefined
 				}
 				rowClass={onRowOpen && "cursor-pointer"}
 				onRowClicked={

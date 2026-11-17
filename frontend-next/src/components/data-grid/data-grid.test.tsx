@@ -715,5 +715,7 @@ test("a header click asks for the next step of that column's cycle", async () =>
 		[null],
 		[{ colId: "capacity", direction: "desc" }],
 	]);
+	expect(name).toHaveAttribute("aria-sort", "descending");
+	expect(capacity).toHaveAttribute("aria-sort", "none");
 	expect(rowOrder()).toEqual(["p1", "p2", "p3"]);
 });

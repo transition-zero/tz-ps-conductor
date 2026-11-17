@@ -1,6 +1,7 @@
 import {
 	CellStyleModule,
 	ClientSideRowModelModule,
+	ColumnApiModule,
 	DateFilterModule,
 	LocaleModule,
 	type Module,
@@ -27,6 +28,7 @@ export async function loadGridEdition(): Promise<GridEdition> {
 		name: "community",
 		modules: [
 			ClientSideRowModelModule,
+			ColumnApiModule,
 			TextFilterModule,
 			NumberFilterModule,
 			DateFilterModule,
