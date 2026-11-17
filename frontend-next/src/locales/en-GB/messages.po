@@ -123,6 +123,10 @@ msgstr "{n, plural, one {every # month} other {every # months}}"
 msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
 
+#: src/features/networks/overview-header.tsx
+msgid "{name} changed since you opened it."
+msgstr "{name} changed since you opened it."
+
 #: src/features/runs/solve-form.tsx
 msgid "{name} changed since you opened this, and could not be read again."
 msgstr "{name} changed since you opened this, and could not be read again."
@@ -162,6 +166,11 @@ msgstr "A name cannot contain /, ? or #"
 #: src/features/forms/names.ts
 msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
+
+#. placeholder {0}: to.trim()
+#: src/features/networks/overview-header.tsx
+msgid "A network named {0} already exists in this project."
+msgstr "A network named {0} already exists in this project."
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
@@ -351,6 +360,7 @@ msgstr "Column filter"
 msgid "Column filtered"
 msgstr "Column filtered"
 
+#: src/features/networks/overview-actions.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
 msgstr "Coming soon"
@@ -413,6 +423,10 @@ msgstr "Could not create the network. Try again."
 msgid "Could not create the project. Try again."
 msgstr "Could not create the project. Try again."
 
+#: src/features/networks/overview-actions.tsx
+msgid "Could not delete {name}"
+msgstr "Could not delete {name}"
+
 #: src/features/networks/network-menu.tsx
 msgid "Could not delete the network. Try again."
 msgstr "Could not delete the network. Try again."
@@ -455,6 +469,7 @@ msgid "Could not read the solve options. Solve with the defaults."
 msgstr "Could not read the solve options. Solve with the defaults."
 
 #: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-header.tsx
 msgid "Could not rename the network. Try again."
 msgstr "Could not rename the network. Try again."
 
@@ -465,6 +480,10 @@ msgstr "Could not rename the project. Try again."
 #: src/features/shell/restore-version.tsx
 msgid "Could not restore the version. Try again."
 msgstr "Could not restore the version. Try again."
+
+#: src/features/networks/overview-header.tsx
+msgid "Could not save the description. Try again."
+msgstr "Could not save the description. Try again."
 
 #: src/features/runs/solve-form.tsx
 msgid "Could not start the solve. Try again."
@@ -523,15 +542,18 @@ msgid "Delete project…"
 msgstr "Delete project…"
 
 #: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-actions.tsx
 msgid "Delete…"
 msgstr "Delete…"
 
 #: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-actions.tsx
 #: src/features/projects/project-card.tsx
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
 
 #: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/overview-header.tsx
 #: src/features/projects/new-project-dialog.tsx
 msgid "Description"
 msgstr "Description"
@@ -819,6 +841,10 @@ msgstr "Length"
 msgid "Length unit"
 msgstr "Length unit"
 
+#: src/features/networks/overview-header.tsx
+msgid "Less"
+msgstr "Less"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Less than"
 msgstr "Less than"
@@ -840,6 +866,7 @@ msgid "Lines"
 msgstr "Lines"
 
 #: src/features/networks/make-copy-dialog.tsx
+#: src/features/networks/overview-actions.tsx
 msgid "Make a copy"
 msgstr "Make a copy"
 
@@ -874,10 +901,19 @@ msgstr "Monthly"
 msgid "Months without day {day} use their last day."
 msgstr "Months without day {day} use their last day."
 
+#: src/features/networks/overview-header.tsx
+msgid "More"
+msgstr "More"
+
+#: src/features/networks/overview-actions.tsx
+msgid "More network actions"
+msgstr "More network actions"
+
 #: src/features/home/new-network-button.tsx
 msgid "More ways to make a network"
 msgstr "More ways to make a network"
 
+#: src/features/networks/overview-actions.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
 msgstr "Move to project…"
@@ -913,6 +949,10 @@ msgstr "Network {name}, switch network"
 msgid "Network menu"
 msgstr "Network menu"
 
+#: src/features/networks/overview-header.tsx
+msgid "Network name"
+msgstr "Network name"
+
 #: src/features/home/recent-networks.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/networks-table.tsx
@@ -940,6 +980,10 @@ msgstr "New project"
 #: src/features/networks/copy-network-picker.tsx
 msgid "Next"
 msgstr "Next"
+
+#: src/features/networks/overview-header.tsx
+msgid "No description."
+msgstr "No description."
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no header"
@@ -1120,6 +1164,10 @@ msgstr "Recent"
 msgid "Recent runs"
 msgstr "Recent runs"
 
+#: src/features/networks/overview-header.tsx
+msgid "Reload"
+msgstr "Reload"
+
 #: src/features/runs/option-rows.tsx
 msgid "Remove option {number}"
 msgstr "Remove option {number}"
@@ -1137,9 +1185,15 @@ msgid "Rename project"
 msgstr "Rename project"
 
 #: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-actions.tsx
 #: src/features/projects/project-card.tsx
 msgid "Rename…"
 msgstr "Rename…"
+
+#. placeholder {0}: renamed.name
+#: src/features/networks/overview-header.tsx
+msgid "Renamed to {0}"
+msgstr "Renamed to {0}"
 
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-card.tsx

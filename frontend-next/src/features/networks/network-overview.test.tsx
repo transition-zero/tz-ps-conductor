@@ -1,0 +1,693 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import type {
+	Network,
+	NetworkSummary,
+	NetworkUpdate,
+	NetworkVersion,
+} from "@tz-ps-composer/sdk/generated/model";
+import {
+	getDeleteNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
+	getListAllNetworksMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+	getUpdateNetworkMockHandler,
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import {
+	getGetProjectResponseMock,
+	getListProjectsMockHandler,
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const NETWORK = "/projects/gb/networks/zonal";
+
+type Sent = { ifMatch: string | null; name: string; data: NetworkUpdate };
+
+let current: Network;
+let earlier: Network;
+let summaries: NetworkSummary[];
+let allNetworkReads: number;
+let networkReads: number;
+
+function page<T>(items: T[]) {
+	return { items, total: items.length, limit: 200, offset: 0 };
+}
+
+function summary(name: string): NetworkSummary {
+	return {
+		project: "gb",
+		name,
+		framework: "PyPSA",
+		created_at: "2026-11-01T00:00:00Z",
+		updated_at: "2026-11-01T00:00:00Z",
+		version_id: "v2",
+		status: "not_run",
+		unfinished_run_status: null,
+		component_counts: {},
+		snapshot_count: 24,
+	};
+}
+
+function version(id: string, number: number): NetworkVersion {
+	return {
+		version_id: id,
+		version_number: number,
+		title: `Edit ${number}`,
+		created_at: "2026-11-01T00:00:00Z",
+	};
+}
+
+function problem(status: number, type: string, detail: string) {
+	return HttpResponse.json(
+		{ type, title: "Refused", status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+}
+
+beforeEach(() => {
+	current = getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "PyPSA",
+		version_id: "v2",
+		description: "Great Britain in 20 zones.",
+	});
+	earlier = { ...current, version_id: "v1", description: "The first cut." };
+	summaries = [summary("zonal"), summary("solved")];
+	allNetworkReads = 0;
+	networkReads = 0;
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request, params }) => {
+			if (params.name !== current.name)
+				return problem(404, "/problems/network-not-found", "No such network.");
+			networkReads += 1;
+			const asked = new URL(request.url).searchParams.get("version");
+			return HttpResponse.json(asked === "v1" ? earlier : current);
+		}),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			version(String(params.versionId), params.versionId === "v1" ? 1 : 2),
+		),
+		getListNetworkVersionsMockHandler({
+			items: [version("v2", 2), version("v1", 1)],
+		}),
+		getListNetworksMockHandler(() => page(summaries)),
+		getListAllNetworksMockHandler(() => {
+			allNetworkReads += 1;
+			return page(summaries);
+		}),
+		getListProjectsMockHandler(
+			page([getGetProjectResponseMock({ name: "gb", network_count: 2 })]),
+		),
+		getListRunsMockHandler(page([])),
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: { is_available: true, reason: "configured", detail: "" },
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+		}),
+	);
+});
+
+function updateSucceeds() {
+	const sent: Sent[] = [];
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request, params }) => {
+			const data = await request.json();
+			sent.push({
+				ifMatch: request.headers.get("If-Match"),
+				name: String(params.name),
+				data,
+			});
+			current = {
+				...current,
+				...data,
+				version_id: `v${sent.length + 2}`,
+			};
+			return current;
+		}),
+	);
+	return sent;
+}
+
+function updateRefused(status: number, type: string, detail: string) {
+	const sent: Sent[] = [];
+	server.use(
+		http.patch(`*${NETWORK}`, async ({ request }) => {
+			sent.push({
+				ifMatch: request.headers.get("If-Match"),
+				name: "zonal",
+				data: (await request.json()) as NetworkUpdate,
+			});
+			return problem(status, type, detail);
+		}),
+	);
+	return sent;
+}
+
+function header() {
+	const title = screen.getByRole("heading", { level: 1 });
+	return within(title.closest("section") as HTMLElement);
+}
+
+async function renameTo(name: string) {
+	await userEvent.click(await screen.findByRole("button", { name: "zonal" }));
+	const input = screen.getByRole("textbox", { name: "Network name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, `${name}{Enter}`);
+	return input;
+}
+
+async function describeAs(text: string) {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Great Britain in 20 zones." }),
+	);
+	const input = screen.getByRole("textbox", { name: "Description" });
+	await userEvent.clear(input);
+	await userEvent.type(input, `${text}{Enter}`);
+	return input;
+}
+
+test("the Overview shows the network's name, description and actions", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "zonal" }),
+	).toBeVisible();
+	expect(header().getByText("Great Britain in 20 zones.")).toBeVisible();
+	expect(header().getByRole("button", { name: "Make a copy" })).toBeVisible();
+	expect(
+		header().getByRole("button", { name: "More network actions" }),
+	).toBeVisible();
+});
+
+test("a network without a description says so", async () => {
+	// Arrange
+	current = { ...current, description: "" };
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await screen.findByText("No description.")).toBeVisible();
+});
+
+test("an earlier version's Overview reads that version and offers no actions and no editing", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "zonal" }),
+	).toBeVisible();
+	expect(header().getByText("The first cut.")).toBeVisible();
+	expect(header().queryByRole("button")).toBeNull();
+	await userEvent.click(header().getByText("zonal"));
+	expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("an unknown version's Overview draws Not found", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) =>
+			new URL(request.url).searchParams.has("version")
+				? problem(404, "/problems/version-not-found", "No such version.")
+				: HttpResponse.json(current),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v9` });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("renaming in place lands on the new name's URL", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "zonal-2030" }),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+	expect(sent).toEqual([
+		{ ifMatch: '"v2"', name: "zonal", data: { name: "zonal-2030" } },
+	]);
+	expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
+});
+
+test("the ⋯ menu's Rename… opens the title for editing", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "More network actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	);
+
+	// Assert
+	const input = await screen.findByRole("textbox", { name: "Network name" });
+	expect(input).toHaveValue("zonal");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	expect(input).toHaveFocus();
+	expect(input).toBeInTheDocument();
+});
+
+test("Escape puts the name back and sends nothing", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await screen.findByRole("button", { name: "zonal" }));
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Network name" }),
+		"-x{Escape}",
+	);
+
+	// Assert
+	expect(screen.queryByRole("textbox")).toBeNull();
+	expect(
+		screen.getByRole("heading", { level: 1, name: "zonal" }),
+	).toBeVisible();
+	expect(sent).toEqual([]);
+});
+
+test.each([
+	[
+		409,
+		"/problems/network-exists",
+		"gb already has a network named solved.",
+		"A network named solved already exists in this project.",
+	],
+	[
+		422,
+		"/problems/validation-failed",
+		"That name is too long.",
+		"That name is too long.",
+	],
+	[
+		501,
+		"/problems/network-rename-not-supported",
+		"This server cannot rename a network.",
+		"This server cannot rename a network.",
+	],
+	[
+		503,
+		"/problems/storage-unavailable",
+		"The server cannot write to its storage.",
+		"The server cannot write to its storage.",
+	],
+])(
+	"a rename refused with %i shows its refusal under the title and keeps the draft",
+	async (status, type, detail, shown) => {
+		// Arrange
+		updateRefused(status, type, detail);
+		await renderWithRouter({ initialLocation: NETWORK });
+
+		// Act
+		await renameTo("solved-x");
+
+		// Assert
+		expect(await header().findByRole("alert")).toHaveTextContent(
+			shown.replace("solved", "solved-x"),
+		);
+		expect(screen.getByRole("textbox", { name: "Network name" })).toHaveValue(
+			"solved-x",
+		);
+	},
+);
+
+test.each([
+	[409, "/problems/version-conflict"],
+	[412, "/problems/precondition-failed"],
+])(
+	"a rename refused with %i says the network changed and offers Reload",
+	async (status, type) => {
+		// Arrange
+		updateRefused(status, type, "Stale.");
+		await renderWithRouter({ initialLocation: NETWORK });
+
+		// Act
+		await renameTo("zonal-2030");
+
+		// Assert
+		const alert = await header().findByRole("alert");
+		expect(alert).toHaveTextContent("zonal changed since you opened it.");
+		expect(within(alert).getByRole("button", { name: "Reload" })).toBeVisible();
+		expect(screen.getByRole("textbox", { name: "Network name" })).toHaveValue(
+			"zonal-2030",
+		);
+	},
+);
+
+test("Reload reads the network again, and the next save is guarded on the version it read", async () => {
+	// Arrange
+	const refused = updateRefused(412, "/problems/precondition-failed", "Stale.");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+	const alert = await header().findByRole("alert");
+	current = { ...current, version_id: "v7" };
+	const sent = updateSucceeds();
+
+	// Act
+	await userEvent.click(within(alert).getByRole("button", { name: "Reload" }));
+	await waitFor(() => expect(header().queryByRole("alert")).toBeNull());
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Network name" }),
+		"{Enter}",
+	);
+
+	// Assert
+	expect(refused).toHaveLength(1);
+	await waitFor(() =>
+		expect(sent).toEqual([
+			{ ifMatch: '"v7"', name: "zonal", data: { name: "zonal-2030" } },
+		]),
+	);
+});
+
+test("a name another network holds is refused as it is typed, and Enter sends nothing", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("Solved");
+
+	// Assert
+	expect(await header().findByRole("alert")).toHaveTextContent(
+		"A network named Solved already exists in this project.",
+	);
+	expect(screen.getByRole("textbox", { name: "Network name" })).toHaveValue(
+		"Solved",
+	);
+	expect(sent).toEqual([]);
+});
+
+test("a name a network cannot take is refused as it is typed", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await screen.findByRole("button", { name: "zonal" }));
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Network name" }),
+		"/x",
+	);
+
+	// Assert
+	expect(await header().findByRole("alert")).toHaveTextContent(
+		"A name cannot contain /, ? or #",
+	);
+});
+
+test("a new description is saved on the version it was opened at, and still shown once the network is read again", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	const reads = networkReads;
+
+	// Act
+	await describeAs("Twenty zones, one day.");
+
+	// Assert
+	await waitFor(() => expect(networkReads).toBeGreaterThan(reads));
+	await waitFor(() =>
+		expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull(),
+	);
+	expect(header().getByText("Twenty zones, one day.")).toBeVisible();
+	expect(sent).toEqual([
+		{
+			ifMatch: '"v2"',
+			name: "zonal",
+			data: { description: "Twenty zones, one day." },
+		},
+	]);
+});
+
+test("Shift+Enter starts a new line in the description", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Great Britain in 20 zones." }),
+	);
+	const input = screen.getByRole("textbox", { name: "Description" });
+
+	// Act
+	await userEvent.type(input, "{Shift>}{Enter}{/Shift}Second line");
+
+	// Assert
+	expect(input).toHaveValue("Great Britain in 20 zones.\nSecond line");
+	expect(sent).toEqual([]);
+});
+
+test("a description saved over a stale version says the network changed, offers Reload and keeps the draft", async () => {
+	// Arrange
+	updateRefused(412, "/problems/precondition-failed", "Stale.");
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await describeAs("Twenty zones.");
+
+	// Assert
+	const alert = await header().findByRole("alert");
+	expect(alert).toHaveTextContent("zonal changed since you opened it.");
+	expect(within(alert).getByRole("button", { name: "Reload" })).toBeVisible();
+	expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+		"Twenty zones.",
+	);
+});
+
+test("a description refused for another reason shows the server's detail", async () => {
+	// Arrange
+	updateRefused(
+		503,
+		"/problems/storage-unavailable",
+		"The server cannot write to its storage.",
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await describeAs("Twenty zones.");
+
+	// Assert
+	expect(await header().findByRole("alert")).toHaveTextContent(
+		"The server cannot write to its storage.",
+	);
+});
+
+test("a description longer than two lines folds behind More", async () => {
+	// Arrange
+	const tall = Object.getOwnPropertyDescriptor(
+		HTMLElement.prototype,
+		"scrollHeight",
+	);
+	Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+		configurable: true,
+		get() {
+			return 120;
+		},
+	});
+	try {
+		await renderWithRouter({ initialLocation: NETWORK });
+
+		// Act
+		await userEvent.click(
+			await header().findByRole("button", { name: "More" }),
+		);
+
+		// Assert
+		expect(header().getByRole("button", { name: "Less" })).toBeVisible();
+	} finally {
+		if (tall)
+			Object.defineProperty(HTMLElement.prototype, "scrollHeight", tall);
+	}
+});
+
+async function confirmDelete() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "More network actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete zonal?" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+}
+
+test("Delete confirms, goes Home, then deletes the network", async () => {
+	// Arrange
+	let path: string | undefined;
+	let deleted = false;
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			path = router.state.location.pathname;
+			deleted = params.name === "zonal";
+			summaries = [summary("solved")];
+		}),
+	);
+
+	// Act
+	await confirmDelete();
+
+	// Assert
+	expect(await screen.findByText("Deleted zonal")).toBeVisible();
+	expect(router.state.location.pathname).toBe("/");
+	expect(path).toBe("/");
+	expect(deleted).toBe(true);
+});
+
+test("a delete answered 404 counts as deleted", async () => {
+	// Arrange
+	server.use(
+		http.delete(`*${NETWORK}`, () =>
+			problem(404, "/problems/network-not-found", "No such network."),
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await confirmDelete();
+
+	// Assert
+	expect(await screen.findByText("Deleted zonal")).toBeVisible();
+});
+
+test("a delete answered 503 says it could not delete, and Home lists the network again", async () => {
+	// Arrange
+	let readsAtDelete = 0;
+	server.use(
+		http.delete(`*${NETWORK}`, async () => {
+			await waitFor(() => expect(allNetworkReads).toBeGreaterThan(0));
+			readsAtDelete = allNetworkReads;
+			return problem(
+				503,
+				"/problems/storage-unavailable",
+				"The server cannot write to its storage.",
+			);
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await confirmDelete();
+
+	// Assert
+	expect(await screen.findByText("Could not delete zonal")).toBeVisible();
+	expect(
+		screen.getByText("The server cannot write to its storage."),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe("/");
+	await waitFor(() => expect(allNetworkReads).toBeGreaterThan(readsAtDelete));
+	expect(
+		await within(
+			await screen.findByRole("region", { name: "Networks" }),
+		).findByRole("link", { name: "zonal" }),
+	).toBeVisible();
+	expect(screen.queryByText("Deleted zonal")).toBeNull();
+});
+
+test("Move to project… is disabled until it exists", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "More network actions" }),
+	);
+
+	// Assert
+	const item = await screen.findByRole("menuitem", {
+		name: /^Move to project…/,
+	});
+	expect(item).toHaveAttribute("aria-disabled", "true");
+	expect(within(item).getByText("Coming soon")).toBeVisible();
+});
+
+test("the header's Make a copy opens Make a copy for this network", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.click(
+		await header().findByRole("button", { name: "Make a copy" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	);
+	expect(await dialog.findByLabelText("Name")).toHaveValue("zonal · copy");
+});
+
+async function tabBarMakeACopy() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network menu" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Make a copy…" }),
+	);
+	return within(await screen.findByRole("dialog", { name: "Make a copy" }));
+}
+
+test("the tab bar's Make a copy… copies the current version", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const dialog = await tabBarMakeACopy();
+
+	// Assert
+	expect(await dialog.findByLabelText("From version")).toHaveTextContent(
+		"v2 · Current · Edit 2",
+	);
+});
+
+test("the tab bar's Make a copy… on an earlier version copies that version", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+
+	// Act
+	const dialog = await tabBarMakeACopy();
+
+	// Assert
+	expect(await dialog.findByLabelText("From version")).toHaveTextContent(
+		"v1 · Edit 1",
+	);
+});

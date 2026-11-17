@@ -409,7 +409,7 @@ test("a cancel being sent cannot be confirmed again, and its dialog stays open u
 	expect(cancelled).toEqual(["r1"]);
 });
 
-test("the ⋯ menu's items are disabled", async () => {
+test("the ⋯ menu's Make a copy… is on, and its other items are disabled", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
 
@@ -426,7 +426,9 @@ test("the ⋯ menu's items are disabled", async () => {
 		"Move to project…",
 		"Export netCDF",
 	]);
-	for (const item of items) {
-		expect(item).toHaveAttribute("aria-disabled", "true");
-	}
+	expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual([
+		null,
+		"true",
+		"true",
+	]);
 });
