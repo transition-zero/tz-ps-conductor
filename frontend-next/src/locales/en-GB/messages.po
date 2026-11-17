@@ -1185,6 +1185,11 @@ msgstr "Row {number}: a quoted value has text after its closing quote."
 msgid "Row {number}: a quoted value is not closed."
 msgstr "Row {number}: a quoted value is not closed."
 
+#. placeholder {0}: shortId(repeated.id)
+#: src/features/runs/solve-form.tsx
+msgid "Run {0} already solved this version with these options."
+msgstr "Run {0} already solved this version with these options."
+
 #: src/features/networks/last-solve.tsx
 #: src/features/runs/run-status-label.tsx
 #: src/features/runs/use-run-status-labels.ts
