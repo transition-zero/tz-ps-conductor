@@ -16,19 +16,19 @@ from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
-from tests.acceptance.support.server import ComposerServer, start_server
+from tests.acceptance.support.server import ConductorServer, start_server
 from tests.support.expected_failures import (
     build_stale_names_check,
     mark_expected_failures,
     read_expected_failures,
 )
-from tz_ps_composer import logging_config, update_check
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_persistence
+from tz_ps_conductor import logging_config, update_check
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_persistence
 
 if TYPE_CHECKING:
     from tz_ps_models import VersionInfo
 
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.project import Project
 
 
 class TwiceSolvedNetwork(NamedTuple):
@@ -244,9 +244,9 @@ def solved_project(register_stub_framework: Callable[[str], Framework]) -> "Proj
     from tz_ps_datawarehouse import SolveResult
     from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
 
-    from tz_ps_composer.dependencies import get_warehouse
-    from tz_ps_composer.network import Network
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.dependencies import get_warehouse
+    from tz_ps_conductor.network import Network
+    from tz_ps_conductor.project import Project
 
     register_stub_framework("acme-fw")
     project = Project.create("acme")
@@ -291,9 +291,9 @@ def solved_generators(
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
     from tz_ps_testing.series_parquet import write_series_parquet
 
-    from tz_ps_composer.dependencies import get_warehouse
-    from tz_ps_composer.network import Network
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.dependencies import get_warehouse
+    from tz_ps_conductor.network import Network
+    from tz_ps_conductor.project import Project
 
     def write(
         framework: str = "pypsa",
@@ -372,9 +372,9 @@ def twice_solved_project(
     from tz_ps_datawarehouse import SolveResult
     from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
 
-    from tz_ps_composer.dependencies import get_warehouse
-    from tz_ps_composer.network import Network
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.dependencies import get_warehouse
+    from tz_ps_conductor.network import Network
+    from tz_ps_conductor.project import Project
 
     register_stub_framework("acme-fw")
     project = Project.create("acme")
@@ -495,9 +495,9 @@ def acme_framework(register_stub_framework: Callable[[str], Framework]) -> Frame
 
 
 @pytest.fixture(scope="session")
-def composer_server(
+def conductor_server(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[ComposerServer]:
+) -> Iterator[ConductorServer]:
     """One server for each worker, on a warehouse of its own: git, or PostgreSQL under
     `--versioned-warehouse=postgresql`."""
     root = tmp_path_factory.mktemp("warehouse")

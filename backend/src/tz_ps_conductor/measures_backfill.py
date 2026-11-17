@@ -27,7 +27,7 @@ from tz_ps_runner import (
     UnknownSolverError,
 )
 
-from tz_ps_composer.errors import MeasuresNotWorkedOutError
+from tz_ps_conductor.errors import MeasuresNotWorkedOutError
 
 logger = logging.getLogger(__name__)
 

@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING
 
 from tz_ps_models import NetworkRecord, SeriesSelection, VersionId
 
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.series_patch import SeriesChangeStaging, _apply_limits
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection

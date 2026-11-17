@@ -58,7 +58,7 @@ from tz_ps_runner import (
     RunWroteNoResultsError,
 )
 
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
     CurrentVersionCannotBeDeletedError,
@@ -88,14 +88,14 @@ from tz_ps_composer import (
     stop_root_lock,
     stop_runner,
 )
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     ExportFileGoneError,
     ExportFinishedError,
     ExportNotSucceededError,
     NetworkNotSolvedError,
 )
-from tz_ps_composer.release import get_release
-from tz_ps_composer.telemetry import (
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
     start_telemetry,

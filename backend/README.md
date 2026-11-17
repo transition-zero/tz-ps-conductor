@@ -153,7 +153,7 @@ A package declares its own config by subclassing `Config` (`tz_ps_models`), nami
 `key` it is read from, and asking for it by type:
 
 ```python
-from tz_ps_composer import get_config
+from tz_ps_conductor import get_config
 from tz_ps_datawarehouse import StorageConfig
 
 root = get_config(StorageConfig).resolved_root_path()
@@ -245,9 +245,9 @@ Once the service has started it logs one INFO line saying whether telemetry is o
 
 ## HTTP API
 
-`tz_ps_composer` is usable as a plain library with no web dependency. The HTTP
+`tz_ps_conductor` is usable as a plain library with no web dependency. The HTTP
 adapter (`tz_ps_http`) is a separate workspace member that sits on top of it. Because
-`tz_ps_http` depends on the composer, the composer carries no `http` extra; that would
+`tz_ps_http` depends on the conductor, the conductor carries no `http` extra; that would
 make the two packages depend on each other. Neither is published on its own: the one
 distribution, `tz-ps-conductor`, carries every shipped member, the PyPSA framework and
 solver, and the built frontend (see [Try it](../README.md#try-it)).
@@ -357,21 +357,21 @@ backend/
   pyproject.toml          # project metadata, deps, and tool config
   Makefile
   src/
-    tz_ps_composer/       # application package
+    tz_ps_conductor/      # application package
   libs/                   # workspace libraries (uv workspace members)
   tests/                  # pytest suite (fixtures live in conftest.py)
 ```
 
 ## Modules
 
-- `tz_ps_composer` (`src/`) — the application package: the `Network` API for building and editing power system networks against a framework.
+- `tz_ps_conductor` (`src/`) — the application package: the `Network` API for building and editing power system networks against a framework.
 - `tz_ps_models` — the base layer: network, component, framework, and run/job/result models; imports no sibling package.
 - `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
 - `tz_ps_datawarehouse` — persistence for networks, projects, runs, jobs and imports: the `NetworkWarehouse`, `ProjectWarehouse`, `RunStore` and `ImportStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
 - `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to an `Executor`, and records the outcome. It ships no `Executor`; `tz_ps_durable_runner` holds the only one.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
-- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
+- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_conductor` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
 - `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
 - `tz_ps_files_pypsa` — the PyPSA file package: `PyPSANetCDF`, the `pypsa-netcdf` format class that reads a file with `load_pypsa_network` and writes one with `write_pypsa_netcdf`, and `build_pypsa_network`, which builds a `pypsa.Network` from a `NetworkModel`.
 - `tz_ps_calliope` — the Calliope framework package: four component types built from the vendored Calliope registry, the whole-network rules, and both directions of the mapping (`import_network`, `build_model_definition`). Imports neither `calliope` nor `xarray`.
@@ -381,7 +381,7 @@ backend/
 - `tz_ps_solver_support` — what every in-process solver does around its framework's solve: read the input handover into a `NetworkModel` and wide frames, build the output document, and write the output handover, discarding it if the write fails. It names no framework.
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.
 - `tz_ps_duckdb_filesystem` — the fsspec filesystem DuckDB resolves an `objectstore://` URL through; fsspec lives only here.
-- `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_composer`.
+- `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_conductor`.
 - `tz_ps_workflow` — the fluent API that builds a workflow from `@step` functions and writes the Python module it generates.
 - `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
 

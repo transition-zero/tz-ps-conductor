@@ -13,7 +13,7 @@ from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_testing.paths import REPOSITORY
 
-from tz_ps_composer.logging_config import LoggingConfig
+from tz_ps_conductor.logging_config import LoggingConfig
 
 _DEPLOY = REPOSITORY / "deploy"
 

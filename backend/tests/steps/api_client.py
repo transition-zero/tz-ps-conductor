@@ -20,7 +20,7 @@ from tz_ps_http.routes import JSON_MEDIA_TYPE
 from tz_ps_models import HandoverKeys, ObjectKey
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 __all__ = ["JSON_MEDIA_TYPE"]
 

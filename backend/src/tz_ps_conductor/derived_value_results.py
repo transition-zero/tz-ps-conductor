@@ -47,7 +47,7 @@ from tz_ps_models import (
     SeriesSelection,
 )
 
-from tz_ps_composer.series_patch import SeriesChangeStaging, _apply_limits
+from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
 
 if TYPE_CHECKING:
     import numpy.typing as npt

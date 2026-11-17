@@ -2,7 +2,7 @@
 name = "tz-ps-http"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
-# FastAPI/uvicorn live only here, so the composer stays usable without a web dependency.
+# FastAPI/uvicorn live only here, so the conductor stays usable without a web dependency.
 dependencies = [
     "tz-ps-conductor-backend",
     "tz-ps-expressions",

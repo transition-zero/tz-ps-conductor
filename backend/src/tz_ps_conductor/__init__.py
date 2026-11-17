@@ -22,8 +22,8 @@ from tz_ps_models import (
     InvalidNetworkValuesError,
 )
 
-from tz_ps_composer.component_handle import ComponentHandle
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.component_handle import ComponentHandle
+from tz_ps_conductor.dependencies import (
     get_config,
     get_import_executor,
     get_import_staging_space,
@@ -39,10 +39,10 @@ from tz_ps_composer.dependencies import (
     stop_root_lock,
     stop_runner,
 )
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
-    ComposerError,
+    ConductorError,
     DuplicateComponentError,
     FileTooLargeError,
     ImportFinishedError,
@@ -61,13 +61,13 @@ from tz_ps_composer.errors import (
     UnknownFileFormatError,
     UnsupportedImportFileError,
 )
-from tz_ps_composer.import_staging import ImportStagingSpace
-from tz_ps_composer.network import Network
-from tz_ps_composer.network_exports import NetworkExports
-from tz_ps_composer.network_imports import NetworkImports
-from tz_ps_composer.project import Project, ProjectFactory, TimestepsSliceSummary
-from tz_ps_composer.release import get_release
-from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
+from tz_ps_conductor.import_staging import ImportStagingSpace
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.network_exports import NetworkExports
+from tz_ps_conductor.network_imports import NetworkImports
+from tz_ps_conductor.project import Project, ProjectFactory, TimestepsSliceSummary
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
 
 __version__ = get_release().version
 
@@ -104,7 +104,7 @@ __all__ = [
     "ComponentModel",
     "ComponentType",
     "Framework",
-    "ComposerError",
+    "ConductorError",
     "DuplicateComponentError",
     "FileTooLargeError",
     "ImportFinishedError",

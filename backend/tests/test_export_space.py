@@ -11,7 +11,7 @@ from tz_ps_models import ExportOutcome, ExportRequest, ObjectKey, VersionId
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tests.support.export_objects import write_export_objects
-from tz_ps_composer.export_space import ExportSpace, discard_ended_export_objects
+from tz_ps_conductor.export_space import ExportSpace, discard_ended_export_objects
 
 _REQUEST = ExportRequest(
     project="acme",

@@ -15,7 +15,7 @@ from tz_ps_ports import (
     NetworkLoadError,
 )
 
-from tz_ps_composer.errors import UnknownExportFormatError, UnknownFileFormatError
+from tz_ps_conductor.errors import UnknownExportFormatError, UnknownFileFormatError
 
 logger = logging.getLogger(__name__)
 

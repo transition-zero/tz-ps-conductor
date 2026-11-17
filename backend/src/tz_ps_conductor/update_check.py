@@ -16,7 +16,7 @@ from typing import Any, ClassVar
 from pydantic import ConfigDict, model_validator
 from tz_ps_models import Config
 
-from tz_ps_composer.release import Release, ReleaseChannel
+from tz_ps_conductor.release import Release, ReleaseChannel
 
 logger = logging.getLogger(__name__)
 

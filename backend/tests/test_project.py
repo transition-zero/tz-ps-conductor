@@ -33,11 +33,11 @@ from tz_ps_models import (
 from tz_ps_ports import WritableBinaryStream
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer.dependencies import get_config, get_series_staging_space, get_warehouse
-from tz_ps_composer.errors import ProjectMismatchError
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
-from tz_ps_composer.series_patch import SeriesStagingSpace
+from tz_ps_conductor.dependencies import get_config, get_series_staging_space, get_warehouse
+from tz_ps_conductor.errors import ProjectMismatchError
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
+from tz_ps_conductor.series_patch import SeriesStagingSpace
 
 pytestmark = pytest.mark.usefixtures("acme_framework")
 
@@ -661,7 +661,7 @@ class TestAWriteIntoAnAbsentUnassignedProject:
 
 
 class _OpenedAgainBeforeTheFirstWriteIntoTheUnassignedProject:
-    """Opens the warehouse as another process would, after the composer has created the
+    """Opens the warehouse as another process would, after the conductor has created the
     empty name and before its write lands there."""
 
     def __init__(self, networks: NetworkWarehouse) -> None:

@@ -71,20 +71,20 @@ from tz_ps_models.snapshot_weightings import (
 )
 from tz_ps_models.values import find_unmatched_timestep
 
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import (
     build_network_exports,
     get_export_executor,
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.derived_value_results import (
+from tz_ps_conductor.derived_value_results import (
     VersionValues,
     build_derived_value_results,
     build_reference_preview,
     read_staged_series,
 )
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     NetworkNotSolvedError,
     ProjectMismatchError,
@@ -92,10 +92,10 @@ from tz_ps_composer.errors import (
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.network_without_series_values import NetworkWithoutSeriesValues
-from tz_ps_composer.series_csv import WideSeriesCsv
-from tz_ps_composer.series_patch import (
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_conductor.series_csv import WideSeriesCsv
+from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
     SeriesItem,
     SeriesPatch,
@@ -103,9 +103,9 @@ from tz_ps_composer.series_patch import (
     SeriesWriteSummary,
     build_series_change,
 )
-from tz_ps_composer.series_read import NetworkSeriesRead, build_selection
-from tz_ps_composer.timestep_slices import build_kept_indices
-from tz_ps_composer.version_comparison import VersionComparison, build_version_comparison
+from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
+from tz_ps_conductor.timestep_slices import build_kept_indices
+from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
 
 
 class Project:

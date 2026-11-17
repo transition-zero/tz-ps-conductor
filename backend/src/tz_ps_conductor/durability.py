@@ -35,8 +35,8 @@ from tz_ps_runner import (
     discard_orphan_handovers,
 )
 
-from tz_ps_composer.export_space import ExportSpace, discard_ended_export_objects
-from tz_ps_composer.measures_backfill import MeasuresBackfill
+from tz_ps_conductor.export_space import ExportSpace, discard_ended_export_objects
+from tz_ps_conductor.measures_backfill import MeasuresBackfill
 
 logger = logging.getLogger(__name__)
 

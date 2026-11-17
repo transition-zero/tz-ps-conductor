@@ -26,8 +26,8 @@ from tz_ps_models import (
 )
 from tz_ps_models.parameter import ValueKind
 
-from tz_ps_composer.errors import SeriesValuesNotReadError
-from tz_ps_composer.network import Network
+from tz_ps_conductor.errors import SeriesValuesNotReadError
+from tz_ps_conductor.network import Network
 
 
 class SeriesStandIns:

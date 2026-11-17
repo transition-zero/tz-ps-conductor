@@ -11,8 +11,8 @@ from tz_ps_runner import JobStatus, SolverRegistry
 from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _TIMEOUT_SECONDS = 120.0
 # 90x10 + 5x100, 50x10 + 45x100, 20x10 + 75x100: the cheap unit capped by its p_max_pu.

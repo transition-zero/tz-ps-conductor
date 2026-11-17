@@ -15,7 +15,7 @@ from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
 from tz_ps_ports import InProcessStepRecorder
 from tz_ps_workflow._durable_runs import WorkflowEngine
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     WORKFLOW_RUNS_ENTRY_POINT_GROUP,
     build_object_store,
     discover_workflow_runs,

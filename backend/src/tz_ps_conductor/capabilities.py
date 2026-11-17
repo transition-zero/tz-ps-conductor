@@ -6,7 +6,7 @@ from enum import StrEnum
 
 from tz_ps_ports import NetworkFileFormat
 
-from tz_ps_composer.network_file_formats import can_export, can_import_over_http
+from tz_ps_conductor.network_file_formats import can_export, can_import_over_http
 
 
 class CapabilityReason(StrEnum):

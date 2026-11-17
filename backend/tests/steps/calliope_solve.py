@@ -37,9 +37,9 @@ from tests.steps.calliope_components import (
     TIMESTEPS,
     URL_TOKENS,
 )
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_runner, get_series_staging_space, get_warehouse
-from tz_ps_composer.network import Network
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_runner, get_series_staging_space, get_warehouse
+from tz_ps_conductor.network import Network
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "calliope"
 _NETWORK = "baseline"

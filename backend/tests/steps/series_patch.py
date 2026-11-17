@@ -25,8 +25,8 @@ from tests.steps.api_client import (
     patch_bytes,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer.dependencies import get_object_store
-from tz_ps_composer.series_patch import STAGING_KEY_PREFIX
+from tz_ps_conductor.dependencies import get_object_store
+from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 TWO_TIMESTEPS = ("t0", "t1")
 

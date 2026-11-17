@@ -11,9 +11,9 @@ import pytest
 from fastapi.testclient import TestClient
 from tz_ps_http.app import build_app
 
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-from tz_ps_composer.errors import InvalidConfigError, StorageRootInUseError
-from tz_ps_composer.root_lock import RootLock
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.errors import InvalidConfigError, StorageRootInUseError
+from tz_ps_conductor.root_lock import RootLock
 
 
 @pytest.fixture(autouse=True)
@@ -86,7 +86,7 @@ def test_a_storage_root_held_by_another_process_stops_the_app_starting(
         [
             sys.executable,
             "-c",
-            "import sys; from tz_ps_composer import start_root_lock; "
+            "import sys; from tz_ps_conductor import start_root_lock; "
             "start_root_lock(); print('held', flush=True); sys.stdin.read()",
         ],
         stdin=subprocess.PIPE,

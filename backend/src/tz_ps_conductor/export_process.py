@@ -13,18 +13,18 @@ from tz_ps_datawarehouse.solved_network import read_network_handover
 from tz_ps_ports import NetworkFileWriter, NetworkHandover, StoredObject
 from tz_ps_runner import ExportFileRecord, PreparedExport, SolveProcessLog
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_logging_config,
     build_memory_limits,
     build_object_store,
     discover_frameworks,
 )
-from tz_ps_composer.logging_config import configure_forwarded_logging
-from tz_ps_composer.network_file_formats import (
+from tz_ps_conductor.logging_config import configure_forwarded_logging
+from tz_ps_conductor.network_file_formats import (
     discover_network_file_formats,
     get_exportable_format,
 )
-from tz_ps_composer.solve_process import load_solve_runtime
+from tz_ps_conductor.solve_process import load_solve_runtime
 
 _FILE_STEM = "export"
 _QUERY_SPILL_DIRECTORY = "duckdb"

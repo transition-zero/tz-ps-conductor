@@ -14,7 +14,7 @@ from pydantic import ConfigDict, Field, StrictBool, model_validator
 from tz_ps_models import Config
 from tz_ps_ports import SolveLimits
 
-from tz_ps_composer.errors import InvalidConfigError
+from tz_ps_conductor.errors import InvalidConfigError
 
 MAXIMUM_QUERY_LIMIT_BYTES = 1_073_741_824
 """1 GiB. Do not import the warehouse's constant of the same value: the two settings are

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from tz_ps_models import AttributeFailure, ComponentType, NetworkModel, ValueShapeError, ValueType
 from tz_ps_models.values import is_curve_value
 
-from tz_ps_composer.errors import InvalidComponentAttributesError
+from tz_ps_conductor.errors import InvalidComponentAttributesError
 
 _NUMERIC_VALUE_TYPES = (ValueType.INT, ValueType.FLOAT)
 

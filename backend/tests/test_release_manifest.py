@@ -190,7 +190,7 @@ def test_the_wheel_holds_every_shipped_package_and_the_frontend() -> None:
         if path.parent.name not in _not_released_directories()
     )
 
-    assert hatch["targets"]["wheel"]["packages"] == ["src/tz_ps_composer", *shipped]
+    assert hatch["targets"]["wheel"]["packages"] == ["src/tz_ps_conductor", *shipped]
     assert hatch["artifacts"] == ["libs/tz_ps_app/src/tz_ps_app/static"]
 
 

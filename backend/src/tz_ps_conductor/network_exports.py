@@ -35,15 +35,15 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import ExportFileRecord
 
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     ExportFileGoneError,
     ExportFinishedError,
     ExportNotSucceededError,
     UnknownExportFormatError,
 )
-from tz_ps_composer.export_space import ExportSpace
-from tz_ps_composer.network_file_formats import get_exportable_format
-from tz_ps_composer.project import ProjectFactory
+from tz_ps_conductor.export_space import ExportSpace
+from tz_ps_conductor.network_file_formats import get_exportable_format
+from tz_ps_conductor.project import ProjectFactory
 
 logger = logging.getLogger(__name__)
 

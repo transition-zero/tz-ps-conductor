@@ -10,7 +10,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models.errors import InvalidSnapshotWeightingsError
 
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 
 _FOUR = [f"2030-01-01T0{hour}:00:00" for hour in range(4)]
 _SIX = [f"2030-01-01T0{hour}:00:00" for hour in range(6)]

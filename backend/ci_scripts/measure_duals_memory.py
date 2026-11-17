@@ -251,7 +251,7 @@ def build_scigrid_de() -> dict[str, Any]:
     composer's file import."""
     import pypsa
 
-    from tz_ps_composer import Network
+    from tz_ps_conductor import Network
 
     with tempfile.TemporaryDirectory(prefix="scigrid-de-") as scratch:
         path = Path(scratch) / "scigrid_de.nc"
@@ -274,8 +274,8 @@ def build_default_memory_limits() -> Any:
     """The limits a machine with no config document gets, not the reader's own config."""
     from tz_ps_durable_runner import DurableConfig
 
-    from tz_ps_composer.compute_config import ComputeConfig
-    from tz_ps_composer.visible_memory import read_visible_memory_bytes
+    from tz_ps_conductor.compute_config import ComputeConfig
+    from tz_ps_conductor.visible_memory import read_visible_memory_bytes
 
     return ComputeConfig().calculate_memory_limits(
         DurableConfig().worker_concurrency, read_visible_memory_bytes()

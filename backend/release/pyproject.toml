@@ -82,7 +82,7 @@ artifacts = [
 
 [tool.hatch.build.targets.wheel]
 packages = [
-    "src/tz_ps_composer",
+    "src/tz_ps_conductor",
     "libs/tz_ps_app/src/tz_ps_app",
     "libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse",
     "libs/tz_ps_duckdb_filesystem/src/tz_ps_duckdb_filesystem",
