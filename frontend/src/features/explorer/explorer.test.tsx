@@ -13,7 +13,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import { failTheListing, tree } from "#/test/explorer";
+import { countText, failTheListing, tree } from "#/test/explorer";
 import {
 	network,
 	networkPage,
@@ -58,14 +58,6 @@ test.each([
 		).not.toBeInTheDocument();
 	},
 );
-
-// The count's own span, not the slot around it that also holds the actions button.
-function isCount(element: Element | null, text: string) {
-	return (
-		element?.textContent === text &&
-		element.firstChild?.nodeType === Node.TEXT_NODE
-	);
-}
 
 async function projectItem(name: string) {
 	const item = (await tree().findByRole("link", { name })).closest("li");
@@ -341,9 +333,7 @@ test("the current project is selected and expanded to its networks", async () =>
 		await tree().findByRole("link", { name: "iberia-highvre" }),
 	).toBeInTheDocument();
 	const item = await projectItem("Iberia 2035");
-	expect(
-		item.getByText((_, element) => isCount(element, "2 networks")),
-	).toBeInTheDocument();
+	expect(item.getByText(countText("2 networks"))).toBeInTheDocument();
 });
 
 test("on a network's page the network is selected, not its project", async () => {
@@ -422,19 +412,13 @@ test("every collapsed project shows its network count from the listing, without 
 
 	// Assert
 	expect(
-		(await projectItem("Sandbox")).getByText((_, element) =>
-			isCount(element, "3 networks"),
-		),
+		(await projectItem("Sandbox")).getByText(countText("3 networks")),
 	).toBeInTheDocument();
 	expect(
-		(await projectItem("Iberia 2035")).getByText((_, element) =>
-			isCount(element, "1 network"),
-		),
+		(await projectItem("Iberia 2035")).getByText(countText("1 network")),
 	).toBeInTheDocument();
 	expect(
-		(await projectItem("<No Project>")).getByText((_, element) =>
-			isCount(element, "2 networks"),
-		),
+		(await projectItem("<No Project>")).getByText(countText("2 networks")),
 	).toBeInTheDocument();
 	expect(listed).toEqual(["_unassigned"]);
 });

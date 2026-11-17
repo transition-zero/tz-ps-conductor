@@ -95,7 +95,7 @@ export function TreeCountActions({
 	actions: ReactNode;
 }) {
 	return (
-		<span className="group/count relative grid w-7 shrink-0 place-items-center *:[grid-area:1/1]">
+		<span className="group/count relative grid min-w-7 shrink-0 place-items-center *:[grid-area:1/1]">
 			{count !== undefined && (
 				<TreeCount
 					count={count}

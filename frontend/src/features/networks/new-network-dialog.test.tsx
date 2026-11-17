@@ -12,7 +12,7 @@ import {
 import { getListFrameworksMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import { tree } from "#/test/explorer";
+import { countText, tree } from "#/test/explorer";
 import {
 	framework,
 	frameworkPage,
@@ -188,13 +188,7 @@ test("creating a network raises its project's count in the rail", async () => {
 			"li",
 		) as HTMLElement,
 	);
-	expect(
-		await sandbox.findByText(
-			(_, element) =>
-				element?.textContent === "1 network" &&
-				element.firstChild?.nodeType === Node.TEXT_NODE,
-		),
-	).toBeInTheDocument();
+	expect(await sandbox.findByText(countText("1 network"))).toBeInTheDocument();
 });
 
 test("a taken network name is shown on the name field", async () => {

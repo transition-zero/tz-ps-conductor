@@ -15,7 +15,7 @@ import { delay, http } from "msw";
 import { expect, test } from "vitest";
 import { gridEdition } from "#/lib/data-grid";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { tree } from "#/test/explorer";
+import { countText, tree } from "#/test/explorer";
 import {
 	network,
 	networkPage,
@@ -1037,7 +1037,7 @@ test("deleting a network lowers its project's count in the rail", async () => {
 			"li",
 		) as HTMLElement,
 	);
-	expect(sandbox.getByText("2")).toBeInTheDocument();
+	expect(sandbox.getByText(countText("2 networks"))).toBeInTheDocument();
 
 	// Act
 	await userEvent.click(
@@ -1056,7 +1056,7 @@ test("deleting a network lowers its project's count in the rail", async () => {
 
 	// Assert
 	await screen.findByText("Deleted gone.");
-	expect(await sandbox.findByText("1")).toBeInTheDocument();
+	expect(await sandbox.findByText(countText("1 network"))).toBeInTheDocument();
 });
 
 test("deleting a project's last network leaves the plain delete dialog", async () => {
