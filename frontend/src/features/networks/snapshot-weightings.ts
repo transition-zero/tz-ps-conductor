@@ -69,3 +69,28 @@ export function weightingProblem(text: string): string | undefined {
 		? undefined
 		: "Enter a number of 0 or more.";
 }
+
+export function describeWeighting(values: readonly number[]): string {
+	const one = uniformValue(values);
+	if (one !== undefined) {
+		return `${formatNumber(one)} at every snapshot`;
+	}
+	let least = Number.POSITIVE_INFINITY;
+	let most = Number.NEGATIVE_INFINITY;
+	for (const value of values) {
+		least = Math.min(least, value);
+		most = Math.max(most, value);
+	}
+	const count = distinctValues(values).length;
+	return `${formatNumber(least)} to ${formatNumber(most)}, ${count} values`;
+}
+
+export function isSameWeighting(
+	left: readonly number[],
+	right: readonly number[],
+): boolean {
+	return (
+		left.length === right.length &&
+		left.every((value, at) => value === right[at])
+	);
+}
