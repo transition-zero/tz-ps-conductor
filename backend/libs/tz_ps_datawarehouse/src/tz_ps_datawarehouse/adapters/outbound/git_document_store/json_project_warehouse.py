@@ -150,15 +150,33 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def create(self, project: ProjectModel) -> ProjectRecord:
         self._finish_every_pending_rename(project.name)
+        while (stored := self._create_unless_a_rename_is_pending(project)) is None:
+            self._finish_every_pending_rename(project.name)
+        logger.info("created project %r", project.name)
+        return stored.build_record(None)
+
+    def _create_unless_a_rename_is_pending(self, project: ProjectModel) -> StoredProject | None:
+        """None, having written nothing, for a rename naming ``project`` stopped since the
+        caller finished the pending ones: its roll-forward would take the new record for
+        its source. Finishing it takes the project's lock, so the caller does that outside
+        this one."""
         path = self._build_record_path(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.
         with record_lock(path):
+            if self._is_a_rename_pending_naming(project.name):
+                return None
             if path.exists():
                 raise_logged(logger, ProjectAlreadyExistsError(project.name))
             now = datetime.now(UTC)
-            stored = self._write_record(project, created_at=now, updated_at=now)
-        logger.info("created project %r", project.name)
-        return stored.build_record(None)
+            return self._write_record(project, created_at=now, updated_at=now)
+
+    def _is_a_rename_pending_naming(self, name: str) -> bool:
+        # Only an intent the finish can find, or a misfiled one would loop forever.
+        return any(
+            name in (intent.old, intent.new)
+            and _json_rename.find_intent(self._root, intent.old) is not None
+            for intent in _json_rename.list_intents(self._root)
+        )
 
     @contextmanager
     def _hold_existing_record(self, name: str) -> Iterator[Path]:
@@ -244,12 +262,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         # The project lock before any network lock, as both adapters' add and rename take
         # them, or they deadlock.
         with self._hold_existing_record(name) as path:
-            # Only an intent the finish can find, or a misfiled one would loop forever.
-            if any(
-                name in (intent.old, intent.new)
-                and _json_rename.find_intent(self._root, intent.old) is not None
-                for intent in _json_rename.list_intents(self._root)
-            ):
+            if self._is_a_rename_pending_naming(name):
                 return False
             remaining = self._networks.list(name)
             if remaining and not cascade:
