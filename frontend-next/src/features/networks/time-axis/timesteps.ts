@@ -65,6 +65,9 @@ export function stepChoiceOf(every: string, unit: Unit): StepChoice {
 
 export const MAX_TIMESTEPS = 100_000;
 
+// 100,000 rows at 160 bytes: well above any real label row, so only a wrong file reaches it.
+export const MAX_LABELS_FILE_BYTES = 16 * 1024 * 1024;
+
 const LABEL =
 	/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/;
 
