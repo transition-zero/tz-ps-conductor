@@ -20,7 +20,7 @@ export function componentRows(
 ): { token: string; count: number }[] {
 	const tokens = declared.map((type) => type.url_token);
 	const rows =
-		framework === "PyPSA"
+		framework.toLowerCase() === "pypsa"
 			? PYPSA_ROWS.filter(
 					({ token, always }) =>
 						tokens.includes(token) && (always || (counts[token] ?? 0) > 0),

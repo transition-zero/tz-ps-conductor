@@ -14,7 +14,6 @@ import {
 	CardTitle,
 } from "@/ui/card";
 import { ArrowRight } from "@/ui/icons";
-import { Skeleton } from "@/ui/skeleton";
 
 export function NetworkCard({
 	network,
@@ -27,13 +26,14 @@ export function NetworkCard({
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
-	if (
-		types.data !== undefined &&
-		!types.data.items.some((type) => type.url_token === "buses")
-	)
-		return null;
 	const counts = network.component_counts ?? {};
 	const buses = counts.buses ?? 0;
+	if (
+		buses === 0 &&
+		!types.isError &&
+		!types.data?.items.some((type) => type.url_token === "buses")
+	)
+		return null;
 	const branches =
 		(counts.lines ?? 0) + (counts.links ?? 0) + (counts.transformers ?? 0);
 	const { map } = tabLinks(network.project, network.name, version ?? null);
@@ -53,14 +53,12 @@ export function NetworkCard({
 				</CardAction>
 			</CardHeader>
 			<CardContent className="flex min-h-32 flex-col items-center justify-center gap-1 text-center">
-				{types.isError ? (
+				{buses === 0 && types.isError ? (
 					<ReadFailed
 						error={types.error}
 						onRetry={() => void types.refetch()}
 						className="items-center"
 					/>
-				) : types.data === undefined ? (
-					<Skeleton className="h-5 w-48" />
 				) : buses === 0 ? (
 					<>
 						<p className="text-sm text-foreground">{t`No buses yet.`}</p>

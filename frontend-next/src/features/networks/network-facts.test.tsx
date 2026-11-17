@@ -6,6 +6,7 @@ import type {
 	NetworkVersion,
 	Run,
 } from "@tz-ps-composer/sdk/generated/model";
+import { getGetNetworkSnapshotWeightingsQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -17,10 +18,12 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -101,7 +104,7 @@ beforeEach(() => {
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
-		framework: "PyPSA",
+		framework: "pypsa",
 		version_id: "v2",
 		status: "not_run",
 		description: "Great Britain in 20 zones.",
@@ -574,4 +577,114 @@ test("a type the frontend knows reads its own name, and one it does not reads fr
 		"Generators 1 at every snapshot",
 		"Line loss 2 at every snapshot",
 	]);
+});
+
+test("a version with no title reads its number alone", async () => {
+	// Arrange
+	versions = [version("v1", 1), { ...version("v2", 2), title: "" }];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Version")).toHaveTextContent(/^Version v2$/),
+	);
+});
+
+test("version numbers read as numbers in the Version and Last solve rows", async () => {
+	// Arrange
+	versions = [version("v1", 1233), version("v2", 1234)];
+	runs = [run("succeeded", "v2")];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Version")).toHaveTextContent("Version v1,234 · Edit"),
+	);
+	await waitFor(async () =>
+		expect(await fact("Last solve")).toHaveTextContent(
+			"Last solve Succeeded on v1,234",
+		),
+	);
+});
+
+test("a failed refresh of Weightings or Last solve shows the problem, not the facts it read before", async () => {
+	// Arrange
+	runs = [run("succeeded", "v2")];
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await waitFor(async () =>
+		expect(await fact("Weightings")).toHaveTextContent(
+			"Weightings 1 at every snapshot",
+		),
+	);
+	await waitFor(async () =>
+		expect(await fact("Last solve")).toHaveTextContent(
+			"Last solve Succeeded on v2",
+		),
+	);
+	server.use(
+		getGetNetworkSnapshotWeightingsMockHandler(() => {
+			throw problem(503, "/problems/unavailable", "Weightings are down.");
+		}),
+		getListRunsMockHandler(() => {
+			throw problem(503, "/problems/unavailable", "Runs are down.");
+		}),
+	);
+
+	// Act
+	await act(() =>
+		Promise.all([
+			queryClient.refetchQueries({
+				queryKey: getGetNetworkSnapshotWeightingsQueryKey("gb", "zonal"),
+			}),
+			queryClient.refetchQueries({ queryKey: getListRunsQueryKey() }),
+		]),
+	);
+
+	// Assert
+	const weightingsRow = (await fact("Weightings")) as HTMLElement;
+	expect(within(weightingsRow).getByText("Weightings are down.")).toBeVisible();
+	expect(weightingsRow).not.toHaveTextContent("1 at every snapshot");
+	expect(
+		within(weightingsRow).getByRole("button", { name: "Try again" }),
+	).toBeVisible();
+	const lastSolve = (await fact("Last solve")) as HTMLElement;
+	expect(within(lastSolve).getByText("Runs are down.")).toBeVisible();
+	expect(lastSolve).not.toHaveTextContent("Succeeded on v2");
+	expect(
+		within(lastSolve).getByRole("button", { name: "Try again" }),
+	).toBeVisible();
+});
+
+test("the Network card draws its counts while the framework's types load", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(card.getByText("5 buses · 1 branch")).toBeVisible();
+	expect(card.getByRole("link", { name: "Open map" })).toBeVisible();
+});
+
+test("a network without buses draws no Network card until its framework's types answer", async () => {
+	// Arrange
+	current = { ...current, component_counts: {} };
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await panel();
+	expect(screen.queryByRole("link", { name: "Open map" })).toBeNull();
 });

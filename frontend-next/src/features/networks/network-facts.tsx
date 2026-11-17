@@ -237,7 +237,7 @@ function VersionRow({
 	network: Network;
 	versions: Versions;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { project, name } = network;
 	const shown = versions.data?.items.find(
@@ -254,7 +254,11 @@ function VersionRow({
 					<Skeleton className="h-4 w-32" />
 				) : (
 					shown && (
-						<span className="truncate">{`v${shown.version_number} · ${shown.title}`}</span>
+						<span className="truncate">
+							{shown.title
+								? t`v${i18n.number(shown.version_number)} · ${shown.title}`
+								: t`v${i18n.number(shown.version_number)}`}
+						</span>
 					)
 				)
 			}
@@ -285,8 +289,7 @@ function LastSolveRow({
 		...latestRunQueryOptions(project, name),
 		enabled: version === undefined,
 	});
-	const failed =
-		version === undefined && latest.data === undefined && latest.isError;
+	const failed = version === undefined && latest.isError;
 	return (
 		<Row
 			icon={<ListChecks className={ROW_ICON} />}
@@ -315,7 +318,7 @@ function LastSolveRow({
 }
 
 function RunOutcome({ run, versions }: { run?: Run; versions: Versions }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const words = useRunStatusLabels();
 	if (run === undefined) return <VersionOutcome status="not_run" />;
 	const word = words[run.status];
@@ -326,7 +329,7 @@ function RunOutcome({ run, versions }: { run?: Run; versions: Versions }) {
 		<>
 			<Dot className={RUN_STATUS_DOT[run.status]} />
 			<span className="truncate">
-				{number === undefined ? word : t`${word} on v${number}`}
+				{number === undefined ? word : t`${word} on v${i18n.number(number)}`}
 			</span>
 		</>
 	);
@@ -367,7 +370,7 @@ function WeightingsRow({
 	if (isApiNotFound(weightings.error)) throw notFound();
 	const label = t`Weightings`;
 	const icon = <Weight className={ROW_ICON} />;
-	if (weightings.data === undefined)
+	if (weightings.data === undefined || weightings.isError)
 		return (
 			<li>
 				<Row

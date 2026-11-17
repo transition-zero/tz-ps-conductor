@@ -168,9 +168,10 @@ msgstr "{s}s"
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
+#. placeholder {0}: i18n.number(number)
 #: src/features/networks/network-facts.tsx
-msgid "{word} on v{number}"
-msgstr "{word} on v{number}"
+msgid "{word} on v{0}"
+msgstr "{word} on v{0}"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "A copy you can change without touching the original."
@@ -1579,7 +1580,9 @@ msgid "Use a length"
 msgstr "Use a length"
 
 #. placeholder {0}: i18n.number(number)
+#. placeholder {0}: i18n.number(shown.version_number)
 #. placeholder {0}: i18n.number(version.version_number)
+#: src/features/networks/network-facts.tsx
 #: src/features/runs/cancel-solve.tsx
 #: src/features/shell/crumbs.tsx
 msgid "v{0}"
@@ -1590,9 +1593,12 @@ msgstr "v{0}"
 msgid "V{0}"
 msgstr "V{0}"
 
+#. placeholder {0}: i18n.number(shown.version_number)
 #. placeholder {0}: i18n.number(version.version_number)
+#. placeholder {1}: shown.title
 #. placeholder {1}: version.title
 #: src/features/networks/make-copy-dialog.tsx
+#: src/features/networks/network-facts.tsx
 msgid "v{0} · {1}"
 msgstr "v{0} · {1}"
 
