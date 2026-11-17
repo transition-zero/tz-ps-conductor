@@ -62,6 +62,17 @@ interface Offer {
 const BOX =
 	"col-start-1 row-start-1 rounded-lg border px-2.5 py-2 font-mono text-base md:text-sm whitespace-pre-wrap break-words";
 
+const EXAMPLES: Record<string, Record<ExpressionMode, string>> = {
+	pypsa: {
+		constraint: "sum(Generator.p_nom) <= 200",
+		derived: "mean(Bus.marginal_price, over=time)",
+	},
+	calliope: {
+		constraint: "sum(Tech.flow_out) <= 60000",
+		derived: "sum(TechNode.flow_cap_max)",
+	},
+};
+
 export function ConstraintEditor({
 	id,
 	network,
@@ -93,6 +104,7 @@ export function ConstraintEditor({
 	"aria-invalid"?: boolean;
 	"aria-describedby"?: string;
 }) {
+	const example = EXAMPLES[network.framework.toLowerCase()]?.[mode];
 	const listId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
 	const pendingCursor = useRef<number | undefined>(undefined);
@@ -286,6 +298,7 @@ export function ConstraintEditor({
 				aria-invalid={invalid}
 				aria-describedby={describedBy}
 				className={cn(BOX, "text-transparent caret-foreground", className)}
+				placeholder={example && `e.g. ${example}`}
 				value={value}
 				onChange={(event) => {
 					setCursor(event.target.selectionStart);

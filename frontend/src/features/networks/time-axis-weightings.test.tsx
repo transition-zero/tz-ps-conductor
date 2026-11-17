@@ -131,21 +131,18 @@ async function openTimeAxis() {
 	return rendered;
 }
 
-async function shownWeighting(name: string): Promise<string[]> {
-	const list = await timeAxis().findByRole("list", {
-		name: `${name} weighting`,
-	});
-	return within(list)
-		.getAllByRole("listitem")
-		.map((item) => item.textContent ?? "");
+// "Weightings" when every kind holds the same values, else the kind's own label.
+async function shownWeighting(label: string): Promise<string> {
+	const term = await timeAxis().findByText(label, { exact: true });
+	return term.nextElementSibling?.textContent ?? "";
 }
 
 async function setWeightingForEverySnapshot(name: string, value: string) {
 	await userEvent.click(
-		await timeAxis().findByRole("button", { name: "Set weightings" }),
+		await timeAxis().findByRole("button", { name: "Edit weightings…" }),
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "Set snapshot weightings",
+		name: "Edit snapshot weightings",
 	});
 	const field = within(dialog).getByLabelText(name);
 	await userEvent.clear(field);
@@ -158,7 +155,7 @@ async function setWeightingForEverySnapshot(name: string, value: string) {
 
 async function setWeightingsFromSpacing() {
 	await userEvent.click(
-		await timeAxis().findByRole("button", { name: "Set from spacing" }),
+		await timeAxis().findByRole("button", { name: "Weight by spacing" }),
 	);
 }
 
@@ -170,24 +167,24 @@ test("The time axis shows each snapshot weighting", async () => {
 	await openTimeAxis();
 
 	// Assert
-	for (const name of ["Objective", "Generators", "Stores"]) {
-		expect(await shownWeighting(name)).toEqual(["3 on 2,920 snapshots"]);
-	}
+	expect(await shownWeighting("Weightings")).toBe("3 at every snapshot");
 });
 
 test("The modeller sets one weighting for every snapshot", async () => {
 	// Arrange
 	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4, 3));
 	await openTimeAxis();
-	expect(await shownWeighting("Objective")).toEqual(["1 on 4 snapshots"]);
+	expect(await shownWeighting("Weightings")).toBe("1 at every snapshot");
 
 	// Act
 	await setWeightingForEverySnapshot("Objective", "3");
 
 	// Assert
 	await waitFor(async () =>
-		expect(await shownWeighting("Objective")).toEqual(["3 on 4 snapshots"]),
+		expect(await shownWeighting("Objective")).toBe("3 at every snapshot"),
 	);
+	expect(await shownWeighting("Generators")).toBe("1 at every snapshot");
+	expect(await shownWeighting("Stores")).toBe("1 at every snapshot");
 	expect(state.written).toEqual([
 		{
 			ifMatch: '"v-7"',
@@ -215,15 +212,9 @@ test("The modeller sets every weighting from the snapshot spacing", async () => 
 	await setWeightingsFromSpacing();
 
 	// Assert
-	for (const name of ["Objective", "Generators", "Stores"]) {
-		await waitFor(async () =>
-			expect(await shownWeighting(name)).toEqual([
-				"1 on 1 snapshot",
-				"2 on 1 snapshot",
-				"3 on 2 snapshots",
-			]),
-		);
-	}
+	await waitFor(async () =>
+		expect(await shownWeighting("Weightings")).toBe("1 to 3, 3 values"),
+	);
 	expect(state.written).toEqual([
 		{
 			ifMatch: '"v-7"',
@@ -278,12 +269,12 @@ test("A network whose framework declares no weightings shows none and offers no 
 	// Assert
 	await waitFor(() => expect(state.weightingReads).toBeGreaterThan(0));
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-	expect(timeAxis().queryByText("Snapshot weightings")).toBeNull();
+	expect(timeAxis().queryByText("Weightings")).toBeNull();
 	expect(
-		timeAxis().queryByRole("button", { name: "Set weightings" }),
+		timeAxis().queryByRole("button", { name: "Edit weightings…" }),
 	).toBeNull();
 	expect(
-		timeAxis().queryByRole("button", { name: "Set from spacing" }),
+		timeAxis().queryByRole("button", { name: "Weight by spacing" }),
 	).toBeNull();
 });
 
@@ -303,7 +294,7 @@ test.each([
 		"iberia-base changed since it was shown. Try again.",
 	],
 ])(
-	"Set from spacing toasts %s, not a time axis banner",
+	"Weight by spacing toasts %s, not a time axis banner",
 	async (_, refusal, message) => {
 		// Arrange
 		givenNetwork(hoursFrom("2030-01-01T00:00:00", 4));
@@ -329,10 +320,10 @@ test("After a stale-version refusal, Set in the same dialog is refused again, no
 	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4, 3));
 	const { queryClient } = await openTimeAxis();
 	await userEvent.click(
-		await timeAxis().findByRole("button", { name: "Set weightings" }),
+		await timeAxis().findByRole("button", { name: "Edit weightings…" }),
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "Set snapshot weightings",
+		name: "Edit snapshot weightings",
 	});
 	const field = within(dialog).getByLabelText("Objective");
 	await userEvent.clear(field);
@@ -357,7 +348,7 @@ test("After a stale-version refusal, Set in the same dialog is refused again, no
 	expect(state.written).toEqual([]);
 });
 
-test("Set from spacing guards the network version whose snapshots it reads", async () => {
+test("Weight by spacing guards the network version whose snapshots it reads", async () => {
 	// Arrange
 	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4));
 	state.weightingsVersion = "v-6";
@@ -371,11 +362,11 @@ test("Set from spacing guards the network version whose snapshots it reads", asy
 	expect(state.ifMatches).toEqual(['"v-7"']);
 });
 
-test("Both actions stay off until Set from spacing has refreshed the weightings", async () => {
+test("Both actions stay off until Weight by spacing has refreshed the weightings", async () => {
 	// Arrange
 	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4));
 	await openTimeAxis();
-	await shownWeighting("Objective");
+	await shownWeighting("Weightings");
 	let release = () => {};
 	state.weightingsRead = new Promise((resolve) => {
 		release = resolve;
@@ -389,19 +380,19 @@ test("Both actions stay off until Set from spacing has refreshed the weightings"
 	await waitFor(() => expect(state.written).toHaveLength(1));
 	await waitFor(() => expect(state.weightingReads).toBeGreaterThan(reads));
 	expect(
-		timeAxis().getByRole("button", { name: "Set from spacing" }),
+		timeAxis().getByRole("button", { name: "Weight by spacing" }),
 	).toBeDisabled();
 	expect(
-		timeAxis().getByRole("button", { name: "Set weightings" }),
+		timeAxis().getByRole("button", { name: "Edit weightings…" }),
 	).toBeDisabled();
 	release();
 	await waitFor(() =>
 		expect(
-			timeAxis().getByRole("button", { name: "Set from spacing" }),
+			timeAxis().getByRole("button", { name: "Weight by spacing" }),
 		).toBeEnabled(),
 	);
 	expect(
-		timeAxis().getByRole("button", { name: "Set weightings" }),
+		timeAxis().getByRole("button", { name: "Edit weightings…" }),
 	).toBeEnabled();
 });
 
@@ -409,34 +400,21 @@ test("A failed refresh keeps the shown weightings and their actions", async () =
 	// Arrange
 	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4));
 	const { queryClient } = await openTimeAxis();
-	await shownWeighting("Objective");
+	await shownWeighting("Weightings");
 	state.weightingsReadFails = true;
 
 	// Act
 	await queryClient.refetchQueries();
 
 	// Assert
-	expect(await shownWeighting("Objective")).toEqual(["1 on 4 snapshots"]);
+	expect(await shownWeighting("Weightings")).toBe("1 at every snapshot");
 	expect(
-		timeAxis().getByRole("button", { name: "Set from spacing" }),
+		timeAxis().getByRole("button", { name: "Weight by spacing" }),
 	).toBeInTheDocument();
 	expect(timeAxis().queryByText("Snapshot weightings unavailable.")).toBeNull();
 });
 
-test("One value past those listed reads as one more value", async () => {
-	// Arrange
-	givenNetwork(hoursFrom("2030-01-01T00:00:00", 5), {
-		values: [1, 2, 3, 4, 5],
-	});
-
-	// Act
-	await openTimeAxis();
-
-	// Assert
-	expect((await shownWeighting("Objective")).at(-1)).toBe("+1 more value");
-});
-
-test("Values that read the same are one row", async () => {
+test("Values that read the same count as one value", async () => {
 	// Arrange
 	givenNetwork(hoursFrom("2030-01-01T00:00:00", 4), {
 		values: [1, 1.0000001, 1.0000002, 2],
@@ -446,8 +424,54 @@ test("Values that read the same are one row", async () => {
 	await openTimeAxis();
 
 	// Assert
-	expect(await shownWeighting("Objective")).toEqual([
-		"1 on 3 snapshots",
-		"2 on 1 snapshot",
-	]);
+	expect(await shownWeighting("Weightings")).toBe("1 to 2, 2 values");
 });
+
+test("Values that all read the same are one value at every snapshot", async () => {
+	// Arrange
+	givenNetwork(hoursFrom("2030-01-01T00:00:00", 4), {
+		values: [1, 1.0000001, 1.0000002, 1],
+	});
+
+	// Act
+	await openTimeAxis();
+
+	// Assert
+	expect(await shownWeighting("Weightings")).toBe("1 at every snapshot");
+});
+
+test("Weightings that read as the step match the spacing", async () => {
+	// Arrange
+	givenNetwork(hoursFrom("2030-01-01T00:00:00", 4, 3), {
+		weighting: 2.9999999999,
+	});
+
+	// Act
+	await openTimeAxis();
+
+	// Assert
+	expect(await shownWeighting("Weightings")).toBe("3 at every snapshot");
+	expect(
+		timeAxis().queryByText("Weightings differ from the spacing."),
+	).toBeNull();
+});
+
+test.each([
+	["differ from", 1, true],
+	["match", 3, false],
+])(
+	"Weightings that %s a 3-hourly spacing say so only when they differ",
+	async (_, weighting, says) => {
+		// Arrange
+		givenNetwork(hoursFrom("2030-01-01T00:00:00", 4, 3), { weighting });
+
+		// Act
+		await openTimeAxis();
+		await shownWeighting("Weightings");
+
+		// Assert
+		expect(
+			timeAxis().queryByText("Weightings differ from the spacing.") !== null,
+		).toBe(says);
+	},
+);
