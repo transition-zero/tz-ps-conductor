@@ -8,6 +8,7 @@ import { CopySeriesDialog } from "#/features/series/copy-series-dialog";
 import { parseCsv } from "#/features/series/csv";
 import { LoadSeriesDialog } from "#/features/series/load-series-dialog";
 import {
+	type AxisFingerprint,
 	axisFingerprint,
 	fallbackOf,
 	withValues,
@@ -354,7 +355,12 @@ function AddComponentForm({
 	);
 	const [attempted, setAttempted] = useState(false);
 	const [seriesValues, setSeriesValues] = useState<
-		Readonly<Record<string, readonly ExtendedFloat[]>>
+		Readonly<
+			Record<
+				string,
+				{ values: readonly ExtendedFloat[]; axis: AxisFingerprint }
+			>
+		>
 	>({});
 	const [seriesDialog, setSeriesDialog] = useState<{
 		field: FieldDescription;
@@ -716,10 +722,6 @@ function AddComponentForm({
 			),
 			name,
 		}));
-		const base = {
-			version: baseVersion,
-			axis: axisFingerprint(network.timesteps ?? []),
-		};
 		const add = () => {
 			updateDraft(scope.project, scope.network, baseVersion, (draft) =>
 				bodies.reduce((next, body) => createComponent(next, type, body), draft),
@@ -728,12 +730,12 @@ function AddComponentForm({
 			if (series.length > 0) {
 				editSeriesDraft(scope.project, scope.network, (draft) =>
 					series.reduce(
-						(next, [attribute, values]) =>
+						(next, [attribute, { values, axis }]) =>
 							trimmedNames.reduce(
 								(withName, component) =>
 									withValues(
 										withName,
-										base,
+										{ version: baseVersion, axis },
 										{ type, attribute, component },
 										values,
 									),
@@ -819,7 +821,7 @@ function AddComponentForm({
 	const seriesOf = (field: FieldDescription): SheetSeries | undefined =>
 		editing === undefined && field.series_support !== "none"
 			? {
-					count: seriesValues[field.name]?.length,
+					count: seriesValues[field.name]?.values.length,
 					onLoad: () => setSeriesDialog({ field, via: "load" }),
 					onCopy: () => setSeriesDialog({ field, via: "copy" }),
 					onRemove: () =>
@@ -827,7 +829,11 @@ function AddComponentForm({
 				}
 			: undefined;
 	const holdSeries = (field: FieldDescription) => (values: ExtendedFloat[]) => {
-		setSeriesValues((current) => ({ ...current, [field.name]: values }));
+		const axis = axisFingerprint(network.timesteps ?? []);
+		setSeriesValues((current) => ({
+			...current,
+			[field.name]: { values, axis },
+		}));
 		if (isSeparate(field)) {
 			toSingle([field.name], first?.id ?? 0);
 		}
