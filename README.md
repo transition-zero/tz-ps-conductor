@@ -85,9 +85,8 @@ network, has no `.git/`, and logs a warning saying so. A config that sets
 Install git and restart to keep versions from then on; the projects and networks already
 stored are taken into git on that start.
 
-**Upgrading from `tz-ps-composer`.** The package was renamed, so installing a
-`tz_ps_conductor` wheel does not replace an earlier `tz-ps-composer` one; uv keeps both
-tools. Remove the old one, then install the new wheel:
+**Upgrading from `tz-ps-composer`.** The package was renamed, and both distributions provide `tz-ps-http`, so uv will not
+install a `tz_ps_conductor` wheel while the old tool is installed. Remove the old one first:
 
 ```bash
 uv tool uninstall tz-ps-composer
@@ -97,6 +96,10 @@ uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
 The command is now `tz-ps-conductor`. An older update banner still prints
 `tz_ps_composer-<version>` as the wheel's file name; the file is named
 `tz_ps_conductor-<version>` from the first release under the new name.
+
+In a virtualenv, run `pip uninstall tz-ps-composer` before installing the new wheel, or use a
+fresh virtualenv: both distributions install the same module paths, so uninstalling the old one
+after the new one is in place deletes the new one's files.
 
 **Nightly builds.** When `main` has moved, a nightly pre-release is built from it. It
 follows the newest release `X.Y.Z` (`0.0.0` before the first), so its tag is
