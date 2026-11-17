@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ListProjectsSort } from "@tz-ps-composer/sdk/generated/model/listProjectsSort";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import {
+	getDeleteProjectMutationKey,
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
@@ -84,7 +85,11 @@ export function ProjectsTable({
 	const refresh = useRefreshLists();
 	const grid = useRef<DataGridHandle>(null);
 	const [ticked, setTicked] = useState<Project[]>([]);
-	const [confirming, setConfirming] = useState<Project[]>();
+	const [confirming, setConfirming] = useState<{
+		open: boolean;
+		projects: Project[];
+		deleted?: boolean;
+	}>({ open: false, projects: [] });
 	const deleteProject = useDeleteProject({
 		mutation: {
 			onMutate: async ({ project }) => {
@@ -108,18 +113,25 @@ export function ProjectsTable({
 		},
 	});
 
-	const dialogOpen = confirming !== undefined;
+	const dialogOpen = confirming.open;
+	const clear = () => {
+		grid.current?.deselectAll();
+		grid.current?.focus();
+	};
 	useEffect(() => {
 		if (ticked.length === 0 || dialogOpen) return;
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") grid.current?.deselectAll();
+			if (event.key !== "Escape") return;
+			const inBar = Boolean(document.activeElement?.closest("[role=toolbar]"));
+			grid.current?.deselectAll();
+			if (inBar) grid.current?.focus();
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [ticked.length, dialogOpen]);
 
 	const remove = async (chosen: Project[]) => {
-		setConfirming(undefined);
+		setConfirming({ open: false, projects: chosen, deleted: true });
 		grid.current?.deselectAll();
 		await Promise.allSettled(
 			chosen.map((project) =>
@@ -129,7 +141,11 @@ export function ProjectsTable({
 				}),
 			),
 		);
-		await refresh();
+		if (
+			queryClient.isMutating({ mutationKey: getDeleteProjectMutationKey() }) ===
+			0
+		)
+			await refresh();
 	};
 	const columns = useMemo<DataGridColumn<Project>[]>(
 		() => [
@@ -196,7 +212,8 @@ export function ProjectsTable({
 				rowId={projectId}
 				fitRows
 				sort={gridSort}
-				onSortChange={(next) =>
+				onSortChange={(next) => {
+					grid.current?.deselectAll();
 					onSortChange(
 						Object.values(ListProjectsSort).find(
 							(value) =>
@@ -204,8 +221,8 @@ export function ProjectsTable({
 								value ===
 									`${next.direction === "desc" ? "-" : ""}${next.colId}`,
 						),
-					)
-				}
+					);
+				}}
 				onRowOpen={(project) =>
 					void navigate({
 						to: "/projects/$project",
@@ -213,24 +230,25 @@ export function ProjectsTable({
 					})
 				}
 			/>
-			<SelectionBar
-				count={ticked.length}
-				onClear={() => grid.current?.deselectAll()}
-			>
+			<SelectionBar count={ticked.length} onClear={clear}>
 				<SelectionBarAction
 					variant="destructive"
-					onClick={() => setConfirming(ticked)}
+					onClick={() => setConfirming({ open: true, projects: ticked })}
 				>
 					<Trash2Icon />
 					{t`Delete…`}
 				</SelectionBarAction>
 			</SelectionBar>
 			<DeleteProjectsDialog
-				projects={confirming}
-				onOpenChange={(open) => {
-					if (!open) setConfirming(undefined);
-				}}
+				open={confirming.open}
+				projects={confirming.projects}
+				onOpenChange={(open) => setConfirming((prev) => ({ ...prev, open }))}
 				onDelete={(chosen) => void remove(chosen)}
+				finalFocus={() => {
+					if (!confirming.deleted) return true;
+					grid.current?.focus();
+					return false;
+				}}
 			/>
 		</>
 	);

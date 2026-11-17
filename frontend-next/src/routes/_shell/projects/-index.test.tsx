@@ -157,8 +157,8 @@ test("typing a search waits, then shows the first page of matches and drops the 
 	// Arrange
 	projects = [
 		...projects,
-		project("Wind farms"),
-		project("offshore WIND"),
+		project("Wind farms", 1),
+		project("offshore WIND", 2),
 		project("solar"),
 	];
 	const { router } = await renderWithRouter({
@@ -648,6 +648,7 @@ test("ticks are dropped by a new page, a new search and a switch to cards", asyn
 	// Arrange
 	await openTable();
 	await tickRow("p1");
+	await tickRow("p2");
 
 	// Act
 	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
@@ -692,10 +693,10 @@ test("the dialog lists the projects with their networks and counts them", async 
 		dialog.getAllByRole("listitem").map((item) => item.textContent),
 	).toEqual(["gb4 networks", "vn8 networks"]);
 	expect(
-		dialog.getByText(
-			"Their 12 networks are deleted with them, with every version. This cannot be undone.",
-		),
-	).toBeVisible();
+		screen.getByRole("dialog", { name: "Delete 2 projects" }),
+	).toHaveAccessibleDescription(
+		"Their 12 networks are deleted with them, with every version. This cannot be undone.",
+	);
 	await waitFor(() =>
 		expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus(),
 	);
@@ -728,6 +729,9 @@ test("deleting three takes them off at once, and the one the server refuses come
 	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["d"]));
 	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+	await waitFor(() =>
+		expect(document.activeElement?.closest("[role=grid]")).not.toBeNull(),
+	);
 	release();
 	await waitFor(() => expect(rowNames()).toEqual(["b", "d"]));
 	expect(deleted.sort()).toEqual(["a?cascade=true", "c?cascade=true"]);
@@ -743,9 +747,9 @@ test("_unassigned leaves with the other, then comes back unticked with the serve
 			network_count: 0,
 			last_updated_at: new Date().toISOString(),
 		}),
-		project("other"),
+		{ ...project("other"), network_count: 0 },
 	];
-	const { release } = holdDeletes();
+	const { release, deleted } = holdDeletes();
 	server.use(
 		http.delete("*/projects/_unassigned", () =>
 			problem(
@@ -779,6 +783,7 @@ test("_unassigned leaves with the other, then comes back unticked with the serve
 			"Could not delete _unassigned: project '_unassigned' is the unassigned project and cannot be changed",
 		),
 	).toBeVisible();
+	expect(deleted).toEqual(["other?"]);
 });
 
 test("deleting every project on the last page moves to the new last page", async () => {
@@ -839,4 +844,71 @@ test("a refusal that settles first does not bring back a project still being del
 	release();
 	await waitFor(() => expect(rowNames()).toEqual(["b", "c"]));
 	expect(requests.length).toBe(reads + 1);
+});
+
+test("a first click on Updated, the order already shown, still clears the ticks", async () => {
+	// Arrange
+	await openTable();
+	await tickRow("p1");
+
+	// Act
+	await clickHeader("Updated");
+
+	// Assert
+	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+});
+
+test("Clear selection clears the ticks and keeps keyboard focus in the table", async () => {
+	// Arrange
+	await openTable();
+	await tickRow("p1");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Clear selection" }),
+	);
+
+	// Assert
+	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+	expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
+});
+
+test("a second delete settling first does not bring back a project the first is still deleting", async () => {
+	// Arrange
+	projects = [project("a", 1), project("b", 2), project("c", 3)];
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.delete("*/projects/a", async () => {
+			await held;
+			projects = projects.filter((p) => p.name !== "a");
+			return new HttpResponse(null, { status: 204 });
+		}),
+		http.delete("*/projects/b", () => {
+			projects = projects.filter((p) => p.name !== "b");
+			return new HttpResponse(null, { status: 204 });
+		}),
+	);
+	await openTable();
+	for (const name of ["a", "b"]) {
+		await tickRow(name);
+		await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+		await userEvent.click(
+			within(
+				await screen.findByRole("dialog", { name: "Delete 1 project" }),
+			).getByRole("button", { name: "Delete" }),
+		);
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	}
+
+	// Act
+	await waitFor(() => expect(rowNames()).toEqual(["c"]));
+	const reads = requests.length;
+	release();
+
+	// Assert
+	await waitFor(() => expect(requests.length).toBe(reads + 1));
+	expect(rowNames()).toEqual(["c"]);
 });

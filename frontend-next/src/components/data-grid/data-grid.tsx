@@ -23,6 +23,7 @@ import { gridTheme } from "@/components/data-grid/theme";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
+	focus: () => void;
 }
 
 const ROW_SELECTION = {
@@ -81,6 +82,12 @@ export function DataGrid<TRow>({
 	const grid = useRef<AgGridReact<TRow>>(null);
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
+		focus: () => {
+			const api = grid.current?.api;
+			const [column] = api?.getAllDisplayedColumns() ?? [];
+			if (api && column && api.getDisplayedRowCount() > 0)
+				api.setFocusedCell(0, column);
+		},
 	}));
 
 	// The grid's api does not exist yet at the first effect, so onGridReady names it
