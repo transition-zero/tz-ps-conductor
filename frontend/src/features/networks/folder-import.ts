@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { importNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
-import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { nextNewName } from "#/features/forms/names";
 import { problemSlug, readProblem } from "#/features/forms/problem";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import {
 	freshNetworkNames,
 	importFailureWords,
@@ -93,9 +93,7 @@ async function land(
 						: undefined,
 			};
 		}
-		await job.queryClient.invalidateQueries({
-			queryKey: getListNetworksQueryKey(job.project),
-		});
+		await invalidateNetworkLists(job.queryClient, job.project);
 		return { state: "imported", imported };
 	} catch (error) {
 		return { state: "failed", reason: lostImportWords(error) };

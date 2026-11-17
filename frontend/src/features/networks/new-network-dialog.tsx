@@ -35,6 +35,7 @@ import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { track } from "#/features/product-tips/track";
 import { removeQueriesUnder } from "#/features/projects/remove-queries-under";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
@@ -370,9 +371,7 @@ function NewNetworkForm({
 			return;
 		}
 		if (imported.status === "succeeded") {
-			await queryClient.invalidateQueries({
-				queryKey: getListNetworksQueryKey(project),
-			});
+			await invalidateNetworkLists(queryClient, project);
 			if (!open.current) {
 				await shown.land(imported);
 				return;
@@ -558,9 +557,7 @@ function NewNetworkForm({
 				track("network_created", {
 					framework: value.framework.toLowerCase(),
 				});
-				await queryClient.invalidateQueries({
-					queryKey: getListNetworksQueryKey(project),
-				});
+				await invalidateNetworkLists(queryClient, project);
 				toast.success(`Created ${created.name}.`);
 				onDone();
 				await navigate({

@@ -217,11 +217,11 @@ test("an empty network's types offer Add component, which asks for a type and op
 	);
 });
 
-test("the + beside a network asks for a type and opens its Add sheet, without expanding the network", async () => {
+test("the + beside the open network asks for a type and opens its Add sheet, without expanding the network", async () => {
 	// Arrange
 	arrange();
 	const { router } = await renderWithRouter({
-		initialLocation: "/projects/Iberia%202035",
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});
 
 	// Act
@@ -230,17 +230,35 @@ test("the + beside a network asks for a type and opens its Add sheet, without ex
 			name: "Add component to iberia-base",
 		}),
 	);
+	const typesWhileChoosing = tree().queryByRole("list", {
+		name: "iberia-base types",
+	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Generator" }),
 	);
 
 	// Assert
+	expect(typesWhileChoosing).toBeNull();
 	expect(
 		await screen.findByRole("dialog", { name: "Add generator" }),
 	).toBeVisible();
 	expect(router.state.location.pathname).toBe(
 		"/projects/Iberia 2035/networks/iberia-base/components/generators",
 	);
+});
+
+test("a network you are not in has no + beside it", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	await tree().findByRole("link", { name: "iberia-base" });
+	expect(
+		tree().queryByRole("button", { name: "Add component to iberia-base" }),
+	).not.toBeInTheDocument();
 });
 
 test("a type in the tree links to its grid", async () => {
@@ -382,7 +400,7 @@ test("a network that has not run has a play button, which asks before running", 
 	expect(posted).toEqual(["iberia-base"]);
 });
 
-test("the unsaved-changes dot sits inside the name's text, so it takes no width from the name", async () => {
+test("the unsaved-changes dot follows the network's name", async () => {
 	// Arrange
 	arrange();
 	storeDraft(
@@ -402,11 +420,11 @@ test("the unsaved-changes dot sits inside the name's text, so it takes no width 
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Assert
-	const link = await tree().findByRole("link", { name: /^iberia-base/ });
-	expect(link.children).toHaveLength(1);
-	expect(link.firstElementChild).toHaveTextContent(
-		"iberia-base, unsaved changes",
-	);
+	expect(
+		await tree().findByRole("link", {
+			name: "iberia-base, unsaved changes",
+		}),
+	).toBeInTheDocument();
 });
 
 test("a network with unsaved changes asks to save them before running", async () => {
@@ -582,7 +600,7 @@ test("a run in flight in the row offers a stop button, which asks before cancell
 	expect(posted).toEqual(["r-1"]);
 });
 
-test("a long network name wraps in the rail instead of being cut short", async () => {
+test("a long network name stays on one line in the rail, with the whole name as its tooltip", async () => {
 	// Arrange
 	const long = network(
 		"Iberia 2035",
@@ -602,12 +620,13 @@ test("a long network name wraps in the rail instead of being cut short", async (
 	const link = await tree().findByRole("link", {
 		name: "minimum-capacity-factor-with-ramp-limits",
 	});
-	expect(link.className).not.toMatch(/(^| )h-7( |$)/);
-	expect(link.className).toContain("[&>span:last-child]:whitespace-normal!");
+	expect(link).toHaveAttribute(
+		"title",
+		"minimum-capacity-factor-with-ramp-limits",
+	);
 	expect(
-		within(link).getByText("minimum-capacity-factor-with-ramp-limits")
-			.className,
-	).not.toContain("truncate");
+		within(link).getByText("minimum-capacity-factor-with-ramp-limits"),
+	).toHaveClass("truncate");
 });
 
 test("the counts take the draft's creates and deletes in", async () => {
