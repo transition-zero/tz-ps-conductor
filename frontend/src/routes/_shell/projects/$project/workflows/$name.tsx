@@ -30,5 +30,11 @@ export const Route = createFileRoute(
 
 function StoredWorkflowRoute() {
 	const { project, name } = Route.useParams();
-	return <WorkflowEditorPage project={project} name={name} />;
+	return (
+		<WorkflowEditorPage
+			key={`${project}/${name}`}
+			project={project}
+			name={name}
+		/>
+	);
 }

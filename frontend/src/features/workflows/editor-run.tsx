@@ -4,6 +4,7 @@ import {
 	getGetWorkflowRunQueryOptions,
 	useCancelWorkflowRun,
 } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import { toastProblem } from "#/features/forms/problem";
 import { pollWhile } from "#/features/runs/run-status";
 import {
 	isWorkflowRunInFlight,
@@ -40,7 +41,9 @@ export function EditorRunStatus({ run }: { run: WorkflowRun }) {
 									queryKey: editorRunQueryOptions(run.id).queryKey,
 								}),
 							)
-							.catch(() => undefined);
+							.catch((refused: unknown) =>
+								toastProblem(refused, "The run could not be cancelled."),
+							);
 					}}
 				>
 					Cancel run

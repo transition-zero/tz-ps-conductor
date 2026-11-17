@@ -554,7 +554,8 @@ test("the editor marks a node with the status of the run", async () => {
 	renderEditorInRouter({ runId: "run-1" });
 
 	// Assert
-	expect(await screen.findByText("Running")).toBeVisible();
+	const solve = await screen.findByRole("group", { name: /Solve \(solve\)/ });
+	expect(await within(solve).findByText("Running")).toBeVisible();
 });
 
 test("the editor marks no node while the run is of another version", async () => {

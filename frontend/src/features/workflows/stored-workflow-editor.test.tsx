@@ -1,3 +1,4 @@
+import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
 import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import {
@@ -371,4 +372,59 @@ test("a save keeps the edit a modeller makes while it is in flight", async () =>
 		localStorage.getItem(draftKey("Demo", "raise-gas")) ?? "{}",
 	);
 	expect(held.workflow.steps).toHaveLength(2);
+});
+
+test("the stop-after list holds the saved steps and no step inside a loop", async () => {
+	// Arrange
+	const loop: WorkflowNode = {
+		kind: "loop_until",
+		id: "raise-loop",
+		max_passes: 10,
+		on_limit: "stop",
+		body: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+	};
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", "v7", {
+				name: "raise-gas",
+				variables: [],
+				steps: [{ kind: "step", id: "load", step: "workflow.solve" }, loop],
+			}),
+		),
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
+	);
+	localStorage.removeItem(draftKey("Demo", "raise-gas"));
+	await renderWithRouter({ initialLocation: EDITOR });
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog");
+	expect(
+		within(within(dialog).getByRole("combobox", { name: "Stop after" }))
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["The whole workflow", "load", "raise-loop"]);
+});
+
+test("the stop-after list leaves out a step the draft holds and the save does not", async () => {
+	// Arrange
+	await openStored();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a loop" }),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Run" }));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog");
+	expect(
+		within(within(dialog).getByRole("combobox", { name: "Stop after" }))
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["The whole workflow", "solve"]);
 });
