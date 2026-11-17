@@ -126,10 +126,8 @@ def postgresql_server(duckdb_folder: Path) -> Iterator[URL]:
     import duckdb
     from tz_ps_testing.postgresql import build_server_url, run_embedded_server
 
-    with duckdb.connect() as connection:
-        connection.execute(
-            f"SET extension_directory = '{(duckdb_folder / 'extensions').as_posix()}'"
-        )
+    extensions = (duckdb_folder / "extensions").as_posix()
+    with duckdb.connect(config={"extension_directory": extensions}) as connection:
         connection.execute("INSTALL postgres")
     with run_embedded_server() as server:
         yield build_server_url(server)
