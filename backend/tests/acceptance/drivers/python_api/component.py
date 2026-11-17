@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
+
+from tz_ps_composer import DuplicateComponentError, Network, Project
+from tz_ps_composer.dependencies import discover_frameworks
+
+if TYPE_CHECKING:
+    from tz_ps_models import ComponentModel
+
+    from tests.acceptance.drivers.interfaces import RenameRefusal
+
+_TITLE = "acceptance"
+_ERROR_BY_REFUSAL: Mapping[RenameRefusal, type[Exception]] = {
+    "taken": DuplicateComponentError,
+}
+
+
+class PythonComponentDriver:
+    def __init__(self) -> None:
+        # A notebook discovers the frameworks on its first registry read, which the test
+        # process turns off, so a scenario run alone would find no framework.
+        discover_frameworks()
+        self._renamed_in: tuple[str, str] | None = None
+        self._versions_before = 0
+        self._refusal: Exception | None = None
+
+    def has_component(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+    ) -> None:
+        held = _get_network(project, network)
+        held.add_component(component_type, name, **attributes)
+        held.save(title=_TITLE)
+
+    def rename(
+        self, project: str, network: str, component_type: str, name: str, new_name: str
+    ) -> None:
+        self._renamed_in = (project, network)
+        self._versions_before = _count_versions(project, network)
+        held = _get_network(project, network)
+        try:
+            held.update_component_name(component_type, name, new_name)
+        except DuplicateComponentError as refusal:
+            self._refusal = refusal
+            return
+        held.save(title=_TITLE)
+
+    def confirm_present(self, project: str, network: str, component_type: str, name: str) -> None:
+        _get_component(project, network, component_type, name)
+
+    def confirm_absent(self, project: str, network: str, component_type: str, name: str) -> None:
+        found = _get_network(project, network).find_component(component_type, name)
+        if found is not None:
+            raise AssertionError(f"expected no {component_type} {name!r}, found {found!r}")
+
+    def confirm_refers_to(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attribute: str,
+        value: str,
+    ) -> None:
+        found = getattr(_get_component(project, network, component_type, name), attribute)
+        if found != value:
+            raise AssertionError(
+                f"expected {component_type} {name!r} to name {value!r} in {attribute}, "
+                f"found {found!r}"
+            )
+
+    def confirm_no_new_version(self) -> None:
+        if self._renamed_in is None:
+            raise AssertionError("expected a rename, found none")
+        found = _count_versions(*self._renamed_in)
+        if found != self._versions_before:
+            raise AssertionError(f"expected {self._versions_before} versions still, found {found}")
+
+    def confirm_refused(self, reason: RenameRefusal) -> None:
+        expected = _ERROR_BY_REFUSAL.get(reason)
+        if expected is None:
+            raise AssertionError(
+                f"expected a refusal because the name is {reason}, but the "
+                "library refuses no name for that reason"
+            )
+        if not isinstance(self._refusal, expected):
+            raise AssertionError(f"expected {expected.__name__}, found {self._refusal!r}")
+
+
+def _get_network(project: str, network: str) -> Network:
+    return Project.get(project).get_network(network)
+
+
+def _get_component(project: str, network: str, component_type: str, name: str) -> ComponentModel:
+    found = _get_network(project, network).find_component(component_type, name)
+    if found is None:
+        raise AssertionError(f"expected the network to hold {component_type} {name!r}")
+    return found
+
+
+def _count_versions(project: str, network: str) -> int:
+    return len(Project.get(project).list_versions(network))

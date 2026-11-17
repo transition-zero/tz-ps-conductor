@@ -11,28 +11,34 @@ def _parse_values(text: str) -> list[float]:
 
 @given(
     parsers.re(
-        r"a project with a PyPSA dispatch network over (?P<snapshots>\d+) "
-        r"(?:(?P<spacing>[\w-]+) )?snapshots"
-    ),
-    converters={"snapshots": int},
+        r"a project with an empty network(?: over (?P<snapshots>\d+) "
+        r"(?:(?P<spacing>[\w-]+) )?snapshots)?"
+    )
 )
-def _has_dispatch_network(dsl: Dsl, snapshots: int, spacing: str | None) -> None:
-    dsl.project.has_dispatch_network(snapshots, spacing)
-
-
-@given(parsers.re(rf"the network holds {_COMPONENT}"))
-def _has_component(dsl: Dsl, component_type: str, name: str) -> None:
-    dsl.component.has_component(component_type, name)
+def _has_empty_network(dsl: Dsl, snapshots: str | None, spacing: str | None) -> None:
+    dsl.project.has_empty_network(None if snapshots is None else int(snapshots), spacing)
 
 
 @given(
     parsers.re(
-        rf'the network holds {_COMPONENT} on bus "(?P<bus>[^"]+)" with carrier '
-        r'"(?P<carrier>[^"]+)"'
+        rf'the network holds {_COMPONENT}(?: on bus "(?P<bus>[^"]+)")?'
+        r'(?: with carrier "(?P<carrier>[^"]+)")?'
     )
 )
-def _has_component_on_bus(dsl: Dsl, component_type: str, name: str, bus: str, carrier: str) -> None:
+def _has_component(
+    dsl: Dsl, component_type: str, name: str, bus: str | None, carrier: str | None
+) -> None:
     dsl.component.has_component(component_type, name, bus=bus, carrier=carrier)
+
+
+@given(
+    parsers.re(
+        r'the network holds link "(?P<name>[^"]+)" from bus "(?P<bus0>[^"]+)" to bus '
+        r'"(?P<bus1>[^"]+)" and bus "(?P<bus2>[^"]+)"'
+    )
+)
+def _has_link(dsl: Dsl, name: str, bus0: str, bus1: str, bus2: str) -> None:
+    dsl.component.has_link(name, [bus0, bus1, bus2])
 
 
 @given(
@@ -58,16 +64,6 @@ def _rename(dsl: Dsl, component_type: str, name: str, new_name: str) -> None:
 @when(parsers.re(rf"the modeller renames {_COMPONENT} to a name holding a slash"))
 def _rename_to_slashed_name(dsl: Dsl, component_type: str, name: str) -> None:
     dsl.component.rename_to_slashed_name(component_type, name)
-
-
-@then("the rename gives no warnings")
-def _confirm_no_warnings(dsl: Dsl) -> None:
-    dsl.component.confirm_no_warnings()
-
-
-@then("the rename makes a new version of the network")
-def _confirm_new_version(dsl: Dsl) -> None:
-    dsl.component.confirm_new_version()
 
 
 @then("the rename makes no new version of the network")

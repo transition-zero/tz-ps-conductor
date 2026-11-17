@@ -146,8 +146,8 @@ class NetworkDriver(Protocol):
 class ComponentDriver(Protocol):
     """Every check raises AssertionError naming what it expected and what it found.
 
-    A driver keeps what its last rename answered, and the number of versions the network
-    had before it, for the checks that follow."""
+    A driver keeps the refusal of its last rename, and the versions the network held
+    before it, for the checks that follow."""
 
     def has_component(
         self,
@@ -184,11 +184,9 @@ class ComponentDriver(Protocol):
         """The component's ``attribute``, such as ``bus2`` or ``carrier``, names ``value``."""
         ...
 
-    def confirm_no_warnings(self) -> None: ...
-
-    def confirm_new_version(self) -> None: ...
-
-    def confirm_no_new_version(self) -> None: ...
+    def confirm_no_new_version(self) -> None:
+        """The network holds as many versions as before the last rename."""
+        ...
 
     def confirm_refused(self, reason: RenameRefusal) -> None: ...
 

@@ -45,7 +45,7 @@ class NetworkDsl:
         )
 
     def has_demand(self, load: str, values: Sequence[float]) -> None:
-        raise NotImplementedError
+        self._driver.has_series(_COMPONENT_TYPES["load"], load, _SERIES_ATTRIBUTE, values)
 
     def has_constraint(self, name: str, expression: str) -> None:
         self._driver.has_constraint(name, expression)
