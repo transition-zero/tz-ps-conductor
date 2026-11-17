@@ -251,8 +251,6 @@ tz_ps_runner.runner:Runner._dispatch
 tz_ps_runner.solve_run:SolveRun._wait_until_terminal
 tz_ps_runner.worker:_AttemptLog._keep_going
 tz_ps_runner.worker:_report_a_storage_failure
-tz_ps_solver_calliope._custom_constraints:_compile
-tz_ps_solver_calliope._custom_constraints:compile_constraints
 tz_ps_solver_calliope.placement:_place_metadata
 tz_ps_solver_calliope.placement:_place_result
 tz_ps_solver_calliope.placement:place_outputs
