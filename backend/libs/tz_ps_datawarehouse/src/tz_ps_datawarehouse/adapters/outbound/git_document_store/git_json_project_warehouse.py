@@ -246,14 +246,25 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
 
     def create(self, project: ProjectModel) -> ProjectRecord:
         self._finish_every_pending_rename(project.name)
+        while (stored := self._create_unless_a_rename_is_pending(project)) is None:
+            self._finish_every_pending_rename(project.name)
+        logger.info("created project %r", project.name)
+        return stored.build_record(None)
+
+    def _create_unless_a_rename_is_pending(self, project: ProjectModel) -> StoredProject | None:
+        """None, having written nothing, for a rename naming ``project`` stopped since the
+        caller finished the pending ones: its roll-forward would take the new project for
+        its source. Finishing it takes the project locks, so the caller does that above
+        this one."""
         ref = GitJsonProjectWarehouse.build_project_current_ref(
             encode_project_segment(project.name)
         )
-        if _git.find_ref_sha(self._root, ref) is not None:
-            raise_logged(logger, ProjectAlreadyExistsError(project.name))
-        stored = self._commit_project(project, title="Create project", expected=_git.UNBORN)
-        logger.info("created project %r", project.name)
-        return stored.build_record(None)
+        with self._mirror.hold(project.name):
+            if _git_rename.is_a_rename_pending_naming(self._root, project.name):
+                return None
+            if _git.find_ref_sha(self._root, ref) is not None:
+                raise_logged(logger, ProjectAlreadyExistsError(project.name))
+            return self._commit_project(project, title="Create project", expected=_git.UNBORN)
 
     def update(self, project: ProjectModel) -> ProjectRecord:
         self._finish_every_pending_rename(project.name)
