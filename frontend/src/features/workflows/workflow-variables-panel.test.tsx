@@ -1,7 +1,11 @@
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
-import { getListWorkflowVariableTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { useState } from "react";
+import {
+	getListFrameworksMockHandler,
+	getListWorkflowVariableTypesMockHandler,
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { type ReactNode, Suspense, useState } from "react";
 import { expect, test, vi } from "vitest";
+import { framework, frameworkPage } from "#/test/fixtures";
 import {
 	renderWithQuery,
 	screen,
@@ -12,6 +16,12 @@ import {
 import { server } from "#/test/server";
 import { WorkflowVariablesPanel } from "./workflow-variables-panel";
 
+// The panel reads the type catalog the server owns, so every caller gives it a
+// boundary, as the editor page does.
+function HeldBoundary({ children }: { children: ReactNode }) {
+	return <Suspense fallback={<p>Loading</p>}>{children}</Suspense>;
+}
+
 function HeldPanel({
 	first,
 	onChange,
@@ -21,13 +31,15 @@ function HeldPanel({
 }) {
 	const [variables, setVariables] = useState(first);
 	return (
-		<WorkflowVariablesPanel
-			variables={variables}
-			onChange={(next) => {
-				setVariables(next);
-				onChange(next);
-			}}
-		/>
+		<HeldBoundary>
+			<WorkflowVariablesPanel
+				variables={variables}
+				onChange={(next) => {
+					setVariables(next);
+					onChange(next);
+				}}
+			/>
+		</HeldBoundary>
 	);
 }
 
@@ -37,7 +49,7 @@ test("a variable keeps the focus while its name is typed", async () => {
 	renderWithQuery(
 		<HeldPanel first={[{ name: "base", type: "float" }]} onChange={onChange} />,
 	);
-	const name = screen.getByRole("textbox", { name: /name/ });
+	const name = await screen.findByRole("textbox", { name: /name/ });
 	await userEvent.clear(name);
 
 	// Act
@@ -52,7 +64,9 @@ function RestorablePanel({ first }: { first: WorkflowVariable[] }) {
 	const [variables, setVariables] = useState(first);
 	return (
 		<>
-			<WorkflowVariablesPanel variables={variables} onChange={setVariables} />
+			<HeldBoundary>
+				<WorkflowVariablesPanel variables={variables} onChange={setVariables} />
+			</HeldBoundary>
 			<button type="button" onClick={() => setVariables(first)}>
 				Restore
 			</button>
@@ -73,7 +87,7 @@ test("a variable shows the type the caller restores under the same name", async 
 	renderWithQuery(
 		<RestorablePanel first={[{ name: "base", type: "float" }]} />,
 	);
-	await userEvent.click(screen.getByRole("combobox", { name: /type/ }));
+	await userEvent.click(await screen.findByRole("combobox", { name: /type/ }));
 	await userEvent.click(
 		await screen.findByRole("option", { name: "True or false" }),
 	);
@@ -91,7 +105,7 @@ test("a variable added after a removal takes an id no other row holds", async ()
 	// Arrange
 	const warned = vi.spyOn(console, "error").mockImplementation(() => {});
 	renderWithQuery(<HeldPanel first={[]} onChange={vi.fn()} />);
-	const add = screen.getByRole("button", { name: "Add a variable" });
+	const add = await screen.findByRole("button", { name: "Add a variable" });
 	await userEvent.click(add);
 	await userEvent.click(add);
 	const first = screen.getByRole("group", { name: "new_variable" });
@@ -124,13 +138,115 @@ test("a variable's type shows the label the server gives, not the class name", a
 	);
 
 	// Assert
+	// The label is read on its own element, and anchored: a plain string matches a part,
+	// so "Network" would pass while the control still showed "NetworkRef".
 	await waitFor(() =>
-		expect(screen.getByRole("combobox", { name: /type/ })).toHaveTextContent(
-			"Network",
-		),
+		expect(
+			within(screen.getByRole("combobox", { name: /type/ })).getByText(
+				/^Network$/,
+			),
+		).toBeVisible(),
 	);
 	await userEvent.click(screen.getByRole("combobox", { name: /type/ }));
 	expect(
 		(await screen.findAllByRole("option")).map((held) => held.textContent),
 	).toEqual(["Network", "Number"]);
+});
+
+test("a network variable carries the framework the row shows", async () => {
+	// Arrange
+	const onChange = vi.fn();
+	server.use(
+		getListFrameworksMockHandler(frameworkPage([framework("pypsa")])),
+		getListWorkflowVariableTypesMockHandler({
+			items: [
+				{ name: "float", label: "Number" },
+				{ name: "NetworkRef", label: "Network" },
+			],
+		}),
+	);
+	renderWithQuery(
+		<HeldPanel first={[{ name: "base", type: "float" }]} onChange={onChange} />,
+	);
+
+	// Act
+	await userEvent.click(await screen.findByRole("combobox", { name: /type/ }));
+	await userEvent.click(await screen.findByRole("option", { name: "Network" }));
+
+	// Assert
+	// The server refuses a network variable with no framework, so the row names one.
+	await waitFor(() =>
+		expect(onChange).toHaveBeenLastCalledWith([
+			{ name: "base", type: "NetworkRef", framework: "pypsa" },
+		]),
+	);
+	expect(
+		await screen.findByRole("combobox", { name: /framework/ }),
+	).toHaveTextContent("pypsa");
+});
+
+test("a variable that stops naming a network loses its framework", async () => {
+	// Arrange
+	const onChange = vi.fn();
+	server.use(
+		getListFrameworksMockHandler(frameworkPage([framework("pypsa")])),
+		getListWorkflowVariableTypesMockHandler({
+			items: [
+				{ name: "float", label: "Number" },
+				{ name: "NetworkRef", label: "Network" },
+			],
+		}),
+	);
+	renderWithQuery(
+		<HeldPanel
+			first={[{ name: "base", type: "NetworkRef", framework: "pypsa" }]}
+			onChange={onChange}
+		/>,
+	);
+
+	// Act
+	await userEvent.click(await screen.findByRole("combobox", { name: /type/ }));
+	await userEvent.click(await screen.findByRole("option", { name: "Number" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(onChange).toHaveBeenLastCalledWith([
+			{ name: "base", type: "float" },
+		]),
+	);
+	expect(screen.queryByRole("combobox", { name: /framework/ })).toBeNull();
+});
+
+test("a network variable names the framework the modeller picks", async () => {
+	// Arrange
+	const onChange = vi.fn();
+	server.use(
+		getListFrameworksMockHandler(
+			frameworkPage([framework("pypsa"), framework("calliope")]),
+		),
+		getListWorkflowVariableTypesMockHandler({
+			items: [{ name: "NetworkRef", label: "Network" }],
+		}),
+	);
+	renderWithQuery(
+		<HeldPanel
+			first={[{ name: "base", type: "NetworkRef", framework: "pypsa" }]}
+			onChange={onChange}
+		/>,
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("combobox", { name: /framework/ }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "calliope" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(onChange).toHaveBeenLastCalledWith([
+			{ name: "base", type: "NetworkRef", framework: "calliope" },
+		]),
+	);
 });

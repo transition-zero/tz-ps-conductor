@@ -22,12 +22,14 @@ function HeldField({
 	first,
 	onChange,
 	references,
+	refusal,
 	framework,
 }: {
 	type: WorkflowStepValueType;
 	first: unknown;
 	onChange: (value: unknown) => void;
 	references?: readonly string[];
+	refusal?: string;
 	framework?: string;
 }) {
 	const [value, setValue] = useState(first);
@@ -38,6 +40,7 @@ function HeldField({
 			type={type}
 			value={value}
 			references={references}
+			refusal={refusal}
 			framework={framework}
 			onChange={(next) => {
 				setValue(next);
@@ -400,6 +403,23 @@ test("a reference whose variable is gone can still be cleared", async () => {
 
 	// Assert
 	expect(onChange).toHaveBeenLastCalledWith(null);
+});
+
+test("a refused field marks and describes the control that takes focus", async () => {
+	// Arrange and act
+	renderWithQuery(
+		<HeldField
+			type={{ kind: "number", is_optional: false }}
+			first={20}
+			onChange={vi.fn()}
+			refusal="p_nom takes a number above zero"
+		/>,
+	);
+
+	// Assert
+	const box = screen.getByRole("spinbutton", { name: "Held" });
+	expect(box).toBeInvalid();
+	expect(box).toHaveAccessibleDescription(/above zero/);
 });
 
 test("an expression parameter offers the component types of the workflow's framework", async () => {

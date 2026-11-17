@@ -15,6 +15,14 @@ import { AttributeChangesField, ChangeField } from "./step-change-fields";
 import { ExpressionField } from "./step-expression-field";
 import { JsonField } from "./step-json-field";
 
+// The className and the aria-* props FieldControl gives its one child. They belong on the
+// element that takes focus, which is the trigger of a select and the box of an input.
+interface FieldMarks {
+	className?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
+}
+
 const NO_CONTROL =
 	"This server describes the parameter with a type the editor cannot build a control for.";
 const READS_A_NETWORK =
@@ -62,11 +70,17 @@ function StepValueControl({
 	onChange,
 	references,
 	framework,
+	refusal,
+	...marks
 }: StepValueFieldProps & { id: string }) {
+	// FieldControl gives its one child the className and the aria-* props, and they belong
+	// on the element that takes focus, or a refusal marks and describes nothing.
+	void refusal;
 	switch (type.kind) {
 		case "boolean":
 			return (
 				<Checkbox
+					{...marks}
 					id={id}
 					checked={value === true}
 					onCheckedChange={(checked) => onChange(checked === true)}
@@ -76,6 +90,7 @@ function StepValueControl({
 		case "number":
 			return (
 				<Input
+					{...marks}
 					id={id}
 					type="number"
 					step={type.kind === "integer" ? 1 : "any"}
@@ -88,6 +103,7 @@ function StepValueControl({
 		case "enum":
 			return (
 				<EnumControl
+					{...marks}
 					id={id}
 					label={label}
 					values={type.allowed_values ?? []}
@@ -98,6 +114,7 @@ function StepValueControl({
 		case "network_ref":
 			return (
 				<ReferenceControl
+					{...marks}
 					id={id}
 					label={label}
 					names={references ?? []}
@@ -181,7 +198,8 @@ function EnumControl({
 	values,
 	value,
 	onChange,
-}: {
+	...marks
+}: FieldMarks & {
 	id: string;
 	label: string;
 	values: readonly string[];
@@ -193,7 +211,7 @@ function EnumControl({
 			value={typeof value === "string" ? value : null}
 			onValueChange={(next) => next !== null && onChange(next)}
 		>
-			<SelectTrigger aria-label={label} id={id}>
+			<SelectTrigger {...marks} aria-label={label} id={id}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
@@ -270,7 +288,8 @@ function ReferenceControl({
 	isOptional,
 	value,
 	onChange,
-}: {
+	...marks
+}: FieldMarks & {
 	id: string;
 	label: string;
 	names: readonly string[];
@@ -286,7 +305,7 @@ function ReferenceControl({
 			value={held}
 			onValueChange={(next) => next !== null && onChange(readReference(next))}
 		>
-			<SelectTrigger aria-label={label} id={id}>
+			<SelectTrigger {...marks} aria-label={label} id={id}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>

@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { UndoButton, useUndoHistory } from "#/features/components/undo-history";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
@@ -21,6 +23,8 @@ import {
 	PageHeaderTitle,
 	PageSection,
 } from "#/ui/components/page-header";
+import { Skeleton } from "#/ui/components/skeleton";
+import { DocumentRefusal } from "./document-refusal";
 import { DraftVersionBanner } from "./draft-version-banner";
 import { EditorRunStatus, editorRunQueryOptions } from "./editor-run";
 import { RunVersionBanner } from "./run-version-banner";
@@ -59,6 +63,9 @@ import { WorkflowVariablesPanel } from "./workflow-variables-panel";
 // The draft of a workflow the project does not store yet.
 export const NEW_WORKFLOW = "new";
 
+const STALE_CODE =
+	"The check could not run, so this code is the answer to an earlier draft.";
+
 export function WorkflowEditorPage({
 	project,
 	name = NEW_WORKFLOW,
@@ -75,20 +82,26 @@ export function WorkflowEditorPage({
 	runVersionId?: string;
 }) {
 	const isStored = name !== NEW_WORKFLOW;
-	const [startedRunId, setStartedRunId] = useState<string | undefined>(
-		undefined,
-	);
+	const navigate = useNavigate();
+	// The run the editor started, with the version it ran: a node is marked by a run of
+	// another version only when the two are known to match.
+	const [started, setStarted] = useState<WorkflowRun | undefined>(undefined);
 	const [isRunOpen, setRunOpen] = useState(false);
 	const stored = useQuery({
 		...storedWorkflowQueryOptions(project, name),
 		enabled: isStored,
 	});
 	const currentVersionId = stored.data?.version.version_id;
-	const draft =
-		useWorkflowDraft(project, name) ?? buildFirstDraft(name, stored.data);
+	// The first draft is held, not built on each render: a new object would start a check,
+	// whose answer renders again, which would build another object and check for ever.
+	const first = useMemo(
+		() => buildFirstDraft(name, stored.data),
+		[name, stored.data],
+	);
+	const draft = useWorkflowDraft(project, name) ?? first;
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
 	const { data } = useQuery(stepListQueryOptions());
-	const openRunId = startedRunId ?? runId;
+	const openRunId = started?.id ?? runId;
 	const runRead = useQuery(editorRunQueryOptions(openRunId));
 	const nodesRead = useQuery(runNodesQueryOptions(openRunId));
 	const [passes, setPasses] = useState<Record<string, number>>({});
@@ -97,7 +110,11 @@ export function WorkflowEditorPage({
 	// graph on screen is the draft, so the version to compare is the one the draft began on,
 	// never the version the stored workflow has since reached.
 	const openVersionId = draft.baseVersionId;
-	const openRunVersionId = runRead.data?.workflow_version_id ?? runVersionId;
+	const read = runRead.data;
+	const openRunVersionId =
+		read !== undefined && read.id === openRunId
+			? read.workflow_version_id
+			: (started?.workflow_version_id ?? runVersionId);
 	const isRunOfThisVersion =
 		openRunVersionId == null ||
 		openVersionId === undefined ||
@@ -107,15 +124,34 @@ export function WorkflowEditorPage({
 		() => byStepName(data?.items ?? []),
 		[data?.items],
 	);
-	const { check } = useWorkflowCheck(project, draft.workflow);
+	const { check, hasFailed } = useWorkflowCheck(project, draft.workflow);
 	const history = useUndoHistory(
 		`${project}/${name}`,
 		draft,
-		() => readWorkflowDraft(project, name) ?? buildEmptyDraft(name),
+		() => readWorkflowDraft(project, name) ?? first,
 		(held) => writeWorkflowDraft(project, name, held),
 	);
 	const change = (next: WorkflowDraft) =>
 		history.undoable(() => writeWorkflowDraft(project, name, next));
+	// A first save stores the workflow under the name the modeller gave it, so the editor
+	// moves to that workflow's own route: the draft of the new workflow is its draft, and
+	// the next save is a save rather than another create.
+	const keepSaved = (saved: StoredWorkflow) => {
+		// The draft is read again here, not taken from the render that started the save: a
+		// modeller edits while the save is in flight, and those edits are the draft now.
+		// The version is not an edit either, so it goes in without the undo history.
+		const held = readWorkflowDraft(project, name) ?? first;
+		const kept = { ...held, baseVersionId: saved.version.version_id };
+		writeWorkflowDraft(project, saved.name, kept);
+		if (saved.name === name) {
+			return;
+		}
+		writeWorkflowDraft(project, name, undefined);
+		void navigate({
+			to: "/projects/$project/workflows/$name",
+			params: { project, name: saved.name },
+		});
+	};
 	// The code wins, so a place whose node the change removed goes with it.
 	const changeForm = (form: WorkflowForm) =>
 		change({
@@ -150,27 +186,27 @@ export function WorkflowEditorPage({
 						name={isStored ? name : undefined}
 						form={draft.workflow}
 						baseVersionId={draft.baseVersionId}
-						onSaved={(saved) =>
-							change({ ...draft, baseVersionId: saved.version.version_id })
-						}
+						onSaved={(saved) => keepSaved(saved)}
 					/>
 				</PageHeaderActions>
 			</PageHeader>
-			<PageBody className="overflow-hidden">
+			<PageBody className="lg:overflow-hidden">
 				{isStored && (
 					<RunWorkflowDialog
 						project={project}
 						name={name}
 						variables={draft.workflow.variables}
-						stepKeys={listStepKeys(draft.workflow)}
+						stepKeys={listStepKeys(stored.data?.workflow ?? undefined)}
+						earlierRun={runRead.data}
 						open={isRunOpen}
 						onOpenChange={setRunOpen}
 						onStarted={(run) => {
-							setStartedRunId(run.id);
+							setStarted(run);
 							setRunOpen(false);
 						}}
 					/>
 				)}
+				<DocumentRefusal refusal={check?.refusal ?? undefined} />
 				{openRunId !== undefined && (
 					<RunVersionBanner
 						runId={openRunId}
@@ -222,12 +258,14 @@ export function WorkflowEditorPage({
 							Add a loop
 						</Button>
 						<p className="font-medium text-sm">Variables</p>
-						<WorkflowVariablesPanel
-							variables={draft.workflow.variables}
-							onChange={(variables: WorkflowVariable[]) =>
-								changeForm({ ...draft.workflow, variables })
-							}
-						/>
+						<Suspense fallback={<Skeleton className="h-8 w-full" />}>
+							<WorkflowVariablesPanel
+								variables={draft.workflow.variables}
+								onChange={(variables: WorkflowVariable[]) =>
+									changeForm({ ...draft.workflow, variables })
+								}
+							/>
+						</Suspense>
 					</PageSection>
 					<PageSection
 						className="min-h-0"
@@ -241,7 +279,7 @@ export function WorkflowEditorPage({
 							</div>
 						}
 					>
-						<div className="min-h-[20rem] flex-1 rounded-md border">
+						<div className="min-h-[20rem] flex-1 rounded-md border lg:min-h-0">
 							<EditorGraph
 								draft={draft}
 								descriptions={descriptions}
@@ -314,7 +352,10 @@ export function WorkflowEditorPage({
 								}
 							}}
 						/>
-						<WorkflowCode code={check?.code ?? undefined} />
+						<WorkflowCode
+							code={check?.code ?? undefined}
+							hasFailed={hasFailed}
+						/>
 					</PageSection>
 				</div>
 			</PageBody>
@@ -324,13 +365,22 @@ export function WorkflowEditorPage({
 
 /** The code the fluent API writes for the draft, as the check answers it. The modeller
  * reads it and does not edit it: the graph is what they edit. */
-function WorkflowCode({ code }: { code: string | undefined }) {
+function WorkflowCode({
+	code,
+	hasFailed,
+}: {
+	code: string | undefined;
+	hasFailed: boolean;
+}) {
 	if (code === undefined) {
 		return null;
 	}
 	return (
 		<div className="flex flex-col gap-1">
 			<p className="font-medium text-sm">Code</p>
+			{hasFailed && (
+				<p className="text-muted-foreground text-sm">{STALE_CODE}</p>
+			)}
 			<pre className="overflow-x-auto rounded-md border bg-background p-3 text-xs">
 				<code>{code}</code>
 			</pre>
@@ -397,25 +447,14 @@ function buildFirstDraft(
 	return buildStoredDraft(stored, stored.workflow);
 }
 
-/** Every key a run may stop after: each step of the form, and each step of a loop's body
- * under its loop. The run keys of milestone 2 read `loop/pass/step`, and the editor knows
- * no pass before a run, so it names the loop and its steps alone. */
-function listStepKeys(form: WorkflowForm): string[] {
-	const keys: string[] = [];
-	for (const node of form.steps) {
-		if (node.kind === "finished_when") {
-			continue;
-		}
-		keys.push(node.id);
-		if (node.kind === "loop_until") {
-			for (const held of node.body) {
-				if (held.kind !== "finished_when") {
-					keys.push(`${node.id}/${held.id}`);
-				}
-			}
-		}
-	}
-	return keys;
+/** Every key a run may stop after: each step of the form and each loop, and nothing
+ * inside a loop. A key that names a step of a loop's body reads `loop/pass/step`, and the
+ * editor knows no pass before the run starts, so a key of `loop/step` is one the server
+ * refuses. */
+function listStepKeys(form: WorkflowForm | undefined): string[] {
+	return (form?.steps ?? [])
+		.filter((node) => node.kind !== "finished_when")
+		.map((node) => node.id);
 }
 
 function byStepName(
