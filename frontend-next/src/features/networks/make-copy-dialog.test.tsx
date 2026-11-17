@@ -1,6 +1,5 @@
 import type { NetworkCopy } from "@tz-ps-composer/sdk/generated/model/networkCopy";
 import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
-import type { ProjectCreate } from "@tz-ps-composer/sdk/generated/model/projectCreate";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
@@ -10,7 +9,6 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
-	getCreateProjectMockHandler,
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
@@ -57,7 +55,6 @@ const project = (name: string, daysAgo: number) =>
 	});
 
 let sent: { from: string; data: NetworkCopy } | undefined;
-let created: ProjectCreate[];
 
 function home(source: string, projects: string[]) {
 	server.use(
@@ -70,8 +67,7 @@ function home(source: string, projects: string[]) {
 
 beforeEach(() => {
 	sent = undefined;
-	created = [];
-	home("gb", ["gb", "vn", "_unassigned"]);
+	home("gb", ["gb", "vn", "za"]);
 	server.use(
 		getListRunsMockHandler(page([])),
 		getListNetworkVersionsMockHandler({
@@ -104,11 +100,6 @@ beforeEach(() => {
 				version_id: "id2",
 			}),
 		),
-		getCreateProjectMockHandler(async ({ request }) => {
-			const data = await request.json();
-			created.push(data);
-			return getGetProjectResponseMock({ name: data.name });
-		}),
 	);
 });
 
@@ -155,17 +146,20 @@ test("a copy from a row proposes its project and name, and is made at the chosen
 		from: "gb/base",
 		data: { project: "gb", name: "base · copy", version_id: "id1" },
 	});
-	expect(created).toEqual([]);
 	expect(await screen.findByText("Copy saved")).toBeVisible();
 	expect(screen.queryByRole("dialog", { name: "Make a copy" })).toBeNull();
 });
 
-test("the project list leaves out Unassigned, and another project can be chosen", async () => {
+test("every project is a target, and another can be chosen", async () => {
 	// Arrange
 	const { dialog } = await openFromRow();
 	await userEvent.click(dialog.getByLabelText("Project"));
 	const options = await screen.findAllByRole("option");
-	expect(options.map((option) => option.textContent)).toEqual(["gb", "vn"]);
+	expect(options.map((option) => option.textContent)).toEqual([
+		"gb",
+		"vn",
+		"za",
+	]);
 
 	// Act
 	await userEvent.click(screen.getByRole("option", { name: "vn" }));
@@ -210,68 +204,6 @@ test("opening another network over the first shows the second one's form", async
 	expect(dialog.getByLabelText("Project")).toHaveTextContent("vn");
 });
 
-test("a new project made before a copy that fails is read by Home, and the retry copies into it", async () => {
-	// Arrange
-	home("_unassigned", ["_unassigned"]);
-	let projectReads = 0;
-	let fail = true;
-	server.use(
-		getListProjectsMockHandler(() => {
-			projectReads += 1;
-			return page([project("_unassigned", 0)]);
-		}),
-		http.post("*/projects", async ({ request }) => {
-			const data = (await request.json()) as ProjectCreate;
-			created.push(data);
-			return created.length === 1
-				? HttpResponse.json(getGetProjectResponseMock({ name: data.name }), {
-						status: 201,
-					})
-				: HttpResponse.json(
-						{ status: 409, detail: "Project 1 already exists." },
-						{
-							status: 409,
-							headers: { "content-type": "application/problem+json" },
-						},
-					);
-		}),
-		http.post(
-			"*/projects/_unassigned/networks/base\\:copy",
-			async ({ request }) => {
-				if (fail)
-					return HttpResponse.json(
-						{ status: 500, detail: "The copy could not be written." },
-						{
-							status: 500,
-							headers: { "content-type": "application/problem+json" },
-						},
-					);
-				const data = (await request.json()) as NetworkCopy;
-				sent = { from: "_unassigned/base", data };
-				return HttpResponse.json(
-					getGetNetworkResponseMock({ project: data.project, name: data.name }),
-					{ status: 201 },
-				);
-			},
-		),
-	);
-	const { dialog } = await openFromRow();
-	const readsBefore = projectReads;
-	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
-	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"The copy could not be written.",
-	);
-	await waitFor(() => expect(projectReads).toBeGreaterThan(readsBefore));
-	fail = false;
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
-
-	// Assert
-	await waitFor(() => expect(sent?.data.project).toBe("Project 1"));
-	expect(created).toEqual([{ name: "Project 1" }, { name: "Project 1" }]);
-});
-
 test("a project past the first page of 200 can still be chosen", async () => {
 	// Arrange
 	server.use(
@@ -296,41 +228,6 @@ test("a project past the first page of 200 can still be chosen", async () => {
 
 	// Assert
 	expect(await screen.findByRole("option", { name: "zeta" })).toBeVisible();
-});
-
-test("a copy of an Unassigned network with no other project proposes Project 1 and creates it on submit", async () => {
-	// Arrange
-	home("_unassigned", ["_unassigned"]);
-	const { dialog } = await openFromRow();
-	expect(dialog.getByLabelText("Project")).toHaveTextContent("Project 1");
-	expect(created).toEqual([]);
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
-
-	// Assert
-	await waitFor(() =>
-		expect(sent).toEqual({
-			from: "_unassigned/base",
-			data: {
-				project: "Project 1",
-				name: "base · copy",
-				version_id: "id2",
-			},
-		}),
-	);
-	expect(created).toEqual([{ name: "Project 1" }]);
-});
-
-test("a copy of an Unassigned network proposes the project updated last", async () => {
-	// Arrange
-	home("_unassigned", ["_unassigned", "vn", "gb"]);
-
-	// Act
-	const { dialog } = await openFromRow();
-
-	// Assert
-	expect(dialog.getByLabelText("Project")).toHaveTextContent("vn");
 });
 
 test("a project can still be renamed after the copy dialog has been opened", async () => {

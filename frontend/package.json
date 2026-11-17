@@ -63,7 +63,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
     "@faker-js/faker": "^10.6.0",
-    "@playwright/test": "1.65.0",
+    "@playwright/test": "1.65.1",
     "@tanstack/devtools-vite": "latest",
     "@tanstack/react-query-devtools": "^5.107.1",
     "@tanstack/router-cli": "^1.168.0",

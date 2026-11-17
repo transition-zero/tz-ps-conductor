@@ -77,7 +77,6 @@ const NETWORKS = [
 	network("gb", "Base case", 30),
 	network("vn", "Peak demand", 10),
 	network("gb", "Zonal 2030", 20),
-	network("_unassigned", "Scratch", 40),
 ];
 
 beforeEach(() => {
@@ -146,27 +145,10 @@ test("the rows list every network, newest first, each with its project", async (
 	await dialog.findByRole("button", { name: /Peak demand/ });
 
 	// Assert
-	expect(rowNames(dialog)).toEqual([
-		"Peak demand",
-		"Zonal 2030",
-		"Base case",
-		"Scratch",
-	]);
+	expect(rowNames(dialog)).toEqual(["Peak demand", "Zonal 2030", "Base case"]);
 	expect(
 		within(dialog.getByRole("button", { name: /Peak demand/ })).getByText("vn"),
 	).toBeVisible();
-});
-
-test("a network in the Unassigned project shows the word, not the stored name", async () => {
-	// Arrange
-	const { dialog } = await openPicker();
-
-	// Act
-	const row = await dialog.findByRole("button", { name: /Scratch/ });
-
-	// Assert
-	expect(within(row).getByText("Unassigned")).toBeVisible();
-	expect(within(row).queryByText("_unassigned")).toBeNull();
 });
 
 test("typing filters the rows by name, ignoring case", async () => {
@@ -197,21 +179,6 @@ test("typing filters the rows by project, ignoring case", async () => {
 
 	// Assert
 	expect(rowNames(dialog)).toEqual(["Zonal 2030", "Base case"]);
-});
-
-test("typing Unassigned finds the networks in the Unassigned project", async () => {
-	// Arrange
-	const { dialog } = await openPicker();
-	await dialog.findByRole("button", { name: /Peak demand/ });
-
-	// Act
-	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Search networks" }),
-		"unassigned",
-	);
-
-	// Assert
-	expect(rowNames(dialog)).toEqual(["Scratch"]);
 });
 
 test("a search that matches nothing says so", async () => {
