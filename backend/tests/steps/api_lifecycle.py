@@ -512,6 +512,12 @@ def _(lifecycle_context: LifecycleContext, names: str) -> None:
     assert listed == expected, listed
 
 
+@then("the project listing is empty")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert (body["items"], body["total"]) == ([], 0), body
+
+
 @when(parsers.parse('the times of listed project "{name}" are remembered'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     items = _body(lifecycle_context)["items"]

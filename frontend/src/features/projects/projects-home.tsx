@@ -1,13 +1,11 @@
 import {
 	type QueryClient,
-	useQuery,
 	useSuspenseQueries,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { cn } from "cn";
 import {
 	ImportNetworkButton,
 	NewNetworkButton,
@@ -36,16 +34,8 @@ import {
 } from "#/ui/components/page-header";
 import { NewProjectButton } from "./new-project-dialog";
 import { FIRST_PROJECTS_PAGE, laterProjectPages } from "./project-pages";
-import {
-	isReservedProject,
-	projectLabel,
-	RESERVED_PROJECT_DESCRIPTION,
-	reservedNetworksQueryOptions,
-	shownProjectNames,
-} from "./reserved-project";
 
 export function loadProjectsHome(queryClient: QueryClient) {
-	void queryClient.prefetchQuery(reservedNetworksQueryOptions());
 	return queryClient.ensureQueryData(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
@@ -55,17 +45,13 @@ function ProjectNameCell({ data }: DataGridCellProps<Project>) {
 	if (data === undefined) {
 		return null;
 	}
-	const reserved = isReservedProject(data.name);
 	return (
 		<Link
 			to="/projects/$project"
 			params={{ project: data.name }}
-			className={cn(
-				"hover:underline",
-				reserved ? "text-muted-foreground italic" : "font-medium",
-			)}
+			className="font-medium hover:underline"
 		>
-			{projectLabel(data.name)}
+			{data.name}
 		</Link>
 	);
 }
@@ -74,7 +60,7 @@ const COLUMNS: DataGridColumn<Project>[] = [
 	{
 		colId: "name",
 		headerName: "Name",
-		valueGetter: ({ data }) => (data ? projectLabel(data.name) : ""),
+		valueGetter: ({ data }) => data?.name ?? "",
 		cellRenderer: ProjectNameCell,
 		filter: "text",
 		flex: 1,
@@ -82,10 +68,7 @@ const COLUMNS: DataGridColumn<Project>[] = [
 	{
 		colId: "description",
 		headerName: "Description",
-		valueGetter: ({ data }) =>
-			data && isReservedProject(data.name)
-				? RESERVED_PROJECT_DESCRIPTION
-				: (data?.description ?? ""),
+		valueGetter: ({ data }) => data?.description ?? "",
 		valueFormatter: ({ value }) => value || "No description",
 		cellClass: "text-muted-foreground",
 		filter: "text",
@@ -115,21 +98,13 @@ const COLUMNS: DataGridColumn<Project>[] = [
 
 const projectId = (project: Project) => project.name;
 
-const isReserved = (project: Project) => isReservedProject(project.name);
-
 export function ProjectsHome() {
 	const navigate = useNavigate();
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
 	const listed = useSuspenseQueries(laterProjectPages(first));
-	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
-	const shown = shownProjectNames(
-		listed.map((project) => project.name),
-		unassigned,
-	);
-	const projects = listed.filter((project) => shown.includes(project.name));
-	const count = projects.length;
+	const count = listed.length;
 	const empty = count === 0;
 
 	return (
@@ -165,9 +140,8 @@ export function ProjectsHome() {
 				<DataGrid
 					aria-label="Projects"
 					columns={COLUMNS}
-					rows={projects}
+					rows={listed}
 					rowId={projectId}
-					first={isReserved}
 					onRowOpen={(project) =>
 						navigate({
 							to: "/projects/$project",

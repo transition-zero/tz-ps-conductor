@@ -10,7 +10,6 @@ import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { nameInUse, nextNewName } from "#/features/forms/names";
 import { track } from "#/features/product-tips/track";
-import { projectLabel } from "#/features/projects/reserved-project";
 
 export type CopyField = "project" | "name" | "description";
 
@@ -67,9 +66,7 @@ export function useCopyNetworkInto() {
 					}),
 				),
 			);
-			toast.success(
-				`Created ${created.name} in ${projectLabel(created.project)}.`,
-			);
+			toast.success(`Created ${created.name} in ${created.project}.`);
 			onDone();
 			await navigate({
 				to: "/projects/$project/networks/$name",
