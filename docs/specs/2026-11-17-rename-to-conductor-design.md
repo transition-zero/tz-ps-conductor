@@ -3,6 +3,8 @@
 Date: 2026-11-17
 Issue: 2221
 
+The decisions (1–20) are recorded on epic #2221.
+
 ## Goal and scope
 
 Rename the app from Composer ("TZ Power System Composer") to **Conductor**, in all three
@@ -18,7 +20,7 @@ places the name lives:
 3. **Names that are stored or published:** environment variables, the desktop app's
    identity and data folders, the default storage root, the durable runner's app name,
    log file names, browser storage, the run log's source value and the PyPSA file
-   metadata key. Each has its own migration, set out under Decisions.
+   metadata key. Each has its own migration, set out under Decisions on epic #2221.
 
 **Out of scope:** renaming the GitHub repository. That comes later, and with it the update
 check's `REPOSITORY` (`backend/src/tz_ps_composer/update_check.py:23`), electron-builder's
@@ -107,7 +109,7 @@ little. Where a break would lose a user's data, the design migrates it.
 | The desktop copies old userData, skipping `Singleton*`, and keeps its port | `desktop/tests` against a fake appData folder, including an interrupted copy |
 | The desktop refuses to copy while the old app runs | A `desktop/tests` case with a live old single-instance lock |
 | A packaged app keeps the old app's drafts and remembered columns | The packaged desktop check in `desktop.yml`, seeded with an old profile |
-| A Windows install upgrades the old app in place | A packaged upgrade check in `desktop.yml` (if decision 15 is A) |
+| A Windows install upgrades the old app in place | A packaged upgrade check in `desktop.yml` |
 | Stored run log lines with source `composer` read back as `conductor` | A run store contract test on SQLite and PostgreSQL |
 | An `.nc` file exported before the rename keeps its constraints and timestep flag on import | An import test with a fixture file carrying the `composer` meta key, and one carrying both keys |
 | A new backend and an old one cannot both hold one root, whichever starts first | Child-process tests: an old-style holder of `composer.lock` refuses a new start; a new holder refuses an old-style start; a failed second lock releases the first |

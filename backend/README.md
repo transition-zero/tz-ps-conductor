@@ -1,6 +1,6 @@
 # Backend
 
-Backend for the Conductor.
+Backend for Conductor.
 
 ## Requirements
 
