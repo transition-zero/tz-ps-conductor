@@ -224,8 +224,20 @@ class ImportDriver(Protocol):
 class RunDriver(Protocol):
     """Every check raises AssertionError naming what it expected and what it found.
 
-    A driver holds one scenario's run: ``solve`` names the network, and every later call
-    reads that run."""
+    A driver holds one scenario's run: ``solve`` or ``submit`` names the network, and every
+    later call reads that run."""
+
+    def has_solver_reporting(
+        self, snapshots: Sequence[str], outputs: Mapping[SeriesKey, Sequence[float]]
+    ) -> None:
+        """The solver solves nothing for the next run, and reports ``outputs`` at each of
+        ``snapshots``."""
+        ...
+
+    def has_solver_solving_until_cancelled(self) -> None:
+        """The solver solves nothing for the next run, and ends it only when it is
+        cancelled."""
+        ...
 
     def solve(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
@@ -234,7 +246,21 @@ class RunDriver(Protocol):
         ``confirm_solve_refused``, not raised."""
         ...
 
-    def confirm_succeeded(self) -> None: ...
+    def submit(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
+        """Returns once the run is submitted, without waiting for it to end."""
+        ...
+
+    def cancel(self) -> None: ...
+
+    def confirm_succeeded(self) -> None:
+        """Waits until the run ends."""
+        ...
+
+    def confirm_cancelled(self) -> None:
+        """Waits until the run ends."""
+        ...
 
     def confirm_objective_matches_reference(self, objective: float) -> None: ...
 

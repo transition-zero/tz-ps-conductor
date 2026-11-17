@@ -44,6 +44,25 @@ class PythonRunDriver:
         self._run: SolveRun | None = None
         self._refusal: InvalidSnapshotWeightingsError | None = None
 
+    def has_solver_reporting(
+        self, snapshots: Sequence[str], outputs: Mapping[SeriesKey, Sequence[float]]
+    ) -> None:
+        raise NotImplementedError
+
+    def has_solver_solving_until_cancelled(self) -> None:
+        raise NotImplementedError
+
+    def submit(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
+        raise NotImplementedError
+
+    def cancel(self) -> None:
+        raise NotImplementedError
+
+    def confirm_cancelled(self) -> None:
+        raise NotImplementedError
+
     def solve(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:

@@ -36,6 +36,25 @@ class HttpRunDriver(HttpDriver):
         self._results: dict[str, Any] | None = None
         self._network_path = ""
 
+    def has_solver_reporting(
+        self, snapshots: Sequence[str], outputs: Mapping[SeriesKey, Sequence[float]]
+    ) -> None:
+        raise NotImplementedError
+
+    def has_solver_solving_until_cancelled(self) -> None:
+        raise NotImplementedError
+
+    def submit(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
+        raise NotImplementedError
+
+    def cancel(self) -> None:
+        raise NotImplementedError
+
+    def confirm_cancelled(self) -> None:
+        raise NotImplementedError
+
     def solve(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:

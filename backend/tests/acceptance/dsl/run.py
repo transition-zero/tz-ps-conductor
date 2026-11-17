@@ -86,8 +86,26 @@ class RunDsl:
             {**_get_solver_params(self._framework), **held},
         )
 
+    def has_solver_reporting(self, component: str, dispatch: float) -> None:
+        raise NotImplementedError
+
+    def has_solver_solving_until_cancelled(self) -> None:
+        raise NotImplementedError
+
+    def submit(self) -> None:
+        raise NotImplementedError
+
+    def cancel(self) -> None:
+        raise NotImplementedError
+
     def confirm_succeeded(self) -> None:
         self._driver.confirm_succeeded()
+
+    def confirm_dispatch(self, component: str, dispatch: float) -> None:
+        raise NotImplementedError
+
+    def confirm_cancelled(self) -> None:
+        raise NotImplementedError
 
     def confirm_objective_matches_reference(
         self, template: str, constraints: Sequence[str] = ()
