@@ -149,8 +149,6 @@ tz_ps_datawarehouse.warehouse:ProjectWarehouse.exists
 tz_ps_durable_runner.runtime:_dbos_config
 tz_ps_durable_runner.runtime:_register_queues
 tz_ps_durable_runner.runtime:_wait_or_record_exhausted
-tz_ps_durable_runner.sweep:_rerun_import
-tz_ps_durable_runner.sweep:_sweep_import
 tz_ps_http.__main__:main
 tz_ps_http.app:Problem.build_handler.handle
 tz_ps_http.app:Problem.respond
@@ -253,8 +251,6 @@ tz_ps_runner.runner:Runner._dispatch
 tz_ps_runner.solve_run:SolveRun._wait_until_terminal
 tz_ps_runner.worker:_AttemptLog._keep_going
 tz_ps_runner.worker:_report_a_storage_failure
-tz_ps_solver_calliope._custom_constraints:_compile
-tz_ps_solver_calliope._custom_constraints:compile_constraints
 tz_ps_solver_calliope.placement:_place_metadata
 tz_ps_solver_calliope.placement:_place_result
 tz_ps_solver_calliope.placement:place_outputs

@@ -15,7 +15,7 @@ from tz_ps_ports import (
     NetworkLoadError,
 )
 
-from tz_ps_composer.errors import UnknownFileFormatError
+from tz_ps_composer.errors import UnknownExportFormatError, UnknownFileFormatError
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +83,20 @@ def get_importable_format(formats: Iterable[NetworkFileFormat], slug: str) -> Ne
 
 def can_export(file_format: NetworkFileFormat) -> bool:
     return isinstance(file_format, NetworkFileWriter)
+
+
+def get_exportable_format(
+    formats: Iterable[NetworkFileFormat], slug: str, framework_name: str
+) -> NetworkFileWriter:
+    """Raises ``UnknownExportFormatError`` for a slug that no writer of the framework has."""
+    for found in formats:
+        if (
+            found.format == slug
+            and isinstance(found, NetworkFileWriter)
+            and is_of_framework(found, framework_name)
+        ):
+            return found
+    raise UnknownExportFormatError(slug, framework_name)
 
 
 def is_of_framework(file_format: NetworkFileFormat, framework_name: str) -> bool:

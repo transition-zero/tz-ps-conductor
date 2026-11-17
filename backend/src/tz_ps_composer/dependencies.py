@@ -13,11 +13,12 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import TypeVar, cast
+from typing import TYPE_CHECKING, TypeVar, cast
 
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
+    ExportStore,
     ImportStore,
     Persistence,
     StorageConfig,
@@ -26,6 +27,7 @@ from tz_ps_datawarehouse import (
     WorkflowRunStore,
 )
 from tz_ps_durable_runner import (
+    DbosExportExecutor,
     DbosImportExecutor,
     DbosWorkflowRunExecutor,
     DurableConfig,
@@ -36,6 +38,7 @@ from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
 from tz_ps_ports import (
+    ExportExecutor,
     ImportExecutor,
     ImportSteps,
     MeasuresWritten,
@@ -47,6 +50,7 @@ from tz_ps_ports import (
     WorkflowRuns,
 )
 from tz_ps_runner import (
+    LocalProcessExporter,
     LocalProcessSolver,
     Runner,
     SolveProcessSettings,
@@ -68,6 +72,7 @@ from tz_ps_composer.durability import (
     stop_durable_runner,
 )
 from tz_ps_composer.errors import InvalidConfigError
+from tz_ps_composer.export_space import ExportSpace
 from tz_ps_composer.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_composer.network_file_formats import discover_network_file_formats
@@ -75,6 +80,9 @@ from tz_ps_composer.root_lock import RootLock
 from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
 from tz_ps_composer.visible_memory import read_visible_memory_bytes
+
+if TYPE_CHECKING:
+    from tz_ps_composer.network_exports import NetworkExports
 
 logger = logging.getLogger(__name__)
 
@@ -312,6 +320,10 @@ def get_import_store() -> ImportStore:
     return get_persistence().import_store
 
 
+def get_export_store() -> ExportStore:
+    return get_persistence().export_store
+
+
 def get_workflow_run_store() -> WorkflowRunStore:
     return get_persistence().workflow_run_store
 
@@ -331,6 +343,16 @@ def get_import_executor() -> ImportExecutor:
     # The executor enqueues into the durable runtime, which only get_runner() starts.
     get_runner()
     return DbosImportExecutor(get_import_store())
+
+
+def get_export_executor() -> ExportExecutor:
+    # The executor enqueues into the durable runtime, which only get_runner() starts.
+    get_runner()
+    return DbosExportExecutor(get_export_store())
+
+
+def get_export_space() -> ExportSpace:
+    return ExportSpace(get_object_store())
 
 
 def clear_dependencies() -> None:
@@ -393,12 +415,14 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
 
 
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
-    # Imported here because solve_process imports this module.
+    # Imported here because both modules import this one.
+    from tz_ps_composer.export_process import build_prepared_export
     from tz_ps_composer.solve_process import build_prepared_measures, build_prepared_solve
 
     return SolveProcessSettings(
         build_prepared_solve=functools.partial(build_prepared_solve, storage),
         build_prepared_measures=functools.partial(build_prepared_measures, storage),
+        build_prepared_export=functools.partial(build_prepared_export, storage),
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
         memory_limit_bytes=build_memory_limits().solve_memory_limit_bytes,
         poll_seconds=get_config(DurableConfig).cancel_poll_seconds,
@@ -435,6 +459,9 @@ def _build_durable_runner_dependencies(
         config=config,
         imports=_build_import_steps(),
         import_store=get_import_store(),
+        exports=build_network_exports(DbosExportExecutor(get_export_store())),
+        export_store=get_export_store(),
+        export_space=get_export_space(),
         workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
@@ -460,6 +487,22 @@ def _build_import_steps() -> ImportSteps:
         store=store,
         staging=get_import_staging_space(),
         executor=DbosImportExecutor(store),
+    )
+
+
+def build_network_exports(executor: ExportExecutor) -> NetworkExports:
+    # Imported here because project.py, which NetworkExports builds on, imports this module.
+    from tz_ps_composer.network_exports import NetworkExports
+    from tz_ps_composer.project import Project
+
+    return NetworkExports(
+        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        networks=get_warehouse().networks,
+        store=get_export_store(),
+        space=get_export_space(),
+        formats=get_network_file_formats(),
+        exporter=LocalProcessExporter(build_solve_process_settings(get_config(StorageConfig))),
+        executor=executor,
     )
 
 

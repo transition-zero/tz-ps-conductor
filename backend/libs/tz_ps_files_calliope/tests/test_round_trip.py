@@ -1,20 +1,16 @@
-"""A network exported by ``build_model_definition`` and read by ``calliope.read_dict`` must
-hold the inputs Calliope itself would hold for the same model."""
+"""A network exported by ``build_model_definition`` and built by ``build_calliope_model``
+must hold the inputs Calliope itself would hold for the same model."""
 
 from __future__ import annotations
 
-import importlib.util
-import tempfile
-from collections.abc import Iterator
-from pathlib import Path
+from collections.abc import Callable, Iterator
+from dataclasses import replace
 
 import pandas as pd
 import pytest
 import xarray as xr
-import yaml
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
 from tz_ps_models import NetworkModel
-from tz_ps_models.parameter import ValueKind
 from tz_ps_testing.paths import BACKEND
 
 from tz_ps_composer.dependencies import clear_dependencies
@@ -22,10 +18,6 @@ from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
-
-pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
-)
 
 # Every fixture the reader accepts; bad_label is refused by design.
 _IN_SCOPE = (
@@ -39,26 +31,14 @@ _IN_SCOPE = (
 
 _TIMESTEPS = [f"2005-01-01 {hour:02d}:00:00" for hour in range(4)]
 
+BuildSeriesFrames = Callable[[NetworkModel], dict[SeriesKey, pd.DataFrame]]
+
 
 @pytest.fixture(autouse=True)
 def _release_the_ambient_dependencies() -> Iterator[None]:
     """A save opens the process warehouse under this test's home."""
     yield
     clear_dependencies()
-
-
-def _build_series_frames(model: NetworkModel) -> dict[SeriesKey, pd.DataFrame]:
-    """The network's series as the solver reads them from a handover: one frame per type
-    and attribute, a column per component."""
-    columns: dict[SeriesKey, dict[str, list[float]]] = {}
-    for component in model.components:
-        for parameter in component.parameters:
-            if parameter.value_kind is ValueKind.SERIES:
-                key = (component.component_type, parameter.attribute)
-                columns.setdefault(key, {})[component.name] = [
-                    float(value) for value in parameter.values
-                ]
-    return {key: pd.DataFrame(held, index=list(model.timesteps)) for key, held in columns.items()}
 
 
 def _import(fixture: str) -> Network:
@@ -71,25 +51,18 @@ def _save_and_load(network: Network) -> Network:
     return project.get_network(network.name)
 
 
-def _export(network: Network) -> CalliopeModelDefinition:
-    return build_model_definition(network.model, _build_series_frames(network.model))
+def _export(network: Network, build_series_frames: BuildSeriesFrames) -> CalliopeModelDefinition:
+    return build_model_definition(network.model, build_series_frames(network.model))
 
 
 def _read_inputs(exported: CalliopeModelDefinition, *, reverse: bool = False) -> xr.Dataset:
-    import calliope.model
+    from tz_ps_files_calliope.calliope_model import build_calliope_model
 
-    definition = dict(exported.definition)
     if reverse:
+        definition = dict(exported.definition)
         definition["data_tables"] = dict(reversed(definition["data_tables"].items()))
-    with tempfile.TemporaryDirectory() as directory:
-        for relative, content in exported.math_files.items():
-            path = Path(directory) / relative
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(yaml.safe_dump(dict(content)), encoding="utf-8")
-        model = calliope.model.read_dict(
-            definition, data_table_dfs=exported.data_tables, definition_path=directory
-        )
-    inputs: xr.Dataset = model.inputs
+        exported = replace(exported, definition=definition)
+    inputs: xr.Dataset = build_calliope_model(exported).inputs
     return inputs
 
 
@@ -130,12 +103,14 @@ def _list_differences(expected: xr.Dataset, actual: xr.Dataset) -> list[str]:
         ("transmission_only_outputs", True),
     ],
 )
-def test_inputs_equal_after_broadcasting(fixture: str, saved: bool) -> None:
+def test_inputs_equal_after_broadcasting(
+    fixture: str, saved: bool, build_series_frames: BuildSeriesFrames
+) -> None:
     network = _import(fixture)
     if saved:
         network = _save_and_load(network)
 
-    rebuilt = _read_inputs(_export(network))
+    rebuilt = _read_inputs(_export(network, build_series_frames))
 
     assert _list_differences(_read_original(fixture), rebuilt) == []
 
@@ -170,21 +145,25 @@ def _list_shared_coordinates(exported: CalliopeModelDefinition) -> list[str]:
 
 
 @pytest.mark.parametrize("fixture", [*_IN_SCOPE, "node_override"])
-def test_no_two_tables_set_one_coordinate(fixture: str) -> None:
+def test_no_two_tables_set_one_coordinate(
+    fixture: str, build_series_frames: BuildSeriesFrames
+) -> None:
     if fixture == "node_override":
         network = _build_override({"flow_cap_max": 100.0}, {"flow_cap_max": 50.0})
     else:
         network = _import(fixture)
 
-    exported = _export(network)
+    exported = _export(network, build_series_frames)
 
     assert _list_shared_coordinates(exported) == []
     assert any(True for _ in _list_rows(exported))
 
 
 @pytest.mark.parametrize("fixture", _IN_SCOPE)
-def test_shuffling_table_order_leaves_inputs_unchanged(fixture: str) -> None:
-    exported = _export(_import(fixture))
+def test_shuffling_table_order_leaves_inputs_unchanged(
+    fixture: str, build_series_frames: BuildSeriesFrames
+) -> None:
+    exported = _export(_import(fixture), build_series_frames)
 
     assert _list_differences(_read_inputs(exported), _read_inputs(exported, reverse=True)) == []
 
@@ -242,8 +221,9 @@ def test_a_node_override_exports_in_either_table_order(
     reverse: bool,
     region1: dict[str, float],
     region2: dict[str, float],
+    build_series_frames: BuildSeriesFrames,
 ) -> None:
-    exported = _export(_build_override(tech_value, node_value))
+    exported = _export(_build_override(tech_value, node_value), build_series_frames)
 
     inputs = _read_inputs(exported, reverse=reverse)
 

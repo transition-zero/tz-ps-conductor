@@ -117,6 +117,16 @@ class NetworkNotSolvedError(ComposerError):
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
 
 
+class NetworkNotSavedError(ComposerError):
+    def __init__(self, project: str, name: str) -> None:
+        super().__init__(
+            f"network {name!r} in project {project!r} has never been saved, so it holds no "
+            "version; save it first"
+        )
+        self.project = project
+        self.name = name
+
+
 class UnsupportedImportFileError(ComposerError):
     """An uploaded file whose name does not end as the format it names does.
     ``file_name`` is the name the client sent."""
@@ -131,6 +141,33 @@ class UnknownFileFormatError(ComposerError):
     def __init__(self, file_format: str) -> None:
         super().__init__(f"this server cannot import network files in the format {file_format!r}")
         self.file_format = file_format
+
+
+class UnknownExportFormatError(ComposerError):
+    """Published under the problem slug of ``UnknownFileFormatError``."""
+
+    def __init__(self, file_format: str, framework: str) -> None:
+        super().__init__(
+            f"this server cannot export a {framework} network in the format {file_format!r}"
+        )
+        self.file_format = file_format
+        self.framework = framework
+
+
+class ExportNotSucceededError(ComposerError):
+    def __init__(self, export_id: str, status: str) -> None:
+        super().__init__(f"export {export_id!r} is {status}, so it has no file")
+        self.export_id = export_id
+        self.status = status
+
+
+class ExportFileGoneError(ComposerError):
+    def __init__(self, export_id: str) -> None:
+        super().__init__(
+            f"the file of export {export_id!r} is gone: a download or a restart of the server "
+            "deleted it; export the version again"
+        )
+        self.export_id = export_id
 
 
 class FileTooLargeError(ComposerError):
