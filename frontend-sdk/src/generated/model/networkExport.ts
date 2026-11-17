@@ -80,7 +80,7 @@ export interface NetworkExport {
      */
   started_at?: string | null;
   /**
-     * When the export succeeded or failed. Null until it does. An export that failed before it started has this and no `started_at`.
+     * When the export succeeded, failed or was cancelled. Null until it does. An export that failed or was cancelled before it started has this and no `started_at`.
      * @nullable
      */
   finished_at?: string | null;

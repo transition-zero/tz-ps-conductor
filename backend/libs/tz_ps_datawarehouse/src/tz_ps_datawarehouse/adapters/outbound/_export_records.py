@@ -39,6 +39,13 @@ def build_export(row: Row[Any]) -> NetworkExport:
 def build_refused_outcome_result(recorded: NetworkExport, outcome: ExportOutcome) -> RecordResult:
     if outcome.status is recorded.status:
         return RecordResult.DUPLICATE
+    if recorded.status is ExportStatus.CANCELLED:
+        logger.info(
+            "export %r was cancelled; its %s outcome is dropped",
+            recorded.export_id,
+            outcome.status.value,
+        )
+        return RecordResult.CANCELLED
     logger.error(
         "conflicting outcome for export %r: recorded %s, refused %s",
         recorded.export_id,

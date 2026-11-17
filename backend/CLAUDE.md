@@ -795,6 +795,7 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
 - **An export's objects are deleted by an action, never by a clock:** its input when the
   outcome is recorded, and every object of each ended export by the start-up sweep
   (`discard_ended_export_objects`), which runs before the durable runtime starts.
+- **A cancel is recorded before its workflow is cancelled,** as a run's is.
 
 ### Results
 

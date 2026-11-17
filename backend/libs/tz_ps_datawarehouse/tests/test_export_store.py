@@ -136,6 +136,88 @@ def test_a_late_start_does_not_reopen_a_finished_export(export_store: ExportStor
     assert export_store.get(export_id).status is ExportStatus.FAILED
 
 
+@pytest.mark.parametrize("start", [True, False], ids=["running", "queued"])
+def test_a_cancelled_export_reads_cancelled_with_no_outcome(
+    export_store: ExportStore, start: bool
+) -> None:
+    # Arrange
+    export_id = _submit(export_store)
+    if start:
+        export_store.mark_running(export_id)
+
+    # Act
+    status = export_store.mark_cancelled(export_id)
+
+    # Assert
+    exported = export_store.get(export_id)
+    assert (status, exported.status) == (ExportStatus.CANCELLED, ExportStatus.CANCELLED)
+    assert exported.outcome is None and exported.finished_at is not None
+
+
+def test_cancelling_a_cancelled_export_changes_nothing(export_store: ExportStore) -> None:
+    # Arrange
+    export_id = _submit(export_store)
+    export_store.mark_cancelled(export_id)
+    first = export_store.get(export_id).finished_at
+
+    # Act
+    status = export_store.mark_cancelled(export_id)
+
+    # Assert
+    assert status is ExportStatus.CANCELLED
+    assert export_store.get(export_id).finished_at == first
+
+
+def test_a_finished_export_is_not_cancelled(export_store: ExportStore) -> None:
+    # Arrange
+    export_id = _submit(export_store)
+    export_store.record_outcome(export_id, _SUCCEEDED)
+
+    # Act
+    status = export_store.mark_cancelled(export_id)
+
+    # Assert
+    assert status is ExportStatus.SUCCEEDED
+    assert export_store.get(export_id).outcome == _SUCCEEDED
+
+
+def test_an_outcome_recorded_after_a_cancel_is_dropped(export_store: ExportStore) -> None:
+    # Arrange
+    export_id = _submit(export_store)
+    export_store.mark_running(export_id)
+    export_store.mark_cancelled(export_id)
+
+    # Act
+    result = export_store.record_outcome(export_id, _SUCCEEDED)
+
+    # Assert
+    exported = export_store.get(export_id)
+    assert result is RecordResult.CANCELLED
+    assert (exported.status, exported.outcome) == (ExportStatus.CANCELLED, None)
+
+
+def test_a_late_start_does_not_reopen_a_cancelled_export(export_store: ExportStore) -> None:
+    # Arrange
+    export_id = _submit(export_store)
+    export_store.mark_cancelled(export_id)
+
+    # Act
+    status = export_store.mark_running(export_id)
+
+    # Assert
+    assert status is ExportStatus.CANCELLED
+    assert export_store.get(export_id).started_at is None
+
+
+def test_a_cancelled_export_is_no_pending_dispatch(export_store: ExportStore) -> None:
+    # Arrange
+    export_id = _submit(export_store)
+    export_store.mark_cancelled(export_id)
+
+    # Act / Assert
+    assert export_store.list_pending_dispatches() == []
+
+
 def test_only_the_first_dispatch_claims_an_export(export_store: ExportStore) -> None:
     # Arrange
     export_id = _submit(export_store)
@@ -236,11 +318,19 @@ def test_the_pending_dispatches_are_the_exports_with_no_outcome_in_submission_or
     [
         lambda export_store: export_store.get("nope"),
         lambda export_store: export_store.mark_running("nope"),
+        lambda export_store: export_store.mark_cancelled("nope"),
         lambda export_store: export_store.record_outcome("nope", _SUCCEEDED),
         lambda export_store: export_store.record_dispatch("nope", "workflow-1"),
         lambda export_store: export_store.record_redispatch("nope", "workflow-1", "workflow-2"),
     ],
-    ids=["get", "mark_running", "record_outcome", "record_dispatch", "record_redispatch"],
+    ids=[
+        "get",
+        "mark_running",
+        "mark_cancelled",
+        "record_outcome",
+        "record_dispatch",
+        "record_redispatch",
+    ],
 )
 def test_a_call_naming_an_export_nobody_submitted_is_refused(
     export_store: ExportStore, write: Callable[[ExportStore], object]

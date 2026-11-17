@@ -45,18 +45,21 @@ class ExportSteps:
         self.written: list[str] = []
         self.recorded: list[str] = []
         self.fails = False
+        self.stops_for_a_cancel = False
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def mark_running(self, export_id: str) -> None:
-        self._store.mark_running(export_id)
+    def mark_running(self, export_id: str) -> ExportStatus:
+        return self._store.mark_running(export_id)
 
-    def write_export_file(self, export_id: str) -> ExportOutcome:
+    def write_export_file(self, export_id: str) -> ExportOutcome | None:
         self.written.append(export_id)
         self.started.set()
         self.release.wait(timeout=_TIMEOUT_SECONDS)
         if self.fails:
             raise RuntimeError("the write step broke")
+        if self.stops_for_a_cancel:
+            return None
         return ExportOutcome.build_success(_FILE_KEY)
 
     def record_outcome(self, export_id: str, outcome: ExportOutcome) -> None:
@@ -99,6 +102,16 @@ def _wait_for_the_outcome(store: ExportStore, export_id: str) -> None:
     assert store.get(export_id).outcome is not None, f"export {export_id!r} has no outcome"
 
 
+def _wait_for_the_workflow_to_succeed(workflow_id: str) -> None:
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        status = DBOS.get_workflow_status(workflow_id)
+        if status is not None and status.status == WorkflowStatusString.SUCCESS.value:
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"workflow {workflow_id!r} did not end in SUCCESS")
+
+
 def _wait_for_the_workflow_to_fail(workflow_id: str) -> None:
     deadline = time.monotonic() + _TIMEOUT_SECONDS
     while time.monotonic() < deadline:
@@ -126,6 +139,104 @@ def test_a_submitted_export_runs_each_step_and_records_its_file(
     assert exported.outcome == ExportOutcome.build_success(_FILE_KEY)
     assert exported.started_at is not None and exported.workflow_id is not None
     assert (export_steps.written, export_steps.recorded) == ([export_id], [export_id])
+
+
+def test_an_export_cancelled_before_it_starts_writes_nothing(
+    exports: ExportStore, export_steps: ExportSteps
+) -> None:
+    # Arrange
+    export_id = _submit_export(exports)
+    exports.mark_cancelled(export_id)
+    export_steps.release.set()
+
+    # Act
+    DbosExportExecutor(exports).submit_export(export_id)
+
+    # Assert
+    workflow_id = exports.get(export_id).workflow_id
+    assert workflow_id is not None
+    _wait_for_the_workflow_to_succeed(workflow_id)
+    cancelled = exports.get(export_id)
+    assert (cancelled.status, cancelled.outcome) == (ExportStatus.CANCELLED, None)
+    assert (export_steps.written, export_steps.recorded) == ([], [])
+
+
+def test_a_write_a_cancel_stopped_records_no_outcome(
+    exports: ExportStore, export_steps: ExportSteps
+) -> None:
+    # Arrange
+    export_id = _submit_export(exports)
+    export_steps.stops_for_a_cancel = True
+    export_steps.release.set()
+
+    # Act
+    DbosExportExecutor(exports).submit_export(export_id)
+
+    # Assert
+    workflow_id = exports.get(export_id).workflow_id
+    assert workflow_id is not None
+    _wait_for_the_workflow_to_succeed(workflow_id)
+    assert (export_steps.written, export_steps.recorded) == ([export_id], [])
+
+
+def test_an_export_waiting_behind_another_is_cancelled_with_its_workflow(
+    exports: ExportStore, export_steps: ExportSteps
+) -> None:
+    """One worker takes the export queue, so the second export waits in it."""
+    # Arrange
+    executor = DbosExportExecutor(exports)
+    running = _submit_export(exports)
+    executor.submit_export(running)
+    assert export_steps.started.wait(timeout=_TIMEOUT_SECONDS)
+    waiting = _submit_export(exports)
+    executor.submit_export(waiting)
+    exports.mark_cancelled(waiting)
+
+    # Act
+    executor.cancel_export(waiting)
+
+    # Assert
+    workflow_id = exports.get(waiting).workflow_id
+    assert workflow_id is not None
+    status = DBOS.get_workflow_status(workflow_id)
+    assert status is not None and status.status == WorkflowStatusString.CANCELLED.value
+    assert export_steps.written == [running]
+
+
+def test_a_cancelled_export_whose_workflow_already_ran_keeps_it(
+    exports: ExportStore, export_steps: ExportSteps
+) -> None:
+    """Only the outcome step deletes the file the write made, so it must still run."""
+    # Arrange
+    export_id = _submit_export(exports)
+    executor = DbosExportExecutor(exports)
+    executor.submit_export(export_id)
+    assert export_steps.started.wait(timeout=_TIMEOUT_SECONDS)
+    exports.mark_cancelled(export_id)
+
+    # Act
+    executor.cancel_export(export_id)
+
+    # Assert
+    workflow_id = exports.get(export_id).workflow_id
+    assert workflow_id is not None
+    status = DBOS.get_workflow_status(workflow_id)
+    assert status is not None and status.status != WorkflowStatusString.CANCELLED.value
+    export_steps.release.set()
+
+
+def test_the_cancel_of_an_export_nothing_dispatched_does_nothing(
+    exports: ExportStore, export_steps: ExportSteps
+) -> None:
+    # Arrange
+    export_id = _submit_export(exports)
+    exports.mark_cancelled(export_id)
+
+    # Act
+    DbosExportExecutor(exports).cancel_export(export_id)
+
+    # Assert
+    assert exports.get(export_id).status is ExportStatus.CANCELLED
 
 
 def test_an_export_another_dispatch_holds_is_not_run_again(

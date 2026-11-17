@@ -30,6 +30,7 @@ const NETWORK_PAGE = "/projects/Iberia%202035/networks/iberia-base";
 const QUEUED = networkExport("e-1");
 const RUNNING = networkExport("e-1", { status: "running" });
 const SUCCEEDED = networkExport("e-1", { status: "succeeded" });
+const CANCELLED = networkExport("e-1", { status: "cancelled" });
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -419,4 +420,96 @@ test("a Calliope network offers its own format", async () => {
 			name: "Export as PyPSA NetCDF (.nc)",
 		}),
 	).not.toBeInTheDocument();
+});
+
+test("Cancel on the export's toast cancels it, and the outcome says so", async () => {
+	// Arrange
+	pollEveryTick();
+	serveIberiaWithBase();
+	arrangeExport(QUEUED, RUNNING, CANCELLED);
+	const cancels: string[] = [];
+	server.use(
+		http.post("*/exports/:id\\:cancel", ({ params }) => {
+			cancels.push(String(params.id));
+			return HttpResponse.json(CANCELLED, { status: 202 });
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+	expect(await screen.findByText("Exporting iberia-base.")).toBeVisible();
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+	await tick();
+	await tick();
+
+	// Assert
+	expect(cancels).toEqual(["e-1"]);
+	expect(
+		await screen.findByText("The export of iberia-base was cancelled."),
+	).toBeVisible();
+	expect(downloads).toEqual([]);
+});
+
+test("an export cancelled elsewhere stops the poll and says it was cancelled", async () => {
+	// Arrange
+	pollEveryTick();
+	serveIberiaWithBase();
+	arrangeExport(QUEUED, CANCELLED);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+
+	// Act
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByText("The export of iberia-base was cancelled."),
+	).toBeVisible();
+	expect(downloads).toEqual([]);
+});
+
+test("an ended export's toast offers no Cancel", async () => {
+	// Arrange
+	pollEveryTick();
+	serveIberiaWithBase();
+	arrangeExport(QUEUED, SUCCEEDED);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+
+	// Act
+	await tick();
+
+	// Assert
+	expect(await screen.findByText("Exported iberia-base.nc.")).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+});
+
+test("a cancel the server refuses says why", async () => {
+	// Arrange
+	pollEveryTick();
+	serveIberiaWithBase();
+	arrangeExport(QUEUED, SUCCEEDED);
+	server.use(
+		http.post("*/exports/:id\\:cancel", () =>
+			problemResponse(
+				409,
+				"export-finished",
+				"export 'e-1' cannot be cancelled: it has succeeded",
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+	expect(await screen.findByText("Exporting iberia-base.")).toBeVisible();
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The export had finished, so it was not cancelled.",
+		),
+	).toBeVisible();
 });

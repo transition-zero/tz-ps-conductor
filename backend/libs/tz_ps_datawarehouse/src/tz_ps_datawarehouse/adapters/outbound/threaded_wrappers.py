@@ -498,5 +498,8 @@ class ThreadedExportStore:
     async def mark_running(self, export_id: str) -> ExportStatus:
         return await to_thread(self._store.mark_running, export_id)
 
+    async def mark_cancelled(self, export_id: str) -> ExportStatus:
+        return await to_thread(self._store.mark_cancelled, export_id)
+
     async def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
         return await to_thread(self._store.record_outcome, export_id, outcome)

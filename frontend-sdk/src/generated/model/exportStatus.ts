@@ -53,6 +53,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * `cancelled` is an export `cancel_export` stopped; it wrote no file, and every object it had written is deleted.
+ */
 export type ExportStatus = typeof ExportStatus[keyof typeof ExportStatus];
 
 
@@ -61,4 +64,5 @@ export const ExportStatus = {
   running: 'running',
   succeeded: 'succeeded',
   failed: 'failed',
+  cancelled: 'cancelled',
 } as const;
