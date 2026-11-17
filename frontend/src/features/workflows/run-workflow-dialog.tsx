@@ -1,7 +1,7 @@
 import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import { useCreateWorkflowRun } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { isWorkflowRunInFlight } from "#/features/workflow-runs/workflow-run-status";
 import { Alert, AlertDescription } from "#/ui/components/alert";
@@ -19,6 +19,17 @@ import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
 
 const NO_VARIABLE = "This workflow takes no value.";
+
+interface StartFrom {
+	runId: string;
+	stepKey: string;
+}
+
+interface Refusal {
+	text: string;
+	// The step the refused run was to start from, not the one the dialog now holds.
+	stepKey?: string;
+}
 
 export function RunWorkflowDialog({
 	project,
@@ -47,8 +58,22 @@ export function RunWorkflowDialog({
 	const [values, setValues] = useState<Record<string, string>>({});
 	const [upTo, setUpTo] = useState<string>("");
 	const [fromStepKey, setFromStepKey] = useState<string>("");
+	const [refusal, setRefusal] = useState<Refusal | undefined>(undefined);
+	// Each submission takes a number, and a refusal of an older one is dropped: an answer
+	// in flight would otherwise come back after an edit cleared the message.
+	const submission = useRef(0);
 	const canStartFromAStep =
 		earlierRun !== undefined && !isWorkflowRunInFlight(earlierRun);
+	// One value answers both fields, which the server refuses apart, and a start the
+	// dialog does not offer is no start at all.
+	const startFrom: StartFrom | undefined =
+		canStartFromAStep && fromStepKey !== ""
+			? { runId: earlierRun.id, stepKey: fromStepKey }
+			: undefined;
+	const forget = () => {
+		submission.current += 1;
+		setRefusal(undefined);
+	};
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
@@ -68,9 +93,10 @@ export function RunWorkflowDialog({
 								key={variable.name}
 								variable={variable}
 								value={values[variable.name] ?? ""}
-								onChange={(next) =>
-									setValues((held) => ({ ...held, [variable.name]: next }))
-								}
+								onChange={(next) => {
+									forget();
+									setValues((held) => ({ ...held, [variable.name]: next }));
+								}}
 							/>
 						))
 					)}
@@ -78,21 +104,28 @@ export function RunWorkflowDialog({
 						<StopAfterField
 							stepKeys={stepKeys}
 							value={upTo}
-							onChange={setUpTo}
+							onChange={(next) => {
+								forget();
+								setUpTo(next);
+							}}
 						/>
 					)}
 					{stepKeys.length > 0 && canStartFromAStep && (
 						<StartFromField
 							stepKeys={stepKeys}
 							value={fromStepKey}
-							onChange={setFromStepKey}
+							onChange={(next) => {
+								forget();
+								setFromStepKey(next);
+							}}
 						/>
 					)}
-					{start.isError && (
+					{refusal !== undefined && (
 						<Alert variant="destructive">
 							<AlertDescription>
-								{readRefusal(start.error)}
-								{fromStepKey !== "" && ` The run starts from ${fromStepKey}.`}
+								{refusal.text}
+								{refusal.stepKey !== undefined &&
+									` The run starts from ${refusal.stepKey}.`}
 							</AlertDescription>
 						</Alert>
 					)}
@@ -102,6 +135,8 @@ export function RunWorkflowDialog({
 					<Button
 						disabled={start.isPending}
 						onClick={() => {
+							forget();
+							const mine = submission.current;
 							start
 								.mutateAsync({
 									project,
@@ -109,12 +144,20 @@ export function RunWorkflowDialog({
 									data: {
 										values: readValues(variables, values),
 										up_to: upTo === "" ? null : upTo,
-										from_run_id: readStart(earlierRun, fromStepKey),
-										from_step_key: fromStepKey === "" ? null : fromStepKey,
+										from_run_id: startFrom?.runId ?? null,
+										from_step_key: startFrom?.stepKey ?? null,
 									},
 								})
 								.then(onStarted)
-								.catch(() => undefined);
+								.catch((refused: unknown) => {
+									if (submission.current !== mine) {
+										return;
+									}
+									setRefusal({
+										text: readRefusal(refused),
+										stepKey: startFrom?.stepKey,
+									});
+								});
 						}}
 					>
 						Run
@@ -202,18 +245,6 @@ function StartFromField({
 			</select>
 		</div>
 	);
-}
-
-/** The two fields go together or not at all, which the server refuses with 422, so the
- * run the editor shows names the start only once a step is picked. */
-function readStart(
-	earlierRun: WorkflowRun | undefined,
-	fromStepKey: string,
-): string | null {
-	if (fromStepKey === "" || earlierRun === undefined) {
-		return null;
-	}
-	return earlierRun.id;
 }
 
 /** A value a modeller typed is JSON where it parses, and the text itself otherwise, so a
