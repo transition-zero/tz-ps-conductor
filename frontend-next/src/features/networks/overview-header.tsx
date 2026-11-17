@@ -14,7 +14,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { nameRefusal } from "@/features/forms/names";
 import { OverviewActions } from "@/features/networks/overview-actions";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath, removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
@@ -109,6 +109,11 @@ export function OverviewHeader({
 		void refreshLists();
 	};
 
+	const startRename = () => {
+		title.begin();
+		setRenaming(true);
+	};
+
 	const titleRefusal =
 		title.refusal ?? (typedRefusal ? { message: typedRefusal } : undefined);
 
@@ -120,10 +125,9 @@ export function OverviewHeader({
 					onSubmit={rename}
 					readOnly={readOnly}
 					editing={renaming}
-					onEditingChange={(next) => {
-						setRenaming(next);
-						if (next) title.begin();
-					}}
+					onEditingChange={(next) =>
+						next ? startRename() : setRenaming(false)
+					}
 					onCancel={() => {
 						title.end();
 						setTyped(undefined);
@@ -161,7 +165,7 @@ export function OverviewHeader({
 				/>
 			</div>
 			{!readOnly && (
-				<OverviewActions network={network} onRename={() => setRenaming(true)} />
+				<OverviewActions network={network} onRename={startRename} />
 			)}
 		</section>
 	);
@@ -170,6 +174,7 @@ export function OverviewHeader({
 // The version an edit started from guards its save, so a refresh while the editor is
 // open cannot let the draft overwrite a change the person never saw.
 function useGuardedEdit(network: Network) {
+	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const from = useRef<string | null>(null);
 	const [refusal, setRefusal] = useState<Refusal>();
@@ -207,11 +212,23 @@ function useGuardedEdit(network: Network) {
 				throw error;
 			}
 		},
+		// A 404 needs nothing here: the page's own read of the network draws Not found.
 		reload: async () => {
-			const fresh = await queryClient.fetchQuery({
-				...getGetNetworkQueryOptions(project, name),
-				staleTime: 0,
-			});
+			let fresh: Network;
+			try {
+				fresh = await queryClient.fetchQuery({
+					...getGetNetworkQueryOptions(project, name),
+					staleTime: 0,
+				});
+			} catch (error) {
+				if (!isApiNotFound(error))
+					setRefusal({
+						message:
+							problemOf(error)?.detail ??
+							t`Could not read the network. Try again.`,
+					});
+				return;
+			}
 			from.current = fresh.version_id ?? null;
 			setRefusal(undefined);
 			void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
@@ -276,18 +293,19 @@ function OverviewDescription({
 	const { t } = useLingui();
 	const [open, setOpen] = useState(false);
 	const [long, setLong] = useState(false);
-	const preview = useRef<HTMLButtonElement>(null);
+	const [editing, setEditing] = useState(false);
+	const preview = useRef<HTMLElement>(null);
 
 	useLayoutEffect(() => {
 		const element = preview.current;
-		if (!element || open) return;
+		if (!element || open || editing) return;
 		const check = () =>
-			setLong(element.scrollHeight > element.clientHeight + 1);
+			setLong(value !== "" && element.scrollHeight > element.clientHeight + 1);
 		check();
 		const observer = new ResizeObserver(check);
 		observer.observe(element);
 		return () => observer.disconnect();
-	});
+	}, [value, open, editing]);
 
 	return (
 		<Editable
@@ -296,6 +314,7 @@ function OverviewDescription({
 			readOnly={readOnly}
 			placeholder={t`No description.`}
 			onEditingChange={(next) => {
+				setEditing(next);
 				if (next) onBegin();
 			}}
 			onCancel={onCancel}
@@ -308,7 +327,7 @@ function OverviewDescription({
 				aria-describedby={refusal ? "overview-description-refusal" : undefined}
 				className="text-foreground"
 			/>
-			{(long || open) && (
+			{!editing && (long || open) && (
 				<button
 					type="button"
 					onClick={() => setOpen((was) => !was)}

@@ -464,6 +464,10 @@ msgstr "Could not load what this needs. Try again."
 msgid "Could not make the copy. Try again."
 msgstr "Could not make the copy. Try again."
 
+#: src/features/networks/overview-header.tsx
+msgid "Could not read the network. Try again."
+msgstr "Could not read the network. Try again."
+
 #: src/features/runs/solve-form.tsx
 msgid "Could not read the solve options. Solve with the defaults."
 msgstr "Could not read the solve options. Solve with the defaults."

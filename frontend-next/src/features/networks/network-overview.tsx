@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { OverviewHeader } from "@/features/networks/overview-header";
+import { isApiNotFound } from "@/lib/errors";
 
 export function networkOverviewQueryOptions(
 	project: string,
@@ -23,9 +25,10 @@ export function NetworkOverview({
 	name: string;
 	version?: string;
 }) {
-	const { data: network } = useQuery(
+	const { data: network, error } = useQuery(
 		networkOverviewQueryOptions(project, name, version),
 	);
+	if (isApiNotFound(error)) throw notFound();
 	if (network === undefined) return null;
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">

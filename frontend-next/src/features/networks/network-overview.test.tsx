@@ -22,6 +22,7 @@ import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -264,8 +265,9 @@ test("renaming in place lands on the new name's URL", async () => {
 	expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
 });
 
-test("the ⋯ menu's Rename… opens the title for editing", async () => {
+test("the ⋯ menu's Rename… opens the title for editing, and its save is guarded on the version it opened at", async () => {
 	// Arrange
+	const sent = updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Act
@@ -281,7 +283,12 @@ test("the ⋯ menu's Rename… opens the title for editing", async () => {
 	expect(input).toHaveValue("zonal");
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	expect(input).toHaveFocus();
-	expect(input).toBeInTheDocument();
+	await userEvent.type(input, "-2030{Enter}");
+	await waitFor(() =>
+		expect(sent).toEqual([
+			{ ifMatch: '"v2"', name: "zonal", data: { name: "zonal-2030" } },
+		]),
+	);
 });
 
 test("Escape puts the name back and sends nothing", async () => {
@@ -509,8 +516,7 @@ test("a description refused for another reason shows the server's detail", async
 	);
 });
 
-test("a description longer than two lines folds behind More", async () => {
-	// Arrange
+async function withTallText(run: () => Promise<void>) {
 	const tall = Object.getOwnPropertyDescriptor(
 		HTMLElement.prototype,
 		"scrollHeight",
@@ -522,7 +528,20 @@ test("a description longer than two lines folds behind More", async () => {
 		},
 	});
 	try {
-		await renderWithRouter({ initialLocation: NETWORK });
+		await run();
+	} finally {
+		if (tall)
+			Object.defineProperty(HTMLElement.prototype, "scrollHeight", tall);
+	}
+}
+
+test.each([
+	["the current version", NETWORK],
+	["an earlier version", `${NETWORK}/versions/v1`],
+])("on %s a description longer than two lines folds behind More", (_, path) =>
+	withTallText(async () => {
+		// Arrange
+		await renderWithRouter({ initialLocation: path });
 
 		// Act
 		await userEvent.click(
@@ -531,10 +550,93 @@ test("a description longer than two lines folds behind More", async () => {
 
 		// Assert
 		expect(header().getByRole("button", { name: "Less" })).toBeVisible();
-	} finally {
-		if (tall)
-			Object.defineProperty(HTMLElement.prototype, "scrollHeight", tall);
-	}
+	}),
+);
+
+test("More is hidden while the description is being edited", () =>
+	withTallText(async () => {
+		// Arrange
+		await renderWithRouter({ initialLocation: NETWORK });
+		await header().findByRole("button", { name: "More" });
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Great Britain in 20 zones." }),
+		);
+
+		// Assert
+		expect(screen.getByRole("textbox", { name: "Description" })).toBeVisible();
+		expect(header().queryByRole("button", { name: "More" })).toBeNull();
+	}));
+
+test("a network deleted elsewhere draws Not found when its Overview reads it again", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			problem(404, "/problems/network-not-found", "No such network."),
+		),
+	);
+
+	// Act
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("Reload that finds the network gone draws Not found", async () => {
+	// Arrange
+	updateRefused(412, "/problems/precondition-failed", "Stale.");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+	const alert = await header().findByRole("alert");
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			problem(404, "/problems/network-not-found", "No such network."),
+		),
+	);
+
+	// Act
+	await userEvent.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("Reload that fails shows the problem's detail under the field", async () => {
+	// Arrange
+	updateRefused(412, "/problems/precondition-failed", "Stale.");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+	const alert = await header().findByRole("alert");
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			problem(
+				503,
+				"/problems/storage-unavailable",
+				"The server cannot read its storage.",
+			),
+		),
+	);
+
+	// Act
+	await userEvent.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(header().getByRole("alert")).toHaveTextContent(
+			"The server cannot read its storage.",
+		),
+	);
+	expect(screen.getByRole("textbox", { name: "Network name" })).toHaveValue(
+		"zonal-2030",
+	);
 });
 
 async function confirmDelete() {
