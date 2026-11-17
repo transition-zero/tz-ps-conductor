@@ -1,7 +1,8 @@
 """The ``composer`` attribute of a Calliope file's ``inputs`` group: JSON text of
-``{"constraints": [{name, expression, description?}]}``, the network's custom constraints as
-Composer writes them. The file also holds them as the ``composer_constraints`` maths, which
-an import leaves out."""
+``{"constraints": [{name, expression, description?}], "timesteps": [label, ...]}``, the
+network's custom constraints and the labels its timesteps carry, as Composer writes them.
+The file also holds the constraints as the ``composer_constraints`` maths, which an import
+leaves out."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, Final
 
+import pandas as pd
 from pydantic import ValidationError
 from tz_ps_models import (
     ConstraintProblem,
@@ -18,17 +20,51 @@ from tz_ps_models import (
     NetworkModel,
     ProblemSeverity,
 )
+from tz_ps_models.values import normalise_timestep
 
 COMPOSER_ATTRIBUTE: Final = "composer"
 
 logger = logging.getLogger(__name__)
 
 _CONSTRAINTS: Final = "constraints"
+_TIMESTEPS: Final = "timesteps"
 
 
 def serialize_composer_attribute(model: NetworkModel) -> str:
     constraints = [constraint.model_dump() for constraint in model.constraints]
-    return json.dumps({_CONSTRAINTS: constraints})
+    return json.dumps({_CONSTRAINTS: constraints, _TIMESTEPS: list(model.timesteps)})
+
+
+def read_kept_timesteps(held: Any, written: tuple[str, ...]) -> tuple[str, ...]:
+    """The labels the attribute kept, when they still name the dates the file holds, else
+    those dates. Calliope indexes by date, so a label such as ``2005-01-01T00:00:00`` comes
+    back as ``2005-01-01 00:00:00`` and the network's own labels are only in the attribute.
+    An edit of the file's dates leaves the attribute behind, and the dates then win."""
+    kept = _read_quietly(held, _TIMESTEPS)
+    if not isinstance(kept, list) or len(kept) != len(written):
+        return written
+    labels = tuple(str(label) for label in kept)
+    pairs = zip(labels, written, strict=True)
+    if any(not _name_the_same_date(label, date) for label, date in pairs):
+        return written
+    return labels
+
+
+def _read_quietly(held: Any, key: str) -> Any:
+    """What the attribute holds under ``key``, without a word about its shape: a reader of the
+    constraints reports that."""
+    try:
+        composer = json.loads(held)
+    except (TypeError, ValueError):
+        return None
+    return composer.get(key) if isinstance(composer, Mapping) else None
+
+
+def _name_the_same_date(label: str, date: str) -> bool:
+    try:
+        return normalise_timestep(pd.Timestamp(label)) == date
+    except ValueError:
+        return False
 
 
 def import_constraints(model: NetworkModel, held: Any) -> None:

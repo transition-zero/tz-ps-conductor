@@ -32,7 +32,7 @@ from tz_ps_calliope.component_types import (
     TECH_NODE,
     TECH_ONLY_INPUTS,
 )
-from tz_ps_calliope.composer_attribute import import_constraints
+from tz_ps_calliope.composer_attribute import import_constraints, read_kept_timesteps
 from tz_ps_calliope.read_model import ReadModel, list_dimensions
 from tz_ps_calliope.rules import GLOBAL_NAME, TRANSMISSION
 
@@ -86,7 +86,7 @@ def import_read_model(
     model = NetworkModel(
         name=read.name if name is None else name,
         framework_name=FRAMEWORK_NAME,
-        timesteps=normalise_timesteps(read.timesteps),
+        timesteps=read_kept_timesteps(read.composer, normalise_timesteps(read.timesteps)),
     )
     model.set_components(
         [
