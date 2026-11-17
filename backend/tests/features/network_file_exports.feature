@@ -31,7 +31,7 @@ Feature: Exporting a network version to a file
     And the export is polled until it ends
     And the export's file is downloaded
     Then the API answers 200
-    And the response is an "application/x-netcdf" attachment named "data:,x.nc"
+    And the response is an "application/x-netcdf" attachment whose percent-encoded name is "data%3A%2Cx.nc"
 
   Scenario: The file is gone after a full download
     Given a running API against an empty warehouse

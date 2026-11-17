@@ -31,12 +31,6 @@ import {
 	laterProjectPages,
 } from "#/features/projects/project-pages";
 import {
-	isReservedProject,
-	projectLabel,
-	reservedNetworksQueryOptions,
-	shownProjectNames,
-} from "#/features/projects/reserved-project";
-import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
@@ -88,18 +82,12 @@ function ExplorerTree() {
 		name: currentNetwork,
 		type: currentType,
 	} = useParams({ strict: false });
-	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
-	const names = shownProjectNames(
-		projects.map((project) => project.name),
-		unassigned,
-		current,
-	);
 	const [creating, setCreating] = useState(false);
 
 	return (
 		<>
 			<SidebarMenu>
-				{names.map((name) => (
+				{projects.map(({ name }) => (
 					<ProjectNode
 						key={name}
 						name={name}
@@ -108,7 +96,7 @@ function ExplorerTree() {
 						currentType={name === current ? currentType : undefined}
 					/>
 				))}
-				{names.every(isReservedProject) && (
+				{projects.length === 0 && (
 					<li className="px-3 py-1">
 						<p className="text-muted-foreground text-xs">No projects yet.</p>
 					</li>
@@ -152,20 +140,17 @@ function ProjectNode({
 		...getListNetworksQueryOptions(name),
 		enabled: open || menuOpen,
 	});
-	const label = projectLabel(name);
-	const reserved = isReservedProject(name);
 
 	return (
 		<SidebarMenuItem>
 			<div ref={row} className="flex items-center gap-0.5">
-				<TreeToggle open={open} onOpenChange={setOpen} label={label} />
+				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuButton
 					isActive={current && currentNetwork === undefined}
 					onContextMenu={(event) => {
 						event.preventDefault();
 						setMenuOpen(true);
 					}}
-					className={cn(reserved && "text-muted-foreground italic")}
 					render={
 						<Link
 							to="/projects/$project"
@@ -174,7 +159,7 @@ function ProjectNode({
 						/>
 					}
 				>
-					<span>{label}</span>
+					<span>{name}</span>
 				</SidebarMenuButton>
 				{networks.data && (
 					<TreeCount
@@ -190,7 +175,7 @@ function ProjectNode({
 			<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
 				<DropdownMenuTrigger
 					render={
-						<SidebarMenuAction showOnHover aria-label={`${label} actions`} />
+						<SidebarMenuAction showOnHover aria-label={`${name} actions`} />
 					}
 				>
 					<DotsThreeIcon />
@@ -212,13 +197,11 @@ function ProjectNode({
 					>
 						Import network
 					</DropdownMenuItem>
-					{!reserved && (
-						<DeleteProjectItem
-							project={name}
-							networkCount={networks.data?.items.length}
-							onSelect={() => setDeleting(true)}
-						/>
-					)}
+					<DeleteProjectItem
+						project={name}
+						networkCount={networks.data?.items.length}
+						onSelect={() => setDeleting(true)}
+					/>
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<NewNetworkDialog
@@ -227,14 +210,12 @@ function ProjectNode({
 				open={creating}
 				onOpenChange={setCreating}
 			/>
-			{!reserved && (
-				<DeleteProjectDialog
-					project={name}
-					networkCount={networks.data?.items.length}
-					open={deleting}
-					onOpenChange={setDeleting}
-				/>
-			)}
+			<DeleteProjectDialog
+				project={name}
+				networkCount={networks.data?.items.length}
+				open={deleting}
+				onOpenChange={setDeleting}
+			/>
 			{open && (
 				<SidebarMenuSub className="ms-6 me-0">
 					{networks.isPending && <SidebarMenuSkeleton />}
