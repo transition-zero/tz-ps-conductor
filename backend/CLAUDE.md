@@ -177,9 +177,14 @@ nothing else broke, because `src/` and `libs/` are imported widely.
     has said to run all three. Each stage is a commit of its own, so a reviewer reads the
     scenarios before the driver code:
     1. the scenarios, the DSL with bodies that raise `NotImplementedError`, and the
-       driver `Protocol`, with the feature tagged `@skip`;
+       driver `Protocol`. Do not tag the feature `@skip`: its scenarios fail until
+       stage 2, and the PR is a draft until then;
     2. the drivers;
     3. tidy up, then prove isolation with `-n logical` and `make test-bdd-repeat`.
+
+    A feature that must fail under `http` until a later PR lands is a line of
+    `tests/acceptance/http_expected_failures.txt`, with its reason. A fail between the
+    stages of one PR needs no line.
 
   `/atdd` applies the same rules for TZ engineers.
 
@@ -193,9 +198,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   **A scenario in `tests/features/` names its warehouse by what it keeps, never by its
   adapter:** `versioned` or `unversioned`, through the `storage_by_backend` fixture. A
   step that writes its own config lays it over `default_storage` with
-  `api_client.build_config`, or its scenario leaves the run's warehouse. A scenario that fails under
-  `--versioned-warehouse=postgresql` until a later part of the PostgreSQL warehouse is
-  built is a line of `tests/postgresql_expected_failures.txt`, under its reason.
+  `api_client.build_config`, or its scenario leaves the run's warehouse. A scenario that
+  fails under `--versioned-warehouse=postgresql` until a later part of the PostgreSQL
+  warehouse is built is a line of `tests/postgresql_expected_failures.txt`, under its
+  reason.
 - **A guarantee a backend does not keep is asserted, not skipped.** The warehouse contract
   suite reads `keeps_every_version` and asserts the fixed answers a `NON_VERSIONED` backend
   gives.
