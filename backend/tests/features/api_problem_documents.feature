@@ -98,8 +98,6 @@ Feature: Every API error is an RFC 9457 problem document
       | case                                  | backend     | status | slug              |
       | a rename to a name already taken      | versioned   | 409    | project-exists    |
       | a rename to a name already taken      | unversioned | 409    | project-exists    |
-      | a rename of the unassigned project    | versioned   | 409    | reserved-project  |
-      | a rename of the unassigned project    | unversioned | 409    | reserved-project  |
       | a rename of a project that is absent  | versioned   | 404    | project-not-found |
       | a rename of a project that is absent  | unversioned | 404    | project-not-found |
       | a rename to _unassigned               | versioned   | 422    | validation-failed |

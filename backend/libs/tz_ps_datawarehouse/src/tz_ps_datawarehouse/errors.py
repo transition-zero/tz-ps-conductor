@@ -116,19 +116,6 @@ class ProjectHasNetworksError(RuntimeError):
         self.network_count = network_count
 
 
-class ReservedProjectError(RuntimeError):
-    """Raised by create(), update() and delete(), and by a workflow run, for the reserved
-    unassigned project.
-
-    Not a KeyError, for the same reason as ProjectHasNetworksError: ``exists("")`` is
-    always True, so the project is present and the operation is refused for what it is.
-    """
-
-    def __init__(self, name: str) -> None:
-        super().__init__(f"project {name!r} is the reserved unassigned project")
-        self.name = name
-
-
 class VersionHasDerivedVersionsError(RuntimeError):
     """Raised by delete_version() when other versions branch from this one.
 
