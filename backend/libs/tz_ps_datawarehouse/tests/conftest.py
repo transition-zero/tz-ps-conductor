@@ -27,6 +27,7 @@ from tz_ps_datawarehouse import (
     StorageConfig,
     WarehouseKind,
     WorkflowRunStore,
+    build_async_warehouse,
     build_heartbeat_store,
     build_import_store,
     build_warehouse,
@@ -445,6 +446,9 @@ class _Warehouses(NamedTuple):
     """True for a backend that writes a version into each network's history when its
     project is renamed."""
 
+    open_projects_again: Callable[[], ProjectWarehouse]
+    """Opens the same warehouse again through its factory, as a new process would."""
+
     writes_json_records: bool = True
     """True for a backend that writes each network's current version under its root as
     the JSON record and parquet partitions that ``NON_VERSIONED`` reads."""
@@ -480,6 +484,14 @@ class _Warehouses(NamedTuple):
     project counts read as they stand."""
 
 
+def _build_file_storage(root: Path, kind: WarehouseKind) -> StorageConfig:
+    return StorageConfig(root_path=str(root), warehouse_kind=kind)
+
+
+def _open_projects(storage: StorageConfig) -> ProjectWarehouse:
+    return build_warehouse(storage).projects
+
+
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
     return _Warehouses(
@@ -487,6 +499,9 @@ def _json_warehouses(root: Path) -> _Warehouses:
         JsonProjectWarehouse(root, networks),
         keeps_every_version=False,
         records_a_rename_version=False,
+        open_projects_again=partial(
+            _open_projects, _build_file_storage(root, WarehouseKind.NON_VERSIONED)
+        ),
         corrupt_a_network=partial(_corrupt_a_json_network, root),
         overwrite_a_network_document=partial(_overwrite_a_json_network_document, root),
     )
@@ -526,6 +541,7 @@ def _git_warehouses(root: Path) -> _Warehouses:
         GitJsonProjectWarehouse(root, networks),
         keeps_every_version=True,
         records_a_rename_version=True,
+        open_projects_again=partial(_open_projects, _build_file_storage(root, WarehouseKind.GIT)),
         corrupt_a_network=partial(_corrupt_a_git_network, root),
         overwrite_a_network_document=partial(_overwrite_a_git_network_document, root),
         update_index=networks.update_index,
@@ -545,6 +561,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         warehouse.projects,
         keeps_every_version=True,
         records_a_rename_version=False,
+        open_projects_again=partial(_open_postgresql_projects, storage, request),
         writes_json_records=False,
         renames_networks=False,
         record_run=request.getfixturevalue("record_postgresql_run"),
@@ -553,17 +570,37 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
     )
 
 
+def _open_postgresql_projects(
+    storage: StorageConfig, request: pytest.FixtureRequest
+) -> ProjectWarehouse:
+    warehouse = build_warehouse(storage)
+    request.addfinalizer(warehouse.stop)
+    return warehouse.projects
+
+
 def _through_the_async_form(
-    build_backend: Callable[[Path], _Warehouses],
+    build_backend: Callable[[Path], _Warehouses], kind: WarehouseKind
 ) -> Callable[[Path, pytest.FixtureRequest], _Warehouses]:
     def build(root: Path, request: pytest.FixtureRequest) -> _Warehouses:
         built = build_backend(root)
         loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
         networks = SyncNetworkWarehouse(ThreadedNetworkWarehouse(built.networks), loop_thread)
         projects = SyncProjectWarehouse(ThreadedProjectWarehouse(built.projects), loop_thread)
-        return built._replace(networks=networks, projects=projects)
+        return built._replace(
+            networks=networks,
+            projects=projects,
+            open_projects_again=partial(
+                _open_projects_through_the_async_form, _build_file_storage(root, kind), loop_thread
+            ),
+        )
 
     return build
+
+
+def _open_projects_through_the_async_form(
+    storage: StorageConfig, loop_thread: EventLoopThread
+) -> ProjectWarehouse:
+    return SyncProjectWarehouse(build_async_warehouse(storage).projects, loop_thread)
 
 
 def _directly(
@@ -576,8 +613,8 @@ def _directly(
     params=[
         _directly(_json_warehouses),
         _directly(_git_warehouses),
-        _through_the_async_form(_json_warehouses),
-        _through_the_async_form(_git_warehouses),
+        _through_the_async_form(_json_warehouses, WarehouseKind.NON_VERSIONED),
+        _through_the_async_form(_git_warehouses, WarehouseKind.GIT),
         _postgresql_warehouses,
     ],
     ids=["json", "git", "json-through-async", "git-through-async", "postgresql"],
@@ -628,6 +665,11 @@ def record_run(_both_warehouses: _Warehouses) -> Callable[[str], None]:
 @pytest.fixture()
 def writes_series_inline(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.writes_series_inline
+
+
+@pytest.fixture()
+def open_projects_again(_both_warehouses: _Warehouses) -> Callable[[], ProjectWarehouse]:
+    return _both_warehouses.open_projects_again
 
 
 @pytest.fixture()

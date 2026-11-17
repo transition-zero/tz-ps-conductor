@@ -112,6 +112,10 @@ class GitBackend(_FileWarehouseBackend):
     retired_keys: Mapping[str, str] = MappingProxyType({"git_path": "git_path"})
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
+        from tz_ps_datawarehouse.adapters.outbound._unassigned_project import (
+            create_the_unassigned_project_if_it_holds_networks,
+            discard_an_empty_unassigned_project,
+        )
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
             _git,
             _network_index,
@@ -127,8 +131,13 @@ class GitBackend(_FileWarehouseBackend):
             storage.duckdb_limits,
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
         )
-        projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
-        return Warehouse(networks=networks, projects=projects)
+        warehouse = Warehouse(
+            networks=networks,
+            projects=git_json_project_warehouse.GitJsonProjectWarehouse(root, networks),
+        )
+        create_the_unassigned_project_if_it_holds_networks(warehouse)
+        discard_an_empty_unassigned_project(warehouse.projects)
+        return warehouse
 
     def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
@@ -147,6 +156,10 @@ class NonVersionedBackend(_FileWarehouseBackend):
     retired_keys: Mapping[str, str] = MappingProxyType({})
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
+        from tz_ps_datawarehouse.adapters.outbound._unassigned_project import (
+            create_the_unassigned_project_if_it_holds_networks,
+            discard_an_empty_unassigned_project,
+        )
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (  # noqa: E501
             JsonNetworkWarehouse,
         )
@@ -158,4 +171,7 @@ class NonVersionedBackend(_FileWarehouseBackend):
         networks = JsonNetworkWarehouse(
             root, storage.max_inline_series_length, storage.duckdb_limits
         )
-        return Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+        warehouse = Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+        create_the_unassigned_project_if_it_holds_networks(warehouse)
+        discard_an_empty_unassigned_project(warehouse.projects)
+        return warehouse

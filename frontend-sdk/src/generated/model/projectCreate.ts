@@ -55,7 +55,7 @@
 
 export interface ProjectCreate {
   /**
-     * `_unassigned` is refused (`validation-failed`): it addresses the reserved unassigned project.
+     * `_unassigned` is refused (`validation-failed`): it addresses the unassigned project, so no other project may take it.
      * @minLength 1
      */
   name: string;

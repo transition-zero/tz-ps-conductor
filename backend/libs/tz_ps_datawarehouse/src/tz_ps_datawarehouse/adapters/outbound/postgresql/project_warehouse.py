@@ -38,7 +38,6 @@ from tz_ps_datawarehouse.errors import (
 from tz_ps_datawarehouse.warehouse import (
     AsyncProjectWarehouse,
     find_renamed_project,
-    validate_not_reserved,
     validate_renameable,
 )
 
@@ -50,7 +49,6 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         self._engine = engine
 
     async def create(self, project: ProjectModel) -> ProjectRecord:
-        validate_not_reserved(logger, project.name)
         now = datetime.now(UTC)
         statement = (
             insert_or_ignore(PROJECT)
@@ -66,7 +64,6 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         return StoredProject(project=project, created_at=now, updated_at=now).build_record(None)
 
     async def update(self, project: ProjectModel) -> ProjectRecord:
-        validate_not_reserved(logger, project.name)
         statement = (
             update(PROJECT)
             .where(PROJECT.c.name == project.name)
@@ -116,7 +113,6 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         return build_project_record(row)
 
     async def delete(self, name: str, *, cascade: bool = False) -> None:
-        validate_not_reserved(logger, name)
         async with self._engine.begin() as connection:
             project_id = await _lock_project(connection, name)
             if cascade:
