@@ -43,6 +43,7 @@ class PythonComponentDriver:
     ) -> None:
         self._renamed_in = (project, network)
         self._versions_before = _count_versions(project, network)
+        self._refusal = None
         held = _get_network(project, network)
         try:
             held.update_component_name(component_type, name, new_name)

@@ -44,6 +44,7 @@ class HttpComponentDriver(HttpDriver):
     ) -> None:
         self._renamed_in = (project, network)
         self._versions_before = self._count_versions(project, network)
+        self._refusal = None
         operation = {
             "op": "update",
             "type": self._find_url_token(project, network, component_type),

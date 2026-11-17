@@ -91,6 +91,9 @@ class ComponentDsl:
         )
 
     def confirm_shape_drawn_for(self, name: str, component_type: str, component: str) -> None:
+        self._driver.confirm_refers_to(
+            *self._network, "Shape", name, "component", _COMPONENT_TYPES[component_type]
+        )
         self._driver.confirm_refers_to(*self._network, "Shape", name, "idx", component)
 
     def confirm_no_new_version(self) -> None:
