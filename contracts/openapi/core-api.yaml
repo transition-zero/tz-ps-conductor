@@ -8310,11 +8310,6 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
-        '503':
-          description: The server cannot read its storage.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/workflows:check:
     parameters:
@@ -8346,11 +8341,6 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: The body is malformed (`validation-failed`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '503':
-          description: The server cannot read its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
