@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
 import {
+	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
 	useCreateNetwork,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
@@ -84,6 +85,7 @@ function NewBlankNetworkForm({
 }) {
 	const { t } = useLingui();
 	const refreshLists = useRefreshLists();
+	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const createProject = useCreateProject();
 	const createNetwork = useCreateNetwork();
@@ -155,6 +157,9 @@ function NewBlankNetworkForm({
 						...(timesteps && { timesteps }),
 					},
 				});
+				await queryClient.cancelQueries({
+					queryKey: getListNetworksQueryKey(project),
+				});
 				onDone();
 				void refreshLists();
 				void navigate({
@@ -162,9 +167,10 @@ function NewBlankNetworkForm({
 					params: { project: created.project, name: created.name },
 				});
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 409)
+				if (error instanceof ApiError && error.status === 409) {
 					setTakenNetwork({ project, name });
-				else
+					void refreshLists();
+				} else
 					setProblem(
 						problemOf(error)?.detail ??
 							t`Could not create the network. Try again.`,
@@ -183,8 +189,11 @@ function NewBlankNetworkForm({
 		form.store,
 		(state) => !state.fieldMeta.name?.isDirty,
 	);
+	const nameSelected = useRef(false);
 	useEffect(() => {
-		if (nameIsSuggested && values.name !== "") nameInput.current?.select();
+		if (nameSelected.current || !nameIsSuggested || values.name === "") return;
+		nameSelected.current = true;
+		nameInput.current?.select();
 	}, [nameIsSuggested, values.name]);
 
 	const isNewProject = values.project === NEW_PROJECT;
@@ -192,8 +201,7 @@ function NewBlankNetworkForm({
 		...getListNetworksQueryOptions(values.project),
 		enabled: values.project !== "" && !isNewProject,
 	});
-	const networksSettled =
-		isNewProject || networks.isSuccess || networks.isError;
+	const networksSettled = isNewProject || networks.isSuccess;
 	const networkNames = networks.data?.items.map((item) => item.name) ?? [];
 	const nameSuggestion = nextNewName(t`Network`, networkNames);
 	const projectNameSuggestion = nextNewName(t`Project`, projectNames);
@@ -242,7 +250,7 @@ function NewBlankNetworkForm({
 				? projectTaken
 				: undefined))
 		: undefined;
-	const loadError = projects.error ?? frameworks.error;
+	const loadError = projects.error ?? frameworks.error ?? networks.error;
 	const shownProblem =
 		problem ??
 		(loadError
