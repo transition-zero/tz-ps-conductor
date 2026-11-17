@@ -86,6 +86,27 @@ def test_the_ci_shards_together_collect_each_test_of_the_suite_once() -> None:
     assert sorted(test for tests in shards.values() for test in tests) == sorted(whole.result())
 
 
+def test_the_bdd_python_shards_together_collect_each_of_its_tests_once() -> None:
+    # Arrange
+    job = _load_jobs("backend-tests.yml")["bdd-python"]
+    arguments = _read_pytest_arguments(job)
+    [run] = [str(step["run"]) for step in job["steps"] if "pytest" in step.get("run", "")]
+
+    # Act
+    with ThreadPoolExecutor() as pool:
+        whole = pool.submit(_collect, *arguments)
+        collecting = [
+            pool.submit(_collect, *arguments, f"--shard={shard}")
+            for shard in job["strategy"]["matrix"]["shard"]
+        ]
+        shards = [future.result() for future in collecting]
+
+    # Assert
+    assert "--shard=${{ matrix.shard }}" in run
+    assert all(shards)
+    assert sorted(test for tests in shards for test in tests) == sorted(whole.result())
+
+
 def _list_memory_inputs(workflow: str) -> list[object]:
     return [
         job["with"].get("memory", False)
