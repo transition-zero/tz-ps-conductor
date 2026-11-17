@@ -371,6 +371,7 @@ function ConstraintForm({
 							<FieldControl error={message ?? problems.error} place="top-end">
 								<ConstraintEditor
 									id="constraint-expression"
+									framework={network.framework}
 									network={network}
 									vocabulary={quantities}
 									value={field.state.value}

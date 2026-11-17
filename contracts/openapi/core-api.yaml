@@ -3378,6 +3378,26 @@ components:
           type: array
           items: {$ref: '#/components/schemas/StoredWorkflowSummary'}
 
+    WorkflowVariableType:
+      type: object
+      additionalProperties: false
+      required: [name, label]
+      description: |
+        One type a workflow variable holds. `name` is the name the JSON form carries, and
+        `label` is what a modeller reads, so no surface shows the name.
+      properties:
+        name: {type: string}
+        label: {type: string}
+
+    WorkflowVariableTypePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/WorkflowVariableType'}
+
     WorkflowCheckRequest:
       type: object
       additionalProperties: false
@@ -8286,6 +8306,23 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+
+  /workflow-variable-types:
+    get:
+      tags: [registry]
+      operationId: list_workflow_variable_types
+      summary: The types a workflow variable holds, each with its label.
+      description: |
+        Every type an editor offers for a workflow variable. The label is what a modeller
+        reads: the label of a saved network is `Network`, and no surface shows the name
+        the form carries. An Enum that a step package defines is a variable type as well,
+        and carries its own name, so it is not in this list.
+      responses:
+        '200':
+          description: The variable types.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowVariableTypePage'}
 
   /projects/{project}/stored-workflows:
     parameters:

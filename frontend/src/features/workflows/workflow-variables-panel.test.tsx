@@ -1,7 +1,15 @@
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import { getListWorkflowVariableTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
-import { renderWithQuery, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithQuery,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
 import { WorkflowVariablesPanel } from "./workflow-variables-panel";
 
 function HeldPanel({
@@ -54,18 +62,28 @@ function RestorablePanel({ first }: { first: WorkflowVariable[] }) {
 
 test("a variable shows the type the caller restores under the same name", async () => {
 	// Arrange
+	server.use(
+		getListWorkflowVariableTypesMockHandler({
+			items: [
+				{ name: "float", label: "Number" },
+				{ name: "bool", label: "True or false" },
+			],
+		}),
+	);
 	renderWithQuery(
 		<RestorablePanel first={[{ name: "base", type: "float" }]} />,
 	);
 	await userEvent.click(screen.getByRole("combobox", { name: /type/ }));
-	await userEvent.click(await screen.findByRole("option", { name: "bool" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "True or false" }),
+	);
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Restore" }));
 
 	// Assert
 	expect(screen.getByRole("combobox", { name: /type/ })).toHaveTextContent(
-		"float",
+		"Number",
 	);
 });
 
@@ -84,4 +102,35 @@ test("a variable added after a removal takes an id no other row holds", async ()
 
 	// Assert
 	expect(warned).not.toHaveBeenCalled();
+});
+
+test("a variable's type shows the label the server gives, not the class name", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowVariableTypesMockHandler({
+			items: [
+				{ name: "NetworkRef", label: "Network" },
+				{ name: "float", label: "Number" },
+			],
+		}),
+	);
+
+	// Act
+	renderWithQuery(
+		<HeldPanel
+			first={[{ name: "base", type: "NetworkRef" }]}
+			onChange={vi.fn()}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("combobox", { name: /type/ })).toHaveTextContent(
+			"Network",
+		),
+	);
+	await userEvent.click(screen.getByRole("combobox", { name: /type/ }));
+	expect(
+		(await screen.findAllByRole("option")).map((held) => held.textContent),
+	).toEqual(["Network", "Number"]);
 });
