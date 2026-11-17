@@ -1,8 +1,18 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { CopySeriesDialog } from "#/features/series/copy-series-dialog";
 import { parseCsv } from "#/features/series/csv";
+import { LoadSeriesDialog } from "#/features/series/load-series-dialog";
+import {
+	type AxisFingerprint,
+	axisFingerprint,
+	fallbackOf,
+	withValues,
+} from "#/features/series/series-draft";
 import { formatCount } from "#/lib/format-number";
 import {
 	AlertDialog,
@@ -31,7 +41,7 @@ import {
 	renameComponent,
 	sameValue,
 } from "../draft/draft";
-import { updateDraft } from "../draft/store";
+import { editSeriesDraft, updateDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import { type FieldHelper, helpersFor } from "../field-helper";
 import {
@@ -45,17 +55,24 @@ import { isNameKey } from "../import/map-columns";
 import { readComponents } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular, typeLabel } from "../type-label";
-import { MOST_NAMES, type NameEntry, NamesField } from "./names-field";
+import {
+	MOST_NAMES,
+	NAME_INPUT_ID,
+	type NameEntry,
+	NamesField,
+} from "./names-field";
 import { constraintAdvisories, type Messages } from "./sense-warning";
 import {
 	HeldNote,
 	type NameCell,
 	SheetField,
 	SheetSection,
+	type SheetSeries,
 } from "./sheet-field";
 
 export interface AddComponentProps {
 	scope: NetworkScope;
+	network: Network;
 	baseVersion: string;
 	type: string;
 	componentType: string;
@@ -231,7 +248,16 @@ export function AddComponentSheet({
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
-			<SheetContent className="gap-0 data-[side=right]:sm:max-w-md">
+			<SheetContent
+				className="gap-0 data-[side=right]:sm:max-w-md"
+				initialFocus={() => {
+					const name = document.getElementById(NAME_INPUT_ID);
+					if (name instanceof HTMLInputElement) {
+						name.select();
+					}
+					return name;
+				}}
+			>
 				<SheetHeader className="border-b">
 					<SheetTitle>{title}</SheetTitle>
 					<SheetDescription>
@@ -253,6 +279,7 @@ export function AddComponentSheet({
 
 function AddComponentForm({
 	scope,
+	network,
 	baseVersion,
 	type,
 	componentType,
@@ -327,6 +354,18 @@ function AddComponentForm({
 		),
 	);
 	const [attempted, setAttempted] = useState(false);
+	const [seriesValues, setSeriesValues] = useState<
+		Readonly<
+			Record<
+				string,
+				{ values: readonly ExtendedFloat[]; axis: AxisFingerprint }
+			>
+		>
+	>({});
+	const [seriesDialog, setSeriesDialog] = useState<{
+		field: FieldDescription;
+		via: "load" | "copy";
+	}>();
 	const [pasteProblem, setPasteProblem] = useState<string>();
 	const [warnings, setWarnings] = useState<Messages>({});
 	const [listedErrors, setListedErrors] = useState<Messages>({});
@@ -339,21 +378,27 @@ function AddComponentForm({
 		) ||
 		Object.keys({ ...initial, ...texts }).some(
 			(field) => (texts[field] ?? "") !== (initial[field] ?? ""),
-		);
+		) ||
+		Object.keys(seriesValues).length > 0;
 	useEffect(() => {
 		onUnsaved(unsaved);
 		return () => onUnsaved(false);
 	}, [unsaved, onUnsaved]);
 
-	const required = inputs.filter((field) => field.required === true);
-	const commitment = inputs.filter(
+	const seriesOnly =
+		editing === undefined
+			? fields.filter((field) => field.series_support === "required")
+			: [];
+	const listed = [...inputs, ...seriesOnly];
+	const required = listed.filter((field) => field.required === true);
+	const commitment = listed.filter(
 		(field) => field.required !== true && isCommitment(field),
 	);
-	const usual = inputs.filter(
+	const usual = listed.filter(
 		(field) =>
 			field.required !== true && isUsual(field) && !commitment.includes(field),
 	);
-	const others = inputs.filter(
+	const others = listed.filter(
 		(field) =>
 			field.required !== true && !isUsual(field) && !commitment.includes(field),
 	);
@@ -677,10 +722,30 @@ function AddComponentForm({
 			),
 			name,
 		}));
-		const add = () =>
+		const add = () => {
 			updateDraft(scope.project, scope.network, baseVersion, (draft) =>
 				bodies.reduce((next, body) => createComponent(next, type, body), draft),
 			);
+			const series = Object.entries(seriesValues);
+			if (series.length > 0) {
+				editSeriesDraft(scope.project, scope.network, (draft) =>
+					series.reduce(
+						(next, [attribute, { values, axis }]) =>
+							trimmedNames.reduce(
+								(withName, component) =>
+									withValues(
+										withName,
+										{ version: baseVersion, axis },
+										{ type, attribute, component },
+										values,
+									),
+								next,
+							),
+						draft,
+					),
+				);
+			}
+		};
 		if (bodies.length > 1) {
 			undoable(add);
 			toast.success(
@@ -753,9 +818,39 @@ function AddComponentForm({
 		});
 
 	const first = names[0];
+	const seriesOf = (field: FieldDescription): SheetSeries | undefined =>
+		editing === undefined && field.series_support !== "none"
+			? {
+					count: seriesValues[field.name]?.values.length,
+					onLoad: () => setSeriesDialog({ field, via: "load" }),
+					onCopy: () => setSeriesDialog({ field, via: "copy" }),
+					onRemove: () =>
+						setSeriesValues(({ [field.name]: _, ...rest }) => rest),
+				}
+			: undefined;
+	const holdSeries = (field: FieldDescription) => (values: ExtendedFloat[]) => {
+		const axis = axisFingerprint(network.timesteps ?? []);
+		setSeriesValues((current) => ({
+			...current,
+			[field.name]: { values, axis },
+		}));
+		if (isSeparate(field)) {
+			toSingle([field.name], first?.id ?? 0);
+		}
+		setText(field.name, "");
+	};
+	const seriesAddress = seriesDialog && {
+		project: scope.project,
+		network: scope.network,
+		type,
+		attribute: seriesDialog.field.name,
+		component: trimmedNames[0] || newBase,
+	};
+
 	const renderField = (field: FieldDescription) => (
 		<SheetField
 			key={field.name}
+			series={seriesOf(field)}
 			scope={scope}
 			field={field}
 			targets={targetsOf(field)}
@@ -786,78 +881,110 @@ function AddComponentForm({
 	);
 
 	return (
-		<form noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-			<div className="@container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-				{source?.mode === "duplicate" && (
-					<HeldNote
-						label="Series are not copied"
-						fields={fields.filter((field) => series.has(field.name))}
-					/>
-				)}
-				<HeldNote label="Series are not edited here" fields={heldSeries} />
-				<HeldNote label="Curves are not edited here" fields={heldCurves} />
-				<FieldGroup className="gap-2">
-					<NamesField
-						names={names}
-						errors={shownNameErrors}
-						several={editing === undefined}
-						focus={focusName}
-						onFocused={() => setFocusName(undefined)}
-						onChange={changeName}
-						onAdd={addName}
-						onRemove={removeName}
-						onPaste={pasteNames}
-					/>
-					{pasteProblem !== undefined && (
-						<p role="alert" className="text-destructive text-sm">
-							{pasteProblem}
+		<>
+			<form
+				noValidate
+				onSubmit={submit}
+				className="flex min-h-0 flex-1 flex-col"
+			>
+				<div className="@container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+					{source?.mode === "duplicate" && (
+						<HeldNote
+							label="Series are not copied"
+							fields={fields.filter((field) => series.has(field.name))}
+						/>
+					)}
+					<HeldNote label="Series are not edited here" fields={heldSeries} />
+					<HeldNote label="Curves are not edited here" fields={heldCurves} />
+					<FieldGroup className="gap-2">
+						<NamesField
+							names={names}
+							errors={shownNameErrors}
+							several={editing === undefined}
+							focus={focusName}
+							onFocused={() => setFocusName(undefined)}
+							onChange={changeName}
+							onAdd={addName}
+							onRemove={removeName}
+							onPaste={pasteNames}
+						/>
+						{pasteProblem !== undefined && (
+							<p role="alert" className="text-destructive text-sm">
+								{pasteProblem}
+							</p>
+						)}
+						{required.map(renderField)}
+					</FieldGroup>
+					{usual.length > 0 && (
+						<SheetSection title="Common fields">
+							{usual.map(renderField)}
+						</SheetSection>
+					)}
+					{committing && commitment.length > 0 && (
+						<SheetSection title="Unit commitment">
+							{commitment.map(renderField)}
+						</SheetSection>
+					)}
+					{others.length > 0 &&
+						(showAll ? (
+							<SheetSection title="Other fields">
+								{others.map(renderField)}
+							</SheetSection>
+						) : (
+							<Button
+								type="button"
+								variant="link"
+								className="h-auto self-start p-0"
+								onClick={() => setShowAll(true)}
+							>
+								Show all {listed.length} fields
+							</Button>
+						))}
+				</div>
+				<SheetFooter className="flex-row flex-wrap justify-end border-t">
+					{names.length > 1 && (
+						<p className="basis-full text-muted-foreground text-sm">
+							Adds {listNames(trimmedNames)}.
 						</p>
 					)}
-					{required.map(renderField)}
-				</FieldGroup>
-				{usual.length > 0 && (
-					<SheetSection title="Common fields">
-						{usual.map(renderField)}
-					</SheetSection>
-				)}
-				{committing && commitment.length > 0 && (
-					<SheetSection title="Unit commitment">
-						{commitment.map(renderField)}
-					</SheetSection>
-				)}
-				{others.length > 0 &&
-					(showAll ? (
-						<SheetSection title="Other fields">
-							{others.map(renderField)}
-						</SheetSection>
-					) : (
-						<Button
-							type="button"
-							variant="link"
-							className="h-auto self-start p-0"
-							onClick={() => setShowAll(true)}
-						>
-							Show all {inputs.length} fields
-						</Button>
-					))}
-			</div>
-			<SheetFooter className="flex-row flex-wrap justify-end border-t">
-				{names.length > 1 && (
-					<p className="basis-full text-muted-foreground text-sm">
-						Adds {listNames(trimmedNames)}.
-					</p>
-				)}
-				<Button type="button" variant="outline" onClick={onDone}>
-					Cancel
-				</Button>
-				<Button type="submit">
-					{editing !== undefined
-						? "Apply to draft"
-						: names.length > 1
-							? `Add ${formatCount(names.length)} ${typeLabel(type)} to draft`
-							: "Add to draft"}
-				</Button>
-			</SheetFooter>
-		</form>
+					<Button type="button" variant="outline" onClick={onDone}>
+						Cancel
+					</Button>
+					<Button type="submit">
+						{editing !== undefined
+							? "Apply to draft"
+							: names.length > 1
+								? `Add ${formatCount(names.length)} ${typeLabel(type)} to draft`
+								: "Add to draft"}
+					</Button>
+				</SheetFooter>
+			</form>
+			{/* Outside the form: a dialog's submit bubbles up the React tree through its portal. */}
+			{seriesDialog !== undefined && seriesAddress !== undefined && (
+				<>
+					<LoadSeriesDialog
+						network={network}
+						address={seriesAddress}
+						held={undefined}
+						fallback={fallbackOf(
+							seriesDialog.field,
+							parsedValue(parse(seriesDialog.field)),
+						)}
+						intoForm={holdSeries(seriesDialog.field)}
+						open={seriesDialog.via === "load"}
+						onOpenChange={(open) => !open && setSeriesDialog(undefined)}
+					/>
+					<CopySeriesDialog
+						network={network}
+						address={seriesAddress}
+						unit={seriesDialog.field.unit}
+						held={undefined}
+						intoForm={holdSeries(seriesDialog.field)}
+						open={seriesDialog.via === "copy"}
+						onOpenChange={(open) => !open && setSeriesDialog(undefined)}
+					/>
+				</>
+			)}
+		</>
 	);
 }
