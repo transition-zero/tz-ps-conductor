@@ -9,10 +9,7 @@ import {
 } from "@/components/data-grid";
 import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
-import { UNASSIGNED } from "@/features/projects/constants";
-import { ProjectName } from "@/features/projects/project-name";
 import { useRelativeTime } from "@/lib/relative-time";
-import { cn } from "@/lib/utils";
 
 type Cell<TValue = unknown> = DataGridCellProps<NetworkSummary, TValue>;
 
@@ -36,17 +33,7 @@ function NameCell({ data }: Cell) {
 
 function ProjectCell({ value }: Cell<string>) {
 	if (!value) return null;
-	return (
-		<span
-			className={cn(
-				value === UNASSIGNED
-					? "text-foreground-faint"
-					: "text-foreground-secondary",
-			)}
-		>
-			<ProjectName name={value} />
-		</span>
-	);
+	return <span className="text-foreground-secondary">{value}</span>;
 }
 
 function CountCell({ data, value, column }: Cell<number>) {

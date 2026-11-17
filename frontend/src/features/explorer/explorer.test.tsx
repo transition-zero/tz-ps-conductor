@@ -13,7 +13,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import { failTheListing, tree } from "#/test/explorer";
+import { countText, failTheListing, tree } from "#/test/explorer";
 import {
 	network,
 	networkPage,
@@ -52,7 +52,7 @@ test.each([
 		// Assert
 		expect(
 			await tree().findByRole("link", { name: "Iberia 2035" }),
-		).toBeInTheDocument();
+		).toHaveAttribute("title", "Iberia 2035");
 		expect(
 			screen.queryByRole("navigation", { name: "Frameworks" }),
 		).not.toBeInTheDocument();
@@ -210,7 +210,10 @@ test("the current project is selected and expanded to its networks", async () =>
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
-			projectPage([project("_unassigned"), project("Iberia 2035")]),
+			projectPage([
+				project("_unassigned"),
+				project("Iberia 2035", { network_count: 2 }),
+			]),
 		),
 		getListNetworksMockHandler(
 			networkPage([
@@ -230,9 +233,7 @@ test("the current project is selected and expanded to its networks", async () =>
 		await tree().findByRole("link", { name: "iberia-highvre" }),
 	).toBeInTheDocument();
 	const item = await projectItem("Iberia 2035");
-	expect(
-		item.getByText((_, element) => element?.textContent === "2 networks"),
-	).toBeInTheDocument();
+	expect(item.getByText(countText("2 networks"))).toBeInTheDocument();
 });
 
 test("on a network's page the network is selected, not its project", async () => {
@@ -258,7 +259,7 @@ test("on a network's page the network is selected, not its project", async () =>
 	expect(projectLink).not.toHaveAttribute("aria-current");
 });
 
-test("expanding a project loads its networks once and shows the count", async () => {
+test("expanding a project loads its networks once", async () => {
 	// Arrange
 	let requests = 0;
 	server.use(
@@ -273,8 +274,7 @@ test("expanding a project loads its networks once and shows the count", async ()
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
-	const item = await projectItem("Sandbox");
-	expect(item.queryByText("1")).not.toBeInTheDocument();
+	await projectItem("Sandbox");
 
 	// Act
 	await userEvent.click(tree().getByRole("button", { name: "Expand Sandbox" }));
@@ -284,8 +284,36 @@ test("expanding a project loads its networks once and shows the count", async ()
 		"href",
 		"/projects/Sandbox/networks/scratch",
 	);
-	expect(item.getByText("1")).toBeInTheDocument();
 	expect(requests).toBe(1);
+});
+
+test("every collapsed project shows its network count from the listing, without listing its networks", async () => {
+	// Arrange
+	const listed: string[] = [];
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([
+				project("Sandbox", { network_count: 3 }),
+				project("Iberia 2035", { network_count: 1 }),
+			]),
+		),
+		getListNetworksMockHandler(({ params }) => {
+			listed.push(String(params.project));
+			return networkPage([]);
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		(await projectItem("Sandbox")).getByText(countText("3 networks")),
+	).toBeInTheDocument();
+	expect(
+		(await projectItem("Iberia 2035")).getByText(countText("1 network")),
+	).toBeInTheDocument();
+	expect(listed).toEqual([]);
 });
 
 function arrangeDemoWithWorkflows() {
