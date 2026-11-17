@@ -3,8 +3,8 @@ network_file_uploads.py and its export steps with network_file_exports.py."""
 
 from __future__ import annotations
 
+import functools
 import threading
-import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,7 +22,6 @@ from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer.dependencies import get_export_store, get_object_store
 from tz_ps_composer.export_space import EXPORT_PREFIX
 
-_POLL_SECONDS = 0.02
 _ENDED_WORKFLOW_STATUSES = frozenset(
     {
         WorkflowStatusString.SUCCESS.value,
@@ -69,13 +68,17 @@ def _hold_exports(gates: ExportGates, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(LocalProcessExporter, "write_file", write_when_let)
 
 
+def _is_let_finish(gates: ExportGates, cancellation: SolveCancellation) -> bool:
+    """Raises ``SolveCancelledError`` on a cancel, as the export process does."""
+    if cancellation.is_cancelled():
+        raise SolveCancelledError
+    return gates.let_finish.is_set()
+
+
 def _wait_out_the_gate(gates: ExportGates, cancellation: SolveCancellation) -> None:
-    deadline = time.monotonic() + TIMEOUT_SECONDS
-    while not gates.let_finish.is_set():
-        if cancellation.is_cancelled():
-            raise SolveCancelledError
-        assert time.monotonic() < deadline, "the export was never let finish"
-        time.sleep(_POLL_SECONDS)
+    wait_until(
+        functools.partial(_is_let_finish, gates, cancellation), "the export to be let finish"
+    )
 
 
 def _get_export_id(context: LifecycleContext, index: int = 0) -> str:
