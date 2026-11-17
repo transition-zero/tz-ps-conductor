@@ -11,6 +11,7 @@ import {
 	type ReactNode,
 	type RefObject,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -157,6 +158,14 @@ interface ImportProps {
 
 function ImportNetworks(props: ImportProps) {
 	const formats = useQuery(networkFileFormatsQueryOptions());
+	// A folder import collects by file extension, so it only ever offers the importable
+	// formats; a format the server cannot import must not draw a file in. The array must
+	// keep its identity between renders: ImportFiles reads the whole folder again when it
+	// changes, and a drag over the dialog renders the host again.
+	const importable = useMemo(
+		() => importableOf(formats.data ?? []),
+		[formats.data],
+	);
 	if (formats.data === undefined && formats.isError) {
 		return (
 			<CannotReadFormats
@@ -176,9 +185,6 @@ function ImportNetworks(props: ImportProps) {
 			/>
 		);
 	}
-	// A folder import collects by file extension, so it only ever offers the importable
-	// formats; a format the server cannot import must not draw a file in.
-	const importable = importableOf(formats.data);
 	if (importable.length === 0) {
 		return <CannotImport project={props.project} />;
 	}
