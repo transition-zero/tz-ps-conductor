@@ -104,6 +104,7 @@ export function ConstraintEditor({
 	"aria-invalid"?: boolean;
 	"aria-describedby"?: string;
 }) {
+	const example = EXAMPLES[network.framework.toLowerCase()]?.[mode];
 	const listId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
 	const pendingCursor = useRef<number | undefined>(undefined);
@@ -297,7 +298,7 @@ export function ConstraintEditor({
 				aria-invalid={invalid}
 				aria-describedby={describedBy}
 				className={cn(BOX, "text-transparent caret-foreground", className)}
-				placeholder={EXAMPLES[network.framework.toLowerCase()]?.[mode]}
+				placeholder={example && `e.g. ${example}`}
 				value={value}
 				onChange={(event) => {
 					setCursor(event.target.selectionStart);

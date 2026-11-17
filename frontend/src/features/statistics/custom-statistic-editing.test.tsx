@@ -655,7 +655,7 @@ test("the empty expression box shows an example statistic", async () => {
 	// Assert
 	expect(box).toHaveAttribute(
 		"placeholder",
-		"mean(Bus.marginal_price, over=time)",
+		"e.g. mean(Bus.marginal_price, over=time)",
 	);
 });
 

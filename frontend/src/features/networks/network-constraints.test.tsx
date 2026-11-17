@@ -148,8 +148,8 @@ test("a network with no constraints says so and offers Add constraint", async ()
 });
 
 test.each([
-	["PyPSA", "sum(Generator.p_nom) <= 200"],
-	["Calliope", "sum(Tech.flow_out) <= 60000"],
+	["PyPSA", "e.g. sum(Generator.p_nom) <= 200"],
+	["Calliope", "e.g. sum(Tech.flow_out) <= 60000"],
 ])(
 	"on a %s network the empty expression box shows an example",
 	async (framework, example) => {
