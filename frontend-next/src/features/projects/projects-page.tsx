@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Navigate } from "@tanstack/react-router";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ListPager } from "@/components/list-pager";
 import {
 	PageHeader,
@@ -10,8 +10,8 @@ import {
 	PageHeaderTitle,
 } from "@/components/page-header";
 import { PROJECTS_PAGE_SIZE } from "@/features/projects/constants";
-import { NewProjectDialog } from "@/features/projects/new-project-dialog";
 import { ProjectCard } from "@/features/projects/project-card";
+import { useNewProject } from "@/features/projects/use-new-project";
 import type { ProjectsSearch } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
@@ -24,7 +24,7 @@ import {
 	EmptyTitle,
 } from "@/ui/empty";
 import { CircleAlertIcon, FolderPlusIcon, SearchIcon } from "@/ui/icons";
-import { Input } from "@/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Skeleton } from "@/ui/skeleton";
 
 const routeApi = getRouteApi("/_shell/projects/");
@@ -45,15 +45,13 @@ export function ProjectsPage() {
 	const { t } = useLingui();
 	const params = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
-	const { search, page = 1 } = params;
+	const { search } = params;
 	const [typed, setTyped] = useState(search ?? "");
 	const [shown, setShown] = useState(search);
 	if (search !== shown) {
 		setShown(search);
 		if ((typed.trim() || undefined) !== search) setTyped(search ?? "");
 	}
-	const [creating, setCreating] = useState(false);
-	const searchId = useId();
 	const { data, error, isPlaceholderData, refetch } = useQuery(
 		projectsQueryOptions(params),
 	);
@@ -79,7 +77,7 @@ export function ProjectsPage() {
 	};
 
 	const newProject = (
-		<Button size="lg" onClick={() => setCreating(true)}>
+		<Button size="lg" onClick={() => useNewProject.setState({ open: true })}>
 			<FolderPlusIcon />
 			{t`New project`}
 		</Button>
@@ -98,7 +96,7 @@ export function ProjectsPage() {
 				</Button>
 			</ProjectsEmpty>
 		);
-	} else if (!data) {
+	} else if (!data || (isPlaceholderData && data.items.length === 0)) {
 		body = (
 			<ProjectsGrid>
 				{PLACEHOLDERS.map((key) => (
@@ -108,7 +106,7 @@ export function ProjectsPage() {
 		);
 	} else if (data.total > 0 && data.items.length === 0) {
 		const last = Math.ceil(data.total / PROJECTS_PAGE_SIZE);
-		body = isPlaceholderData ? null : (
+		body = (
 			<Navigate
 				to="/projects"
 				search={{ ...params, page: last > 1 ? last : undefined }}
@@ -146,7 +144,7 @@ export function ProjectsPage() {
 					))}
 				</ProjectsGrid>
 				<ListPager
-					page={page}
+					page={Math.floor(data.offset / PROJECTS_PAGE_SIZE) + 1}
 					total={data.total}
 					pageSize={PROJECTS_PAGE_SIZE}
 				/>
@@ -159,26 +157,26 @@ export function ProjectsPage() {
 			<PageHeader>
 				<PageHeaderTitle>{t`Projects`}</PageHeaderTitle>
 				<PageHeaderActions>
-					<label
-						htmlFor={searchId}
-						className="order-last flex h-10 w-full cursor-text items-center gap-2.5 rounded-md bg-foreground/7 px-3 transition-colors focus-within:bg-foreground/10 hover:bg-foreground/10 sm:order-none sm:w-65"
+					<InputGroup
+						variant="filled"
+						className="order-last h-10 w-full rounded-md sm:order-none sm:w-65"
 					>
-						<SearchIcon className="size-4 shrink-0 text-foreground-secondary" />
-						<Input
-							id={searchId}
+						<InputGroupAddon className="ps-3 text-foreground-secondary">
+							<SearchIcon />
+						</InputGroupAddon>
+						<InputGroupInput
 							type="search"
 							value={typed}
 							onChange={(event) => setTyped(event.target.value)}
 							placeholder={t`Search projects`}
 							aria-label={t`Search projects`}
-							className="h-full rounded-none border-0 bg-transparent p-0 text-sm hover:border-0 focus-visible:ring-0 dark:bg-transparent"
+							className="text-sm"
 						/>
-					</label>
+					</InputGroup>
 					{newProject}
 				</PageHeaderActions>
 			</PageHeader>
 			<div className="mx-auto max-w-7xl px-8 pb-8">{body}</div>
-			<NewProjectDialog open={creating} onOpenChange={setCreating} />
 		</div>
 	);
 }

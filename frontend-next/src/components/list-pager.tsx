@@ -21,6 +21,7 @@ function PageLink({
 				...prev,
 				page: page === 1 ? undefined : page,
 			})}
+			activeOptions={{ exact: true }}
 			{...props}
 		/>
 	);
@@ -45,11 +46,11 @@ export function ListPager({
 	].sort((a, b) => a - b);
 	const from = i18n.number((page - 1) * pageSize + 1);
 	const to = i18n.number(Math.min(page * pageSize, total));
-	const of = i18n.number(total);
+	const count = i18n.number(total);
 
 	return (
 		<div className="flex flex-wrap items-center justify-between gap-3">
-			<p className="text-sm text-muted-foreground">{t`${from}–${to} of ${of}`}</p>
+			<p className="text-sm text-muted-foreground">{t`${from}–${to} of ${count}`}</p>
 			<Pagination className="mx-0 w-auto">
 				<PaginationContent>
 					<PaginationItem>

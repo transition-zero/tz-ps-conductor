@@ -84,8 +84,8 @@ msgid "{days}d ago"
 msgstr "{days}d ago"
 
 #: src/components/list-pager.tsx
-msgid "{from}–{to} of {of}"
-msgstr "{from}–{to} of {of}"
+msgid "{from}–{to} of {count}"
+msgstr "{from}–{to} of {count}"
 
 #: src/features/runs/run-status-label.tsx
 msgid "{h}h {m}m"

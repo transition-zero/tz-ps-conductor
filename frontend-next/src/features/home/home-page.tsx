@@ -1,13 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import {
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderTitle,
 } from "@/components/page-header";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import { NewProjectDialog } from "@/features/projects/new-project-dialog";
+import { useNewProject } from "@/features/projects/use-new-project";
 import { Button } from "@/ui/button";
 import { FolderPlusIcon } from "@/ui/icons";
 import { NewNetworkButton } from "./new-network-button";
@@ -23,7 +22,6 @@ export function HomePage() {
 	const onBlank = () => openNewNetwork("blank");
 	const onCopy = () => openNewNetwork("copy");
 	const onImport = () => openNewNetwork("import");
-	const [creatingProject, setCreatingProject] = useState(false);
 	const networks = useQuery(recentNetworksQueryOptions()).data;
 	const projects = useQuery(recentProjectsQueryOptions()).data;
 	const firstVisit =
@@ -44,7 +42,7 @@ export function HomePage() {
 					<Button
 						variant="outline"
 						className="bg-card"
-						onClick={() => setCreatingProject(true)}
+						onClick={() => useNewProject.setState({ open: true })}
 					>
 						<FolderPlusIcon />
 						{t`New project`}
@@ -62,10 +60,6 @@ export function HomePage() {
 					</>
 				)}
 			</div>
-			<NewProjectDialog
-				open={creatingProject}
-				onOpenChange={setCreatingProject}
-			/>
 		</div>
 	);
 }

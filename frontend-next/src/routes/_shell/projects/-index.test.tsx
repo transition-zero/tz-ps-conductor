@@ -273,3 +273,87 @@ test("leaving a search by the Projects tab empties the box and keeps every proje
 	).toHaveValue("");
 	expect(router.state.location.search).toEqual({});
 });
+
+test("New project opened while the first page loads keeps its draft when the page arrives", async () => {
+	// Arrange
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getListProjectsMockHandler(async () => {
+			await held;
+			return { items: projects.slice(0, 48), total: 50, limit: 48, offset: 0 };
+		}),
+	);
+	const rendered = renderWithRouter({ initialLocation: "/projects" });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New project" }),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Name" }),
+		"keep this draft",
+	);
+
+	// Act
+	answer();
+	await rendered;
+
+	// Assert
+	expect(await screen.findByText("1–48 of 50")).toBeVisible();
+	expect(screen.getByRole("dialog", { name: "New project" })).toBeVisible();
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"keep this draft",
+	);
+});
+
+test("a search with spaces round it, or a number, is read as typed and keeps its page", async () => {
+	// Arrange
+	projects = Array.from({ length: 50 }, (_, i) => project(`wind 2030 ${i}`, i));
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects?search=%20wind%20&page=2",
+	});
+
+	// Assert
+	expect(await screen.findByText("49–50 of 50")).toBeVisible();
+	expect(router.state.location.search).toEqual({ search: "wind", page: 2 });
+	expect(
+		screen.getByRole("searchbox", { name: "Search projects" }),
+	).toHaveValue("wind");
+	await router.navigate({ to: "/projects", search: { search: "2030" } });
+	expect(await screen.findByText("1–48 of 50")).toBeVisible();
+	expect(requests.at(-1)?.get("search")).toBe("2030");
+});
+
+test("while the next page loads, the pager still describes the cards shown", async () => {
+	// Arrange
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getListProjectsMockHandler(async ({ request }) => {
+			const offset = Number(new URL(request.url).searchParams.get("offset"));
+			if (offset > 0) await held;
+			return {
+				items: projects.slice(offset, offset + 48),
+				total: 50,
+				limit: 48,
+				offset,
+			};
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	await screen.findByText("1–48 of 50");
+
+	// Act
+	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
+
+	// Assert
+	expect(screen.getByText("1–48 of 50")).toBeVisible();
+	expect(cardNames()).toHaveLength(48);
+	answer();
+	expect(await screen.findByText("49–50 of 50")).toBeVisible();
+});

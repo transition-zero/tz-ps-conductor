@@ -28,7 +28,10 @@ const pages = () =>
 
 test("a middle page shows the first and last pages, one either side, and an ellipsis for each gap", async () => {
 	// Act
-	await renderPager({ page: 5, total: 130, pageSize: 10 });
+	await renderPager(
+		{ page: 5, total: 130, pageSize: 10 },
+		"/?search=wind&page=5",
+	);
 
 	// Assert
 	expect(screen.getByText("41–50 of 130")).toBeVisible();
@@ -41,11 +44,20 @@ test("a middle page shows the first and last pages, one either side, and an elli
 		["13", "/?search=wind&page=13"],
 		["Next", "/?search=wind&page=6"],
 	]);
-	expect(screen.getByRole("link", { name: "5" })).toHaveAttribute(
-		"aria-current",
-		"page",
-	);
-	expect(screen.getAllByText("More pages")).toHaveLength(2);
+	expect(
+		screen
+			.getAllByRole("link")
+			.filter((link) => link.getAttribute("aria-current") === "page")
+			.map((link) => link.textContent),
+	).toEqual(["5"]);
+	expect(
+		within(screen.getByRole("navigation", { name: "Pagination" })).getAllByText(
+			"More pages",
+		),
+	).toHaveLength(2);
+	expect(
+		screen.getAllByText("More pages")[0]?.closest("[aria-hidden]"),
+	).toBeNull();
 });
 
 test("the first page has no gap to show and no previous page to open", async () => {
