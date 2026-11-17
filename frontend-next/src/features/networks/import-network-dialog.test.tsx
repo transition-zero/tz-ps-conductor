@@ -15,6 +15,7 @@ import {
 import { getGetProjectResponseMock } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
+	getListFrameworkComponentTypesMockHandler,
 	getListFrameworksMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
@@ -148,6 +149,7 @@ beforeEach(() => {
 		getListFrameworksMockHandler({
 			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
 		}),
+		getListFrameworkComponentTypesMockHandler({ items: [] }),
 		listNetworksOf({ vn: ["scigrid-de"] }),
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
@@ -504,6 +506,9 @@ test("Continue in background closes the dialog, and success then toasts with Ope
 	await waitFor(() =>
 		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
 	);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "scigrid-de 2" }),
+	).toBeVisible();
 });
 
 test("a count of one reads in the singular", async () => {

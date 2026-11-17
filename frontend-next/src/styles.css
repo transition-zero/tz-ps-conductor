@@ -63,12 +63,21 @@
 	--shadow-menu: var(--menu-shadow);
 }
 
-/* The same in both modes: the easing curves and animations Tailwind has no utility for. */
+/* The same in both modes: the easing curves and animations Tailwind has no utility for,
+   and the colour of each PyPSA component type. */
 @theme {
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
 	--ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 	--ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 	--animate-underline-in: underline-in 280ms var(--ease-out-quint);
+	--color-type-bus: #475569;
+	--color-type-line: #a8a29e;
+	--color-type-link: #1f8a80;
+	--color-type-transformer: #b06a3e;
+	--color-type-generator: #d29a2e;
+	--color-type-load: #c9566f;
+	--color-type-storage-unit: #6f63d9;
+	--color-type-store: #3a88c4;
 
 	@keyframes underline-in {
 		from {

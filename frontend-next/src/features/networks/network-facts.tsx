@@ -1,0 +1,520 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import { Link, type LinkOptions, notFound } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import type {
+	Network,
+	NetworkStatus,
+	Run,
+} from "@tz-ps-composer/sdk/generated/model";
+import {
+	getGetNetworkSnapshotWeightingsQueryOptions,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { ReactNode } from "react";
+import { ComponentGlyph } from "@/features/networks/component-glyph";
+import { UNASSIGNED_PROJECT } from "@/features/networks/constants";
+import { ReadFailed } from "@/features/networks/read-failed";
+import { timestepLabel } from "@/features/networks/time-axis/timesteps";
+import {
+	componentRows,
+	describeWeighting,
+	isSameWeighting,
+	typeLabel,
+	weightingLabel,
+} from "@/features/networks/utils";
+import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
+import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
+import { latestRunQueryOptions } from "@/features/runs/utils";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { tabLinks } from "@/features/shell/tab-links";
+import { isApiNotFound } from "@/lib/errors";
+import { useRelativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
+import {
+	Blocks,
+	CalendarClock,
+	ChevronFirst,
+	ChevronLast,
+	ChevronRight,
+	Clock,
+	Copy,
+	FolderOpen,
+	GitCommitHorizontal,
+	ListChecks,
+	Weight,
+} from "@/ui/icons";
+import { Skeleton } from "@/ui/skeleton";
+
+const ROW =
+	"flex w-full items-center gap-3 rounded-lg px-2 py-1.25 text-start text-sm";
+const LINK_ROW = "group/row transition-colors hover:bg-foreground/6";
+const ROW_ICON = "size-4.5";
+const ICON = "flex size-6 shrink-0 items-center justify-center";
+
+const OUTCOME_DOT: Record<NetworkStatus, string> = {
+	succeeded: "bg-success",
+	failed: "bg-destructive",
+	invalid: "bg-destructive",
+	infeasible: "bg-warning",
+	not_run: "border border-dashed border-foreground-faint",
+};
+
+function Chevron({ shown }: { shown: boolean }) {
+	return shown ? (
+		<ChevronRight className="-ms-2 -me-1 size-3.5 shrink-0 text-foreground-faint opacity-0 transition-opacity group-hover/row:opacity-100" />
+	) : (
+		<span className="-ms-2 -me-1 w-3.5 shrink-0" />
+	);
+}
+
+function Row({
+	icon,
+	label,
+	value,
+	link,
+	className,
+}: {
+	icon: ReactNode;
+	label: ReactNode;
+	value: ReactNode;
+	link?: LinkOptions;
+	className?: string;
+}) {
+	const body = (
+		<>
+			<span className={cn(ICON, "text-foreground")}>{icon}</span>
+			<span className="shrink-0 text-foreground">{label}</span>{" "}
+			<span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end text-foreground-secondary tabular-nums">
+				{value}
+			</span>
+			<Chevron shown={link !== undefined} />
+		</>
+	);
+	return link === undefined ? (
+		<div className={cn(ROW, className)}>{body}</div>
+	) : (
+		<Link {...link} className={cn(ROW, LINK_ROW, className)}>
+			{body}
+		</Link>
+	);
+}
+
+function Dot({ className }: { className: string }) {
+	return (
+		<span
+			aria-hidden
+			className={cn("size-1.75 shrink-0 rounded-full", className)}
+		/>
+	);
+}
+
+function Stamp({ label }: { label: string }) {
+	const shown = timestepLabel(label);
+	const [date, time] = shown.split(" ");
+	return time === undefined ? (
+		<span className="truncate">{shown}</span>
+	) : (
+		<span className="truncate text-foreground">
+			{date} <span className="ms-1 text-muted-foreground">{time}</span>
+		</span>
+	);
+}
+
+function ComponentRows({
+	network,
+	version,
+}: {
+	network: Network;
+	version?: string;
+}) {
+	const { t, i18n } = useLingui();
+	const { project, name } = network;
+	const types = useQuery(
+		getListFrameworkComponentTypesQueryOptions(network.framework),
+	);
+	const counts = network.component_counts ?? {};
+	const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+	const links = tabLinks(project, name, version ?? null);
+	const typeLink = (type: string): LinkOptions =>
+		version === undefined
+			? {
+					to: "/projects/$project/networks/$name/components/$type",
+					params: { project, name, type },
+				}
+			: {
+					to: "/projects/$project/networks/$name/versions/$version/components/$type",
+					params: { project, name, version, type },
+				};
+
+	if (types.data === undefined)
+		return types.isError ? (
+			<ReadFailed
+				error={types.error}
+				onRetry={() => void types.refetch()}
+				className="p-2"
+			/>
+		) : (
+			<div className="flex flex-col gap-2 p-2">
+				{["a", "b", "c", "d", "e"].map((key) => (
+					<Skeleton key={key} className="h-5 w-full" />
+				))}
+			</div>
+		);
+	return (
+		<ul aria-label={t`Components`} className="flex flex-col gap-0.5">
+			{componentRows(network.framework, types.data.items, counts).map(
+				({ token, count }) => (
+					<li key={token}>
+						<Row
+							icon={<ComponentGlyph token={token} />}
+							label={typeLabel(token)}
+							value={i18n.number(count)}
+							link={typeLink(token)}
+						/>
+					</li>
+				),
+			)}
+			<li>
+				<Link
+					{...links.components}
+					activeOptions={undefined}
+					className={cn(
+						ROW,
+						LINK_ROW,
+						"mt-0.5 py-1.75 font-medium text-foreground-secondary hover:text-foreground",
+					)}
+				>
+					<span className={cn(ICON, "text-muted-foreground")}>
+						<Blocks className="size-4" />
+					</span>
+					<span>{t`All components`}</span>{" "}
+					<span className="ms-auto font-normal text-muted-foreground tabular-nums">
+						{i18n.number(total)}
+					</span>
+					<Chevron shown />
+				</Link>
+			</li>
+		</ul>
+	);
+}
+
+function useVersions(network: Network) {
+	const versions = useQuery(
+		getListNetworkVersionsQueryOptions(network.project, network.name),
+	);
+	if (isApiNotFound(versions.error)) throw notFound();
+	return versions;
+}
+
+type Versions = ReturnType<typeof useVersions>;
+
+function Failed({
+	query,
+}: {
+	query: { error: unknown; refetch: () => unknown };
+}) {
+	return (
+		<ReadFailed
+			error={query.error}
+			onRetry={() => void query.refetch()}
+			className="items-end text-end"
+		/>
+	);
+}
+
+function VersionRow({
+	network,
+	versions,
+}: {
+	network: Network;
+	versions: Versions;
+}) {
+	const { t } = useLingui();
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const { project, name } = network;
+	const shown = versions.data?.items.find(
+		(each) => each.version_id === network.version_id,
+	);
+	return (
+		<Row
+			icon={<GitCommitHorizontal className={ROW_ICON} />}
+			label={t`Version`}
+			value={
+				versions.isError ? (
+					<Failed query={versions} />
+				) : versions.data === undefined ? (
+					<Skeleton className="h-4 w-32" />
+				) : (
+					shown && (
+						<span className="truncate">{`v${shown.version_number} · ${shown.title}`}</span>
+					)
+				)
+			}
+			link={
+				!versions.isError && keepsNetworkHistory(capabilities.data)
+					? {
+							to: "/projects/$project/networks/$name/versions",
+							params: { project, name },
+						}
+					: undefined
+			}
+		/>
+	);
+}
+
+function LastSolveRow({
+	network,
+	version,
+	versions,
+}: {
+	network: Network;
+	version?: string;
+	versions: Versions;
+}) {
+	const { t } = useLingui();
+	const { project, name } = network;
+	const latest = useQuery({
+		...latestRunQueryOptions(project, name),
+		enabled: version === undefined,
+	});
+	const failed =
+		version === undefined && latest.data === undefined && latest.isError;
+	return (
+		<Row
+			icon={<ListChecks className={ROW_ICON} />}
+			label={t`Last solve`}
+			value={
+				version !== undefined ? (
+					<VersionOutcome status={network.status ?? "not_run"} />
+				) : failed ? (
+					<Failed query={latest} />
+				) : latest.data === undefined ? (
+					<Skeleton className="h-4 w-28" />
+				) : (
+					<RunOutcome run={latest.data.items[0]} versions={versions} />
+				)
+			}
+			link={
+				failed
+					? undefined
+					: {
+							to: "/projects/$project/networks/$name/solve",
+							params: { project, name },
+						}
+			}
+		/>
+	);
+}
+
+function RunOutcome({ run, versions }: { run?: Run; versions: Versions }) {
+	const { t } = useLingui();
+	const words = useRunStatusLabels();
+	if (run === undefined) return <VersionOutcome status="not_run" />;
+	const word = words[run.status];
+	const number = versions.data?.items.find(
+		(each) => each.version_id === run.network?.version_id,
+	)?.version_number;
+	return (
+		<>
+			<Dot className={RUN_STATUS_DOT[run.status]} />
+			<span className="truncate">
+				{number === undefined ? word : t`${word} on v${number}`}
+			</span>
+		</>
+	);
+}
+
+function VersionOutcome({ status }: { status: NetworkStatus }) {
+	const { t } = useLingui();
+	const words: Record<NetworkStatus, string> = {
+		succeeded: t`Succeeded`,
+		failed: t`Failed`,
+		invalid: t`Invalid`,
+		infeasible: t`Infeasible`,
+		not_run: t`Not run`,
+	};
+	return (
+		<>
+			<Dot className={OUTCOME_DOT[status]} />
+			<span>{words[status]}</span>
+		</>
+	);
+}
+
+function WeightingsRow({
+	network,
+	version,
+}: {
+	network: Network;
+	version?: string;
+}) {
+	const { t } = useLingui();
+	const weightings = useQuery(
+		getGetNetworkSnapshotWeightingsQueryOptions(
+			network.project,
+			network.name,
+			version === undefined ? undefined : { version },
+		),
+	);
+	if (isApiNotFound(weightings.error)) throw notFound();
+	const label = t`Weightings`;
+	const icon = <Weight className={ROW_ICON} />;
+	if (weightings.data === undefined)
+		return (
+			<li>
+				<Row
+					icon={icon}
+					label={label}
+					value={
+						weightings.isError ? (
+							<Failed query={weightings} />
+						) : (
+							<Skeleton className="h-4 w-36" />
+						)
+					}
+				/>
+			</li>
+		);
+	const kinds = Object.entries(weightings.data.weightings);
+	const [first] = kinds;
+	if (first === undefined) return null;
+	const shared = kinds.every(([, values]) => isSameWeighting(values, first[1]));
+	return (
+		<li>
+			<Row
+				icon={icon}
+				label={label}
+				value={
+					<span className="truncate">
+						{shared ? describeWeighting(first[1]) : t`Differ by kind`}
+					</span>
+				}
+			/>
+			{!shared && (
+				<ul className="flex flex-col gap-0.5 pb-1 text-sm">
+					{kinds.map(([kind, values]) => (
+						<li key={kind} className="flex items-center gap-3 ps-11 pe-2">
+							<span className="text-muted-foreground">
+								{weightingLabel(kind)}
+							</span>{" "}
+							<span className="ms-auto text-end text-foreground-secondary tabular-nums">
+								{describeWeighting(values)}
+							</span>
+							<Chevron shown={false} />
+						</li>
+					))}
+				</ul>
+			)}
+		</li>
+	);
+}
+
+export function NetworkFacts({
+	network,
+	version,
+}: {
+	network: Network;
+	version?: string;
+}) {
+	const { t } = useLingui();
+	const relative = useRelativeTime();
+	const versions = useVersions(network);
+	const { project } = network;
+	const timesteps = network.timesteps ?? [];
+	const first = timesteps[0];
+	const last = timesteps[timesteps.length - 1];
+	const copiedFrom = versions.data?.items[0]?.copied_from;
+	const icon = ROW_ICON;
+	const count = timesteps.length;
+
+	return (
+		<>
+			<div className="mx-1 rounded-xl bg-background p-1">
+				<ComponentRows network={network} version={version} />
+			</div>
+			<div aria-hidden className="-mx-3 mt-4 border-t" />
+			<ul aria-label={t`Facts`} className="mt-3 flex flex-col gap-0.5 px-1">
+				<li>
+					<Row
+						icon={<FolderOpen className={icon} />}
+						label={t`Project`}
+						value={
+							<span className="truncate">
+								{project === UNASSIGNED_PROJECT ? t`Unassigned` : project}
+							</span>
+						}
+						link={{ to: "/projects/$project", params: { project } }}
+					/>
+				</li>
+				{copiedFrom && (
+					<li>
+						<Row
+							icon={<Copy className={icon} />}
+							label={t`Copied from`}
+							value={<span className="truncate">{copiedFrom.network}</span>}
+							link={{
+								to: "/projects/$project/networks/$name",
+								params: {
+									project: copiedFrom.project,
+									name: copiedFrom.network,
+								},
+							}}
+						/>
+					</li>
+				)}
+				<li>
+					<VersionRow network={network} versions={versions} />
+				</li>
+				<li>
+					<Row
+						icon={<CalendarClock className={icon} />}
+						label={t`Snapshots`}
+						value={
+							count === 0 ? (
+								<span className="text-muted-foreground">{t`Not set`}</span>
+							) : (
+								t`${plural(count, { one: "# snapshot", other: "# snapshots" })}`
+							)
+						}
+					/>
+				</li>
+				{first !== undefined && last !== undefined && (
+					<>
+						<li>
+							<Row
+								icon={<ChevronFirst className={icon} />}
+								label={t`First snapshot`}
+								value={<Stamp label={first} />}
+							/>
+						</li>
+						<li>
+							<Row
+								icon={<ChevronLast className={icon} />}
+								label={t`Last snapshot`}
+								value={<Stamp label={last} />}
+							/>
+						</li>
+						<WeightingsRow network={network} version={version} />
+					</>
+				)}
+				<li>
+					<LastSolveRow
+						network={network}
+						version={version}
+						versions={versions}
+					/>
+				</li>
+				<li>
+					<Row
+						icon={<Clock className={icon} />}
+						label={t`Last updated`}
+						value={relative(network.updated_at)}
+					/>
+				</li>
+			</ul>
+		</>
+	);
+}

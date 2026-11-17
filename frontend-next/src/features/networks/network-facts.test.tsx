@@ -1,0 +1,512 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import type {
+	ComponentTypeSummary,
+	Network,
+	NetworkSnapshotWeightingsWeightings,
+	NetworkVersion,
+	Run,
+} from "@tz-ps-composer/sdk/generated/model";
+import {
+	getGetNetworkResponseMock,
+	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionMockHandler,
+	getListAllNetworksMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const NETWORK = "/projects/gb/networks/zonal";
+
+const PYPSA_TYPES = [
+	"buses",
+	"carriers",
+	"generators",
+	"global_constraints",
+	"lines",
+	"links",
+	"loads",
+	"storage_units",
+	"stores",
+	"transformers",
+];
+
+let current: Network;
+let earlier: Network;
+let types: string[];
+let versions: NetworkVersion[];
+let runs: Run[];
+let weightings: NetworkSnapshotWeightingsWeightings;
+let weightingsAsked: (string | null)[];
+
+function page<T>(items: T[]) {
+	return { items, total: items.length, limit: 200, offset: 0 };
+}
+
+function typeSummary(token: string): ComponentTypeSummary {
+	return { url_token: token, component_type: token, field_count: 1 };
+}
+
+function version(id: string, number: number): NetworkVersion {
+	return {
+		version_id: id,
+		version_number: number,
+		title: `Edit ${number}`,
+		created_at: "2026-11-01T00:00:00Z",
+		copied_from: null,
+	};
+}
+
+function run(status: Run["status"], versionId: string): Run {
+	return {
+		id: "run-1",
+		status,
+		submitted_at: "2026-11-01T00:00:00Z",
+		started_at: "2026-11-01T00:00:00Z",
+		network: { project: "gb", name: "zonal", version_id: versionId },
+		method: "optimize",
+		solve_params: {},
+		warnings: [],
+	};
+}
+
+function problem(status: number, type: string, detail: string) {
+	return HttpResponse.json(
+		{ type, title: "Refused", status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+}
+
+function hourly(count: number) {
+	return Array.from(
+		{ length: count },
+		(_, hour) => `2019-01-01T${String(hour).padStart(2, "0")}:00:00`,
+	);
+}
+
+beforeEach(() => {
+	current = getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "PyPSA",
+		version_id: "v2",
+		status: "not_run",
+		description: "Great Britain in 20 zones.",
+		updated_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+		timesteps: hourly(24),
+		component_counts: {
+			buses: 5,
+			links: 1,
+			generators: 6,
+			loads: 5,
+			storage_units: 2,
+			carriers: 3,
+		},
+	});
+	earlier = { ...current, version_id: "v1", status: "succeeded" };
+	types = PYPSA_TYPES;
+	versions = [version("v1", 1), version("v2", 2)];
+	runs = [];
+	weightings = { objective: hourly(24).map(() => 1) };
+	weightingsAsked = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			return HttpResponse.json(asked === "v1" ? earlier : current);
+		}),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			version(String(params.versionId), params.versionId === "v1" ? 1 : 2),
+		),
+		getListNetworkVersionsMockHandler(() => ({ items: versions })),
+		getListFrameworkComponentTypesMockHandler(() => ({
+			items: types.map(typeSummary),
+		})),
+		getGetNetworkSnapshotWeightingsMockHandler(({ request }) => {
+			weightingsAsked.push(new URL(request.url).searchParams.get("version"));
+			return { version_id: "v2", weightings };
+		}),
+		getListRunsMockHandler(() => page(runs)),
+		getListNetworksMockHandler(page([])),
+		getListAllNetworksMockHandler(page([])),
+		getListProjectsMockHandler(page([])),
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: { is_available: true, reason: "configured", detail: "" },
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+		}),
+	);
+});
+
+async function panel() {
+	return within(
+		await screen.findByRole("complementary", { name: "Network at a glance" }),
+	);
+}
+
+async function components() {
+	const list = await (await panel()).findByRole("list", {
+		name: "Components",
+	});
+	await waitFor(() =>
+		expect(within(list).getAllByRole("listitem").length).toBeGreaterThan(1),
+	);
+	return within(list)
+		.getAllByRole("listitem")
+		.map((item) => item.textContent);
+}
+
+async function fact(label: string) {
+	const facts = await (await panel()).findByRole("list", { name: "Facts" });
+	return within(facts)
+		.getAllByRole("listitem")
+		.find((item) => item.firstElementChild?.textContent?.startsWith(label));
+}
+
+function linkOf(item: HTMLElement | undefined) {
+	return item?.querySelector("a")?.getAttribute("href");
+}
+
+async function networkCard() {
+	const title = await screen.findByRole("heading", { name: "Network" });
+	return within(title.closest("section") as HTMLElement);
+}
+
+test("a PyPSA network lists the design's types in its order, Links, Transformers and Stores only above 0, then All components", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await components()).toEqual([
+		"Buses 5",
+		"Lines 0",
+		"Links 1",
+		"Generators 6",
+		"Loads 5",
+		"Storage units 2",
+		"All components 22",
+	]);
+	const box = await panel();
+	expect(box.getByRole("link", { name: "Storage units 2" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/components/storage_units`,
+	);
+	expect(box.getByRole("link", { name: "All components 22" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/components`,
+	);
+});
+
+test("a PyPSA network leaves out a type its framework does not declare", async () => {
+	// Arrange
+	types = PYPSA_TYPES.filter((token) => token !== "lines");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await components()).not.toContain("Lines 0");
+});
+
+test("another framework lists one row per declared type, in its order, and has no Network card", async () => {
+	// Arrange
+	current = {
+		...current,
+		framework: "Calliope",
+		component_counts: { nodes: 5, techs: 9 },
+	};
+	types = ["nodes", "techs", "tech_nodes"];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await components()).toEqual([
+		"Nodes 5",
+		"Techs 9",
+		"Tech nodes 0",
+		"All components 14",
+	]);
+	expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
+});
+
+test("the Network card counts buses and branches, and opens the map", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { buses: 5, lines: 6, links: 1, transformers: 2 },
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByText("5 buses · 9 branches")).toBeVisible();
+	expect(card.getByRole("link", { name: "Open map" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/map`,
+	);
+});
+
+test("the Network card of a network without buses says how to add one", async () => {
+	// Arrange
+	current = { ...current, component_counts: {} };
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByText("No buses yet.")).toBeVisible();
+	expect(card.getByText("Add one in Components.")).toBeVisible();
+});
+
+test("the facts name the project, the version, the time axis and when the network was updated", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const project = await fact("Project");
+	expect(project).toHaveTextContent("Project gb");
+	expect(linkOf(project)).toBe("/projects/gb");
+	await waitFor(async () =>
+		expect(await fact("Version")).toHaveTextContent("Version v2 · Edit 2"),
+	);
+	expect(linkOf(await fact("Version"))).toBe(`${NETWORK}/versions`);
+	expect(await fact("Snapshots")).toHaveTextContent("Snapshots 24 snapshots");
+	expect(await fact("First snapshot")).toHaveTextContent(
+		"First snapshot 2019-01-01 00:00",
+	);
+	expect(await fact("Last snapshot")).toHaveTextContent(
+		"Last snapshot 2019-01-01 23:00",
+	);
+	expect(await fact("Last updated")).toHaveTextContent("Last updated 5m ago");
+	expect(await fact("Copied from")).toBeUndefined();
+});
+
+test("a network in the unassigned project names it Unassigned", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json({ ...current, project: "_unassigned" }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/_unassigned/networks/zonal",
+	});
+
+	// Assert
+	expect(await fact("Project")).toHaveTextContent("Project Unassigned");
+});
+
+test("a copy names the network it was copied from, from its first version", async () => {
+	// Arrange
+	versions = [
+		{
+			...version("v1", 1),
+			copied_from: {
+				project: "aurelia",
+				network: "High wind 2030",
+				version_id: "s3",
+			},
+		},
+		version("v2", 2),
+	];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Copied from")).toHaveTextContent(
+			"Copied from High wind 2030",
+		),
+	);
+	expect(linkOf(await fact("Copied from"))).toBe(
+		"/projects/aurelia/networks/High%20wind%202030",
+	);
+});
+
+test("a blank network reads Snapshots Not set, and has no First, Last or Weightings rows", async () => {
+	// Arrange
+	current = { ...current, timesteps: [] };
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await fact("Snapshots")).toHaveTextContent("Snapshots Not set");
+	expect(await fact("First snapshot")).toBeUndefined();
+	expect(await fact("Last snapshot")).toBeUndefined();
+	expect(await fact("Weightings")).toBeUndefined();
+	expect(weightingsAsked).toEqual([]);
+});
+
+test("Weightings reads as describeWeighting does when every kind agrees", async () => {
+	// Arrange
+	weightings = {
+		objective: hourly(24).map(() => 3),
+		stores: hourly(24).map(() => 3),
+		generators: hourly(24).map(() => 3),
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Weightings")).toHaveTextContent(
+			"Weightings 3 at every snapshot",
+		),
+	);
+});
+
+test("Weightings that differ by kind read so, with a line for each", async () => {
+	// Arrange
+	weightings = {
+		objective: hourly(24).map(() => 3),
+		generators: hourly(24).map((_, at) => (at % 2 === 0 ? 1 : 168)),
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Weightings")).toHaveTextContent(
+			"Weightings Differ by kind",
+		),
+	);
+	const kinds = within((await fact("Weightings")) as HTMLElement).getAllByRole(
+		"listitem",
+	);
+	expect(kinds.map((kind) => kind.textContent)).toEqual([
+		"Objective 3 at every snapshot",
+		"Generators 1 to 168, 2 values",
+	]);
+});
+
+test("a framework that declares no weighting has no Weightings row", async () => {
+	// Arrange
+	weightings = {};
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(() => expect(weightingsAsked).toHaveLength(1));
+	await waitFor(async () => expect(await fact("Weightings")).toBeUndefined());
+	expect(await fact("Last solve")).toBeDefined();
+});
+
+test("Last solve reads Running on the run's version while a run is in flight, and links to Solve", async () => {
+	// Arrange
+	runs = [run("running", "v2")];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Last solve")).toHaveTextContent(
+			"Last solve Running on v2",
+		),
+	);
+	expect(linkOf(await fact("Last solve"))).toBe(`${NETWORK}/solve`);
+});
+
+test("Last solve keeps naming the run's version after a later edit", async () => {
+	// Arrange
+	versions = [version("v1", 1), version("v2", 2)];
+	runs = [run("succeeded", "v1")];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Last solve")).toHaveTextContent(
+			"Last solve Succeeded on v1",
+		),
+	);
+});
+
+test("Last solve of a network never solved reads Not run", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Last solve")).toHaveTextContent("Last solve Not run"),
+	);
+});
+
+test("an earlier version's side panel reads that version, its own outcome, and links that keep its version", async () => {
+	// Arrange
+	runs = [run("running", "v2")];
+	const at = `${NETWORK}/versions/v1`;
+
+	// Act
+	await renderWithRouter({ initialLocation: at });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Version")).toHaveTextContent("Version v1 · Edit 1"),
+	);
+	expect(await fact("Last solve")).toHaveTextContent("Last solve Succeeded");
+	const box = await panel();
+	expect(box.getByRole("link", { name: "Buses 5" })).toHaveAttribute(
+		"href",
+		`${at}/components/buses`,
+	);
+	expect(box.getByRole("link", { name: "All components 22" })).toHaveAttribute(
+		"href",
+		`${at}/components`,
+	);
+	expect(
+		(await networkCard()).getByRole("link", { name: "Open map" }),
+	).toHaveAttribute("href", `${at}/map`);
+	await waitFor(() => expect(weightingsAsked).toEqual(["v1"]));
+});
+
+test("a failed read shows the problem's detail and Try again in its own place, and the rest still renders", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			if (failing)
+				throw problem(503, "/problems/unavailable", "The registry is down.");
+			return { items: types.map(typeSummary) };
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const box = await panel();
+	expect(await box.findByText("The registry is down.")).toBeVisible();
+	expect(await fact("Snapshots")).toHaveTextContent("Snapshots 24 snapshots");
+	failing = false;
+	await userEvent.click(box.getByRole("button", { name: "Try again" }));
+	expect(await components()).toContain("Buses 5");
+});

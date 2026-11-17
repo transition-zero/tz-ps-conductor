@@ -1,6 +1,9 @@
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { NetworkCard } from "@/features/networks/network-card";
+import { NetworkFacts } from "@/features/networks/network-facts";
 import { OverviewHeader } from "@/features/networks/overview-header";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -25,6 +28,7 @@ export function NetworkOverview({
 	name: string;
 	version?: string;
 }) {
+	const { t } = useLingui();
 	const { data: network, error } = useQuery(
 		networkOverviewQueryOptions(project, name, version),
 	);
@@ -41,8 +45,17 @@ export function NetworkOverview({
 				readOnly={version !== undefined}
 			/>
 			<div className="flex flex-col items-start gap-4 lg:flex-row">
-				<div className="flex w-full min-w-0 flex-1 flex-col gap-4" />
-				<div className="w-full shrink-0 lg:w-96 lg:self-stretch" />
+				<div className="flex w-full min-w-0 flex-1 flex-col gap-4">
+					<NetworkCard network={network} version={version} />
+				</div>
+				<div className="w-full shrink-0 lg:w-96 lg:self-stretch">
+					<aside
+						aria-label={t`Network at a glance`}
+						className="flex flex-col rounded-lg border bg-card p-3 lg:sticky lg:top-4"
+					>
+						<NetworkFacts network={network} version={version} />
+					</aside>
+				</div>
 			</div>
 		</div>
 	);
