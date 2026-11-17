@@ -32,16 +32,12 @@ def build_project_current_ref(name_segment: str) -> str:
 
 
 def has_json_project(root: Path, name: str) -> bool:
-    if name == "":
-        return True
     with record_lock_if_present(build_project_record_path(root, name)) as found:
         return found
 
 
 def has_git_project(refs: _git.RefSnapshot, name: str) -> bool:
     """``refs`` must hold ``build_project_current_ref`` of ``name``."""
-    if name == "":
-        return True
     return refs.find(build_project_current_ref(encode_project_segment(name))) is not None
 
 

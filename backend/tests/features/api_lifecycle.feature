@@ -657,7 +657,6 @@ Feature: Driving a solve over the HTTP API
       | versioned   |
       | unversioned |
 
-  # The unassigned project is listed too, so three created make four.
   Scenario: The project listing pages and reports a total
     Given a running API against an empty warehouse
     When project "alpha" is created
@@ -665,7 +664,7 @@ Feature: Driving a solve over the HTTP API
     And project "gamma" is created
     And the first 2 projects are listed
     Then the API answers 200
-    And the listing reports 4 projects in total
+    And the listing reports 3 projects in total
     And the listing holds 2 projects
     And every listed project reports its creation and update times
 
@@ -684,14 +683,16 @@ Feature: Driving a solve over the HTTP API
   Scenario: The unassigned project is addressed as _unassigned
     Given a running API against an empty warehouse
     When project "_unassigned" is fetched
-    Then the API answers 200
-    And the project body names "_unassigned"
+    Then the API answers 404
     When network "baseline" is created in "_unassigned" on the "pypsa" framework
     Then the API answers 201
     And the Location header reads "/api/projects/_unassigned/networks/baseline"
     And the network body names project "_unassigned" and framework "pypsa"
     When the dispatch components are added to "_unassigned"/"baseline"
     Then every component was created
+    When project "_unassigned" is fetched
+    Then the API answers 200
+    And the project body names "_unassigned"
     When the networks of "_unassigned" are listed
     Then the API answers 200
     And the listing names network "baseline"
@@ -715,7 +716,8 @@ Feature: Driving a solve over the HTTP API
 
   Scenario: The unassigned project takes a description
     Given a running API against an empty warehouse
-    When project "_unassigned" is described as "2030 pathways"
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    And project "_unassigned" is described as "2030 pathways"
     Then the API answers 200
     And the project body names "_unassigned"
     And the project reports description "2030 pathways"
@@ -756,41 +758,45 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 409
     And the problem is a "project-has-networks"
 
-  Scenario: A network created in the deleted unassigned project creates it again
+  Scenario: A network created in an absent unassigned project creates it
     Given a running API against an empty warehouse
-    When project "_unassigned" is deleted
-    Then the API answers 204
     When network "baseline" is created in "_unassigned" on the "pypsa" framework
     Then the API answers 201
     When the projects are listed
     Then listed project "_unassigned" counts 1 network
 
-  Scenario: A network copied into the deleted unassigned project creates it again
+  Scenario: A network copied into an absent unassigned project creates it
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
-    When project "_unassigned" is deleted
-    Then the API answers 204
     When network "baseline" of "acme" is copied as "loose" into "_unassigned"
     Then the API answers 201
     When the projects are listed
     Then listed project "_unassigned" counts 1 network
 
-  Scenario: A network imported into the deleted unassigned project creates it again
+  Scenario: A network imported into an absent unassigned project creates it
     Given a running API against an empty warehouse
-    When project "_unassigned" is deleted
-    Then the API answers 204
     When "example_3.nc" is uploaded to project "_unassigned" as network "iberia" on framework "pypsa"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "_unassigned" from file "example_3.nc"
     When the projects are listed
     Then listed project "_unassigned" counts 1 network
 
-  Scenario: A warehouse nothing has touched lists the unassigned project
-    Given a running API against an empty warehouse
+  Scenario Outline: A warehouse nothing has touched lists no project on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
     When the projects are listed
     Then the API answers 200
-    And the project listing reads "_unassigned"
-    When the times of listed project "_unassigned" are remembered
+    And the project listing is empty
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: The unassigned project keeps its times while it is listed and fetched
+    Given a running API against an empty warehouse
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    And the projects are listed
+    And the times of listed project "_unassigned" are remembered
     And project "_unassigned" is fetched
     Then the API answers 200
     And the project reports the times remembered
@@ -799,6 +805,7 @@ Feature: Driving a solve over the HTTP API
     Given a running API against an empty warehouse
     When project "acme" is created
     And project "Zeta" is created
+    And network "baseline" is created in "_unassigned" on the "pypsa" framework
     And the projects are listed
     Then the API answers 200
     And the project listing reads "Zeta", "_unassigned", "acme"

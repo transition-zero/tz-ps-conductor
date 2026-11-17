@@ -409,9 +409,6 @@ class ProjectWarehouse(Protocol):
     def list(self) -> list[ProjectRecord]:
         """All known project records, sorted by name: the authoritative registry of
         projects, independent of whether each currently has any networks.
-
-        The reserved unassigned project (the empty name) is always listed, first, as
-        the same record ``get("")`` answers.
         """
         ...
 
@@ -463,8 +460,7 @@ class NetworkWarehouse(Protocol):
         same lock, so without one shared hold a create that has passed its own check
         lands a network after the delete saw none.
 
-        Raises ProjectNotFoundError if ``network.project`` does not exist (an empty
-        ``network.project`` is the reserved unassigned project and always exists).
+        Raises ProjectNotFoundError if ``network.project`` does not exist.
         Raises NetworkAlreadyExistsError if ``network.network_key`` already exists.
         Raises NulCharacterError, writing nothing, when ``title`` or ``description`` holds
         the NUL character.
@@ -977,7 +973,7 @@ class NetworkWarehouse(Protocol):
     ) -> NetworkSummaryPage:
         """A page of every project's networks at their current versions.
 
-        Ties in ``order`` break by project, then name, where the reserved project sorts
+        Ties in ``order`` break by project, then name, where the project named "" sorts
         as ``_unassigned`` and names compare by code point. ``total`` counts every
         network, not only the page.
         """

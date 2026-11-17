@@ -634,7 +634,7 @@ class TestGetWarehouse:
             {"storage": {"root_path": str(tmp_path / "other")}},
         )
 
-        assert [record.project.name for record in get_warehouse().projects.list()] == [""]
+        assert [record.project.name for record in get_warehouse().projects.list()] == []
 
 
 def _build_a_persistence_that_records_its_stop(

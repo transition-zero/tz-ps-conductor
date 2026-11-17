@@ -148,10 +148,6 @@ class Project:
         return self._record
 
     @property
-    def is_reserved(self) -> bool:
-        return self.name == ""
-
-    @property
     def keeps_history(self) -> bool:
         return self._warehouse.networks.keeps_history
 

@@ -87,8 +87,9 @@ components:
       schema: {type: string, minLength: 1}
       description: >-
         Name of the project the network belongs to. `_unassigned` addresses the
-        reserved project that holds networks filed under no project, and every body
-        names that project `_unassigned`.
+        project that holds networks filed under no project, an ordinary project that
+        exists once a network is written into it, and every body names that project
+        `_unassigned`.
     NetworkName:
       name: name
       in: path
@@ -335,8 +336,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            `_unassigned` is refused (`validation-failed`): it addresses the reserved
-            unassigned project.
+            `_unassigned` is refused (`validation-failed`): it addresses the
+            unassigned project, so no other project may take it.
         description: {type: string}
 
     ProjectUpdate:
@@ -599,7 +600,7 @@ components:
       properties:
         project:
           type: string
-          description: The source's project, `_unassigned` for the reserved project.
+          description: The source's project, `_unassigned` for the unassigned project.
         network: {type: string}
         version_id: {type: string}
 
@@ -1513,8 +1514,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            The project the copy goes into, `_unassigned` for the reserved project.
-            Left out, the source's project.
+            The project the copy goes into, `_unassigned` for the unassigned project, which
+            the copy creates when it does not exist. Left out, the source's project.
         version_id:
           type: string
           minLength: 1
@@ -7480,7 +7481,7 @@ paths:
           schema: {type: string, minLength: 1}
           description: >-
             Keep only the runs of this project's networks. `_unassigned` names the
-            reserved project that holds networks filed under no project.
+            project that holds networks filed under no project.
         - name: network
           in: query
           required: false
