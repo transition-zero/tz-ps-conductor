@@ -8,10 +8,8 @@ import {
 	useCreateProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useEffect, useState } from "react";
-import {
-	allProjectsQueryOptions,
-	nextProjectName,
-} from "@/features/projects/utils";
+import { nextNewName } from "@/features/forms/names";
+import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -66,7 +64,7 @@ function NewProjectForm({
 	const [problem, setProblem] = useState<string>();
 	const projects = useQuery(allProjectsQueryOptions());
 	const suggestion = projects.data
-		? nextProjectName(
+		? nextNewName(
 				t`Project`,
 				projects.data.items.map((project) => project.name),
 			)
