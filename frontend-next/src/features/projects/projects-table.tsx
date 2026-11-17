@@ -35,7 +35,14 @@ function NameCell({ data }: Cell) {
 }
 
 function DescriptionCell({ value }: Cell<string>) {
-	return <span className="block truncate text-muted-foreground">{value}</span>;
+	return (
+		<span
+			title={value || undefined}
+			className="block truncate text-muted-foreground"
+		>
+			{value}
+		</span>
+	);
 }
 
 function UpdatedCell({ value }: Cell<string>) {

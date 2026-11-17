@@ -531,6 +531,9 @@ test("a project without a description has a blank Description cell", async () =>
 	expect(
 		screen.getByTestId(gridTestId.cell("bare", "description")),
 	).toHaveTextContent(/^$/);
+	expect(
+		screen.getByTestId(gridTestId.cell("told", "description")).firstChild,
+	).toHaveAttribute("title", "Least-cost pathway to 2040");
 });
 
 test("a row opens its project, and a new order starts at the first page", async () => {
@@ -548,6 +551,7 @@ test("a row opens its project, and a new order starts at the first page", async 
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ sort: "name" }),
 	);
+	expect(requests.at(-1)?.get("offset")).toBe("0");
 	await userEvent.click(
 		await screen.findByTestId(gridTestId.cell("p10", "description")),
 	);

@@ -45,9 +45,9 @@ test("the table sorts by Networks on the server, and the order stays in the addr
 	// Arrange
 	const prefix = `sorted-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	for (const [suffix, networks] of [
+		["two", 2],
 		["one", 1],
 		["none", 0],
-		["two", 2],
 	] as const) {
 		const project = `${prefix}-${suffix}`;
 		await request.post("/api/projects", { data: { name: project } });
@@ -61,6 +61,7 @@ test("the table sorts by Networks on the server, and the order stays in the addr
 	await page.getByRole("button", { name: "Table" }).click();
 	const table = page.getByRole("grid", { name: "Projects" });
 	const first = table.locator('[role="row"][aria-rowindex="2"]');
+	await expect(first).toContainText(`${prefix}-none`);
 
 	// Act
 	await table.getByRole("columnheader", { name: /^Networks/ }).click();

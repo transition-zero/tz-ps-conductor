@@ -656,7 +656,7 @@ test("a controlled sort shows its arrow and leaves the rows in the order given",
 			screen.getByRole("columnheader", { name: /^Capacity/ }),
 		).toHaveAttribute("aria-sort", "ascending"),
 	);
-	expect(name).not.toHaveAttribute("aria-sort", "descending");
+	expect(name).toHaveAttribute("aria-sort", "none");
 	expect(rowOrder()).toEqual(["p1", "p2", "p3"]);
 });
 
