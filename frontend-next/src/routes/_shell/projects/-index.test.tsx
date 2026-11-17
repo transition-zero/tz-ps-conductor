@@ -7,7 +7,10 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { useProjectsView } from "@/features/projects/use-projects-view";
 import {
+	act,
 	fireEvent,
 	renderWithRouter,
 	screen,
@@ -51,9 +54,18 @@ beforeEach(() => {
 			const search = params.get("search")?.toLowerCase() ?? "";
 			const offset = Number(params.get("offset") ?? 0);
 			const limit = Number(params.get("limit") ?? 50);
-			const matches = projects.filter((p) =>
-				p.name.toLowerCase().includes(search),
-			);
+			const sort = params.get("sort") ?? "name";
+			const key = sort.replace(/^-/, "") as keyof Project;
+			const sign = sort.startsWith("-") ? -1 : 1;
+			const matches = projects
+				.filter((p) => p.name.toLowerCase().includes(search))
+				.sort(
+					(a, b) =>
+						sign *
+						String(a[key]).localeCompare(String(b[key]), "en", {
+							numeric: true,
+						}),
+				);
 			return {
 				items: matches.slice(offset, offset + limit),
 				total: matches.length,
@@ -385,4 +397,143 @@ test("a key typed while the search is being written to the address is kept", asy
 		expect(router.state.location.search).toEqual({ search: "win" }),
 	);
 	expect(box).toHaveValue("win");
+});
+
+const columnHeaders = () =>
+	screen
+		.getAllByRole("columnheader")
+		.map((header) => header.textContent?.trim());
+
+const clickHeader = (name: string) =>
+	userEvent.click(
+		within(
+			screen.getByRole("columnheader", { name: new RegExp(`^${name}`) }),
+		).getByText(name),
+	);
+
+test("choosing Table shows Name, Description, Networks and Updated, with a ⋯ per row, and the table stays", async () => {
+	// Arrange
+	const { unmount } = await renderWithRouter({ initialLocation: "/projects" });
+	await screen.findByText("1–48 of 50");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Table" }));
+
+	// Assert
+	await screen.findByRole("grid", { name: "Projects" });
+	expect(columnHeaders()).toEqual([
+		"Name",
+		"Description",
+		"Networks",
+		"Updated",
+		"",
+	]);
+	expect(
+		screen.getByRole("button", { name: "Actions for p1" }),
+	).toBeInTheDocument();
+	unmount();
+	await renderWithRouter({ initialLocation: "/projects" });
+	expect(
+		await screen.findByRole("grid", { name: "Projects" }),
+	).toBeInTheDocument();
+});
+
+test("a table chosen in an earlier visit opens as a table", async () => {
+	// Arrange
+	localStorage.setItem(
+		"composer:projects-view",
+		JSON.stringify({ state: { view: "table" }, version: 0 }),
+	);
+	await act(() => useProjectsView.persist.rehydrate());
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		await screen.findByRole("grid", { name: "Projects" }),
+	).toBeInTheDocument();
+});
+
+test("Networks sorts most first, then fewest, then back to newest updated", async () => {
+	// Arrange
+	projects = [
+		{ ...project("small", 5), network_count: 1 },
+		{ ...project("big", 9), network_count: 8 },
+		{ ...project("mid", 1), network_count: 4 },
+	];
+	useProjectsView.setState({ view: "table" });
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+	await screen.findByRole("grid", { name: "Projects" });
+	const order = () =>
+		screen
+			.getAllByRole("row")
+			.slice(1)
+			.sort(
+				(a, b) =>
+					Number(a.getAttribute("aria-rowindex")) -
+					Number(b.getAttribute("aria-rowindex")),
+			)
+			.map((row) => row.getAttribute("row-id"));
+
+	// Act
+	await clickHeader("Networks");
+
+	// Assert
+	await waitFor(() => expect(order()).toEqual(["big", "mid", "small"]));
+	expect(router.state.location.search).toEqual({ sort: "-network_count" });
+	expect(
+		screen.getByRole("columnheader", { name: /^Networks/ }),
+	).toHaveAttribute("aria-sort", "descending");
+
+	await clickHeader("Networks");
+	await waitFor(() => expect(order()).toEqual(["small", "mid", "big"]));
+	expect(router.state.location.search).toEqual({ sort: "network_count" });
+
+	await clickHeader("Networks");
+	await waitFor(() => expect(order()).toEqual(["mid", "small", "big"]));
+	expect(router.state.location.search).toEqual({});
+	expect(
+		screen.getByRole("columnheader", { name: /^Networks/ }),
+	).toHaveAttribute("aria-sort", "none");
+});
+
+test("Name sorts A to Z, and the cards keep that order", async () => {
+	// Arrange
+	projects = [project("Zeta"), project("alpha", 9), project("Mid", 5)];
+	useProjectsView.setState({ view: "table" });
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+	await screen.findByRole("grid", { name: "Projects" });
+
+	// Act
+	await clickHeader("Name");
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ sort: "name" }),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Cards" }));
+
+	// Assert
+	await waitFor(() => expect(cardNames()).toEqual(["alpha", "Mid", "Zeta"]));
+	expect(router.state.location.search).toEqual({ sort: "name" });
+	expect(requests.at(-1)?.get("sort")).toBe("name");
+});
+
+test("a project without a description has a blank Description cell", async () => {
+	// Arrange
+	projects = [
+		{ ...project("bare"), description: "" },
+		{ ...project("told"), description: "Least-cost pathway to 2040" },
+	];
+	useProjectsView.setState({ view: "table" });
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("told", "description")),
+	).toHaveTextContent("Least-cost pathway to 2040");
+	expect(
+		screen.getByTestId(gridTestId.cell("bare", "description")),
+	).toHaveTextContent(/^$/);
 });

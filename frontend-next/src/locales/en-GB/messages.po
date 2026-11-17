@@ -186,7 +186,7 @@ msgid "About {label}"
 msgstr "About {label}"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
@@ -307,6 +307,10 @@ msgstr "Cancel solve"
 #: src/features/runs/use-run-status-labels.ts
 msgid "Cancelled"
 msgstr "Cancelled"
+
+#: src/features/projects/projects-page.tsx
+msgid "Cards"
+msgstr "Cards"
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -429,7 +433,7 @@ msgstr "Could not create the project. Try again."
 msgid "Could not delete the network. Try again."
 msgstr "Could not delete the network. Try again."
 
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
 
@@ -474,7 +478,7 @@ msgstr "Could not read the solve options. Solve with the defaults."
 msgid "Could not rename the network. Try again."
 msgstr "Could not rename the network. Try again."
 
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Could not rename the project. Try again."
 msgstr "Could not rename the project. Try again."
 
@@ -534,7 +538,7 @@ msgstr "Delete"
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
 
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Delete project…"
 msgstr "Delete project…"
 
@@ -543,12 +547,13 @@ msgid "Delete…"
 msgstr "Delete…"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
 
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
+#: src/features/projects/projects-table.tsx
 msgid "Description"
 msgstr "Description"
 
@@ -912,6 +917,7 @@ msgstr "Move to project…"
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
+#: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
 msgid "Name"
 msgstr "Name"
@@ -940,6 +946,7 @@ msgstr "Network menu"
 #: src/features/home/recent-networks.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/projects-table.tsx
 msgid "Networks"
 msgstr "Networks"
 
@@ -1127,6 +1134,7 @@ msgstr "Project name"
 
 #: src/features/home/recent-projects.tsx
 #: src/features/projects/projects-page.tsx
+#: src/features/projects/projects-table.tsx
 #: src/features/shell/crumbs.tsx
 #: src/features/shell/placeholder.tsx
 #: src/features/shell/workspace-tabs.tsx
@@ -1180,12 +1188,12 @@ msgid "Rename project"
 msgstr "Rename project"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Rename…"
 msgstr "Rename…"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Renamed to {to}"
 msgstr "Renamed to {to}"
 
@@ -1323,6 +1331,10 @@ msgstr "Suggest an idea"
 msgid "System"
 msgstr "System"
 
+#: src/features/projects/projects-page.tsx
+msgid "Table"
+msgstr "Table"
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The axis would pass the year 9999."
 msgstr "The axis would pass the year 9999."
@@ -1439,6 +1451,7 @@ msgid "Up to {0} rows"
 msgstr "Up to {0} rows"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/projects-table.tsx
 msgid "Updated"
 msgstr "Updated"
 

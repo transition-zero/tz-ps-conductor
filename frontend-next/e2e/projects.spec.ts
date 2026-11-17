@@ -37,3 +37,40 @@ test("View all opens every project, 48 a page, and a search narrows them to the 
 	await expect(page.getByText("1–48 of 50")).toBeVisible();
 	await expect(cards.first()).toContainText(prefix);
 });
+
+test("the table sorts by Networks on the server, and the order stays in the address", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const prefix = `sorted-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	for (const [suffix, networks] of [
+		["one", 1],
+		["none", 0],
+		["two", 2],
+	] as const) {
+		const project = `${prefix}-${suffix}`;
+		await request.post("/api/projects", { data: { name: project } });
+		for (let i = 0; i < networks; i++) {
+			await request.post(`/api/projects/${project}/networks`, {
+				data: { name: `n${i}`, framework: "PyPSA", timesteps: ["t0"] },
+			});
+		}
+	}
+	await page.goto(`/projects?search=${prefix}`);
+	await page.getByRole("button", { name: "Table" }).click();
+	const table = page.getByRole("grid", { name: "Projects" });
+	const first = table.locator('[role="row"][aria-rowindex="2"]');
+
+	// Act
+	await table.getByRole("columnheader", { name: /^Networks/ }).click();
+
+	// Assert
+	await expect(page).toHaveURL(
+		`/projects?search=${prefix}&sort=-network_count`,
+	);
+	await expect(first).toContainText(`${prefix}-two`);
+	await page.reload();
+	await expect(table).toBeVisible();
+	await expect(first).toContainText(`${prefix}-two`);
+});

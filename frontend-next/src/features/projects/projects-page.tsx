@@ -11,7 +11,9 @@ import {
 } from "@/components/page-header";
 import { PROJECTS_PAGE_SIZE } from "@/features/projects/constants";
 import { ProjectCard } from "@/features/projects/project-card";
+import { ProjectsTable } from "@/features/projects/projects-table";
 import { useNewProject } from "@/features/projects/use-new-project";
+import { useProjectsView } from "@/features/projects/use-projects-view";
 import type { ProjectsSearch } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
@@ -23,18 +25,29 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@/ui/empty";
-import { CircleAlertIcon, FolderPlusIcon, SearchIcon } from "@/ui/icons";
+import {
+	CircleAlertIcon,
+	FolderPlusIcon,
+	LayoutGridIcon,
+	ListIcon,
+	SearchIcon,
+} from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Skeleton } from "@/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 const routeApi = getRouteApi("/_shell/projects/");
 const PLACEHOLDERS = Array.from({ length: 6 }, (_, i) => `project-${i}`);
 
-export const projectsQueryOptions = ({ search, page = 1 }: ProjectsSearch) =>
+export const projectsQueryOptions = ({
+	search,
+	sort = "-last_updated_at",
+	page = 1,
+}: ProjectsSearch) =>
 	getListProjectsQueryOptions(
 		{
 			search,
-			sort: "-last_updated_at",
+			sort,
 			limit: PROJECTS_PAGE_SIZE,
 			offset: (page - 1) * PROJECTS_PAGE_SIZE,
 		},
@@ -45,7 +58,8 @@ export function ProjectsPage() {
 	const { t } = useLingui();
 	const params = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
-	const { search, page = 1 } = params;
+	const { search, sort, page = 1 } = params;
+	const view = useProjectsView((state) => state.view);
 	const [typed, setTyped] = useState(search ?? "");
 	const [shown, setShown] = useState(search);
 	const [written, setWritten] = useState(search);
@@ -138,11 +152,23 @@ export function ProjectsPage() {
 	} else {
 		body = (
 			<div className="flex flex-col gap-6">
-				<ProjectsGrid>
-					{data.items.map((project) => (
-						<ProjectCard key={project.name} project={project} />
-					))}
-				</ProjectsGrid>
+				{view === "table" ? (
+					<ProjectsTable
+						projects={data.items}
+						sort={sort}
+						onSortChange={(next) =>
+							void navigate({
+								search: (prev) => ({ ...prev, sort: next, page: undefined }),
+							})
+						}
+					/>
+				) : (
+					<ProjectsGrid>
+						{data.items.map((project) => (
+							<ProjectCard key={project.name} project={project} />
+						))}
+					</ProjectsGrid>
+				)}
 				<ListPager
 					page={page}
 					total={data.total}
@@ -157,22 +183,39 @@ export function ProjectsPage() {
 			<PageHeader>
 				<PageHeaderTitle>{t`Projects`}</PageHeaderTitle>
 				<PageHeaderActions>
-					<InputGroup
-						variant="filled"
-						className="order-last h-10 w-full rounded-md sm:order-none sm:w-65"
-					>
-						<InputGroupAddon className="ps-3 text-foreground-secondary">
-							<SearchIcon />
-						</InputGroupAddon>
-						<InputGroupInput
-							type="search"
-							value={typed}
-							onChange={(event) => setTyped(event.target.value)}
-							placeholder={t`Search projects`}
-							aria-label={t`Search projects`}
-							className="text-sm"
-						/>
-					</InputGroup>
+					<div className="order-last flex w-full items-center gap-2 sm:order-none sm:w-auto">
+						<InputGroup
+							variant="filled"
+							className="h-10 min-w-0 flex-1 rounded-md sm:w-65 sm:flex-none"
+						>
+							<InputGroupAddon className="ps-3 text-foreground-secondary">
+								<SearchIcon />
+							</InputGroupAddon>
+							<InputGroupInput
+								type="search"
+								value={typed}
+								onChange={(event) => setTyped(event.target.value)}
+								placeholder={t`Search projects`}
+								aria-label={t`Search projects`}
+								className="text-sm"
+							/>
+						</InputGroup>
+						<ToggleGroup
+							size="lg"
+							value={[view]}
+							onValueChange={([next]) => {
+								if (next === "cards" || next === "table")
+									useProjectsView.setState({ view: next });
+							}}
+						>
+							<ToggleGroupItem value="cards" aria-label={t`Cards`}>
+								<LayoutGridIcon />
+							</ToggleGroupItem>
+							<ToggleGroupItem value="table" aria-label={t`Table`}>
+								<ListIcon />
+							</ToggleGroupItem>
+						</ToggleGroup>
+					</div>
 					{newProject}
 				</PageHeaderActions>
 			</PageHeader>
