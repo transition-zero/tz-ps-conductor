@@ -12,7 +12,6 @@ import { RecentNetworks, recentNetworksQueryOptions } from "./recent-networks";
 import { RecentProjects, recentProjectsQueryOptions } from "./recent-projects";
 import { RecentRuns } from "./recent-runs";
 import { StartCards } from "./start-cards";
-import { isShownProject } from "./utils";
 
 export function HomePage() {
 	const { t } = useLingui();
@@ -25,9 +24,7 @@ export function HomePage() {
 	const networks = useQuery(recentNetworksQueryOptions()).data;
 	const projects = useQuery(recentProjectsQueryOptions()).data;
 	const firstVisit =
-		networks?.items.length === 0 &&
-		projects !== undefined &&
-		!projects.items.some(isShownProject);
+		networks?.items.length === 0 && projects?.items.length === 0;
 
 	return (
 		<div>
