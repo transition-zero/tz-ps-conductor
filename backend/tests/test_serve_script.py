@@ -10,6 +10,8 @@ from typing import NamedTuple
 import pytest
 from tz_ps_testing.paths import BACKEND
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 _SERVE = BACKEND / "scripts" / "serve.sh"
 _WAREHOUSE_URL = "postgresql+asyncpg://composer@db-host/composer"
 _RESTORE_LOCKED_HIGHS = " --reinstall-package highspy --reinstall-package highspy-extras"
@@ -59,7 +61,7 @@ def _run_serve(tmp_path: Path, environment: dict[str, str]) -> _ServeRun:
         },
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=TIMEOUT_SECONDS,
     )
     served = json.loads(config.read_text(encoding="utf-8")) if config.exists() else None
     lines = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
