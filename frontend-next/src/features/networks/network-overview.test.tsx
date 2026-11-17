@@ -734,6 +734,7 @@ async function withTallText(run: () => Promise<void>) {
 	} finally {
 		if (tall)
 			Object.defineProperty(HTMLElement.prototype, "scrollHeight", tall);
+		else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
 	}
 }
 
@@ -770,6 +771,17 @@ test("More is hidden while the description is being edited", () =>
 		expect(screen.getByRole("textbox", { name: "Description" })).toBeVisible();
 		expect(header().queryByRole("button", { name: "More" })).toBeNull();
 	}));
+
+test("a description that fits in two lines offers no More", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Great Britain in 20 zones." }),
+	).toBeVisible();
+	expect(header().queryByRole("button", { name: "More" })).toBeNull();
+});
 
 test("a network deleted elsewhere draws Not found when its Overview reads it again", async () => {
 	// Arrange
@@ -811,7 +823,7 @@ test("Reload that finds the network gone draws Not found", async () => {
 	).toBeVisible();
 });
 
-test("Reload that fails shows the problem's detail under the field", async () => {
+test("Reload that fails shows the problem's detail under the field, and still offers Reload", async () => {
 	// Arrange
 	updateRefused(412, "/problems/precondition-failed", "Stale.");
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -836,6 +848,9 @@ test("Reload that fails shows the problem's detail under the field", async () =>
 			"The server cannot read its storage.",
 		),
 	);
+	expect(
+		within(header().getByRole("alert")).getByRole("button", { name: "Reload" }),
+	).toBeVisible();
 	expect(screen.getByRole("textbox", { name: "Network name" })).toHaveValue(
 		"zonal-2030",
 	);
@@ -908,6 +923,35 @@ test("a network reopened while its delete is in flight draws Not found once the 
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
+});
+
+test("Delete… is disabled while a rename is being saved", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			await answered;
+			current = { ...current, ...data, version_id: "v3" };
+			return current;
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "More network actions" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Delete…" }),
+	).toHaveAttribute("aria-disabled", "true");
+	await act(async () => answer());
 });
 
 test("a delete answered 404 counts as deleted", async () => {

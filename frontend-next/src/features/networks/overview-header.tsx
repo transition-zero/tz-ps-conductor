@@ -184,7 +184,11 @@ export function OverviewHeader({
 				/>
 			</div>
 			{!readOnly && (
-				<OverviewActions network={network} onRename={startRename} />
+				<OverviewActions
+					network={network}
+					onRename={startRename}
+					renaming={title.saving}
+				/>
 			)}
 		</section>
 	);

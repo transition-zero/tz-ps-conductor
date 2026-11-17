@@ -33,9 +33,11 @@ import { toast } from "@/ui/toast";
 export function OverviewActions({
 	network,
 	onRename,
+	renaming,
 }: {
 	network: Network;
 	onRename: () => void;
+	renaming: boolean;
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
@@ -93,8 +95,11 @@ export function OverviewActions({
 						</DropdownMenuShortcut>
 					</DropdownMenuItem>
 					<DropdownMenuSeparator />
+					{/* The delete names the network as it is now: a rename landing first
+					    would make it a 404, which reads as already deleted. */}
 					<DropdownMenuItem
 						variant="destructive"
+						disabled={renaming}
 						onClick={() => setDeleting(true)}
 					>
 						<Trash2Icon />

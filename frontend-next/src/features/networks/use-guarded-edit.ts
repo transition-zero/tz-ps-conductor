@@ -32,6 +32,7 @@ export function useGuardedEdit(network: Network) {
 
 	return {
 		refusal,
+		saving: update.isPending,
 		dismiss: () => setRefusal(undefined),
 		begin: () => {
 			from.current ??= network.version_id ?? null;
@@ -65,6 +66,7 @@ export function useGuardedEdit(network: Network) {
 			} catch (error) {
 				if (!isApiNotFound(error))
 					setRefusal({
+						stale: true,
 						message:
 							problemOf(error)?.detail ??
 							t`Could not read the network. Try again.`,
