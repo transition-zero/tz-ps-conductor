@@ -64,16 +64,12 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 				? last.offset + last.items.length
 				: undefined,
 	});
-	const {
-		hasNextPage,
-		isFetchingNextPage,
-		isFetchNextPageError,
-		fetchNextPage,
-	} = networks;
+	const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } =
+		networks;
 	useEffect(() => {
-		if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
+		if (hasNextPage && !isFetching && !isFetchNextPageError)
 			void fetchNextPage();
-	}, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+	}, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 
 	const query = search.trim();
 	const needle = query.toLowerCase();
