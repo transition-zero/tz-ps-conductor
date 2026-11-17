@@ -228,7 +228,7 @@ test("a new project made before a copy that fails is read by Home, and the retry
 						status: 201,
 					})
 				: HttpResponse.json(
-						{ status: 409, detail: "New Project 1 already exists." },
+						{ status: 409, detail: "Project 1 already exists." },
 						{
 							status: 409,
 							headers: { "content-type": "application/problem+json" },
@@ -268,11 +268,8 @@ test("a new project made before a copy that fails is read by Home, and the retry
 	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
 	// Assert
-	await waitFor(() => expect(sent?.data.project).toBe("New Project 1"));
-	expect(created).toEqual([
-		{ name: "New Project 1" },
-		{ name: "New Project 1" },
-	]);
+	await waitFor(() => expect(sent?.data.project).toBe("Project 1"));
+	expect(created).toEqual([{ name: "Project 1" }, { name: "Project 1" }]);
 });
 
 test("a project past the first page of 200 can still be chosen", async () => {
@@ -301,11 +298,11 @@ test("a project past the first page of 200 can still be chosen", async () => {
 	expect(await screen.findByRole("option", { name: "zeta" })).toBeVisible();
 });
 
-test("a copy of an Unassigned network with no other project proposes New Project 1 and creates it on submit", async () => {
+test("a copy of an Unassigned network with no other project proposes Project 1 and creates it on submit", async () => {
 	// Arrange
 	home("_unassigned", ["_unassigned"]);
 	const { dialog } = await openFromRow();
-	expect(dialog.getByLabelText("Project")).toHaveTextContent("New Project 1");
+	expect(dialog.getByLabelText("Project")).toHaveTextContent("Project 1");
 	expect(created).toEqual([]);
 
 	// Act
@@ -316,13 +313,13 @@ test("a copy of an Unassigned network with no other project proposes New Project
 		expect(sent).toEqual({
 			from: "_unassigned/base",
 			data: {
-				project: "New Project 1",
+				project: "Project 1",
 				name: "base · copy",
 				version_id: "id2",
 			},
 		}),
 	);
-	expect(created).toEqual([{ name: "New Project 1" }]);
+	expect(created).toEqual([{ name: "Project 1" }]);
 });
 
 test("a copy of an Unassigned network proposes the project updated last", async () => {

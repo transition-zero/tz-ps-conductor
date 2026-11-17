@@ -16,12 +16,10 @@ import {
 	useCreateProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useState } from "react";
+import { nextNewName } from "@/features/forms/names";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { UNASSIGNED } from "@/features/projects/constants";
-import {
-	allProjectsQueryOptions,
-	nextProjectName,
-} from "@/features/projects/utils";
+import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -132,7 +130,7 @@ function MakeCopyForm({
 
 	const names = projects.map((project) => project.name);
 	const owned = names.filter((name) => name !== UNASSIGNED);
-	const newProject = nextProjectName(t`New Project`, names);
+	const newProject = nextNewName(t`Project`, names);
 	const choices =
 		owned.length === 0
 			? [newProject]
