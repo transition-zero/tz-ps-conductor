@@ -240,14 +240,27 @@ threads and none unresolved) and **milestone 7** (nine rungs, 25 findings and no
 with the retry path left for you to size).
 
 Each of those four counted its own findings rather than recalling them, and milestone 7
-corrected its own earlier figure of 32 findings down to 25 in doing so. **Every rung in the run now carries a CodeRabbit walkthrough.** The last one, #2149 of
-milestone 8, was closed at 02:23 on 17 November, and the workspace found it had already been
-reviewed rather than spending another ask: the walkthrough had been written into a comment
-first posted at 15:30 the previous day.
+corrected its own earlier figure of 32 findings down to 25 in doing so. **Every rung in the run carries a CodeRabbit walkthrough, as of 11:00 on 17 November.**
+That held true at 02:23 as well, and then milestone 8 opened three more rungs and had each
+reviewed in turn: #2197, #2198 and #2199, the last of them accepted forty seconds after its
+window opened.
 
-What remains is answering findings, not getting reviews. Milestone 7 owes the nine findings
-of #2037, which came back Moderate. Milestone 5 owes the three of #2077. Milestone 8 has two
-sub-issues with no rung, #2190 and #2191.
+**75 open rungs, counted through each epic's own sub-issue list**: 12 on milestone 2, 8 on
+milestone 3, 8 on milestone 4, 7 on milestone 5, 6 on milestone 6, 9 on milestone 7, 14 on
+milestone 8, 8 on milestone 9, and three of the coordinator's own whose titles do not name
+their sub-issue. The rung count does not track the sub-issue count in either direction, so
+neither figure can be derived from the other: milestone 4 has nine sub-issues behind eight
+rungs because #2004 is split across two, while milestones 5 and 8 hold more rungs than
+sub-issues for the same reason reversed.
+
+What remains is small. Milestone 8 owes the four findings of #2199 and has one sub-issue
+with no rung, #2190. Milestone 5 owes the three findings of #2077, and the head of that
+rung is already the commit this run merged, so they are probably in.
+
+**The review of #2197 was the most valuable of the run.** Three of its eleven findings would
+have lost a modeller's work: every save after the first called create again, the first Undo
+of a stored workflow emptied it, and an edit made while a save was in flight was overwritten.
+Each fix has a test that failed first, and six were proved by breaking the code.
 
 - **Milestone 6** is rebuilt without the CFE case study. Its vocabulary is now plain:
   `tz_ps_workflow_supply`, `add_consumer`, `set_import_share`, "the consumer", "the supply
