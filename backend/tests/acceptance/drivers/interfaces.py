@@ -227,11 +227,9 @@ class RunDriver(Protocol):
     A driver holds one scenario's run: ``solve`` or ``submit`` names the network, and every
     later call reads that run."""
 
-    def has_solver_reporting(
-        self, snapshots: Sequence[str], outputs: Mapping[SeriesKey, Sequence[float]]
-    ) -> None:
+    def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         """The solver solves nothing for the next run, and reports ``outputs`` at each of
-        ``snapshots``."""
+        the network's snapshots."""
         ...
 
     def has_solver_solving_until_cancelled(self) -> None:

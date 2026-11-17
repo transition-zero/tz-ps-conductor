@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import logging
 import shutil
@@ -8,6 +9,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -38,8 +41,9 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_ports import ScheduledJob
-from tz_ps_runner import Runner
+from tz_ps_runner import LocalProcessSolver, Runner
 from tz_ps_testing.paths import BACKEND
+from tz_ps_testing.solver_harness import SolverHarness
 
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
 from tz_ps_composer import dependencies
@@ -47,12 +51,14 @@ from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTO
 from tz_ps_composer.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     ENV_VAR,
+    SOLVER_ADAPTERS_ENTRY_POINT_GROUP,
     build_logging_config,
     build_object_store,
     build_persistence,
     build_runner,
     build_solve_process_settings,
     build_solver_dependencies,
+    build_solvers,
     clear_dependencies,
     get_config,
     get_persistence,
@@ -1061,3 +1067,50 @@ def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(
 
     assert dependencies._sections is None
     assert dependencies._frameworks_discovered is False
+
+
+def _build_pypsa_solver(tmp_path: Path) -> object:
+    storage = StorageConfig(root_path=str(tmp_path))
+    return build_solvers(storage, build_object_store(storage)).get_solver("PyPSA")
+
+
+def test_a_solver_is_registered_through_the_adapters_the_entry_points_announce(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    harness = {"control_directory": str(tmp_path / "solver_harness")}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"solver_harness": harness}))
+    clear_dependencies()
+
+    # Act
+    solver = _build_pypsa_solver(tmp_path)
+
+    # Assert
+    assert isinstance(solver, SolverHarness)
+
+
+def test_a_solver_adapter_that_fails_to_load_is_reported_and_skipped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    def _raise() -> None:
+        raise RuntimeError("boom")
+
+    entry_points = importlib.metadata.entry_points
+    broken = SimpleNamespace(name="broken", value="broken_pkg:adapt", load=_raise)
+
+    def find(**selection: Any) -> object:
+        if selection.get("group") == SOLVER_ADAPTERS_ENTRY_POINT_GROUP:
+            return [broken]
+        return entry_points(**selection)
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", find)
+
+    # Act
+    with caplog.at_level(logging.ERROR, logger="tz_ps_composer.dependencies"):
+        solver = _build_pypsa_solver(tmp_path)
+
+    # Assert
+    assert isinstance(solver, LocalProcessSolver)
+    assert "broken_pkg:adapt" in caplog.text
+    assert "boom" in caplog.text

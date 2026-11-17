@@ -10,6 +10,7 @@ from tests.acceptance.drivers.factory import (
     AcceptanceProtocol,
     Drivers,
     build_drivers,
+    find_python_solver_harness,
     read_protocol,
 )
 from tests.acceptance.dsl.root import Dsl
@@ -55,21 +56,26 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 
 
 @pytest.fixture
-def own_servers() -> Iterator[OwnServers]:
+def own_servers(tmp_path: Path) -> Iterator[OwnServers]:
     with ExitStack() as stack:
-        yield OwnServers(stack)
+        yield OwnServers(stack, tmp_path)
 
 
 @pytest.fixture
 def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Dsl:
     protocol = request.config.stash[_PROTOCOL]
     aliases = build_aliases(request.config)
+    solver_harness = {"control_directory": str(find_python_solver_harness(tmp_path))}
     if request.node.get_closest_marker("own_server") is None:
 
-        def start_worker_server() -> str:
+        def start_worker_server() -> ComposerServer:
             server: ComposerServer = request.getfixturevalue("composer_server")
-            return server.url
+            return server
 
+        if protocol is AcceptanceProtocol.PYTHON:
+            config = json.loads(os.environ.get(ENV_VAR, "{}"))
+            monkeypatch.setenv(ENV_VAR, json.dumps({**config, "solver_harness": solver_harness}))
+            clear_dependencies()
         return Dsl(aliases, build_drivers(protocol, start_worker_server, tmp_path))
 
     servers: OwnServers = request.getfixturevalue("own_servers")
@@ -79,9 +85,11 @@ def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
             # The library reads its warehouse from the config, as a notebook's does, so
             # it is pointed at the scenario's warehouse the way `isolated_dependencies`
             # points it at the test's.
-            monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
+            monkeypatch.setenv(
+                ENV_VAR, json.dumps({"storage": dict(storage), "solver_harness": solver_harness})
+            )
             clear_dependencies()
-        return build_drivers(protocol, lambda: servers.start(storage).url, tmp_path)
+        return build_drivers(protocol, lambda: servers.start(storage), tmp_path)
 
     def restore_warehouse(kind: WarehouseFromBefore) -> Mapping[str, str]:
         url = (

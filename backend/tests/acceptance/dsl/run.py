@@ -76,10 +76,13 @@ class RunDsl:
         self._snapshots = snapshots
 
     def solve(self) -> None:
+        self._driver.solve(*self._build_submission())
+
+    def _build_submission(self) -> tuple[str, str, str, Mapping[str, JsonValue]]:
         held: Mapping[str, JsonValue] = (
             {} if self._template is None else self._template.solve_params
         )
-        self._driver.solve(
+        return (
             self._root.project.name,
             self._root.project.network_name,
             self._framework,
@@ -87,25 +90,26 @@ class RunDsl:
         )
 
     def has_solver_reporting(self, component: str, dispatch: float) -> None:
-        raise NotImplementedError
+        key = (*_parse_component(component), "p")
+        self._driver.has_solver_reporting({key: [dispatch] * len(self._snapshots)})
 
     def has_solver_solving_until_cancelled(self) -> None:
-        raise NotImplementedError
+        self._driver.has_solver_solving_until_cancelled()
 
     def submit(self) -> None:
-        raise NotImplementedError
+        self._driver.submit(*self._build_submission())
 
     def cancel(self) -> None:
-        raise NotImplementedError
+        self._driver.cancel()
 
     def confirm_succeeded(self) -> None:
         self._driver.confirm_succeeded()
 
     def confirm_dispatch(self, component: str, dispatch: float) -> None:
-        raise NotImplementedError
+        self.confirm_output(component, "p", [dispatch] * len(self._snapshots))
 
     def confirm_cancelled(self) -> None:
-        raise NotImplementedError
+        self._driver.confirm_cancelled()
 
     def confirm_objective_matches_reference(
         self, template: str, constraints: Sequence[str] = ()

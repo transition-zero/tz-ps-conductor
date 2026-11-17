@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -8,8 +9,8 @@ from tests.acceptance.drivers.http.run import HttpRunDriver
 _PROBLEM_JSON = "application/problem+json"
 
 
-def _build_driver_answering(problem: dict[str, Any]) -> HttpRunDriver:
-    driver = HttpRunDriver("http://127.0.0.1:1/")
+def _build_driver_answering(problem: dict[str, Any], solver_harness: Path) -> HttpRunDriver:
+    driver = HttpRunDriver("http://127.0.0.1:1/", solver_harness)
 
     def send(method: str, path: str, **arguments: Any) -> httpx.Response:
         return httpx.Response(
@@ -23,13 +24,14 @@ def _build_driver_answering(problem: dict[str, Any]) -> HttpRunDriver:
     return driver
 
 
-def test_a_refused_snapshot_weighting_is_kept_as_the_refusal() -> None:
+def test_a_refused_snapshot_weighting_is_kept_as_the_refusal(tmp_path: Path) -> None:
     # Arrange
     driver = _build_driver_answering(
         {
             "type": "/problems/invalid-snapshot-weightings",
             "errors": [{"location": "objective[1]", "message": "at 2030-01-01T01:00:00"}],
-        }
+        },
+        tmp_path,
     )
 
     # Act
@@ -39,10 +41,11 @@ def test_a_refused_snapshot_weighting_is_kept_as_the_refusal() -> None:
     driver.confirm_solve_refused("objective[1]", "2030-01-01T01:00:00")
 
 
-def test_another_422_fails_the_solve_with_its_problem_body() -> None:
+def test_another_422_fails_the_solve_with_its_problem_body(tmp_path: Path) -> None:
     # Arrange
     driver = _build_driver_answering(
-        {"type": "/problems/invalid-solve-params", "detail": "the solve params hold 1 problem"}
+        {"type": "/problems/invalid-solve-params", "detail": "the solve params hold 1 problem"},
+        tmp_path,
     )
 
     # Act
@@ -53,9 +56,26 @@ def test_another_422_fails_the_solve_with_its_problem_body() -> None:
     assert "/problems/invalid-solve-params" in str(failed.value)
 
 
-def test_a_measure_with_a_missing_snapshot_fails_naming_the_measure() -> None:
+def test_a_refused_submission_leaves_no_instruction_for_the_next_run(tmp_path: Path) -> None:
     # Arrange
-    driver = HttpRunDriver("http://127.0.0.1:1/")
+    solver_harness = tmp_path / "solver_harness"
+    driver = _build_driver_answering(
+        {"type": "/problems/invalid-solve-params", "detail": "the solve params hold 1 problem"},
+        solver_harness,
+    )
+    driver.has_solver_solving_until_cancelled()
+
+    # Act
+    with pytest.raises(AssertionError):
+        driver.submit("acme", "baseline", "PyPSA", {})
+
+    # Assert
+    assert list(solver_harness.iterdir()) == []
+
+
+def test_a_measure_with_a_missing_snapshot_fails_naming_the_measure(tmp_path: Path) -> None:
+    # Arrange
+    driver = HttpRunDriver("http://127.0.0.1:1/", tmp_path)
     driver._run = {"id": "run-1", "status": "succeeded"}
 
     def send(method: str, path: str, **arguments: Any) -> httpx.Response:

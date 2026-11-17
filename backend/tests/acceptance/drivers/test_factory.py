@@ -16,6 +16,7 @@ from tests.acceptance.drivers.http.network import HttpNetworkDriver
 from tests.acceptance.drivers.http.project import HttpProjectDriver
 from tests.acceptance.drivers.python_api.network import PythonNetworkDriver
 from tests.acceptance.drivers.python_api.project import PythonProjectDriver
+from tests.acceptance.support.server import ComposerServer
 
 
 def test_no_protocol_named_is_http() -> None:
@@ -39,9 +40,9 @@ def test_the_http_protocol_builds_drivers_on_the_server_it_starts(tmp_path: Path
     # Arrange
     started: list[str] = []
 
-    def start_server() -> str:
+    def start_server() -> ComposerServer:
         started.append("http://127.0.0.1:1234/")
-        return started[-1]
+        return ComposerServer(started[-1], 1, {}, tmp_path)
 
     # Act
     drivers = build_drivers(AcceptanceProtocol.HTTP, start_server, tmp_path)
@@ -56,7 +57,7 @@ def test_the_http_protocol_builds_drivers_on_the_server_it_starts(tmp_path: Path
 
 def test_the_python_protocol_builds_drivers_and_starts_no_server(tmp_path: Path) -> None:
     # Arrange
-    def start_server() -> str:
+    def start_server() -> ComposerServer:
         raise AssertionError("the python protocol started a server")
 
     # Act

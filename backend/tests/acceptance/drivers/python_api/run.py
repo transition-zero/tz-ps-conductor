@@ -15,6 +15,7 @@ from tz_ps_models import (
     RunValuesQuery,
 )
 from tz_ps_models.errors import InvalidSnapshotWeightingsError
+from tz_ps_testing.solver_harness import Instruction, SolveUntilCancelled, instruct_next_run
 
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
@@ -25,10 +26,13 @@ from tests.acceptance.drivers.solved_values import (
     confirm_sums_to_total,
     confirm_values,
 )
+from tests.acceptance.drivers.solver_harness import build_report
 from tests.support.waits import wait_until
 from tz_ps_composer import Project
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tz_ps_expressions import Cells
     from tz_ps_models import DerivedValueResult
     from tz_ps_runner import SolveRun
@@ -38,43 +42,45 @@ if TYPE_CHECKING:
 
 
 class PythonRunDriver:
-    def __init__(self) -> None:
+    def __init__(self, solver_harness: Path) -> None:
+        self._solver_harness = solver_harness
+        self._instruction: Instruction | None = None
         self._project: Project | None = None
         self._network = ""
         self._run: SolveRun | None = None
         self._refusal: InvalidSnapshotWeightingsError | None = None
 
-    def has_solver_reporting(
-        self, snapshots: Sequence[str], outputs: Mapping[SeriesKey, Sequence[float]]
-    ) -> None:
-        raise NotImplementedError
+    def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
+        self._instruction = build_report(outputs)
 
     def has_solver_solving_until_cancelled(self) -> None:
-        raise NotImplementedError
-
-    def submit(
-        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
-    ) -> None:
-        raise NotImplementedError
-
-    def cancel(self) -> None:
-        raise NotImplementedError
-
-    def confirm_cancelled(self) -> None:
-        raise NotImplementedError
+        self._instruction = SolveUntilCancelled()
 
     def solve(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
+        self.submit(project, network, framework, params)
+        if self._run is not None:
+            self._get_run()
+
+    def submit(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
         self._project = Project.get(project)
         self._network = network
+        instruct_next_run(self._solver_harness, self._instruction)
         try:
-            run = self._project.get_network(network).solve(params=dict(params))
+            self._run = self._project.get_network(network).solve(params=dict(params))
         except InvalidSnapshotWeightingsError as refusal:
             self._refusal = refusal
-            return
-        self._run = run
-        wait_until(lambda: run.find_outcome() is not None, f"the run of {network!r}")
+        finally:
+            if self._run is None:
+                instruct_next_run(self._solver_harness, None)
+
+    def cancel(self) -> None:
+        if self._run is None:
+            raise AssertionError("expected a run of the network, found none")
+        self._run.cancel()
 
     def confirm_succeeded(self) -> None:
         run = self._get_run()
@@ -82,6 +88,14 @@ class PythonRunDriver:
         if status is not JobStatus.SUCCEEDED:
             raise AssertionError(
                 f"expected the run to succeed, found {status}: {run.find_outcome()}"
+            )
+
+    def confirm_cancelled(self) -> None:
+        run = self._get_run()
+        status = run.get_status()
+        if status is not JobStatus.CANCELLED:
+            raise AssertionError(
+                f"expected the run to be cancelled, found {status}: {run.find_outcome()}"
             )
 
     def confirm_objective_matches_reference(self, objective: float) -> None:
@@ -192,9 +206,12 @@ class PythonRunDriver:
             )
 
     def _get_run(self) -> SolveRun:
-        if self._run is None:
+        """Waits until the run ends, whatever its outcome."""
+        run = self._run
+        if run is None:
             raise AssertionError("expected a run of the network, found none")
-        return self._run
+        wait_until(lambda: run.find_outcome() is not None, f"the run of {self._network!r}")
+        return run
 
     def _read_measure(
         self, measure: str, component_type: str, component: str
