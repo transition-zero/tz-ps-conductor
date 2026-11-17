@@ -729,10 +729,13 @@ msgstr "Import cancelled"
 msgid "Import network"
 msgstr "Import network"
 
-#. placeholder {0}: imported.name
 #: src/features/networks/import-network-dialog.tsx
-msgid "Imported {0}"
-msgstr "Imported {0}"
+msgid "Imported {name}"
+msgstr "Imported {name}"
+
+#: src/features/networks/import-network-dialog.tsx
+msgid "Imported {name}, {count, plural, one {# value left out} other {# values left out}}"
+msgstr "Imported {name}, {count, plural, one {# value left out} other {# values left out}}"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Importing {name}"

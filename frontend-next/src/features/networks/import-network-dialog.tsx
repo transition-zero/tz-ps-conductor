@@ -70,6 +70,20 @@ function landImported(queryClient: QueryClient, imported: NetworkImport) {
 	});
 }
 
+function useImportedTitle() {
+	const { t } = useLingui();
+	return (imported: NetworkImport) => {
+		const name = imported.name;
+		const count =
+			imported.warnings.filter(
+				(warning) => warning.type === "network-file-value-left-out",
+			).length + imported.dropped_warnings;
+		return count === 0
+			? t`Imported ${name}`
+			: t`Imported ${name}, ${plural(count, { one: "# value left out", other: "# values left out" })}`;
+	};
+}
+
 function useImportedSummary() {
 	const { t } = useLingui();
 	return (imported: NetworkImport) => {
@@ -148,6 +162,7 @@ function BackgroundImport({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const summary = useImportedSummary();
+	const title = useImportedTitle();
 	const imported = useImport(id).data;
 	const settled = isSettled(imported);
 	const told = useRef(false);
@@ -158,7 +173,7 @@ function BackgroundImport({
 		if (imported.status === "succeeded") {
 			landImported(queryClient, imported);
 			toast.add({
-				title: t`Imported ${imported.name}`,
+				title: title(imported),
 				description: summary(imported),
 				type: "success",
 				actionProps: {
@@ -178,7 +193,7 @@ function BackgroundImport({
 			});
 		}
 		onSettled();
-	}, [settled, imported, queryClient, navigate, summary, onSettled, t]);
+	}, [settled, imported, queryClient, navigate, summary, title, onSettled, t]);
 
 	return null;
 }
@@ -219,8 +234,9 @@ function ImportNetworkForm({
 			setTakenName(undefined);
 			onUploadingChange(true);
 			const name = value.name.trim();
+			let project: string | undefined;
 			try {
-				const project = await destination.ensureProject(setProblem);
+				project = await destination.ensureProject(setProblem);
 				if (project === undefined) return;
 				const accepted = await importNetwork.mutateAsync({
 					project,
@@ -232,10 +248,7 @@ function ImportNetworkForm({
 				onRunningChange(accepted.id);
 			} catch (error) {
 				if (error instanceof ApiError && error.status === 409)
-					setTakenName({
-						project: destination.form.state.values.project,
-						name,
-					});
+					setTakenName({ project: project ?? "", name });
 				else
 					setProblem(
 						problemOf(error)?.detail ??
@@ -249,6 +262,14 @@ function ImportNetworkForm({
 	const values = useStore(form.store, (state) => state.values);
 	const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
 
+	const { networkNames, networksSettled } = destination;
+	const suggestName = (file: File | null) => {
+		const stem = file?.name.replace(/\.[^.]*$/, "") ?? "";
+		return stem === "" || nameInUse(stem, networkNames) === undefined
+			? stem
+			: nextNewName(stem, networkNames);
+	};
+
 	const take = (files: File[]) => {
 		if (files.length > 1) {
 			setTooMany(true);
@@ -260,14 +281,11 @@ function ImportNetworkForm({
 		setProblem(undefined);
 		form.setFieldValue("file", file);
 		form.resetField("name");
+		if (networksSettled)
+			form.setFieldValue("name", suggestName(file), { dontUpdateMeta: true });
 	};
 
-	const { networkNames, networksSettled } = destination;
-	const stem = values.file?.name.replace(/\.[^.]*$/, "") ?? "";
-	const nameSuggestion =
-		stem === "" || nameInUse(stem, networkNames) === undefined
-			? stem
-			: nextNewName(stem, networkNames);
+	const nameSuggestion = suggestName(values.file);
 	useEffect(() => {
 		if (networksSettled && !form.getFieldMeta("name")?.isDirty)
 			form.setFieldValue("name", nameSuggestion, { dontUpdateMeta: true });
@@ -503,6 +521,7 @@ function ImportProgress({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const summary = useImportedSummary();
+	const title = useImportedTitle();
 	const poll = useImport(id);
 	const imported = poll.data;
 	const cancel = useCancelImport();
@@ -520,14 +539,14 @@ function ImportProgress({
 		if (imported.status === "succeeded") {
 			onSucceeded(imported);
 			toast.add({
-				title: t`Imported ${imported.name}`,
+				title: title(imported),
 				description: summary(imported),
 				type: "success",
 			});
 		} else if (imported.failure_reason === "network-exists")
 			onNameTaken(imported);
 		else onEnded();
-	}, [imported, onSucceeded, onNameTaken, onEnded, summary, t]);
+	}, [imported, onSucceeded, onNameTaken, onEnded, summary, title]);
 
 	const steps = [
 		t`Waiting`,

@@ -1,3 +1,4 @@
+import { File as NodeFile } from "node:buffer";
 import {
 	getCancelImportMockHandler,
 	getGetImportMockHandler,
@@ -16,7 +17,7 @@ import {
 	getListFrameworksMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	act,
@@ -81,11 +82,16 @@ function anImport(overrides: Partial<NetworkImport>): NetworkImport {
 		error: null,
 		failure_reason: null,
 		network: null,
+		warnings: [],
+		dropped_warnings: 0,
 		...overrides,
 	});
 }
 
-const succeeded = (counts = { buses: 585, lines: 852, snapshots: 24 }) =>
+const succeeded = (
+	counts = { buses: 585, lines: 852, snapshots: 24 },
+	overrides: Partial<NetworkImport> = {},
+) =>
 	anImport({
 		status: "succeeded",
 		started_at: new Date().toISOString(),
@@ -96,7 +102,15 @@ const succeeded = (counts = { buses: 585, lines: 852, snapshots: 24 }) =>
 			component_counts: { buses: counts.buses, lines: counts.lines },
 			timesteps: Array.from({ length: counts.snapshots }, (_, i) => `t${i}`),
 		}),
+		...overrides,
 	});
+
+const leftOut = (n: number) =>
+	Array.from({ length: n }, (_, i) => ({
+		type: "network-file-value-left-out",
+		location: `Generator.g${i}.p_nom`,
+		message: "refused",
+	}));
 
 let current: NetworkImport;
 
@@ -558,5 +572,98 @@ test("the first-visit Import card opens the dialog", async () => {
 	// Assert
 	expect(
 		await screen.findByRole("dialog", { name: "Import a network" }),
+	).toBeVisible();
+});
+
+test("Change to a file with the same stem refills Name", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Change" }));
+	await userEvent.upload(fileInput(), ncFile());
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"scigrid-de 2",
+		),
+	);
+	expect(dialog.getByRole("button", { name: "Import network" })).toBeEnabled();
+});
+
+test("a refusal is filed against the project the upload went to, not the one chosen since", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects/vn/networks\\:import", async () => {
+			await delay(300);
+			return problem(409, "network-exists", "That name is taken.");
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog, new NodeFile(["netcdf"], "scigrid-de.nc") as File);
+	const name = dialog.getByRole("textbox", { name: "Name" });
+	await userEvent.clear(name);
+	await userEvent.type(name, "mine");
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+	await userEvent.click(await screen.findByRole("option", { name: "gb" }));
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	expect(name).not.toHaveAccessibleDescription(
+		"A network of that name is already in this project.",
+	);
+	expect(dialog.getByRole("button", { name: "Import network" })).toBeEnabled();
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+	await userEvent.click(await screen.findByRole("option", { name: "vn" }));
+	await waitFor(() =>
+		expect(name).toHaveAccessibleDescription(
+			"A network of that name is already in this project.",
+		),
+	);
+});
+
+test("a background import that left values out says how many in its toast", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	current = succeeded(undefined, {
+		warnings: leftOut(2),
+		dropped_warnings: 3,
+	});
+	await poll();
+
+	// Assert
+	expect(
+		await screen.findByText("Imported scigrid-de 2, 5 values left out"),
+	).toBeVisible();
+});
+
+test("a foreground import that left one value out says so in its toast", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = succeeded(undefined, {
+		warnings: [
+			...leftOut(1),
+			{ type: "network-file-warning", location: "Carrier", message: "no name" },
+		],
+	});
+	await poll();
+
+	// Assert
+	expect(
+		await screen.findByText("Imported scigrid-de 2, 1 value left out"),
 	).toBeVisible();
 });
