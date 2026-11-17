@@ -61,7 +61,7 @@ From the design prototype, 1440×900, then Composer's mockups of each state with
 
 ## Design changes
 
-1. **No "No project", and the Project field is not "Optional".** Every network belongs to a project, as #1672 decided (its Design change 6). The list leaves out the Unassigned project.
+1. **No "No project", and the Project field is not "Optional".** Every network belongs to a project, as #1672 decided (its Design change 6). *Superseded by #2150:* the list offers every project, `_unassigned` included under its own name.
    - From Home, Project defaults to the project with the latest `last_updated_at`.
    - When there is none, it defaults to New project, with Project name filled in as "Project N". N counts up past existing "Project N" names, using `nextNewName` (`frontend/src/features/forms/names.ts:36`).
    - The New project row creates the project on submit, before the network. If the network then fails, the project is kept for a retry, as `frontend/src/features/networks/destination-project.tsx:42-63` does.

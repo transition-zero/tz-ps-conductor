@@ -330,23 +330,22 @@ test("projects come newest first with their counts, each with its menu", async (
 	expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
 });
 
-test("six projects are shown at most", async () => {
+test("six projects are asked for at most", async () => {
 	// Arrange
-	const names = ["a", "b", "c", "d", "e", "f", "g"];
+	let listed: URL | undefined;
 	server.use(
-		getListProjectsMockHandler(page(names.map((name) => project(name)))),
+		getListProjectsMockHandler(({ request }) => {
+			listed = new URL(request.url);
+			return page([project("a")]);
+		}),
 	);
 
 	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
 	// Assert
-	const cards = await (await section("Projects")).findAllByRole("link", {
-		name: /network ·/,
-	});
-	expect(cards.map((card) => card.getAttribute("href"))).toEqual(
-		names.slice(0, 6).map((name) => `/projects/${name}`),
-	);
+	await (await section("Projects")).findByRole("link", { name: /network ·/ });
+	expect(listed?.searchParams.get("limit")).toBe("6");
 });
 
 test("a slow load shows four placeholder runs, three projects and six networks", async () => {

@@ -14,19 +14,18 @@ import {
 	HomeSectionTitle,
 } from "./home-section";
 
-const MAX_PROJECTS = 6;
 const PLACEHOLDERS = Array.from({ length: 3 }, (_, i) => `project-${i}`);
 
 export const recentProjectsQueryOptions = () =>
 	getListProjectsQueryOptions(
-		{ sort: "-last_updated_at", limit: MAX_PROJECTS + 1 },
+		{ sort: "-last_updated_at", limit: 6 },
 		{ query: { retryOnMount: false } },
 	);
 
 export function RecentProjects() {
 	const { t } = useLingui();
 	const { data, error } = useQuery(recentProjectsQueryOptions());
-	const shown = data?.items.slice(0, MAX_PROJECTS);
+	const shown = data?.items;
 	if (shown?.length === 0) return null;
 	return (
 		<HomeSection>
