@@ -155,6 +155,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ${{ fromJSON(inputs.pythons) }}
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -173,7 +174,9 @@ jobs:
           --no-install-package calliope
 
       - name: Test
-        run: uv run pytest tests/acceptance -m "not calliope" -n logical --durations=30
+        run: >-
+          uv run pytest tests/acceptance -m "not calliope" -n logical --durations=30
+          --shard=${{ matrix.shard }}
 
   # The acceptance scenarios again, with PostgreSQL as the default and the versioned
   # warehouse, on Linux only. A scenario that fails here only until a later part of the
