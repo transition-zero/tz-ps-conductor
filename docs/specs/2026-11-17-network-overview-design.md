@@ -17,7 +17,7 @@ In `frontend-next/`, a network's **Overview** tab (`/projects/$project/networks/
 - the **time axis and weightings**, edited from the side panel's Snapshots and Weightings links;
 - an **Imported** tile after a `.nc` import.
 
-The design is the prototype `transition-zero/tz-ps-composer-design` (tag `handover-2026-11-05`, settings `design-settings/latest.json`), layout **"side"**:
+The design is the design prototype (tag `handover-2026-11-05`, settings `design-settings/latest.json`), layout **"side"**:
 
 - `src/pages/net/overview/SideOverview.tsx`: the page, the side panel and capacity;
 - `src/pages/net/overview/ProposedOverview.tsx`: `OverviewHeader`, rename in place;

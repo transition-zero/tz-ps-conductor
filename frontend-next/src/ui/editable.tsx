@@ -11,7 +11,7 @@ type EditableContextValue = {
 	editing: boolean;
 	readOnly: boolean;
 	placeholder?: string;
-	label?: string;
+	label: string;
 	previewRef: React.RefObject<HTMLElement | null>;
 	rootRef: React.RefObject<HTMLDivElement | null>;
 	editorRef: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
@@ -42,7 +42,7 @@ type EditableProps = Omit<React.ComponentProps<"div">, "onSubmit" | "ref"> & {
 	onEditingChange?: (editing: boolean) => void;
 	/** Escape, or a submit that changes nothing. */
 	onCancel?: () => void;
-	"aria-label"?: string;
+	"aria-label": string;
 };
 
 function Editable({
@@ -65,6 +65,9 @@ function Editable({
 	const rootRef = React.useRef<HTMLDivElement>(null);
 	const editorRef = React.useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 	const reopened = React.useRef(false);
+	// Set before onSubmit or onCancel runs: either may move focus, and the blur that
+	// follows must not save again.
+	const finished = React.useRef(false);
 	const refocusPreview = React.useRef(false);
 	const previewRef = React.useRef<HTMLElement>(null);
 	const multiline = React.useRef(false);
@@ -78,11 +81,14 @@ function Editable({
 
 	const start = () => {
 		if (readOnly || pending !== undefined) return;
+		reopened.current = false;
 		setDraft(null);
 		setEditing(true);
 	};
 
 	const cancel = (refocus: boolean) => {
+		finished.current = true;
+		reopened.current = false;
 		refocusPreview.current = refocus;
 		setDraft(null);
 		setEditing(false);
@@ -90,11 +96,13 @@ function Editable({
 	};
 
 	const submit = async (next: string, refocus: boolean) => {
+		reopened.current = false;
 		const trimmed = next.trim();
 		if (trimmed === value.trim() || (!multiline.current && trimmed === "")) {
 			cancel(refocus);
 			return;
 		}
+		finished.current = true;
 		refocusPreview.current = refocus;
 		setPending(trimmed);
 		setEditing(false);
@@ -109,6 +117,19 @@ function Editable({
 			setPending(undefined);
 		}
 	};
+
+	React.useEffect(() => {
+		if (editing) finished.current = false;
+	}, [editing]);
+
+	const wasOpen = React.useRef(editingProp);
+	React.useEffect(() => {
+		if (wasOpen.current && editingProp === false) {
+			setDraft(null);
+			reopened.current = false;
+		}
+		wasOpen.current = editingProp;
+	}, [editingProp]);
 
 	React.useEffect(() => {
 		if (editing || !refocusPreview.current) return;
@@ -155,18 +176,16 @@ function Editable({
 								pressedInside.current = false;
 								// A press on text takes focus to the body, and nothing would
 								// then save the open editor.
-								const editor = editorRef.current;
-								if (
-									editor &&
-									!rootRef.current?.contains(document.activeElement)
-								)
-									editor.focus();
+								const focus = document.activeElement;
+								if (focus === null || focus === document.body)
+									editorRef.current?.focus();
 							};
 							window.addEventListener("pointerup", release, true);
 							window.addEventListener("pointercancel", release, true);
 						},
 						onBlur: (event) => {
-							if (!editing || pressedInside.current) return;
+							if (!editing || finished.current || pressedInside.current) return;
+							if (!document.hasFocus()) return;
 							if (event.currentTarget.contains(event.relatedTarget)) return;
 							void submit(draft ?? value, false);
 						},
@@ -206,7 +225,11 @@ function EditablePreview({
 				ref={refs}
 				data-slot="editable-preview"
 				data-empty={shown === "" ? "" : undefined}
-				className={cn(box, "block max-w-full border-transparent", className)}
+				className={cn(
+					box,
+					"block max-w-full border-transparent whitespace-pre-line",
+					className,
+				)}
 			>
 				{text}
 			</span>
@@ -218,11 +241,15 @@ function EditablePreview({
 			data-empty={shown === "" ? "" : undefined}
 			className={cn(
 				box,
-				"relative block max-w-full border-transparent pe-8 text-start transition-colors outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
+				"relative block max-w-full border-transparent pe-8 text-start whitespace-pre-line transition-colors outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
 				className,
 			)}
 			{...mergeProps<"button">(
-				{ onClick: start, "aria-describedby": describedBy },
+				{
+					onClick: start,
+					"aria-describedby": describedBy,
+					"aria-label": text ? undefined : t`Edit ${label}`,
+				},
 				props,
 			)}
 			ref={refs}
@@ -233,7 +260,7 @@ function EditablePreview({
 				className="absolute end-2 top-[calc(0.5lh-0.5rem)] size-4 text-muted-foreground opacity-0 transition-opacity group-hover/editable:opacity-100 group-focus-within/editable:opacity-100"
 			/>
 			<span id={describedBy} hidden>
-				{label === undefined ? t`Edit` : t`Edit ${label}`}
+				{t`Edit ${label}`}
 			</span>
 		</button>
 	);

@@ -1,6 +1,6 @@
 import axe from "axe-core";
 import { useState } from "react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
 	act,
 	fireEvent,
@@ -358,7 +358,13 @@ test("passes an axe check, closed and open", async () => {
 test("a read-only Editable stays closed when asked to edit", () => {
 	// Act
 	renderWithQuery(
-		<Editable value="Aurelia" readOnly editing onSubmit={async () => {}}>
+		<Editable
+			value="Aurelia"
+			aria-label="Name"
+			readOnly
+			editing
+			onSubmit={async () => {}}
+		>
 			<EditablePreview />
 			<EditableInput />
 		</Editable>,
@@ -430,7 +436,13 @@ function ControlledPending({
 	);
 }
 
-function Controlled({ changes }: { changes: boolean[] }) {
+function Controlled({
+	changes = [],
+	onSubmit = async () => {},
+}: {
+	changes?: boolean[];
+	onSubmit?: (next: string) => unknown;
+}) {
 	const [editing, setEditing] = useState(false);
 	return (
 		<>
@@ -442,7 +454,7 @@ function Controlled({ changes }: { changes: boolean[] }) {
 					changes.push(next);
 					setEditing(next);
 				}}
-				onSubmit={async () => {}}
+				onSubmit={onSubmit}
 			>
 				<EditablePreview />
 				<EditableInput />
@@ -450,9 +462,178 @@ function Controlled({ changes }: { changes: boolean[] }) {
 			<button type="button" onClick={() => setEditing(true)}>
 				Rename
 			</button>
+			<button type="button" onClick={() => setEditing(false)}>
+				Close
+			</button>
 		</>
 	);
 }
+
+test("closing a controlled editor from outside drops its draft", async () => {
+	// Arrange
+	renderWithQuery(<Controlled />);
+	fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), " v2");
+
+	// Act
+	fireEvent.click(screen.getByRole("button", { name: "Close" }));
+	fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aurelia");
+});
+
+test("a save refused by a synchronous throw, closed and reopened from outside, takes focus again", async () => {
+	// Arrange
+	renderWithQuery(
+		<Controlled
+			onSubmit={() => {
+				throw new Error("refused");
+			}}
+		/>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Name" }),
+		" v2{Enter}",
+	);
+	fireEvent.click(screen.getByRole("button", { name: "Close" }));
+	const rename = screen.getByRole("button", { name: "Rename" });
+	act(() => rename.focus());
+
+	// Act
+	fireEvent.click(rename);
+
+	// Assert
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+});
+
+function Mover({
+	onSubmit,
+	onCancel,
+	sent,
+}: {
+	onSubmit?: () => void;
+	onCancel?: () => void;
+	sent: string[];
+}) {
+	const [value, setValue] = useState("Aurelia");
+	return (
+		<>
+			<Editable
+				value={value}
+				aria-label="Name"
+				onCancel={onCancel}
+				onSubmit={(next) => {
+					sent.push(next);
+					onSubmit?.();
+					setValue(next);
+				}}
+			>
+				<EditablePreview />
+				<EditableInput />
+			</Editable>
+			<button type="button">Outside</button>
+		</>
+	);
+}
+
+test.each([
+	["onSubmit", " v2{Enter}", ["Aurelia v2"]],
+	["onCancel", " v2{Escape}", []],
+])(
+	"when %s moves focus away nothing more is saved",
+	async (which, keys, expected) => {
+		// Arrange
+		const sent: string[] = [];
+		const away = () => screen.getByRole("button", { name: "Outside" }).focus();
+		renderWithQuery(
+			<Mover
+				sent={sent}
+				onSubmit={which === "onSubmit" ? away : undefined}
+				onCancel={which === "onCancel" ? away : undefined}
+			/>,
+		);
+		await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+
+		// Act
+		await userEvent.type(screen.getByRole("textbox", { name: "Name" }), keys);
+
+		// Assert
+		expect(sent).toEqual(expected);
+	},
+);
+
+test("leaving the window saves nothing", async () => {
+	// Arrange
+	const sent: string[] = [];
+	renderWithQuery(<Title sent={sent} />);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	const input = screen.getByRole("textbox", { name: "Name" });
+	await userEvent.type(input, "!");
+	const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+
+	// Act
+	act(() => input.blur());
+
+	// Assert
+	hasFocus.mockRestore();
+	expect(sent).toEqual([]);
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aurelia!");
+});
+
+test("a press inside that ends with focus on something outside leaves focus there", async () => {
+	// Arrange
+	renderWithQuery(
+		<>
+			<Title />
+			<button type="button">Outside</button>
+		</>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	const outside = screen.getByRole("button", { name: "Outside" });
+
+	// Act
+	fireEvent.pointerDown(screen.getByText("Names are unique within a project."));
+	act(() => outside.focus());
+	fireEvent.pointerUp(window);
+
+	// Assert
+	expect(outside).toHaveFocus();
+});
+
+test("a multi-line preview keeps its line breaks", async () => {
+	// Arrange
+	renderWithQuery(<Title multiline />);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Name" }),
+		"{Shift>}{Enter}{/Shift}Second{Enter}",
+	);
+
+	// Assert
+	const preview = await screen.findByRole("button", {
+		name: /Aurelia\s+Second/,
+	});
+	expect(preview.textContent).toContain("Aurelia\nSecond");
+	expect(preview).toHaveClass("whitespace-pre-line");
+});
+
+test("an empty preview with no placeholder is named by its action", async () => {
+	// Arrange
+	const { container } = renderWithQuery(
+		<Editable value="" aria-label="Name" onSubmit={() => {}}>
+			<EditablePreview />
+			<EditableInput />
+		</Editable>,
+	);
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Edit Name" })).toBeVisible();
+	expect((await axe.run(container)).violations).toEqual([]);
+});
 
 test("while a save is pending the preview shows the new value, and a click does not reopen it", async () => {
 	// Arrange
@@ -590,7 +771,7 @@ test("a read-only preview forwards its ref and props", () => {
 
 	// Act
 	renderWithQuery(
-		<Editable value="Aurelia" readOnly onSubmit={ignore}>
+		<Editable value="Aurelia" aria-label="Name" readOnly onSubmit={ignore}>
 			<EditablePreview
 				ref={(node) => {
 					element = node;

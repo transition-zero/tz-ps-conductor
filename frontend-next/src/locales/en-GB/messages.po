@@ -565,10 +565,6 @@ msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
 
 #: src/ui/editable.tsx
-msgid "Edit"
-msgstr "Edit"
-
-#: src/ui/editable.tsx
 msgid "Edit {label}"
 msgstr "Edit {label}"
 
