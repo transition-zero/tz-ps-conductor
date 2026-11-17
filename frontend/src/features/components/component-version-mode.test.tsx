@@ -13,7 +13,7 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
@@ -27,6 +27,7 @@ import {
 	componentTypeSummaryPage,
 	field,
 	network,
+	networkExport,
 	networkPage,
 	project,
 	projectPage,
@@ -339,6 +340,34 @@ describe("the components route at a named version", () => {
 			),
 		);
 		expect(router.state.location.search).toEqual({ version: "v-5" });
+	});
+
+	test("the export in a network's row menu sends the version the page shows", async () => {
+		// Arrange
+		arrange();
+		const submitted: URL[] = [];
+		server.use(
+			http.post("*/projects/:project/networks/:action", ({ request }) => {
+				submitted.push(new URL(request.url));
+				return HttpResponse.json(networkExport("e-1"), { status: 202 });
+			}),
+		);
+		await open("?version=v-5");
+		await cell("ES1-ccgt", "p_nom");
+
+		// Act
+		await userEvent.click(
+			await tree().findByRole("button", { name: "iberia-base actions" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", {
+				name: "Export as PyPSA NetCDF (.nc)",
+			}),
+		);
+
+		// Assert
+		await waitFor(() => expect(submitted).toHaveLength(1));
+		expect(submitted[0]?.searchParams.get("version")).toBe("v-5");
 	});
 
 	test("another network's type links do not carry the version being read", async () => {

@@ -67,6 +67,9 @@ export function NetworkNode({
 }: NetworkNodeProps) {
 	const { name } = network;
 	const draft = useDraft(project, name);
+	// The row's menu is the only export on screen while the page shows an older version, so
+	// the menu must send that version and not the network list's latest.
+	const shown = useShownOlderVersion(project, name, network.version_id);
 	const total = Object.values(
 		countsWithDraft(network.component_counts ?? {}, draft, network.version_id),
 	).reduce((sum, count) => sum + count, 0);
@@ -121,8 +124,11 @@ export function NetworkNode({
 					one="component"
 					actions={
 						<NetworkActions
-							project={project}
-							name={name}
+							network={
+								shown === undefined
+									? network
+									: { ...network, version_id: shown }
+							}
 							align="start"
 							trigger={
 								<SidebarMenuAction

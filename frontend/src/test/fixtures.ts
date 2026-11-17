@@ -14,6 +14,7 @@ import type { FrameworkPage } from "@tz-ps-composer/sdk/generated/model/framewor
 import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
 import type { MethodPrecondition } from "@tz-ps-composer/sdk/generated/model/methodPrecondition";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkExport } from "@tz-ps-composer/sdk/generated/model/networkExport";
 import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import type { NetworkMethodPage } from "@tz-ps-composer/sdk/generated/model/networkMethodPage";
@@ -529,6 +530,28 @@ export function networkImport(
 		network: null,
 		warnings: [],
 		dropped_warnings: 0,
+		...overrides,
+	};
+}
+
+export function networkExport(
+	id: string,
+	overrides: Partial<NetworkExport> = {},
+): NetworkExport {
+	return {
+		id,
+		status: "queued",
+		project: "Iberia 2035",
+		name: "iberia-base",
+		version_id: "iberia-base-v1",
+		framework: "PyPSA",
+		format: "pypsa-netcdf",
+		file_name: "iberia-base.nc",
+		submitted_at: "2026-11-12T09:00:00Z",
+		started_at: null,
+		finished_at: null,
+		error: null,
+		failure_reason: null,
 		...overrides,
 	};
 }

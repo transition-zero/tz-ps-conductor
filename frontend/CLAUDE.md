@@ -170,7 +170,7 @@ Route loaders prefetch; components read from the cache.
   `startFolderImport` takes the `QueryClient` from `useQueryClient()`, since there is no
   global one. A run's toast neither times out nor swipes away (`dismissible: false`),
   so its failures and Retry stay in reach.
-- **A long job is polled with a plain loop over the generated call, not `useQuery`,**
+- **A long job is polled with `settleJob` over the generated call, not `useQuery`,**
   as `settleImport` does, so the wait survives the dialog unmounting. Once the dialog
   closes, one toast follows the job, replaced in place (`progressToast`).
 - **A one-off landing summary travels in router state,** not the cache or the URL, as
@@ -233,7 +233,10 @@ them is a review finding. Paths are under `src/`.
 | The formats the server imports, from the cache for a dialog or read fresh for a drop | `importableFormatsQueryOptions`, `readImportableFormats` | `features/capabilities/capabilities` |
 | A new network's preselected framework; an import's formats for a file, its preselected format, its file check and its extensions | `preselectFramework`, `formatsOf`, `preselectFormat`, `fileProblem`, `fileExtensions`, `extensionWords` | `features/networks/network-import` |
 | An import's Format select; the alert, with Try again, for a failed read of the formats | `FormatSelect`, `FormatsNotRead` | `features/networks/format-select` |
-| Saving a `Blob` as a file | `saveFile` | `lib/save-file` |
+| Saving a `Blob` as a file; following a link to a file, so the browser writes it to disk while it arrives | `saveFile`, `downloadFile` | `lib/save-file` |
+| A link to the API, for the browser to follow rather than the SDK to fetch | `apiUrl` | `@tz-ps-composer/sdk/client` |
+| Polling a job until it succeeds or fails | `settleJob` | `lib/settle-job` |
+| The formats a network's framework exports, from the cache; an export, its toast and its download | `exportableFormatsQueryOptions`; `exportInBackground`, `exportLabel` | `features/capabilities/capabilities`; `features/networks/network-export` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
 | A read-only grid of values, as tall as its rows up to ten, then scrolling; a column of values scaled by a divisor or formatted its own way, sorted by number, or of a key with a gap as "—"; a grid of values by shape, by component or by timestep, whose value over both shows a chosen component's timesteps; `compact` narrows a value column to 80 px, wrapping its header's name in smaller type, and a key column to 120 px; `headerHint` is a header's tooltip | `ValuesGrid`, `valueColumn`, `keyColumn`, `ShapedGrid` | `features/runs/cells` |
