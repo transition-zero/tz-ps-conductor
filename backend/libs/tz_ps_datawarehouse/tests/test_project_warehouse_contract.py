@@ -101,17 +101,36 @@ def test_list_answers_records_sorted_by_name(projects: ProjectWarehouse) -> None
     assert [record.created_at for record in found] == [alpha.created_at, zeta.created_at]
 
 
-def test_an_untouched_warehouse_lists_the_reserved_project(projects: ProjectWarehouse) -> None:
+def test_an_untouched_warehouse_lists_the_projects_its_migrations_write(
+    projects: ProjectWarehouse, untouched_project_names: list[str]
+) -> None:
     # Act
     found = projects.list()
 
     # Assert
-    assert [record.project.name for record in found] == [""]
+    assert [record.project.name for record in found] == untouched_project_names
 
 
-def test_list_sorts_the_reserved_project_first(projects: ProjectWarehouse) -> None:
+def test_list_and_get_leave_an_absent_unassigned_project_absent(
+    projects: ProjectWarehouse, untouched_project_names: list[str]
+) -> None:
+    # Arrange
+    projects.list()
+
+    # Act
+    exists = projects.exists("")
+
+    # Assert
+    assert exists == bool(untouched_project_names)
+    if not exists:
+        with pytest.raises(ProjectNotFoundError):
+            projects.get("")
+
+
+def test_the_unassigned_project_is_listed_first_once_it_exists(projects: ProjectWarehouse) -> None:
     # Arrange
     projects.create(ProjectModel(name="acme"))
+    _ensure_the_unassigned_project(projects)
 
     # Act
     found = projects.list()
@@ -120,10 +139,11 @@ def test_list_sorts_the_reserved_project_first(projects: ProjectWarehouse) -> No
     assert [record.project.name for record in found] == ["", "acme"]
 
 
-def test_the_listed_reserved_project_is_the_record_get_answers(
+def test_the_listed_unassigned_project_is_the_record_get_answers(
     projects: ProjectWarehouse,
 ) -> None:
     # Arrange
+    _ensure_the_unassigned_project(projects)
     listed = projects.list()
 
     # Act
@@ -134,6 +154,9 @@ def test_the_listed_reserved_project_is_the_record_get_answers(
 
 
 def test_the_unassigned_project_takes_a_description(projects: ProjectWarehouse) -> None:
+    # Arrange
+    _ensure_the_unassigned_project(projects)
+
     # Act
     updated = projects.update(ProjectModel(name="", description="old work"))
 
@@ -142,10 +165,13 @@ def test_the_unassigned_project_takes_a_description(projects: ProjectWarehouse) 
     assert projects.get("").project.description == "old work"
 
 
-def test_create_refuses_the_unassigned_project_before_anything_read_it(
+def test_create_of_the_unassigned_project_refuses_only_one_that_exists(
     projects: ProjectWarehouse,
 ) -> None:
-    # Act
+    # Arrange
+    _ensure_the_unassigned_project(projects)
+
+    # Act / Assert
     with pytest.raises(ProjectAlreadyExistsError):
         projects.create(ProjectModel(name=""))
 
@@ -153,8 +179,19 @@ def test_create_refuses_the_unassigned_project_before_anything_read_it(
 def test_the_unassigned_project_can_be_deleted_when_it_holds_no_networks(
     projects: ProjectWarehouse,
 ) -> None:
+    # Arrange
+    _ensure_the_unassigned_project(projects)
+
     # Act
     projects.delete("")
+
+    # Assert
+    assert not projects.exists("")
+
+
+def _ensure_the_unassigned_project(projects: ProjectWarehouse) -> None:
+    with suppress(ProjectAlreadyExistsError):
+        projects.create(ProjectModel(name=""))
 
 
 def _long_values(offset: float = 0.0) -> tuple[float, ...]:
@@ -245,7 +282,7 @@ def test_a_project_updated_after_its_networks_dates_itself(
 
 
 def test_list_counts_each_project_apart(
-    projects: ProjectWarehouse, networks: NetworkWarehouse
+    projects: ProjectWarehouse, networks: NetworkWarehouse, untouched_project_names: list[str]
 ) -> None:
     # Arrange
     for name in ("acme", "quiet", "zenith"):
@@ -258,7 +295,12 @@ def test_list_counts_each_project_apart(
     counts = {record.project.name: record.network_count for record in projects.list()}
 
     # Assert
-    assert counts == {"": 0, "acme": 2, "quiet": 0, "zenith": 1}
+    assert counts == {
+        **dict.fromkeys(untouched_project_names, 0),
+        "acme": 2,
+        "quiet": 0,
+        "zenith": 1,
+    }
 
 
 def test_rename_answers_the_counts_of_the_moved_networks(
@@ -307,7 +349,12 @@ class TestRename:
         # Assert
         assert found == renamed
 
-    def test_the_old_name_is_gone(self, projects: ProjectWarehouse, acme: ProjectRecord) -> None:
+    def test_the_old_name_is_gone(
+        self,
+        projects: ProjectWarehouse,
+        acme: ProjectRecord,
+        untouched_project_names: list[str],
+    ) -> None:
         # Act
         projects.rename("acme", "zenith")
 
@@ -315,7 +362,10 @@ class TestRename:
         assert not projects.exists("acme")
         with pytest.raises(ProjectNotFoundError):
             projects.get("acme")
-        assert [record.project.name for record in projects.list()] == ["", "zenith"]
+        assert [record.project.name for record in projects.list()] == [
+            *untouched_project_names,
+            "zenith",
+        ]
 
     def test_every_network_moves_with_its_project(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
@@ -484,6 +534,7 @@ class TestARefusedRenameMovesNothing:
         self, projects: ProjectWarehouse, networks: NetworkWarehouse
     ) -> None:
         # Arrange
+        _ensure_the_unassigned_project(projects)
         networks.add(_network("", "baseline"), "create network")
 
         # Act
@@ -576,7 +627,11 @@ class TestDeleteWithItsNetworks:
 
     @pytest.mark.usefixtures("needs_series")
     def test_another_projects_networks_are_kept(
-        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+        self,
+        projects: ProjectWarehouse,
+        networks: NetworkWarehouse,
+        acme: ProjectRecord,
+        untouched_project_names: list[str],
     ) -> None:
         # Arrange
         projects.create(ProjectModel(name="other"))
@@ -586,7 +641,10 @@ class TestDeleteWithItsNetworks:
         projects.delete("acme", cascade=True)
 
         # Assert
-        assert [record.project.name for record in projects.list()] == ["", "other"]
+        assert [record.project.name for record in projects.list()] == [
+            *untouched_project_names,
+            "other",
+        ]
         assert _read_series(networks, NetworkKey(project="other", name="baseline")) == (
             _long_values(7.0)
         )
@@ -610,6 +668,7 @@ class TestDeleteWithItsNetworks:
         self, projects: ProjectWarehouse, networks: NetworkWarehouse
     ) -> None:
         # Arrange
+        _ensure_the_unassigned_project(projects)
         networks.add(_network("", "baseline"), "create network")
 
         # Act

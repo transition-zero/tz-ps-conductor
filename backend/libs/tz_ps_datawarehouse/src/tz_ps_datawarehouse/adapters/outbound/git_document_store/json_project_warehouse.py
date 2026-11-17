@@ -37,7 +37,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
-    RESERVED_PROJECT,
     ProjectWarehouse,
     find_renamed_project,
     validate_renameable,
@@ -80,7 +79,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
         validate_renameable(logger, old, new_name, description)
-        self._create_the_project_if_unassigned(old)
         if old == new_name:
             current = self.get(old)
             if description is None or description == current.project.description:
@@ -151,7 +149,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return build_project_record_path(self._root, name)
 
     def create(self, project: ProjectModel) -> ProjectRecord:
-        self._create_the_project_if_unassigned(project.name)
         self._finish_every_pending_rename(project.name)
         path = self._build_record_path(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.
@@ -175,7 +172,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
             yield path
 
     def update(self, project: ProjectModel) -> ProjectRecord:
-        self._create_the_project_if_unassigned(project.name)
         self._finish_every_pending_rename(project.name)
         with self._hold_existing_record(project.name) as path:
             existing = self._read(path)
@@ -201,36 +197,10 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def get(self, name: str) -> ProjectRecord:
         path = self._build_record_path(name)
         with record_lock_if_present(path) as found:
-            if found:
-                logger.debug("read project %r", name)
-                return self._read(path).build_record(self._read_tally(name))
-            if name != RESERVED_PROJECT:
+            if not found:
                 raise_logged(logger, ProjectNotFoundError(name))
-        # A stopped rename of the unassigned project leaves it absent, and writing the
-        # blank default first would become the source the roll-forward moves.
-        stored = None
-        while stored is None:
-            self._finish_every_pending_rename(name)
-            stored = self._create_unassigned_project(path)
-        return stored.build_record(self._read_tally(name))
-
-    def _create_unassigned_project(self, path: Path) -> StoredProject | None:
-        # The reserved "unassigned" project always exists, so a first read writes it
-        # rather than raising. The lookup is repeated under the lock: without it, a
-        # create that landed since the caller's check loses its project to the blank
-        # default written below. So is the intent check: a rename that stopped while
-        # this call waited for the lock leaves the record absent and its intent pending.
-        with record_lock(path):
-            if path.exists():
-                return self._read(path)
-            if _json_rename.find_intent(self._root, RESERVED_PROJECT) is not None:
-                return None
-            now = datetime.now(UTC)
-            stored = self._write_record(
-                ProjectModel(name=RESERVED_PROJECT), created_at=now, updated_at=now
-            )
-        logger.info("materialized the reserved unassigned project")
-        return stored
+            logger.debug("read project %r", name)
+            return self._read(path).build_record(self._read_tally(name))
 
     def _read(self, path: Path) -> StoredProject:
         """Every read of a project file passes through here, so a read takes the lock
@@ -262,7 +232,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 raise_logged(logger, CorruptRecordError(path), unreadable)
 
     def delete(self, name: str, *, cascade: bool = False) -> None:
-        self._create_the_project_if_unassigned(name)
         self._finish_every_pending_rename(name)
         while not self._delete_unless_a_rename_is_pending(name, cascade=cascade):
             self._finish_every_pending_rename(name)
@@ -293,10 +262,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return True
 
     def exists(self, name: str) -> bool:
-        if name == RESERVED_PROJECT:
-            # The reserved "unassigned" project always exists by definition,
-            # whether or not it has been materialized on disk yet.
-            return True
         with record_lock_if_present(self._build_record_path(name)) as found:
             logger.debug("exists check for project %r: %s", name, found)
             return found
@@ -305,17 +270,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         name = get_existing_project_name(self.exists, project, log=logger)
         return self._networks.read_records_in_project(name)
 
-    def _create_the_project_if_unassigned(self, name: str) -> None:
-        if name == RESERVED_PROJECT:
-            self.get(RESERVED_PROJECT)
-
-    def _create_the_reserved_project_if_absent(self) -> None:
-        """The reserved project exists by definition but is written on first read, so a
-        listing that skipped this would disagree with ``exists("")`` and ``get("")``."""
-        self.get(RESERVED_PROJECT)
-
     def list(self) -> list[ProjectRecord]:
-        self._create_the_reserved_project_if_absent()
         stored = [self._read(file) for file in list_project_record_paths(self._root)]
         sorted_stored = sorted(stored, key=lambda project: project.project.name)
         tallies = self._networks.read_project_tallies()

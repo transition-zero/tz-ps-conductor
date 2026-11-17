@@ -103,10 +103,6 @@ def _find_intent(root: Path, old: str) -> tuple[RenameIntent, str] | None:
     return None if sha is None else (_read_intent(root, sha), sha)
 
 
-def has_pending_intent(root: Path, old: str) -> bool:
-    return _git.find_ref_sha(root, build_intent_ref(old)) is not None
-
-
 def finish_every_pending_rename(root: Path, *, index: CurrentNetworkIndex) -> None:
     """Run before any mirror scan. The network renames go first, so a project rename
     moves each network under the name it was renamed to. Building the mirror finishes

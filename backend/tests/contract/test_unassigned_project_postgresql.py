@@ -11,8 +11,6 @@ from tests.steps.api_client import build_client_on, create_network, delete, get
 _UNASSIGNED_URL = "/api/projects/_unassigned"
 
 
-# On JSON and git a read still writes the empty-name project back, so only PostgreSQL
-# answers 404 between the delete and the write.
 def test_the_deleted_unassigned_project_is_not_found_until_a_network_is_written(
     postgresql_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

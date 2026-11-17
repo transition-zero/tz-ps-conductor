@@ -391,6 +391,10 @@ class _Warehouses(NamedTuple):
     keeps_run_values: bool = True
     """False for a backend that keeps no run values, which the run values tests assert."""
 
+    seeds_the_unassigned_project: bool = False
+    """True for a backend whose migrations write the empty-name project, so an untouched
+    warehouse lists it."""
+
     corrupt_a_network: Callable[[NetworkKey], None] | None = None
     """Leaves the stored document of a network unreadable. None for a backend that stores
     rows, not documents."""
@@ -474,6 +478,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
         keeps_run_values=False,
+        seeds_the_unassigned_project=True,
     )
 
 
@@ -552,6 +557,12 @@ def record_run(_both_warehouses: _Warehouses) -> Callable[[str], None]:
 @pytest.fixture()
 def writes_series_inline(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.writes_series_inline
+
+
+@pytest.fixture()
+def untouched_project_names(_both_warehouses: _Warehouses) -> list[str]:
+    """What an untouched warehouse lists."""
+    return [""] if _both_warehouses.seeds_the_unassigned_project else []
 
 
 @pytest.fixture()

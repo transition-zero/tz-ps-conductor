@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -540,7 +540,7 @@ class TestDeleteNetworkVersion:
 
 
 class TestList:
-    def test_it_answers_every_project_as_a_project_after_the_reserved_one(self) -> None:
+    def test_it_answers_every_project_as_a_project(self) -> None:
         # Arrange
         Project.create("zeta")
         Project.create("alpha")
@@ -550,7 +550,7 @@ class TestList:
 
         # Assert
         assert all(isinstance(project, Project) for project in found)
-        assert [project.name for project in found] == ["", "alpha", "zeta"]
+        assert [project.name for project in found] == ["alpha", "zeta"]
 
     def test_a_listed_project_can_be_described(self) -> None:
         # Arrange
@@ -567,7 +567,7 @@ class TestList:
         # Assert
         assert Project.get("acme").description == "2035 pathways"
 
-    def test_it_returns_every_project_by_name_after_the_reserved_one(self) -> None:
+    def test_it_returns_every_project_by_name(self) -> None:
         # Arrange
         zeta = Project.create("zeta")
         alpha = Project.create("alpha")
@@ -577,8 +577,8 @@ class TestList:
 
         # Assert
         assert all(isinstance(record, ProjectRecord) for record in found)
-        assert [record.project.name for record in found] == ["", "alpha", "zeta"]
-        assert [record.created_at for record in found[1:]] == [alpha.created_at, zeta.created_at]
+        assert [record.project.name for record in found] == ["alpha", "zeta"]
+        assert [record.created_at for record in found] == [alpha.created_at, zeta.created_at]
 
     def test_the_classmethod_lists_over_the_shared_warehouse(self) -> None:
         # Arrange
@@ -588,13 +588,13 @@ class TestList:
         found = Project.list_projects()
 
         # Assert
-        assert [project.name for project in found] == ["", "acme"]
+        assert [project.name for project in found] == ["acme"]
 
 
 class TestTheUnassignedProject:
     def test_it_takes_a_description(self) -> None:
         # Arrange
-        project = Project.get("")
+        project = Project.create("")
 
         # Act
         project.update_description("old work")
@@ -602,28 +602,16 @@ class TestTheUnassignedProject:
         # Assert
         assert Project.get("").description == "old work"
 
-    def test_it_is_reserved(self) -> None:
-        # Act
-        project = Project.get("")
 
-        # Assert
-        assert project.is_reserved
-
-    def test_a_created_project_is_not_reserved(self) -> None:
-        # Act
-        project = Project.create("acme")
-
-        # Assert
-        assert not project.is_reserved
+def _without_the_unassigned_project() -> None:
+    with suppress(ProjectNotFoundError):
+        Project.get("").delete()
 
 
-# On JSON and git a read still writes the empty-name project back, so only PostgreSQL
-# shows it absent between the delete and the write.
-class TestAWriteIntoTheDeletedUnassignedProject:
-    @pytest.mark.parametrize("warehouse_kind", [WarehouseKind.POSTGRESQL], indirect=True)
+class TestAWriteIntoAnAbsentUnassignedProject:
     def test_it_is_absent_until_a_network_is_written(self, warehouse_kind: WarehouseKind) -> None:
         # Arrange
-        Project.get("").delete()
+        _without_the_unassigned_project()
 
         # Act / Assert
         with pytest.raises(ProjectNotFoundError):
@@ -631,7 +619,7 @@ class TestAWriteIntoTheDeletedUnassignedProject:
 
     def test_a_saved_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
         # Arrange
-        Project.get("").delete()
+        _without_the_unassigned_project()
 
         # Act
         _network().save(title="v1")
@@ -643,7 +631,7 @@ class TestAWriteIntoTheDeletedUnassignedProject:
 
     def test_an_imported_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
         # Arrange
-        Project.get("").delete()
+        _without_the_unassigned_project()
         network = Network.load_network_file("pypsa", FIXTURES / "example_3.nc", name="iberia")
 
         # Act
@@ -655,7 +643,7 @@ class TestAWriteIntoTheDeletedUnassignedProject:
     def test_a_copied_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
         # Arrange
         Project.create("acme").save_network(_network(project="acme"), title="v1")
-        Project.get("").delete()
+        _without_the_unassigned_project()
 
         # Act
         Project.get("acme").copy_network("baseline", to_project="", to_name="loose")

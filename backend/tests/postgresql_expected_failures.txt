@@ -73,3 +73,8 @@ test_a_persnapshot_measure_is_that_snapshots_contribution_to_the_total[revenue-g
 
 ## PostgreSQL gives a network created again the version ids of the deleted one (#1412)
 test_a_list_revalidated_after_its_network_was_deleted_and_created_again_answers_the_new_networks_components_on_a_backend_warehouse[versioned]
+
+## the PostgreSQL warehouse still holds a seeded unassigned project, which a later part of #2144 removes
+test_the_unassigned_project_is_addressed_as__unassigned
+test_a_warehouse_nothing_has_touched_lists_no_project_on_a_backend_warehouse[versioned]
+test_the_project_listing_pages_and_reports_a_total
