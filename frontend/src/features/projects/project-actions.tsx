@@ -14,7 +14,6 @@ import {
 } from "#/ui/components/tooltip";
 import { DeleteProjectDialog } from "./delete-project-dialog";
 import { NewProjectDialog } from "./new-project-dialog";
-import { projectLabel } from "./reserved-project";
 
 // `networkCount` is undefined while the networks are loading or could not be
 // listed; the dialog needs the count to know whether to ask for a cascade.
@@ -40,7 +39,7 @@ export function DeleteProjectItem({
 				<DropdownMenuItem disabled>Delete project</DropdownMenuItem>
 			</TooltipTrigger>
 			<TooltipContent side="left" className="max-w-64">
-				Delete is available once {projectLabel(project)}'s networks are listed.
+				Delete is available once {project}'s networks are listed.
 			</TooltipContent>
 		</Tooltip>
 	);

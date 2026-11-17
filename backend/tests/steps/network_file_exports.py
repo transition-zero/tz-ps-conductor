@@ -257,10 +257,25 @@ def _(
 
 @then(parsers.parse('the response is an "{media_type}" attachment named "{file_name}"'))
 def _(lifecycle_context: LifecycleContext, media_type: str, file_name: str) -> None:
+    _assert_attachment(lifecycle_context, media_type, f'attachment; filename="{file_name}"')
+
+
+@then(
+    parsers.parse(
+        'the response is an "{media_type}" attachment whose percent-encoded name is "{file_name}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, media_type: str, file_name: str) -> None:
+    _assert_attachment(lifecycle_context, media_type, f"attachment; filename*=utf-8''{file_name}")
+
+
+def _assert_attachment(
+    lifecycle_context: LifecycleContext, media_type: str, disposition: str
+) -> None:
     response = lifecycle_context.response
     assert response is not None
     assert response.headers["content-type"] == media_type, response.headers
-    assert response.headers["content-disposition"] == f'attachment; filename="{file_name}"'
+    assert response.headers["content-disposition"] == disposition, response.headers
 
 
 @then(parsers.parse('the downloaded file opens in PyPSA holding what "{file_name}" holds'))

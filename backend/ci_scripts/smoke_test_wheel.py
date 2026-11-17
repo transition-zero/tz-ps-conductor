@@ -22,7 +22,6 @@ from pathlib import Path
 _STARTUP_TIMEOUT_SECONDS = 120.0
 _INSTALL_TIMEOUT_SECONDS = 600.0
 _POLL_SECONDS = 0.5
-_RESERVED_PROJECT = "_unassigned"
 
 
 class SmokeTestError(Exception):
@@ -120,10 +119,7 @@ def _check_server(server: subprocess.Popen[bytes], base_url: str, version: str) 
     content_type, body = _get(f"{base_url}/api/projects")
     if not content_type.startswith("application/json"):
         raise SmokeTestError(f"/api/projects answered {content_type!r}: {body[:200]!r}")
-    names = [item["name"] for item in json.loads(body)["items"]]
-    if _RESERVED_PROJECT not in names:
-        raise SmokeTestError(f"/api/projects does not list {_RESERVED_PROJECT!r}: {names}")
-    print("/api/projects lists the reserved project", flush=True)
+    print("/api/projects answers", flush=True)
     _, body = _get(f"{base_url}/api/version")
     served = json.loads(body)
     if served["version"] != version:

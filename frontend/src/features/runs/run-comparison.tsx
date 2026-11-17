@@ -21,7 +21,6 @@ import {
 import { useMemo, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { runFacts } from "#/features/networks/latest-run";
-import { projectLabel } from "#/features/projects/reserved-project";
 import {
 	BY_COMPONENT,
 	groupKeys,
@@ -234,7 +233,7 @@ function runLabel({ run }: ComparedRun): string {
 }
 
 function runSubtitle({ run }: ComparedRun): string {
-	return `${run.network == null ? shortId(run.id) : projectLabel(run.network.project)} · ${runFacts(run)}`;
+	return `${run.network == null ? shortId(run.id) : run.network.project} · ${runFacts(run)}`;
 }
 
 function RunLink({ compared }: { compared: ComparedRun }) {
