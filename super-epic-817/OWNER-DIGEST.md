@@ -75,6 +75,34 @@ itself: a commit subject reading `Name milestone 6 by its new name, not by CFE`,
 comments describing what was removed. Writing about a removal is the easiest way to
 reintroduce the term.
 
+### Milestone 5 leaves you two decisions, not two bugs
+
+Milestone 5's #2077 came back with three findings. Each has a reply on its thread with a
+verdict and evidence, so the epic reads "CodeRabbit reviews complete", which the status
+defines as reviewed and **answered**. One is half fixed and two are not fixed at all, and
+the workspace has left all three threads **unresolved on purpose**, because resolving them
+would hide that two remain open. It asked for no review window, because neither needs a
+review: each needs a decision from you.
+
+- **A test that races a live run needs a barrier step, and that needs a public method.**
+  The sound fix holds one pass of the loop, which requires `get_current_step` to become
+  public. It is private to `tz_ps_workflow._engine` today, and a test package must not
+  reach into a private module to get it. So the choice is whether that method joins the
+  public surface of the workflow engine.
+- **A published notebook asserts a 409 against a run that may already have ended.** The
+  notebook is documentation of normal use. A barrier that exists only to make a test
+  deterministic would teach a modeller the wrong thing about the product, so the call is
+  editorial rather than technical: what the worked example should show.
+
+Both are recorded on the epic. The half-fixed one is the restart test: the commit
+`b8043b7d0` moved the version baseline ahead of the run, which removed a spurious failure
+on correct code, and the false pass it also has remains.
+
+**One correction about how this was found.** The coordinator read that `b8043b7d0` was the
+head of #2077 and inferred the three findings were fixed. That commit changes one file and
+two lines and never touches the other two files involved. A head that has moved past a
+reviewed commit is not evidence that the findings were answered, still less fixed.
+
 ### #478 is another person's document, and it was left alone
 **#478, "CFE on Open Core" by @jessb-byte**, is a closed draft of 601 lines with 62 CFE
 mentions. It is another person's document, it is substantially about the study rather than
