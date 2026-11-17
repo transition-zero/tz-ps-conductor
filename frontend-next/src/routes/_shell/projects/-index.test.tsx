@@ -855,7 +855,9 @@ test("a first click on Updated, the order already shown, still clears the ticks"
 	await clickHeader("Updated");
 
 	// Assert
-	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
+	);
 });
 
 test("Clear selection clears the ticks and keeps keyboard focus in the table", async () => {
@@ -909,6 +911,59 @@ test("a second delete settling first does not bring back a project the first is 
 	release();
 
 	// Assert
+	await waitFor(() => expect(requests.length).toBe(reads + 1));
+	expect(rowNames()).toEqual(["c"]);
+});
+
+test("a delete from a row's ⋯ that settles first does not bring back a bulk delete still pending", async () => {
+	// Arrange
+	projects = [
+		project("a", 1),
+		{ ...project("b", 2), network_count: 0 },
+		project("c", 3),
+	];
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.delete("*/projects/a", async () => {
+			await held;
+			projects = projects.filter((p) => p.name !== "a");
+			return new HttpResponse(null, { status: 204 });
+		}),
+		http.delete("*/projects/b", () => {
+			projects = projects.filter((p) => p.name !== "b");
+			return new HttpResponse(null, { status: 204 });
+		}),
+	);
+	await openTable();
+	await tickRow("a");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Delete 1 project" }),
+		).getByRole("button", { name: "Delete" }),
+	);
+	await waitFor(() => expect(rowNames()).toEqual(["b", "c"]));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Actions for b" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project…" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("dialog", { name: "Delete b?" })).getByRole(
+			"button",
+			{ name: "Delete" },
+		),
+	);
+
+	// Assert
+	expect(await screen.findByText("Deleted b")).toBeVisible();
+	await waitFor(() => expect(rowNames()).toEqual(["c"]));
+	const reads = requests.length;
+	release();
 	await waitFor(() => expect(requests.length).toBe(reads + 1));
 	expect(rowNames()).toEqual(["c"]);
 });

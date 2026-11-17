@@ -29,9 +29,8 @@ export function DeleteProjectsDialog({
 }) {
 	const { t, i18n } = useLingui();
 	const cancel = useRef<HTMLButtonElement>(null);
-	const chosen = projects;
-	const count = chosen.length;
-	const networks = chosen.reduce((sum, p) => sum + p.network_count, 0);
+	const count = projects.length;
+	const networks = projects.reduce((sum, p) => sum + p.network_count, 0);
 	const more = i18n.number(count - SHOWN);
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -42,7 +41,7 @@ export function DeleteProjectsDialog({
 					</DialogTitle>
 				</DialogHeader>
 				<ul className="rounded-md bg-background py-1 text-sm">
-					{chosen.slice(0, SHOWN).map((project) => (
+					{projects.slice(0, SHOWN).map((project) => (
 						<li
 							key={project.name}
 							className="flex items-center justify-between gap-4 px-4 py-2"
@@ -70,7 +69,7 @@ export function DeleteProjectsDialog({
 						variant="destructive"
 						size="lg"
 						className="me-auto"
-						onClick={() => onDelete(chosen)}
+						onClick={() => onDelete(projects)}
 					>
 						{t`Delete`}
 					</Button>
