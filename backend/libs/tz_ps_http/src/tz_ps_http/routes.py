@@ -3677,7 +3677,9 @@ def get_export_file(export_id: ExportIdSegment, exports: NetworkExportsDep) -> S
     return _DeleteWhenSentResponse(
         _iterate_export_file(stream),
         on_sent=partial(exports.discard_file, export_id),
-        media_type=mimetypes.guess_type(file_name)[0] or OCTET_STREAM_MEDIA_TYPE,
+        # guess_file_type, not guess_type: the latter reads its argument as a URL, and a
+        # network name may hold ':' and ',', which would let the name choose the media type.
+        media_type=mimetypes.guess_file_type(file_name)[0] or OCTET_STREAM_MEDIA_TYPE,
         headers={"Content-Disposition": _build_attachment_disposition(file_name)},
     )
 

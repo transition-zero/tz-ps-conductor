@@ -19,11 +19,27 @@ from tz_ps_files_calliope.custom_constraints import (
 
 
 def write_calliope_netcdf(model: NetworkModel, path: Path) -> None:
-    """Raises ``SolveError``: ``INVALID`` for a constraint that does not resolve on Calliope,
-    and ``SOLVER_ERROR`` with Calliope's reason for a network that Calliope refuses."""
+    """Raises ``SolveError``: ``INVALID`` for a constraint that does not resolve on Calliope
+    or a timestep that is not a date, and ``SOLVER_ERROR`` with Calliope's reason for a
+    network that Calliope refuses."""
+    _validate_each_timestep_is_a_date(model.timesteps)
     calliope_model = _build_model(_build_definition(model))
     calliope_model.inputs.attrs[COMPOSER_ATTRIBUTE] = serialize_composer_attribute(model)
     calliope_model.to_netcdf(path)  # type: ignore[no-untyped-call]
+
+
+def _validate_each_timestep_is_a_date(timesteps: tuple[str, ...]) -> None:
+    """Calliope indexes by date, so a label such as ``h0`` has nowhere to go. A label that is
+    a date in another form, such as ``2005-01-01T00:00:00``, is written as Calliope writes a
+    date and comes back from the ``composer`` attribute."""
+    for timestep in timesteps:
+        try:
+            pd.Timestamp(timestep)
+        except ValueError as error:
+            raise SolveError(
+                FailureReason.INVALID,
+                detail=f"Calliope needs a date for each timestep, and `{timestep}` is not one.",
+            ) from error
 
 
 def _build_definition(model: NetworkModel) -> CalliopeModelDefinition:
