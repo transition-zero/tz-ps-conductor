@@ -1,31 +1,24 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
 import {
 	getListNetworksQueryKey,
-	getListNetworksQueryOptions,
 	useCreateNetwork,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { useCreateProject } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useEffect, useRef, useState } from "react";
-import {
-	nameRefusal,
-	nextNewName,
-	projectNameProblem,
-} from "@/features/forms/names";
+import { nameRefusal, nextNewName } from "@/features/forms/names";
+import { NetworkDestinationFields } from "@/features/networks/network-destination-fields";
 import { TimeAxisFields } from "@/features/networks/time-axis/time-axis-fields";
 import {
 	defaultTimeAxis,
 	timeAxisProblem,
 	timeAxisTimesteps,
 } from "@/features/networks/time-axis/utils";
+import { useNetworkDestination } from "@/features/networks/use-network-destination";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import { UNASSIGNED } from "@/features/projects/constants";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
-import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -39,17 +32,7 @@ import { FieldError } from "@/ui/field";
 import { PlusIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/ui/select";
 import { Textarea } from "@/ui/textarea";
-
-// "/" is not allowed in a project's name, so no project can hold this value.
-const NEW_PROJECT = "/new";
 
 export function NewBlankNetworkDialog() {
 	const open = useNewNetwork((state) => state.dialog === "blank");
@@ -87,72 +70,38 @@ function NewBlankNetworkForm({
 	const refreshLists = useRefreshLists();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
-	const createProject = useCreateProject();
 	const createNetwork = useCreateNetwork();
+	const destination = useNetworkDestination(initialProject);
 	const [descriptionOpen, setDescriptionOpen] = useState(false);
 	const [takenNetwork, setTakenNetwork] = useState<{
 		project: string;
 		name: string;
 	}>();
-	const [takenProject, setTakenProject] = useState<string>();
 	const [problem, setProblem] = useState<string>();
-
-	const projects = useQuery(allProjectsQueryOptions());
-	const frameworks = useQuery(getListFrameworksQueryOptions());
-
-	const projectNames = projects.data?.items.map((item) => item.name) ?? [];
-	const owned = projectNames.filter((name) => name !== UNASSIGNED);
-	const frameworkNames = frameworks.data?.items.map((item) => item.name) ?? [];
-	const defaultProject = initialProject ?? owned[0] ?? NEW_PROJECT;
-	const defaultFramework: string =
-		frameworkNames.find((name) => name.toLowerCase() === "pypsa") ??
-		(frameworkNames.length === 1 ? (frameworkNames[0] ?? "") : "");
 
 	const form = useForm({
 		defaultValues: {
 			name: "",
 			description: "",
-			framework: "",
-			project: "",
-			projectName: "",
 			axis: defaultTimeAxis(),
 		},
 		onSubmit: async ({ value }) => {
 			setProblem(undefined);
 			setTakenNetwork(undefined);
-			setTakenProject(undefined);
 			onSubmittingChange(true);
 			const name = value.name.trim();
-			let project = value.project;
+			let project = destination.form.state.values.project;
 			try {
-				if (project === NEW_PROJECT) {
-					const projectName = value.projectName.trim();
-					try {
-						const made = await createProject.mutateAsync({
-							data: { name: projectName },
-						});
-						project = made.name;
-						// Kept if the network then fails, so a retry adds to it.
-						form.setFieldValue("project", made.name);
-						void refreshLists();
-					} catch (error) {
-						if (error instanceof ApiError && error.status === 409)
-							setTakenProject(projectName);
-						else
-							setProblem(
-								problemOf(error)?.detail ??
-									t`Could not create the project. Try again.`,
-							);
-						return;
-					}
-				}
+				const ensured = await destination.ensureProject(setProblem);
+				if (ensured === undefined) return;
+				project = ensured;
 				const description = value.description.trim();
 				const timesteps = timeAxisTimesteps(value.axis);
 				const created = await createNetwork.mutateAsync({
 					project,
 					data: {
 						name,
-						framework: value.framework,
+						framework: destination.form.state.values.framework,
 						...(description !== "" && { description }),
 						...(timesteps && { timesteps }),
 					},
@@ -196,81 +145,26 @@ function NewBlankNetworkForm({
 		nameInput.current?.select();
 	}, [nameIsSuggested, values.name]);
 
-	const isNewProject = values.project === NEW_PROJECT;
-	const networks = useQuery({
-		...getListNetworksQueryOptions(values.project),
-		enabled: values.project !== "" && !isNewProject,
-	});
-	const networksSettled = isNewProject || networks.isSuccess;
-	const networkNames = networks.data?.items.map((item) => item.name) ?? [];
+	const { networkNames, networksSettled } = destination;
 	const nameSuggestion = nextNewName(t`Network`, networkNames);
-	const projectNameSuggestion = nextNewName(t`Project`, projectNames);
-
 	useEffect(() => {
-		if (projects.data && !form.getFieldMeta("project")?.isDirty)
-			form.setFieldValue("project", defaultProject, { dontUpdateMeta: true });
-	}, [form, projects.data, defaultProject]);
-	useEffect(() => {
-		if (frameworks.data && !form.getFieldMeta("framework")?.isDirty)
-			form.setFieldValue("framework", defaultFramework, {
-				dontUpdateMeta: true,
-			});
-	}, [form, frameworks.data, defaultFramework]);
-	useEffect(() => {
-		if (projects.isSuccess && !form.getFieldMeta("projectName")?.isDirty)
-			form.setFieldValue("projectName", projectNameSuggestion, {
-				dontUpdateMeta: true,
-			});
-	}, [form, projects.isSuccess, projectNameSuggestion]);
-	useEffect(() => {
-		if (
-			values.project !== "" &&
-			networksSettled &&
-			!form.getFieldMeta("name")?.isDirty
-		)
+		if (networksSettled && !form.getFieldMeta("name")?.isDirty)
 			form.setFieldValue("name", nameSuggestion, { dontUpdateMeta: true });
-	}, [form, values.project, networksSettled, nameSuggestion]);
+	}, [form, networksSettled, nameSuggestion]);
 
 	const nameTaken = t`A network of that name is already in this project.`;
-	const projectTaken = t`A project of that name already exists.`;
 	const nameError =
 		nameRefusal(values.name, networkNames, nameTaken) ??
-		(takenNetwork?.project === values.project &&
+		(takenNetwork?.project === destination.values.project &&
 		takenNetwork.name === values.name.trim()
 			? nameTaken
 			: undefined);
-	const projectNameError = isNewProject
-		? (nameRefusal(
-				values.projectName,
-				projectNames,
-				projectTaken,
-				projectNameProblem,
-			) ??
-			(takenProject !== undefined && takenProject === values.projectName.trim()
-				? projectTaken
-				: undefined))
-		: undefined;
-	const loadError = projects.error ?? frameworks.error ?? networks.error;
-	const shownProblem =
-		problem ??
-		(loadError
-			? (problemOf(loadError)?.detail ??
-				t`Could not load what this needs. Try again.`)
-			: undefined);
+	const shownProblem = problem ?? destination.loadProblem;
 
-	const choices =
-		values.project === "" || isNewProject || owned.includes(values.project)
-			? owned
-			: [values.project, ...owned];
 	const ready =
-		projects.isSuccess &&
-		frameworks.isSuccess &&
-		networksSettled &&
+		destination.ready &&
 		values.name.trim() !== "" &&
-		values.framework !== "" &&
 		nameError === undefined &&
-		(!isNewProject ||
-			(values.projectName.trim() !== "" && projectNameError === undefined)) &&
 		timeAxisProblem(values.axis) === undefined;
 	const submit = () => {
 		if (ready && !isSubmitting) void form.handleSubmit();
@@ -350,99 +244,7 @@ function NewBlankNetworkForm({
 					{t`Add description`}
 				</Button>
 			)}
-			{frameworkNames.length > 1 && (
-				<form.Field name="framework">
-					{(field) => (
-						<div className="grid gap-1.5">
-							<Label htmlFor="new-network-framework">{t`Framework`}</Label>
-							<Select
-								value={field.state.value}
-								disabled={frameworks.isPending}
-								items={frameworkNames.map((name) => ({
-									value: name,
-									label: name,
-								}))}
-								onValueChange={(value) => value && field.handleChange(value)}
-							>
-								<SelectTrigger id="new-network-framework">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									{frameworkNames.map((name) => (
-										<SelectItem key={name} value={name}>
-											{name}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
-					)}
-				</form.Field>
-			)}
-			<div className={isNewProject ? "grid grid-cols-2 gap-4" : "grid"}>
-				<form.Field name="project">
-					{(field) => (
-						<div className="grid gap-1.5">
-							<Label htmlFor="new-network-project">{t`Project`}</Label>
-							<Select
-								value={field.state.value}
-								disabled={projects.isPending}
-								items={[
-									...choices.map((name) => ({ value: name, label: name })),
-									{ value: NEW_PROJECT, label: t`New project` },
-								]}
-								onValueChange={(value) => value && field.handleChange(value)}
-							>
-								<SelectTrigger id="new-network-project">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									{choices.map((name) => (
-										<SelectItem key={name} value={name}>
-											{name}
-										</SelectItem>
-									))}
-									<SelectItem value={NEW_PROJECT}>
-										<PlusIcon />
-										{t`New project`}
-									</SelectItem>
-								</SelectContent>
-							</Select>
-						</div>
-					)}
-				</form.Field>
-				{isNewProject && (
-					<form.Field name="projectName">
-						{(field) => (
-							<div className="grid gap-1.5">
-								<Label htmlFor="new-network-project-name">{t`Project name`}</Label>
-								<Input
-									id="new-network-project-name"
-									required
-									value={field.state.value}
-									aria-invalid={projectNameError !== undefined}
-									aria-describedby={
-										projectNameError
-											? "new-network-project-name-error"
-											: undefined
-									}
-									onFocus={(event) => event.currentTarget.select()}
-									onBlur={field.handleBlur}
-									onChange={(event) => field.handleChange(event.target.value)}
-								/>
-								{projectNameError !== undefined && (
-									<FieldError
-										id="new-network-project-name-error"
-										className="text-xs"
-									>
-										{projectNameError}
-									</FieldError>
-								)}
-							</div>
-						)}
-					</form.Field>
-				)}
-			</div>
+			<NetworkDestinationFields destination={destination} />
 			<form.Field name="axis">
 				{(field) => (
 					<TimeAxisFields

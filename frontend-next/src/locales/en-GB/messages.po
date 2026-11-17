@@ -139,7 +139,7 @@ msgstr "A name cannot contain control characters"
 msgid "A network of that name is already in this project."
 msgstr "A network of that name is already in this project."
 
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/use-network-destination.ts
 #: src/features/projects/new-project-dialog.tsx
 msgid "A project of that name already exists."
 msgstr "A project of that name already exists."
@@ -327,7 +327,7 @@ msgstr "Could not cancel the solve. Try again."
 msgid "Could not create the network. Try again."
 msgstr "Could not create the network. Try again."
 
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/use-network-destination.ts
 #: src/features/projects/new-project-dialog.tsx
 msgid "Could not create the project. Try again."
 msgstr "Could not create the project. Try again."
@@ -352,7 +352,7 @@ msgstr "Could not load this network. Try again."
 msgid "Could not load this section."
 msgstr "Could not load this section."
 
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/use-network-destination.ts
 msgid "Could not load what this needs. Try again."
 msgstr "Could not load what this needs. Try again."
 
@@ -575,7 +575,7 @@ msgstr "First-order PDLP (pdlp)"
 msgid "for"
 msgstr "for"
 
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/network-destination-fields.tsx
 msgid "Framework"
 msgstr "Framework"
 
@@ -789,7 +789,7 @@ msgid "New network"
 msgstr "New network"
 
 #: src/features/home/home-page.tsx
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/network-destination-fields.tsx
 #: src/features/projects/new-project-dialog.tsx
 msgid "New project"
 msgstr "New project"
@@ -909,8 +909,9 @@ msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
 
 #: src/features/networks/make-copy-dialog.tsx
+#: src/features/networks/network-destination-fields.tsx
 #: src/features/networks/networks-table.tsx
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/use-network-destination.ts
 #: src/features/projects/new-project-dialog.tsx
 msgid "Project"
 msgstr "Project"
@@ -919,7 +920,7 @@ msgstr "Project"
 msgid "Project {project}, switch project"
 msgstr "Project {project}, switch project"
 
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/network-destination-fields.tsx
 msgid "Project name"
 msgstr "Project name"
 
