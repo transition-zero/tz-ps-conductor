@@ -1,3 +1,4 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
@@ -17,6 +18,8 @@ import {
 } from "#/test/drop";
 import { tree } from "#/test/explorer";
 import {
+	capabilitiesWithFormats,
+	fileFormat,
 	network,
 	networkImport,
 	networkPage,
@@ -35,6 +38,16 @@ import {
 } from "#/test/render";
 import { server } from "#/test/server";
 import { openImportNetworks } from "./import-networks-opener";
+
+const PYPSA_NETCDF = fileFormat("pypsa-netcdf");
+const CALLIOPE_NETCDF = fileFormat("calliope-netcdf", {
+	framework: "Calliope",
+	title: "Calliope NetCDF",
+});
+const PYPSA_HDF5 = fileFormat("pypsa-hdf5", {
+	title: "PyPSA HDF5",
+	file_extension: ".h5",
+});
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -178,6 +191,31 @@ test("a drop of two folders keeps each top folder's name", async () => {
 		"a - x",
 	);
 	expect(nameOf("b/x.nc")).toHaveValue("b - x");
+});
+
+test("a drag over the dialog does not read the dropped folder again", async () => {
+	// Arrange
+	await openShell();
+	const entries = droppedEntries(directory("cases", [fakeFile("one.nc")]));
+	const folder = entries[0] as FileSystemDirectoryEntry;
+	const reads = vi.spyOn(folder, "createReader");
+	act(() => openImportNetworks("Sandbox", { kind: "dropped", entries }));
+	expect(
+		await screen.findByLabelText("Network name for cases/one.nc"),
+	).toHaveValue("one");
+	expect(reads).toHaveBeenCalledTimes(1);
+
+	// Act
+	const target = screen.getByRole("dialog");
+	const dragged = drop(fakeFile("two.nc"));
+	fireEvent.dragEnter(target, { dataTransfer: dragged });
+	fireEvent.dragLeave(target, { dataTransfer: dragged });
+	await act(async () => {
+		await Promise.resolve();
+	});
+
+	// Assert
+	expect(reads).toHaveBeenCalledTimes(1);
 });
 
 function dropOnDialog(dataTransfer: object) {
@@ -576,6 +614,82 @@ test("an empty chosen folder says the folder holds no .nc files", async () => {
 	).toBeInTheDocument();
 });
 
+test("a folder keeps only the files of an extension the server imports", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(capabilitiesWithFormats([PYPSA_HDF5])),
+	);
+
+	// Act
+	await importFolder(
+		directory("scenarios", [fakeFile("high.h5"), fakeFile("low.nc")]),
+	);
+
+	// Assert
+	expect(await dialog().findByText(/1 \.h5 file found/)).toBeInTheDocument();
+	expect(nameOf("scenarios/high.h5")).toHaveValue("high");
+	expect(
+		dialog().queryByLabelText("Network name for scenarios/low.nc"),
+	).not.toBeInTheDocument();
+	expect(
+		dialog().getByText(/1 other file left out: 1 \.nc\./),
+	).toBeInTheDocument();
+});
+
+test("with no format the server imports, the dialog says the server cannot import files", async () => {
+	// Arrange
+	server.use(getGetCapabilitiesMockHandler(capabilitiesWithFormats([])));
+	await openShell();
+
+	// Act
+	act(() =>
+		openImportNetworks("Sandbox", {
+			kind: "dropped",
+			entries: droppedEntries(directory("scenarios", [fakeFile("low.nc")])),
+		}),
+	);
+
+	// Assert
+	expect(
+		await dialog().findByText("This server cannot import network files."),
+	).toBeInTheDocument();
+	expect(
+		dialog().queryByRole("button", { name: /^Import \d+ networks?$/ }),
+	).not.toBeInTheDocument();
+});
+
+test("a failed read of the formats says so, and Try again reads them again", async () => {
+	// Arrange
+	await openShell();
+	server.use(
+		http.get(
+			"*/capabilities",
+			() => problemResponse(503, "unavailable", "The server is busy."),
+			{ once: true },
+		),
+	);
+	act(() =>
+		openImportNetworks("Sandbox", {
+			kind: "dropped",
+			entries: droppedEntries(directory("scenarios", [fakeFile("low.nc")])),
+		}),
+	);
+	expect(
+		await dialog().findByText(
+			"Could not read which files this server imports.",
+		),
+	).toBeInTheDocument();
+	expect(dialog().queryByText(/^Reading/)).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(dialog().getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(
+		await dialog().findByLabelText("Network name for scenarios/low.nc"),
+	).toHaveValue("low");
+});
+
 // Each upload waits until the test lets it through. `refuse(name, n)` may answer
 // upload n with a refusal; otherwise it is accepted as import i-<n>, and
 // `ends(name, n)` says how that import ends.
@@ -727,21 +841,86 @@ test("the files upload one at a time, in the order of the list, and the networks
 	expect(toasts()).toHaveLength(0);
 });
 
-test("each file uploads in the NetCDF format of the chosen framework", async () => {
+test("each file uploads in the format chosen from the formats the server imports", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
+	server.use(
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([CALLIOPE_NETCDF, PYPSA_NETCDF]),
+		),
+	);
 	const uploads = arrangeUploads(succeeded);
 	await importFolder(
 		directory("scenarios", [fakeFile("low.nc"), fakeFile("high.nc")]),
 	);
+	expect(dialog().getByLabelText("Format")).toHaveTextContent("PyPSA NetCDF");
 
 	// Act
+	await userEvent.click(dialog().getByLabelText("Format"));
+	const offered = await screen.findAllByRole("option");
+	await userEvent.click(
+		screen.getByRole("option", { name: "Calliope NetCDF" }),
+	);
 	await userEvent.click(importButton());
 	await uploads.letThrough(1);
 	await uploads.letThrough(2);
 
 	// Assert
-	expect(uploads.formats).toEqual(["pypsa-netcdf", "pypsa-netcdf"]);
+	expect(offered.map((option) => option.textContent)).toEqual([
+		"Calliope NetCDF",
+		"PyPSA NetCDF",
+	]);
+	expect(uploads.formats).toEqual(["calliope-netcdf", "calliope-netcdf"]);
+	await tick();
+	await waitFor(() =>
+		expect(statusOf("high").getByText("Imported")).toBeInTheDocument(),
+	);
+	await waitFor(() =>
+		expect(statusOf("low").getByText("Imported")).toBeInTheDocument(),
+	);
+});
+
+test("a file the chosen format does not take shows why, with its box off and disabled, until a format that takes it is chosen", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	server.use(
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([PYPSA_HDF5, PYPSA_NETCDF]),
+		),
+	);
+	const uploads = arrangeUploads(succeeded);
+	await importFolder(
+		directory("scenarios", [fakeFile("high.h5"), fakeFile("low.nc")]),
+	);
+	expect(dialog().getByLabelText("Format")).toHaveTextContent("PyPSA HDF5");
+	expect(box("scenarios/low.nc")).not.toBeChecked();
+	expect(box("scenarios/low.nc")).toHaveAttribute("aria-disabled", "true");
+	expect(
+		dialog().getByText("low.nc is not a PyPSA HDF5 file."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(dialog().getByLabelText("Format"));
+	await userEvent.click(screen.getByRole("option", { name: "PyPSA NetCDF" }));
+
+	// Assert
+	expect(box("scenarios/low.nc")).toBeChecked();
+	expect(box("scenarios/high.h5")).not.toBeChecked();
+	expect(
+		dialog().getByText("high.h5 is not a PyPSA NetCDF file."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(importButton());
+	await uploads.letThrough(1);
+
+	// Assert
+	expect(uploads.sent).toEqual(["low.nc"]);
+	expect(uploads.formats).toEqual(["pypsa-netcdf"]);
+	await tick();
+	await waitFor(() =>
+		expect(statusOf("low").getByText("Imported")).toBeInTheDocument(),
+	);
 });
 
 test("an imported row offers Open while the rest still import", async () => {

@@ -47,7 +47,7 @@ const FIELD_BY_SLUG: Record<string, string> = {
 	"project-exists": "name",
 	"network-exists": "name",
 	"unknown-framework": "framework",
-	"unknown-file-format": "framework",
+	"unknown-file-format": "format",
 	"file-too-large": "file",
 };
 

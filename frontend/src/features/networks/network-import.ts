@@ -1,7 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { getImport } from "@tz-ps-composer/sdk/generated/imports/imports";
+import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { importableOf } from "#/features/capabilities/capabilities";
 import { nameInUse, nextNewName } from "#/features/forms/names";
 import { readProblem } from "#/features/forms/problem";
 import type { ImportOutcome } from "#/features/product-tips/events";
@@ -23,21 +25,65 @@ declare module "@tanstack/react-router" {
 
 const DEFAULT_FRAMEWORK = "pypsa";
 
-export function fileProblem(file: File | undefined): string | undefined {
+export const CANNOT_IMPORT = "This server cannot import network files.";
+
+export const FORMATS_NOT_READ =
+	"Could not read which files this server imports.";
+
+// Takes every installed format, not only the importable ones, so a file the server will not
+// import is named by the format that reads it rather than only refused.
+export function fileProblem(
+	file: File | undefined,
+	formats: readonly NetworkFileFormat[],
+): string | undefined {
+	const importable = importableOf(formats);
+	if (importable.length === 0) {
+		return CANNOT_IMPORT;
+	}
 	if (file === undefined) {
-		return "Choose a .nc file";
+		return `Choose a ${extensionWords(importable)} file`;
 	}
-	if (!file.name.toLowerCase().endsWith(".nc")) {
-		return `${file.name} is not a .nc file.`;
+	if (formatsOf(file, importable).length === 0) {
+		return refusalOf(file, formats, importable);
 	}
+	return sizeProblem(file);
+}
+
+function refusalOf(
+	file: File,
+	formats: readonly NetworkFileFormat[],
+	importable: readonly NetworkFileFormat[],
+): string {
+	const reads = formatsOf(file, formats)[0];
+	return reads === undefined
+		? `${file.name} is not a ${extensionWords(importable)} file.`
+		: `${file.name} is a ${reads.title} file, which this server cannot import. Upload a ${extensionWords(importable)} file instead.`;
+}
+
+export function sizeProblem(file: File): string | undefined {
 	return file.size > MAX_IMPORT_BYTES
 		? "The file is larger than 1 GiB, the most the server takes."
 		: undefined;
 }
 
-// The one format each framework's upload had before the dialogs offered a format.
-export function netcdfFormat(framework: string): string {
-	return `${framework.toLowerCase()}-netcdf`;
+export function formatsOf(
+	file: File,
+	formats: readonly NetworkFileFormat[],
+): NetworkFileFormat[] {
+	const name = file.name.toLowerCase();
+	return formats.filter((format) =>
+		name.endsWith(format.file_extension.toLowerCase()),
+	);
+}
+
+export function fileExtensions(
+	formats: readonly NetworkFileFormat[],
+): string[] {
+	return [...new Set(formats.map((format) => format.file_extension))];
+}
+
+export function extensionWords(formats: readonly NetworkFileFormat[]): string {
+	return fileExtensions(formats).join(" or ");
 }
 
 export function preselectFramework(
@@ -48,6 +94,17 @@ export function preselectFramework(
 		frameworks.find((name) => name.toLowerCase() === DEFAULT_FRAMEWORK) ??
 		fallback
 	);
+}
+
+export function preselectFormat(
+	formats: readonly NetworkFileFormat[],
+): string | undefined {
+	const fallback = formats.length === 1 ? formats[0] : undefined;
+	return (
+		formats.find(
+			(format) => format.framework.toLowerCase() === DEFAULT_FRAMEWORK,
+		) ?? fallback
+	)?.format;
 }
 
 export async function freshNetworkNames(
