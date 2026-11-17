@@ -5,9 +5,8 @@ one ref per project (refs/tz-ps-warehouse/projects/<name>/current).
 Projects have no version-history Protocol surface (matching the JSON
 adapter), but every write is still committed for an audit trail. Git is
 the sole source of truth for content; every write also publishes it through
-``_json_mirror.ProjectMirror`` into the layout JsonProjectWarehouse reads, including
-the reserved unassigned project's materialize in ``get``, so a project is readable
-there with no separate step.
+``_json_mirror.ProjectMirror`` into the layout JsonProjectWarehouse reads, so a project
+is readable there with no separate step.
 
 Construction reconciles the mirror in both directions, as the network adapter does -
 see ``_reconcile_a_missing_mirror`` below, which runs after that adapter's own.
@@ -55,7 +54,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
-    RESERVED_PROJECT,
     ProjectWarehouse,
     find_renamed_project,
     validate_renameable,
@@ -191,9 +189,8 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         writes in place and documents no conflict, and the JSON adapter lets the last
         writer win, so guarding here would make the two adapters disagree.
 
-        The only method every write goes through - create, update, and the reserved
-        unassigned project's materialize in get() - so it is where the mirror
-        publishes: held across the ref transaction and the mirror write, so the two
+        The only method every write goes through - create and update - so it is
+        where the mirror publishes: held across the ref transaction and the mirror write, so the two
         move together for this record.
         """
         segment = encode_project_segment(project.name)
@@ -249,17 +246,27 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
 
     def create(self, project: ProjectModel) -> ProjectRecord:
         self._finish_every_pending_rename(project.name)
-        ref = GitJsonProjectWarehouse.build_project_current_ref(
-            encode_project_segment(project.name)
-        )
-        if _git.find_ref_sha(self._root, ref) is not None:
-            raise_logged(logger, ProjectAlreadyExistsError(project.name))
-        stored = self._commit_project(project, title="Create project", expected=_git.UNBORN)
+        while (stored := self._create_unless_a_rename_is_pending(project)) is None:
+            self._finish_every_pending_rename(project.name)
         logger.info("created project %r", project.name)
         return stored.build_record(None)
 
+    def _create_unless_a_rename_is_pending(self, project: ProjectModel) -> StoredProject | None:
+        """None, having written nothing, for a rename naming ``project`` stopped since the
+        caller finished the pending ones: its roll-forward would take the new project for
+        its source. Finishing it takes the project locks, so the caller does that above
+        this one."""
+        ref = GitJsonProjectWarehouse.build_project_current_ref(
+            encode_project_segment(project.name)
+        )
+        with self._mirror.hold(project.name):
+            if _git_rename.is_a_rename_pending_naming(self._root, project.name):
+                return None
+            if _git.find_ref_sha(self._root, ref) is not None:
+                raise_logged(logger, ProjectAlreadyExistsError(project.name))
+            return self._commit_project(project, title="Create project", expected=_git.UNBORN)
+
     def update(self, project: ProjectModel) -> ProjectRecord:
-        self._create_the_project_if_unassigned(project.name)
         self._finish_every_pending_rename(project.name)
         # The write itself is deliberately unguarded (see _commit_project), so this
         # existence check is the only thing standing between it and recreating a
@@ -290,7 +297,6 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
         validate_renameable(logger, old, new_name, description)
-        self._create_the_project_if_unassigned(old)
         if old == new_name:
             current = self.get(old)
             if description is None or description == current.project.description:
@@ -317,9 +323,6 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
 
     def get(self, name: str) -> ProjectRecord:
         segment = encode_project_segment(name)
-        if name == RESERVED_PROJECT:
-            stored = self._commit_the_reserved_project_if_absent(segment)
-            return stored.build_record(self._read_tally(name))
         current_sha = _git.find_ref_sha(
             self._root, GitJsonProjectWarehouse.build_project_current_ref(segment)
         )
@@ -328,24 +331,6 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         logger.debug("read project %r", name)
         stored = self._read_stored_project_at_commit(segment, current_sha)
         return stored.build_record(self._read_tally(name))
-
-    def _commit_the_reserved_project_if_absent(self, segment: str) -> StoredProject:
-        # Looked up under the lock, so a reader waits for a materialize in progress
-        # rather than committing a second version, or answering once the ref has moved
-        # while the mirror publish is still being written.
-        ref = GitJsonProjectWarehouse.build_project_current_ref(segment)
-        with self._mirror.hold(RESERVED_PROJECT):
-            current_sha = _git.find_ref_sha(self._root, ref)
-            if current_sha is not None:
-                logger.debug("read project %r", RESERVED_PROJECT)
-                return self._read_stored_project_at_commit(segment, current_sha)
-            stored = self._commit_project(
-                ProjectModel(name=RESERVED_PROJECT),
-                title="Materialize unassigned project",
-                expected=None,
-            )
-        logger.info("materialized the reserved unassigned project")
-        return stored
 
     def _read_tally(self, name: str) -> ProjectTally | None:
         return self._networks.read_project_tallies(name).get(name)
@@ -358,7 +343,6 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return _git.read_stored_project(self._reads, segment, commit_sha)
 
     def delete(self, name: str, *, cascade: bool = False) -> None:
-        self._create_the_project_if_unassigned(name)
         self._finish_every_pending_rename(name)
         if cascade:
             while not self._delete_with_every_network_unless_a_rename_is_pending(name):
@@ -435,8 +419,6 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         )
 
     def exists(self, name: str) -> bool:
-        if name == RESERVED_PROJECT:
-            return True
         ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
         found = _git.find_ref_sha(self._root, ref) is not None
         logger.debug("exists check for project %r: %s", name, found)
@@ -448,17 +430,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
 
-    def _create_the_project_if_unassigned(self, name: str) -> None:
-        if name == RESERVED_PROJECT:
-            self.get(RESERVED_PROJECT)
-
-    def _create_the_reserved_project_if_absent(self) -> None:
-        """The reserved project exists by definition but is written on first read, so a
-        listing that skipped this would disagree with ``exists("")`` and ``get("")``."""
-        self.get(RESERVED_PROJECT)
-
     def list(self) -> list[ProjectRecord]:
-        self._create_the_reserved_project_if_absent()
         refs = _git.list_refs(self._root, GitJsonProjectWarehouse.build_projects_ref())
         stored = []
         for ref, sha in refs:

@@ -38,7 +38,7 @@ from tz_ps_workflow import (
     loop_until,
 )
 
-from tz_ps_composer import ProjectNotFoundError
+from tz_ps_composer import Project, ProjectNotFoundError
 from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
 
 _ARITHMETIC_STEPS = """\
@@ -339,6 +339,7 @@ def test_a_project_that_does_not_exist_is_refused_before_anything_runs(
 
 def test_a_run_in_the_unassigned_project_succeeds(steps: types.ModuleType, tmp_path: Path) -> None:
     # Arrange
+    Project.create("")
     workflow = (
         _start_workflow()
         .add_step("add", steps.add_one, Var("start"))

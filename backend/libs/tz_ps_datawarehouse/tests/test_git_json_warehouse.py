@@ -833,14 +833,21 @@ class TestAProjectDeletedWithItsNetworks:
         projects = GitJsonProjectWarehouse(tmp_path, networks)
 
         # Assert
-        assert [record.project.name for record in projects.list()] == ["", "other"]
+        assert [record.project.name for record in projects.list()] == ["other"]
         assert networks.list() == [NetworkKey(project="other", name="baseline")]
 
 
 class TestProjectExists:
-    def test_unassigned_project_always_exists(
+    def test_the_unassigned_project_does_not_exist_until_it_is_created(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
+        # Arrange
+        assert not project_warehouse.exists("")
+
+        # Act
+        project_warehouse.create(ProjectModel(name=""))
+
+        # Assert
         assert project_warehouse.exists("")
 
     def test_false_for_a_path_traversal_name(
@@ -871,7 +878,7 @@ class TestProjectListing:
     ) -> None:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="alpha"))
-        assert [record.project.name for record in project_warehouse.list()] == ["", "alpha", "zeta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["alpha", "zeta"]
 
 
 class TestAddAuthoredVersionLeavesTheTipAlone:

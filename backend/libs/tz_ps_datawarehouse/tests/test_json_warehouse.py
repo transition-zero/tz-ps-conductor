@@ -291,36 +291,15 @@ class TestProjectGet:
         with pytest.raises(ProjectNotFoundError):
             project_warehouse.get("../../etc/passwd")
 
-    def test_auto_creates_the_unassigned_project_on_first_get(
+    def test_get_of_an_absent_unassigned_project_raises_and_writes_nothing(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        # "" is never explicitly created, yet get() succeeds and materializes it.
-        record = project_warehouse.get("")
-        assert record.project.name == ""
-        assert record.project.description == ""
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            project_warehouse.get("")
 
-    def test_auto_created_unassigned_project_persists(
-        self, project_warehouse: JsonProjectWarehouse
-    ) -> None:
-        project_warehouse.get("")
-        assert project_warehouse.get("").project.name == ""
-
-    def test_a_create_that_lands_first_is_not_overwritten_by_the_read_that_missed_it(
-        self, project_warehouse: JsonProjectWarehouse
-    ) -> None:
-        # get() finds "" absent before it takes the lock, so the materialize behind it
-        # is what a write landing in between has to survive. Driven directly, because
-        # the two cannot be interleaved from outside.
-        stamped = datetime.now(UTC)
-        project_warehouse._write_record(
-            _project(name="", description="catch-all"), created_at=stamped, updated_at=stamped
-        )
-
-        materialized = project_warehouse._create_unassigned_project(
-            project_warehouse._build_record_path("")
-        )
-
-        assert materialized.project.description == "catch-all"
+        # Assert
+        assert not project_warehouse.exists("")
 
 
 class TestProjectDelete:
@@ -389,12 +368,10 @@ class TestProjectExists:
         # named record and fail loudly on a malformed identifier instead.
         assert not project_warehouse.exists("../../etc/passwd")
 
-    def test_true_for_the_unassigned_project_even_before_any_get_or_create(
+    def test_false_for_the_unassigned_project_until_it_is_created(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        # "" always exists by definition, regardless of whether it has been
-        # materialized on disk yet.
-        assert project_warehouse.exists("")
+        assert not project_warehouse.exists("")
 
 
 class TestALookupOfARecordThatWasNeverStored:
@@ -442,17 +419,17 @@ class TestProjectListing:
     def test_list_returns_all_known_projects(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(name="acme"))
         project_warehouse.create(_project(name="beta"))
-        assert [record.project.name for record in project_warehouse.list()] == ["", "acme", "beta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["acme", "beta"]
 
     def test_list_is_sorted_by_name(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="acme"))
-        assert [record.project.name for record in project_warehouse.list()] == ["", "acme", "zeta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["acme", "zeta"]
 
-    def test_list_with_no_projects_yet_answers_the_reserved_project(
+    def test_list_with_no_projects_yet_answers_none(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        assert [record.project.name for record in project_warehouse.list()] == [""]
+        assert project_warehouse.list() == []
 
 
 class TestAdd:
@@ -482,8 +459,8 @@ class TestAdd:
     def test_succeeds_for_the_default_empty_project(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        # NetworkModel.project_name defaults to "" - the reserved, always-
-        # existing "unassigned" project, auto-created on demand.
+        # NetworkModel.project_name defaults to "", the unassigned project.
+        project_warehouse.create(_project(name=""))
         info = network_warehouse.add(_network(project=""), "v1")
         assert info.version_number == 1
 
@@ -532,6 +509,7 @@ class TestProjectListNetworkRecords:
     def test_lists_networks_under_the_unassigned_project(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
+        project_warehouse.create(_project(name=""))
         network_warehouse.add(_network(project="", name="a"), "v1")
         assert [record.key for record in project_warehouse.list_network_records("")] == [
             NetworkKey(project="", name="a")
@@ -716,6 +694,7 @@ class TestExists:
     def test_true_for_a_network_under_the_unassigned_project(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
+        project_warehouse.create(_project(name=""))
         network_warehouse.add(_network(project="", name="baseline"), "v1")
         assert network_warehouse.exists(NetworkKey(project="", name="baseline"))
 
@@ -817,6 +796,7 @@ class TestListing:
     def test_list_scoped_to_the_unassigned_project(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
+        project_warehouse.create(_project(name=""))
         network_warehouse.add(_network(project="", name="a"), "v1")
         assert network_warehouse.list("") == [NetworkKey(project="", name="a")]
 
@@ -826,6 +806,7 @@ class TestListing:
         # The on-disk segment for "" is an internal implementation detail
         # (see _paths.encode_project_segment) - it must never leak into a returned
         # NetworkKey.
+        project_warehouse.create(_project(name=""))
         network_warehouse.add(_network(project="", name="a"), "v1")
         assert network_warehouse.list() == [NetworkKey(project="", name="a")]
 
@@ -1054,7 +1035,7 @@ class TestReferentialIntegrity:
     ) -> None:
         project_warehouse.create(_project(name="empty"))
         assert network_warehouse.list("empty") == []
-        assert [record.project.name for record in project_warehouse.list()] == ["", "empty"]
+        assert [record.project.name for record in project_warehouse.list()] == ["empty"]
 
 
 class TestAddAuthoredVersionReplacesTheOneVersion:
