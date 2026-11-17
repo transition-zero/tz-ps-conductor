@@ -5,6 +5,7 @@ import type {
 	NetworkUpdate,
 	NetworkVersion,
 } from "@tz-ps-composer/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -291,6 +292,117 @@ test("a rename that lands after the person has left keeps them where they went",
 	// Assert
 	expect(await screen.findByText("Network renamed")).toBeVisible();
 	expect(router.state.location.pathname).toBe("/");
+});
+
+test("a rename saved by moving to another tab of the network lands on that tab under the new name", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			await answered;
+			current = { ...current, ...data, version_id: "v3" };
+			return current;
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: NETWORK,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "zonal" }));
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Network name" }),
+		"-2030",
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("link", { name: "Map" }));
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/map`),
+	);
+	await act(async () => answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030/map",
+		),
+	);
+	expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
+});
+
+test("a rename that lands while the person is on another tab keeps its search and hash", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			await answered;
+			current = { ...current, ...data, version_id: "v3" };
+			return current;
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+
+	// Act
+	await act(() => router.navigate({ href: `${NETWORK}/map?x=1#rows` }));
+	await act(async () => answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.href).toBe(
+			"/projects/gb/networks/zonal-2030/map?x=1#rows",
+		),
+	);
+});
+
+test("a project that is gone draws Not found", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks", () =>
+			problem(404, "/problems/project-not-found", "No such project."),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("a failed read of the network with nothing to show raises the error", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			problem(500, "/problems/internal", "The stored network cannot be read."),
+		),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.resetQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("heading", { level: 1, name: "zonal" }),
+		).toBeNull(),
+	);
+	expect(screen.getByText(/Something went wrong/i)).toBeVisible();
 });
 
 test("an edit refused on one network does not follow the person to another", async () => {

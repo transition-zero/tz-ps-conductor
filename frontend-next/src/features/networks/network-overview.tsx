@@ -29,7 +29,10 @@ export function NetworkOverview({
 		networkOverviewQueryOptions(project, name, version),
 	);
 	if (isApiNotFound(error)) throw notFound();
-	if (network === undefined) return null;
+	if (network === undefined) {
+		if (error) throw error;
+		return null;
+	}
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<OverviewHeader

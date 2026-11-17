@@ -167,10 +167,9 @@ msgstr "A name cannot contain /, ? or #"
 msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
 
-#. placeholder {0}: to.trim()
 #: src/features/networks/overview-header.tsx
-msgid "A network named {0} already exists in this project."
-msgstr "A network named {0} already exists in this project."
+msgid "A network named {wanted} already exists in this project."
+msgstr "A network named {wanted} already exists in this project."
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
@@ -464,7 +463,7 @@ msgstr "Could not load what this needs. Try again."
 msgid "Could not make the copy. Try again."
 msgstr "Could not make the copy. Try again."
 
-#: src/features/networks/overview-header.tsx
+#: src/features/networks/use-guarded-edit.ts
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
 

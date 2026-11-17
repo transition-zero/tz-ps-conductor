@@ -25,8 +25,7 @@ export function invalidatePath(queryClient: QueryClient, path: string) {
 
 export function invalidateUnder(queryClient: QueryClient, path: string) {
 	return queryClient.invalidateQueries({
-		predicate: ({ queryKey: [key] }) =>
-			typeof key === "string" && key.startsWith(`${path}/`),
+		predicate: (query) => query.queryKey[0] !== path && underPath(path)(query),
 	});
 }
 
