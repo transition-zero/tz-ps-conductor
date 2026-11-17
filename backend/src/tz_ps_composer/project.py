@@ -5,7 +5,7 @@ and staging space. A caller with its own goes through
 from __future__ import annotations
 
 import warnings
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -407,13 +407,16 @@ class Project:
         copy.clear_results()
         copy.name = to_name
         copy.project_name = to_project
-        create_the_project_if_unassigned(self._projects, to_project)
-        return self._warehouse.networks.add(
-            copy,
-            title or f"Copy of {name} v{stored.version.version_number}",
-            description=description,
-            copied_from=CopiedFrom(
-                project=self.name, network=name, version_id=stored.version.version_id
+        return run_in_project(
+            self._projects,
+            to_project,
+            lambda _: self._warehouse.networks.add(
+                copy,
+                title or f"Copy of {name} v{stored.version.version_number}",
+                description=description,
+                copied_from=CopiedFrom(
+                    project=self.name, network=name, version_id=stored.version.version_id
+                ),
             ),
         )
 
@@ -1514,7 +1517,21 @@ def _build_restore_title(restored: VersionInfo) -> str:
     return f"{restoring}: {restored.title}" if restored.title else restoring
 
 
-def create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> None:
+def run_in_project[T](projects: ProjectFactory, name: str, call: Callable[[Project], T]) -> T:
+    """Creates the empty name first, since an opening of the warehouse deletes it while it
+    holds no network, and once more when another process's opening deletes it before
+    ``call`` writes there. ``call`` must write nothing when it raises ProjectNotFoundError."""
+    _create_the_project_if_unassigned(projects, name)
+    try:
+        return call(projects.get(name))
+    except ProjectNotFoundError:
+        if name != "":
+            raise
+    _create_the_project_if_unassigned(projects, name)
+    return call(projects.get(name))
+
+
+def _create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> None:
     if name == "" and not projects.has_project(name):
         with suppress(ProjectAlreadyExistsError):
             projects.create(name)

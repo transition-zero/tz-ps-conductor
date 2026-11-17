@@ -343,15 +343,15 @@ class Network:
         before it is stored, so a problem ``validate`` reports raises
         InvalidNetworkValuesError.
         """
-        from tz_ps_composer.project import Project, create_the_project_if_unassigned
+        from tz_ps_composer.project import Project, run_in_project
 
         self.validate()
-        create_the_project_if_unassigned(
-            self._projects or Project.build_default_factory(), self.project_name
-        )
-        project = self.project
-        return project.save_network(
-            self, title=title, description=description, expected_version_id=expected_version_id
+        return run_in_project(
+            self._projects or Project.build_default_factory(),
+            self.project_name,
+            lambda project: project.save_network(
+                self, title=title, description=description, expected_version_id=expected_version_id
+            ),
         )
 
     def list_versions(

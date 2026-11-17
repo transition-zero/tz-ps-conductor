@@ -25,7 +25,11 @@ from tz_ps_datawarehouse import (
     build_warehouse,
     build_workflow_run_store,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _project_gate
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_project_record_path,
+    encode_project_segment,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import GitSettings
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
@@ -186,6 +190,36 @@ def test_the_async_postgresql_form_removes_an_empty_unassigned_project(
 
     # Assert
     assert not exists
+
+
+@pytest.mark.parametrize("kind", [WarehouseKind.NON_VERSIONED, WarehouseKind.GIT])
+def test_opening_writes_the_record_of_an_unassigned_project_whose_networks_have_none(
+    tmp_path: Path, kind: WarehouseKind
+) -> None:
+    # Arrange
+    storage = _storage(tmp_path, kind)
+    first = build_warehouse(storage)
+    first.projects.create(ProjectModel(name=""))
+    first.networks.add(
+        NetworkModel(project_name="", name="baseline", framework_name="pypsa"), "create network"
+    )
+    _remove_the_unassigned_project_record(storage.resolved_root_path, kind)
+
+    # Act
+    reopened = build_warehouse(storage)
+
+    # Assert
+    assert [record.key for record in reopened.projects.list_network_records("")] == [
+        NetworkKey(project="", name="baseline")
+    ]
+
+
+def _remove_the_unassigned_project_record(root: Path, kind: WarehouseKind) -> None:
+    """The layout an API-only writer left before the empty name needed a record."""
+    build_project_record_path(root, "").unlink()
+    if kind is WarehouseKind.GIT:
+        ref = _project_gate.build_project_current_ref(encode_project_segment(""))
+        _git._run_git(["update-ref", "-d", ref], cwd=root)
 
 
 def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> None:
