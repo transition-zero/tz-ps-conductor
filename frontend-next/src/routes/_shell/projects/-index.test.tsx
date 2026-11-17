@@ -8,6 +8,7 @@ import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -325,9 +326,11 @@ test("a search with spaces round it, or a number, is read as typed and keeps its
 	await router.navigate({ to: "/projects", search: { search: "2030" } });
 	expect(await screen.findByText("1–48 of 50")).toBeVisible();
 	expect(requests.at(-1)?.get("search")).toBe("2030");
+	await router.navigate({ href: "/projects?search=true" });
+	await waitFor(() => expect(requests.at(-1)?.get("search")).toBe("true"));
 });
 
-test("while the next page loads, the pager still describes the cards shown", async () => {
+test("while the next page loads, the old cards stay and one page is current", async () => {
 	// Arrange
 	let answer = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -352,8 +355,34 @@ test("while the next page loads, the pager still describes the cards shown", asy
 	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
 
 	// Assert
-	expect(screen.getByText("1–48 of 50")).toBeVisible();
 	expect(cardNames()).toHaveLength(48);
+	expect(
+		within(screen.getByRole("navigation", { name: "Pagination" }))
+			.getAllByRole("link")
+			.filter((link) => link.getAttribute("aria-current") === "page")
+			.map((link) => link.textContent),
+	).toEqual(["2"]);
 	answer();
 	expect(await screen.findByText("49–50 of 50")).toBeVisible();
+});
+
+test("a key typed while the search is being written to the address is kept", async () => {
+	// Arrange
+	projects = [project("wind"), project("wine"), project("x")];
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+	await waitFor(() => expect(cardNames()).toHaveLength(3));
+	const box = screen.getByRole("searchbox", { name: "Search projects" });
+	const unsubscribe = router.subscribe("onBeforeNavigate", () => {
+		unsubscribe();
+		fireEvent.change(box, { target: { value: "win" } });
+	});
+
+	// Act
+	fireEvent.change(box, { target: { value: "wi" } });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ search: "win" }),
+	);
+	expect(box).toHaveValue("win");
 });

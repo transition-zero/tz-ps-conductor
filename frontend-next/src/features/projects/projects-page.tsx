@@ -45,12 +45,13 @@ export function ProjectsPage() {
 	const { t } = useLingui();
 	const params = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
-	const { search } = params;
+	const { search, page = 1 } = params;
 	const [typed, setTyped] = useState(search ?? "");
 	const [shown, setShown] = useState(search);
+	const [written, setWritten] = useState(search);
 	if (search !== shown) {
 		setShown(search);
-		if ((typed.trim() || undefined) !== search) setTyped(search ?? "");
+		if (search !== written) setTyped(search ?? "");
 	}
 	const { data, error, isPlaceholderData, refetch } = useQuery(
 		projectsQueryOptions(params),
@@ -59,14 +60,13 @@ export function ProjectsPage() {
 	useEffect(() => {
 		const next = typed.trim() || undefined;
 		if (next === search) return;
-		const timer = setTimeout(
-			() =>
-				navigate({
-					search: (prev) => ({ ...prev, search: next, page: undefined }),
-					replace: true,
-				}),
-			150,
-		);
+		const timer = setTimeout(() => {
+			setWritten(next);
+			void navigate({
+				search: (prev) => ({ ...prev, search: next, page: undefined }),
+				replace: true,
+			});
+		}, 150);
 		return () => clearTimeout(timer);
 	}, [typed, search, navigate]);
 
@@ -144,7 +144,7 @@ export function ProjectsPage() {
 					))}
 				</ProjectsGrid>
 				<ListPager
-					page={Math.floor(data.offset / PROJECTS_PAGE_SIZE) + 1}
+					page={page}
 					total={data.total}
 					pageSize={PROJECTS_PAGE_SIZE}
 				/>

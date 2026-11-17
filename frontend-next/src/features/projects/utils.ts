@@ -30,7 +30,10 @@ export function validateProjectsSearch(
 	const { search: text, page } = search;
 	return {
 		search:
-			typeof text === "string" || typeof text === "number"
+			typeof text === "string" ||
+			typeof text === "number" ||
+			typeof text === "boolean" ||
+			text === null
 				? String(text).trim() || undefined
 				: undefined,
 		page:
