@@ -36,11 +36,10 @@ from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
 from tz_ps_ports import (
-    FILE_LOADER_ENTRY_POINT_GROUP,
-    FileLoader,
     ImportExecutor,
     ImportSteps,
     MeasuresWritten,
+    NetworkFileFormat,
     ObjectStore,
     ScheduledJobs,
     SolverDependencies,
@@ -58,6 +57,7 @@ from tz_ps_runner import (
 from tz_ps_composer.capabilities import (
     Capabilities,
     CapabilityReason,
+    build_network_files,
     build_network_history,
     build_run_measures,
 )
@@ -70,6 +70,7 @@ from tz_ps_composer.durability import (
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
+from tz_ps_composer.network_file_formats import discover_network_file_formats
 from tz_ps_composer.root_lock import RootLock
 from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
@@ -95,6 +96,7 @@ _runner: Runner | None = None
 _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
 _root_lock: RootLock | None = None
+_network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
@@ -103,46 +105,12 @@ _frameworks_discovered = False
 _frameworks_discovering = False
 
 
-def get_file_loader(framework_name: str) -> FileLoader:
-    """The file reader a framework advertises, for reading a network file off disk.
-
-    Resolved by entry point rather than imported, for the same reason
-    ``discover_frameworks`` is: this package must work with whichever frameworks a
-    deployment installed, and naming one would break every deployment that installed
-    a different one. The `composer does not know about frameworks` import contract is
-    what holds that.
-
-    An extra that is not installed and a framework that has no reader look the same
-    from here - no entry point - so both are reported as a missing installation.
-
-    The entry point is matched the way ``Framework.get`` matches a framework name, by
-    tidied spelling. A framework's own name and the key it advertises its reader under
-    are written by different hands - `PyPSA` against `pypsa` - and comparing them
-    exactly reports an installed reader as missing.
-    """
-    # Tidied on both sides, the way Framework.get matches a framework name. A name that
-    # is blank once tidied matches no entry point and so reports as missing, which is the
-    # answer Framework.get gives rather than raising for a caller to handle.
-    wanted = framework_name.strip().lower()
-    for entry_point in importlib.metadata.entry_points(group=FILE_LOADER_ENTRY_POINT_GROUP):
-        if entry_point.name.strip().lower() == wanted:
-            return _load_file_loader(entry_point, framework_name)
-    raise ImportError(
-        f"no file importer is installed for framework {framework_name!r}; "
-        f"the '{framework_name}' extra installs it"
-    )
-
-
-def _load_file_loader(
-    entry_point: importlib.metadata.EntryPoint, framework_name: str
-) -> FileLoader:
-    try:
-        return cast(FileLoader, entry_point.load())
-    except ModuleNotFoundError as exc:
-        raise ImportError(
-            f"the file importer for framework {framework_name!r} is installed but the "
-            f"runtime it needs is not; the '{framework_name}' extra installs it"
-        ) from exc
+def get_network_file_formats() -> tuple[NetworkFileFormat, ...]:
+    global _network_file_formats
+    with _lock:
+        if _network_file_formats is None:
+            _network_file_formats = discover_network_file_formats()
+        return _network_file_formats
 
 
 def discover_frameworks() -> None:
@@ -367,7 +335,7 @@ def get_import_executor() -> ImportExecutor:
 
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _object_store, _frameworks_discovered
+    global _sections, _object_store, _frameworks_discovered, _network_file_formats
     with _lock:
         try:
             stop_runner()
@@ -378,6 +346,7 @@ def clear_dependencies() -> None:
             finally:
                 stop_root_lock()
                 _frameworks_discovered = False
+                _network_file_formats = None
                 _sections = None
                 _object_store = None
 
@@ -538,6 +507,7 @@ def build_capabilities() -> Capabilities:
     return Capabilities(
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
+        network_files=build_network_files(get_network_file_formats()),
     )
 
 

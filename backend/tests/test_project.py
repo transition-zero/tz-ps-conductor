@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import tz_ps_pypsa
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
     StorageConfig,
@@ -31,7 +33,7 @@ from tz_ps_models import (
 from tz_ps_ports import WritableBinaryStream
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
+from tz_ps_composer.dependencies import get_config, get_series_staging_space, get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -637,6 +639,43 @@ class TestAWriteIntoAnAbsentUnassignedProject:
 
         # Assert
         assert [record.key.name for record in Project.get("").list_network_records()] == ["loose"]
+
+    def test_a_copy_lands_when_another_opening_deletes_it_before_the_write(
+        self, warehouse_kind: WarehouseKind
+    ) -> None:
+        # Arrange
+        warehouse = get_warehouse()
+        networks = _OpenedAgainBeforeTheFirstWriteIntoTheUnassignedProject(warehouse.networks)
+        projects = Project.build_factory(
+            replace(warehouse, networks=networks),
+            get_series_staging_space(),
+        )
+        projects.create("acme").save_network(_network(project="acme"), title="v1")
+
+        # Act
+        projects.get("acme").copy_network("baseline", to_project="", to_name="loose")
+
+        # Assert
+        assert networks.has_opened
+        assert [record.key.name for record in Project.get("").list_network_records()] == ["loose"]
+
+
+class _OpenedAgainBeforeTheFirstWriteIntoTheUnassignedProject:
+    """Opens the warehouse as another process would, after the composer has created the
+    empty name and before its write lands there."""
+
+    def __init__(self, networks: NetworkWarehouse) -> None:
+        self._networks = networks
+        self.has_opened = False
+
+    def add(self, network: NetworkModel, *args: Any, **kwargs: Any) -> Any:
+        if network.project_name == "" and not self.has_opened:
+            self.has_opened = True
+            build_warehouse(get_config(StorageConfig)).stop()
+        return self._networks.add(network, *args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._networks, name)
 
 
 class _RecordingObjectStore(InMemoryObjectStore):

@@ -28,7 +28,7 @@ def test_the_reader_does_not_build_a_framework_network(
     dropped before anything here sees it. Reading the file's own variables cannot
     lose a group that way, and the proof is that no framework object is made."""
     import pypsa
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
+    from tz_ps_files_pypsa.loader import load_pypsa_network
 
     path = tmp_path_factory.mktemp("reader") / "small.nc"
     network = pypsa.Network()
@@ -39,7 +39,7 @@ def test_the_reader_does_not_build_a_framework_network(
 
 
 def test_the_reader_module_does_not_import_the_framework() -> None:
-    from tz_ps_reader_pypsa import loader
+    from tz_ps_files_pypsa import loader
 
     tree = ast.parse(inspect.getsource(loader))
     imported = {

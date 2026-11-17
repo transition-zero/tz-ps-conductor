@@ -617,7 +617,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures]
+      required: [network_history, run_measures, network_files]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -637,6 +637,52 @@ components:
             component's supply or capex. When it does not, a solve still
             succeeds, and its measures and per-cell constraint duals cannot be
             read.
+        network_files:
+          $ref: '#/components/schemas/NetworkFilesCapability'
+          description: >-
+            Which network file formats the server can import or export. A format
+            comes from an installed file package, so a server without that
+            package does not list it.
+
+    NetworkFilesCapability:
+      description: >-
+        A capability with the list of choices it offers. It is available when
+        the server can import or export at least one of them.
+      allOf:
+        - $ref: '#/components/schemas/Capability'
+        - type: object
+          required: [formats]
+          properties:
+            formats:
+              type: array
+              items: {$ref: '#/components/schemas/NetworkFileFormat'}
+              description: >-
+                In the order of `format`. Every installed format is listed,
+                including one the server can neither import nor export, so a
+                client can tell a file it refuses from a file nothing reads.
+
+    NetworkFileFormat:
+      type: object
+      required: [format, framework, title, file_extension, can_import, can_export]
+      properties:
+        format:
+          type: string
+          description: The format's slug, such as `pypsa-netcdf`. It never changes, so match on it.
+        framework:
+          type: string
+          description: The framework whose networks the format holds, such as `PyPSA`.
+        title:
+          type: string
+          description: A name a client may show a user, such as `PyPSA NetCDF`.
+        file_extension:
+          type: string
+          description: The file extension, with its leading dot, such as `.nc`.
+        can_import:
+          type: boolean
+          description: Whether the server can import a file of this format that a client uploads.
+        can_export:
+          type: boolean
+          description: Whether the server can write a network to a file of this format.
 
     AppVersion:
       type: object

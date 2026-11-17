@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
+
+from tz_ps_ports import NetworkFileFormat
+
+from tz_ps_composer.network_file_formats import can_export, can_import_over_http
 
 
 class CapabilityReason(StrEnum):
@@ -20,11 +25,27 @@ class Capability:
 
 
 @dataclass(frozen=True)
+class SupportedFileFormat:
+    format: str
+    framework: str
+    title: str
+    file_extension: str
+    can_import: bool
+    can_export: bool
+
+
+@dataclass(frozen=True)
+class NetworkFilesCapability(Capability):
+    formats: tuple[SupportedFileFormat, ...]
+
+
+@dataclass(frozen=True)
 class Capabilities:
     """Each capability is named for what a user can do, never for the adapter behind it."""
 
     network_history: Capability
     run_measures: Capability
+    network_files: NetworkFilesCapability
 
 
 def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capability:
@@ -59,4 +80,35 @@ def build_run_measures(keeps_run_values: bool) -> Capability:
         CapabilityReason.STORAGE_KEEPS_NO_MEASURES,
         "This storage does not keep the measures a run computes. Set "
         "storage.warehouse_kind to GIT or NON_VERSIONED to keep them.",
+    )
+
+
+def build_network_files(formats: Iterable[NetworkFileFormat]) -> NetworkFilesCapability:
+    """Lists every installed format, including one the server can neither import nor export,
+    so a client can tell a file it refuses from a file nothing reads."""
+    supported = tuple(map(_build_supported_file_format, formats))
+    if any(found.can_import or found.can_export for found in supported):
+        return NetworkFilesCapability(
+            True,
+            CapabilityReason.CONFIGURED,
+            "This server installs these network file formats.",
+            supported,
+        )
+    return NetworkFilesCapability(
+        False,
+        CapabilityReason.CONFIGURED,
+        "This server reads and writes no network files. Install a file package, such as the "
+        "one the 'pypsa' extra installs.",
+        supported,
+    )
+
+
+def _build_supported_file_format(file_format: NetworkFileFormat) -> SupportedFileFormat:
+    return SupportedFileFormat(
+        format=file_format.format,
+        framework=file_format.framework,
+        title=file_format.title,
+        file_extension=file_format.file_extension,
+        can_import=can_import_over_http(file_format),
+        can_export=can_export(file_format),
     )

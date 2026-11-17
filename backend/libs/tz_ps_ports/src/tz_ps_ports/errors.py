@@ -13,7 +13,7 @@ class LoadFailureReason(StrEnum):
     local file at all, a directory included.
 
     No member names a framework or a file format. This vocabulary belongs to the
-    ``FileLoader`` contract, which every framework's reader raises against, so a member
+    ``NetworkFileReader`` contract, which every format's reader raises against, so a member
     naming either would leave a second reader reporting its failure in the wrong terms,
     or growing the vocabulary one member per format. ``LOAD_FAILED`` is the catch-all,
     and which reader failed, in what format, is in the detail.
