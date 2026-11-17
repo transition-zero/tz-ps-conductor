@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { importNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
-import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { nextNewName } from "#/features/forms/names";
 import { problemSlug, readProblem } from "#/features/forms/problem";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { progressToast } from "#/lib/progress-toast";
 import {
 	freshNetworkNames,
@@ -57,9 +57,7 @@ export function importToast(
 		},
 		async land(imported) {
 			if (imported.status === "succeeded") {
-				await context.queryClient.invalidateQueries({
-					queryKey: getListNetworksQueryKey(request.project),
-				});
+				await invalidateNetworkLists(context.queryClient, request.project);
 				shown.succeed(`Imported ${imported.name}.`, {
 					action: {
 						label: "Open",

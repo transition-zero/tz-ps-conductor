@@ -15,6 +15,7 @@ import { delay, http } from "msw";
 import { expect, test } from "vitest";
 import { gridEdition } from "#/lib/data-grid";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { tree } from "#/test/explorer";
 import {
 	network,
 	networkPage,
@@ -1005,6 +1006,57 @@ test("the status column filters by the status as it is shown", async () => {
 	expect(
 		screen.getByTestId(gridTestId.rowNode("iberia-base")),
 	).toBeInTheDocument();
+});
+
+test("deleting a network lowers its project's count in the rail", async () => {
+	// Arrange
+	let deleted = false;
+	server.use(
+		getListProjectsMockHandler(() =>
+			projectPage([
+				project("_unassigned"),
+				project("Sandbox", { network_count: deleted ? 1 : 2 }),
+			]),
+		),
+		getGetProjectMockHandler(project("Sandbox")),
+		getListNetworksMockHandler(() =>
+			networkPage(
+				deleted
+					? [network("Sandbox", "kept")]
+					: [network("Sandbox", "kept"), network("Sandbox", "gone")],
+			),
+		),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getDeleteNetworkMockHandler(() => {
+			deleted = true;
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+	const sandbox = within(
+		(await tree().findByRole("link", { name: "Sandbox" })).closest(
+			"li",
+		) as HTMLElement,
+	);
+	expect(sandbox.getByText("2")).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell("gone", "actions")),
+		).getByRole("button", { name: "gone actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete network" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Delete",
+		}),
+	);
+
+	// Assert
+	await screen.findByText("Deleted gone.");
+	expect(await sandbox.findByText("1")).toBeInTheDocument();
 });
 
 test("deleting a project's last network leaves the plain delete dialog", async () => {

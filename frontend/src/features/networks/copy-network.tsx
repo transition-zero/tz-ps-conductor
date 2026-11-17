@@ -9,6 +9,7 @@ import {
 import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { nameInUse, nextNewName } from "#/features/forms/names";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { track } from "#/features/product-tips/track";
 import { projectLabel } from "#/features/projects/reserved-project";
 
@@ -60,13 +61,12 @@ export function useCopyNetworkInto() {
 			return copied;
 		},
 		land: async (created: Network, from: string, onDone: () => void) => {
-			await Promise.all(
-				[from, created.project].map((listed) =>
-					queryClient.invalidateQueries({
-						queryKey: getListNetworksQueryKey(listed),
-					}),
-				),
-			);
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: getListNetworksQueryKey(from),
+				}),
+				invalidateNetworkLists(queryClient, created.project),
+			]);
 			toast.success(
 				`Created ${created.name} in ${projectLabel(created.project)}.`,
 			);

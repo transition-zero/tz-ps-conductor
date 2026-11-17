@@ -12,7 +12,8 @@ import { useRef, useState } from "react";
 import { NetworkNode } from "#/features/explorer/network-node";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import {
-	TreeCount,
+	TREE_COUNT_ACTION,
+	TreeCountActions,
 	TreeMessage,
 	TreeToggle,
 	useOpenWhen,
@@ -94,6 +95,9 @@ function ExplorerTree() {
 		unassigned,
 		current,
 	);
+	const counts = new Map(
+		projects.map((project) => [project.name, project.network_count]),
+	);
 	const [creating, setCreating] = useState(false);
 
 	return (
@@ -103,6 +107,11 @@ function ExplorerTree() {
 					<ProjectNode
 						key={name}
 						name={name}
+						networkCount={
+							isReservedProject(name)
+								? unassigned?.items.length
+								: counts.get(name)
+						}
 						current={name === current}
 						currentNetwork={name === current ? currentNetwork : undefined}
 						currentType={name === current ? currentType : undefined}
@@ -130,6 +139,7 @@ function ExplorerTree() {
 
 interface ProjectNodeProps {
 	name: string;
+	networkCount: number | undefined;
 	current: boolean;
 	currentNetwork: string | undefined;
 	currentType: string | undefined;
@@ -137,6 +147,7 @@ interface ProjectNodeProps {
 
 function ProjectNode({
 	name,
+	networkCount,
 	current,
 	currentNetwork,
 	currentType,
@@ -154,6 +165,7 @@ function ProjectNode({
 	});
 	const label = projectLabel(name);
 	const reserved = isReservedProject(name);
+	const count = networkCount ?? networks.data?.items.length;
 
 	return (
 		<SidebarMenuItem>
@@ -176,51 +188,50 @@ function ProjectNode({
 				>
 					<span>{label}</span>
 				</SidebarMenuButton>
-				{networks.data && (
-					<TreeCount
-						count={networks.data.items.length}
-						one="network"
-						className={cn(
-							"px-2 group-focus-within/menu-item:invisible group-hover/menu-item:invisible",
-							menuOpen && "invisible",
-						)}
-					/>
-				)}
-			</div>
-			<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-				<DropdownMenuTrigger
-					render={
-						<SidebarMenuAction showOnHover aria-label={`${label} actions`} />
+				<TreeCountActions
+					count={count}
+					one="network"
+					actions={
+						<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+							<DropdownMenuTrigger
+								render={
+									<SidebarMenuAction
+										aria-label={`${label} actions`}
+										className={TREE_COUNT_ACTION}
+									/>
+								}
+							>
+								<DotsThreeIcon />
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="start" className="min-w-48">
+								<DropdownMenuItem
+									onClick={() => {
+										setCreatingMode("empty");
+										setCreating(true);
+									}}
+								>
+									New network
+								</DropdownMenuItem>
+								<DropdownMenuItem
+									onClick={() => {
+										setCreatingMode("load");
+										setCreating(true);
+									}}
+								>
+									Import network
+								</DropdownMenuItem>
+								{!reserved && (
+									<DeleteProjectItem
+										project={name}
+										networkCount={networks.data?.items.length}
+										onSelect={() => setDeleting(true)}
+									/>
+								)}
+							</DropdownMenuContent>
+						</DropdownMenu>
 					}
-				>
-					<DotsThreeIcon />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start" className="min-w-48">
-					<DropdownMenuItem
-						onClick={() => {
-							setCreatingMode("empty");
-							setCreating(true);
-						}}
-					>
-						New network
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						onClick={() => {
-							setCreatingMode("load");
-							setCreating(true);
-						}}
-					>
-						Import network
-					</DropdownMenuItem>
-					{!reserved && (
-						<DeleteProjectItem
-							project={name}
-							networkCount={networks.data?.items.length}
-							onSelect={() => setDeleting(true)}
-						/>
-					)}
-				</DropdownMenuContent>
-			</DropdownMenu>
+				/>
+			</div>
 			<NewNetworkDialog
 				project={name}
 				mode={creatingMode}
@@ -236,7 +247,7 @@ function ProjectNode({
 				/>
 			)}
 			{open && (
-				<SidebarMenuSub className="ms-6 me-0">
+				<SidebarMenuSub className="ms-3 me-0 ps-0.5 pe-0">
 					{networks.isPending && <SidebarMenuSkeleton />}
 					{networks.isError && (
 						<TreeMessage>Networks could not be loaded.</TreeMessage>
