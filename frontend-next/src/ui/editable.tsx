@@ -110,6 +110,9 @@ function Editable({
 			await onSubmit(trimmed);
 			setDraft(null);
 		} catch {
+			// A synchronous throw batches the close with the reopen, so `editing`
+			// never changes and the effect that clears this never runs.
+			finished.current = false;
 			reopened.current = true;
 			setDraft(next);
 			setEditing(true);
@@ -177,8 +180,14 @@ function Editable({
 								// A press on text takes focus to the body, and nothing would
 								// then save the open editor.
 								const focus = document.activeElement;
-								if (focus === null || focus === document.body)
-									editorRef.current?.focus();
+								const editor = editorRef.current;
+								if (focus === null || focus === document.body) editor?.focus();
+								else if (
+									editor !== null &&
+									!finished.current &&
+									!rootRef.current?.contains(focus)
+								)
+									void submit(editor.value, false);
 							};
 							window.addEventListener("pointerup", release, true);
 							window.addEventListener("pointercancel", release, true);

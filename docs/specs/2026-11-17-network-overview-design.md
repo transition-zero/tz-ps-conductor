@@ -67,7 +67,7 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
 
 ## Design changes
 
-1. **No map.** The Network card keeps its frame, title and "Open map →". Its body is "{n} buses · {m} branches", where branches are lines + links + transformers. The design draws a 380px MapLibre canvas (`MoreOverviews.tsx:161-193`). With no buses the body reads "No buses yet." and "Add one in Components." The design also mentions placing a bus on the Map tab. Pictures 1, 4.
+1. **No map.** The Network card keeps its frame, title and "Open map →". Its body is "{n} buses · {m} branches", where branches are lines + links + transformers. The design draws a 380px MapLibre canvas (`MoreOverviews.tsx:161-193`). With no buses the body reads "No buses yet." and "Add one in Components." A framework that declares no `buses`, such as Calliope, has no Network card (decision 17). The design also mentions placing a bus on the Map tab. Pictures 1, 4.
 2. **No results tile** (Objective · Solve time). This follows D617's own comments (`SideOverview.tsx:300,360`) over its `SHOW_RESULT_TILE = true` flag, and matches #1684's Design change 1. Picture 1.
 3. **Facts wording follows #1684:**
    - "N snapshots" as a count alone (the design reads "24 hourly");

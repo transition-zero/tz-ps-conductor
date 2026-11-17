@@ -602,6 +602,63 @@ test("a press inside that ends with focus on something outside leaves focus ther
 	expect(outside).toHaveFocus();
 });
 
+test("a press inside that ends with focus on something outside saves the draft once", async () => {
+	// Arrange
+	const sent: string[] = [];
+	renderWithQuery(
+		<>
+			<Title sent={sent} />
+			<button type="button">Outside</button>
+		</>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "!");
+	const outside = screen.getByRole("button", { name: "Outside" });
+
+	// Act
+	fireEvent.pointerDown(screen.getByText("Names are unique within a project."));
+	act(() => outside.focus());
+	fireEvent.pointerUp(window);
+
+	// Assert
+	expect(sent).toEqual(["Aurelia!"]);
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Aurelia!" })).toBeVisible(),
+	);
+	expect(outside).toHaveFocus();
+});
+
+test("after a save refused by a synchronous throw, leaving the editor saves the corrected draft", async () => {
+	// Arrange
+	const sent: string[] = [];
+	renderWithQuery(
+		<>
+			<Editable
+				value="Aurelia"
+				aria-label="Name"
+				onSubmit={(next) => {
+					sent.push(next);
+					throw new Error("refused");
+				}}
+			>
+				<EditablePreview />
+				<EditableInput />
+			</Editable>
+			<button type="button">Outside</button>
+		</>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	const input = screen.getByRole("textbox", { name: "Name" });
+	await userEvent.type(input, " v2{Enter}");
+	await userEvent.type(input, "!");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Outside" }));
+
+	// Assert
+	expect(sent).toEqual(["Aurelia v2", "Aurelia v2!"]);
+});
+
 test("a multi-line preview keeps its line breaks", async () => {
 	// Arrange
 	renderWithQuery(<Title multiline />);
