@@ -422,7 +422,10 @@ test("an expression parameter offers the component types of the workflow's frame
 	);
 
 	// Act
-	await userEvent.type(screen.getByRole("combobox", { name: "Held" }), "sum(Li");
+	await userEvent.type(
+		screen.getByRole("combobox", { name: "Held" }),
+		"sum(Li",
+	);
 
 	// Assert
 	expect(

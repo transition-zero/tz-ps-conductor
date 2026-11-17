@@ -546,7 +546,9 @@ function useValues(
 	completion: Completion | undefined,
 ): string[] {
 	const wanted =
-		completion?.kind === "value" && network !== undefined ? completion : undefined;
+		completion?.kind === "value" && network !== undefined
+			? completion
+			: undefined;
 	const typeName = wanted?.type;
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
