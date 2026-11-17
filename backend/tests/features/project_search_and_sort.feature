@@ -30,10 +30,12 @@ Feature: Searching and sorting the project listing
     Given a running API against an empty versioned warehouse
     When project "Zeta" is created
     And project "alpha" is created
+    And project "acme" is created
+    And project "Acme" is created
     And the projects are listed with "sort=name"
-    Then the project listing reads "_unassigned", "alpha", "Zeta"
+    Then the project listing reads "_unassigned", "Acme", "acme", "alpha", "Zeta"
     When the projects are listed with "sort=-name"
-    Then the project listing reads "Zeta", "alpha", "_unassigned"
+    Then the project listing reads "Zeta", "alpha", "acme", "Acme", "_unassigned"
 
   Scenario: Projects sort by how many networks they hold, ties by name
     Given a running API against an empty versioned warehouse
@@ -42,12 +44,12 @@ Feature: Searching and sorting the project listing
     And network "second" is created in "two" on the "pypsa" framework
     And project "one" is created
     And network "only" is created in "one" on the "pypsa" framework
-    And project "beta" is created
+    And project "Beta" is created
     And project "alpha" is created
     And the projects are listed with "sort=-network_count"
-    Then the project listing reads "two", "one", "_unassigned", "alpha", "beta"
+    Then the project listing reads "two", "one", "_unassigned", "alpha", "Beta"
     When the projects are listed with "sort=network_count"
-    Then the project listing reads "_unassigned", "alpha", "beta", "one", "two"
+    Then the project listing reads "_unassigned", "alpha", "Beta", "one", "two"
 
   Scenario: An unknown sort is refused
     Given a running API against an empty versioned warehouse
