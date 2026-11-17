@@ -118,16 +118,19 @@ class NetworkNotSolvedError(ComposerError):
 
 
 class UnsupportedImportFileError(ComposerError):
-    """An uploaded file of a kind an import never reads. ``file_name`` is the name the
-    client sent."""
+    """An uploaded file whose name does not end as the format it names does.
+    ``file_name`` is the name the client sent."""
 
-    def __init__(self, file_name: str) -> None:
-        super().__init__(
-            f"{file_name!r} is a YAML file; upload a NetCDF file (.nc) instead. A model.yaml "
-            "can name other files and imports on the server's disk, so it is read from "
-            "Python only"
-        )
+    def __init__(self, file_name: str, file_extension: str) -> None:
+        super().__init__(f"{file_name!r} is not a {file_extension} file")
         self.file_name = file_name
+        self.file_extension = file_extension
+
+
+class UnknownFileFormatError(ComposerError):
+    def __init__(self, file_format: str) -> None:
+        super().__init__(f"this server cannot import network files in the format {file_format!r}")
+        self.file_format = file_format
 
 
 class FileTooLargeError(ComposerError):

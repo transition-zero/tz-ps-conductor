@@ -124,7 +124,7 @@ def main(state_dir: Path, *, after_save: bool) -> None:
         PROJECT,
         NETWORK,
         [FIXTURE.read_bytes()],
-        framework="pypsa",
+        file_format="pypsa-netcdf",
         file_name=FIXTURE.name,
         max_bytes=1 << 30,
     )

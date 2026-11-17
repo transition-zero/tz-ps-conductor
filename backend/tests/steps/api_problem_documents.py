@@ -576,7 +576,7 @@ def _import_with_text(client: TestClient, text: Mapping[str, str]) -> Response:
     create_project(client)
     response: Response = client.post(
         f"{networks_url()}:import",
-        params={"name": "imported", "framework": "pypsa", **text},
+        params={"name": "imported", "format": "pypsa-netcdf", **text},
         files={"file": ("network.nc", b"not a network")},
     )
     return response

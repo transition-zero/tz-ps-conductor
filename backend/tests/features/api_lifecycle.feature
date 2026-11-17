@@ -775,7 +775,7 @@ Feature: Driving a solve over the HTTP API
 
   Scenario: A network imported into an absent unassigned project creates it
     Given a running API against an empty warehouse
-    When "example_3.nc" is uploaded to project "_unassigned" as network "iberia" on framework "pypsa"
+    When "example_3.nc" is uploaded to project "_unassigned" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "_unassigned" from file "example_3.nc"
     When the projects are listed

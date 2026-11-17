@@ -28,6 +28,7 @@ class ImportStatements:
             project=request.project,
             network_name=request.name,
             framework=request.framework,
+            format=request.format,
             file_name=request.file_name,
             staged_file=request.staged_file,
             title=request.title,
