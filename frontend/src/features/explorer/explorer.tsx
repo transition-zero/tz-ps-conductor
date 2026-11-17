@@ -119,7 +119,7 @@ function ExplorerTree() {
 
 interface ProjectNodeProps {
 	name: string;
-	networkCount: number | undefined;
+	networkCount: number;
 	current: boolean;
 	currentNetwork: string | undefined;
 	currentType: string | undefined;
@@ -143,7 +143,6 @@ function ProjectNode({
 		...getListNetworksQueryOptions(name),
 		enabled: open || menuOpen,
 	});
-	const count = networkCount ?? networks.data?.items.length;
 
 	return (
 		<SidebarMenuItem>
@@ -151,6 +150,8 @@ function ProjectNode({
 				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuButton
 					isActive={current && currentNetwork === undefined}
+					title={name}
+					className="group-has-data-[sidebar=menu-action]/menu-item:pe-2"
 					onContextMenu={(event) => {
 						event.preventDefault();
 						setMenuOpen(true);
@@ -166,7 +167,7 @@ function ProjectNode({
 					<span>{name}</span>
 				</SidebarMenuButton>
 				<TreeCountActions
-					count={count}
+					count={networkCount}
 					one="network"
 					actions={
 						<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
