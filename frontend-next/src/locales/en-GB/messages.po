@@ -1246,6 +1246,10 @@ msgstr "This deletes {name} and its {networks, plural, one {# network} other {# 
 msgid "This name is reserved"
 msgstr "This name is reserved"
 
+#: src/features/networks/import-network-dialog.tsx
+msgid "This server does not import {framework} files."
+msgstr "This server does not import {framework} files."
+
 #. placeholder {0}: i18n.number(n)
 #: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
