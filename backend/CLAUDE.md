@@ -180,7 +180,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   extra is for a driver a contract never imports, so a package that needs only the
   contract does not carry it: `tz-ps-datawarehouse`'s `sqlite` and `postgresql`. A package
   whose own code builds such an adapter depends on the extra, as
-  `tz-ps-composer-backend` does on `sqlite` for `build_run_store`.
+  `tz-ps-conductor-backend` does on `sqlite` for `build_run_store`.
 - **A deployment installs one database, the one `DATABASE` names.** The root package's
   `git` and `postgresql` extras hold each one's driver, and `DATABASE` takes the same
   names: `--build-arg DATABASE` for the image, `make serve DATABASE=…` for
@@ -194,11 +194,11 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **One distribution holds one object store backend, and names it.** An S3 or GCS adapter
   arrives as its own `tz_ps_s3_objectstore` or `tz_ps_gcs_objectstore`, never as an extra
   of `tz_ps_local_objectstore`.
-- **A framework package advertises itself under the `tz_ps_composer.frameworks` entry
+- **A framework package advertises itself under the `tz_ps_conductor.frameworks` entry
   point,** and nothing imports it by name. A kind of warehouse does the same under
   `tz_ps_datawarehouse.warehouses`.
 - **A plug-in package declares each third-party library that logs in its process under
-  `tz_ps_composer.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
+  `tz_ps_conductor.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
   library reaches the file through the root, so when a solver lowers its logger for the
   run log, its detail fills the process log too.
 - **A network is strict when it is built or imported, and lenient when it is loaded.**
@@ -526,7 +526,7 @@ The run and job contracts are the `RunStore` docstrings
   are not yet set where those lines are made.
 - **An entry point that can start a solve guards its start-up with
   `if __name__ == "__main__":`,** because each solve runs in a child started with
-  `spawn`, which imports the parent's `__main__`. `tz-ps-composer serve` and `uvicorn`
+  `spawn`, which imports the parent's `__main__`. `tz-ps-conductor serve` and `uvicorn`
   do.
 - **On a `POSTGRESQL` warehouse, DBOS keeps its checkpoints in the warehouse's database,**
   in its own `dbos` schema, so a deployment has one database and no `state` directory.
@@ -572,7 +572,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `WorkflowRun` at once. The workflow's id is `workflow-run:<run_id>`, and it calls the
   `WorkflowRuns` port (`tz_ps_ports`) with a `DbosStepRecorder`.
 - **The composition root reaches the engine through an entry point** (owner, decision 33).
-  `tz_ps_workflow` announces `WorkflowEngine` in the `tz_ps_composer.workflow_runs` group,
+  `tz_ps_workflow` announces `WorkflowEngine` in the `tz_ps_conductor.workflow_runs` group,
   and `get_runner()` loads it with `discover_workflow_runs(workflow_run_store, object_store)`
   into `DurableRuntime.workflow_runs`, so every process with `tz-ps-workflow` installed can
   run a run. The entry point names a callable that takes the two stores, as a solver's takes

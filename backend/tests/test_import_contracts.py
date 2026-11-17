@@ -155,7 +155,7 @@ def _framework_distributions(root: Path) -> list[str]:
             continue
         with pyproject.open("rb") as handle:
             data = tomllib.load(handle)
-        if "tz_ps_composer.frameworks" in data.get("project", {}).get("entry-points", {}):
+        if "tz_ps_conductor.frameworks" in data.get("project", {}).get("entry-points", {}):
             found.append(str(data["project"]["name"]))
     return found
 
@@ -188,8 +188,8 @@ def test_every_framework_package_is_installed_by_the_deployment(deployment: str)
 
 
 _ENTRY_POINT_GROUPS = (
-    "tz_ps_composer.frameworks",
-    "tz_ps_composer.network_file_formats",
+    "tz_ps_conductor.frameworks",
+    "tz_ps_conductor.network_file_formats",
     "tz_ps_runner.solvers",
 )
 

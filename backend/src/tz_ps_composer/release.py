@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-DISTRIBUTION = "tz-ps-composer"
+DISTRIBUTION = "tz-ps-conductor"
 SOURCE_CHECKOUT_VERSION = "0.0.0+dev"
 
 _STABLE = re.compile(r"\d+\.\d+\.\d+")

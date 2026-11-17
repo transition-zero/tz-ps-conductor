@@ -810,7 +810,7 @@ level 9."""
 
 def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
-    is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
+    is built at import, before ``tz-ps-conductor serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,

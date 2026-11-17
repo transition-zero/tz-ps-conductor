@@ -14,7 +14,7 @@ resolution-markers = [
 members = [
     "tz-ps-app",
     "tz-ps-calliope",
-    "tz-ps-composer-backend",
+    "tz-ps-conductor-backend",
     "tz-ps-datawarehouse",
     "tz-ps-duckdb-filesystem",
     "tz-ps-durable-runner",
@@ -3442,7 +3442,7 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_app" }
 dependencies = [
     { name = "fastapi" },
-    { name = "tz-ps-composer-backend", extra = ["git", "pypsa"] },
+    { name = "tz-ps-conductor-backend", extra = ["git", "pypsa"] },
     { name = "tz-ps-http" },
     { name = "tz-ps-models" },
     { name = "tz-ps-pypsa" },
@@ -3459,7 +3459,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
-    { name = "tz-ps-composer-backend", extras = ["pypsa", "git"], editable = "." },
+    { name = "tz-ps-conductor-backend", extras = ["pypsa", "git"], editable = "." },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
@@ -3503,7 +3503,7 @@ requires-dist = [
 dev = [{ name = "numpy", specifier = ">=2" }]
 
 [[package]]
-name = "tz-ps-composer-backend"
+name = "tz-ps-conductor-backend"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -3823,7 +3823,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "numpy" },
     { name = "python-multipart" },
-    { name = "tz-ps-composer-backend" },
+    { name = "tz-ps-conductor-backend" },
     { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-expressions" },
     { name = "tz-ps-models" },
@@ -3835,16 +3835,16 @@ dependencies = [
 
 [package.optional-dependencies]
 calliope = [
-    { name = "tz-ps-composer-backend", extra = ["calliope"] },
+    { name = "tz-ps-conductor-backend", extra = ["calliope"] },
 ]
 git = [
-    { name = "tz-ps-composer-backend", extra = ["git"] },
+    { name = "tz-ps-conductor-backend", extra = ["git"] },
 ]
 postgresql = [
-    { name = "tz-ps-composer-backend", extra = ["postgresql"] },
+    { name = "tz-ps-conductor-backend", extra = ["postgresql"] },
 ]
 pypsa = [
-    { name = "tz-ps-composer-backend", extra = ["pypsa"] },
+    { name = "tz-ps-conductor-backend", extra = ["pypsa"] },
 ]
 
 [package.dev-dependencies]
@@ -3858,11 +3858,11 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
     { name = "numpy", specifier = ">=2" },
     { name = "python-multipart", specifier = ">=0.0.20" },
-    { name = "tz-ps-composer-backend", editable = "." },
-    { name = "tz-ps-composer-backend", extras = ["calliope"], marker = "extra == 'calliope'", editable = "." },
-    { name = "tz-ps-composer-backend", extras = ["git"], marker = "extra == 'git'", editable = "." },
-    { name = "tz-ps-composer-backend", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "." },
-    { name = "tz-ps-composer-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
+    { name = "tz-ps-conductor-backend", editable = "." },
+    { name = "tz-ps-conductor-backend", extras = ["calliope"], marker = "extra == 'calliope'", editable = "." },
+    { name = "tz-ps-conductor-backend", extras = ["git"], marker = "extra == 'git'", editable = "." },
+    { name = "tz-ps-conductor-backend", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "." },
+    { name = "tz-ps-conductor-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
@@ -4105,7 +4105,7 @@ dependencies = [
     { name = "embedded-postgres" },
     { name = "psutil" },
     { name = "pytest" },
-    { name = "tz-ps-composer-backend" },
+    { name = "tz-ps-conductor-backend" },
     { name = "tz-ps-datawarehouse", extra = ["postgresql", "sqlite"] },
     { name = "tz-ps-duckdb-filesystem" },
     { name = "tz-ps-durable-runner" },
@@ -4121,7 +4121,7 @@ requires-dist = [
     { name = "embedded-postgres", specifier = ">=18.6.3" },
     { name = "psutil", specifier = ">=7" },
     { name = "pytest", specifier = ">=8" },
-    { name = "tz-ps-composer-backend", editable = "." },
+    { name = "tz-ps-conductor-backend", editable = "." },
     { name = "tz-ps-datawarehouse", extras = ["sqlite", "postgresql"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
@@ -4137,7 +4137,7 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_workflow" }
 dependencies = [
     { name = "pydantic" },
-    { name = "tz-ps-composer-backend" },
+    { name = "tz-ps-conductor-backend" },
     { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
@@ -4152,7 +4152,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
-    { name = "tz-ps-composer-backend", editable = "." },
+    { name = "tz-ps-conductor-backend", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },

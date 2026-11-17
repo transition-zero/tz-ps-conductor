@@ -42,7 +42,7 @@ _THIRD_PARTY_LOGGER_NAMES = (
 )
 # sqlalchemy's INFO is every SQL statement.
 _WARNING_ONLY_LOGGER_NAMES = ("sqlalchemy",)
-FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
+FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_conductor.frameworks"
 SOLVER_ENTRY_POINT_GROUP = "tz_ps_runner.solvers"
 
 

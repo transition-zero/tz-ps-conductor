@@ -1,4 +1,4 @@
-# Build from the repository root: docker build -t tz-ps-composer .
+# Build from the repository root: docker build -t tz-ps-conductor .
 # DATABASE chooses the warehouse's database: --build-arg DATABASE=postgresql.
 # VERSION is stamped into the wheel; CI passes --build-arg VERSION=0.0.0+pr<number>.<sha>.
 

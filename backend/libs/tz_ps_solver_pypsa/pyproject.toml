@@ -28,10 +28,10 @@ dependencies = [
 pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 
 # Imported before a solve process applies its memory limit.
-[project.entry-points."tz_ps_composer.solve_runtimes"]
+[project.entry-points."tz_ps_conductor.solve_runtimes"]
 pypsa = "tz_ps_solver_pypsa.solve"
 
-[project.entry-points."tz_ps_composer.library_loggers"]
+[project.entry-points."tz_ps_conductor.library_loggers"]
 pypsa = "pypsa"
 linopy = "linopy"
 

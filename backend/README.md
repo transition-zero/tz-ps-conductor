@@ -119,7 +119,7 @@ too — there is no separate conversion step to run.
 `POSTGRESQL` keeps every version of each network in one PostgreSQL database, with the runs,
 the jobs and DBOS's checkpoints. It needs:
 
-1. The driver. Install the `postgresql` extra: `tz-ps-composer[postgresql]` from a release,
+1. The driver. Install the `postgresql` extra: `tz-ps-conductor[postgresql]` from a release,
    or `DATABASE=postgresql` for `make serve` and the image. Without the driver, the service
    stops at start with `PostgresqlDriverNotInstalledError`, which names the extra.
 2. An empty database, and a role that can create tables and a schema in it. The service
@@ -204,7 +204,7 @@ The PostgreSQL warehouse writes only a network's first version so far. It logs t
 The same handlers write the service's own packages and these libraries: `uvicorn`, `dbos`,
 `alembic`, `httpx` and `sqlalchemy`. `sqlalchemy` logs at `WARNING` and above only, because
 its `INFO` is every SQL statement. The libraries an installed framework or solver package
-declares under the `tz_ps_composer.library_loggers` entry point, such as `pypsa`, also reach
+declares under the `tz_ps_conductor.library_loggers` entry point, such as `pypsa`, also reach
 the console and the file at `WARNING` and above only, including those from a solve process.
 The solver's own detail is in the run log, not here: see [The solver log](#the-solver-log).
 
@@ -249,7 +249,7 @@ Once the service has started it logs one INFO line saying whether telemetry is o
 adapter (`tz_ps_http`) is a separate workspace member that sits on top of it. Because
 `tz_ps_http` depends on the composer, the composer carries no `http` extra; that would
 make the two packages depend on each other. Neither is published on its own: the one
-distribution, `tz-ps-composer`, carries every shipped member, the PyPSA framework and
+distribution, `tz-ps-conductor`, carries every shipped member, the PyPSA framework and
 solver, and the built frontend (see [Try it](../README.md#try-it)).
 
 `contracts/openapi/core-api.yaml` is the whole API. Every path is under `/api`. The
@@ -307,7 +307,7 @@ across worktrees breaks whichever one is behind. Setting the variable turns this
 the data of a checkout goes when the checkout does.
 
 After `make install` you can start a server directly. `make serve`'s sync uninstalls
-`tz-ps-app`, which holds the `tz-ps-composer` command, and the dev tools, so run
+`tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
 `make install` again after it. Each command reads `TZ_PS_COMPOSER_CONFIG` as it stands,
 so export it first to get the same storage root `make serve` would pick:
 
@@ -315,7 +315,7 @@ so export it first to get the same storage root `make serve` would pick:
 export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
 uv run tz-ps-http                       # the API alone
 uv run python -m tz_ps_http             # the same
-uv run tz-ps-composer serve --no-open   # the API and the frontend `make bundle` last built
+uv run tz-ps-conductor serve --no-open   # the API and the frontend `make bundle` last built
 ```
 
 `uvicorn tz_ps_http.app:app` serves the API too, but takes its address from uvicorn's
@@ -328,7 +328,7 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 
 ### Try the API
 
-`tz-ps-composer seed` stores a `sample` project holding a network named `dispatch`. It
+`tz-ps-conductor seed` stores a `sample` project holding a network named `dispatch`. It
 seeds the root `TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when the variable is
 unset, so export the variable above first to seed the root `make serve` uses. A store
 that already has a `sample` project is left as it is, even one without `dispatch`, and the
@@ -381,7 +381,7 @@ backend/
 - `tz_ps_solver_support` — what every in-process solver does around its framework's solve: read the input handover into a `NetworkModel` and wide frames, build the output document, and write the output handover, discarding it if the write fails. It names no framework.
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.
 - `tz_ps_duckdb_filesystem` — the fsspec filesystem DuckDB resolves an `objectstore://` URL through; fsspec lives only here.
-- `tz_ps_app` — the `tz-ps-composer` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_composer`.
+- `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_composer`.
 - `tz_ps_workflow` — the fluent API that builds a workflow from `@step` functions and writes the Python module it generates.
 - `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
 
@@ -435,7 +435,7 @@ there the server queues no backfill.
 To run it by hand, with no server running on the same storage root:
 
 ```bash
-tz-ps-composer backfill-measures [--root <path>]
+tz-ps-conductor backfill-measures [--root <path>]
 ```
 
 It prints how many runs gained measures, names each run that failed on standard error,

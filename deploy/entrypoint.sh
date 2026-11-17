@@ -17,11 +17,11 @@ esac
 }
 
 if [ -n "${TZ_PS_COMPOSER_SEED:-}" ]; then
-  tz-ps-composer seed
+  tz-ps-conductor seed
 fi
 
 # exec, so the server is PID 1 and receives the container's SIGTERM.
 if [ "$mode" = api ]; then
   exec tz-ps-http
 fi
-exec tz-ps-composer serve --no-open
+exec tz-ps-conductor serve --no-open

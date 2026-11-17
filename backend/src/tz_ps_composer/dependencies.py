@@ -107,8 +107,8 @@ _root_lock: RootLock | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 
 
-FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
-WORKFLOW_RUNS_ENTRY_POINT_GROUP = "tz_ps_composer.workflow_runs"
+FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_conductor.frameworks"
+WORKFLOW_RUNS_ENTRY_POINT_GROUP = "tz_ps_conductor.workflow_runs"
 _frameworks_discovered = False
 _frameworks_discovering = False
 

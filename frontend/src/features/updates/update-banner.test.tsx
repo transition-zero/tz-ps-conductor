@@ -45,7 +45,7 @@ test("a banner names the newer version, links its notes and gives the upgrade co
 		"gh release download v1.2.5 --repo transition-zero/tz-ps-composer --pattern '*.whl'",
 	);
 	expect(banner).toHaveTextContent(
-		"uv tool install ./tz_ps_composer-1.2.5-py3-none-any.whl",
+		"uv tool install ./tz_ps_conductor-1.2.5-py3-none-any.whl",
 	);
 });
 
@@ -73,7 +73,7 @@ test("a nightly is installed from its tag and the wheel spelling of its version"
 		"gh release download v1.2.5-nightly.20261012",
 	);
 	expect(banner).toHaveTextContent(
-		"./tz_ps_composer-1.2.5.dev20261012-py3-none-any.whl",
+		"./tz_ps_conductor-1.2.5.dev20261012-py3-none-any.whl",
 	);
 });
 

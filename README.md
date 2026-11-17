@@ -30,7 +30,7 @@ options for executing models.
 
 ## Try it
 
-Conductor installs as one package, `tz-ps-composer`, that serves the app and its API
+Conductor installs as one package, `tz-ps-conductor`, that serves the app and its API
 from one process. A release is a wheel attached to a GitHub release of this repository.
 The repository is private, so downloading one needs a GitHub account with read access
 and the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`. Install
@@ -39,13 +39,13 @@ it with [uv](https://docs.astral.sh/uv/getting-started/installation/), then serv
 ```bash
 gh release list --repo transition-zero/tz-ps-composer          # the versions
 gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-X.Y.Z-py3-none-any.whl
-tz-ps-composer serve
+uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
+tz-ps-conductor serve
 ```
 
-`uv tool install` puts `tz-ps-composer` on the path in an environment of its own, and
+`uv tool install` puts `tz-ps-conductor` on the path in an environment of its own, and
 fetches a supported Python when the machine has none. Installing a later wheel the same
-way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.whl`
+way replaces the earlier one. `pip install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl`
 into a virtualenv works too.
 
 The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
@@ -53,16 +53,16 @@ The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install th
 [A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse):
 
 ```bash
-uv tool install './tz_ps_composer-X.Y.Z-py3-none-any.whl[postgresql]'
+uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'
 ```
 
-`tz-ps-composer serve` serves http://127.0.0.1:8080/ and opens it in the browser.
+`tz-ps-conductor serve` serves http://127.0.0.1:8080/ and opens it in the browser.
 `--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
 OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
 flag can be used while `TZ_PS_COMPOSER_CONFIG` is set, so set them in that document
 instead. Only one Conductor can run on a storage root at a time: a second `serve` on the
 same root exits with an error naming it.
-`tz-ps-composer seed` adds a `sample` project holding one small network to solve, and
+`tz-ps-conductor seed` adds a `sample` project holding one small network to solve, and
 leaves an existing one alone.
 
 Everything is kept under `~/tz-ps-composer`:
@@ -85,6 +85,19 @@ network, has no `.git/`, and logs a warning saying so. A config that sets
 Install git and restart to keep versions from then on; the projects and networks already
 stored are taken into git on that start.
 
+**Upgrading from `tz-ps-composer`.** The package was renamed, so installing a
+`tz_ps_conductor` wheel does not replace an earlier `tz-ps-composer` one; uv keeps both
+tools. Remove the old one, then install the new wheel:
+
+```bash
+uv tool uninstall tz-ps-composer
+uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
+```
+
+The command is now `tz-ps-conductor`. An older update banner still prints
+`tz_ps_composer-<version>` as the wheel's file name; the file is named
+`tz_ps_conductor-<version>` from the first release under the new name.
+
 **Nightly builds.** When `main` has moved, a nightly pre-release is built from it. It
 follows the newest release `X.Y.Z` (`0.0.0` before the first), so its tag is
 `vX.Y.(Z+1)-nightly.YYYYMMDD` and its wheel's version is `X.Y.(Z+1).devYYYYMMDD`. The two
@@ -94,12 +107,12 @@ example, for the nightly of 19 October 2026 after release `v1.2.3`:
 
 ```bash
 gh release download v1.2.4-nightly.20261019 --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-1.2.4.dev20261019-py3-none-any.whl
+uv tool install ./tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
 ```
 
 A running server says which build it is at `GET /api/version`: `{"version", "channel",
 "newer_release"}`, where the channel is `stable` for a release, `nightly` for a nightly
-and `dev` for any other build. A source checkout has no installed `tz-ps-composer`
+and `dev` for any other build. A source checkout has no installed `tz-ps-conductor`
 distribution to read, so it reports `0.0.0+dev` on the `dev` channel.
 
 `newer_release` is the newest release on that channel when it is newer than the running
@@ -173,7 +186,7 @@ starts on the Nightly channel. The choice is kept by the app, not in the Conduct
 A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
 backend's tests pass on all three.
 
-Only one Conductor can use `~/tz-ps-composer` at a time. If `tz-ps-composer serve` is
+Only one Conductor can use `~/tz-ps-composer` at a time. If `tz-ps-conductor serve` is
 running on it, the app says so and quits; close the other one and open the app again. Logs
 are in `~/tz-ps-composer/logs`; **Help → Open Logs** opens that folder, and the app offers
 it when the backend stops unexpectedly or fails to start. See [`desktop/README.md`](desktop/README.md) for more, and
@@ -265,8 +278,8 @@ and [`desktop/README.md`](desktop/README.md) for each side's layout and details.
 The root `Dockerfile` builds the whole app:
 
 ```bash
-docker build -t tz-ps-composer .
-docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-composer
+docker build -t tz-ps-conductor .
+docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-conductor
 ```
 
 **Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
@@ -282,7 +295,7 @@ again on the same storage. Without a mount, Docker makes an anonymous volume, wh
 `--rm` deletes with the container.
 
 **Frontend and API, or the API alone:** by default the container serves the frontend
-and its API on one port (`tz-ps-composer serve`). Set `TZ_PS_COMPOSER_MODE=api` to serve
+and its API on one port (`tz-ps-conductor serve`). Set `TZ_PS_COMPOSER_MODE=api` to serve
 the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
 example behind a frontend hosted elsewhere. A frontend on another origin also needs that
 origin in `http_server.allowed_origins`, so pass a config that names it. Any other value
@@ -291,7 +304,7 @@ of `TZ_PS_COMPOSER_MODE` stops the container before it seeds or serves.
 It builds the frontend, assembles the release wheel as `make -C backend release` does
 (versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
 that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
-anything non-empty runs `tz-ps-composer seed` before `serve`; seeding is safe to repeat
+anything non-empty runs `tz-ps-conductor seed` before `serve`; seeding is safe to repeat
 on the same storage. The image ships its own config, `deploy/config.git.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
 console and to `/data/logs/tz-ps-composer.log`. The solver's output also reaches the
