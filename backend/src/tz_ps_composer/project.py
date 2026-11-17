@@ -1384,15 +1384,18 @@ class Project:
         name: str,
         path: Path,
         *,
-        framework: str,
+        file_format: str,
         title: str,
         description: str = "",
         import_id: str,
         file_name: str | None = None,
     ) -> VersionInfo:
         """Saves the file as version 1 of a new network called ``name``, whatever name the
-        file itself holds, naming ``import_id`` as the version's ``authoring_import_id``."""
-        network = Network.load_network_file(framework, path, name=name, file_name=file_name)
+        file itself holds, naming ``import_id`` as the version's ``authoring_import_id``.
+        Only a format that can import over HTTP reads it, whatever the file extension."""
+        network = Network.load_uploaded_network_file(
+            file_format, path, name=name, file_name=file_name
+        )
         return self.add_imported_network(
             network, title=title, description=description, import_id=import_id
         )

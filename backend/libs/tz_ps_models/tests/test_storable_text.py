@@ -164,7 +164,8 @@ def _build_import_request() -> ImportRequest:
     return ImportRequest(
         project="acme",
         name="seville",
-        framework="pypsa",
+        framework="PyPSA",
+        format="pypsa-netcdf",
         file_name=f"example{NUL}.nc",
         staged_file="a.nc",
     )

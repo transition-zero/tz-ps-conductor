@@ -8,12 +8,14 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
 import {
 	getGetImportQueryKey,
 	getGetImportQueryOptions,
 	useCancelImport,
 	useImportNetwork,
 } from "@tz-ps-composer/sdk/generated/imports/imports";
+import type { Capabilities } from "@tz-ps-composer/sdk/generated/model/capabilities";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import {
 	getListAllNetworksQueryKey,
@@ -198,6 +200,20 @@ function BackgroundImport({
 	return null;
 }
 
+// The import names a format, and only the server knows which ones it reads.
+function findImportFormat(
+	capabilities: Capabilities | undefined,
+	framework: string,
+	fileName: string,
+): string | undefined {
+	return capabilities?.network_files.formats?.find(
+		(format) =>
+			format.can_import &&
+			format.framework.toLowerCase() === framework.toLowerCase() &&
+			fileName.toLowerCase().endsWith(format.file_extension.toLowerCase()),
+	)?.format;
+}
+
 function ImportNetworkForm({
 	initialProject,
 	onUploadingChange,
@@ -215,6 +231,7 @@ function ImportNetworkForm({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const importNetwork = useImportNetwork();
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const destination = useNetworkDestination(initialProject);
 	const fileInput = useRef<HTMLInputElement>(null);
 	const [tooMany, setTooMany] = useState(false);
@@ -238,10 +255,20 @@ function ImportNetworkForm({
 			try {
 				project = await destination.ensureProject(setProblem);
 				if (project === undefined) return;
+				const framework = destination.values.framework;
+				const format = findImportFormat(
+					capabilities.data,
+					framework,
+					value.file.name,
+				);
+				if (format === undefined) {
+					setProblem(t`This server does not import ${framework} files.`);
+					return;
+				}
 				const accepted = await importNetwork.mutateAsync({
 					project,
 					data: { file: value.file },
-					params: { name, framework: destination.values.framework },
+					params: { name, format },
 				});
 				queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
 				setImportId(accepted.id);

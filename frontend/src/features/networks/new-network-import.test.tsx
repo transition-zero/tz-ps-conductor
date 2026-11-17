@@ -210,7 +210,7 @@ test("an import uploads the file, shows Importing… while it runs, and lands on
 	).toBeDisabled();
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.query.get("name")).toBe("example_3");
-	expect(sent[0]?.query.get("framework")).toBe("PyPSA");
+	expect(sent[0]?.query.get("format")).toBe("pypsa-netcdf");
 	expect(sent[0]?.query.get("description")).toBe("From the PyPSA example");
 	expect(sent[0]?.fileName).toBe("example_3.nc");
 
@@ -328,6 +328,13 @@ test.each([
 		status: 422,
 		slug: "unknown-framework",
 		detail: "Framework 'PyPSA' cannot read files.",
+		field: "Framework",
+	},
+	{
+		status: 422,
+		slug: "unknown-file-format",
+		detail:
+			"This server cannot import network files in the format 'pypsa-netcdf'.",
 		field: "Framework",
 	},
 	{
@@ -731,7 +738,7 @@ test("a name taken while a closed dialog's import waited offers Import as the ne
 	// Assert
 	await waitFor(() => expect(sent).toHaveLength(2));
 	expect(sent[1]?.query.get("name")).toBe("seville 2");
-	expect(sent[1]?.query.get("framework")).toBe("PyPSA");
+	expect(sent[1]?.query.get("format")).toBe("pypsa-netcdf");
 	expect(sent[1]?.query.get("description")).toBe("Southern Spain");
 	expect(sent[1]?.fileName).toBe("example_3.nc");
 	expect(await screen.findByText("Imported seville 2.")).toBeInTheDocument();

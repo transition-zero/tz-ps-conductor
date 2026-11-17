@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from alembic import command
 from embedded_postgres.postgres_server import PostgresServer
-from sqlalchemy import Table, create_engine, event, insert, text
+from sqlalchemy import Connection, Table, create_engine, event, insert, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -51,6 +52,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
+from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
+    build_migration_config as build_postgresql_migration_config,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     WORKFLOW_RUNS as POSTGRESQL_WORKFLOW_RUNS,
 )
@@ -65,6 +69,9 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import Postgresq
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
     PostgresqlWorkflowRunStore,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import (
+    build_migration_config as build_sqlite_migration_config,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_RUNS as SQLITE_WORKFLOW_RUNS,
@@ -243,6 +250,75 @@ def _postgresql_import_store(request: pytest.FixtureRequest) -> ImportStore:
 def import_store(request: pytest.FixtureRequest) -> ImportStore:
     store: ImportStore = request.param(request)
     return store
+
+
+_SQLITE_REVISION_BEFORE_FORMATS = "0019"
+_POSTGRESQL_REVISION_BEFORE_FORMATS = "0009"
+_INSERT_IMPORT_WITHOUT_FORMAT = (
+    "INSERT INTO imports (import_id, project, network_name, framework, file_name, staged_file, "
+    "status, created_at) VALUES (:import_id, 'acme', 'iberia', :framework, 'iberia.nc', "
+    "'0123.nc', 'queued', {created_at})"
+)
+
+
+def _build_sqlite_store_over_an_import_without_format(
+    request: pytest.FixtureRequest, import_id: str, framework: str
+) -> ImportStore:
+    storage = StorageConfig(root_path=str(request.getfixturevalue("tmp_path")))
+    storage.state_path.mkdir(parents=True)
+    configuration = build_sqlite_migration_config()
+    configuration.set_main_option("sqlalchemy.url", storage.jobs_url)
+    command.upgrade(configuration, _SQLITE_REVISION_BEFORE_FORMATS)
+    insert_statement = _INSERT_IMPORT_WITHOUT_FORMAT.format(
+        created_at="'2020-01-01T00:00:00+00:00'"
+    )
+    with create_engine(storage.jobs_url).begin() as connection:
+        connection.execute(text(insert_statement), {"import_id": import_id, "framework": framework})
+    return build_import_store(storage)
+
+
+def _build_postgresql_store_over_an_import_without_format(
+    request: pytest.FixtureRequest, import_id: str, framework: str
+) -> ImportStore:
+    url = request.getfixturevalue("postgresql_url")
+    insert_statement = text(_INSERT_IMPORT_WITHOUT_FORMAT.format(created_at="now()"))
+
+    def upgrade_and_insert(connection: Connection) -> None:
+        configuration = build_postgresql_migration_config()
+        configuration.attributes["connection"] = connection
+        command.upgrade(configuration, _POSTGRESQL_REVISION_BEFORE_FORMATS)
+        connection.execute(insert_statement, {"import_id": import_id, "framework": framework})
+
+    async def run() -> None:
+        engine = build_engine(url, PostgresqlLimits())
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(upgrade_and_insert)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+    return build_import_store(
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_settings=PostgresqlSettings(url=url),
+        )
+    )
+
+
+@pytest.fixture(
+    params=[
+        _build_sqlite_store_over_an_import_without_format,
+        _build_postgresql_store_over_an_import_without_format,
+    ],
+    ids=["sqlite", "postgresql"],
+)
+def build_store_over_an_import_without_format(
+    request: pytest.FixtureRequest,
+) -> Callable[[str, str], ImportStore]:
+    """Records an import of the given id and framework at the revision before the ``format``
+    column, then answers the store, which migrates to head."""
+    return partial(request.param, request)
 
 
 class _WorkflowStores(NamedTuple):

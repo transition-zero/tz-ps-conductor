@@ -44,7 +44,7 @@ afterEach(() => {
 interface Sent {
 	project: string;
 	name: string | null;
-	framework: string | null;
+	format: string | null;
 	fileName: string | null;
 }
 
@@ -65,7 +65,7 @@ function arrangeUploads(
 				sent.push({
 					project: params.project as string,
 					name: query.get("name"),
-					framework: query.get("framework"),
+					format: query.get("format"),
 					fileName: /name="file"; filename="([^"]*)"/.exec(body)?.[1] ?? null,
 				});
 				return HttpResponse.json(
@@ -155,7 +155,7 @@ test("a .nc file dropped on a project page imports into that project with one to
 	expect(sent[0]).toEqual({
 		project: "Sandbox",
 		name: "example_3 2",
-		framework: "PyPSA",
+		format: "pypsa-netcdf",
 		fileName: "example_3.nc",
 	});
 
@@ -376,7 +376,7 @@ test("a name taken while the import waited offers Import as the next free name, 
 	expect(sent[1]).toEqual({
 		project: "Sandbox",
 		name: "example_3 2",
-		framework: "PyPSA",
+		format: "pypsa-netcdf",
 		fileName: "example_3.nc",
 	});
 	expect(await screen.findByText("Imported example_3 2.")).toBeInTheDocument();

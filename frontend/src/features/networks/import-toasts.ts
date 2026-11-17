@@ -9,6 +9,7 @@ import {
 	freshNetworkNames,
 	importFailureWords,
 	lostImportWords,
+	netcdfFormat,
 	refusedUploadWords,
 	settleImport,
 } from "./network-import";
@@ -116,7 +117,7 @@ export async function importInBackground(
 			{ file: request.file },
 			{
 				name: request.name,
-				framework: request.framework,
+				format: netcdfFormat(request.framework),
 				...(request.description !== undefined
 					? { description: request.description }
 					: {}),
