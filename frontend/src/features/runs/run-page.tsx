@@ -18,7 +18,6 @@ import {
 } from "#/features/capabilities/capabilities";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
 	type VersionRef,
@@ -262,7 +261,7 @@ export function RunPage({ id }: { id: string }) {
 									}}
 									className="text-link"
 								>
-									{projectLabel(run.network.project)} / {run.network.name}
+									{run.network.project} / {run.network.name}
 								</Link>
 								{history.is_available ? (
 									<VersionName network={run.network} link="version" />

@@ -311,10 +311,6 @@ def _rename_to_a_taken_name(client: TestClient) -> Response:
     return _patch_project(client, PROJECT, {"name": "zenith"})
 
 
-def _rename_the_unassigned_project(client: TestClient) -> Response:
-    return _patch_project(client, UNASSIGNED_PROJECT_TOKEN, {"name": "zenith"})
-
-
 def _rename_an_absent_project(client: TestClient) -> Response:
     return _patch_project(client, "ghost", {"name": "zenith"})
 
@@ -580,7 +576,7 @@ def _import_with_text(client: TestClient, text: Mapping[str, str]) -> Response:
     create_project(client)
     response: Response = client.post(
         f"{networks_url()}:import",
-        params={"name": "imported", "framework": "pypsa", **text},
+        params={"name": "imported", "format": "pypsa-netcdf", **text},
         files={"file": ("network.nc", b"not a network")},
     )
     return response
@@ -619,7 +615,6 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a network name already in the project": _duplicate_network,
     "a project name already in the warehouse": _duplicate_project,
     "a rename to a name already taken": _rename_to_a_taken_name,
-    "a rename of the unassigned project": _rename_the_unassigned_project,
     "a rename of a project that is absent": _rename_an_absent_project,
     "a rename to _unassigned": _rename_to_the_unassigned_token,
     "a project change holding only a null": _a_project_change_holding_only_a_null,

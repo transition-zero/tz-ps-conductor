@@ -31,7 +31,7 @@ Feature: Searching and sorting the project listing
     And the projects are listed with "search=%20"
     Then the API answers 200
     And the response is served as application/json
-    And the project listing reads "_unassigned", "acme"
+    And the project listing reads "acme"
 
   Scenario: Names sort without regard to case, either way
     Given a running API against an empty versioned warehouse
@@ -42,11 +42,11 @@ Feature: Searching and sorting the project listing
     And the projects are listed with "sort=name"
     Then the API answers 200
     And the response is served as application/json
-    And the project listing reads "_unassigned", "Acme", "acme", "alpha", "Zeta"
+    And the project listing reads "Acme", "acme", "alpha", "Zeta"
     When the projects are listed with "sort=-name"
     Then the API answers 200
     And the response is served as application/json
-    And the project listing reads "Zeta", "alpha", "acme", "Acme", "_unassigned"
+    And the project listing reads "Zeta", "alpha", "acme", "Acme"
 
   Scenario: Projects sort by how many networks they hold, ties by name
     Given a running API against an empty versioned warehouse
@@ -60,11 +60,11 @@ Feature: Searching and sorting the project listing
     And the projects are listed with "sort=-network_count"
     Then the API answers 200
     And the response is served as application/json
-    And the project listing reads "two", "one", "_unassigned", "alpha", "Beta"
+    And the project listing reads "two", "one", "alpha", "Beta"
     When the projects are listed with "sort=network_count"
     Then the API answers 200
     And the response is served as application/json
-    And the project listing reads "_unassigned", "alpha", "Beta", "one", "two"
+    And the project listing reads "alpha", "Beta", "one", "two"
 
   Scenario: An unknown sort is refused
     Given a running API against an empty versioned warehouse

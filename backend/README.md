@@ -262,7 +262,7 @@ solve flow is:
 
 A network file is imported the same way, as a job:
 
-- `POST /api/projects/{project}/networks:import?name=&framework=` — a `multipart/form-data`
+- `POST /api/projects/{project}/networks:import?name=&format=` — a `multipart/form-data`
   body whose `file` part is the `.nc` file; returns 202 and the import's id.
 - `GET /api/imports/{id}` — the import's status, and on success the new network and the
   reader's warnings.
@@ -373,7 +373,7 @@ backend/
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
 - `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
-- `tz_ps_files_pypsa` — the PyPSA file package: `PyPSANetCDF`, the `pypsa-netcdf` format class that reads a file with `load_pypsa_network`, and `build_pypsa_network`, which builds a `pypsa.Network` from a `NetworkModel`.
+- `tz_ps_files_pypsa` — the PyPSA file package: `PyPSANetCDF`, the `pypsa-netcdf` format class that reads a file with `load_pypsa_network` and writes one with `write_pypsa_netcdf`, and `build_pypsa_network`, which builds a `pypsa.Network` from a `NetworkModel`.
 - `tz_ps_calliope` — the Calliope framework package: four component types built from the vendored Calliope registry, the whole-network rules, and both directions of the mapping (`import_network`, `build_model_definition`). Imports neither `calliope` nor `xarray`.
 - `tz_ps_files_calliope` — the Calliope file package: `CalliopeNetCDF` reads a NetCDF file with xarray, and `CalliopeYaml` reads a `model.yaml` through Calliope.
 - `tz_ps_solver_calliope` — the Calliope solver adapter: checks the Calliope rules, builds and solves the model with Calliope (HiGHS by default), and places each result on the component its dimensions name. This package and the `model.yaml` reader in `tz_ps_files_calliope` (`_model_yaml.py`) are the only code that imports `calliope`. Not in the published wheel.

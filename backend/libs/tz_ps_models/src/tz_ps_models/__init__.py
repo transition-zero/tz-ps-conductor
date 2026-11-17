@@ -94,6 +94,13 @@ from tz_ps_models.network import (
     normalise_timesteps,
     parse_network_without_series,
 )
+from tz_ps_models.network_export import (
+    ExportFailureReason,
+    ExportOutcome,
+    ExportRequest,
+    ExportStatus,
+    NetworkExport,
+)
 from tz_ps_models.network_import import (
     ImportFailureReason,
     ImportOutcome,
@@ -392,6 +399,11 @@ __all__ = [
     "ObjectKey",
     "Outcome",
     "Job",
+    "ExportFailureReason",
+    "ExportOutcome",
+    "ExportRequest",
+    "ExportStatus",
+    "NetworkExport",
     "ImportFailureReason",
     "ImportOutcome",
     "ImportPhase",

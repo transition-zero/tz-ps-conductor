@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import logging
+import re
 import typing
 from collections.abc import Iterable
 
@@ -14,7 +15,13 @@ from tz_ps_ports import (
     NetworkLoadError,
 )
 
+from tz_ps_composer.errors import UnknownExportFormatError, UnknownFileFormatError
+
 logger = logging.getLogger(__name__)
+
+# A staged upload is named from the format's file extension, so the extension reaches the
+# filesystem and may hold no separator.
+_FILE_EXTENSION = re.compile(r"^\.[A-Za-z0-9]+$")
 
 
 def discover_network_file_formats() -> tuple[NetworkFileFormat, ...]:
@@ -39,6 +46,9 @@ def _load_format(entry_point: importlib.metadata.EntryPoint) -> NetworkFileForma
     if undescribed:
         _log_skip(entry_point, f"gives no valid {', '.join(undescribed)}")
         return None
+    if not _FILE_EXTENSION.match(advertised.file_extension):
+        _log_skip(entry_point, f"gives the file extension {advertised.file_extension!r}")
+        return None
     return advertised
 
 
@@ -58,12 +68,35 @@ def _list_undescribed_attributes(advertised: NetworkFileFormat) -> list[str]:
     ]
 
 
-def can_import_over_http(file_format: NetworkFileFormat) -> bool:
+def can_import_over_http(file_format: NetworkFileFormat) -> typing.TypeGuard[NetworkFileReader]:
     return isinstance(file_format, NetworkFileReader) and file_format.is_self_contained
+
+
+def get_importable_format(formats: Iterable[NetworkFileFormat], slug: str) -> NetworkFileReader:
+    """Raises ``UnknownFileFormatError`` for a slug that no format the server can import over
+    HTTP has, so a format left out of ``network_files`` is refused as unknown."""
+    for found in formats:
+        if found.format == slug and can_import_over_http(found):
+            return found
+    raise UnknownFileFormatError(slug)
 
 
 def can_export(file_format: NetworkFileFormat) -> bool:
     return isinstance(file_format, NetworkFileWriter)
+
+
+def get_exportable_format(
+    formats: Iterable[NetworkFileFormat], slug: str, framework_name: str
+) -> NetworkFileWriter:
+    """Raises ``UnknownExportFormatError`` for a slug that no writer of the framework has."""
+    for found in formats:
+        if (
+            found.format == slug
+            and isinstance(found, NetworkFileWriter)
+            and is_of_framework(found, framework_name)
+        ):
+            return found
+    raise UnknownExportFormatError(slug, framework_name)
 
 
 def is_of_framework(file_format: NetworkFileFormat, framework_name: str) -> bool:

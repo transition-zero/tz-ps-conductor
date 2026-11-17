@@ -151,7 +151,7 @@ class PostgresqlImportStore(AsyncImportStore):
 
 
 async def _get_import(connection: AsyncConnection, import_id: str) -> NetworkImport:
-    row = (await connection.execute(_STATEMENTS.build_import_query(import_id))).one_or_none()
+    row = (await connection.execute(_STATEMENTS.build_query(import_id))).one_or_none()
     if row is None:
         raise_logged(logger, ImportNotFoundError(import_id))
     return build_import(row)

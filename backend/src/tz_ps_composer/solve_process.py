@@ -79,11 +79,11 @@ def _get_solver(dependencies: SolverDependencies, framework: str) -> Solver:
     registry = SolverRegistry(dependencies)
     registry.discover_framework(framework)
     solver = registry.get_solver(framework)
-    _load_solve_runtime(framework)
+    load_solve_runtime(framework)
     return solver
 
 
-def _load_solve_runtime(framework: str) -> None:
+def load_solve_runtime(framework: str) -> None:
     # Before the memory limit: a library loaded under the limit can fail to reserve its memory,
     # and OpenBLAS then ends the process.
     name = NamedModel.normalise_name(framework, "framework name")

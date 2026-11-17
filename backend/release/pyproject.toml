@@ -56,6 +56,10 @@ POSTGRESQL = "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:Postgresq
 [project.entry-points."tz_ps_composer.network_file_formats"]
 pypsa-netcdf = "tz_ps_files_pypsa:PyPSANetCDF"
 
+[project.entry-points."tz_ps_composer.library_loggers"]
+pypsa = "pypsa"
+linopy = "linopy"
+
 [project.entry-points."tz_ps_composer.frameworks"]
 tz-ps-pypsa = "tz_ps_pypsa:PyPSAFramework"
 
@@ -64,10 +68,6 @@ pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 
 [project.entry-points."tz_ps_composer.solve_runtimes"]
 pypsa = "tz_ps_solver_pypsa.solve"
-
-[project.entry-points."tz_ps_composer.library_loggers"]
-pypsa = "pypsa"
-linopy = "linopy"
 
 [project.entry-points."tz_ps_workflow.steps"]
 workflow = "tz_ps_workflow.steps"

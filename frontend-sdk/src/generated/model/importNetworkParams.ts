@@ -60,10 +60,10 @@ export type ImportNetworkParams = {
    */
   name: string;
   /**
-   * The framework whose reader reads the file, such as `pypsa`.
+   * The file format, such as `pypsa-netcdf`: one that `network_files` in `GET /capabilities` lists with `can_import`.
    * @minLength 1
    */
-  framework: string;
+  format: string;
   /**
    * The first version's title, on one line. A blank title, or one with a line break, is refused with 422 `validation-failed` at `query.title`. Left out, it names the file.
    * @minLength 1

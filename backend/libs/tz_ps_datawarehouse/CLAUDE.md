@@ -154,6 +154,9 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   in `jobs.sqlite` for every other kind. Both read their statements from
   `_import_statements.ImportStatements` and build their models in `_import_records`. On
   PostgreSQL its `warnings` column is JSON text, as on SQLite.
+  The export store follows the same shape (`_export_statements`, `_export_records`), and
+  both statement classes take their claim, start and guard from
+  `_job_statements.JobStatements`.
 - **The warehouse kind chooses the workflow run store and the heartbeat store in the same
   way.** Both kinds read their statements from `_workflow_run_statements.WorkflowRunStatements`
   and build their models in `_workflow_run_records`; each passes in its own dialect's

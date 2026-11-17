@@ -186,6 +186,17 @@ Under any option, the durable workflow splits `_import_staged_file` into a read 
 
 **Decided:** A, by @jdunkerley (13 Nov 2026).
 
+### 12. How frontend-next reads a CSV of timestep labels — **Decided**
+
+Raised by sub-issue 4 (#1949) while building. `frontend/`'s reader (`frontend/src/features/series/csv.ts`) is built on `papaparse` 5.7.0 (with `@types/papaparse` 5.5.2) for delimiter guessing (`,` `;` tab `|`), a decimal-comma heuristic, quoted cells and row-numbered parse errors. `frontend-next/` has no CSV reader and neither package. The label rules on top (`readLabels`, header detection, "Row N repeats x from row M.", `unguardFormula` from `frontend/src/lib/formula-guard.ts`) are plain TypeScript and port as they are.
+
+- **Option A: add `papaparse` and `@types/papaparse` to `frontend-next/`,** pinned as `frontend/` pins them, and port `csv.ts` as it is. The reading rules stay identical to `frontend/`'s (Decision 2 and 3's intent). Costs one runtime dependency; `frontend-next/CLAUDE.md` asks the PR to say why the platform falls short.
+- **Option B: a small reader in `frontend-next/` with no dependency,** covering quotes, BOM, CRLF and a delimiter guess. No new package, but it will not match `frontend/`'s rules exactly, and each difference becomes a Design change.
+
+**Recommendation:** A. Decision 3 asks for `frontend/`'s reading rules, and the series editor will need the same reader when it comes to frontend-next.
+
+**Decided:** A, by @jdunkerley (13 Nov 2026).
+
 ## Changes by package
 
 ### Backend: the import (contract `contracts/openapi/core-api.yaml`, `tz_ps_models`, `tz_ps_datawarehouse`, `tz_ps_durable_runner`, `tz_ps_http`)

@@ -16,12 +16,14 @@ import pytest
 from tz_ps_datawarehouse import (
     AsyncDurableRunStore,
     AsyncExecutorHeartbeatStore,
+    AsyncExportStore,
     AsyncImportStore,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWorkflowRunStore,
     DurableRunStore,
     ExecutorHeartbeatStore,
+    ExportStore,
     ImportStore,
     NetworkWarehouse,
     PostgresqlLimits,
@@ -37,6 +39,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _engine as postgresql_engine_module
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine
+from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import PostgresqlExportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
     PostgresqlExecutorHeartbeatStore,
 )
@@ -55,6 +58,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import 
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
     SyncExecutorHeartbeatStore,
+    SyncExportStore,
     SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
@@ -62,6 +66,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
+    ThreadedExportStore,
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
@@ -623,6 +628,7 @@ _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (WorkflowRunStore, AsyncWorkflowRunStore),
     (ExecutorHeartbeatStore, AsyncExecutorHeartbeatStore),
     (ImportStore, AsyncImportStore),
+    (ExportStore, AsyncExportStore),
 ]
 
 _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
@@ -638,6 +644,9 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (SyncImportStore, ImportStore),
     (ThreadedImportStore, AsyncImportStore),
     (PostgresqlImportStore, AsyncImportStore),
+    (SyncExportStore, ExportStore),
+    (ThreadedExportStore, AsyncExportStore),
+    (PostgresqlExportStore, AsyncExportStore),
     (SyncWorkflowRunStore, WorkflowRunStore),
     (PostgresqlWorkflowRunStore, AsyncWorkflowRunStore),
     (SyncExecutorHeartbeatStore, ExecutorHeartbeatStore),

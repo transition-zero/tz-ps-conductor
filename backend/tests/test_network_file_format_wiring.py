@@ -153,6 +153,26 @@ class _Mistyped:
         return _MistypedFormat
 
 
+class _TraversingFormat(NetworkFileReader):
+    # It subclasses the reader, so only the file extension check leaves it out.
+    format = "traversing-netcdf"
+    framework = "Example"
+    title = "Example"
+    file_extension = "../../etc/passwd"
+    is_self_contained = True
+
+    def read(self, path: Path) -> Any:
+        return path
+
+
+class _Traversing:
+    name = "traversing-netcdf"
+    value = "traversing_pkg:TraversingFormat"
+
+    def load(self) -> object:
+        return _TraversingFormat
+
+
 class _Undescribed:
     name = "undescribed-netcdf"
     value = "undescribed_pkg:UndescribedFormat"
@@ -174,8 +194,8 @@ def _advertise(monkeypatch: pytest.MonkeyPatch, *advertised: Any) -> None:
 
 @pytest.mark.parametrize(
     "advertised",
-    [_Refusing(), _NotAFormat(), _Mistyped(), _Undescribed()],
-    ids=["broken", "not-a-format", "mistyped", "undescribed"],
+    [_Refusing(), _NotAFormat(), _Mistyped(), _Traversing(), _Undescribed()],
+    ids=["broken", "not-a-format", "mistyped", "unsafe-file-extension", "undescribed"],
 )
 def test_a_class_that_is_not_a_usable_format_is_logged_and_left_out(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, advertised: Any

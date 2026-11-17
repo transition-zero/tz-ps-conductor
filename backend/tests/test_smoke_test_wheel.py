@@ -81,7 +81,7 @@ def test_the_smoke_test_checks_the_version_the_wheel_serves(
     # Arrange
     routes = {
         "/": ("text/html", "<html></html>"),
-        "/api/projects": ("application/json", '{"items": [{"name": "_unassigned"}]}'),
+        "/api/projects": ("application/json", '{"items": []}'),
         "/api/version": (
             "application/json",
             json.dumps({"version": served_version, "channel": "nightly"}),
