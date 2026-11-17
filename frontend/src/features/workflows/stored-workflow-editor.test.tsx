@@ -208,7 +208,14 @@ test("the Run dialog starts a run of the stored workflow", async () => {
 	);
 
 	// Assert
-	await waitFor(() => expect(sent).toEqual({ values: {}, up_to: null }));
+	await waitFor(() =>
+		expect(sent).toEqual({
+			values: {},
+			up_to: null,
+			from_run_id: null,
+			from_step_key: null,
+		}),
+	);
 });
 
 test("a run stops after the step the modeller picks", async () => {
@@ -259,6 +266,123 @@ test("a refused run shows the sentence the server gives", async () => {
 		"the workflow already has a run in progress",
 	);
 });
+
+test("a run starts from a step of the run the editor shows", async () => {
+	// Arrange
+	const sent: Array<Record<string, unknown>> = [];
+	await openStored(
+		http.post(
+			"*/projects/:project/workflows/:name/runs",
+			async ({ request }) => {
+				sent.push((await request.json()) as Record<string, unknown>);
+				return HttpResponse.json(workflowRun("run-1"), { status: 202 });
+			},
+		),
+		http.get("*/workflow-runs/:id", () =>
+			HttpResponse.json(
+				workflowRun("run-1", {
+					status: "succeeded",
+					finished_at: "2026-11-20T09:05:00Z",
+				}),
+			),
+		),
+	);
+	await startTheWholeWorkflow();
+	await screen.findByText("Succeeded");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+	await userEvent.selectOptions(
+		within(dialog).getByRole("combobox", { name: "Start from" }),
+		"solve",
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[1]).toMatchObject({
+		from_run_id: "run-1",
+		from_step_key: "solve",
+	});
+});
+
+test("a start from a step is offered for no run that has not ended", async () => {
+	// Arrange
+	await openStored(
+		http.post("*/projects/:project/workflows/:name/runs", () =>
+			HttpResponse.json(workflowRun("run-1"), { status: 202 }),
+		),
+		http.get("*/workflow-runs/:id", () =>
+			HttpResponse.json(workflowRun("run-1")),
+		),
+	);
+
+	// Act
+	await startTheWholeWorkflow();
+	await screen.findByText("Running");
+	await userEvent.click(screen.getByRole("button", { name: "Run" }));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog");
+	expect(
+		within(dialog).queryByRole("combobox", { name: "Start from" }),
+	).toBeNull();
+});
+
+test("a refusal of a start from a step names the step it refused", async () => {
+	// Arrange
+	let starts = 0;
+	await openStored(
+		http.post("*/projects/:project/workflows/:name/runs", () => {
+			starts += 1;
+			if (starts === 1) {
+				return HttpResponse.json(workflowRun("run-1"), { status: 202 });
+			}
+			return problemResponse(
+				422,
+				"step-key-not-found",
+				"the workflow holds no such step",
+			);
+		}),
+		http.get("*/workflow-runs/:id", () =>
+			HttpResponse.json(
+				workflowRun("run-1", {
+					status: "succeeded",
+					finished_at: "2026-11-20T09:05:00Z",
+				}),
+			),
+		),
+	);
+	await startTheWholeWorkflow();
+	await screen.findByText("Succeeded");
+	await userEvent.click(screen.getByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.selectOptions(
+		within(dialog).getByRole("combobox", { name: "Start from" }),
+		"solve",
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+
+	// Assert
+	const refusal = await within(dialog).findByRole("alert");
+	expect(refusal).toHaveTextContent("the workflow holds no such step");
+	expect(refusal).toHaveTextContent("The run starts from solve.");
+});
+
+async function startTheWholeWorkflow(): Promise<void> {
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	await userEvent.click(
+		within(await screen.findByRole("dialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+	// The dialog holds a Run button of its own, so the next read of the page's own Run
+	// button waits for the start to close it.
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
 
 test("a run in flight can be cancelled", async () => {
 	// Arrange

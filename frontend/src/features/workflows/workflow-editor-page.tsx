@@ -200,6 +200,7 @@ export function WorkflowEditorPage({
 						name={name}
 						variables={draft.workflow.variables}
 						stepKeys={listStepKeys(stored.data?.workflow ?? undefined)}
+						earlierRun={runRead.data}
 						open={isRunOpen}
 						onOpenChange={setRunOpen}
 						onStarted={(run) => {
