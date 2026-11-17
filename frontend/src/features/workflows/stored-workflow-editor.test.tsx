@@ -5,11 +5,12 @@ import {
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import {
 	project,
 	storedWorkflow,
+	workflowRun,
 	workflowStepDescription,
 	workflowStepPage,
 } from "#/test/fixtures";
@@ -58,11 +59,13 @@ const FORM = {
 const EDITOR = "/projects/Demo/workflows/raise-gas";
 
 async function openStored(...handlers: Parameters<typeof server.use>) {
+	// A handler a test gives comes first, because the first match answers.
 	server.use(
+		...handlers,
 		getGetProjectMockHandler(project("Demo")),
 		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
 		getGetWorkflowMockHandler(storedWorkflow("raise-gas", "v7", FORM)),
-		...handlers,
+		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "raise-gas"));
 	return await renderWithRouter({ initialLocation: EDITOR });
@@ -151,4 +154,88 @@ test("a save from an out-of-date copy tells the modeller to reload", async () =>
 
 	// Assert
 	expect(await screen.findByText(/Reload it/)).toBeVisible();
+});
+
+test("the Run dialog starts a run of the stored workflow", async () => {
+	// Arrange
+	let sent: unknown;
+	await openStored(
+		http.post(
+			"*/projects/:project/workflows/:name/runs",
+			async ({ request }) => {
+				sent = await request.json();
+				return HttpResponse.json(workflowRun("run-1"), { status: 202 });
+			},
+		),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("dialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual({ values: {}, up_to: null }));
+});
+
+test("a run stops after the step the modeller picks", async () => {
+	// Arrange
+	let sent: { up_to?: unknown } | undefined;
+	await openStored(
+		http.post(
+			"*/projects/:project/workflows/:name/runs",
+			async ({ request }) => {
+				sent = (await request.json()) as { up_to?: unknown };
+				return HttpResponse.json(workflowRun("run-1"), { status: 202 });
+			},
+		),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.selectOptions(
+		within(dialog).getByRole("combobox", { name: "Stop after" }),
+		"solve",
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+
+	// Assert
+	await waitFor(() => expect(sent?.up_to).toBe("solve"));
+});
+
+test("a run in flight can be cancelled", async () => {
+	// Arrange
+	let cancelled = false;
+	await openStored(
+		http.post("*/projects/:project/workflows/:name/runs", () =>
+			HttpResponse.json(workflowRun("run-1"), { status: 202 }),
+		),
+		http.get("*/workflow-runs/:id", () =>
+			HttpResponse.json(workflowRun("run-1")),
+		),
+		http.post("*/workflow-runs/:id/cancel", () => {
+			cancelled = true;
+			return HttpResponse.json(
+				workflowRun("run-1", { is_cancel_requested: true }),
+			);
+		}),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	await userEvent.click(
+		within(await screen.findByRole("dialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel run" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(cancelled).toBe(true));
 });
