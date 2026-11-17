@@ -46,6 +46,9 @@ class ExportSpace:
         self.build_input_handover(export_id).discard()
 
     def discard_objects(self, export_id: str) -> None:
+        # A write a kill left unfinished is listed nowhere, so each key goes by name too.
+        self.discard_file(export_id)
+        self.discard_input(export_id)
         # Read the listing whole first: the loop deletes what the iterator walks.
         prefix = ObjectKey(_build_export_prefix(export_id))
         for key in list(self.object_store.iterate_keys_under(prefix)):

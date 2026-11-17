@@ -398,6 +398,11 @@ import, #1946 (PR #1960), so the two jobs read alike.
   store refused, and the start-up sweep (`discard_ended_export_objects`), which now counts
   a cancelled export as ended. The sweep is what finishes a cancel whose own clean-up
   never ran.
+- **An unfinished write goes with the objects.** A killed export process can leave the
+  write of its file unfinished. No listing shows such a write, so `ObjectStore.discard`
+  deletes it with the key it belongs to, and each clean-up names the export's own keys as
+  well as the keys the listing holds. A failed export keeps nothing for the same reason: it
+  has no file, but it can have an unfinished write of one.
 - **Only an enqueued workflow is cancelled in DBOS.** `DbosExportExecutor.cancel_export`
   cancels the workflow only while it waits in the queue with no recorded step, as
   `DbosImportExecutor.cancel_import` does. A workflow that has run must keep running: its
@@ -486,4 +491,5 @@ import, #1946 (PR #1960), so the two jobs read alike.
 | A finished export is not cancelled | BDD scenario, HTTP: 409 `export-finished`, and its file still downloads |
 | An outcome a cancel refused is dropped, with the file it wrote | `tz_ps_composer` test and the store contract suite on every backend |
 | The start-up sweep finishes a cancel's clean-up | Unit test of the sweep: a cancelled export with a file loses it |
+| A cancel that kills the write leaves no unfinished write | `tz_ps_composer` tests that list the export's directory on disk, and a `tz_ps_local_objectstore` test that a discard deletes the part file a kill left |
 | The export's toast offers Cancel | `frontend` test: Cancel calls the route, and the outcome says the export was cancelled |

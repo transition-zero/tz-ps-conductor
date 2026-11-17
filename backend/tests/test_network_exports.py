@@ -10,7 +10,7 @@ from pathlib import Path
 import pypsa
 import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
-from tz_ps_datawarehouse import NetworkNotFoundError
+from tz_ps_datawarehouse import NetworkNotFoundError, StorageConfig
 from tz_ps_models import (
     ExportFailureReason,
     ExportOutcome,
@@ -24,11 +24,12 @@ from tz_ps_models import (
 from tz_ps_ports import SolveCancellation, SolveCancelledError, SolveError
 from tz_ps_runner import ExportFileRecord
 
+from tests.support.export_objects import write_export_objects
 from tests.support.waits import wait_until
 from tz_ps_composer import Network, NetworkNotSavedError, Project, UnknownExportFormatError
-from tz_ps_composer.dependencies import build_network_exports, get_object_store
+from tz_ps_composer.dependencies import build_network_exports, get_config, get_object_store
 from tz_ps_composer.errors import ExportFinishedError
-from tz_ps_composer.export_space import ExportSpace
+from tz_ps_composer.export_space import EXPORT_PREFIX, ExportSpace
 from tz_ps_composer.network_exports import NetworkExports
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "example_3.nc"
@@ -264,12 +265,39 @@ def _list_objects(export_id: str) -> list[ObjectKey]:
     return list(get_object_store().iterate_keys_under(ObjectKey(f"exports/{export_id}")))
 
 
+def _export_directory(export_id: str) -> Path:
+    return get_config(StorageConfig).object_store_path / EXPORT_PREFIX / export_id
+
+
+def _list_the_directory(export_id: str) -> list[str]:
+    """Reads the disk rather than the store, which never lists a write in flight."""
+    directory = _export_directory(export_id)
+    if not directory.is_dir():
+        return []
+    return sorted(path.name for path in directory.rglob("*") if path.is_file())
+
+
+def _leave_a_part_file(export_id: str) -> None:
+    """What a killed export process leaves where it copied the file: the part file its
+    ``finally`` never deleted."""
+    directory = _export_directory(export_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"file.{'a' * 32}.part").write_bytes(b"half the network file")
+
+
+class _KilledWhileItCopied:
+    def write_file(self, record: ExportFileRecord, cancellation: SolveCancellation) -> None:
+        _leave_a_part_file(record.export_id)
+        raise SolveCancelledError()
+
+
 def test_a_cancelled_export_reads_cancelled_and_leaves_nothing_in_the_object_store(
     exports: NetworkExports, held: _HeldExports, iberia: VersionId
 ) -> None:
     # Arrange
     export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
     exports.mark_running(export_id)
+    write_export_objects(exports.space, export_id)
 
     # Act
     cancelled = exports.cancel(export_id)
@@ -301,9 +329,11 @@ def test_the_outcome_of_a_cancelled_export_is_dropped_with_the_file_it_wrote(
 def test_a_cancelled_export_never_starts_and_its_objects_go(
     exports: NetworkExports, iberia: VersionId
 ) -> None:
+    """A replayed write puts the objects back after the cancel deleted them."""
     # Arrange
     export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
     exports.cancel(export_id)
+    write_export_objects(exports.space, export_id)
 
     # Act
     status = exports.mark_running(export_id)
@@ -327,6 +357,38 @@ def test_a_write_a_cancel_stopped_records_no_outcome_and_leaves_nothing(
     # Assert
     assert outcome is None
     assert _list_objects(export_id) == []
+
+
+def test_a_write_a_cancel_killed_while_it_copied_leaves_no_part_file(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    killed = replace(exports, exporter=_KilledWhileItCopied())
+    export_id = killed.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    killed.mark_running(export_id)
+
+    # Act
+    outcome = killed.write_export_file(export_id)
+
+    # Assert
+    assert outcome is None
+    assert _list_the_directory(export_id) == []
+
+
+def test_a_cancel_of_an_export_killed_while_it_copied_leaves_no_part_file(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    exports.mark_running(export_id)
+    _leave_a_part_file(export_id)
+
+    # Act
+    cancelled = exports.cancel(export_id)
+
+    # Assert
+    assert cancelled.status is ExportStatus.CANCELLED
+    assert _list_the_directory(export_id) == []
 
 
 def test_a_succeeded_export_is_not_cancelled(exports: NetworkExports, iberia: VersionId) -> None:

@@ -170,8 +170,11 @@ class NetworkExports:
         self.exporter.write_file(record, _ExportCancellation(self.store, export_id))
 
     def record_outcome(self, export_id: str, outcome: ExportOutcome) -> None:
-        if self.store.record_outcome(export_id, outcome) is RecordResult.CANCELLED:
-            # The write may have finished before the cancel landed, so its file goes too.
+        """A cancelled export keeps nothing, because its write may have finished before
+        the cancel landed. A failed one keeps nothing either: it has no file, and a
+        killed process can have left an unfinished write of one."""
+        recorded = self.store.record_outcome(export_id, outcome)
+        if recorded is RecordResult.CANCELLED or outcome.file_key is None:
             self.space.discard_objects(export_id)
             return
         self.space.discard_input(export_id)
