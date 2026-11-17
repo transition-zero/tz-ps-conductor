@@ -162,6 +162,7 @@ from tz_ps_composer.dependencies import (
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.measures_backfill import read_measure_status
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_composer.project import run_in_project
 from tz_ps_composer.release import get_release
 from tz_ps_composer.series_csv import WideSeriesCsv
 from tz_ps_composer.series_read import NetworkSeriesRead
@@ -519,13 +520,19 @@ def create_network(
 ) -> schemas.Network:
     # An unregistered framework's component types could not be validated.
     Framework.validate_framework_name(body.framework)
-    owner = projects.get(project)
-    network = Network(name=body.name, framework=body.framework)
-    network.timesteps = body.timesteps
-    network.description = body.description
-    network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
-    network.model.validate_constraints()
-    owner.save_network(network, title="create network", description=_build_request_note(request))
+
+    def save(owner: Project) -> Project:
+        network = Network(name=body.name, framework=body.framework)
+        network.timesteps = body.timesteps
+        network.description = body.description
+        network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
+        network.model.validate_constraints()
+        owner.save_network(
+            network, title="create network", description=_build_request_note(request)
+        )
+        return owner
+
+    owner = run_in_project(projects, project, save)
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
     )

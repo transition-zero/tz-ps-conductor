@@ -42,7 +42,7 @@ def test_seeding_twice_leaves_one_project_with_one_network(
     _seed_afresh(monkeypatch, seeded_root)
 
     assert "already exists" in capsys.readouterr().out
-    names = [project.name for project in Project.list_projects() if not project.is_reserved]
+    names = [project.name for project in Project.list_projects()]
     assert names == [SAMPLE_PROJECT]
     records = Project.get(SAMPLE_PROJECT).list_network_records()
     assert [record.key.name for record in records] == [SAMPLE_NETWORK]

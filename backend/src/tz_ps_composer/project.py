@@ -5,7 +5,8 @@ and staging space. A caller with its own goes through
 from __future__ import annotations
 
 import warnings
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ from tz_ps_datawarehouse import (
     DerivedValuesChange,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    ProjectAlreadyExistsError,
     ProjectNotFoundError,
     SeriesChangeRefusedError,
     SnapshotWeightingsChange,
@@ -152,10 +154,6 @@ class Project:
         return self._record
 
     @property
-    def is_reserved(self) -> bool:
-        return self.name == ""
-
-    @property
     def keeps_history(self) -> bool:
         return self._warehouse.networks.keeps_history
 
@@ -180,16 +178,14 @@ class Project:
         return self.record.updated_at
 
     def update_description(self, text: str) -> None:
-        """Raises ProjectNotFoundError if the project no longer exists, and
-        ReservedProjectError for the reserved unassigned project."""
+        """Raises ProjectNotFoundError if the project no longer exists."""
         self._record = self._warehouse.projects.update(
             ProjectModel(name=self.name, description=text)
         )
 
     def rename(self, new: str, *, description: str | None = None) -> None:
         """``description=None`` keeps the description. Raises ProjectNotFoundError if the
-        project is gone, ProjectAlreadyExistsError if ``new`` is taken, and
-        ReservedProjectError for the reserved unassigned project."""
+        project is gone, ProjectAlreadyExistsError if ``new`` is taken."""
         self._record = self._warehouse.projects.rename(self.name, new, description=description)
         self._name = self._record.project.name
 
@@ -197,7 +193,7 @@ class Project:
         """``cascade`` deletes every network filed under it first; without it, raises
         ProjectHasNetworksError if any are (``delete_network`` removes one). Runs that
         solved those networks keep their records, and their results are no longer
-        readable. Raises ReservedProjectError for the reserved unassigned project."""
+        readable."""
         self._warehouse.projects.delete(self.name, cascade=cascade)
 
     def rename_network(
@@ -407,8 +403,9 @@ class Project:
     ) -> VersionInfo:
         """``version_id`` None copies the current version. The copy holds no results, its
         first version names the source as ``copied_from``, and ``title`` defaults to
-        ``Copy of <name> v<n>``. Raises ProjectNotFoundError for ``to_project`` and
-        NetworkAlreadyExistsError for ``to_name`` there."""
+        ``Copy of <name> v<n>``. Raises ProjectNotFoundError for ``to_project`` other than
+        the empty name, which is created, and NetworkAlreadyExistsError for ``to_name``
+        there."""
         stored = self._warehouse.networks.get_version(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
@@ -416,12 +413,16 @@ class Project:
         copy.clear_results()
         copy.name = to_name
         copy.project_name = to_project
-        return self._warehouse.networks.add(
-            copy,
-            title or f"Copy of {name} v{stored.version.version_number}",
-            description=description,
-            copied_from=CopiedFrom(
-                project=self.name, network=name, version_id=stored.version.version_id
+        return run_in_project(
+            self._projects,
+            to_project,
+            lambda _: self._warehouse.networks.add(
+                copy,
+                title or f"Copy of {name} v{stored.version.version_number}",
+                description=description,
+                copied_from=CopiedFrom(
+                    project=self.name, network=name, version_id=stored.version.version_id
+                ),
             ),
         )
 
@@ -1532,6 +1533,26 @@ def _iterate_ancestry(
 def _build_restore_title(restored: VersionInfo) -> str:
     restoring = f"Restore v{restored.version_number}"
     return f"{restoring}: {restored.title}" if restored.title else restoring
+
+
+def run_in_project[T](projects: ProjectFactory, name: str, call: Callable[[Project], T]) -> T:
+    """Creates the empty name first, since an opening of the warehouse deletes it while it
+    holds no network, and once more when another process's opening deletes it before
+    ``call`` writes there. ``call`` must write nothing when it raises ProjectNotFoundError."""
+    _create_the_project_if_unassigned(projects, name)
+    try:
+        return call(projects.get(name))
+    except ProjectNotFoundError:
+        if name != "":
+            raise
+    _create_the_project_if_unassigned(projects, name)
+    return call(projects.get(name))
+
+
+def _create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> None:
+    if name == "" and not projects.has_project(name):
+        with suppress(ProjectAlreadyExistsError):
+            projects.create(name)
 
 
 @dataclass(frozen=True)
