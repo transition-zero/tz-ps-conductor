@@ -6,7 +6,7 @@ import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRu
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { UndoButton, useUndoHistory } from "#/features/components/undo-history";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
@@ -23,6 +23,7 @@ import {
 	PageHeaderTitle,
 	PageSection,
 } from "#/ui/components/page-header";
+import { Skeleton } from "#/ui/components/skeleton";
 import { DraftVersionBanner } from "./draft-version-banner";
 import { EditorRunStatus, editorRunQueryOptions } from "./editor-run";
 import { RunVersionBanner } from "./run-version-banner";
@@ -192,7 +193,7 @@ export function WorkflowEditorPage({
 					/>
 				</PageHeaderActions>
 			</PageHeader>
-			<PageBody className="overflow-hidden">
+			<PageBody className="lg:overflow-hidden">
 				{isStored && (
 					<RunWorkflowDialog
 						project={project}
@@ -258,12 +259,14 @@ export function WorkflowEditorPage({
 							Add a loop
 						</Button>
 						<p className="font-medium text-sm">Variables</p>
-						<WorkflowVariablesPanel
-							variables={draft.workflow.variables}
-							onChange={(variables: WorkflowVariable[]) =>
-								changeForm({ ...draft.workflow, variables })
-							}
-						/>
+						<Suspense fallback={<Skeleton className="h-8 w-full" />}>
+							<WorkflowVariablesPanel
+								variables={draft.workflow.variables}
+								onChange={(variables: WorkflowVariable[]) =>
+									changeForm({ ...draft.workflow, variables })
+								}
+							/>
+						</Suspense>
 					</PageSection>
 					<PageSection
 						className="min-h-0"
@@ -277,7 +280,7 @@ export function WorkflowEditorPage({
 							</div>
 						}
 					>
-						<div className="min-h-[20rem] flex-1 rounded-md border">
+						<div className="min-h-[20rem] flex-1 rounded-md border lg:min-h-0">
 							<EditorGraph
 								draft={draft}
 								descriptions={descriptions}

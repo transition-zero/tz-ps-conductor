@@ -6,7 +6,7 @@ import {
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import {
 	project,
@@ -80,6 +80,34 @@ test("a stored workflow opens as its graph", async () => {
 	// Assert
 	expect(
 		await screen.findByRole("group", { name: /Solve \(solve\)/ }),
+	).toBeVisible();
+});
+
+test("the editor's first paint names a variable's type by its label", async () => {
+	// Arrange and act
+	await openStored(
+		http.get("*/api/workflow-variable-types", async () => {
+			// The answer is late, so a panel that asked for it itself would still be
+			// waiting at the first paint.
+			await delay(50);
+			return HttpResponse.json({
+				items: [{ name: "NetworkRef", label: "Network" }],
+			});
+		}),
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", "v7", {
+				...FORM,
+				variables: [{ name: "base", type: "NetworkRef" }],
+			}),
+		),
+	);
+
+	// Assert
+	// No wait: the route reads the catalog, so no paint shows the class name.
+	expect(
+		within(screen.getByRole("combobox", { name: /type/ })).getByText(
+			/^Network$/,
+		),
 	).toBeVisible();
 });
 
@@ -289,6 +317,26 @@ test("a refusal on the step alone shows on the node", async () => {
 	expect(
 		await within(panel).findByText(/already in the workflow/),
 	).toBeVisible();
+});
+
+test("a new workflow's first paint holds the variables panel", async () => {
+	// Arrange
+	server.use(
+		http.get("*/api/workflow-variable-types", async () => {
+			await delay(50);
+			return HttpResponse.json({ items: [{ name: "float", label: "Number" }] });
+		}),
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
+	);
+	localStorage.removeItem(draftKey("Demo", "new"));
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Demo/workflows/new" });
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Add a variable" })).toBeVisible();
 });
 
 test("a first save stores the name the modeller gave, and moves the editor to it", async () => {

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import type { WorkflowVariableType } from "@tz-ps-composer/sdk/generated/model/workflowVariableType";
 import { useEffect, useState } from "react";
@@ -57,8 +57,8 @@ export function WorkflowVariablesPanel({
 	variables: readonly WorkflowVariable[];
 	onChange: (variables: WorkflowVariable[]) => void;
 }) {
-	const { data } = useQuery(variableTypesQueryOptions());
-	const types = data?.items ?? [];
+	const { data } = useSuspenseQuery(variableTypesQueryOptions());
+	const types = data.items;
 	// A row keeps its own identity, so a rename does not remount it and lose the focus.
 	const [rows, setRows] = useState<VariableRowState[]>(() =>
 		readRows(variables),
