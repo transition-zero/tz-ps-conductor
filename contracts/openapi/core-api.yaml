@@ -5011,6 +5011,12 @@ paths:
         Every snapshot weighting the network's framework declares, with one value
         for each snapshot. A snapshot weighting is the number of hours one snapshot
         stands for in a solve. A framework that declares none answers none.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
       responses:
         '200':
           description: The weightings, at the version the `ETag` names.
@@ -5020,7 +5026,9 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSnapshotWeightings'}
         '404':
-          description: Project or network not found (`project-not-found`, `network-not-found`).
+          description: |
+            The project, the network or the version was not found
+            (`project-not-found`, `network-not-found`, `version-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
