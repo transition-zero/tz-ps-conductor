@@ -100,7 +100,7 @@ Feature: What this server can do
     When the capabilities are read
     Then the API answers 200
     And the network files list "calliope-netcdf", titled "Calliope NetCDF", for framework "Calliope" with the file extension ".nc"
-    And the network file format "calliope-netcdf" can import and cannot export
+    And the network file format "calliope-netcdf" can import and can export
     And the network files list "calliope-yaml", titled "Calliope model.yaml", for framework "Calliope" with the file extension ".yaml"
     And the network file format "calliope-yaml" cannot import and cannot export
 

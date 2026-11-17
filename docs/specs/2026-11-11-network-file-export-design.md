@@ -322,7 +322,12 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
     answer that Composer gets.
   - As Composer's own text, in a file attribute that Composer owns, as the PyPSA file does
     with `meta`. The import reads the text, and leaves out the `composer_constraints`
-    maths and its `composer_*` lookup inputs.
+    maths and its `composer_*` lookup inputs. It reads the constraints only while the file
+    still applies that maths, because the attribute outlives an edit that removes it.
+- The labels of the timesteps, in the same attribute. Calliope indexes by date, so a label
+  such as `2005-01-01T00:00:00` comes back from a date as `2005-01-01 00:00:00`; the import
+  takes the labels the attribute kept while each one still names the date the file holds.
+  The export refuses, as `INVALID`, a timestep that is not a date at all.
 - The constraint compiler (`compile_constraints`, `build_constraint_math`,
   `build_constraint_data`, `_constraint_maths.py`) and the model build (`_read_model`,
   `solve.py:327-342`) move from `tz_ps_solver_calliope` into `tz_ps_files_calliope`. That
