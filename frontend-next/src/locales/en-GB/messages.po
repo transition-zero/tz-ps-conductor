@@ -707,6 +707,14 @@ msgstr "Give each option a value."
 msgid "Go to Home"
 msgstr "Go to Home"
 
+#: src/ui/pagination.tsx
+msgid "Go to next page"
+msgstr "Go to next page"
+
+#: src/ui/pagination.tsx
+msgid "Go to previous page"
+msgstr "Go to previous page"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Greater than"
 msgstr "Greater than"
@@ -870,6 +878,10 @@ msgstr "Monthly"
 msgid "Months without day {day} use their last day."
 msgstr "Months without day {day} use their last day."
 
+#: src/ui/pagination.tsx
+msgid "More pages"
+msgstr "More pages"
+
 #: src/features/home/new-network-button.tsx
 msgid "More ways to make a network"
 msgstr "More ways to make a network"
@@ -934,6 +946,7 @@ msgid "New project"
 msgstr "New project"
 
 #: src/features/networks/copy-network-picker.tsx
+#: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
 
@@ -1055,6 +1068,10 @@ msgstr "Overview"
 msgid "Page not found"
 msgstr "Page not found"
 
+#: src/ui/pagination.tsx
+msgid "Pagination"
+msgstr "Pagination"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Press Ctrl+Enter to open filter"
 msgstr "Press Ctrl+Enter to open filter"
@@ -1062,6 +1079,10 @@ msgstr "Press Ctrl+Enter to open filter"
 #: src/components/data-grid/locale-text.ts
 msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
+
+#: src/ui/pagination.tsx
+msgid "Previous"
+msgstr "Previous"
 
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/network-destination-fields.tsx
