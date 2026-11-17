@@ -384,6 +384,92 @@ async function startTheWholeWorkflow(): Promise<void> {
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 }
 
+test("a refusal of a start clears when the modeller changes the start", async () => {
+	// Arrange
+	await openStored(
+		http.post("*/projects/:project/workflows/:name/runs", () =>
+			problemResponse(
+				422,
+				"step-key-not-found",
+				"the workflow holds no such step",
+			),
+		),
+		http.get("*/workflow-runs/:id", () =>
+			HttpResponse.json(
+				workflowRun("run-1", {
+					status: "succeeded",
+					finished_at: "2026-11-20T09:05:00Z",
+				}),
+			),
+		),
+	);
+	localStorage.setItem(
+		draftKey("Demo", "raise-gas"),
+		JSON.stringify({ workflow: FORM, layout: {}, baseVersionId: "v7" }),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+	await within(dialog).findByRole("alert");
+
+	// Act
+	await userEvent.selectOptions(
+		within(dialog).getByRole("combobox", { name: "Stop after" }),
+		"solve",
+	);
+
+	// Assert
+	expect(within(dialog).queryByRole("alert")).toBeNull();
+});
+
+test("a start the dialog no longer offers is left out of the run", async () => {
+	// Arrange
+	const sent: Array<Record<string, unknown>> = [];
+	await openStored(
+		http.post(
+			"*/projects/:project/workflows/:name/runs",
+			async ({ request }) => {
+				sent.push((await request.json()) as Record<string, unknown>);
+				// The first start answers a run that has ended, and every later one a run
+				// in flight, so the dialog offers a start and then offers none.
+				const id = sent.length === 1 ? "run-1" : "run-2";
+				return HttpResponse.json(workflowRun(id), { status: 202 });
+			},
+		),
+		http.get("*/workflow-runs/:id", ({ params }) =>
+			HttpResponse.json(
+				params.id === "run-1"
+					? workflowRun("run-1", {
+							status: "succeeded",
+							finished_at: "2026-11-20T09:05:00Z",
+						})
+					: workflowRun("run-2"),
+			),
+		),
+	);
+	await startTheWholeWorkflow();
+	await screen.findByText("Succeeded");
+	await userEvent.click(screen.getByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+	await userEvent.selectOptions(
+		within(dialog).getByRole("combobox", { name: "Start from" }),
+		"solve",
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await screen.findByText("Running");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Run" }));
+	const again = await screen.findByRole("dialog");
+	await userEvent.click(within(again).getByRole("button", { name: "Run" }));
+
+	// Assert
+	// The run in flight offers no start, so the start it sends is no start at all.
+	await waitFor(() => expect(sent).toHaveLength(3));
+	expect(sent[2]).toMatchObject({ from_run_id: null, from_step_key: null });
+});
+
 test("a run in flight can be cancelled", async () => {
 	// Arrange
 	let cancelled = false;
