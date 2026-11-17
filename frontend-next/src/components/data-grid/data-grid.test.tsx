@@ -13,6 +13,7 @@ import {
 	screen,
 	userEvent,
 	waitFor,
+	within,
 } from "@/test/render";
 import { DataGrid, type DataGridColumn, gridEdition } from ".";
 
@@ -599,4 +600,120 @@ test("a column filter speaks the active locale, not AG Grid's English", async ()
 	);
 	expect(popup).toHaveAttribute("placeholder", "Traduit");
 	expect(document.body).not.toHaveTextContent("Contains");
+});
+
+const SORT_COLUMNS: DataGridColumn<Plant>[] = [
+	{ field: "name", headerName: "Name", sortingOrder: ["asc", "desc", null] },
+	{
+		field: "capacity",
+		headerName: "Capacity",
+		sortingOrder: ["desc", "asc", null],
+	},
+];
+
+const rowOrder = () =>
+	screen
+		.getAllByRole("row")
+		.slice(1)
+		.sort(
+			(a, b) =>
+				Number(a.getAttribute("aria-rowindex")) -
+				Number(b.getAttribute("aria-rowindex")),
+		)
+		.map((row) => row.getAttribute("row-id"));
+
+test("a controlled sort shows its arrow and leaves the rows in the order given", async () => {
+	// Arrange
+	const { rerender } = render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={PLANTS}
+			sort={{ colId: "name", direction: "desc" }}
+			onSortChange={() => {}}
+		/>,
+	);
+	const name = await screen.findByRole("columnheader", { name: /^Name/ });
+	expect(name).toHaveAttribute("aria-sort", "descending");
+	expect(rowOrder()).toEqual(["p1", "p2", "p3"]);
+
+	// Act
+	rerender(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={PLANTS}
+			sort={{ colId: "capacity", direction: "asc" }}
+			onSortChange={() => {}}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("columnheader", { name: /^Capacity/ }),
+		).toHaveAttribute("aria-sort", "ascending"),
+	);
+	expect(name).not.toHaveAttribute("aria-sort", "descending");
+	expect(rowOrder()).toEqual(["p1", "p2", "p3"]);
+});
+
+test("under a controlled sort, rows that arrive in a new order show in that order", async () => {
+	// Arrange
+	const { rerender } = render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={PLANTS}
+			sort={{ colId: "capacity", direction: "desc" }}
+			onSortChange={() => {}}
+		/>,
+	);
+	await screen.findByText("Cestas");
+
+	// Act
+	rerender(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={[...PLANTS].reverse()}
+			sort={{ colId: "capacity", direction: "desc" }}
+			onSortChange={() => {}}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() => expect(rowOrder()).toEqual(["p3", "p2", "p1"]));
+});
+
+test("a header click asks for the next step of that column's cycle", async () => {
+	// Arrange
+	const onSortChange = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={PLANTS}
+			sort={{ colId: "name", direction: "desc" }}
+			onSortChange={onSortChange}
+		/>,
+	);
+	const name = await screen.findByRole("columnheader", { name: /^Name/ });
+	const capacity = screen.getByRole("columnheader", { name: /^Capacity/ });
+
+	// Act
+	await userEvent.click(within(name).getByText("Name"));
+	await userEvent.click(within(capacity).getByText("Capacity"));
+
+	// Assert
+	expect(onSortChange.mock.calls).toEqual([
+		[null],
+		[{ colId: "capacity", direction: "desc" }],
+	]);
+	expect(rowOrder()).toEqual(["p1", "p2", "p3"]);
 });
