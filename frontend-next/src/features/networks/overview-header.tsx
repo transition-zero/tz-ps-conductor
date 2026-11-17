@@ -155,7 +155,7 @@ export function OverviewHeader({
 					className="-ms-2"
 				>
 					<h1 className="text-2xl/tight font-semibold tracking-tight">
-						<EditablePreview className="truncate" />
+						<EditablePreview className="truncate whitespace-nowrap" />
 						<EditableInput
 							aria-invalid={titleRefusal !== undefined}
 							aria-describedby={

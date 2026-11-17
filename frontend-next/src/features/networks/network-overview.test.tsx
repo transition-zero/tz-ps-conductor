@@ -199,6 +199,22 @@ test("the Overview shows the network's name, description and actions", async () 
 	).toBeVisible();
 });
 
+test("the title stays on one line, and the description keeps its line breaks", async () => {
+	// Arrange
+	current = { ...current, description: "Twenty zones.\nOne day." };
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const title = await screen.findByRole("button", { name: "zonal" });
+	expect(title).toHaveClass("truncate", "whitespace-nowrap");
+	expect(title).not.toHaveClass("whitespace-pre-line");
+	expect(
+		screen.getByRole("button", { name: /Twenty zones\.\s+One day\./ }),
+	).toHaveClass("whitespace-pre-line");
+});
+
 test("a network without a description says so", async () => {
 	// Arrange
 	current = { ...current, description: "" };
