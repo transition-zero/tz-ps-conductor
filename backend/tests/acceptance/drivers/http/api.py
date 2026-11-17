@@ -35,7 +35,6 @@ class HttpDriver:
         return self._url_tokens[self._framework][component_type]
 
     def _list_every_item(self, path: str, sort: str) -> list[dict[str, Any]]:
-        """Reads every page of a listing that pages."""
         items: list[dict[str, Any]] = []
         while True:
             response = self._send(

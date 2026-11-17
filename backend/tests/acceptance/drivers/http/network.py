@@ -177,12 +177,6 @@ class HttpNetworkDriver(HttpDriver):
         )
         expect(response, httpx.codes.OK)
 
-    def copy(self, to_name: str) -> None:
-        self._start_action()
-        response = self._send("POST", f"{self._network_path()}:copy", json={"name": to_name})
-        expect(response, httpx.codes.CREATED)
-        self._copy_name = to_name
-
     def save(self) -> None:
         raise NotImplementedError(_PYTHON_ONLY)
 
@@ -424,9 +418,9 @@ class HttpNetworkDriver(HttpDriver):
                     f"expected the {weighting} weighting {list(values)}, found {found}"
                 )
 
-    def copy_as(
+    def copy(
         self,
-        to_project: str,
+        to_project: str | None,
         to_name: str,
         version: VersionChoice,
         title: str | None,
@@ -434,7 +428,9 @@ class HttpNetworkDriver(HttpDriver):
     ) -> None:
         self._start_action()
         source = self._choose_version(version)
-        body: dict[str, object] = {"name": to_name, "project": to_project, "version_id": source}
+        body: dict[str, object] = {"name": to_name, "version_id": source}
+        if to_project is not None:
+            body["project"] = to_project
         if title is not None:
             body["title"] = title
         if description:
@@ -445,6 +441,7 @@ class HttpNetworkDriver(HttpDriver):
             return
         expect(response, httpx.codes.CREATED)
         self._copied_from = source
+        self._copy_name = to_name
 
     def has_other_network(
         self, project: str, network: str, framework: str, description: str
@@ -524,7 +521,7 @@ class HttpNetworkDriver(HttpDriver):
         response = self._send("GET", f"{self._network_path()}/versions/{read['version_id']}")
         expect(response, httpx.codes.OK)
         saved = response.json()["created_at"]
-        if _parse_time(read["updated_at"]) != _parse_time(saved):
+        if datetime.fromisoformat(read["updated_at"]) != datetime.fromisoformat(saved):
             raise AssertionError(
                 f"expected the version read last updated when it was saved, at {saved}, found "
                 f"{read['updated_at']}"
@@ -717,10 +714,6 @@ class HttpNetworkDriver(HttpDriver):
         expected = {self._get_url_token(component_type): n for component_type, n in counts.items()}
         if dict(found) != expected:
             raise AssertionError(f"expected {network!r} to count {expected}, found {found}")
-
-
-def _parse_time(text: str) -> datetime:
-    return datetime.fromisoformat(text)
 
 
 def _spell(values: Sequence[float]) -> list[float | str]:

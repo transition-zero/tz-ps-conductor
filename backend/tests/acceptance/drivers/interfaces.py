@@ -121,17 +121,16 @@ class NetworkDriver(Protocol):
 
     def restore_previous_version(self) -> None: ...
 
-    def copy(self, to_name: str) -> None: ...
-
-    def copy_as(
+    def copy(
         self,
-        to_project: str,
+        to_project: str | None,
         to_name: str,
         version: VersionChoice,
         title: str | None,
         description: str,
     ) -> None:
-        """A refusal is kept for ``confirm_refused_as_taken``, not raised."""
+        """None for ``to_project`` is the project of the network the driver holds. A refusal
+        is kept for ``confirm_refused_as_taken``, not raised."""
         ...
 
     def has_other_network(

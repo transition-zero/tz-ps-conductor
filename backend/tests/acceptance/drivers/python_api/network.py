@@ -191,12 +191,6 @@ class PythonNetworkDriver:
         versions = self._get_project().list_versions(self._name)
         self._get_project().restore_version(self._name, versions[-2].version_id)
 
-    def copy(self, to_name: str) -> None:
-        self._start_action()
-        project = self._get_project()
-        project.copy_network(self._name, to_project=project.name, to_name=to_name)
-        self._copy_name = to_name
-
     def save(self) -> None:
         if self._unsaved is None:
             raise AssertionError("expected a network object with unsaved changes, found none")
@@ -359,9 +353,9 @@ class PythonNetworkDriver:
             if found is None or not _match(found, values):
                 raise AssertionError(f"expected the {name} weighting {list(values)}, found {found}")
 
-    def copy_as(
+    def copy(
         self,
-        to_project: str,
+        to_project: str | None,
         to_name: str,
         version: VersionChoice,
         title: str | None,
@@ -369,10 +363,11 @@ class PythonNetworkDriver:
     ) -> None:
         self._start_action()
         source = self._choose_version(version)
+        project = self._get_project()
         try:
-            self._get_project().copy_network(
+            project.copy_network(
                 self._name,
-                to_project=to_project,
+                to_project=project.name if to_project is None else to_project,
                 to_name=to_name,
                 version_id=source,
                 title=title,
@@ -382,6 +377,7 @@ class PythonNetworkDriver:
             self._refusal = refusal
             return
         self._copied_from = source
+        self._copy_name = to_name
 
     def has_other_network(
         self, project: str, network: str, framework: str, description: str

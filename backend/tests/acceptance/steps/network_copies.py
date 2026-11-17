@@ -41,7 +41,7 @@ def _copy_as(
     title: str | None,
     description: str | None,
 ) -> None:
-    dsl.network.copy_as(name, project, version, title, description)
+    dsl.network.copy(name, project, version, title, description)
 
 
 @when(

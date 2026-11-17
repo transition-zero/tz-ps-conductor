@@ -122,9 +122,6 @@ class NetworkDsl:
     def restore_previous_version(self) -> None:
         self._driver.restore_previous_version()
 
-    def copy(self) -> None:
-        self._driver.copy(_COPY)
-
     def save(self) -> None:
         self._driver.save()
 
@@ -177,16 +174,16 @@ class NetworkDsl:
     def confirm_not_refused(self) -> None:
         self._driver.confirm_not_refused()
 
-    def copy_as(
+    def copy(
         self,
-        name: str,
-        project: str | None,
-        version: str,
-        title: str | None,
-        description: str | None,
+        name: str = _COPY,
+        project: str | None = None,
+        version: str = "the network",
+        title: str | None = None,
+        description: str | None = None,
     ) -> None:
-        self._driver.copy_as(
-            self._root.project.find_name(project),
+        self._driver.copy(
+            None if project is None else self._root.project.find_name(project),
             name,
             _VERSIONS[version],
             title,
