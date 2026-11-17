@@ -295,7 +295,9 @@ def _(lifecycle_context: LifecycleContext, step_id: str, parameter: str) -> None
 
 @then(parsers.parse('project "{project}" holds no workflow'))
 def _(lifecycle_context: LifecycleContext, project: str) -> None:
-    listed = _client(lifecycle_context).get(_workflows_url(project))
+    """The stored list, not the list of workflows that runs name: a check that stored one
+    would be in the first and in neither of the others."""
+    listed = _client(lifecycle_context).get(f"/api/projects/{project}/stored-workflows")
 
     assert listed.json()["items"] == []
 

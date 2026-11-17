@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ShellError } from "#/features/shell/shell-error";
-import { ShellNotFound } from "#/features/shell/shell-not-found";
+import { notFoundFrom, ShellNotFound } from "#/features/shell/shell-not-found";
 import { ShellPending } from "#/features/shell/shell-pending";
 import { loadStoredWorkflow } from "#/features/workflows/stored-workflow";
 import { WorkflowEditorPage } from "#/features/workflows/workflow-editor-page";
@@ -8,8 +8,20 @@ import { WorkflowEditorPage } from "#/features/workflows/workflow-editor-page";
 export const Route = createFileRoute(
 	"/_shell/projects/$project/workflows/$name",
 )({
-	loader: ({ context, params }) =>
-		loadStoredWorkflow(context.queryClient, params.project, params.name),
+	loader: async ({ context, params }) => {
+		try {
+			await loadStoredWorkflow(
+				context.queryClient,
+				params.project,
+				params.name,
+			);
+		} catch (error) {
+			throw notFoundFrom(error, {
+				project: params.project,
+				workflow: params.name,
+			});
+		}
+	},
 	component: StoredWorkflowRoute,
 	pendingComponent: ShellPending,
 	errorComponent: ShellError,

@@ -8,6 +8,7 @@ import type { WorkflowStepParameter } from "@tz-ps-composer/sdk/generated/model/
 import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import { Button } from "#/ui/components/button";
+import { FieldError } from "#/ui/components/field";
 import { stepLabel } from "./step-list";
 import { StepValueField } from "./step-value-field";
 import { listNetworkVariables } from "./workflow-variables-panel";
@@ -46,6 +47,7 @@ export function WorkflowNodePanel(props: NodePanelProps) {
 					Remove
 				</Button>
 			</div>
+			<NodeRefusal refusal={props.refusal} node={node} />
 			<NodeControls {...props} node={node} />
 		</div>
 	);
@@ -186,8 +188,26 @@ function titleOf(
 	return `${name} (${node.id})`;
 }
 
-/** The refusal belongs to one node and one of its parameters, so every other field
- * shows none. */
+/** A refusal the builder put on the step and on no parameter belongs to the node itself,
+ * so it shows above the controls rather than on one of them. */
+function NodeRefusal({
+	refusal,
+	node,
+}: {
+	refusal: WorkflowRefusal | undefined;
+	node: WorkflowNode;
+}) {
+	if (
+		refusal === undefined ||
+		node.kind === "finished_when" ||
+		refusal.step_id !== node.id ||
+		refusal.parameter !== null
+	) {
+		return null;
+	}
+	return <FieldError>{refusal.message}</FieldError>;
+}
+
 function readRefusal(
 	refusal: WorkflowRefusal | undefined,
 	stepId: string,

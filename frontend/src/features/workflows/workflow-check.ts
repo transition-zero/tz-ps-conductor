@@ -26,11 +26,20 @@ export function useWorkflowCheck(
 	const [check, setCheck] = useState<WorkflowCheck | undefined>(undefined);
 	const latest = useRef(run);
 	latest.current = run;
+	// Each form gets its own run, and a run that answers after a newer one began is
+	// dropped: the mutations settle in any order, and the newest form is the one on screen.
+	const generation = useRef(0);
 	useEffect(() => {
+		generation.current += 1;
+		const held = generation.current;
 		const timer = setTimeout(() => {
 			latest.current
 				.mutateAsync(form)
-				.then(setCheck)
+				.then((answer) => {
+					if (held === generation.current) {
+						setCheck(answer);
+					}
+				})
 				.catch(() => undefined);
 		}, PAUSE);
 		return () => clearTimeout(timer);
