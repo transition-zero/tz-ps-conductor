@@ -673,7 +673,7 @@ test("a first visit shows how to build a first network, with the header's button
 	expect(
 		screen.getByRole("button", { name: "Import a network" }),
 	).toBeDisabled();
-	expect(screen.getByRole("button", { name: "Blank network" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Blank network" })).toBeEnabled();
 	expect(screen.getByRole("button", { name: "New network" })).toBeVisible();
 	expect(screen.getByRole("button", { name: "New project" })).toBeVisible();
 	for (const name of ["Recent runs", "Projects", "Networks"])

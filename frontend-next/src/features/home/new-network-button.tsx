@@ -20,10 +20,10 @@ export function NewNetworkButton({
 	onCopy?: Select;
 }) {
 	const { t } = useLingui();
-	const disabled = !onBlank || !onImport || !onCopy;
+	const disabled = !onBlank && !onImport && !onCopy;
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
-			<Button disabled={disabled} onClick={onBlank} className="rounded-e-none">
+			<Button disabled={!onBlank} onClick={onBlank} className="rounded-e-none">
 				<PlusIcon />
 				{t`New network`}
 			</Button>
@@ -41,15 +41,15 @@ export function NewNetworkButton({
 					<ChevronDownIcon />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
-					<DropdownMenuItem onClick={onImport}>
+					<DropdownMenuItem disabled={!onImport} onClick={onImport}>
 						<FileUpIcon />
 						{t`Import a network…`}
 					</DropdownMenuItem>
-					<DropdownMenuItem onClick={onBlank}>
+					<DropdownMenuItem disabled={!onBlank} onClick={onBlank}>
 						<PlusIcon />
 						{t`Blank network`}
 					</DropdownMenuItem>
-					<DropdownMenuItem onClick={onCopy}>
+					<DropdownMenuItem disabled={!onCopy} onClick={onCopy}>
 						<CopyIcon />
 						{t`Copy a network…`}
 					</DropdownMenuItem>
