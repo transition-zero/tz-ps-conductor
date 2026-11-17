@@ -45,6 +45,7 @@ interface DatedFile {
 	leftOutLeapDays: number[];
 	finer: boolean;
 	outside: number;
+	offGrid: number;
 }
 
 interface LabelFile {
@@ -436,6 +437,13 @@ function datedLayout(
 			at: mapped,
 		};
 	});
+	const slotTimes = new Set(slots.map((slot) => slot.at));
+	let offGrid = 0;
+	for (const at of pointTimes) {
+		if (!slotTimes.has(at)) {
+			offGrid += 1;
+		}
+	}
 	return {
 		file: {
 			kind: "dated",
@@ -452,6 +460,7 @@ function datedLayout(
 			leftOutLeapDays: [...leftOutLeapDays],
 			finer: step > 0 && axis.step > 0 && step < axis.step,
 			outside,
+			offGrid,
 		},
 		points,
 		pointTimes,
@@ -851,7 +860,8 @@ export function isExactFit(fit: Fit, column: FittedColumn): boolean {
 		file.leftOutLeapDays.length === 0 &&
 		file.missing.length === 0 &&
 		!file.finer &&
-		file.outside === 0
+		file.outside === 0 &&
+		file.offGrid === 0
 	);
 }
 

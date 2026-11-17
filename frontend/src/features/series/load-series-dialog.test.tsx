@@ -567,6 +567,46 @@ test("a file whose times are the network's timesteps shows no fit, and only the 
 	expect(writes[0]?.body).toEqual({ values: [0, 1, 2, 3, 4, 5] });
 });
 
+test("a file whose times fall between the network's timesteps keeps the fit and the file points", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	const halfPast = HOURS.map((hour) => hour.replace(":00", ":30"));
+
+	// Act
+	await choose(
+		dialog,
+		["utc_time,pv", ...halfPast.map((hour, index) => `${hour},${index}`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(
+		dialog.getByRole("region", { name: "Fit to the network's timesteps" }),
+	).toBeInTheDocument();
+});
+
+test("a file with one extra row between timesteps keeps the fit", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	const rows = [...HOURS, "2030-01-01T05:30"];
+
+	// Act
+	await choose(
+		dialog,
+		["utc_time,pv", ...rows.map((hour, index) => `${hour},${index}`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(
+		dialog.getByRole("region", { name: "Fit to the network's timesteps" }),
+	).toBeInTheDocument();
+});
+
 test("a lone numeric column with one value per timestep is read in timestep order", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
