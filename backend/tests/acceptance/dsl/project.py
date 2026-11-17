@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from tests.acceptance.drivers.interfaces import ListingOrder
 from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate, build_snapshots
 from tests.acceptance.support.alias import optional
+from tests.acceptance.support.clock import wait_for_next_second
 from tests.acceptance.support.warehouses import NETWORK, PROJECT, SERIES, WarehouseFromBefore
 
 if TYPE_CHECKING:
@@ -17,6 +20,11 @@ _NETWORK = "baseline"
 _FRAMEWORK = "PyPSA"
 _BUS = "electricity"
 _LOAD = "demand"
+_RENAMED_PROJECT = "renamed"
+LISTING_ORDERS: Mapping[str, ListingOrder] = {
+    "by name": "name",
+    "with the last updated first": "last updated first",
+}
 
 
 def parse_spacing_hours(spacing: str) -> int:
@@ -26,14 +34,31 @@ def parse_spacing_hours(spacing: str) -> int:
 class ProjectDsl:
     def __init__(self, root: Dsl) -> None:
         self._root = root
+        self._project = _PROJECT
+        self._names_before: list[str] = []
+        self._network = _NETWORK
 
     @property
     def name(self) -> str:
-        return self._root.alias(_PROJECT)
+        return self._root.alias(self._project)
+
+    @property
+    def name_before_rename(self) -> str:
+        if not self._names_before:
+            raise ValueError("the scenario renamed no project")
+        return self._names_before[-1]
 
     @property
     def network_name(self) -> str:
-        return _NETWORK
+        """The network the scenario made or last renamed."""
+        return self._network
+
+    def hold_network_name(self, network: str) -> None:
+        self._network = network
+
+    def find_name(self, project: str | None) -> str:
+        """None is the scenario's own project."""
+        return self.name if project is None else self._root.alias(project)
 
     def has_project(self) -> None:
         self._root.drivers.project.has_project(self.name)
@@ -59,46 +84,73 @@ class ProjectDsl:
         spacing: str | None,
         components: Sequence[tuple[str, str, dict[str, object]]],
     ) -> None:
-        hours = parse_spacing_hours(optional(spacing, default="hourly"))
         self.has_project()
+        self._make_network(framework, snapshots, spacing, components)
+
+    def _make_network(
+        self,
+        framework: str,
+        snapshots: int,
+        spacing: str | None,
+        components: Sequence[tuple[str, str, dict[str, object]]],
+    ) -> None:
+        hours = parse_spacing_hours(optional(spacing, default="hourly"))
         labels = build_snapshots(snapshots, hours)
         self._root.drivers.network.has_network(
-            self._root.alias(_PROJECT), _NETWORK, framework, labels, components
+            self.name, self._network, framework, labels, components
         )
         self._root.network.hold_snapshots(snapshots)
         self._root.run.hold_framework(framework)
         self._root.run.hold_snapshots(labels)
 
     def has_network_from_template(self, template: str) -> None:
-        chosen = TEMPLATES[template]
         self.has_project()
-        self._root.drivers.network.has_network_from_template(
-            self._root.alias(_PROJECT), _NETWORK, chosen
-        )
+        self._make_network_from_template(template)
+
+    def _make_network_from_template(self, template: str) -> None:
+        chosen = TEMPLATES[template]
+        self._root.drivers.network.has_network_from_template(self.name, self._network, chosen)
         self._root.run.hold_template(chosen)
         if isinstance(chosen, BuiltTemplate):
             self._root.network.hold_snapshots(chosen.snapshots)
 
     def has_named_project(self, project: str, *, later: bool) -> None:
-        raise NotImplementedError
+        if later:
+            wait_for_next_second()
+        self._root.drivers.project.has_project(self._root.alias(project))
 
     def has_other_network(
         self, project: str | None, network: str, description: str | None, *, later: bool
     ) -> None:
         """None for ``project`` is the scenario's project."""
-        raise NotImplementedError
+        if later:
+            wait_for_next_second()
+        self._root.drivers.network.has_other_network(
+            self.find_name(project), network, _FRAMEWORK, optional(description, default="")
+        )
 
     def remake_network(self, network: str, template: str | None, *, later: bool) -> None:
-        raise NotImplementedError
+        if later:
+            wait_for_next_second()
+        self._network = network
+        if template is None:
+            self._make_network(_FRAMEWORK, 1, None, [])
+            return
+        self._make_network_from_template(template)
 
     def rename(self) -> None:
-        raise NotImplementedError
+        before = self.name
+        self._names_before.append(before)
+        self._project = _RENAMED_PROJECT
+        self._root.drivers.project.rename(before, self.name)
 
     def confirm_listed_order(self, order: str, projects: Sequence[str | None]) -> None:
-        raise NotImplementedError
+        self._root.drivers.project.confirm_listed_order(
+            LISTING_ORDERS[order], [self.find_name(project) for project in projects]
+        )
 
     def confirm_counts(self, project: str | None, networks: int) -> None:
-        raise NotImplementedError
+        self._root.drivers.project.confirm_counts(self.find_name(project), networks)
 
     def has_warehouse_from_before(self, kind: str) -> None:
         self._root.start_own_server(self._root.restore_warehouse(WarehouseFromBefore(kind)))

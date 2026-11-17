@@ -86,6 +86,11 @@ def write_next_run_instruction(control_directory: Path, instruction: Instruction
     os.replace(written, target)
 
 
+def is_next_run_instructed(control_directory: Path) -> bool:
+    """True while an instruction waits for a run to take it."""
+    return (control_directory / _NEXT_RUN).exists()
+
+
 def is_run_instruction_claimed(control_directory: Path, run_id: str) -> bool:
     """True once the run has reached the harness, which a test can wait for before it
     cancels a run told to solve until cancelled."""

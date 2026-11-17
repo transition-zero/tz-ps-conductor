@@ -134,8 +134,10 @@ class NetworkDriver(Protocol):
         """A refusal is kept for ``confirm_refused_as_taken``, not raised."""
         ...
 
-    def has_other_network(self, project: str, network: str, description: str) -> None:
-        """An empty network beside the one the driver holds, which it keeps holding."""
+    def has_other_network(
+        self, project: str, network: str, framework: str, description: str
+    ) -> None:
+        """An empty network. The driver holds it only when it holds no network yet."""
         ...
 
     def describe(self, project: str, network: str, description: str) -> None:

@@ -111,4 +111,8 @@ class ComponentDsl:
         name: str,
         bus: str | None = None,
     ) -> None:
-        raise NotImplementedError
+        held_type = _COMPONENT_TYPES[component_type]
+        located = (self._root.project.find_name(project), network)
+        self._driver.confirm_present(*located, held_type, name)
+        if bus is not None:
+            self._driver.confirm_refers_to(*located, held_type, name, "bus", bus)

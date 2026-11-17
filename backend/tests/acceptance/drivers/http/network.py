@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,6 +24,9 @@ _PYTHON_ONLY = "the http driver has no network object to change before a save"
 _REFUSALS = {httpx.codes.PRECONDITION_FAILED, httpx.codes.UNPROCESSABLE_ENTITY}
 _REFUSED_VALUES = ("invalid-snapshot-weightings", "invalid-network-values")
 _SPELLING_BY_NON_FINITE = {math.inf: "Infinity", -math.inf: "-Infinity"}
+_RENAME_REFUSALS = {httpx.codes.CONFLICT, httpx.codes.PRECONDITION_FAILED}
+_MISSING_VERSION = "no-such-version"
+_SORTS = {"name": "name", "last updated first": "-updated_at"}
 
 
 class HttpNetworkDriver(HttpDriver):
@@ -37,6 +41,8 @@ class HttpNetworkDriver(HttpDriver):
         self._refusal: httpx.Response | None = None
         self._comparison: dict[str, Any] | None = None
         self._slice_warnings: list[str] = []
+        self._copied_from: str | None = None
+        self._read: dict[str, Any] | None = None
 
     def has_network(
         self,
@@ -388,9 +394,10 @@ class HttpNetworkDriver(HttpDriver):
         return weightings
 
     def _list_versions(self) -> list[str]:
-        response = self._send("GET", f"{self._network_path()}/versions")
-        expect(response, httpx.codes.OK)
-        return [version["version_id"] for version in response.json()["items"]]
+        return [
+            version["version_id"]
+            for version in self._list_version_bodies(self._project, self._name)
+        ]
 
     def _list_compared_weightings(self) -> list[dict[str, Any]]:
         if self._comparison is None:
@@ -400,6 +407,7 @@ class HttpNetworkDriver(HttpDriver):
 
     def _start_action(self) -> None:
         self._versions_before = self._list_versions()
+        self._refusal = None
 
     def _expand_all(self, value: float) -> dict[str, list[float]]:
         return {
@@ -424,34 +432,103 @@ class HttpNetworkDriver(HttpDriver):
         title: str | None,
         description: str,
     ) -> None:
-        raise NotImplementedError
+        self._start_action()
+        source = self._choose_version(version)
+        body: dict[str, object] = {"name": to_name, "project": to_project, "version_id": source}
+        if title is not None:
+            body["title"] = title
+        if description:
+            body["description"] = description
+        response = self._send("POST", f"{self._network_path()}:copy", json=body)
+        if response.status_code == httpx.codes.CONFLICT:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.CREATED)
+        self._copied_from = source
 
-    def has_other_network(self, project: str, network: str, description: str) -> None:
-        raise NotImplementedError
+    def has_other_network(
+        self, project: str, network: str, framework: str, description: str
+    ) -> None:
+        body = {"name": network, "framework": framework, "description": description}
+        response = self._send("POST", f"/projects/{project}/networks", json=body)
+        expect(response, httpx.codes.CREATED)
+        if not self._name:
+            self._project, self._name, self._framework = project, network, framework
 
     def describe(self, project: str, network: str, description: str) -> None:
-        raise NotImplementedError
+        self._start_action()
+        is_held = (project, network) == (self._project, self._name)
+        headers = {"If-Match": self._version_read} if is_held and self._version_read else {}
+        response = self._send(
+            "PATCH",
+            f"/projects/{project}/networks/{network}",
+            json={"description": description},
+            headers=headers,
+        )
+        if response.status_code == httpx.codes.PRECONDITION_FAILED:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.OK)
 
     def rename(self, new_name: str) -> None:
-        raise NotImplementedError
+        self._start_action()
+        headers = {} if self._version_read is None else {"If-Match": self._version_read}
+        response = self._send(
+            "PATCH", self._network_path(), json={"name": new_name}, headers=headers
+        )
+        if response.status_code in _RENAME_REFUSALS:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.OK)
+        self._name = new_name
 
     def delete(self) -> None:
-        raise NotImplementedError
+        expect(self._send("DELETE", self._network_path()), httpx.codes.NO_CONTENT)
 
     def read_version(self, version: VersionChoice) -> None:
-        raise NotImplementedError
+        self._start_action()
+        response = self._send(
+            "GET", self._network_path(), params={"version": self._choose_version(version)}
+        )
+        if response.status_code == httpx.codes.NOT_FOUND:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.OK)
+        self._read = response.json()
 
     def confirm_refused_as_taken(self) -> None:
-        raise NotImplementedError
+        self._get_refusal(httpx.codes.CONFLICT, ("network-exists",), "the name is taken")
 
     def confirm_refused_as_missing_version(self) -> None:
-        raise NotImplementedError
+        self._get_refusal(
+            httpx.codes.NOT_FOUND, ("version-not-found",), "the network holds no such version"
+        )
 
     def confirm_version_read_holds(self, component_type: str, name: str, *, held: bool) -> None:
-        raise NotImplementedError
+        read = self._get_read()
+        response = self._send(
+            "GET",
+            f"{self._network_path()}/components/{self._get_url_token(component_type)}",
+            params={"version": read["version_id"]},
+        )
+        expect(response, httpx.codes.OK)
+        names = [component["name"] for component in response.json()["items"]]
+        if (name in names) != held:
+            raise AssertionError(
+                f"expected the version read {'' if held else 'not '}to hold {component_type} "
+                f"{name!r}, found {names}"
+            )
 
     def confirm_version_read_updated_when_saved(self) -> None:
-        raise NotImplementedError
+        read = self._get_read()
+        response = self._send("GET", f"{self._network_path()}/versions/{read['version_id']}")
+        expect(response, httpx.codes.OK)
+        saved = response.json()["created_at"]
+        if _parse_time(read["updated_at"]) != _parse_time(saved):
+            raise AssertionError(
+                f"expected the version read last updated when it was saved, at {saved}, found "
+                f"{read['updated_at']}"
+            )
 
     def confirm_series(
         self,
@@ -460,13 +537,34 @@ class HttpNetworkDriver(HttpDriver):
         key: SeriesKey,
         values: Sequence[float] | None,
     ) -> None:
-        raise NotImplementedError
+        response = self._send("GET", f"/projects/{project}/networks/{network}/series")
+        expect(response, httpx.codes.OK)
+        component_type, component, attribute = key
+        held = response.json()["series"]
+        found = held.get(self._get_url_token(component_type), {}).get(attribute, {}).get(component)
+        if values is None:
+            if found is not None:
+                raise AssertionError(f"expected {network!r} to hold no series {key}, found {found}")
+            return
+        if found is None or not _match([float(value) for value in found], values):
+            raise AssertionError(
+                f"expected {network!r} to hold {key} as {list(values)}, found {found}"
+            )
 
     def confirm_not_solved(self, project: str, network: str) -> None:
-        raise NotImplementedError
+        path = f"/projects/{project}/networks/{network}"
+        read = self._send("GET", path)
+        expect(read, httpx.codes.OK)
+        solved = self._send("GET", f"{path}/versions", params={"solved": True})
+        expect(solved, httpx.codes.OK)
+        found = (read.json()["status"], solved.json()["items"])
+        if found != ("not_run", []):
+            raise AssertionError(
+                f"expected {network!r} not run and holding no solved version, found {found}"
+            )
 
     def confirm_results_readable(self) -> None:
-        raise NotImplementedError
+        expect(self._send("GET", f"{self._network_path()}/results"), httpx.codes.OK)
 
     def confirm_first_version(
         self,
@@ -477,16 +575,44 @@ class HttpNetworkDriver(HttpDriver):
         *,
         copied_from_source: bool,
     ) -> None:
-        raise NotImplementedError
+        first = self._list_version_bodies(project, network)[0]
+        if title is not None and first["title"] != title:
+            raise AssertionError(f"expected the first version titled {title!r}, found {first}")
+        if description is not None and first["description"] != description:
+            raise AssertionError(
+                f"expected the first version described as {description!r}, found {first}"
+            )
+        if copied_from_source:
+            expected = {
+                "project": self._project,
+                "network": self._name,
+                "version_id": self._copied_from,
+            }
+            if first["copied_from"] != expected:
+                raise AssertionError(
+                    f"expected the first version copied from {expected}, found {first}"
+                )
 
     def confirm_later_versions_not_copied(self, project: str, network: str) -> None:
-        raise NotImplementedError
+        later = self._list_version_bodies(project, network)[1:]
+        if not later or any(version["copied_from"] is not None for version in later):
+            raise AssertionError(
+                f"expected later versions of {network!r}, none copied, found {later}"
+            )
 
     def confirm_only_first_version(self, project: str, network: str) -> None:
-        raise NotImplementedError
+        held = self._list_version_bodies(project, network)
+        if len(held) != 1:
+            raise AssertionError(f"expected {network!r} to hold one version, found {held}")
 
     def confirm_description(self, project: str, network: str, description: str) -> None:
-        raise NotImplementedError
+        response = self._send("GET", f"/projects/{project}/networks/{network}")
+        expect(response, httpx.codes.OK)
+        found = response.json()["description"]
+        if found != description:
+            raise AssertionError(
+                f"expected {network!r} described as {description!r}, found {found!r}"
+            )
 
     def confirm_listed(
         self,
@@ -495,30 +621,106 @@ class HttpNetworkDriver(HttpDriver):
         description: str | None,
         counts: Mapping[str, int] | None,
     ) -> None:
-        raise NotImplementedError
+        listed = self._list_project_networks(project).get(network)
+        if listed is None:
+            raise AssertionError(f"expected {project!r} to list {network!r}")
+        if description is not None and listed["description"] != description:
+            raise AssertionError(
+                f"expected {network!r} listed as described {description!r}, found {listed}"
+            )
+        if counts is not None:
+            self._compare_counts(network, listed["component_counts"], counts)
 
     def confirm_not_listed(self, project: str, network: str) -> None:
-        raise NotImplementedError
+        listed = self._list_project_networks(project)
+        if network in listed:
+            raise AssertionError(
+                f"expected {project!r} not to list {network!r}, found {list(listed)}"
+            )
 
     def confirm_counts(self, project: str, network: str, counts: Mapping[str, int]) -> None:
-        raise NotImplementedError
+        response = self._send("GET", f"/projects/{project}/networks/{network}")
+        expect(response, httpx.codes.OK)
+        self._compare_counts(network, response.json()["component_counts"], counts)
 
     def confirm_rename_kept_versions(self, title: str) -> None:
-        raise NotImplementedError
+        held = self._list_version_bodies(self._project, self._name)
+        kept = [version["version_id"] for version in held[:-1]]
+        if kept != self._versions_before or held[-1]["title"] != title:
+            raise AssertionError(
+                f"expected the versions {self._versions_before} and one more titled {title!r}, "
+                f"found {held}"
+            )
 
     def confirm_listed_order(
         self, order: ListingOrder, networks: Sequence[tuple[str, str]]
     ) -> None:
-        raise NotImplementedError
+        projects = {project for project, _ in networks}
+        listed = [
+            (summary["project"], summary["name"])
+            for summary in self._list_every_item("/networks", _SORTS[order])
+            if summary["project"] in projects
+        ]
+        if listed != list(networks):
+            raise AssertionError(
+                f"expected the networks listed as {list(networks)}, found {listed}"
+            )
 
     def confirm_listed_snapshots(self, project: str, network: str, count: int) -> None:
-        raise NotImplementedError
+        found = self._find_listed_network(project, network)["snapshot_count"]
+        if found != count:
+            raise AssertionError(
+                f"expected {network!r} listed with {count} snapshots, found {found}"
+            )
 
     def confirm_listed_status(self, project: str, network: str, status: str) -> None:
-        raise NotImplementedError
+        found = self._find_listed_network(project, network)["status"]
+        if found != status:
+            raise AssertionError(f"expected {network!r} listed as {status!r}, found {found!r}")
 
     def confirm_listed_unfinished_run(self, project: str, network: str, status: str | None) -> None:
-        raise NotImplementedError
+        found = self._find_listed_network(project, network)["unfinished_run_status"]
+        if found != status:
+            raise AssertionError(
+                f"expected {network!r} listed with the unfinished run {status!r}, found {found!r}"
+            )
+
+    def _choose_version(self, version: VersionChoice) -> str:
+        if version == "missing":
+            return _MISSING_VERSION
+        held = self._list_versions()
+        if version == "first":
+            return held[0]
+        if version == "before last change":
+            return held[-2]
+        return held[-1]
+
+    def _get_read(self) -> dict[str, Any]:
+        if self._read is None:
+            raise AssertionError("expected a version read, found none")
+        return self._read
+
+    def _list_version_bodies(self, project: str, network: str) -> list[dict[str, Any]]:
+        response = self._send("GET", f"/projects/{project}/networks/{network}/versions")
+        expect(response, httpx.codes.OK)
+        versions: list[dict[str, Any]] = response.json()["items"]
+        return versions
+
+    def _list_project_networks(self, project: str) -> dict[str, dict[str, Any]]:
+        response = self._send("GET", f"/projects/{project}/networks")
+        expect(response, httpx.codes.OK)
+        return {network["name"]: network for network in response.json()["items"]}
+
+    def _compare_counts(
+        self, network: str, found: Mapping[str, int], counts: Mapping[str, int]
+    ) -> None:
+        expected = {self._get_url_token(component_type): n for component_type, n in counts.items()}
+        if dict(found) != expected:
+            raise AssertionError(f"expected {network!r} to count {expected}, found {found}")
+
+
+def _parse_time(text: str) -> datetime:
+    return datetime.fromisoformat(text)
 
 
 def _spell(values: Sequence[float]) -> list[float | str]:

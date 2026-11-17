@@ -12,16 +12,20 @@ from tz_ps_models import (
     OBJECTIVE,
     DerivedValue,
     JobStatus,
+    NetworkStatus,
     RunValuesQuery,
+    StoredVersionInput,
 )
 from tz_ps_models.errors import InvalidSnapshotWeightingsError
 from tz_ps_testing.solver_harness import (
     Instruction,
     SolveUntilCancelled,
+    is_next_run_instructed,
     is_run_instruction_claimed,
     write_next_run_instruction,
 )
 
+from tests.acceptance.drivers.python_api.listing import find_network_summary
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -39,7 +43,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tz_ps_expressions import Cells
-    from tz_ps_models import DerivedValueResult
+    from tz_ps_models import DerivedValueResult, VersionId
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
@@ -55,6 +59,7 @@ class PythonRunDriver:
         self._network = ""
         self._run: SolveRun | None = None
         self._refusal: InvalidSnapshotWeightingsError | None = None
+        self._runs: list[SolveRun] = []
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -87,6 +92,7 @@ class PythonRunDriver:
         write_next_run_instruction(self._solver_harness, self._instruction)
         try:
             self._run = self._project.get_network(network).solve(params=dict(params))
+            self._runs.append(self._run)
         except InvalidSnapshotWeightingsError as refusal:
             self._refusal = refusal
         finally:
@@ -308,28 +314,110 @@ class PythonRunDriver:
         return self._project.get_results(self._network)
 
     def cancel_first(self) -> None:
-        raise NotImplementedError
+        self._get_first_run().cancel()
 
     def wait_until_solving(self) -> None:
-        raise NotImplementedError
+        run = self._run
+        if run is None:
+            raise AssertionError("expected a run of the network, found none")
+
+        def is_solving() -> bool:
+            if run.find_outcome() is not None:
+                raise AssertionError(
+                    f"expected the run to start solving, found {run.find_outcome()}"
+                )
+            return run.get_status() is JobStatus.RUNNING and not is_next_run_instructed(
+                self._solver_harness
+            )
+
+        wait_until(is_solving, f"the run of {self._network!r} to start solving")
 
     def confirm_first_cancelled(self) -> None:
-        raise NotImplementedError
+        run = self._get_first_run()
+        wait_until(lambda: run.find_outcome() is not None, f"the first run of {self._network!r}")
+        status = run.get_status()
+        if status is not JobStatus.CANCELLED:
+            raise AssertionError(
+                f"expected the first run to be cancelled, found {status}: {run.find_outcome()}"
+            )
 
     def confirm_found_only_the_saved_version(self, finding: VersionFinding) -> None:
-        raise NotImplementedError
+        saved, solved = self._read_run_versions()
+        project = self._get_project()
+        if finding == "solved":
+            versions = project.list_versions(self._network, solved=True)
+        elif finding == "succeeded":
+            versions = project.list_versions(self._network, status=NetworkStatus.SUCCEEDED)
+        elif finding == "by run":
+            versions = project.list_versions(self._network, run_id=self._get_run().run_id)
+        else:
+            versions = project.list_versions(self._network, parent_version_id=solved)
+        found = [version.version_id for version in versions]
+        if found != [saved]:
+            raise AssertionError(
+                f"expected the versions found {finding} to be only {saved}, found {found}"
+            )
 
     def confirm_unsolved_versions_name_no_run(self) -> None:
-        raise NotImplementedError
+        saved, _ = self._read_run_versions()
+        project = self._get_project()
+        expected = [
+            version.version_id
+            for version in project.list_versions(self._network)
+            if version.version_id != saved
+        ]
+        unsolved = project.list_versions(self._network, solved=False)
+        found = [version.version_id for version in unsolved]
+        if found != expected or any(version.authoring_run_id for version in unsolved):
+            raise AssertionError(
+                f"expected the unsolved versions {expected}, none naming a run, found {unsolved}"
+            )
 
     def confirm_no_failed_solved_version(self) -> None:
-        raise NotImplementedError
+        found = self._get_project().list_versions(
+            self._network, solved=True, status=NetworkStatus.FAILED
+        )
+        if found:
+            raise AssertionError(f"expected no solved version that failed, found {found}")
 
     def confirm_listed_as_updated_by_run(self) -> None:
-        raise NotImplementedError
+        saved, _ = self._read_run_versions()
+        project = self._get_project()
+        (version,) = [
+            held for held in project.list_versions(self._network) if held.version_id == saved
+        ]
+        listed = find_network_summary(project.name, self._network)
+        if listed.updated_at != version.created_at:
+            raise AssertionError(
+                f"expected the network listed as last updated at {version.created_at}, found "
+                f"{listed.updated_at}"
+            )
 
     def confirm_runs_listed(self, project: str, network: str | None, runs: Sequence[int]) -> None:
-        raise NotImplementedError
+        raise NotImplementedError("the library lists no runs")
+
+    def _get_first_run(self) -> SolveRun:
+        if not self._runs:
+            raise AssertionError("expected a run of the network, found none")
+        return self._runs[0]
+
+    def _get_project(self) -> Project:
+        if self._project is None:
+            raise AssertionError("expected a solved network, found none")
+        return self._project
+
+    def _read_run_versions(self) -> tuple[VersionId, VersionId]:
+        """The version the run saved, and the version it solved."""
+        run = self._get_run()
+        record = run.runner.get_run(run.run_id)
+        if record.output_version_id is None or not isinstance(record.input, StoredVersionInput):
+            raise AssertionError(
+                f"expected the run to solve a stored version and save one, found {record}"
+            )
+        solved = record.input.network.version_id
+        if solved is None:
+            raise AssertionError(f"expected the run to name the version it solved, found {record}")
+        return record.output_version_id, solved
 
 
 def _read_series(network: Network, component_type: str, name: str, attribute: str) -> list[float]:

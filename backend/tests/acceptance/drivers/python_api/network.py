@@ -6,20 +6,28 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
-from tz_ps_datawarehouse import VersionConflictError
-from tz_ps_models import CustomConstraint
+from tz_ps_datawarehouse import (
+    NetworkAlreadyExistsError,
+    VersionConflictError,
+    VersionNotFoundError,
+)
+from tz_ps_models import CopiedFrom, CustomConstraint, NetworkOrder, NetworkStatus, VersionId
 from tz_ps_models.errors import (
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
     PartYearInvestmentWarning,
 )
 
+from tests.acceptance.drivers.python_api.listing import (
+    find_network_summary,
+    list_network_summaries,
+)
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
-    from tz_ps_models import VersionId, VersionInfo
+    from tz_ps_models import NetworkRecord, VersionInfo
 
     from tests.acceptance.drivers.interfaces import (
         ListingOrder,
@@ -31,6 +39,8 @@ if TYPE_CHECKING:
     from tz_ps_composer.version_comparison import VersionComparison, WeightingSummary
 
 _TITLE = "acceptance"
+_MISSING_VERSION = "no-such-version"
+_ORDERS = {"name": NetworkOrder.NAME, "last updated first": NetworkOrder.LAST_UPDATED_FIRST}
 
 
 class PythonNetworkDriver:
@@ -44,12 +54,12 @@ class PythonNetworkDriver:
         self._series: dict[SeriesKey, tuple[float, ...]] = {}
         self._versions_before: list[VersionInfo] = []
         self._version_read: VersionId | None = None
-        self._refusal: (
-            InvalidSnapshotWeightingsError | InvalidNetworkValuesError | VersionConflictError | None
-        ) = None
+        self._refusal: Exception | None = None
         self._comparison: VersionComparison | None = None
         self._unsaved: Network | None = None
         self._slice_warnings: list[str] = []
+        self._copied_from: VersionId | None = None
+        self._read: NetworkRecord | None = None
 
     def has_network(
         self,
@@ -319,6 +329,7 @@ class PythonNetworkDriver:
 
     def _start_action(self) -> None:
         self._versions_before = self._list_versions()
+        self._refusal = None
 
     def _update_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
         self._get_project().update_snapshot_weightings(
@@ -356,34 +367,99 @@ class PythonNetworkDriver:
         title: str | None,
         description: str,
     ) -> None:
-        raise NotImplementedError
+        self._start_action()
+        source = self._choose_version(version)
+        try:
+            self._get_project().copy_network(
+                self._name,
+                to_project=to_project,
+                to_name=to_name,
+                version_id=source,
+                title=title,
+                description=description,
+            )
+        except NetworkAlreadyExistsError as refusal:
+            self._refusal = refusal
+            return
+        self._copied_from = source
 
-    def has_other_network(self, project: str, network: str, description: str) -> None:
-        raise NotImplementedError
+    def has_other_network(
+        self, project: str, network: str, framework: str, description: str
+    ) -> None:
+        built = Network(network, framework)
+        built.description = description
+        holder = Project.get(project)
+        holder.save_network(built, title=_TITLE)
+        if self._project is None:
+            self._project, self._name = holder, network
 
     def describe(self, project: str, network: str, description: str) -> None:
-        raise NotImplementedError
+        self._start_action()
+        is_held = (project, network) == (self._get_project().name, self._name)
+        holder = Project.get(project)
+        built = holder.get_network(network)
+        built.description = description
+        try:
+            holder.save_network(
+                built,
+                title=_TITLE,
+                expected_version_id=self._version_read if is_held else None,
+            )
+        except VersionConflictError as refusal:
+            self._refusal = refusal
 
     def rename(self, new_name: str) -> None:
-        raise NotImplementedError
+        self._start_action()
+        try:
+            self._get_project().rename_network(
+                self._name, new_name, expected_version_id=self._version_read
+            )
+        except (NetworkAlreadyExistsError, VersionConflictError) as refusal:
+            self._refusal = refusal
+            return
+        self._name = new_name
 
     def delete(self) -> None:
-        raise NotImplementedError
+        self._get_project().delete_network(self._name)
 
     def read_version(self, version: VersionChoice) -> None:
-        raise NotImplementedError
+        self._start_action()
+        try:
+            self._read = self._get_project().get_network_record(
+                self._name, version_id=self._choose_version(version)
+            )
+        except VersionNotFoundError as refusal:
+            self._refusal = refusal
 
     def confirm_refused_as_taken(self) -> None:
-        raise NotImplementedError
+        if not isinstance(self._refusal, NetworkAlreadyExistsError):
+            raise AssertionError(f"expected the name refused as taken, found {self._refusal!r}")
 
     def confirm_refused_as_missing_version(self) -> None:
-        raise NotImplementedError
+        if not isinstance(self._refusal, VersionNotFoundError):
+            raise AssertionError(f"expected no such version, found {self._refusal!r}")
 
     def confirm_version_read_holds(self, component_type: str, name: str, *, held: bool) -> None:
-        raise NotImplementedError
+        network = self._get_project().get_network(
+            self._name, version_id=self._get_read().version.version_id
+        )
+        if (network.find_component(component_type, name) is not None) != held:
+            names = [component.name for component in network.list_components(component_type)]
+            raise AssertionError(
+                f"expected the version read {'' if held else 'not '}to hold {component_type} "
+                f"{name!r}, found {names}"
+            )
 
     def confirm_version_read_updated_when_saved(self) -> None:
-        raise NotImplementedError
+        read = self._get_read().version
+        (saved,) = [
+            version for version in self._list_versions() if version.version_id == read.version_id
+        ]
+        if read.created_at != saved.created_at:
+            raise AssertionError(
+                f"expected the version read last updated when it was saved, at "
+                f"{saved.created_at}, found {read.created_at}"
+            )
 
     def confirm_series(
         self,
@@ -392,13 +468,32 @@ class PythonNetworkDriver:
         key: SeriesKey,
         values: Sequence[float] | None,
     ) -> None:
-        raise NotImplementedError
+        component_type, component, attribute = key
+        found = Project.get(project).get_network(network).find_component(component_type, component)
+        held = None if found is None else getattr(found, attribute)
+        series = None if held is None or np.ndim(held) == 0 else np.asarray(held, dtype=float)
+        if values is None:
+            if series is not None:
+                raise AssertionError(f"expected {network!r} to hold no series {key}, found {held}")
+            return
+        if series is None or not _match(series.tolist(), values):
+            raise AssertionError(
+                f"expected {network!r} to hold {key} as {list(values)}, found {held}"
+            )
 
     def confirm_not_solved(self, project: str, network: str) -> None:
-        raise NotImplementedError
+        holder = Project.get(project)
+        found = (
+            holder.get_network_record(network).version.status,
+            holder.list_versions(network, solved=True),
+        )
+        if found != (NetworkStatus.NOT_RUN, []):
+            raise AssertionError(
+                f"expected {network!r} not run and holding no solved version, found {found}"
+            )
 
     def confirm_results_readable(self) -> None:
-        raise NotImplementedError
+        self._get_project().get_results(self._name)
 
     def confirm_first_version(
         self,
@@ -409,16 +504,42 @@ class PythonNetworkDriver:
         *,
         copied_from_source: bool,
     ) -> None:
-        raise NotImplementedError
+        first = Project.get(project).list_versions(network)[0]
+        if title is not None and first.title != title:
+            raise AssertionError(f"expected the first version titled {title!r}, found {first}")
+        if description is not None and first.description != description:
+            raise AssertionError(
+                f"expected the first version described as {description!r}, found {first}"
+            )
+        if copied_from_source:
+            expected = CopiedFrom(
+                project=self._get_project().name,
+                network=self._name,
+                version_id=self._get_copied_from(),
+            )
+            if first.copied_from != expected:
+                raise AssertionError(
+                    f"expected the first version copied from {expected}, found {first}"
+                )
 
     def confirm_later_versions_not_copied(self, project: str, network: str) -> None:
-        raise NotImplementedError
+        later = Project.get(project).list_versions(network)[1:]
+        if not later or any(version.copied_from is not None for version in later):
+            raise AssertionError(
+                f"expected later versions of {network!r}, none copied, found {later}"
+            )
 
     def confirm_only_first_version(self, project: str, network: str) -> None:
-        raise NotImplementedError
+        held = Project.get(project).list_versions(network)
+        if len(held) != 1:
+            raise AssertionError(f"expected {network!r} to hold one version, found {held}")
 
     def confirm_description(self, project: str, network: str, description: str) -> None:
-        raise NotImplementedError
+        found = Project.get(project).get_network_record(network).description
+        if found != description:
+            raise AssertionError(
+                f"expected {network!r} described as {description!r}, found {found!r}"
+            )
 
     def confirm_listed(
         self,
@@ -427,30 +548,94 @@ class PythonNetworkDriver:
         description: str | None,
         counts: Mapping[str, int] | None,
     ) -> None:
-        raise NotImplementedError
+        listed = _list_project_networks(project).get(network)
+        if listed is None:
+            raise AssertionError(f"expected {project!r} to list {network!r}")
+        if description is not None and listed.description != description:
+            raise AssertionError(
+                f"expected {network!r} listed as described {description!r}, found {listed}"
+            )
+        if counts is not None:
+            _compare_counts(network, listed.component_counts, counts)
 
     def confirm_not_listed(self, project: str, network: str) -> None:
-        raise NotImplementedError
+        listed = _list_project_networks(project)
+        if network in listed:
+            raise AssertionError(
+                f"expected {project!r} not to list {network!r}, found {list(listed)}"
+            )
 
     def confirm_counts(self, project: str, network: str, counts: Mapping[str, int]) -> None:
-        raise NotImplementedError
+        _compare_counts(
+            network, Project.get(project).get_network_record(network).component_counts, counts
+        )
 
     def confirm_rename_kept_versions(self, title: str) -> None:
-        raise NotImplementedError
+        held = self._list_versions()
+        kept = [version.version_id for version in held[:-1]]
+        before = [version.version_id for version in self._versions_before]
+        if kept != before or held[-1].title != title:
+            raise AssertionError(
+                f"expected the versions {before} and one more titled {title!r}, found {held}"
+            )
 
     def confirm_listed_order(
         self, order: ListingOrder, networks: Sequence[tuple[str, str]]
     ) -> None:
-        raise NotImplementedError
+        projects = {project for project, _ in networks}
+        listed = [
+            (summary.key.project, summary.key.name)
+            for summary in list_network_summaries(_ORDERS[order])
+            if summary.key.project in projects
+        ]
+        if listed != list(networks):
+            raise AssertionError(
+                f"expected the networks listed as {list(networks)}, found {listed}"
+            )
 
     def confirm_listed_snapshots(self, project: str, network: str, count: int) -> None:
-        raise NotImplementedError
+        found = find_network_summary(project, network).snapshot_count
+        if found != count:
+            raise AssertionError(
+                f"expected {network!r} listed with {count} snapshots, found {found}"
+            )
 
     def confirm_listed_status(self, project: str, network: str, status: str) -> None:
-        raise NotImplementedError
+        found = find_network_summary(project, network).status
+        if found != status:
+            raise AssertionError(f"expected {network!r} listed as {status!r}, found {found!r}")
 
     def confirm_listed_unfinished_run(self, project: str, network: str, status: str | None) -> None:
-        raise NotImplementedError
+        raise NotImplementedError("the library's network summary holds no unfinished run")
+
+    def _choose_version(self, version: VersionChoice) -> VersionId:
+        if version == "missing":
+            return VersionId(_MISSING_VERSION)
+        held = [held.version_id for held in self._list_versions()]
+        if version == "first":
+            return held[0]
+        if version == "before last change":
+            return held[-2]
+        return held[-1]
+
+    def _get_read(self) -> NetworkRecord:
+        if self._read is None:
+            raise AssertionError("expected a version read, found none")
+        return self._read
+
+    def _get_copied_from(self) -> VersionId:
+        if self._copied_from is None:
+            raise AssertionError("expected a copy of the network, found none")
+        return self._copied_from
+
+
+def _list_project_networks(project: str) -> dict[str, NetworkRecord]:
+    return {record.key.name: record for record in Project.get(project).list_network_records()}
+
+
+def _compare_counts(network: str, found: Mapping[str, int], counts: Mapping[str, int]) -> None:
+    if dict(found) != dict(counts):
+        raise AssertionError(f"expected {network!r} to count {dict(counts)}, found {found}")
 
 
 def _match(found: Sequence[float], expected: Sequence[float]) -> bool:

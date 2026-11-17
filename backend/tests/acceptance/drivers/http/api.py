@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _IMPORT_ENDED = {"succeeded", "failed"}
+_PAGE_LIMIT = 200
 
 
 class HttpDriver:
@@ -32,6 +33,27 @@ class HttpDriver:
                 for summary in response.json()["items"]
             }
         return self._url_tokens[self._framework][component_type]
+
+    def _list_every_item(self, path: str, sort: str) -> list[dict[str, Any]]:
+        """Reads every page of a listing that pages."""
+        items: list[dict[str, Any]] = []
+        while True:
+            response = self._send(
+                "GET", path, params={"sort": sort, "limit": _PAGE_LIMIT, "offset": len(items)}
+            )
+            expect(response, httpx.codes.OK)
+            page = response.json()
+            items.extend(page["items"])
+            if not page["items"] or len(items) >= page["total"]:
+                return items
+
+    def _find_listed_network(self, project: str, network: str) -> dict[str, Any]:
+        for summary in self._list_every_item("/networks", "name"):
+            if (summary["project"], summary["name"]) == (project, network):
+                return summary
+        raise AssertionError(
+            f"expected every project's networks to list {network!r} of {project!r}"
+        )
 
     def _import_file(
         self, project: str, network: str, framework: str, path: Path
