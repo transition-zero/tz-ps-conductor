@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from tz_ps_models import DerivedValueResult
     from tz_ps_runner import SolveRun
 
-    from tests.acceptance.drivers.interfaces import SeriesKey
+    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
     from tz_ps_composer import Network
 
 
@@ -306,6 +306,30 @@ class PythonRunDriver:
             raise AssertionError("expected a solved network, found none")
         self._get_run()
         return self._project.get_results(self._network)
+
+    def cancel_first(self) -> None:
+        raise NotImplementedError
+
+    def wait_until_solving(self) -> None:
+        raise NotImplementedError
+
+    def confirm_first_cancelled(self) -> None:
+        raise NotImplementedError
+
+    def confirm_found_only_the_saved_version(self, finding: VersionFinding) -> None:
+        raise NotImplementedError
+
+    def confirm_unsolved_versions_name_no_run(self) -> None:
+        raise NotImplementedError
+
+    def confirm_no_failed_solved_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_as_updated_by_run(self) -> None:
+        raise NotImplementedError
+
+    def confirm_runs_listed(self, project: str, network: str | None, runs: Sequence[int]) -> None:
+        raise NotImplementedError
 
 
 def _read_series(network: Network, component_type: str, name: str, attribute: str) -> list[float]:

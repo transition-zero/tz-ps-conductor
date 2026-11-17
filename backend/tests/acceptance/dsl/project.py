@@ -79,6 +79,27 @@ class ProjectDsl:
         if isinstance(chosen, BuiltTemplate):
             self._root.network.hold_snapshots(chosen.snapshots)
 
+    def has_named_project(self, project: str, *, later: bool) -> None:
+        raise NotImplementedError
+
+    def has_other_network(
+        self, project: str | None, network: str, description: str | None, *, later: bool
+    ) -> None:
+        """None for ``project`` is the scenario's project."""
+        raise NotImplementedError
+
+    def remake_network(self, network: str, template: str | None, *, later: bool) -> None:
+        raise NotImplementedError
+
+    def rename(self) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_order(self, order: str, projects: Sequence[str | None]) -> None:
+        raise NotImplementedError
+
+    def confirm_counts(self, project: str | None, networks: int) -> None:
+        raise NotImplementedError
+
     def has_warehouse_from_before(self, kind: str) -> None:
         self._root.start_own_server(self._root.restore_warehouse(WarehouseFromBefore(kind)))
         self._root.drivers.network.has_network_from_before(PROJECT, NETWORK, SERIES)

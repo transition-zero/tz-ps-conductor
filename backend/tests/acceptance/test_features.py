@@ -3,6 +3,12 @@ from pytest_bdd import scenarios
 # Must be a star-import: it is what carries each step's generated fixture into this
 # module. A plain `import` runs the steps module but binds nothing.
 from tests.acceptance.steps.component_renames import *  # noqa: F401, F403
+from tests.acceptance.steps.last_updated import *  # noqa: F401, F403
+from tests.acceptance.steps.network_component_counts import *  # noqa: F401, F403
+from tests.acceptance.steps.network_copies import *  # noqa: F401, F403
+from tests.acceptance.steps.network_descriptions import *  # noqa: F401, F403
+from tests.acceptance.steps.network_renames import *  # noqa: F401, F403
+from tests.acceptance.steps.network_versions import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_snapshot_weighting_import import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_weighted_solve import *  # noqa: F401, F403
 from tests.acceptance.steps.run_submission import *  # noqa: F401, F403

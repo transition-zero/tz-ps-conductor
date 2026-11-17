@@ -75,7 +75,9 @@ class RunDsl:
     def hold_snapshots(self, snapshots: Sequence[str]) -> None:
         self._snapshots = snapshots
 
-    def solve(self) -> None:
+    def solve(self, *, later: bool = False) -> None:
+        if later:
+            raise NotImplementedError
         self._driver.solve(*self._build_submission())
 
     def _build_submission(self) -> tuple[str, str, str, Mapping[str, JsonValue]]:
@@ -110,6 +112,33 @@ class RunDsl:
 
     def confirm_cancelled(self) -> None:
         self._driver.confirm_cancelled()
+
+    def wait_until_solving(self) -> None:
+        raise NotImplementedError
+
+    def cancel_first(self) -> None:
+        raise NotImplementedError
+
+    def confirm_first_cancelled(self) -> None:
+        raise NotImplementedError
+
+    def confirm_found_only_the_saved_version(self, finding: str) -> None:
+        raise NotImplementedError
+
+    def confirm_unsolved_versions_name_no_run(self) -> None:
+        raise NotImplementedError
+
+    def confirm_no_failed_solved_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_as_updated_by_run(self) -> None:
+        raise NotImplementedError
+
+    def confirm_runs_listed(
+        self, runs: str, network: str | None = None, *, old_project: bool = False
+    ) -> None:
+        """None for ``network`` lists every run of the project."""
+        raise NotImplementedError
 
     def confirm_objective_matches_reference(
         self, template: str, constraints: Sequence[str] = ()

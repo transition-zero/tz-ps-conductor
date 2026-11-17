@@ -156,3 +156,102 @@ class NetworkDsl:
 
     def confirm_not_refused(self) -> None:
         self._driver.confirm_not_refused()
+
+    def copy_as(
+        self,
+        name: str,
+        project: str | None,
+        version: str,
+        title: str | None,
+        description: str | None,
+    ) -> None:
+        raise NotImplementedError
+
+    def describe(
+        self,
+        description: str,
+        network: str | None = None,
+        project: str | None = None,
+        *,
+        later: bool = False,
+    ) -> None:
+        raise NotImplementedError
+
+    def rename(self, new_name: str) -> None:
+        raise NotImplementedError
+
+    def delete(self) -> None:
+        raise NotImplementedError
+
+    def read_version(self, version: str) -> None:
+        raise NotImplementedError
+
+    def confirm_version_read_holds(self, component_type: str, name: str, *, held: bool) -> None:
+        raise NotImplementedError
+
+    def confirm_version_read_refused(self) -> None:
+        raise NotImplementedError
+
+    def confirm_version_read_updated_when_saved(self) -> None:
+        raise NotImplementedError
+
+    def confirm_copy_refused(self, reason: str) -> None:
+        raise NotImplementedError
+
+    def confirm_rename_refused(self, reason: str) -> None:
+        raise NotImplementedError
+
+    def confirm_demand(
+        self, load: str, network: str, project: str | None, values: Sequence[float] | None
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_not_solved(self, network: str, project: str | None) -> None:
+        raise NotImplementedError
+
+    def confirm_results_readable(self) -> None:
+        raise NotImplementedError
+
+    def confirm_first_version_titled(self, network: str, project: str | None, title: str) -> None:
+        raise NotImplementedError
+
+    def confirm_first_version_described(
+        self, network: str, project: str | None, description: str
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_first_version_copied(self, network: str, project: str | None) -> None:
+        raise NotImplementedError
+
+    def confirm_later_versions_not_copied(self, network: str, project: str | None) -> None:
+        raise NotImplementedError
+
+    def confirm_only_first_version(self, network: str, project: str | None) -> None:
+        raise NotImplementedError
+
+    def confirm_description(self, network: str, project: str | None, description: str) -> None:
+        raise NotImplementedError
+
+    def confirm_listed(self, network: str, description: str | None, counts: str | None) -> None:
+        raise NotImplementedError
+
+    def confirm_not_listed(self, network: str) -> None:
+        raise NotImplementedError
+
+    def confirm_counts(self, network: str, counts: str) -> None:
+        raise NotImplementedError
+
+    def confirm_rename_kept_versions(self, network: str, title: str) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_order(self, order: str, networks: Sequence[tuple[str | None, str]]) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_snapshots(self, network: str, count: int) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_status(self, network: str, status: str) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_unfinished_run(self, network: str, status: str | None) -> None:
+        raise NotImplementedError

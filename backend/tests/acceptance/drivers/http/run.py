@@ -29,7 +29,7 @@ from tests.support.waits import wait_until
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.acceptance.drivers.interfaces import SeriesKey
+    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
 
 _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
@@ -339,6 +339,30 @@ class HttpRunDriver(HttpDriver):
                 f"found {values!r}"
             )
         return [float(value) for value in values]
+
+    def cancel_first(self) -> None:
+        raise NotImplementedError
+
+    def wait_until_solving(self) -> None:
+        raise NotImplementedError
+
+    def confirm_first_cancelled(self) -> None:
+        raise NotImplementedError
+
+    def confirm_found_only_the_saved_version(self, finding: VersionFinding) -> None:
+        raise NotImplementedError
+
+    def confirm_unsolved_versions_name_no_run(self) -> None:
+        raise NotImplementedError
+
+    def confirm_no_failed_solved_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_as_updated_by_run(self) -> None:
+        raise NotImplementedError
+
+    def confirm_runs_listed(self, project: str, network: str | None, runs: Sequence[int]) -> None:
+        raise NotImplementedError
 
 
 def _is_refused_weighting(response: httpx.Response) -> bool:

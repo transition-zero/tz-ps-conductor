@@ -21,7 +21,12 @@ from tz_ps_composer.dependencies import discover_frameworks
 if TYPE_CHECKING:
     from tz_ps_models import VersionId, VersionInfo
 
-    from tests.acceptance.drivers.interfaces import SeriesKey, Weighting
+    from tests.acceptance.drivers.interfaces import (
+        ListingOrder,
+        SeriesKey,
+        VersionChoice,
+        Weighting,
+    )
     from tests.acceptance.dsl.templates import NetworkTemplate
     from tz_ps_composer.version_comparison import VersionComparison, WeightingSummary
 
@@ -342,6 +347,110 @@ class PythonNetworkDriver:
             found = held.get(name)
             if found is None or not _match(found, values):
                 raise AssertionError(f"expected the {name} weighting {list(values)}, found {found}")
+
+    def copy_as(
+        self,
+        to_project: str,
+        to_name: str,
+        version: VersionChoice,
+        title: str | None,
+        description: str,
+    ) -> None:
+        raise NotImplementedError
+
+    def has_other_network(self, project: str, network: str, description: str) -> None:
+        raise NotImplementedError
+
+    def describe(self, project: str, network: str, description: str) -> None:
+        raise NotImplementedError
+
+    def rename(self, new_name: str) -> None:
+        raise NotImplementedError
+
+    def delete(self) -> None:
+        raise NotImplementedError
+
+    def read_version(self, version: VersionChoice) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_as_taken(self) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_as_missing_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_version_read_holds(self, component_type: str, name: str, *, held: bool) -> None:
+        raise NotImplementedError
+
+    def confirm_version_read_updated_when_saved(self) -> None:
+        raise NotImplementedError
+
+    def confirm_series(
+        self,
+        project: str,
+        network: str,
+        key: SeriesKey,
+        values: Sequence[float] | None,
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_not_solved(self, project: str, network: str) -> None:
+        raise NotImplementedError
+
+    def confirm_results_readable(self) -> None:
+        raise NotImplementedError
+
+    def confirm_first_version(
+        self,
+        project: str,
+        network: str,
+        title: str | None,
+        description: str | None,
+        *,
+        copied_from_source: bool,
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_later_versions_not_copied(self, project: str, network: str) -> None:
+        raise NotImplementedError
+
+    def confirm_only_first_version(self, project: str, network: str) -> None:
+        raise NotImplementedError
+
+    def confirm_description(self, project: str, network: str, description: str) -> None:
+        raise NotImplementedError
+
+    def confirm_listed(
+        self,
+        project: str,
+        network: str,
+        description: str | None,
+        counts: Mapping[str, int] | None,
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_not_listed(self, project: str, network: str) -> None:
+        raise NotImplementedError
+
+    def confirm_counts(self, project: str, network: str, counts: Mapping[str, int]) -> None:
+        raise NotImplementedError
+
+    def confirm_rename_kept_versions(self, title: str) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_order(
+        self, order: ListingOrder, networks: Sequence[tuple[str, str]]
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_snapshots(self, project: str, network: str, count: int) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_status(self, project: str, network: str, status: str) -> None:
+        raise NotImplementedError
+
+    def confirm_listed_unfinished_run(self, project: str, network: str, status: str | None) -> None:
+        raise NotImplementedError
 
 
 def _match(found: Sequence[float], expected: Sequence[float]) -> bool:

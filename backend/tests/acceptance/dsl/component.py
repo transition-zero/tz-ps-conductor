@@ -102,3 +102,13 @@ class ComponentDsl:
     def confirm_refused(self, reason: str) -> None:
         """``reason`` is the modeller's words, such as ``the name is taken``."""
         self._driver.confirm_refused(_REFUSALS[reason])
+
+    def confirm_present_in(
+        self,
+        network: str,
+        project: str | None,
+        component_type: str,
+        name: str,
+        bus: str | None = None,
+    ) -> None:
+        raise NotImplementedError
