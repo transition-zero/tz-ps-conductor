@@ -37,7 +37,7 @@ Read it for behaviour; nothing is ported from it. `frontend/src/features/network
 - **Compare versions,** the per-row Changes button and the copies count.
 - **Drafts:** no Draft badge, row or history row until drafts exist.
 - **Move to project,** which waits for #1145.
-- **Calliope-specific rows and capacity.** Ideas are drawn in mockup 9; nothing is decided.
+- **Calliope capacity.** Mockup 9 draws ideas for it; none is decided. The component rows for any framework are decision 17's: one row per declared type.
 
 ## Screenshots
 
@@ -60,7 +60,7 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
 | 6. Loading skeletons for each card, and a card whose read failed (decision 12). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/loading.png?raw=true" alt="Mockup: loading and error" width="420"> |
 | 7. Just imported: the Imported tile with the values left out (decision 11). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/imported.png?raw=true" alt="Mockup: just imported" width="420"> |
 | 8. Rename in place, and the header's ⋯ menu, dark (decisions 9, 10). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/menu-edit.png?raw=true" alt="Mockup: rename and menu" width="420"> |
-| 9. **Ideas only:** a Calliope network (nodes, techs, tech nodes; no global constraints; capacity limits). Not decided. | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/calliope.png?raw=true" alt="Mockup: Calliope ideas" width="420"> |
+| 9. A Calliope network: one component row per declared type (nodes, techs, tech nodes), as decision 17 settles; no global constraints. Its capacity limits are **ideas only**, not decided. | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/calliope.png?raw=true" alt="Mockup: Calliope ideas" width="420"> |
 | 10. The Snapshots link: Edit time axis, prefilled with the current axis (decision 5). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/edit-axis.png?raw=true" alt="Mockup: edit time axis" width="420"> |
 | 11. The Snapshots link when series are held: why it cannot replace, the series in the way, and Slice to a range. | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/axis-slice.png?raw=true" alt="Mockup: slice to a range" width="420"> |
 | 12. The Weightings link: Edit snapshot weightings, with Weight by spacing. | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/set-weightings.png?raw=true" alt="Mockup: set weightings" width="420"> |
@@ -224,4 +224,4 @@ Every test renders through the Overview route with the SDK's MSW handlers. Every
 | A Weightings write refreshes the row and the Version row | dialog test with the caches populated |
 | An import opens the network with the Imported tile, from the dialog and from the background toast's Open; the tile shows every warning and the dropped-warnings notice; × dismisses it and a reload does not bring it back; a tile for another network is ignored | import dialog tests through to the Overview |
 | A card whose read fails shows the problem's detail and Try again, and the rest still renders | Overview test with one failing handler |
-| Decisions 13–17, once settled | a test for each answer |
+| Decisions 13–17 | a test for each answer |

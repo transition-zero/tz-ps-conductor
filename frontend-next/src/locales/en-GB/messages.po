@@ -564,6 +564,14 @@ msgstr "Drop a .nc file here"
 msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
 
+#: src/ui/editable.tsx
+msgid "Edit"
+msgstr "Edit"
+
+#: src/ui/editable.tsx
+msgid "Edit {label}"
+msgstr "Edit {label}"
+
 #: src/features/home/start-cards.tsx
 msgid "Empty network"
 msgstr "Empty network"

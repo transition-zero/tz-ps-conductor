@@ -1,4 +1,5 @@
 import { mergeProps } from "@base-ui/react/merge-props";
+import { useLingui } from "@lingui/react/macro";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { PencilIcon } from "@/ui/icons";
@@ -12,6 +13,9 @@ type EditableContextValue = {
 	placeholder?: string;
 	label?: string;
 	previewRef: React.RefObject<HTMLElement | null>;
+	rootRef: React.RefObject<HTMLDivElement | null>;
+	editorRef: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
+	reopened: React.RefObject<boolean>;
 	multiline: React.RefObject<boolean>;
 	start: () => void;
 	cancel: (refocus: boolean) => void;
@@ -58,6 +62,9 @@ function Editable({
 	const [draft, setDraft] = React.useState<string | null>(null);
 	const [pending, setPending] = React.useState<string>();
 	const pressedInside = React.useRef(false);
+	const rootRef = React.useRef<HTMLDivElement>(null);
+	const editorRef = React.useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+	const reopened = React.useRef(false);
 	const refocusPreview = React.useRef(false);
 	const previewRef = React.useRef<HTMLElement>(null);
 	const multiline = React.useRef(false);
@@ -95,6 +102,7 @@ function Editable({
 			await onSubmit(trimmed);
 			setDraft(null);
 		} catch {
+			reopened.current = true;
 			setDraft(next);
 			setEditing(true);
 		} finally {
@@ -117,6 +125,9 @@ function Editable({
 		placeholder,
 		label,
 		previewRef,
+		rootRef,
+		editorRef,
+		reopened,
 		multiline,
 		start,
 		cancel,
@@ -126,6 +137,7 @@ function Editable({
 	return (
 		<EditableContext.Provider value={context}>
 			<div
+				ref={rootRef}
 				data-slot="editable"
 				data-editing={editing ? "" : undefined}
 				data-readonly={readOnly ? "" : undefined}
@@ -137,13 +149,21 @@ function Editable({
 						// editor's blur names no target; the press says it stayed inside.
 						onPointerDown: () => {
 							pressedInside.current = true;
-							window.addEventListener(
-								"pointerup",
-								() => {
-									pressedInside.current = false;
-								},
-								{ once: true, capture: true },
-							);
+							const release = () => {
+								window.removeEventListener("pointerup", release, true);
+								window.removeEventListener("pointercancel", release, true);
+								pressedInside.current = false;
+								// A press on text takes focus to the body, and nothing would
+								// then save the open editor.
+								const editor = editorRef.current;
+								if (
+									editor &&
+									!rootRef.current?.contains(document.activeElement)
+								)
+									editor.focus();
+							};
+							window.addEventListener("pointerup", release, true);
+							window.addEventListener("pointercancel", release, true);
 						},
 						onBlur: (event) => {
 							if (!editing || pressedInside.current) return;
@@ -168,7 +188,9 @@ function EditablePreview({
 }: Omit<React.ComponentProps<"button">, "ref"> & {
 	ref?: React.Ref<HTMLElement>;
 }) {
-	const { shown, editing, readOnly, placeholder, previewRef, start } =
+	const { t } = useLingui();
+	const describedBy = React.useId();
+	const { shown, editing, readOnly, placeholder, label, previewRef, start } =
 		useEditable();
 	if (editing) return null;
 	const text = shown === "" ? placeholder : shown;
@@ -199,7 +221,10 @@ function EditablePreview({
 				"relative block max-w-full border-transparent pe-8 text-start transition-colors outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
 				className,
 			)}
-			{...mergeProps<"button">({ onClick: start }, props)}
+			{...mergeProps<"button">(
+				{ onClick: start, "aria-describedby": describedBy },
+				props,
+			)}
 			ref={refs}
 		>
 			{text}
@@ -207,6 +232,9 @@ function EditablePreview({
 				aria-hidden
 				className="absolute end-2 top-[calc(0.5lh-0.5rem)] size-4 text-muted-foreground opacity-0 transition-opacity group-hover/editable:opacity-100 group-focus-within/editable:opacity-100"
 			/>
+			<span id={describedBy} hidden>
+				{label === undefined ? t`Edit` : t`Edit ${label}`}
+			</span>
 		</button>
 	);
 }
@@ -222,14 +250,32 @@ function useEditorProps<E extends HTMLInputElement | HTMLTextAreaElement>(
 		cancel,
 		submit,
 		multiline: kind,
+		rootRef,
+		editorRef,
+		reopened,
 	} = useEditable();
 	const ref = React.useRef<E>(null);
 	React.useEffect(() => {
 		if (!editing) return;
 		kind.current = multiline;
-		ref.current?.focus();
-		ref.current?.select();
-	}, [editing, kind, multiline]);
+		editorRef.current = ref.current;
+		const wasReopened = reopened.current;
+		reopened.current = false;
+		const focus = document.activeElement;
+		// A refused save reopens the editor; it must not take focus from wherever the
+		// person has gone since.
+		if (
+			!wasReopened ||
+			focus === document.body ||
+			rootRef.current?.contains(focus)
+		) {
+			ref.current?.focus();
+			ref.current?.select();
+		}
+		return () => {
+			editorRef.current = null;
+		};
+	}, [editing, kind, multiline, editorRef, reopened, rootRef]);
 	return {
 		editing,
 		ref,
@@ -238,7 +284,8 @@ function useEditorProps<E extends HTMLInputElement | HTMLTextAreaElement>(
 			"aria-label": label,
 			onChange: (event: React.ChangeEvent<E>) => setDraft(event.target.value),
 			onKeyDown: (event: React.KeyboardEvent<E>) => {
-				if (event.nativeEvent.isComposing) return;
+				// Safari reports a composing IME's Enter by keyCode 229 alone.
+				if (event.nativeEvent.isComposing || event.keyCode === 229) return;
 				if (event.key === "Escape") {
 					event.preventDefault();
 					cancel(true);

@@ -49,6 +49,7 @@ function Title({
 				{multiline ? <EditableTextarea /> : <EditableInput />}
 			</h1>
 			<button type="button">Elsewhere</button>
+			<p>Names are unique within a project.</p>
 		</Editable>
 	);
 }
@@ -144,6 +145,117 @@ test("a press inside the Editable that takes no focus does not save the draft", 
 	// Assert
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aurelia!");
 	expect(sent).toEqual([]);
+});
+
+test("a press on text inside the Editable hands focus back to the editor, so leaving later saves once", async () => {
+	// Arrange
+	const sent: string[] = [];
+	renderWithQuery(
+		<>
+			<Title sent={sent} />
+			<button type="button">Outside</button>
+		</>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	const input = screen.getByRole("textbox", { name: "Name" });
+	await userEvent.type(input, "!");
+
+	// Act
+	fireEvent.pointerDown(screen.getByText("Names are unique within a project."));
+	act(() => input.blur());
+	fireEvent.pointerUp(window);
+
+	// Assert
+	expect(input).toHaveFocus();
+	await userEvent.click(screen.getByRole("button", { name: "Outside" }));
+	expect(sent).toEqual(["Aurelia!"]);
+});
+
+test("a cancelled press inside the Editable also hands focus back to the editor", async () => {
+	// Arrange
+	renderWithQuery(<Title />);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	const input = screen.getByRole("textbox", { name: "Name" });
+
+	// Act
+	fireEvent.pointerDown(screen.getByText("Names are unique within a project."));
+	act(() => input.blur());
+	fireEvent.pointerCancel(window);
+
+	// Assert
+	expect(input).toHaveFocus();
+});
+
+test("Enter while an IME composes, as Safari reports it, saves nothing", async () => {
+	// Arrange
+	const sent: string[] = [];
+	renderWithQuery(<Title sent={sent} />);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	const input = screen.getByRole("textbox", { name: "Name" });
+	await userEvent.type(input, "!");
+
+	// Act
+	fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+
+	// Assert
+	expect(input).toBeInTheDocument();
+	expect(sent).toEqual([]);
+});
+
+test("the preview is named by its value and described by its action", () => {
+	// Act
+	renderWithQuery(<Title />);
+
+	// Assert
+	expect(
+		screen.getByRole("button", { name: "Aurelia" }),
+	).toHaveAccessibleDescription("Edit Name");
+	expect(screen.getByRole("heading", { name: "Aurelia" })).toBeVisible();
+});
+
+function Twin({
+	label,
+	answer,
+}: {
+	label: string;
+	answer: ReturnType<typeof deferred>;
+}) {
+	return (
+		<Editable value={label} aria-label={label} onSubmit={() => answer.promise}>
+			<EditablePreview />
+			<EditableInput />
+		</Editable>
+	);
+}
+
+test("a refused save reopens with its draft but does not take focus from where the person went", async () => {
+	// Arrange
+	const first = deferred();
+	const second = deferred();
+	renderWithQuery(
+		<>
+			<Twin label="Aurelia" answer={first} />
+			<Twin label="Borealis" answer={second} />
+		</>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Aurelia" }),
+		" v2{Enter}",
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Borealis" }));
+	const other = screen.getByRole("textbox", { name: "Borealis" });
+	await userEvent.type(other, " v3");
+
+	// Act
+	await act(async () => first.settle(false));
+
+	// Assert
+	expect(screen.getByRole("textbox", { name: "Aurelia" })).toHaveValue(
+		"Aurelia v2",
+	);
+	expect(other).toHaveFocus();
+	expect(other).toHaveValue("Borealis v3");
 });
 
 test("Escape restores the value and saves nothing", async () => {
@@ -382,6 +494,9 @@ test("a controlled editor asked to open while a save is pending waits, and sends
 	// Assert
 	expect(whilePending).toBeNull();
 	expect(sent).toEqual(["Aurelia v2"]);
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"Aurelia v2",
+	);
 });
 
 test("a controlled Editable opens and closes with its editing prop, and reports each change", async () => {
