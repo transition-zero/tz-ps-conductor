@@ -45,7 +45,7 @@ def read_kept_timesteps(held: Any, written: tuple[str, ...]) -> tuple[str, ...]:
         return written
     labels = tuple(str(label) for label in kept)
     pairs = zip(labels, written, strict=True)
-    if any(not _name_the_same_date(label, date) for label, date in pairs):
+    if any(not _is_the_same_date(label, date) for label, date in pairs):
         return written
     return labels
 
@@ -60,7 +60,7 @@ def _read_quietly(held: Any, key: str) -> Any:
     return composer.get(key) if isinstance(composer, Mapping) else None
 
 
-def _name_the_same_date(label: str, date: str) -> bool:
+def _is_the_same_date(label: str, date: str) -> bool:
     try:
         return normalise_timestep(pd.Timestamp(label)) == date
     except ValueError:
