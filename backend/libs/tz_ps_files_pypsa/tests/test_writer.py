@@ -8,7 +8,7 @@ import pypsa
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
 from tz_ps_files_pypsa import PyPSANetCDF
-from tz_ps_models import Framework, NetworkModel
+from tz_ps_models import ComponentKey, Framework, NetworkFileWarning, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 
 _HOURS = ("2024-01-01 00:00:00", "2024-01-01 01:00:00", "2024-01-01 02:00:00")
@@ -226,7 +226,7 @@ def test_a_new_import_of_the_file_gives_back_each_timestep_as_written(
     [pytest.param((), id="no timesteps"), pytest.param(("now",), id="one timestep named now")],
 )
 def test_a_new_import_of_the_file_of_a_network_without_series_gives_the_same_timesteps(
-    tmp_path: Path, timesteps: tuple[str, ...]
+    tmp_path: Path, timesteps: tuple[str, ...], caplog: pytest.LogCaptureFixture
 ) -> None:
     # Arrange
     path = tmp_path / "island.nc"
@@ -234,7 +234,34 @@ def test_a_new_import_of_the_file_of_a_network_without_series_gives_the_same_tim
     PyPSANetCDF().write(NetworkModel.model_validate(document), path)
 
     # Act
-    imported = _import_again(path)
+    with caplog.at_level("WARNING"):
+        imported = _import_again(path)
 
     # Assert
     assert imported == NetworkModel.model_validate(document)
+    assert [
+        warning
+        for record in caplog.records
+        if (warning := NetworkFileWarning.find_in_log_record(record)) is not None
+    ] == []
+
+
+def test_a_new_import_reads_the_snapshot_a_person_set_in_the_file_of_a_network_without_timesteps(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = tmp_path / "island.nc"
+    PyPSANetCDF().write(NetworkModel.model_validate(_build_document_without_series(())), path)
+    edited = pypsa.Network(path)
+    edited.set_snapshots(["2030"])
+    edited.loads_t.p_set["demand"] = [175.0]
+    edited.export_to_netcdf(str(path))
+
+    # Act
+    imported = _import_again(path)
+
+    # Assert
+    assert imported.timesteps == ("2030",)
+    demand = imported.find_component(ComponentKey(name="demand", component_type="Load"))
+    assert demand is not None
+    assert demand.find_value("p_set") == 175.0
