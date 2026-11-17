@@ -54,7 +54,7 @@
  */
 
 export interface CopiedFrom {
-  /** The source's project, `_unassigned` for the reserved project. */
+  /** The source's project, `_unassigned` for the unassigned project. */
   project: string;
   network: string;
   version_id: string;

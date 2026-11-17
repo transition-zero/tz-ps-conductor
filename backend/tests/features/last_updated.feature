@@ -72,11 +72,9 @@ Feature: Listing networks and projects by when they were last updated
     Then the API answers 200
     And the network was updated when version "second" was recorded
 
-  # Listing first creates _unassigned, which would otherwise be created by the last listing.
   Scenario: A project whose network was saved last lists first
     Given a running API against an empty versioned warehouse
-    When the projects are listed
-    And network "loose" is created in "_unassigned" on the "pypsa" framework
+    When network "loose" is created in "_unassigned" on the "pypsa" framework
     And the clock passes a whole second
     And project "quiet" is created
     And the clock passes a whole second

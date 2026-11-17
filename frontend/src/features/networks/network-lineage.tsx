@@ -10,7 +10,6 @@ import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { shortId } from "#/lib/short-id";
 
 // A copy's first version names its source; the listing is oldest first.
@@ -52,7 +51,7 @@ function CopiedFromLine({ source }: { source: CopiedFrom }) {
 				params={{ project: source.project, name: source.network }}
 				className="text-foreground underline-offset-4 hover:underline"
 			>
-				{projectLabel(source.project)} / {source.network} {label}
+				{source.project} / {source.network} {label}
 			</Link>
 		</span>
 	);

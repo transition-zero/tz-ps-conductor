@@ -34,7 +34,6 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { ProjectActions } from "./project-actions";
-import { isReservedProject, projectLabel } from "./reserved-project";
 
 export async function loadProjectPage(
 	queryClient: QueryClient,
@@ -65,7 +64,6 @@ export function ProjectPage({ project }: { project: string }) {
 		getListNetworksSuspenseQueryOptions(project),
 	);
 	const updateProject = useUpdateProject();
-	const reserved = isReservedProject(project);
 
 	const describe = async (description: string) => {
 		try {
@@ -87,27 +85,23 @@ export function ProjectPage({ project }: { project: string }) {
 		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading>
-					<PageHeaderTitle>{projectLabel(project)}</PageHeaderTitle>
-					{!reserved && (
-						<PageHeaderSubtitle>
-							<EditableText
-								value={record.description ?? ""}
-								label="Description"
-								placeholder="No description"
-								commit={describe}
-							/>
-						</PageHeaderSubtitle>
-					)}
+					<PageHeaderTitle>{project}</PageHeaderTitle>
+					<PageHeaderSubtitle>
+						<EditableText
+							value={record.description ?? ""}
+							label="Description"
+							placeholder="No description"
+							commit={describe}
+						/>
+					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
 					<ImportNetworkButton project={project} />
 					<NewNetworkButton project={project} />
-					{!reserved && (
-						<ProjectActions
-							project={project}
-							networkCount={networks.items.length}
-						/>
-					)}
+					<ProjectActions
+						project={project}
+						networkCount={networks.items.length}
+					/>
 				</PageHeaderActions>
 			</PageHeader>
 			<NetworksGrid project={project} networks={networks.items} />
