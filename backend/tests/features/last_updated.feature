@@ -94,6 +94,8 @@ Feature: Listing networks and projects by when they were last updated
     And listed project "_unassigned" counts 1 network and was updated when its network was
     When the projects are listed
     Then the project listing reads "_unassigned", "acme", "quiet", "zeta"
+    When the projects are listed with "sort=last_updated_at"
+    Then the project listing reads "_unassigned", "quiet", "zeta", "acme"
 
   Scenario Outline: A fetched project counts its networks
     Given a running API against an empty <backend> warehouse
