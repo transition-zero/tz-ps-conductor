@@ -23,7 +23,8 @@ from tz_ps_models import (
 from tz_ps_ports import SolveError
 from tz_ps_runner import ExportFileRecord
 
-from tz_ps_composer import Network, Project, UnknownExportFormatError
+from tests.support.waits import wait_until
+from tz_ps_composer import Network, NetworkNotSavedError, Project, UnknownExportFormatError
 from tz_ps_composer.dependencies import build_network_exports, get_object_store
 from tz_ps_composer.network_exports import NetworkExports
 
@@ -232,3 +233,34 @@ def test_a_write_the_process_refuses_fails_with_the_reason_it_gave(
 
     # Assert
     assert (outcome.failure_reason, outcome.detail) == (expected, "no")
+
+
+def test_a_network_exports_the_version_it_holds_through_the_shared_runtime(
+    iberia: VersionId,
+) -> None:
+    # Arrange
+    network = Project.get("acme").get_network("iberia")
+    later = Project.get("acme").get_network("iberia")
+    later.description = "a later version"
+    later.save(title="second")
+
+    # Act
+    submitted = network.export(_PYPSA_NETCDF)
+
+    # Assert
+    assert submitted.request.version_id == iberia
+    exports = build_network_exports(_HeldExports())
+    wait_until(lambda: exports.get(submitted.export_id).outcome is not None, "the export to end")
+    assert exports.get(submitted.export_id).status is ExportStatus.SUCCEEDED
+
+
+def test_a_network_never_saved_is_refused_though_one_of_its_name_is_stored(
+    iberia: VersionId,
+) -> None:
+    # Arrange
+    never_saved = Network("iberia", "PyPSA")
+    never_saved.project_name = "acme"
+
+    # Act / Assert
+    with pytest.raises(NetworkNotSavedError, match="iberia"):
+        never_saved.export(_PYPSA_NETCDF)

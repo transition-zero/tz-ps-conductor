@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from tz_ps_datawarehouse import ExportStore
 from tz_ps_models import ObjectKey
-from tz_ps_ports import NetworkHandover, ObjectStore
+from tz_ps_ports import NetworkHandover, ObjectStore, SeekableBinaryStream
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,12 @@ class ExportSpace:
 
     def build_file_key(self, export_id: str) -> ObjectKey:
         return ObjectKey(f"{_build_export_prefix(export_id)}{_SEPARATOR}file")
+
+    def open_file(self, key: ObjectKey) -> SeekableBinaryStream:
+        return self.object_store.open_for_read_seekable(key)
+
+    def discard_file(self, export_id: str) -> None:
+        self.object_store.discard(self.build_file_key(export_id))
 
     def discard_input(self, export_id: str) -> None:
         self.build_input_handover(export_id).discard()

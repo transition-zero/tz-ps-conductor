@@ -37,6 +37,7 @@ from tz_ps_models import (
     MethodAvailability,
     MethodNotApplicableError,
     MethodPrecondition,
+    NetworkExport,
     NetworkFileWarning,
     NetworkModel,
     NetworkRef,
@@ -90,6 +91,7 @@ from tz_ps_composer.errors import (
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
+    NetworkNotSavedError,
     NetworkNotSolvedError,
     TimestepsHaveSeriesError,
 )
@@ -501,6 +503,14 @@ class Network:
         silently dropped by a read.
         """
         return self.project.get_network(self.name)
+
+    def export(self, file_format: str) -> NetworkExport:
+        """Exports the version this network holds; an unsaved change is not in the file."""
+        if self.version is None:
+            raise NetworkNotSavedError(self.project_name, self.name)
+        return self.project.export_network(
+            self.name, file_format=file_format, version_id=self.version
+        )
 
     @property
     def version(self) -> VersionId | None:

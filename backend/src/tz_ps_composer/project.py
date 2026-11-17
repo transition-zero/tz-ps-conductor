@@ -39,6 +39,7 @@ from tz_ps_models import (
     ExpressionMode,
     FloatArray,
     NetworkDocument,
+    NetworkExport,
     NetworkKey,
     NetworkModel,
     NetworkNoSeries,
@@ -71,7 +72,12 @@ from tz_ps_models.snapshot_weightings import (
 from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
+from tz_ps_composer.dependencies import (
+    build_network_exports,
+    get_export_executor,
+    get_series_staging_space,
+    get_warehouse,
+)
 from tz_ps_composer.derived_value_results import (
     VersionValues,
     build_derived_value_results,
@@ -1410,6 +1416,15 @@ class Project:
         return self._warehouse.networks.add(
             network.model, title, description=description, authoring_import_id=import_id
         )
+
+    def export_network(
+        self, name: str, *, file_format: str, version_id: VersionId | None = None
+    ) -> NetworkExport:
+        """Submits a durable export of one version, the current one when ``version_id`` is
+        None, through the shared runtime, and answers it at once. Refuses what
+        ``NetworkExports.submit`` refuses."""
+        exports = build_network_exports(get_export_executor())
+        return exports.submit(self.name, name, file_format=file_format, version_id=version_id)
 
     def _write_the_saved_version(
         self,
