@@ -312,3 +312,20 @@ def _(lifecycle_context: LifecycleContext, project: str) -> None:
 @then(parsers.parse('the stored list names "{name}"'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     assert [item["name"] for item in _body(lifecycle_context)["items"]] == [name]
+
+
+@when("the workflow variable types are listed")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.response = _client(lifecycle_context).get("/api/workflow-variable-types")
+
+
+@then("no type names NetworkRef")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert "NetworkRef" not in [item["label"] for item in _body(lifecycle_context)["items"]]
+
+
+@then(parsers.parse('the type of a saved network is labelled "{label}"'))
+def _(lifecycle_context: LifecycleContext, label: str) -> None:
+    held = {item["name"]: item["label"] for item in _body(lifecycle_context)["items"]}
+
+    assert held["NetworkRef"] == label

@@ -340,5 +340,7 @@ export * from './workflowStepValueKind.ts';
 export * from './workflowStepValueType.ts';
 export * from './workflowValue.ts';
 export * from './workflowVariable.ts';
+export * from './workflowVariableType.ts';
+export * from './workflowVariableTypePage.ts';
 export * from './writeNetworkSeriesItemParams.ts';
 export * from './writeWarning.ts';
