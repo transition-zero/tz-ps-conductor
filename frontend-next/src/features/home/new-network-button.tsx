@@ -40,7 +40,7 @@ export function NewNetworkButton({
 				>
 					<ChevronDownIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
+				<DropdownMenuContent align="end" className="w-70">
 					<DropdownMenuItem disabled={!onImport} onClick={onImport}>
 						<FileUpIcon />
 						{t`Import a network…`}
@@ -49,10 +49,12 @@ export function NewNetworkButton({
 						<PlusIcon />
 						{t`Blank network`}
 					</DropdownMenuItem>
-					<DropdownMenuItem disabled={!onCopy} onClick={onCopy}>
-						<CopyIcon />
-						{t`Copy a network…`}
-					</DropdownMenuItem>
+					{onCopy && (
+						<DropdownMenuItem onClick={onCopy}>
+							<CopyIcon />
+							{t`Copy a network…`}
+						</DropdownMenuItem>
+					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
 		</span>
