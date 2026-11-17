@@ -123,7 +123,7 @@ class NetworkExports:
             self.executor.cancel_export(export_id)
         except Exception:
             logger.exception("the executor could not take export %r off its queue", export_id)
-        self.space.discard_objects(export_id)
+        self._discard_the_objects(export_id)
         return cancelled
 
     def mark_running(self, export_id: str) -> ExportStatus:
@@ -143,6 +143,16 @@ class NetworkExports:
         except Exception as failure:
             return _build_failure(export_id, failure)
         return ExportOutcome.build_success(self.space.build_file_key(export_id))
+
+    def _discard_the_objects(self, export_id: str) -> None:
+        """The export process holding an input file open on Windows refuses the delete; the
+        write step and the start-up sweep delete what this skips."""
+        try:
+            self.space.discard_objects(export_id)
+        except OSError:
+            logger.warning(
+                "could not yet delete the objects of export %r", export_id, exc_info=True
+            )
 
     def _write_file(self, export_id: str, request: ExportRequest) -> None:
         get_exportable_format(self.formats, request.format, request.framework)

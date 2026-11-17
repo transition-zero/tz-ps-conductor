@@ -28,6 +28,7 @@ from tests.support.waits import wait_until
 from tz_ps_composer import Network, NetworkNotSavedError, Project, UnknownExportFormatError
 from tz_ps_composer.dependencies import build_network_exports, get_object_store
 from tz_ps_composer.errors import ExportFinishedError
+from tz_ps_composer.export_space import ExportSpace
 from tz_ps_composer.network_exports import NetworkExports
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "example_3.nc"
@@ -44,6 +45,13 @@ class _HeldExports:
 
     def cancel_export(self, export_id: str) -> None:
         self.cancelled.append(export_id)
+
+
+class _RefusingSpace(ExportSpace):
+    """On Windows a delete of an input file the export process holds open raises this."""
+
+    def discard_objects(self, export_id: str) -> None:
+        raise PermissionError(13, "another process holds the file open")
 
 
 class _RefusingExecutor:
@@ -94,7 +102,7 @@ def _run_the_write(exports: NetworkExports, export_id: str) -> None:
     exports.record_outcome(export_id, outcome)
 
 
-def _write_and_read_the_failure(exports: NetworkExports, export_id: str) -> ExportOutcome:
+def _write_the_file_uncancelled(exports: NetworkExports, export_id: str) -> ExportOutcome:
     outcome = exports.write_export_file(export_id)
     assert outcome is not None, "the write was cancelled"
     return outcome
@@ -212,7 +220,7 @@ def test_a_version_gone_before_the_write_fails_the_export_as_version_not_found(
     export_id = _submit_directly(exports, version_id=VersionId("no-such-version"))
 
     # Act
-    outcome = _write_and_read_the_failure(exports, export_id)
+    outcome = _write_the_file_uncancelled(exports, export_id)
 
     # Assert
     assert outcome.failure_reason is ExportFailureReason.VERSION_NOT_FOUND
@@ -225,7 +233,7 @@ def test_a_format_gone_before_the_write_fails_the_export_as_unknown_file_format(
     export_id = _submit_directly(exports, version_id=iberia, format="nonesuch-netcdf")
 
     # Act
-    outcome = _write_and_read_the_failure(exports, export_id)
+    outcome = _write_the_file_uncancelled(exports, export_id)
 
     # Assert
     assert outcome.failure_reason is ExportFailureReason.UNKNOWN_FILE_FORMAT
@@ -246,7 +254,7 @@ def test_a_write_the_process_refuses_fails_with_the_reason_it_gave(
     export_id = _submit_directly(failing, version_id=iberia)
 
     # Act
-    outcome = _write_and_read_the_failure(failing, export_id)
+    outcome = _write_the_file_uncancelled(failing, export_id)
 
     # Assert
     assert (outcome.failure_reason, outcome.detail) == (expected, "no")
@@ -279,7 +287,7 @@ def test_the_outcome_of_a_cancelled_export_is_dropped_with_the_file_it_wrote(
     # Arrange
     export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
     exports.mark_running(export_id)
-    written = _write_and_read_the_failure(exports, export_id)
+    written = _write_the_file_uncancelled(exports, export_id)
     exports.cancel(export_id)
 
     # Act
@@ -361,6 +369,21 @@ def test_an_export_is_cancelled_though_the_executor_refuses_the_cancel(
 
     # Act
     cancelled = exports.cancel(export_id)
+
+    # Assert
+    assert cancelled.status is ExportStatus.CANCELLED
+
+
+def test_an_export_is_cancelled_though_the_object_store_refuses_the_delete(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    exports.mark_running(export_id)
+    refusing = replace(exports, space=_RefusingSpace(get_object_store()))
+
+    # Act
+    cancelled = refusing.cancel(export_id)
 
     # Assert
     assert cancelled.status is ExportStatus.CANCELLED
