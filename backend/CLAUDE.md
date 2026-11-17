@@ -183,8 +183,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
     3. tidy up, then prove isolation with `-n logical` and `make test-bdd-repeat`.
 
     A feature that must fail under `http` until a later PR lands is a line of
-    `tests/acceptance/http_expected_failures.txt`, with its reason. A fail between the
-    stages of one PR needs no line.
+    `tests/acceptance/http_expected_failures.txt`, with its reason. The line makes every
+    scenario of that feature a strict expected failure, so a scenario that passes fails
+    the run: move the passing scenarios to a feature of their own first. A fail between
+    the stages of one PR needs no line.
 
   `/atdd` applies the same rules for TZ engineers.
 
