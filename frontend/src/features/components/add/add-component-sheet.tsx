@@ -45,7 +45,12 @@ import { isNameKey } from "../import/map-columns";
 import { readComponents } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular, typeLabel } from "../type-label";
-import { MOST_NAMES, type NameEntry, NamesField } from "./names-field";
+import {
+	MOST_NAMES,
+	NAME_INPUT_ID,
+	type NameEntry,
+	NamesField,
+} from "./names-field";
 import { constraintAdvisories, type Messages } from "./sense-warning";
 import {
 	HeldNote,
@@ -231,7 +236,16 @@ export function AddComponentSheet({
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
-			<SheetContent className="gap-0 data-[side=right]:sm:max-w-md">
+			<SheetContent
+				className="gap-0 data-[side=right]:sm:max-w-md"
+				initialFocus={() => {
+					const name = document.getElementById(NAME_INPUT_ID);
+					if (name instanceof HTMLInputElement) {
+						name.select();
+					}
+					return name;
+				}}
+			>
 				<SheetHeader className="border-b">
 					<SheetTitle>{title}</SheetTitle>
 					<SheetDescription>
