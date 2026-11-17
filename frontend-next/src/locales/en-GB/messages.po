@@ -11,10 +11,21 @@ msgstr ""
 msgid ".nc file"
 msgstr ".nc file"
 
+#. placeholder {0}: plan.count
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{0, plural, one {# step} other {# steps}}"
+msgstr "{0, plural, one {# step} other {# steps}}"
+
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
+
+#. placeholder {0}: plan.first
+#. placeholder {1}: plan.last
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{0} to {1}"
+msgstr "{0} to {1}"
 
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
@@ -23,6 +34,30 @@ msgstr "{chosen, plural, one {# set} other {# set}}"
 #: src/features/projects/project-card.tsx
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {day} other {days}}"
+msgstr "{count, plural, one {day} other {days}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {hour} other {hours}}"
+msgstr "{count, plural, one {hour} other {hours}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {minute} other {minutes}}"
+msgstr "{count, plural, one {minute} other {minutes}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {month} other {months}}"
+msgstr "{count, plural, one {month} other {months}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {week} other {weeks}}"
+msgstr "{count, plural, one {week} other {weeks}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {year} other {years}}"
+msgstr "{count, plural, one {year} other {years}}"
 
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
@@ -43,6 +78,26 @@ msgstr "{m}m {s}s"
 #: src/lib/relative-time.ts
 msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "{n, plural, one {every # day} other {every # days}}"
+msgstr "{n, plural, one {every # day} other {every # days}}"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "{n, plural, one {every # hour} other {every # hours}}"
+msgstr "{n, plural, one {every # hour} other {every # hours}}"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "{n, plural, one {every # minute} other {every # minutes}}"
+msgstr "{n, plural, one {every # minute} other {every # minutes}}"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "{n, plural, one {every # month} other {every # months}}"
+msgstr "{n, plural, one {every # month} other {every # months}}"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "{n, plural, one {every # year} other {every # years}}"
+msgstr "{n, plural, one {every # year} other {every # years}}"
 
 #: src/features/runs/solve-form.tsx
 msgid "{name} changed since you opened this, and could not be read again."
@@ -120,6 +175,17 @@ msgstr "Applies only when {name} is one of {allowed}."
 #: src/features/runs/utils.ts
 msgid "At least {minimum}."
 msgstr "At least {minimum}."
+
+#. placeholder {0}: i18n.number(MAX_TIMESTEPS)
+#: src/features/networks/time-axis/timesteps.ts
+msgid "At most {0} steps."
+msgstr "At most {0} steps."
+
+#. placeholder {0}: i18n.number(MAX_TIMESTEPS)
+#. placeholder {1}: i18n.number(labels.length)
+#: src/features/networks/time-axis/timesteps.ts
+msgid "At most {0} timesteps; the file has {1}."
+msgstr "At most {0} timesteps; the file has {1}."
 
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
@@ -282,6 +348,18 @@ msgstr "Create project"
 msgid "Current version"
 msgstr "Current version"
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Custom"
+msgstr "Custom"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "daily"
+msgstr "daily"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Daily"
+msgstr "Daily"
+
 #: src/components/theme-toggle.tsx
 msgid "Dark"
 msgstr "Dark"
@@ -293,6 +371,10 @@ msgstr "Date filter input"
 #: src/features/runs/option-control.tsx
 msgid "Default"
 msgstr "Default"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Define"
+msgstr "Define"
 
 #: src/components/confirm-delete-dialog.tsx
 msgid "Delete"
@@ -343,17 +425,69 @@ msgstr "Empty network"
 msgid "Ends with"
 msgstr "Ends with"
 
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter 1, 5, 10, 15, 20 or 30 minutes."
+msgstr "Enter 1, 5, 10, 15, 20 or 30 minutes."
+
 #: src/features/runs/utils.ts
 msgid "Enter a number."
 msgstr "Enter a number."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of at least 1."
+msgstr "Enter a whole number of at least 1."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of days of at least 1."
+msgstr "Enter a whole number of days of at least 1."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of hours of at least 1."
+msgstr "Enter a whole number of hours of at least 1."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of minutes of at least 1."
+msgstr "Enter a whole number of minutes of at least 1."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of months of at least 1."
+msgstr "Enter a whole number of months of at least 1."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter a whole number of years of at least 1."
+msgstr "Enter a whole number of years of at least 1."
 
 #: src/features/runs/utils.ts
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
 
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter the end date."
+msgstr "Enter the end date."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "Enter the start."
+msgstr "Enter the start."
+
 #: src/components/data-grid/locale-text.ts
 msgid "Equals"
 msgstr "Equals"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "every"
+msgstr "every"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Every"
+msgstr "Every"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "every minute"
+msgstr "every minute"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Every unit"
+msgstr "Every unit"
 
 #: src/features/shell/network-menu.tsx
 msgid "Export netCDF"
@@ -387,6 +521,10 @@ msgstr "Filtering operator"
 #: src/features/runs/use-option-value-label.ts
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "for"
+msgstr "for"
 
 #: src/components/data-grid/locale-text.ts
 msgid "From"
@@ -434,6 +572,14 @@ msgstr "History"
 msgid "Home"
 msgstr "Home"
 
+#: src/features/networks/time-axis/timesteps.ts
+msgid "hourly"
+msgstr "hourly"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Hourly"
+msgstr "Hourly"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
@@ -469,6 +615,14 @@ msgstr "Keep solving"
 #: src/features/networks/networks-table.tsx
 msgid "Last solve"
 msgstr "Last solve"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Length"
+msgstr "Length"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Length unit"
+msgstr "Length unit"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Less than"
@@ -512,6 +666,18 @@ msgstr "Mention the page you're on"
 #: src/features/runs/solve-form.tsx
 msgid "Method"
 msgstr "Method"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "monthly"
+msgstr "monthly"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Monthly"
+msgstr "Monthly"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Months without day {day} use their last day."
+msgstr "Months without day {day} use their last day."
 
 #: src/features/home/new-network-button.tsx
 msgid "More ways to make a network"
@@ -586,10 +752,18 @@ msgstr "No projects match “{0}”"
 msgid "No rows to show"
 msgstr "No rows to show"
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "No time axis for now. You can add one later."
+msgstr "No time axis for now. You can add one later."
+
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
 msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "None"
+msgstr "None"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Not blank"
@@ -651,6 +825,10 @@ msgstr "Option value {number}"
 msgid "OR"
 msgstr "OR"
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "over the {limit} limit"
+msgstr "over the {limit} limit"
+
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Overview"
@@ -683,6 +861,14 @@ msgstr "Project {project}, switch project"
 #: src/features/shell/workspace-tabs.tsx
 msgid "Projects"
 msgstr "Projects"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "quarterly"
+msgstr "quarterly"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Quarterly"
+msgstr "Quarterly"
 
 #: src/features/networks/last-solve.tsx
 #: src/features/runs/use-run-status-labels.ts
@@ -790,6 +976,14 @@ msgstr "Solve cancelled."
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Starts"
+msgstr "Starts"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Step"
+msgstr "Step"
+
 #: src/features/networks/last-solve.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
@@ -803,6 +997,14 @@ msgstr "Suggest an idea"
 #: src/components/theme-toggle.tsx
 msgid "System"
 msgstr "System"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "The axis would pass the year 9999."
+msgstr "The axis would pass the year 9999."
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "The end date is before the start."
+msgstr "The end date is before the start."
 
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve had finished, so it was not cancelled."
@@ -833,6 +1035,10 @@ msgstr "This deletes {name} and its {networks, plural, one {# network} other {# 
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Time axis"
+msgstr "Time axis"
+
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
@@ -845,9 +1051,25 @@ msgstr "Type {typed} to confirm"
 msgid "Unassigned"
 msgstr "Unassigned"
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Until"
+msgstr "Until"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "until a date"
+msgstr "until a date"
+
 #: src/features/networks/networks-table.tsx
 msgid "Updated"
 msgstr "Updated"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Upload CSV"
+msgstr "Upload CSV"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Use a length"
+msgstr "Use a length"
 
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(version.version_number)
@@ -906,6 +1128,14 @@ msgstr "viewing"
 msgid "Visualisation"
 msgstr "Visualisation"
 
+#: src/features/networks/time-axis/timesteps.ts
+msgid "weekly"
+msgstr "weekly"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Weekly"
+msgstr "Weekly"
+
 #: src/features/shell/feedback-form.tsx
 msgid "What happened, and what did you expect?"
 msgstr "What happened, and what did you expect?"
@@ -929,6 +1159,14 @@ msgstr "Workflow run"
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"
 msgstr "Workspace"
+
+#: src/features/networks/time-axis/timesteps.ts
+msgid "yearly"
+msgstr "yearly"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Yearly"
+msgstr "Yearly"
 
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
