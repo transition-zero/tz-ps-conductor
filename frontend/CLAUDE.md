@@ -160,9 +160,9 @@ Route loaders prefetch; components read from the cache.
 - **A file field is shown with `FileDropZone`, and its dialog takes a drop anywhere,**
   through `useFileDrop` on its `DialogContent`, ignoring a drop while the form submits.
   A drop goes through the same field and validator as the picker.
-- **`NetworkDrop` takes a `.nc` dropped on the window, and its header comment says
-  where.** The component type page takes window drops of its own, `.csv`
-  only, so a `.nc` dropped there is refused.
+- **`NetworkDrop` takes a network file dropped on the window, and its header comment
+  says where.** The component type page takes window drops of its own, `.csv` only, so
+  a network file dropped there is refused.
 - **A dialog opened from more than one place has one host in `ShellLayout`,** opened
   through a module store read with `useSyncExternalStore`, as `ImportNetworksHost` is.
   A dialog mounted per rail row cannot be that host.
@@ -229,7 +229,9 @@ them is a review finding. Paths are under `src/`.
 | One toast that follows a long job; `dismissible: false` stops a swipe closing it | `progressToast` | `lib/progress-toast` |
 | A folder import, from anywhere | `startFolderImport`, `stopFolderImport`, `retryFolderImport`, `useFolderImport` | `features/networks/folder-imports` |
 | A network import's toast, or a whole import behind it | `importToast`, `importInBackground` | `features/networks/import-toasts` |
-| An import's preselected framework, and its file check | `preselectFramework`, `fileProblem` | `features/networks/network-import` |
+| The formats the server imports, from the cache for a dialog or read fresh for a drop | `importableFormatsQueryOptions`, `readImportableFormats` | `features/capabilities/capabilities` |
+| A new network's preselected framework; an import's formats for a file, its preselected format, its file check and its extensions | `preselectFramework`, `formatsOf`, `preselectFormat`, `fileProblem`, `fileExtensions`, `extensionWords` | `features/networks/network-import` |
+| An import's Format select; the alert, with Try again, for a failed read of the formats | `FormatSelect`, `FormatsNotRead` | `features/networks/format-select` |
 | Saving a `Blob` as a file | `saveFile` | `lib/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |

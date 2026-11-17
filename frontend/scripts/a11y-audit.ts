@@ -77,7 +77,10 @@ async function seed(): Promise<void> {
 
 	const form = new FormData();
 	form.append("file", new Blob([readFileSync(FIXTURE)]), "example_3.nc");
-	const query = new URLSearchParams({ name: NETWORK, framework: "pypsa" });
+	const query = new URLSearchParams({
+		name: NETWORK,
+		format: "pypsa-netcdf",
+	});
 	const accepted = await api(`/projects/${PROJECT}/networks:import?${query}`, {
 		method: "POST",
 		body: form,

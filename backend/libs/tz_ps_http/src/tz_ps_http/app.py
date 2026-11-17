@@ -75,6 +75,7 @@ from tz_ps_composer import (
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnknownFileFormatError,
     UnsupportedImportFileError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -604,6 +605,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         log_detail=str,
     ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
+    UnknownFileFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
     UnknownMethodError: Problem(422, "unknown-method", "Unknown method"),
     CorruptRecordError: Problem(
         500,

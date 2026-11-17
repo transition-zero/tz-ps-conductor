@@ -342,14 +342,15 @@ The same import through the API, with the container above and its `sample` proje
 
 ```bash
 curl -s -F file=@backend/tests/fixtures/example_3.nc \
-  'localhost:8080/api/projects/sample/networks:import?name=example_3&framework=pypsa'
+  'localhost:8080/api/projects/sample/networks:import?name=example_3&format=pypsa-netcdf'
 curl -s localhost:8080/api/imports/<id>    # repeat until "status" is "succeeded" or "failed"
 ```
 
 The upload answers 202 with the import's `id`, and a `Location` header that points to
-`/api/imports/<id>`. The project, the name and the framework are checked before the file
-is stored: a missing project is 404, a name that is in use is 409, and a framework that
-cannot read files is 422. A file that the framework cannot read does not fail the
+`/api/imports/<id>`. The project, the name and the file format are checked before the
+file is stored: a missing project is 404, a name that is in use is 409, and a format that
+the server cannot import is 422 `unknown-file-format`. `network_files` in
+`GET /api/capabilities` lists the formats. A file that the format cannot read does not fail the
 upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 `network-file-unreadable` with the reader's `error`. When the import succeeds,
 `network` holds the new network and `warnings` holds the reader's warnings.

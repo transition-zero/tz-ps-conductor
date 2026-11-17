@@ -41,15 +41,45 @@ _UNREADABLE_WITH_DROPPED = ImportOutcome.build_failure(
 )
 
 
+_REQUEST = ImportRequest(
+    project="acme",
+    name="iberia",
+    framework="PyPSA",
+    format="pypsa-netcdf",
+    file_name="iberia.nc",
+    staged_file="0123.nc",
+)
+
+
 def _submit(import_store: ImportStore) -> str:
-    request = ImportRequest(
-        project="acme",
-        name="iberia",
-        framework="pypsa",
-        file_name="iberia.nc",
-        staged_file="0123.nc",
-    )
-    return import_store.submit(request).import_id
+    return import_store.submit(_REQUEST).import_id
+
+
+def test_a_submitted_import_reads_back_its_request(import_store: ImportStore) -> None:
+    # Act
+    import_id = _submit(import_store)
+
+    # Assert
+    assert import_store.get(import_id).request == _REQUEST
+
+
+@pytest.mark.parametrize(
+    ("framework", "expected_format"),
+    [("PyPSA", "pypsa-netcdf"), ("calliope", "calliope-netcdf")],
+)
+def test_an_import_recorded_before_formats_reads_with_the_netcdf_format_of_its_framework(
+    build_store_over_an_import_without_format: Callable[[str, str], ImportStore],
+    framework: str,
+    expected_format: str,
+) -> None:
+    # Arrange
+    import_store = build_store_over_an_import_without_format("before-formats", framework)
+
+    # Act
+    imported = import_store.get("before-formats")
+
+    # Assert
+    assert (imported.request.framework, imported.request.format) == (framework, expected_format)
 
 
 def test_a_started_import_reads_running_from_when_it_first_started(
