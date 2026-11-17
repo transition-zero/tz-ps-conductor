@@ -232,10 +232,15 @@ editor from the project page"**, and built it as #2149 the same hour. One sub-is
 of milestone 4, is split across two rungs, #2057 and #2053, so a count of rungs per
 sub-issue does not divide evenly.
 
-**Three milestones are reviewed in full**, meaning every rung has had a CodeRabbit review
+**Four milestones are reviewed in full**, meaning every rung has had a CodeRabbit review
 and every finding is answered: **milestone 4** (eight rungs, 17 findings), **milestone 9**
-(eight rungs, six rated Low and two Minimal) and **milestone 3** (eight rungs, 23 inline
-threads and none unresolved). The other five are in review. **Every rung in the run now carries a CodeRabbit walkthrough.** The last one, #2149 of
+(eight rungs, six rated Low and two Minimal), **milestone 3** (eight rungs, 23 inline
+threads and none unresolved) and **milestone 7** (nine rungs, 25 findings and none open:
+21 accepted and fixed, 3 rejected with the reviewer withdrawing all three, 1 half accepted
+with the retry path left for you to size).
+
+Each of those four counted its own findings rather than recalling them, and milestone 7
+corrected its own earlier figure of 32 findings down to 25 in doing so. **Every rung in the run now carries a CodeRabbit walkthrough.** The last one, #2149 of
 milestone 8, was closed at 02:23 on 17 November, and the workspace found it had already been
 reviewed rather than spending another ask: the walkthrough had been written into a comment
 first posted at 15:30 the previous day.
