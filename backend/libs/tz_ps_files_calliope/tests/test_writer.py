@@ -9,6 +9,7 @@ import calliope.model
 import pandas as pd
 import pytest
 import xarray as xr
+import yaml
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.composer_attribute import COMPOSER_ATTRIBUTE
 from tz_ps_calliope.export import SeriesKey, build_model_definition
@@ -204,6 +205,106 @@ def test_a_file_with_the_constraints_maths_and_no_composer_attribute_imports_wit
     assert (imported.constraints, warning.location) == ((), "constraints")
     assert f"`{CONSTRAINTS_MATH_NAME}`" in warning.message
     assert f"`{COMPOSER_ATTRIBUTE}`" in warning.message
+
+
+def _without_the_constraints_maths(decoded: dict[str, Any]) -> dict[str, Any]:
+    changed = dict(decoded)
+    changed["init"] = {**changed.get("init", {}), "extra_math": []}
+    return changed
+
+
+def _drop_constraint_inputs(inputs: xr.Dataset) -> xr.Dataset:
+    return inputs.drop_vars(
+        [str(name) for name in inputs.data_vars if str(name).startswith("composer_")]
+    )
+
+
+def _without_the_math_attribute(attributes: dict[str, Any]) -> dict[str, Any]:
+    changed = dict(attributes)
+    maths = yaml.safe_load(changed["math"])
+    maths["init"] = {
+        name: held for name, held in maths["init"].items() if name != CONSTRAINTS_MATH_NAME
+    }
+    changed["math"] = yaml.safe_dump(maths)
+    return changed
+
+
+def test_a_file_whose_constraints_maths_was_removed_imports_without_them_and_warns(
+    tmp_path: Path, rewrite_calliope_file: RewriteFile, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    written = tmp_path / "national.nc"
+    CalliopeNetCDF().write(_load_national_scale(_CAP), written)
+    path = rewrite_calliope_file(
+        written,
+        inputs=_drop_constraint_inputs,
+        config=_without_the_constraints_maths,
+        attributes=_without_the_math_attribute,
+    )
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        imported = _import_again(path)
+
+    # Assert
+    (warning,) = _list_warnings(caplog)
+    assert (imported.constraints, warning.location) == ((), "constraints")
+    assert f"`{COMPOSER_ATTRIBUTE}`" in warning.message
+    assert f"`{CONSTRAINTS_MATH_NAME}`" in warning.message
+
+
+def _with_t_timesteps(model: NetworkModel) -> NetworkModel:
+    model.timesteps = tuple(timestep.replace(" ", "T") for timestep in model.timesteps)
+    return model
+
+
+def test_a_new_import_of_the_file_gives_back_each_timestep_as_written(tmp_path: Path) -> None:
+    # Arrange
+    model = _with_t_timesteps(_load_national_scale(_CAP))
+    path = tmp_path / "national.nc"
+    CalliopeNetCDF().write(model, path)
+
+    # Act
+    imported = _import_again(path)
+
+    # Assert
+    assert imported.timesteps == model.timesteps
+
+
+def _shift_the_dates(inputs: xr.Dataset) -> xr.Dataset:
+    # The groups are read undecoded, so the coordinate carries text, as a hand edit leaves it.
+    shifted = pd.date_range("2006-01-02", periods=inputs.sizes["timesteps"], freq="h")
+    return inputs.assign_coords(timesteps=[date.isoformat() for date in shifted])
+
+
+def test_the_files_own_dates_win_when_an_edit_left_the_kept_labels_behind(
+    tmp_path: Path, rewrite_calliope_file: RewriteFile
+) -> None:
+    # Arrange
+    written = tmp_path / "national.nc"
+    CalliopeNetCDF().write(_with_t_timesteps(_load_national_scale(_CAP)), written)
+    path = rewrite_calliope_file(written, inputs=_shift_the_dates)
+
+    # Act
+    imported = _import_again(path)
+
+    # Assert
+    assert imported.timesteps[0] == "2006-01-02 00:00:00"
+
+
+def test_a_timestep_that_is_not_a_date_is_refused_as_invalid(tmp_path: Path) -> None:
+    # Arrange
+    model = _load_national_scale(_CAP)
+    model.timesteps = tuple(f"h{number}" for number in range(len(model.timesteps)))
+    path = tmp_path / "national.nc"
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        CalliopeNetCDF().write(model, path)
+
+    # Assert
+    assert (raised.value.reason, path.exists()) == (FailureReason.INVALID, False)
+    assert "`h0` is not one" in str(raised.value.detail)
 
 
 def test_a_constraint_that_does_not_resolve_on_calliope_is_refused_as_invalid_naming_it(

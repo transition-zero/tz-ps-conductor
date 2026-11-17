@@ -180,7 +180,9 @@ describe("the components route at a named version", () => {
 			screen.getByRole("link", { name: "Latest version" }),
 		).toHaveAttribute("href", BASE);
 		expect(reads).toContainEqual({ version: "v-5", outputs: "true" });
-		expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+		expect(
+			within(screen.getByRole("main")).queryByRole("button", { name: /^Add / }),
+		).toBeNull();
 
 		// Act
 		await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
@@ -234,7 +236,9 @@ describe("the components route at a named version", () => {
 
 		// Assert
 		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("4,000");
-		expect(screen.getByRole("button", { name: /^Add / })).toBeInTheDocument();
+		expect(
+			within(screen.getByRole("main")).getByRole("button", { name: /^Add / }),
+		).toBeInTheDocument();
 		expect(screen.queryByText("Read-only")).toBeNull();
 		expect(screen.queryByRole("link", { name: "Latest version" })).toBeNull();
 	});
@@ -260,7 +264,9 @@ describe("the components route at a named version", () => {
 		// Assert
 		await waitFor(() => expect(router.state.location.search).toEqual({}));
 		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("4,000");
-		expect(screen.getByRole("button", { name: /^Add / })).toBeInTheDocument();
+		expect(
+			within(screen.getByRole("main")).getByRole("button", { name: /^Add / }),
+		).toBeInTheDocument();
 		expect(screen.queryByText("Read-only")).toBeNull();
 	});
 
@@ -273,7 +279,9 @@ describe("the components route at a named version", () => {
 
 		// Assert
 		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("4,000");
-		expect(screen.getByRole("button", { name: /^Add / })).toBeInTheDocument();
+		expect(
+			within(screen.getByRole("main")).getByRole("button", { name: /^Add / }),
+		).toBeInTheDocument();
 		expect(screen.queryByText("Read-only")).toBeNull();
 		expect(screen.queryByRole("link", { name: "Latest version" })).toBeNull();
 		expect(screen.queryByRole("status")).toBeNull();
