@@ -43,7 +43,7 @@ def build_pypsa_network_with_snapshots(
         # network holds when the component is added, and invents one when it has none.
         network.set_snapshots(snapshots)
     _set_snapshot_weightings(network, model)
-    for component_type, components in _group_by_type(model).items():
+    for component_type, components in _build_components_by_type(model).items():
         _add_one_type(network, component_type, components)
     composer = _build_composer_meta(model)
     if composer:
@@ -58,7 +58,7 @@ def _set_snapshot_weightings(network: pypsa.Network, model: NetworkModel) -> Non
         network.snapshot_weightings[name] = list(values)
 
 
-def _group_by_type(model: NetworkModel) -> dict[str, list[ComponentModel]]:
+def _build_components_by_type(model: NetworkModel) -> dict[str, list[ComponentModel]]:
     grouped: dict[str, list[ComponentModel]] = defaultdict(list)
     for component in model.components:
         grouped[component.component_type].append(component)
@@ -70,9 +70,9 @@ def _add_one_type(
 ) -> None:
     """One ``add`` for the whole type: pypsa charges its validation and its frame work
     once for each call, not once for each component."""
-    grouped = _GroupedComponents.build(components)
+    grouped = _GroupedComponents.build_from_components(components)
     if grouped.names:
-        statics = grouped.build_statics(_pypsa_defaults(network, component_type))
+        statics = grouped.build_statics(_get_pypsa_defaults(network, component_type))
         network.add(component_type, grouped.names, **statics)
     for attribute, frame in grouped.build_series_frames(network.snapshots).items():
         network.components[component_type].dynamic[attribute] = frame
@@ -89,19 +89,19 @@ class _GroupedComponents:
     holding_a_curve: list[ComponentModel] = field(default_factory=list)
 
     @classmethod
-    def build(cls, components: Sequence[ComponentModel]) -> _GroupedComponents:
+    def build_from_components(cls, components: Sequence[ComponentModel]) -> _GroupedComponents:
         grouped = cls()
         for component in components:
-            grouped._gather(component)
+            grouped._add_component(component)
         return grouped
 
-    def _gather(self, component: ComponentModel) -> None:
+    def _add_component(self, component: ComponentModel) -> None:
         if _holds_a_curve(component):
             self.holding_a_curve.append(component)
         else:
-            self._gather_inputs(component)
+            self._add_inputs(component)
 
-    def _gather_inputs(self, component: ComponentModel) -> None:
+    def _add_inputs(self, component: ComponentModel) -> None:
         self.names.append(component.name)
         # metadata is a dynamic attribute bag; pypsa.add types each field individually.
         for attribute, value in component.metadata.items():
@@ -115,19 +115,19 @@ class _GroupedComponents:
         names: ``Series p_nom has an index which does not align with the passed names``."""
         return {
             attribute: pd.Series(held).reindex(
-                self.names, fill_value=_default_of(defaults, attribute)
+                self.names, fill_value=_build_fill_value(defaults, attribute)
             )
             for attribute, held in self.statics.items()
         }
 
     def build_series_frames(self, snapshots: pd.Index) -> dict[str, pd.DataFrame]:
         return {
-            attribute: pd.DataFrame(held, index=snapshots, columns=_component_names(held))
+            attribute: pd.DataFrame(held, index=snapshots, columns=_build_component_names(held))
             for attribute, held in self.series.items()
         }
 
 
-def _component_names(held: dict[str, Any]) -> pd.Index:
+def _build_component_names(held: dict[str, Any]) -> pd.Index:
     """Named and of object dtype, as pypsa builds the columns of a dynamic frame."""
     return pd.Index(held, name=_NAME, dtype=object)
 
@@ -136,11 +136,11 @@ def _holds_a_curve(component: ComponentModel) -> bool:
     return any(parameter.value_kind is ValueKind.CURVE for parameter in component.parameters)
 
 
-def _pypsa_defaults(network: pypsa.Network, component_type: str) -> pd.Series:
+def _get_pypsa_defaults(network: pypsa.Network, component_type: str) -> pd.Series:
     return cast(pd.Series, network.components[component_type].defaults[_DEFAULT])
 
 
-def _default_of(defaults: pd.Series, attribute: str) -> Any:
+def _build_fill_value(defaults: pd.Series, attribute: str) -> Any:
     """What pypsa writes where a component of the type does not set ``attribute``.
 
     A component with an attribute pypsa does not declare takes NaN, which is what a
