@@ -90,6 +90,7 @@ function NodeControls({
 						(variable) => variable.name,
 					)}
 					refusal={readRefusal(refusal, node.id, parameter.name)}
+					framework={readFramework(variables)}
 					value={readArgument(node, parameter, index, description)}
 					onChange={(value) =>
 						writeArgument(
@@ -184,6 +185,17 @@ function titleOf(
 	}
 	const name = description === undefined ? node.id : stepLabel(description);
 	return `${name} (${node.id})`;
+}
+
+/** The framework an expression completes from. A workflow may hold network variables of
+ * several frameworks, and an expression names no variable, so the first declared one
+ * answers for the workflow. */
+function readFramework(
+	variables: readonly WorkflowVariable[],
+): string | undefined {
+	return listNetworkVariables(variables).find(
+		(variable) => variable.framework != null,
+	)?.framework;
 }
 
 /** The refusal belongs to one node and one of its parameters, so every other field

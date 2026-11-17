@@ -156,7 +156,7 @@ export function WorkflowEditorPage({
 					/>
 				</PageHeaderActions>
 			</PageHeader>
-			<PageBody>
+			<PageBody className="overflow-hidden">
 				{isStored && (
 					<RunWorkflowDialog
 						project={project}
@@ -192,8 +192,8 @@ export function WorkflowEditorPage({
 						setSelectedId(undefined);
 					}}
 				/>
-				<div className="grid gap-4 lg:grid-cols-[16rem_1fr_20rem]">
-					<PageSection title="Steps">
+				<div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)_20rem]">
+					<PageSection title="Steps" className="min-h-0 overflow-y-auto">
 						<StepPalette
 							onAdd={(step) =>
 								changeForm(
@@ -230,6 +230,7 @@ export function WorkflowEditorPage({
 						/>
 					</PageSection>
 					<PageSection
+						className="min-h-0"
 						title="Graph"
 						actions={
 							<div className="flex items-center gap-2">
@@ -240,7 +241,7 @@ export function WorkflowEditorPage({
 							</div>
 						}
 					>
-						<div className="h-[32rem] rounded-md border">
+						<div className="min-h-[20rem] flex-1 rounded-md border">
 							<EditorGraph
 								draft={draft}
 								descriptions={descriptions}
@@ -257,7 +258,7 @@ export function WorkflowEditorPage({
 							/>
 						</div>
 					</PageSection>
-					<PageSection title="Node">
+					<PageSection title="Node" className="min-h-0 overflow-y-auto">
 						<WorkflowNodePanel
 							refusal={check?.refusal ?? undefined}
 							node={
@@ -313,9 +314,9 @@ export function WorkflowEditorPage({
 								}
 							}}
 						/>
+						<WorkflowCode code={check?.code ?? undefined} />
 					</PageSection>
 				</div>
-				<WorkflowCodeSection code={check?.code ?? undefined} />
 			</PageBody>
 		</>
 	);
@@ -323,16 +324,17 @@ export function WorkflowEditorPage({
 
 /** The code the fluent API writes for the draft, as the check answers it. The modeller
  * reads it and does not edit it: the graph is what they edit. */
-function WorkflowCodeSection({ code }: { code: string | undefined }) {
+function WorkflowCode({ code }: { code: string | undefined }) {
 	if (code === undefined) {
 		return null;
 	}
 	return (
-		<PageSection title="Code">
+		<div className="flex flex-col gap-1">
+			<p className="font-medium text-sm">Code</p>
 			<pre className="overflow-x-auto rounded-md border bg-background p-3 text-xs">
 				<code>{code}</code>
 			</pre>
-		</PageSection>
+		</div>
 	);
 }
 
