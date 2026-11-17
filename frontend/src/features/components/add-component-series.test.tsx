@@ -1,6 +1,8 @@
 import { act } from "@testing-library/react";
+import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { afterEach, expect, test } from "vitest";
 import { readDraftRecord } from "#/features/components/draft/store";
+import { network } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
 import { screen, userEvent, waitFor, within } from "#/test/render";
 import { arrangeSeries, LABELS, serveSeries } from "#/test/series";
@@ -32,11 +34,14 @@ const createdNames = () =>
 	);
 
 async function openAddSheet() {
-	await renderComponentGrid();
+	const { queryClient } = await renderComponentGrid();
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Add generator" }),
 	);
-	return within(await screen.findByRole("dialog", { name: "Add generator" }));
+	const sheet = within(
+		await screen.findByRole("dialog", { name: "Add generator" }),
+	);
+	return Object.assign(sheet, { queryClient });
 }
 
 async function loadCsv(sheet: ReturnType<typeof within>, field: string) {
@@ -156,5 +161,37 @@ test("a series copied from another component is held in the Add sheet", async ()
 	// Assert
 	await waitFor(() =>
 		expect(heldValues("p_max_pu", "New generator 1")).toEqual([0.5, 0.6, 0.7]),
+	);
+});
+
+test("a held series keeps the timesteps it was fitted to when the network's change before Add to draft", async () => {
+	// Arrange
+	arrangeSeries();
+	const sheet = await openAddSheet();
+	await userEvent.type(sheet.getByRole("textbox", { name: "Bus" }), "ES1");
+	await loadCsv(sheet, "P Max Pu");
+	await sheet.findByText("Series of 3 values");
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-7",
+				timesteps: [...LABELS, "2030-01-01T03:00"],
+			}),
+		),
+	);
+	await act(() => sheet.queryClient.invalidateQueries());
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			readDraftRecord("Iberia 2035", "iberia-base")?.seriesBaseAxis,
+		).toEqual({
+			count: 3,
+			first: LABELS[0],
+			last: LABELS[2],
+		}),
 	);
 });
