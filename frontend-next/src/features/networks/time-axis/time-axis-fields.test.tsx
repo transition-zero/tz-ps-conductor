@@ -132,6 +132,55 @@ test("the length unit is singular at 1 and plural otherwise", async () => {
 	expect(unit).toHaveTextContent(/^years/);
 });
 
+test("the length unit follows the number, so 01 is singular", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness initial={{ mode: "define" }} />);
+	const unit = screen.getByRole("combobox", { name: "Length unit" });
+
+	// Act
+	await user.clear(screen.getByRole("textbox", { name: "Length" }));
+	await user.type(screen.getByRole("textbox", { name: "Length" }), "01");
+
+	// Assert
+	expect(unit).toHaveTextContent(/^year(?!s)/);
+});
+
+test("the every unit follows the every number", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness initial={{ mode: "define" }} />);
+	await pick(user, "Step", "Custom");
+	const unit = screen.getByRole("combobox", { name: "Every unit" });
+	expect(unit).toHaveTextContent(/^hour(?!s)/);
+
+	// Act
+	await user.clear(screen.getByRole("textbox", { name: "Every" }));
+	await user.type(screen.getByRole("textbox", { name: "Every" }), "3");
+
+	// Assert
+	expect(unit).toHaveTextContent(/^hours/);
+});
+
+test("each invalid field describes its own problem", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness initial={{ mode: "define" }} />);
+
+	// Act
+	fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "" } });
+	await user.clear(screen.getByRole("textbox", { name: "Length" }));
+	await user.type(screen.getByRole("textbox", { name: "Length" }), "0");
+
+	// Assert
+	expect(screen.getByLabelText("Starts")).toHaveAccessibleDescription(
+		"Enter the start.",
+	);
+	expect(
+		screen.getByRole("textbox", { name: "Length" }),
+	).toHaveAccessibleDescription("Enter a whole number of at least 1.");
+});
+
 test("until a date starts from the last step of the length it replaces", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -262,7 +311,7 @@ test("over 100,000 steps the summary turns red and the field reports invalid", a
 	expect(screen.getByRole("textbox", { name: "Length" })).toBeInvalid();
 	expect(
 		screen.getByRole("textbox", { name: "Length" }),
-	).toHaveAccessibleDescription(/over the 100,000 limit/);
+	).toHaveAccessibleDescription("At most 100,000 steps.");
 	expect(validity.at(-1)).toBe(false);
 	expect(timeAxisTimesteps(latest)).toEqual([]);
 });
@@ -310,7 +359,7 @@ test("Custom adds an every field, and minutes offer only 1, 5, 10, 15, 20 and 30
 
 	// Act
 	await pick(user, "Step", "Custom");
-	await pick(user, "Every unit", "minutes");
+	await pick(user, "Every unit", "minute");
 
 	// Assert
 	expect(screen.getByText("every")).toBeInTheDocument();

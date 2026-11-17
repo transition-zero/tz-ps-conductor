@@ -35,6 +35,30 @@ msgstr "{chosen, plural, one {# set} other {# set}}"
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {day} other {days}}"
+msgstr "{count, plural, one {day} other {days}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {hour} other {hours}}"
+msgstr "{count, plural, one {hour} other {hours}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {minute} other {minutes}}"
+msgstr "{count, plural, one {minute} other {minutes}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {month} other {months}}"
+msgstr "{count, plural, one {month} other {months}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {week} other {weeks}}"
+msgstr "{count, plural, one {week} other {weeks}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{count, plural, one {year} other {years}}"
+msgstr "{count, plural, one {year} other {years}}"
+
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days}d ago"
@@ -379,14 +403,6 @@ msgstr "Dark"
 msgid "Date filter input"
 msgstr "Date filter input"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "day"
-msgstr "day"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "days"
-msgstr "days"
-
 #: src/features/runs/option-control.tsx
 msgid "Default"
 msgstr "Default"
@@ -600,10 +616,6 @@ msgstr "History"
 msgid "Home"
 msgstr "Home"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "hour"
-msgstr "hour"
-
 #: src/features/networks/time-axis/timesteps.ts
 msgid "hourly"
 msgstr "hourly"
@@ -611,10 +623,6 @@ msgstr "hourly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Hourly"
 msgstr "Hourly"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "hours"
-msgstr "hours"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
@@ -703,18 +711,6 @@ msgstr "Mention the page you're on"
 msgid "Method"
 msgstr "Method"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "minute"
-msgstr "minute"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "minutes"
-msgstr "minutes"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "month"
-msgstr "month"
-
 #: src/features/networks/time-axis/timesteps.ts
 msgid "monthly"
 msgstr "monthly"
@@ -722,10 +718,6 @@ msgstr "monthly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Monthly"
 msgstr "Monthly"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "months"
-msgstr "months"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Months without day {day} use their last day."
@@ -1192,10 +1184,6 @@ msgstr "viewing"
 msgid "Visualisation"
 msgstr "Visualisation"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "week"
-msgstr "week"
-
 #: src/features/networks/time-axis/timesteps.ts
 msgid "weekly"
 msgstr "weekly"
@@ -1203,10 +1191,6 @@ msgstr "weekly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Weekly"
 msgstr "Weekly"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "weeks"
-msgstr "weeks"
 
 #: src/features/shell/feedback-form.tsx
 msgid "What happened, and what did you expect?"
@@ -1232,10 +1216,6 @@ msgstr "Workflow run"
 msgid "Workspace"
 msgstr "Workspace"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "year"
-msgstr "year"
-
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"
 msgstr "yearly"
@@ -1243,10 +1223,6 @@ msgstr "yearly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Yearly"
 msgstr "Yearly"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "years"
-msgstr "years"
 
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
