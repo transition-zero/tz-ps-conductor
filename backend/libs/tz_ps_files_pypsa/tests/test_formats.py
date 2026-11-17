@@ -21,10 +21,13 @@ def test_the_pypsa_netcdf_format_is_described_once() -> None:
     ) == ("pypsa-netcdf", "PyPSA", "PyPSA NetCDF", ".nc", True)
 
 
-def test_the_pypsa_netcdf_format_reads_and_does_not_yet_write() -> None:
-    reader: NetworkFileReader = PyPSANetCDF()
+def test_the_pypsa_netcdf_format_reads_and_writes() -> None:
+    described = PyPSANetCDF()
 
-    assert not isinstance(reader, NetworkFileWriter)
+    assert (
+        isinstance(described, NetworkFileReader),
+        isinstance(described, NetworkFileWriter),
+    ) == (True, True)
 
 
 def test_the_pypsa_netcdf_format_reads_what_the_loader_reads() -> None:
