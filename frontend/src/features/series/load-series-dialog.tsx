@@ -34,6 +34,7 @@ import {
 	fileSpan,
 	fitSummary,
 	fitTable,
+	isExactFit,
 	readAxis,
 	readSeriesTable,
 	resolution,
@@ -59,6 +60,9 @@ interface LoadSeriesDialogProps {
 	fallback: ExtendedFloat | undefined;
 	// Where given, the loaded series goes into the draft instead of a new version.
 	intoDraft?: (values: ExtendedFloat[]) => void;
+	// Where given, the loaded series goes back to the form that opened the dialog, which
+	// shows it, so nothing is written or announced.
+	intoForm?: (values: ExtendedFloat[]) => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -192,6 +196,7 @@ function LoadSeries({
 	held,
 	fallback,
 	intoDraft,
+	intoForm,
 	over,
 	receive,
 	onSubmittingChange,
@@ -230,6 +235,11 @@ function LoadSeries({
 		onSubmit: async () => {
 			const ready = readyRef.current;
 			if (ready === undefined) {
+				return;
+			}
+			if (intoForm !== undefined) {
+				intoForm(ready.values);
+				onDone();
 				return;
 			}
 			if (intoDraft !== undefined) {
@@ -326,12 +336,18 @@ function LoadSeries({
 	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
 	const column = fitted?.columns[0];
 	const good = column !== undefined && "values" in column ? column : undefined;
+	// A file without times is read by position, so there is no match to leave unsaid.
+	const exact =
+		fitted !== undefined &&
+		good !== undefined &&
+		positional === undefined &&
+		isExactFit(fitted, good);
 	const points = useMemo<ChartPoints | undefined>(
 		() =>
-			fitted === undefined || good === undefined
+			fitted === undefined || good === undefined || exact
 				? undefined
 				: { xs: fitted.pointXs, ys: good.pointValues },
-		[fitted, good],
+		[fitted, good, exact],
 	);
 
 	const tableProblem =
@@ -477,7 +493,7 @@ function LoadSeries({
 					)}
 				</div>
 			)}
-			{fitted !== undefined && good !== undefined && (
+			{fitted !== undefined && good !== undefined && !exact && (
 				<FitSection
 					idPrefix="load-series"
 					fit={fitted}
@@ -493,13 +509,15 @@ function LoadSeries({
 			{fitted !== undefined && good !== undefined && (
 				<figure className="grid min-w-0 gap-1.5 rounded-lg border p-3">
 					<figcaption className="flex gap-4 text-muted-foreground text-xs">
-						<span className="inline-flex items-center gap-1.5">
-							<span
-								aria-hidden
-								className="size-2 rounded-full bg-warning-accent"
-							/>
-							File
-						</span>
+						{!exact && (
+							<span className="inline-flex items-center gap-1.5">
+								<span
+									aria-hidden
+									className="size-2 rounded-full bg-warning-accent"
+								/>
+								File
+							</span>
+						)}
 						<span className="inline-flex items-center gap-1.5">
 							<span aria-hidden className="h-0.5 w-3.5 bg-chart-2" />
 							{fitted.axis.kind === "dated"
@@ -512,7 +530,11 @@ function LoadSeries({
 						values={good.values}
 						points={points}
 						isPositional={fitted.axis.kind === "labels"}
-						label="The file's points and the fitted series"
+						label={
+							exact
+								? "The loaded series"
+								: "The file's points and the fitted series"
+						}
 						height={150}
 						initialSteps={
 							fitted.axis.kind === "dated" && fitted.axis.step > 0

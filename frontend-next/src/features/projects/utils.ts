@@ -21,13 +21,3 @@ export const allProjectsQueryOptions = () =>
 			}
 		},
 	});
-
-export function nextProjectName(base: string, names: readonly string[]) {
-	const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	const pattern = new RegExp(`^${escaped} (\\d+)$`, "i");
-	const numbers = names.flatMap((name) => {
-		const match = pattern.exec(name.trim());
-		return match ? [Number(match[1])] : [];
-	});
-	return `${base} ${Math.max(0, ...numbers) + 1}`;
-}

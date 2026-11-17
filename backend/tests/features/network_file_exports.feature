@@ -23,6 +23,16 @@ Feature: Exporting a network version to a file
     And the response is an "application/x-netcdf" attachment named "iberia.nc"
     And the downloaded file opens in PyPSA holding what "example_3.nc" holds
 
+  Scenario: The file of a network whose name reads as a URL is a NetCDF attachment
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    And network "data:,x" of "acme" is imported from "example_3.nc"
+    When network "data:,x" of "acme" is exported in format "pypsa-netcdf"
+    And the export is polled until it ends
+    And the export's file is downloaded
+    Then the API answers 200
+    And the response is an "application/x-netcdf" attachment named "data:,x.nc"
+
   Scenario: The file is gone after a full download
     Given a running API against an empty warehouse
     And project "acme" exists for uploads

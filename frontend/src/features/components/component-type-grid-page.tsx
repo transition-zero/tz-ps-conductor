@@ -803,6 +803,7 @@ export function ComponentTypeGridPage({
 				incoming={incoming}
 				helpers={HELPERS}
 				scope={{ project, network, framework }}
+				network={networkRead}
 				baseVersion={base}
 				type={type}
 				componentType={description.component_type}
