@@ -1,4 +1,4 @@
-import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-conductor/sdk/generated/model/networkSeriesIndexSeries";
 import { isSameTimestep } from "#/features/networks/timesteps";
 import { formatCount, plural } from "#/lib/format-number";
 import type { SeriesAddress } from "./series-read";

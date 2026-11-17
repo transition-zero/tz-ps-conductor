@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { getListAllNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListAllNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { NetworksTable } from "@/features/networks/networks-table";
 import { Skeleton } from "@/ui/skeleton";
 import {

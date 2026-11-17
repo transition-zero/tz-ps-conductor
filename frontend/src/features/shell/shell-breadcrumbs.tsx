@@ -5,14 +5,14 @@ import {
 	useMatchRoute,
 	useParams,
 } from "@tanstack/react-router";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
-import { getGetWorkflowRunQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
+import { getGetWorkflowRunQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { cn } from "cn";
 import type { ReactElement, ReactNode } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";

@@ -32,7 +32,7 @@ importers:
       '@tanstack/react-router':
         specifier: ^1.170.46
         version: 1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@tz-ps-composer/sdk':
+      '@tz-ps-conductor/sdk':
         specifier: file:../frontend-sdk
         version: file:../frontend-sdk(@faker-js/faker@10.6.0)(@tanstack/react-query@5.106.1(@types/react@19.3.0)(react@19.3.1))(msw@3.0.4(@types/node@26.6.6)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.6(@types/node@26.6.6)(jiti@2.7.0)))
       ag-grid-community:
@@ -1378,7 +1378,7 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@tz-ps-composer/sdk@file:../frontend-sdk':
+  '@tz-ps-conductor/sdk@file:../frontend-sdk':
     resolution: {directory: ../frontend-sdk, type: directory}
     engines: {node: '>=24'}
     peerDependencies:
@@ -4206,7 +4206,7 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@tz-ps-composer/sdk@file:../frontend-sdk(@faker-js/faker@10.6.0)(@tanstack/react-query@5.106.1(@types/react@19.3.0)(react@19.3.1))(msw@3.0.4(@types/node@26.6.6)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.6(@types/node@26.6.6)(jiti@2.7.0)))':
+  '@tz-ps-conductor/sdk@file:../frontend-sdk(@faker-js/faker@10.6.0)(@tanstack/react-query@5.106.1(@types/react@19.3.0)(react@19.3.1))(msw@3.0.4(@types/node@26.6.6)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.6(@types/node@26.6.6)(jiti@2.7.0)))':
     dependencies:
       '@tanstack/react-query': 5.106.1(@types/react@19.3.0)(react@19.3.1)
     optionalDependencies:

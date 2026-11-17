@@ -1,8 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { getImport } from "@tz-ps-composer/sdk/generated/imports/imports";
-import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
-import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getImport } from "@tz-ps-conductor/sdk/generated/imports/imports";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { importableOf } from "#/features/capabilities/capabilities";
 import { nameInUse, nextNewName } from "#/features/forms/names";
 import { readProblem } from "#/features/forms/problem";

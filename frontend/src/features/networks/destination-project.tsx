@@ -1,10 +1,10 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getListProjectsQueryKey,
 	getListProjectsQueryOptions,
 	useCreateProject,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { withFieldGroup } from "#/features/forms/app-form";

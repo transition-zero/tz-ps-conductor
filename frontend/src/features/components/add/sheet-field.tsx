@@ -1,7 +1,7 @@
 import { CaretDownIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { cn } from "cn";
 import {
 	type ClipboardEvent,

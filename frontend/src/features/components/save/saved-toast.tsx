@@ -1,5 +1,5 @@
-import type { RemovedComponent } from "@tz-ps-composer/sdk/generated/model/removedComponent";
-import type { WriteWarning } from "@tz-ps-composer/sdk/generated/model/writeWarning";
+import type { RemovedComponent } from "@tz-ps-conductor/sdk/generated/model/removedComponent";
+import type { WriteWarning } from "@tz-ps-conductor/sdk/generated/model/writeWarning";
 import { toast } from "sonner";
 import { formatCount, plural } from "#/lib/format-number";
 import { type Draft, type EntryKey, entryId } from "../draft/draft";

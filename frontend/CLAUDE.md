@@ -45,7 +45,7 @@ at their locked versions during the add, so the lockfile changes only by it.
 
     routes -> features -> { ui, sdk }
 
-The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
+The SDK is the `@tz-ps-conductor/sdk` package, not a directory under `src/`.
 
 | Layer          | May import                                   |
 | -------------- | -------------------------------------------- |
@@ -57,7 +57,7 @@ The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
 | `src/test`     | anything                                     |
 
 `biome.json` holds the `src/ui`, `src/lib` and `src/features` rows as one
-`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-composer/sdk`.
+`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-conductor/sdk`.
 Change a row there and in this table together.
 
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
@@ -83,9 +83,9 @@ Change a row there and in this table together.
 
 ## The SDK
 
-The SDK is `@tz-ps-composer/sdk`, in `frontend-sdk/`, whose `CLAUDE.md` holds how it is
+The SDK is `@tz-ps-conductor/sdk`, in `frontend-sdk/`, whose `CLAUDE.md` holds how it is
 generated and refreshed. Import it by the path under its `src/`, without the extension:
-`@tz-ps-composer/sdk/generated/networks/networks`.
+`@tz-ps-conductor/sdk/generated/networks/networks`.
 
 - **Never hand-edit `routeTree.gen.ts`.**
 - **Never hand-write a request, or restate a type the contract describes.** Add the
@@ -234,7 +234,7 @@ them is a review finding. Paths are under `src/`.
 | A new network's preselected framework; an import's formats for a file, its preselected format, its file check and its extensions | `preselectFramework`, `formatsOf`, `preselectFormat`, `fileProblem`, `fileExtensions`, `extensionWords` | `features/networks/network-import` |
 | An import's Format select; the alert, with Try again, for a failed read of the formats | `FormatSelect`, `FormatsNotRead` | `features/networks/format-select` |
 | Saving a `Blob` as a file; following a link to a file, so the browser writes it to disk while it arrives | `saveFile`, `downloadFile` | `lib/save-file` |
-| A link to the API, for the browser to follow rather than the SDK to fetch | `apiUrl` | `@tz-ps-composer/sdk/client` |
+| A link to the API, for the browser to follow rather than the SDK to fetch | `apiUrl` | `@tz-ps-conductor/sdk/client` |
 | Polling a job until it succeeds or fails | `settleJob` | `lib/settle-job` |
 | The formats a network's framework exports, from the cache; an export, its toast and its download | `exportableFormatsQueryOptions`; `exportInBackground`, `exportLabel` | `features/capabilities/capabilities`; `features/networks/network-export` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |

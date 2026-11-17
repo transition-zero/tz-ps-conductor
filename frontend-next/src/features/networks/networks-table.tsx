@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { useMemo } from "react";
 import {
 	DataGrid,

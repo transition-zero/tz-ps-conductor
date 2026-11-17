@@ -3,7 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import {
 	getGetNetworkSnapshotWeightingsSuspenseQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import type {
 	FieldHelper,
 	FieldHelperPanelProps,
