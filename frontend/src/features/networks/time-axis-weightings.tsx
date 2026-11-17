@@ -176,7 +176,7 @@ export function useTimeAxisWeightings(network: Network): {
 					</p>
 				)}
 				{message !== undefined && (
-					<Alert variant="destructive">
+					<Alert variant="destructive" className="w-0 min-w-full">
 						<WarningIcon />
 						<AlertDescription>{message}</AlertDescription>
 					</Alert>
