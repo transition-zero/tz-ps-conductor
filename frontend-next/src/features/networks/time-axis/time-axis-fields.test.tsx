@@ -322,6 +322,78 @@ test("a file that cannot be parsed shows its row's problem", async () => {
 	expect(validity.at(-1)).toBe(false);
 });
 
+test("choosing the same file again after fixing it reads it again", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	await chooseFile(user, "dup.csv", "step\nt1\nt2\nt1\n");
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"Row 4 repeats t1 from row 2.",
+	);
+
+	// Act
+	await upload(user, new File(["step\nt1\nt2\nt3\n"], "dup.csv"));
+
+	// Assert
+	expect(await screen.findByText(/4 steps/)).toBeInTheDocument();
+	expect(
+		screen.getByLabelText("Timestep labels file", { selector: "input" }),
+	).toHaveValue("");
+});
+
+test("a problem with the file is announced on the visible Change button", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+
+	// Act
+	await chooseFile(user, "dup.csv", "step\nt1\nt2\nt1\n");
+
+	// Assert
+	const message = await screen.findByRole("status");
+	const change = screen.getByRole("button", { name: "Change" });
+	expect(change).toHaveAttribute("aria-invalid", "true");
+	expect(change.getAttribute("aria-describedby")).toBe(
+		message.querySelector("span")?.id,
+	);
+});
+
+test("a file over the size cap is refused without being read", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const file = new File(["t1"], "huge.csv", { type: "text/csv" });
+	Object.defineProperty(file, "size", { value: 16 * 1024 * 1024 + 1 });
+	const text = vi.spyOn(file, "text");
+	await user.click(screen.getByRole("button", { name: "Upload CSV" }));
+
+	// Act
+	await upload(user, file);
+
+	// Assert
+	expect(screen.getByRole("status")).toHaveTextContent(
+		"The file is over 16 MB; at most 100,000 rows.",
+	);
+	expect(text).not.toHaveBeenCalled();
+	expect(validity.at(-1)).toBe(false);
+	expect(timeAxisTimesteps(latest)).toBeUndefined();
+});
+
+test("an empty file says it holds no labels and draws no preview", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+
+	// Act
+	await chooseFile(user, "empty.csv", "");
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"The file holds no labels.",
+	);
+	expect(screen.queryByRole("table")).toBeNull();
+});
+
 test("Define starts on next year for one year, hourly, and summarises it", async () => {
 	// Arrange
 	const user = userEvent.setup();

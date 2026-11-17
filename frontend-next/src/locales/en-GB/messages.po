@@ -564,10 +564,11 @@ msgstr "Filter…"
 msgid "Filtering operator"
 msgstr "Filtering operator"
 
-#. placeholder {0}: i18n.number(total)
+#. placeholder {0}: i18n.number(PREVIEW_ROWS)
+#. placeholder {1}: i18n.number(total)
 #: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "First {PREVIEW_ROWS} of {0} rows"
-msgstr "First {PREVIEW_ROWS} of {0} rows"
+msgid "First {0} of {1} rows"
+msgstr "First {0} of {1} rows"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "First-order PDLP (pdlp)"
@@ -1143,6 +1144,11 @@ msgstr "The file could not be read."
 #: src/lib/csv.ts
 msgid "The file holds no labels."
 msgstr "The file holds no labels."
+
+#. placeholder {0}: i18n.number(MAX_TIMESTEPS)
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "The file is over {megabytes} MB; at most {0} rows."
+msgstr "The file is over {megabytes} MB; at most {0} rows."
 
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve had finished, so it was not cancelled."

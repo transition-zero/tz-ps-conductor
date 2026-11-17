@@ -14,6 +14,7 @@ import {
 	lengthProblem,
 	lengthUnitsFor,
 	limitProblem,
+	MAX_LABELS_FILE_BYTES,
 	MAX_TIMESTEPS,
 	MINUTE_STEPS,
 	monthEndDay,
@@ -485,6 +486,16 @@ function CsvLabels({
 			labels: undefined,
 		};
 		onChange(cleared);
+		if (next !== undefined && next.size > MAX_LABELS_FILE_BYTES) {
+			const megabytes = i18n.number(MAX_LABELS_FILE_BYTES / 1024 / 1024);
+			onChange({
+				...cleared,
+				labels: {
+					problem: t`The file is over ${megabytes} MB; at most ${i18n.number(MAX_TIMESTEPS)} rows.`,
+				},
+			});
+			return;
+		}
 		const settle = (read: Pick<TimeAxisValue, "table" | "labels">) => {
 			if (latest.current.file === next)
 				onChange({ ...latest.current, ...read });
@@ -522,6 +533,8 @@ function CsvLabels({
 					type="button"
 					variant="outline"
 					size="sm"
+					aria-invalid={shownProblem !== undefined}
+					aria-describedby={shownProblem !== undefined ? errorId : undefined}
 					onClick={() => input.current?.click()}
 				>
 					{file ? t`Change` : t`Choose CSV`}
@@ -532,9 +545,11 @@ function CsvLabels({
 					type="file"
 					accept=".csv,text/csv"
 					aria-label={t`Timestep labels file`}
-					aria-invalid={shownProblem !== undefined}
-					aria-describedby={shownProblem !== undefined ? errorId : undefined}
-					onChange={(event) => takeFile(event.target.files?.[0])}
+					onChange={(event) => {
+						const next = event.target.files?.[0];
+						event.target.value = "";
+						if (next !== undefined) takeFile(next);
+					}}
 				/>
 			</div>
 			{table !== undefined && table.columns > 1 && (
@@ -588,7 +603,9 @@ function CsvLabels({
 					)
 				)}
 			</div>
-			{table !== undefined && <RowsPreview table={table} column={column} />}
+			{table !== undefined && table.rows.length > 0 && (
+				<RowsPreview table={table} column={column} />
+			)}
 		</>
 	);
 }
@@ -623,7 +640,7 @@ function RowsPreview({ table, column }: { table: CsvTable; column: number }) {
 			</ScrollArea>
 			{total > PREVIEW_ROWS && (
 				<p className="border-t px-2.5 py-1 text-xs text-muted-foreground">
-					{t`First ${PREVIEW_ROWS} of ${i18n.number(total)} rows`}
+					{t`First ${i18n.number(PREVIEW_ROWS)} of ${i18n.number(total)} rows`}
 				</p>
 			)}
 		</div>
