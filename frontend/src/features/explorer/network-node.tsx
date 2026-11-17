@@ -4,7 +4,6 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { cn } from "cn";
 import {
 	type ReactElement,
 	type ReactNode,
@@ -21,7 +20,9 @@ import {
 } from "#/features/components/older-version";
 import { useDraft } from "#/features/components/use-draft";
 import {
+	TREE_COUNT_ACTION,
 	TreeCount,
+	TreeCountActions,
 	TreeMessage,
 	TreeToggle,
 	useOpenWhen,
@@ -79,11 +80,12 @@ export function NetworkNode({
 
 	return (
 		<SidebarMenuSubItem>
-			<div ref={row} className="flex items-center gap-0.5 pe-7">
+			<div ref={row} className="flex items-center gap-0.5">
 				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuSubButton
 					isActive={current && currentType === undefined}
-					className="h-auto min-h-7 min-w-0 flex-1 py-1 [&>span:last-child]:whitespace-normal!"
+					className="min-w-0 flex-1"
+					title={name}
 					render={
 						<Link
 							to="/projects/$project/networks/$name"
@@ -92,50 +94,46 @@ export function NetworkNode({
 						/>
 					}
 				>
-					<span className="min-w-0 break-words">
-						{name}
-						{draft !== undefined && (
-							<DraftDot className="ms-1.5 inline-block align-middle" />
-						)}
-					</span>
+					<span className="truncate">{name}</span>
+					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
-				<span className="relative grid min-w-6 shrink-0 place-items-center ps-1">
-					<AddComponentMenu
-						project={project}
-						network={network}
-						trigger={
-							<SidebarMenuAction
-								aria-label={`Add component to ${name}`}
-								className={cn(
-									"peer top-1/2 end-auto start-1/2 -translate-x-1/2 -translate-y-1/2",
-									REVEAL_ON_HOVER,
-								)}
-							/>
-						}
-					>
-						<PlusIcon />
-					</AddComponentMenu>
-					<TreeCount
-						count={total}
-						one="component"
-						className="group-focus-within/menu-sub-item:invisible group-hover/menu-sub-item:invisible peer-aria-expanded:invisible max-md:invisible"
-					/>
-				</span>
+				{current && (
+					<span className="relative grid size-6 shrink-0 place-items-center">
+						<AddComponentMenu
+							project={project}
+							network={network}
+							trigger={
+								<SidebarMenuAction
+									aria-label={`Add component to ${name}`}
+									className="top-1/2 end-auto start-1/2 -translate-x-1/2 -translate-y-1/2"
+								/>
+							}
+						>
+							<PlusIcon />
+						</AddComponentMenu>
+					</span>
+				)}
 				<span className="grid size-6 shrink-0 place-items-center">
 					<NetworkRunState project={project} network={network} />
 				</span>
+				<TreeCountActions
+					count={total}
+					one="component"
+					actions={
+						<NetworkActions
+							project={project}
+							name={name}
+							align="start"
+							trigger={
+								<SidebarMenuAction
+									aria-label={`${name} actions`}
+									className={TREE_COUNT_ACTION}
+								/>
+							}
+						/>
+					}
+				/>
 			</div>
-			<NetworkActions
-				project={project}
-				name={name}
-				align="start"
-				trigger={
-					<SidebarMenuAction
-						aria-label={`${name} actions`}
-						className={cn("top-0.5", REVEAL_ON_HOVER)}
-					/>
-				}
-			/>
 			{open && (
 				<SidebarMenuSub
 					aria-label={`${name} types`}
@@ -164,9 +162,6 @@ export function NetworkNode({
 		</SidebarMenuSubItem>
 	);
 }
-
-const REVEAL_ON_HOVER =
-	"group-focus-within/menu-sub-item:opacity-100 group-hover/menu-sub-item:opacity-100 aria-expanded:opacity-100 md:opacity-0";
 
 const NO_CHANGES: ReadonlyMap<string, number> = new Map();
 

@@ -103,7 +103,7 @@ test("a collapsed rail stays collapsed on reload, and expanding restores its las
 	await page.mouse.up();
 	await expect.poll(() => railWidth(page)).toBe(300);
 	await page.getByRole("button", { name: "Hide sidebar" }).click();
-	await expect.poll(() => railWidth(page)).toBe(56);
+	await expect.poll(() => railWidth(page)).toBe(0);
 
 	// Act
 	await page.reload();
@@ -112,12 +112,19 @@ test("a collapsed rail stays collapsed on reload, and expanding restores its las
 	const show = page.getByRole("button", { name: "Show sidebar" });
 	await expect(show).toHaveAttribute("aria-expanded", "false");
 	await expect(page.getByRole("navigation", { name: "Projects" })).toBeHidden();
-	expect(await railWidth(page)).toBe(56);
+	expect(await railWidth(page)).toBe(0);
+	await expect(page.getByRole("separator")).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 	await show.click();
 	await expect.poll(() => railWidth(page)).toBe(300);
 	await expect(
 		page.getByRole("navigation", { name: "Projects" }),
 	).toBeVisible();
+	await expect(page.getByRole("separator")).not.toHaveAttribute(
+		"aria-disabled",
+	);
 });
 
 for (const path of ["/nowhere/at-all", "/frameworks/pypsa"]) {
@@ -191,7 +198,11 @@ test.describe("the explorer tree", () => {
 		await rail.getByRole("button", { name: `Expand ${project}` }).click();
 
 		// Assert
-		await expect(rail.getByText("1 network", { exact: true })).toBeAttached();
+		const item = rail
+			.getByRole("listitem")
+			.filter({ has: page.getByRole("link", { name: project, exact: true }) })
+			.first();
+		await expect(item.getByText("1 network", { exact: true })).toBeAttached();
 		await expect(rail.getByRole("link", { name: network })).toBeVisible();
 
 		// Act
@@ -310,7 +321,7 @@ test("the theme survives a reload with no light frame", async ({ page }) => {
 	expect(frames).toEqual({ body: true, app: true });
 });
 
-test("a long network name wraps in the rail and every line of it is visible", async ({
+test("a long network name stays on one line in the rail, inside it, with the whole name as its tooltip", async ({
 	page,
 	request,
 }, testInfo) => {
@@ -329,34 +340,67 @@ test("a long network name wraps in the rail and every line of it is visible", as
 		`/projects/${encodeURIComponent(project)}/networks/${encodeURIComponent(name)}`,
 	);
 	const rail = page.getByRole("navigation", { name: "Projects" });
-	const label = rail
-		.getByRole("link", { name })
-		.getByText(name, { exact: true });
+	const link = rail.getByRole("link", { name });
+	const label = link.getByText(name, { exact: true });
 	await expect(label).toBeVisible();
 
 	// Assert
-	const lines = await label.evaluate((element) => {
-		const range = document.createRange();
-		range.selectNodeContents(element);
+	await expect(link).toHaveAttribute("title", name);
+	const shape = await label.evaluate((element) => {
 		const rail = element.closest("nav") as HTMLElement;
 		const bounds = rail.getBoundingClientRect();
+		const box = element.getBoundingClientRect();
+		const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
 		return {
-			clipped: element.scrollWidth > element.clientWidth,
-			rects: [...range.getClientRects()].map((rect) => {
-				const hit = document.elementFromPoint(
-					rect.left + rect.width / 2,
-					rect.top + rect.height / 2,
-				);
-				return {
-					inside: rect.left >= bounds.left && rect.right <= bounds.right,
-					seen: hit !== null && element.contains(hit),
-				};
-			}),
+			oneLine: box.height < lineHeight * 1.5,
+			cutShort: element.scrollWidth > element.clientWidth,
+			inside: box.left >= bounds.left && box.right <= bounds.right,
 		};
 	});
-	expect(lines.clipped).toBe(false);
-	expect(lines.rects.length).toBeGreaterThan(1);
-	expect(lines.rects.every(({ inside, seen }) => inside && seen)).toBe(true);
+	expect(shape).toEqual({ oneLine: true, cutShort: true, inside: true });
+});
+
+test.describe("below the md breakpoint", () => {
+	test.use({ viewport: { width: 700, height: 800 } });
+
+	test("a rail row's name takes the tap, and its ... still opens the menu", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const project = uniqueName(testInfo, "Narrow");
+		const network = "narrow-base";
+		await createProject(request, { name: project });
+		await createNetwork(request, project, {
+			name: network,
+			framework: "PyPSA",
+			timesteps: hourlyTimesteps("2030-01-01T00:00", 24),
+		});
+		await page.goto("/projects");
+		const rail = page.getByRole("navigation", { name: "Projects" });
+
+		// Act
+		await rail.getByRole("link", { name: project, exact: true }).click();
+
+		// Assert
+		await expect(page).toHaveURL(`/projects/${encodeURIComponent(project)}`);
+		await expect(page.getByRole("menu")).toBeHidden();
+
+		// Act
+		await rail.getByRole("link", { name: network, exact: true }).click();
+
+		// Assert
+		await expect(page).toHaveURL(
+			`/projects/${encodeURIComponent(project)}/networks/${network}`,
+		);
+		await expect(page.getByRole("menu")).toBeHidden();
+
+		// Act
+		await rail.getByRole("button", { name: `${network} actions` }).click();
+
+		// Assert
+		await expect(page.getByRole("menu")).toBeVisible();
+	});
 });
 
 test("a deep link scrolls its network's row into view in a long rail", async ({

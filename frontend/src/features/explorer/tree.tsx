@@ -81,6 +81,36 @@ export function TreeCount({
 	);
 }
 
+// The row's actions trigger sits over its count and replaces it only while the pointer
+// is on the count, so hovering a child row leaves its parent's count in place.
+// `relative` holds the trigger's enlarged touch target to this slot; without it the target
+// covers the whole row below `md`.
+export function TreeCountActions({
+	count,
+	one,
+	actions,
+}: {
+	count: number | undefined;
+	one: string;
+	actions: ReactNode;
+}) {
+	return (
+		<span className="group/count relative grid min-w-7 shrink-0 place-items-center *:[grid-area:1/1]">
+			{count !== undefined && (
+				<TreeCount
+					count={count}
+					one={one}
+					className="group-hover/count:invisible group-has-[:focus-visible]/count:invisible group-has-[[aria-expanded=true]]/count:invisible max-md:invisible"
+				/>
+			)}
+			{actions}
+		</span>
+	);
+}
+
+export const TREE_COUNT_ACTION =
+	"static opacity-0 group-hover/count:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-md:opacity-100";
+
 export function TreeMessage({ children }: { children: ReactNode }) {
 	return (
 		<li className="px-2 py-1 text-muted-foreground text-xs">{children}</li>

@@ -6,6 +6,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
+import { useMemo } from "react";
 import {
 	ImportNetworkButton,
 	NewNetworkButton,
@@ -104,6 +105,13 @@ export function ProjectsHome() {
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
 	const listed = useSuspenseQueries(laterProjectPages(first));
+	// The grid's sort keeps the order of rows that tie, so this is the order of
+	// projects updated in the same second.
+	const rows = useMemo(
+		() =>
+			[...listed].sort((left, right) => left.name.localeCompare(right.name)),
+		[listed],
+	);
 	const count = listed.length;
 	const empty = count === 0;
 
@@ -140,7 +148,7 @@ export function ProjectsHome() {
 				<DataGrid
 					aria-label="Projects"
 					columns={COLUMNS}
-					rows={listed}
+					rows={rows}
 					rowId={projectId}
 					onRowOpen={(project) =>
 						navigate({

@@ -222,7 +222,8 @@ them is a review finding. Paths are under `src/`.
 | Previous and Next over pages counted from 1, each off at its end and Next off while the count is unknown; a range text, the page's position, and a step that names the buttons | `Pager` | `ui/components/pager` |
 | A count with its noun | `plural`, `formatCount` | `lib/format-number` |
 | A draft's list of changes, and of its series; its counts | `ChangeList`, `ChangeRow`, `OpBadge`, `SeriesChangeList`; `draftLabel` | `features/components/change-list` |
-| A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen`, `useScrollIntoViewWhenCurrent` | `features/explorer/tree` |
+| A node in the rail; its count, which hovering swaps for its actions trigger | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen`, `useScrollIntoViewWhenCurrent`; `TreeCountActions`, `TREE_COUNT_ACTION` | `features/explorer/tree` |
+| The refresh after a write adds or removes a network: its project's list and the projects listing, which carries `network_count` | `invalidateNetworkLists` | `features/networks/network-lists` |
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
