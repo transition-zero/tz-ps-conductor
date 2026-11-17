@@ -194,18 +194,6 @@ test("a URL that is no page shows Page not found inside the shell", async () => 
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
 
-test("/projects shows its placeholder inside the shell", async () => {
-	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
-
-	// Assert
-	expect(
-		await screen.findByRole("heading", { name: "Projects" }),
-	).toBeVisible();
-	expect(screen.getByText("Coming soon")).toBeVisible();
-	expect(screen.getByRole("banner")).toBeInTheDocument();
-});
-
 test.each([
 	["", "Overview"],
 	["/map", "Map"],

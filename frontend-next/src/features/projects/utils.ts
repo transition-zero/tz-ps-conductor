@@ -21,3 +21,18 @@ export const allProjectsQueryOptions = () =>
 			}
 		},
 	});
+
+export type ProjectsSearch = { search?: string; page?: number };
+
+export function validateProjectsSearch(
+	search: Record<string, unknown>,
+): ProjectsSearch {
+	const { search: text, page } = search;
+	return {
+		search: typeof text === "string" && text !== "" ? text : undefined,
+		page:
+			typeof page === "number" && Number.isInteger(page) && page > 1
+				? page
+				: undefined,
+	};
+}

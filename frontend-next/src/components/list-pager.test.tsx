@@ -1,0 +1,89 @@
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRouter,
+	RouterProvider,
+} from "@tanstack/react-router";
+import { expect, test } from "vitest";
+import { ListPager } from "@/components/list-pager";
+import { act, renderWithQuery, screen, within } from "@/test/render";
+
+async function renderPager(
+	props: { page: number; total: number; pageSize: number },
+	location = "/?search=wind",
+) {
+	const router = createRouter({
+		routeTree: createRootRoute({ component: () => <ListPager {...props} /> }),
+		history: createMemoryHistory({ initialEntries: [location] }),
+	});
+	const rendered = renderWithQuery(<RouterProvider router={router} />);
+	await act(() => router.load());
+	return rendered;
+}
+
+const pages = () =>
+	within(screen.getByRole("navigation", { name: "Pagination" }))
+		.getAllByRole("link")
+		.map((link) => [link.textContent, link.getAttribute("href")]);
+
+test("a middle page shows the first and last pages, one either side, and an ellipsis for each gap", async () => {
+	// Act
+	await renderPager({ page: 5, total: 130, pageSize: 10 });
+
+	// Assert
+	expect(screen.getByText("41–50 of 130")).toBeVisible();
+	expect(pages()).toEqual([
+		["Previous", "/?search=wind&page=4"],
+		["1", "/?search=wind"],
+		["4", "/?search=wind&page=4"],
+		["5", "/?search=wind&page=5"],
+		["6", "/?search=wind&page=6"],
+		["13", "/?search=wind&page=13"],
+		["Next", "/?search=wind&page=6"],
+	]);
+	expect(screen.getByRole("link", { name: "5" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	expect(screen.getAllByText("More pages")).toHaveLength(2);
+});
+
+test("the first page has no gap to show and no previous page to open", async () => {
+	// Act
+	await renderPager({ page: 1, total: 130, pageSize: 48 });
+
+	// Assert
+	expect(screen.getByText("1–48 of 130")).toBeVisible();
+	expect(pages().map(([text]) => text)).toEqual([
+		"Previous",
+		"1",
+		"2",
+		"3",
+		"Next",
+	]);
+	expect(
+		screen.getByRole("link", { name: "Go to previous page" }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.queryByText("More pages")).toBeNull();
+});
+
+test("the last page counts to the total and has no next page", async () => {
+	// Act
+	await renderPager({ page: 3, total: 130, pageSize: 48 });
+
+	// Assert
+	expect(screen.getByText("97–130 of 130")).toBeVisible();
+	expect(screen.getByRole("link", { name: "Go to next page" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+});
+
+test("one page holds everything, so there is no pager", async () => {
+	// Act
+	await renderPager({ page: 1, total: 48, pageSize: 48 });
+
+	// Assert
+	expect(screen.queryByRole("navigation")).toBeNull();
+	expect(screen.queryByText(/of 48/)).toBeNull();
+});

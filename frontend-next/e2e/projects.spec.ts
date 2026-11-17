@@ -1,0 +1,39 @@
+import { expect, test } from "@playwright/test";
+
+test("View all opens every project, 48 a page, and a search narrows them to the first page of matches", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const prefix = `paged-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	for (let i = 1; i <= 50; i++) {
+		const created = await request.post("/api/projects", {
+			data: { name: `${prefix}-${i}` },
+		});
+		expect(created.status()).toBe(201);
+	}
+	await page.goto("/");
+
+	// Act
+	await page
+		.getByRole("region", { name: "Projects" })
+		.getByRole("link", { name: "View all" })
+		.click();
+
+	// Assert
+	await expect(page).toHaveURL("/projects");
+	const cards = page.getByRole("link", { name: /networks? · Updated/ });
+	await expect(cards).toHaveCount(48);
+	await expect(page.getByText(/^1–48 of \d+$/)).toBeVisible();
+
+	await page.getByRole("link", { name: "Go to next page" }).click();
+	await expect(page).toHaveURL("/projects?page=2");
+	await expect(page.getByText(/^49–\d+ of \d+$/)).toBeVisible();
+
+	await page
+		.getByRole("searchbox", { name: "Search projects" })
+		.fill(prefix.toUpperCase());
+	await expect(page).toHaveURL(`/projects?search=${prefix.toUpperCase()}`);
+	await expect(page.getByText("1–48 of 50")).toBeVisible();
+	await expect(cards.first()).toContainText(prefix);
+});

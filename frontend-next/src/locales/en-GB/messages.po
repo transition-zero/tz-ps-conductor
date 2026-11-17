@@ -83,6 +83,10 @@ msgstr "{count, plural, one {year} other {years}}"
 msgid "{days}d ago"
 msgstr "{days}d ago"
 
+#: src/components/list-pager.tsx
+msgid "{from}–{to} of {of}"
+msgstr "{from}–{to} of {of}"
+
 #: src/features/runs/run-status-label.tsx
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
@@ -167,6 +171,10 @@ msgstr "A name cannot contain control characters"
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "A network of that name is already in this project."
 msgstr "A network of that name is already in this project."
+
+#: src/features/projects/projects-page.tsx
+msgid "A project holds your networks and their versions."
+msgstr "A project holds your networks and their versions."
 
 #: src/features/networks/use-network-destination.ts
 #: src/features/projects/new-project-dialog.tsx
@@ -325,6 +333,10 @@ msgstr "Choose file"
 msgid "Choose one"
 msgstr "Choose one"
 
+#: src/features/projects/projects-page.tsx
+msgid "Clear search"
+msgstr "Clear search"
+
 #: src/features/networks/import-network-dialog.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
@@ -429,6 +441,10 @@ msgstr "Could not import {0}"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Could not import {name}"
 msgstr "Could not import {name}"
+
+#: src/features/projects/projects-page.tsx
+msgid "Could not load projects"
+msgstr "Could not load projects"
 
 #: src/features/networks/copy-network-picker.tsx
 msgid "Could not load the networks. Try again."
@@ -942,6 +958,7 @@ msgstr "New network"
 #: src/features/home/home-page.tsx
 #: src/features/networks/network-destination-fields.tsx
 #: src/features/projects/new-project-dialog.tsx
+#: src/features/projects/projects-page.tsx
 msgid "New project"
 msgstr "New project"
 
@@ -961,10 +978,18 @@ msgstr "no header"
 msgid "No networks match “{0}”"
 msgstr "No networks match “{0}”"
 
+#: src/features/projects/projects-page.tsx
+msgid "No projects found"
+msgstr "No projects found"
+
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
 msgid "No projects match “{0}”"
 msgstr "No projects match “{0}”"
+
+#: src/features/projects/projects-page.tsx
+msgid "No projects yet"
+msgstr "No projects yet"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no repeats"
@@ -1101,6 +1126,7 @@ msgid "Project name"
 msgstr "Project name"
 
 #: src/features/home/recent-projects.tsx
+#: src/features/projects/projects-page.tsx
 #: src/features/shell/crumbs.tsx
 #: src/features/shell/placeholder.tsx
 #: src/features/shell/workspace-tabs.tsx
@@ -1180,6 +1206,10 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
+#: src/features/projects/projects-page.tsx
+msgid "Retry"
+msgstr "Retry"
+
 #. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts
 msgid "Row {0} has no label."
@@ -1231,6 +1261,7 @@ msgstr "Saving components"
 msgid "Search networks"
 msgstr "Search networks"
 
+#: src/features/projects/projects-page.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search projects"
 msgstr "Search projects"
@@ -1377,6 +1408,14 @@ msgstr "Timestep labels file"
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
+
+#: src/features/projects/projects-page.tsx
+msgid "Try a different name, or start a new project."
+msgstr "Try a different name, or start a new project."
+
+#: src/features/projects/projects-page.tsx
+msgid "Try again."
+msgstr "Try again."
 
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"
