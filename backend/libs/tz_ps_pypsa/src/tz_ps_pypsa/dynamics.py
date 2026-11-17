@@ -41,6 +41,8 @@ _NUMBER_KINDS = frozenset({"floating", "integer", "mixed-integer-float"})
 # Where tz_ps_files_pypsa.pypsa_network writes that a network has no timesteps.
 _COMPOSER = "composer"
 _HAS_TIMESTEPS = "has_timesteps"
+# The snapshot pypsa gives a network that names none.
+_DEFAULT_SNAPSHOT = "now"
 
 
 def _build_series_fields_by_type(framework_name: str) -> dict[str, frozenset[str]]:
@@ -86,7 +88,7 @@ def _find_timesteps(pypsa_network: Any) -> Any:
 
     A real PyPSA network always has snapshots (defaulting to ``"now"``); a
     network object that exposes none carries no series, so the dynamics pass is
-    a no-op rather than an error. A single snapshot under
+    a no-op rather than an error. A single snapshot ``"now"`` under
     ``meta["composer"]["has_timesteps"]`` false is the default that a network
     without timesteps keeps.
     """
@@ -94,6 +96,9 @@ def _find_timesteps(pypsa_network: Any) -> Any:
     if (
         snapshots is not None
         and len(snapshots) == 1
+        # PyPSA keeps meta when it saves, so the marker outlives an edit that sets a real
+        # snapshot. Only the default label means the file still has no timesteps.
+        and str(snapshots[0]) == _DEFAULT_SNAPSHOT
         and _is_marked_without_timesteps(pypsa_network)
     ):
         return None
