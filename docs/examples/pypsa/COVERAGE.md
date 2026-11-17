@@ -104,7 +104,7 @@ A custom constraint on a dispatch quantity (`Generator.p`, `Link.p0`, `Link.p1`,
 (`backend/libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/_custom_constraints.py`). It
 cannot hold for each snapshot, and it cannot pick a time window.
 
-| Example | Upstream constraint | Composer |
+| Example | Upstream constraint | Conductor |
 |---|---|---|
 | power-to-gas-boiler-chp | Back-pressure and fuel-line limits for each snapshot | Without them the model solves, with no warning, to 75,351 against PyPSA's 162,254, and breaks the back-pressure limit by 7.5 MW in a snapshot. |
 | reserve-power | A new `p_reserve` variable and reserve limits for each snapshot | `p_reserve` is refused as an attribute and as a constraint quantity. 1,954 against 2,303. |
@@ -123,7 +123,7 @@ Upstream examples reach the linopy model through `extra_functionality`, `create_
 `solve_model()`. The composer has none of these, and `solve(params={'extra_functionality': ...})`
 raises `InvalidSolveParamsError`. Solver variables, such as `Link-n_mod`, are not returned.
 
-| Example | Use upstream | Composer |
+| Example | Use upstream | Conductor |
 |---|---|---|
 | power-to-gas-boiler-chp, reserve-power, periodic-operational-limits, line-loading-limits | Constraints for each snapshot, new variables | Gap 2 |
 | imperfect-competition | Adds a Cournot term to the objective | Matches, because each term is one generator's own output and goes into `marginal_cost_quadratic`. A term that couples two generators has no workaround. |

@@ -145,7 +145,7 @@ def _read_direct_solve(solve: CalliopeSolveContext) -> _DirectSolve:
 
 @dataclass(frozen=True)
 class _DirectValue:
-    """One value of a direct solve's results, where Composer places it: on a component of
+    """One value of a direct solve's results, where Conductor places it: on a component of
     a url token, or in the solved version's metadata when ``token`` is None."""
 
     token: str | None

@@ -756,7 +756,7 @@ export function pypsaSolveOptions(
 			solveOption("solver", "string", {
 				default: "highs",
 				description:
-					"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+					"HiGHS comes with Conductor. Another solver is offered only when it is installed and licensed.",
 				allowed_values: solvers,
 			}),
 			solveOption("algorithm", "string", {

@@ -1,6 +1,6 @@
 # Backend
 
-Backend for the TZ Power System Composer.
+Backend for the Conductor.
 
 ## Requirements
 
@@ -469,7 +469,7 @@ the container's cgroup limit when one is set (v2 `memory.max`, v1
 than 256 MiB, the service does not start, and its error names the memory it saw. A solve
 gets at least 4 GiB, but never more than 80% of the visible memory (a fixed share, whatever
 `solve_memory_fraction` is), so all the solves together may use more than the fraction.
-Only the process's own cgroup files are read. On a host that limits Composer through a
+Only the process's own cgroup files are read. On a host that limits Conductor through a
 systemd slice without a cgroup namespace, set `compute.solve_memory_fraction` or
 `compute.solve_memory_limit_bytes` explicitly. A `solve_memory_limit_bytes` below 4 is
 refused, since a quarter of it would leave the queries no memory.

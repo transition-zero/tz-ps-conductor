@@ -1,7 +1,7 @@
-# TZ Power System Composer desktop app
+# Conductor desktop app
 
-An Electron app that runs the Composer backend on your machine and shows the web app in a
-window. The installers carry their own Python and Composer, with PyPSA; like the wheel,
+An Electron app that runs the Conductor backend on your machine and shows the web app in a
+window. The installers carry their own Python and Conductor, with PyPSA; like the wheel,
 they leave Calliope out. The [root README](../README.md#desktop-app) says how to install,
 update and switch channel; this
 file holds the detail behind it, and how to build the app. For how the code is organised,
@@ -13,7 +13,7 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
 ### Data, config and logs
 
 - The data is `~/tz-ps-composer`, the same folder `tz-ps-composer serve` uses. Only one of
-  the two can use it at a time. If the other is running, the app shows "Composer is already
+  the two can use it at a time. If the other is running, the app shows "Conductor is already
   running" and quits; the backend's exit code for this is 4.
 - The app reads `~/tz-ps-composer/config.json`, or the document that `TZ_PS_COMPOSER_CONFIG`
   names, as `serve` does. It overrides the port with the one it remembers in
@@ -23,7 +23,7 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
 - Logs are in `<root>/logs`, normally `~/tz-ps-composer/logs/tz-ps-composer.log`. **Help →
   Open Logs** opens the folder, and the app offers to open it in the dialog it shows when
   the backend stops unexpectedly or fails to start.
-- The app keeps its own small files in Electron's `userData` folder, apart from the Composer
+- The app keeps its own small files in Electron's `userData` folder, apart from the Conductor
   data: `preferences.json` (your update channel and product tips choice), `backend.json` (the port) and, on macOS,
   `login-path.json` (see Git). The folder is named for the app, "TZ Power System Composer":
   `~/Library/Application Support/TZ Power System Composer` on macOS,

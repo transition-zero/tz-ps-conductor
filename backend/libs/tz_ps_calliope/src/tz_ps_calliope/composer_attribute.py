@@ -1,6 +1,6 @@
 """The ``composer`` attribute of a Calliope file's ``inputs`` group: JSON text of
 ``{"constraints": [{name, expression, description?}], "timesteps": [label, ...]}``, the
-network's custom constraints and the labels its timesteps carry, as Composer writes them.
+network's custom constraints and the labels its timesteps carry, as Conductor writes them.
 The file also holds the constraints as the ``composer_constraints`` maths, which an import
 leaves out."""
 

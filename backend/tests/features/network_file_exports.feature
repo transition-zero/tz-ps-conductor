@@ -74,7 +74,7 @@ Feature: Exporting a network version to a file
     And constraint "cap" of network "seville" of "acme" reads "sum(Generator.p_nom) <= 200" described as "Fleet capacity"
 
   @calliope
-  Scenario: A Calliope export solves to Composer's answer and keeps the constraints across a new import
+  Scenario: A Calliope export solves to Conductor's answer and keeps the constraints across a new import
     Given the notebook network with its demand as a series, as the two-region notebook builds it
     And Global ensure_feasibility true
     When the constraints of the network are replaced with [{"name": "delivered", "expression": "sum(Tech[techs=\"ac\", nodes=\"region2\"].flow_out) <= 47000", "description": "At most 47000 over ac"}]

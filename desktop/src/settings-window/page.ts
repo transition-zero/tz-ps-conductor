@@ -306,7 +306,7 @@ function renderStorage(readOnly: boolean): void {
 		"git-control",
 		gitError ??
 			(noGit
-				? "Git is not installed, so Composer keeps no history. Install git, or choose the program."
+				? "Git is not installed, so Conductor keeps no history. Install git, or choose the program."
 				: undefined),
 		gitError === undefined ? "warning" : "error",
 	);
@@ -375,7 +375,7 @@ function showPending(pending: Pending | undefined): void {
 		pending === undefined
 			? ""
 			: pending.waitingFor === "backend"
-				? "Composer applies these settings when its server answers."
+				? "Conductor applies these settings when its server answers."
 				: `Settings are waiting to apply. ${running(pending.count)}.`;
 }
 
@@ -413,7 +413,7 @@ async function load(): Promise<void> {
 			? ""
 			: `Your settings stay in ${access.path}. Do not delete that folder.`;
 	element("old-folder-text").textContent =
-		`Composer does not move your data. It stays in ${storage.folder}.`;
+		`Conductor does not move your data. It stays in ${storage.folder}.`;
 	element("show-folder").textContent = `Show in ${fileManager}`;
 	const showOld = element("show-old-folder");
 	showOld.textContent = `Show in ${fileManager}`;
@@ -496,7 +496,7 @@ async function submit(when: "ask" | "now" | "when finished"): Promise<void> {
 		case "runs unknown":
 			element("warning-text").textContent =
 				result.outcome === "runs unknown"
-					? "Composer cannot tell whether solves are running. If you apply now, any that are running start again from their last checkpoint."
+					? "Conductor cannot tell whether solves are running. If you apply now, any that are running start again from their last checkpoint."
 					: `${running(result.count)}. If you apply now, they start again from their last checkpoint.`;
 			warning.hidden = false;
 			element("restart-now").focus();

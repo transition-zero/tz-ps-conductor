@@ -1,11 +1,11 @@
 openapi: 3.1.0
 
 info:
-  title: TZ Power System Composer — core API
+  title: Conductor — core API
   version: 0.1.0
   summary: Create power system networks, populate them with components, run optimisations, and retrieve results.
   description: |
-    The TZ Power System Composer API provides programmatic access to the
+    The Conductor API provides programmatic access to the
     power system modelling lifecycle:
 
       * **Networks** — create and inspect modelling networks.
@@ -3054,7 +3054,7 @@ components:
           type: string
           enum: [solver, pypsa, linopy, composer]
           description: >-
-            What wrote the line. `composer` marks a line Composer wrote itself: that the
+            What wrote the line. `composer` marks a line Conductor wrote itself: that the
             attempt restarted after a recovery, or how many lines the cap dropped.
         text: {type: string}
 

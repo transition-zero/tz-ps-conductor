@@ -224,7 +224,7 @@ class _ReportingServer(uvicorn.Server):
         # resolves to two addresses gets a different port on each.
         address, port = self.servers[0].sockets[0].getsockname()[:2]
         url = build_url(address, port)
-        print(f"Serving Composer at {url}", flush=True)
+        print(f"Serving Conductor at {url}", flush=True)
         print(json.dumps({"event": "listening", "url": url}), flush=True)
         if self._open_browser:
             threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()

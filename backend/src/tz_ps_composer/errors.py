@@ -186,7 +186,7 @@ class ImportFinishedError(ComposerError):
 class StorageRootInUseError(ComposerError):
     def __init__(self, root: Path) -> None:
         super().__init__(
-            f"Composer is already running on the storage root {root}; stop that "
+            f"Conductor is already running on the storage root {root}; stop that "
             "process, or use another root"
         )
         self.root = root

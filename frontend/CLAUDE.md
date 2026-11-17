@@ -1,6 +1,6 @@
 # Frontend
 
-A React SPA for Composer, served from the same origin as the API: in dev through Vite's
+A React SPA for Conductor, served from the same origin as the API: in dev through Vite's
 proxy, otherwise by `tz_ps_app`, which serves the build `make bundle` copied in. No
 authentication, no tenancy, no user concept.
 

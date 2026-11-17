@@ -1,4 +1,4 @@
-"""TZ Power System Composer backend."""
+"""Conductor backend."""
 
 import logging
 

@@ -289,12 +289,12 @@ test("refuses to save over inline settings", async () => {
 	expect(calls).toEqual([]);
 });
 
-test("says the folder is in use when another Composer holds it", async () => {
+test("says the folder is in use when another Conductor holds it", async () => {
 	// Arrange
 	const { controller, calls } = control({
 		trial: {
 			outcome: "refused",
-			error: new RootInUseError("Composer is already running on /x"),
+			error: new RootInUseError("Conductor is already running on /x"),
 		},
 	});
 
@@ -305,7 +305,7 @@ test("says the folder is in use when another Composer holds it", async () => {
 	expect(result).toEqual({
 		outcome: "rolled back",
 		message:
-			"Another Composer is using that folder, so Composer went back to the previous settings.",
+			"Another Conductor is using that folder, so Conductor went back to the previous settings.",
 	});
 	expect(calls.at(-1)).toBe("start");
 });
@@ -345,12 +345,12 @@ test("names the changed settings, in a sentence for how the server stopped, when
 		{
 			outcome: "rolled back",
 			message:
-				"The server refused the new Solves at once and Memory for all solves, so Composer went back to the previous settings.",
+				"The server refused the new Solves at once and Memory for all solves, so Conductor went back to the previous settings.",
 		},
 		{
 			outcome: "rolled back",
 			message:
-				"The server stopped as it started with the new Solves at once and Memory for all solves, so Composer went back to the previous settings.",
+				"The server stopped as it started with the new Solves at once and Memory for all solves, so Conductor went back to the previous settings.",
 		},
 	]);
 });
@@ -690,7 +690,7 @@ test("a pending restart the backend refuses puts back the document from before t
 			{
 				outcome: "rolled back",
 				message:
-					"The server refused the new Solves at once and Tries, so Composer went back to the previous settings.",
+					"The server refused the new Solves at once and Tries, so Conductor went back to the previous settings.",
 			},
 		]);
 	expect(readConfig()).toEqual({ other: { kept: true } });
@@ -719,7 +719,7 @@ test("Save and restart while waiting restarts at once, and drops the pending res
 	expect(result).toEqual({
 		outcome: "rolled back",
 		message:
-			"The server refused the new Solves at once and Tries, so Composer went back to the previous settings.",
+			"The server refused the new Solves at once and Tries, so Conductor went back to the previous settings.",
 	});
 	expect(readConfig()).toEqual({ other: { kept: true } });
 	expect(calls).toEqual(["applying", "stop", "start trial", "start"]);

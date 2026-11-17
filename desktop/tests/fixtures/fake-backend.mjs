@@ -54,7 +54,7 @@ if (config !== undefined) {
 	}
 }
 
-// FAKE_BACKEND_ROOT_IN_USE is a storage folder another Composer holds.
+// FAKE_BACKEND_ROOT_IN_USE is a storage folder another Conductor holds.
 const held = process.env.FAKE_BACKEND_ROOT_IN_USE;
 if (
 	mode === "root-in-use" ||
@@ -63,7 +63,7 @@ if (
 		JSON.parse(config).storage?.root_path === held)
 ) {
 	process.stderr.write(
-		"tz-ps-composer: error: Composer is already running on the storage root /tmp/root; stop that process, or use another root\n",
+		"tz-ps-composer: error: Conductor is already running on the storage root /tmp/root; stop that process, or use another root\n",
 	);
 	process.exit(4);
 }
@@ -218,7 +218,7 @@ server.listen(port, "127.0.0.1", () => {
 		return;
 	}
 	const url = `http://127.0.0.1:${server.address().port}/`;
-	process.stdout.write(`Serving Composer at ${url}\n`);
+	process.stdout.write(`Serving Conductor at ${url}\n`);
 	process.stdout.write(
 		`${JSON.stringify({ event: "starting", url: "http://127.0.0.1:1/" })}\n`,
 	);
