@@ -111,7 +111,6 @@ function PaginationEllipsis({
 	const { t } = useLingui();
 	return (
 		<span
-			aria-hidden
 			data-slot="pagination-ellipsis"
 			className={cn(
 				"flex size-8 items-center justify-center [&_svg:not([class*='size-'])]:size-4",
@@ -119,7 +118,7 @@ function PaginationEllipsis({
 			)}
 			{...props}
 		>
-			<MoreHorizontalIcon />
+			<MoreHorizontalIcon aria-hidden />
 			<span className="sr-only">{t`More pages`}</span>
 		</span>
 	);
