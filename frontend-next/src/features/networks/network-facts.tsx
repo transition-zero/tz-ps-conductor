@@ -55,9 +55,9 @@ const ROW_ICON = "size-4.5";
 const ICON = "flex size-6 shrink-0 items-center justify-center";
 
 const OUTCOME_DOT: Record<NetworkStatus, string> = {
-	succeeded: "bg-success",
-	failed: "bg-destructive",
-	invalid: "bg-destructive",
+	succeeded: RUN_STATUS_DOT.succeeded,
+	failed: RUN_STATUS_DOT.failed,
+	invalid: RUN_STATUS_DOT.failed,
 	infeasible: "bg-warning",
 	not_run: "border border-dashed border-foreground-faint",
 };
@@ -113,7 +113,8 @@ function Dot({ className }: { className: string }) {
 
 function Stamp({ label }: { label: string }) {
 	const shown = timestepLabel(label);
-	const [date, time] = shown.split(" ");
+	const [, date, time] =
+		/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}.*)$/.exec(shown) ?? [];
 	return time === undefined ? (
 		<span className="truncate">{shown}</span>
 	) : (
@@ -149,55 +150,59 @@ function ComponentRows({
 					params: { project, name, version, type },
 				};
 
-	if (types.data === undefined)
-		return types.isError ? (
-			<ReadFailed
-				error={types.error}
-				onRetry={() => void types.refetch()}
-				className="p-2"
-			/>
-		) : (
-			<div className="flex flex-col gap-2 p-2">
-				{["a", "b", "c", "d", "e"].map((key) => (
-					<Skeleton key={key} className="h-5 w-full" />
-				))}
-			</div>
-		);
 	return (
-		<ul aria-label={t`Components`} className="flex flex-col gap-0.5">
-			{componentRows(network.framework, types.data.items, counts).map(
-				({ token, count }) => (
-					<li key={token}>
-						<Row
-							icon={<ComponentGlyph token={token} />}
-							label={typeLabel(token)}
-							value={i18n.number(count)}
-							link={typeLink(token)}
-						/>
-					</li>
-				),
+		<>
+			{types.isError && types.data === undefined ? (
+				<ReadFailed
+					error={types.error}
+					onRetry={() => void types.refetch()}
+					className="p-2"
+				/>
+			) : (
+				types.data === undefined && (
+					<div className="flex flex-col gap-2 p-2">
+						{["a", "b", "c", "d", "e"].map((key) => (
+							<Skeleton key={key} className="h-5 w-full" />
+						))}
+					</div>
+				)
 			)}
-			<li>
-				<Link
-					{...links.components}
-					activeOptions={undefined}
-					className={cn(
-						ROW,
-						LINK_ROW,
-						"mt-0.5 py-1.75 font-medium text-foreground-secondary hover:text-foreground",
+			<ul aria-label={t`Components`} className="flex flex-col gap-0.5">
+				{types.data !== undefined &&
+					componentRows(network.framework, types.data.items, counts).map(
+						({ token, count }) => (
+							<li key={token}>
+								<Row
+									icon={<ComponentGlyph token={token} />}
+									label={typeLabel(token)}
+									value={i18n.number(count)}
+									link={typeLink(token)}
+								/>
+							</li>
+						),
 					)}
-				>
-					<span className={cn(ICON, "text-muted-foreground")}>
-						<Blocks className="size-4" />
-					</span>
-					<span>{t`All components`}</span>{" "}
-					<span className="ms-auto font-normal text-muted-foreground tabular-nums">
-						{i18n.number(total)}
-					</span>
-					<Chevron shown />
-				</Link>
-			</li>
-		</ul>
+				<li>
+					<Link
+						{...links.components}
+						activeOptions={undefined}
+						className={cn(
+							ROW,
+							LINK_ROW,
+							"mt-0.5 py-1.75 font-medium text-foreground-secondary hover:text-foreground",
+						)}
+					>
+						<span className={cn(ICON, "text-muted-foreground")}>
+							<Blocks className="size-4" />
+						</span>
+						<span>{t`All components`}</span>{" "}
+						<span className="ms-auto font-normal text-muted-foreground tabular-nums">
+							{i18n.number(total)}
+						</span>
+						<Chevron shown />
+					</Link>
+				</li>
+			</ul>
+		</>
 	);
 }
 
@@ -298,7 +303,7 @@ function LastSolveRow({
 				)
 			}
 			link={
-				failed
+				failed || version !== undefined
 					? undefined
 					: {
 							to: "/projects/$project/networks/$name/solve",

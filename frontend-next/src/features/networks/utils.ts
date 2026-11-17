@@ -2,7 +2,6 @@ import { plural, t } from "@lingui/core/macro";
 import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model";
 import { i18n } from "@/i18n";
 
-// The design's rows for PyPSA, in its order; the optional ones only above 0.
 const PYPSA_ROWS: readonly { token: string; always: boolean }[] = [
 	{ token: "buses", always: true },
 	{ token: "lines", always: true },
@@ -30,13 +29,34 @@ export function componentRows(
 	return rows.map((token) => ({ token, count: counts[token] ?? 0 }));
 }
 
-// A url token is already the plural: `storage_units` -> `Storage units`.
-export function typeLabel(token: string): string {
+// A url token is already the plural: `tech_nodes` -> `Tech nodes`.
+function tokenLabel(token: string): string {
 	const words = token.replaceAll("_", " ");
 	return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
-export const weightingLabel = typeLabel;
+export function typeLabel(token: string): string {
+	const known: Record<string, string> = {
+		buses: t`Buses`,
+		lines: t`Lines`,
+		links: t`Links`,
+		transformers: t`Transformers`,
+		generators: t`Generators`,
+		loads: t`Loads`,
+		storage_units: t`Storage units`,
+		stores: t`Stores`,
+	};
+	return known[token] ?? tokenLabel(token);
+}
+
+export function weightingLabel(name: string): string {
+	const known: Record<string, string> = {
+		objective: t({ message: "Objective", context: "snapshot weighting" }),
+		generators: t({ message: "Generators", context: "snapshot weighting" }),
+		stores: t({ message: "Stores", context: "snapshot weighting" }),
+	};
+	return known[name] ?? tokenLabel(name);
+}
 
 function shownNumber(value: number): string {
 	const shown = i18n.number(value, { maximumFractionDigits: 6 });

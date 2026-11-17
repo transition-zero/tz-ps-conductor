@@ -308,6 +308,7 @@ msgid "Build your first network"
 msgstr "Build your first network"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/networks/utils.ts
 msgid "Buses"
 msgstr "Buses"
 
@@ -780,6 +781,12 @@ msgid "From version"
 msgstr "From version"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/networks/utils.ts
+msgid "Generators"
+msgstr "Generators"
+
+#: src/features/networks/utils.ts
+msgctxt "snapshot weighting"
 msgid "Generators"
 msgstr "Generators"
 
@@ -931,8 +938,17 @@ msgid "Like"
 msgstr "Like"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/networks/utils.ts
 msgid "Lines"
 msgstr "Lines"
+
+#: src/features/networks/utils.ts
+msgid "Links"
+msgstr "Links"
+
+#: src/features/networks/utils.ts
+msgid "Loads"
+msgstr "Loads"
 
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/overview-actions.tsx
@@ -1124,6 +1140,11 @@ msgstr "Not started"
 #: src/features/networks/overview-header.tsx
 msgid "Now reads: {reads}"
 msgstr "Now reads: {reads}"
+
+#: src/features/networks/utils.ts
+msgctxt "snapshot weighting"
+msgid "Objective"
+msgstr "Objective"
 
 #: src/features/runs/solve-form.tsx
 msgid "off"
@@ -1406,6 +1427,19 @@ msgstr "Step"
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/features/networks/utils.ts
+msgid "Storage units"
+msgstr "Storage units"
+
+#: src/features/networks/utils.ts
+msgid "Stores"
+msgstr "Stores"
+
+#: src/features/networks/utils.ts
+msgctxt "snapshot weighting"
+msgid "Stores"
+msgstr "Stores"
+
 #: src/features/networks/last-solve.tsx
 #: src/features/networks/network-facts.tsx
 #: src/features/runs/use-run-status-labels.ts
@@ -1502,6 +1536,10 @@ msgstr "Timestep labels file"
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
+
+#: src/features/networks/utils.ts
+msgid "Transformers"
+msgstr "Transformers"
 
 #: src/features/networks/read-failed.tsx
 msgid "Try again"

@@ -7,6 +7,7 @@ import type {
 	Run,
 } from "@tz-ps-composer/sdk/generated/model";
 import {
+	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
 	getGetNetworkVersionMockHandler,
@@ -17,7 +18,7 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
 	renderWithRouter,
@@ -122,10 +123,11 @@ beforeEach(() => {
 	weightings = { objective: hourly(24).map(() => 1) };
 	weightingsAsked = [];
 	server.use(
-		http.get("*/projects/:project/networks/:name", ({ request }) => {
-			const asked = new URL(request.url).searchParams.get("version");
-			return HttpResponse.json(asked === "v1" ? earlier : current);
-		}),
+		getGetNetworkMockHandler(({ request }) =>
+			new URL(request.url).searchParams.get("version") === "v1"
+				? earlier
+				: current,
+		),
 		getGetNetworkVersionMockHandler(({ params }) =>
 			version(String(params.versionId), params.versionId === "v1" ? 1 : 2),
 		),
@@ -303,11 +305,7 @@ test("the facts name the project, the version, the time axis and when the networ
 
 test("a network in the unassigned project names it Unassigned", async () => {
 	// Arrange
-	server.use(
-		http.get("*/projects/:project/networks/:name", () =>
-			HttpResponse.json({ ...current, project: "_unassigned" }),
-		),
-	);
+	current = { ...current, project: "_unassigned" };
 
 	// Act
 	await renderWithRouter({
@@ -473,6 +471,7 @@ test("an earlier version's side panel reads that version, its own outcome, and l
 		expect(await fact("Version")).toHaveTextContent("Version v1 · Edit 1"),
 	);
 	expect(await fact("Last solve")).toHaveTextContent("Last solve Succeeded");
+	expect(linkOf(await fact("Last solve"))).toBeUndefined();
 	const box = await panel();
 	expect(box.getByRole("link", { name: "Buses 5" })).toHaveAttribute(
 		"href",
@@ -505,8 +504,74 @@ test("a failed read shows the problem's detail and Try again in its own place, a
 	// Assert
 	const box = await panel();
 	expect(await box.findByText("The registry is down.")).toBeVisible();
+	expect(box.getByRole("link", { name: "All components 22" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/components`,
+	);
 	expect(await fact("Snapshots")).toHaveTextContent("Snapshots 24 snapshots");
 	failing = false;
 	await userEvent.click(box.getByRole("button", { name: "Try again" }));
 	expect(await components()).toContain("Buses 5");
+});
+
+test("All components shows its count and link while the type rows load", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const box = await panel();
+	expect(
+		await box.findByRole("link", { name: "All components 22" }),
+	).toHaveAttribute("href", `${NETWORK}/components`);
+	expect(box.queryByRole("link", { name: "Buses 5" })).toBeNull();
+});
+
+test("a snapshot label that is not a date and time reads in full", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: ["Winter peak 2030", "Summer peak 2030"],
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await fact("First snapshot")).toHaveTextContent(
+		"First snapshot Winter peak 2030",
+	);
+	expect(await fact("Last snapshot")).toHaveTextContent(
+		"Last snapshot Summer peak 2030",
+	);
+});
+
+test("a type the frontend knows reads its own name, and one it does not reads from its token", async () => {
+	// Arrange
+	weightings = {
+		objective: hourly(24).map(() => 3),
+		generators: hourly(24).map(() => 1),
+		line_loss: hourly(24).map(() => 2),
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await components()).toContain("Storage units 2");
+	await waitFor(async () =>
+		expect(await fact("Weightings")).toHaveTextContent("Differ by kind"),
+	);
+	const kinds = within((await fact("Weightings")) as HTMLElement)
+		.getAllByRole("listitem")
+		.map((kind) => kind.textContent);
+	expect(kinds).toEqual([
+		"Objective 3 at every snapshot",
+		"Generators 1 at every snapshot",
+		"Line loss 2 at every snapshot",
+	]);
 });
