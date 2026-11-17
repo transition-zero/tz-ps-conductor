@@ -147,6 +147,33 @@ test("a network with no constraints says so and offers Add constraint", async ()
 	expect(section.getByRole("button", { name: "Add constraint" })).toBeEnabled();
 });
 
+test.each([
+	["PyPSA", "sum(Generator.p_nom) <= 200"],
+	["Calliope", "sum(Tech.flow_out) <= 60000"],
+])(
+	"on a %s network the empty expression box shows an example",
+	async (framework, example) => {
+		// Arrange
+		const state = serveConstraints(undefined);
+		state.network = { ...state.network, framework };
+		const section = await openPage();
+
+		// Act
+		await userEvent.click(
+			section.getByRole("button", { name: "Add constraint" }),
+		);
+
+		// Assert
+		const dialog = await screen.findByRole("dialog", {
+			name: "Add constraint",
+		});
+		expect(within(dialog).getByLabelText("Expression")).toHaveAttribute(
+			"placeholder",
+			example,
+		);
+	},
+);
+
 test("Add constraint writes the whole list with the version's If-Match, titled by what it adds", async () => {
 	// Arrange
 	const state = serveConstraints([CHARGE]);
