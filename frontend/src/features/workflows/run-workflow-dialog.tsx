@@ -64,11 +64,15 @@ export function RunWorkflowDialog({
 	const submission = useRef(0);
 	const canStartFromAStep =
 		earlierRun !== undefined && !isWorkflowRunInFlight(earlierRun);
+	// A save changes the steps under a pick the modeller made before it, and a key the
+	// workflow no longer holds is one the server refuses.
+	const stopAfter = offered(stepKeys, upTo);
+	const startFromStep = offered(stepKeys, fromStepKey);
 	// One value answers both fields, which the server refuses apart, and a start the
 	// dialog does not offer is no start at all.
 	const startFrom: StartFrom | undefined =
-		canStartFromAStep && fromStepKey !== ""
-			? { runId: earlierRun.id, stepKey: fromStepKey }
+		canStartFromAStep && startFromStep !== ""
+			? { runId: earlierRun.id, stepKey: startFromStep }
 			: undefined;
 	const forget = () => {
 		submission.current += 1;
@@ -103,7 +107,7 @@ export function RunWorkflowDialog({
 					{stepKeys.length > 0 && (
 						<StopAfterField
 							stepKeys={stepKeys}
-							value={upTo}
+							value={stopAfter}
 							onChange={(next) => {
 								forget();
 								setUpTo(next);
@@ -113,7 +117,7 @@ export function RunWorkflowDialog({
 					{stepKeys.length > 0 && canStartFromAStep && (
 						<StartFromField
 							stepKeys={stepKeys}
-							value={fromStepKey}
+							value={startFromStep}
 							onChange={(next) => {
 								forget();
 								setFromStepKey(next);
@@ -143,7 +147,7 @@ export function RunWorkflowDialog({
 									name,
 									data: {
 										values: readValues(variables, values),
-										up_to: upTo === "" ? null : upTo,
+										up_to: stopAfter === "" ? null : stopAfter,
 										from_run_id: startFrom?.runId ?? null,
 										from_step_key: startFrom?.stepKey ?? null,
 									},
@@ -216,6 +220,11 @@ function StopAfterField({
 			</select>
 		</div>
 	);
+}
+
+/** The pick, or none when the workflow no longer holds the step it names. */
+function offered(stepKeys: readonly string[], picked: string): string {
+	return stepKeys.includes(picked) ? picked : "";
 }
 
 function StartFromField({

@@ -470,6 +470,46 @@ test("a start the dialog no longer offers is left out of the run", async () => {
 	expect(sent[2]).toMatchObject({ from_run_id: null, from_step_key: null });
 });
 
+test("a stop-after pick the save removed is left out of the run", async () => {
+	// Arrange
+	const sent: Array<Record<string, unknown>> = [];
+	const renamed = {
+		...FORM,
+		steps: [{ kind: "step" as const, id: "run-it", step: "workflow.solve" }],
+	};
+	await openStored(
+		http.post(
+			"*/projects/:project/workflows/:name/runs",
+			async ({ request }) => {
+				sent.push((await request.json()) as Record<string, unknown>);
+				return HttpResponse.json(workflowRun("run-1"), { status: 202 });
+			},
+		),
+		getSaveWorkflowMockHandler(storedWorkflow("raise-gas", "v8", renamed)),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+	await userEvent.selectOptions(
+		within(dialog).getByRole("combobox", { name: "Stop after" }),
+		"solve",
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save workflow" }),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	const again = await screen.findByRole("dialog");
+	await within(again).findByRole("option", { name: "run-it" });
+	await userEvent.click(within(again).getByRole("button", { name: "Run" }));
+
+	// Assert
+	// The saved workflow holds no step called solve, so the pick goes with it.
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toMatchObject({ up_to: null });
+});
+
 test("a run in flight can be cancelled", async () => {
 	// Arrange
 	let cancelled = false;
