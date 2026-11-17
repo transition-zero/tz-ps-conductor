@@ -238,7 +238,7 @@ test("the + beside the open network asks for a type and opens its Add sheet, wit
 	);
 
 	// Assert
-	expect(typesWhileChoosing).not.toBeInTheDocument();
+	expect(typesWhileChoosing).toBeNull();
 	expect(
 		await screen.findByRole("dialog", { name: "Add generator" }),
 	).toBeVisible();

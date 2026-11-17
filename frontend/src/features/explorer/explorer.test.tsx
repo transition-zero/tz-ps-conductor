@@ -52,7 +52,7 @@ test.each([
 		// Assert
 		expect(
 			await tree().findByRole("link", { name: "Iberia 2035" }),
-		).toBeInTheDocument();
+		).toHaveAttribute("title", "Iberia 2035");
 		expect(
 			screen.queryByRole("navigation", { name: "Frameworks" }),
 		).not.toBeInTheDocument();
