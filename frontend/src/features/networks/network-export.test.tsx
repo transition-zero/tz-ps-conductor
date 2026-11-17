@@ -469,6 +469,22 @@ test("an export cancelled elsewhere stops the poll and says it was cancelled", a
 	expect(downloads).toEqual([]);
 });
 
+test("an ended export's toast offers no Cancel", async () => {
+	// Arrange
+	pollEveryTick();
+	serveIberiaWithBase();
+	arrangeExport(QUEUED, SUCCEEDED);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+
+	// Act
+	await tick();
+
+	// Assert
+	expect(await screen.findByText("Exported iberia-base.nc.")).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+});
+
 test("a cancel the server refuses says why", async () => {
 	// Arrange
 	pollEveryTick();
