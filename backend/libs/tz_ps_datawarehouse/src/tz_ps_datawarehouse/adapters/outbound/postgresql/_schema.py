@@ -44,7 +44,8 @@ PROJECT = Table(
     "project",
     METADATA,
     Column("project_id", BigInteger, Identity(always=True), primary_key=True),
-    # The empty name is the reserved unassigned project, which the first revision writes.
+    # The empty name is the unassigned project. The first revision writes it, and the
+    # warehouse deletes it on opening while it holds no network.
     Column("name", Text, nullable=False, unique=True),
     Column("description", Text, nullable=False, server_default=""),
     Column("created_at", DateTime(timezone=True), nullable=False),
@@ -404,6 +405,27 @@ IMPORTS = Table(
     Column("warnings", Text, nullable=True),
     Column("dropped_warnings", Integer, nullable=False, server_default="0"),
     Column("cleaned_up_at", DateTime(timezone=True), nullable=True),
+)
+
+EXPORTS = Table(
+    "exports",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("export_id", Text, nullable=False, unique=True),
+    Column("project", Text, nullable=False),
+    Column("network_name", Text, nullable=False),
+    Column("version_id", Text, nullable=False),
+    Column("framework", Text, nullable=False),
+    Column("format", Text, nullable=False),
+    Column("file_name", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("workflow_id", Text, nullable=True),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("file_key", Text, nullable=True),
+    Column("failure_reason", Text, nullable=True),
+    Column("failure_detail", Text, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(

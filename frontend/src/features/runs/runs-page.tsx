@@ -9,7 +9,6 @@ import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { createContext, use, useState } from "react";
 import { RunLink, runFacts } from "#/features/networks/latest-run";
-import { projectLabel } from "#/features/projects/reserved-project";
 import type { DataGridCellProps, DataGridColumn } from "#/lib/data-grid";
 import { formatCount } from "#/lib/format-number";
 import { shortId } from "#/lib/short-id";
@@ -117,7 +116,7 @@ const COLUMNS: DataGridColumn<Run>[] = [
 		colId: "project",
 		headerName: "Project",
 		valueGetter: ({ data }) =>
-			data?.network == null ? "—" : projectLabel(data.network.project),
+			data?.network == null ? "—" : data.network.project,
 		flex: 1,
 		minWidth: 110,
 	},

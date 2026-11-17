@@ -412,7 +412,7 @@ test("the dialog stays open, disabled, while the rename is in flight", async () 
 	);
 });
 
-test("<No Project> has no name or description editor", async () => {
+test("_unassigned shows its name and offers rename and delete like any project", async () => {
 	// Arrange
 	server.use(
 		getGetProjectMockHandler(project("_unassigned")),
@@ -424,19 +424,19 @@ test("<No Project> has no name or description editor", async () => {
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "<No Project>" }),
+		await screen.findByRole("heading", { name: "_unassigned" }),
 	).toBeInTheDocument();
 	expect(
-		screen.queryByRole("button", { name: /^Edit name/ }),
-	).not.toBeInTheDocument();
+		screen.getByRole("button", { name: /^Edit description/ }),
+	).toBeInTheDocument();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Project actions" }),
+	);
 	expect(
-		screen.queryByRole("button", { name: /^Edit description/ }),
-	).not.toBeInTheDocument();
+		await screen.findByRole("menuitem", { name: "Rename project…" }),
+	).toBeInTheDocument();
 	expect(
-		screen.queryByRole("button", { name: "Project actions" }),
-	).not.toBeInTheDocument();
-	expect(
-		header().getByRole("button", { name: "New network" }),
+		screen.getByRole("menuitem", { name: "Delete project" }),
 	).toBeInTheDocument();
 });
 

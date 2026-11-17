@@ -100,7 +100,7 @@ test.each(["/projects", "/projects/Iberia%202035"])(
 	},
 );
 
-test("the reserved project is shown as <No Project>, never by its token", async () => {
+test("_unassigned is shown by its name in the breadcrumbs", async () => {
 	// Arrange
 	const location = "/projects/_unassigned";
 
@@ -109,8 +109,7 @@ test("the reserved project is shown as <No Project>, never by its token", async 
 
 	// Assert
 	const trail = await screen.findByRole("navigation", { name: "breadcrumb" });
-	expect(within(trail).getByText("<No Project>")).toBeInTheDocument();
-	expect(screen.queryByText("_unassigned")).not.toBeInTheDocument();
+	expect(within(trail).getByText("_unassigned")).toBeInTheDocument();
 });
 
 test("the theme toggle switches to the dark theme", async () => {

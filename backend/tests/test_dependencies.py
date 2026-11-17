@@ -633,7 +633,7 @@ class TestGetWarehouse:
             {"storage": {"root_path": str(tmp_path / "other")}},
         )
 
-        assert [record.project.name for record in get_warehouse().projects.list()] == [""]
+        assert [record.project.name for record in get_warehouse().projects.list()] == []
 
 
 def _build_a_persistence_that_records_its_stop(
@@ -886,7 +886,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
         dependencies,
         "build_persistence",
         lambda: Persistence(
-            Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
+            Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
         ),
     )
     monkeypatch.setattr(dependencies, "build_runner", lambda **_: object())

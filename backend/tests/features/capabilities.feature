@@ -92,7 +92,7 @@ Feature: What this server can do
     And network files are available, because "configured"
     And the network files detail is "This server installs these network file formats."
     And the network files list "pypsa-netcdf", titled "PyPSA NetCDF", for framework "PyPSA" with the file extension ".nc"
-    And the network file format "pypsa-netcdf" can import and cannot export
+    And the network file format "pypsa-netcdf" can import and can export
 
   @calliope
   Scenario: The server lists both Calliope formats, and marks the model.yaml as one it cannot import over HTTP

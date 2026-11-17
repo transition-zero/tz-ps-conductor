@@ -31,9 +31,6 @@ test.describe("an empty warehouse", () => {
 		await expect(
 			rail.getByRole("button", { name: "New project" }),
 		).toBeVisible();
-		await expect(rail.getByRole("link", { name: "<No Project>" })).toHaveCount(
-			0,
-		);
 		await expect(
 			page.getByRole("button", { name: /^Switch to (dark|light) theme$/ }),
 		).toBeVisible();

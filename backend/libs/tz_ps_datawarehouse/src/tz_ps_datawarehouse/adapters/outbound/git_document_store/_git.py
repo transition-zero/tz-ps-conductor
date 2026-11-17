@@ -113,7 +113,7 @@ _AUTHORING_STEP_TRAILER = "Authoring-Step"
 _STATUS_TRAILER = "Status"
 
 _COPIED_FROM_PROJECT_TRAILER = "Copied-From-Project"
-"""Empty for the reserved unassigned project. Written with the two below, on a copy's
+"""Empty for the unassigned project. Written with the two below, on a copy's
 first commit alone."""
 
 _COPIED_FROM_NETWORK_TRAILER = "Copied-From-Network"

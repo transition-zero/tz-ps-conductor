@@ -262,6 +262,26 @@ class TestImportDynamics:
         assert model.find_component(_solar()) is not None
         assert model.list_component_parameters(_solar()) == []
 
+    def test_one_snapshot_marked_as_no_timesteps_imports_no_timesteps(self) -> None:
+        network = _network([_gen_group({"solar": {"bus": "z1"}})], snapshots=pd.Index(["now"]))
+        network.meta = {"composer": {"has_timesteps": False}}
+
+        assert _import(network).timesteps == ()
+
+    def test_snapshots_marked_as_no_timesteps_still_import_when_there_is_more_than_one(
+        self,
+    ) -> None:
+        group = _gen_group(
+            {"solar": {"bus": "z1"}}, {"p_max_pu": _frame({"solar": [0.1, 0.2, 0.3]})}
+        )
+        network = _network([group])
+        network.meta = {"composer": {"has_timesteps": False}}
+
+        model = _import(network)
+
+        assert model.timesteps == ("s0", "s1", "s2")
+        assert _held(model.find_value(_solar(), "p_max_pu")) == (0.1, 0.2, 0.3)
+
     def test_non_finite_series_values_stay_floats(self) -> None:
         model = _import(
             _network(

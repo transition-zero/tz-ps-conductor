@@ -7,7 +7,6 @@ import {
 import { Link, useParams } from "@tanstack/react-router";
 import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { cn } from "cn";
 import { useRef, useState } from "react";
 import { NetworkNode } from "#/features/explorer/network-node";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
@@ -31,12 +30,6 @@ import {
 	FIRST_PROJECTS_PAGE,
 	laterProjectPages,
 } from "#/features/projects/project-pages";
-import {
-	isReservedProject,
-	projectLabel,
-	reservedNetworksQueryOptions,
-	shownProjectNames,
-} from "#/features/projects/reserved-project";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -89,35 +82,22 @@ function ExplorerTree() {
 		name: currentNetwork,
 		type: currentType,
 	} = useParams({ strict: false });
-	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
-	const names = shownProjectNames(
-		projects.map((project) => project.name),
-		unassigned,
-		current,
-	);
-	const counts = new Map(
-		projects.map((project) => [project.name, project.network_count]),
-	);
 	const [creating, setCreating] = useState(false);
 
 	return (
 		<>
 			<SidebarMenu>
-				{names.map((name) => (
+				{projects.map(({ name, network_count }) => (
 					<ProjectNode
 						key={name}
 						name={name}
-						networkCount={
-							isReservedProject(name)
-								? unassigned?.items.length
-								: counts.get(name)
-						}
+						networkCount={network_count}
 						current={name === current}
 						currentNetwork={name === current ? currentNetwork : undefined}
 						currentType={name === current ? currentType : undefined}
 					/>
 				))}
-				{names.every(isReservedProject) && (
+				{projects.length === 0 && (
 					<li className="px-3 py-1">
 						<p className="text-muted-foreground text-xs">No projects yet.</p>
 					</li>
@@ -163,21 +143,18 @@ function ProjectNode({
 		...getListNetworksQueryOptions(name),
 		enabled: open || menuOpen,
 	});
-	const label = projectLabel(name);
-	const reserved = isReservedProject(name);
 	const count = networkCount ?? networks.data?.items.length;
 
 	return (
 		<SidebarMenuItem>
 			<div ref={row} className="flex items-center gap-0.5">
-				<TreeToggle open={open} onOpenChange={setOpen} label={label} />
+				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuButton
 					isActive={current && currentNetwork === undefined}
 					onContextMenu={(event) => {
 						event.preventDefault();
 						setMenuOpen(true);
 					}}
-					className={cn(reserved && "text-muted-foreground italic")}
 					render={
 						<Link
 							to="/projects/$project"
@@ -186,7 +163,7 @@ function ProjectNode({
 						/>
 					}
 				>
-					<span>{label}</span>
+					<span>{name}</span>
 				</SidebarMenuButton>
 				<TreeCountActions
 					count={count}
@@ -196,7 +173,7 @@ function ProjectNode({
 							<DropdownMenuTrigger
 								render={
 									<SidebarMenuAction
-										aria-label={`${label} actions`}
+										aria-label={`${name} actions`}
 										className={TREE_COUNT_ACTION}
 									/>
 								}
@@ -220,13 +197,11 @@ function ProjectNode({
 								>
 									Import network
 								</DropdownMenuItem>
-								{!reserved && (
-									<DeleteProjectItem
-										project={name}
-										networkCount={networks.data?.items.length}
-										onSelect={() => setDeleting(true)}
-									/>
-								)}
+								<DeleteProjectItem
+									project={name}
+									networkCount={networks.data?.items.length}
+									onSelect={() => setDeleting(true)}
+								/>
 							</DropdownMenuContent>
 						</DropdownMenu>
 					}
@@ -238,14 +213,12 @@ function ProjectNode({
 				open={creating}
 				onOpenChange={setCreating}
 			/>
-			{!reserved && (
-				<DeleteProjectDialog
-					project={name}
-					networkCount={networks.data?.items.length}
-					open={deleting}
-					onOpenChange={setDeleting}
-				/>
-			)}
+			<DeleteProjectDialog
+				project={name}
+				networkCount={networks.data?.items.length}
+				open={deleting}
+				onOpenChange={setDeleting}
+			/>
 			{open && (
 				<SidebarMenuSub className="ms-3 me-0 ps-0.5 pe-0">
 					{networks.isPending && <SidebarMenuSkeleton />}

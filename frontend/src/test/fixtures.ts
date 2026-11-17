@@ -919,7 +919,9 @@ export function capabilities(
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
 		},
-		network_files: networkFiles([fileFormat("pypsa-netcdf")]),
+		network_files: networkFiles([
+			fileFormat("pypsa-netcdf", { can_export: true }),
+		]),
 	};
 }
 

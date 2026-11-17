@@ -56,6 +56,13 @@ class ImportExecutor(Protocol):
         ...
 
 
+class ExportExecutor(Protocol):
+    def submit_export(self, export_id: str) -> None:
+        """Schedule the export off the caller's thread and return. The implementer reads
+        the request from the export's record, never from a queue payload."""
+        ...
+
+
 class WorkflowRunExecutor(Protocol):
     @property
     def executor_id(self) -> str:

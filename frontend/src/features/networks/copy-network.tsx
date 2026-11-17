@@ -11,7 +11,6 @@ import { useDraft } from "#/features/components/use-draft";
 import { nameInUse, nextNewName } from "#/features/forms/names";
 import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { track } from "#/features/product-tips/track";
-import { projectLabel } from "#/features/projects/reserved-project";
 
 export type CopyField = "project" | "name" | "description";
 
@@ -67,9 +66,7 @@ export function useCopyNetworkInto() {
 				}),
 				invalidateNetworkLists(queryClient, created.project),
 			]);
-			toast.success(
-				`Created ${created.name} in ${projectLabel(created.project)}.`,
-			);
+			toast.success(`Created ${created.name} in ${created.project}.`);
 			onDone();
 			await navigate({
 				to: "/projects/$project/networks/$name",
