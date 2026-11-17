@@ -263,6 +263,63 @@ test("renaming in place lands on the new name's URL", async () => {
 		{ ifMatch: '"v2"', name: "zonal", data: { name: "zonal-2030" } },
 	]);
 	expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
+	expect(screen.getByText("Network renamed")).toBeVisible();
+});
+
+test("a rename that lands after the person has left keeps them where they went", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			await answered;
+			current = { ...current, ...data, version_id: "v3" };
+			return current;
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+
+	// Act
+	await userEvent.click(screen.getByRole("link", { name: "Composer" }));
+	await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+	await act(async () => answer());
+
+	// Assert
+	expect(await screen.findByText("Network renamed")).toBeVisible();
+	expect(router.state.location.pathname).toBe("/");
+});
+
+test("an edit refused on one network does not follow the person to another", async () => {
+	// Arrange
+	const other = { ...current, name: "solved", description: "Solved." };
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ params }) =>
+			HttpResponse.json(params.name === "solved" ? other : current),
+		),
+	);
+	updateRefused(412, "/problems/precondition-failed", "Stale.");
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await describeAs("Twenty zones.");
+	await header().findByRole("alert");
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "gb", name: "solved" },
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "solved" }),
+	).toBeVisible();
+	expect(header().queryByRole("alert")).toBeNull();
+	expect(screen.queryByRole("textbox")).toBeNull();
 });
 
 test("the ⋯ menu's Rename… opens the title for editing, and its save is guarded on the version it opened at", async () => {
@@ -403,6 +460,23 @@ test("Reload reads the network again, and the next save is guarded on the versio
 			{ ifMatch: '"v7"', name: "zonal", data: { name: "zonal-2030" } },
 		]),
 	);
+});
+
+test("Reload reads the network once", async () => {
+	// Arrange
+	updateRefused(412, "/problems/precondition-failed", "Stale.");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+	const alert = await header().findByRole("alert");
+	const reads = networkReads;
+
+	// Act
+	await userEvent.click(within(alert).getByRole("button", { name: "Reload" }));
+	await waitFor(() => expect(header().queryByRole("alert")).toBeNull());
+	await new Promise((resolve) => setTimeout(resolve, 50));
+
+	// Assert
+	expect(networkReads - reads).toBe(1);
 });
 
 test("a name another network holds is refused as it is typed, and Enter sends nothing", async () => {
@@ -673,6 +747,39 @@ test("Delete confirms, goes Home, then deletes the network", async () => {
 	expect(router.state.location.pathname).toBe("/");
 	expect(path).toBe("/");
 	expect(deleted).toBe(true);
+});
+
+test("a network reopened while its delete is in flight draws Not found once the delete lands", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let gone = false;
+	server.use(
+		getDeleteNetworkMockHandler(async () => {
+			await answered;
+			gone = true;
+		}),
+		http.get("*/projects/:project/networks/:name", () =>
+			gone
+				? problem(404, "/problems/network-not-found", "No such network.")
+				: HttpResponse.json(current),
+		),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await confirmDelete();
+	await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+	await act(() => router.navigate({ href: NETWORK }));
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+
+	// Act
+	await act(async () => answer());
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
 });
 
 test("a delete answered 404 counts as deleted", async () => {

@@ -32,7 +32,11 @@ export function NetworkOverview({
 	if (network === undefined) return null;
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
-			<OverviewHeader network={network} readOnly={version !== undefined} />
+			<OverviewHeader
+				key={`${project}/${name}/${version ?? ""}`}
+				network={network}
+				readOnly={version !== undefined}
+			/>
 			<div className="flex flex-col items-start gap-4 lg:flex-row">
 				<div className="flex w-full min-w-0 flex-1 flex-col gap-4" />
 				<div className="w-full shrink-0 lg:w-96 lg:self-stretch" />

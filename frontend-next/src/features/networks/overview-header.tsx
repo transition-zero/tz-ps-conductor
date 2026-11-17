@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
 import type { Network } from "@tz-ps-composer/sdk/generated/model";
 import {
@@ -15,7 +15,7 @@ import { nameRefusal } from "@/features/forms/names";
 import { OverviewActions } from "@/features/networks/overview-actions";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { isApiNotFound, problemOf } from "@/lib/errors";
-import { invalidatePath, removePath } from "@/lib/query-client";
+import { invalidateUnder, removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	Editable,
@@ -37,6 +37,7 @@ export function OverviewHeader({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const router = useRouter();
 	const refreshLists = useRefreshLists();
 	const { project, name } = network;
 	const networkPath = getGetNetworkQueryKey(project, name)[0];
@@ -81,6 +82,7 @@ export function OverviewHeader({
 			setTyped(to);
 			throw new Error(refused);
 		}
+		const from = router.state.location.href;
 		const renamed = await title.save({ name: to }, (error) =>
 			refusalOf(error, t`Could not rename the network. Try again.`, to),
 		);
@@ -89,13 +91,14 @@ export function OverviewHeader({
 			renamed,
 		);
 		setTyped(undefined);
-		await navigate({
-			to: "/projects/$project/networks/$name",
-			params: { project, name: renamed.name },
-			replace: true,
-		});
+		if (router.state.location.href === from)
+			await navigate({
+				to: "/projects/$project/networks/$name",
+				params: { project, name: renamed.name },
+				replace: true,
+			});
 		removePath(queryClient, networkPath);
-		toast.add({ title: t`Renamed to ${renamed.name}`, type: "success" });
+		toast.add({ title: t`Network renamed`, type: "success" });
 		void refreshLists();
 	};
 
@@ -171,8 +174,8 @@ export function OverviewHeader({
 	);
 }
 
-// The version an edit started from guards its save, so a refresh while the editor is
-// open cannot let the draft overwrite a change the person never saw.
+// A save sends If-Match for the version its editor opened at, or the one Reload read
+// since, so a draft never overwrites a change the person has not seen.
 function useGuardedEdit(network: Network) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
@@ -231,7 +234,10 @@ function useGuardedEdit(network: Network) {
 			}
 			from.current = fresh.version_id ?? null;
 			setRefusal(undefined);
-			void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+			void invalidateUnder(
+				queryClient,
+				getGetNetworkQueryKey(project, name)[0],
+			);
 		},
 	};
 }
@@ -258,7 +264,7 @@ function RefusalLine({
 				<Button
 					variant="link"
 					size="xs"
-					className="h-auto px-0"
+					className="px-0"
 					onClick={(event) => {
 						const editor = event.currentTarget
 							.closest("[data-slot=editable]")
@@ -328,13 +334,14 @@ function OverviewDescription({
 				className="text-foreground"
 			/>
 			{!editing && (long || open) && (
-				<button
-					type="button"
+				<Button
+					variant="link"
+					size="xs"
 					onClick={() => setOpen((was) => !was)}
-					className="ms-2 mt-0.5 text-xs font-medium text-foreground-secondary underline-offset-4 hover:text-foreground hover:underline"
+					className="text-foreground-secondary hover:text-foreground"
 				>
 					{open ? t`Less` : t`More`}
-				</button>
+				</Button>
 			)}
 			<RefusalLine
 				id="overview-description-refusal"

@@ -957,6 +957,10 @@ msgstr "Network menu"
 msgid "Network name"
 msgstr "Network name"
 
+#: src/features/networks/overview-header.tsx
+msgid "Network renamed"
+msgstr "Network renamed"
+
 #: src/features/home/recent-networks.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/networks-table.tsx
@@ -1099,7 +1103,6 @@ msgid "over the {limit} limit"
 msgstr "over the {limit} limit"
 
 #: src/features/shell/network-tabs.tsx
-#: src/features/shell/placeholder.tsx
 msgid "Overview"
 msgstr "Overview"
 
@@ -1193,11 +1196,6 @@ msgstr "Rename project"
 #: src/features/projects/project-card.tsx
 msgid "Rename…"
 msgstr "Rename…"
-
-#. placeholder {0}: renamed.name
-#: src/features/networks/overview-header.tsx
-msgid "Renamed to {0}"
-msgstr "Renamed to {0}"
 
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-card.tsx

@@ -23,6 +23,15 @@ export function invalidatePath(queryClient: QueryClient, path: string) {
 	return queryClient.invalidateQueries({ predicate: underPath(path) });
 }
 
+export function invalidateUnder(queryClient: QueryClient, path: string) {
+	return queryClient.invalidateQueries({
+		predicate: ({ queryKey: [key] }) =>
+			typeof key === "string" && key.startsWith(`${path}/`),
+	});
+}
+
+// An active read is left for a refresh to refetch, so a page still showing it learns
+// what changed.
 export function removePath(queryClient: QueryClient, path: string) {
-	queryClient.removeQueries({ predicate: underPath(path) });
+	queryClient.removeQueries({ predicate: underPath(path), type: "inactive" });
 }
