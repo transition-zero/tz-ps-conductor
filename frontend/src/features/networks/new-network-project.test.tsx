@@ -36,20 +36,16 @@ interface Posted {
 // Records each create; `networkStatus` answers the network create, 201 or a refusal.
 function arrange({
 	projects = [project("_unassigned"), project("New project 1")],
-	unassigned = [] as ReturnType<typeof network>[],
 	networkStatus = 201,
 }: {
 	projects?: ReturnType<typeof project>[];
-	unassigned?: ReturnType<typeof network>[];
 	networkStatus?: number;
 } = {}): Posted {
 	const posted: Posted = { projects: [], networks: [], imports: [] };
 	server.use(
 		getListProjectsMockHandler(projectPage(projects)),
-		http.get("*/projects/:project/networks", ({ params }) =>
-			HttpResponse.json(
-				networkPage(params.project === "_unassigned" ? unassigned : []),
-			),
+		http.get("*/projects/:project/networks", () =>
+			HttpResponse.json(networkPage([])),
 		),
 		http.post("*/projects", async ({ request }) => {
 			const body = (await request.json()) as { name: string };
@@ -170,39 +166,33 @@ test("New network with New project creates the project, then the network in it, 
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-test("the Project field lists the projects, New project, and <No Project> last once it holds a network", async () => {
+test("the Project field lists _unassigned like any project, then New project", async () => {
 	// Arrange
-	arrange({
-		projects: [project("_unassigned"), project("Sandbox")],
-		unassigned: [network("_unassigned", "loose")],
-	});
+	arrange({ projects: [project("_unassigned"), project("Sandbox")] });
 	const dialog = await openFromProjects("New network");
 
 	// Act
 	await userEvent.click(within(dialog).getByLabelText("Project"));
-	await screen.findByRole("option", { name: "<No Project>" });
+	await screen.findByRole("option", { name: "_unassigned" });
 
 	// Assert
 	expect(
 		screen.getAllByRole("option").map((option) => option.textContent),
-	).toEqual(["Sandbox", "<No Project>", "New project"]);
+	).toEqual(["_unassigned", "Sandbox", "New project"]);
 });
 
-test("choosing <No Project> warns on the Project field", async () => {
+test("choosing _unassigned shows no warning on the Project field", async () => {
 	// Arrange
-	arrange({
-		projects: [project("_unassigned"), project("Sandbox")],
-		unassigned: [network("_unassigned", "loose")],
-	});
+	arrange({ projects: [project("_unassigned"), project("Sandbox")] });
 	const dialog = await openFromProjects("New network");
 
 	// Act
-	await pickProject(dialog, "<No Project>");
+	await pickProject(dialog, "_unassigned");
 
 	// Assert
-	expect(within(dialog).getByLabelText("Project")).toHaveAccessibleDescription(
-		"The network will not be in a project.",
-	);
+	expect(
+		within(dialog).getByLabelText("Project"),
+	).not.toHaveAccessibleDescription();
 	expect(
 		within(dialog).queryByLabelText("Project name"),
 	).not.toBeInTheDocument();

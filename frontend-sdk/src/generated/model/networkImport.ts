@@ -71,7 +71,10 @@ export interface NetworkImport {
   project: string;
   /** The name the new network takes. */
   name: string;
+  /** The framework of the file format. */
   framework: string;
+  /** The file format the import reads, such as `pypsa-netcdf`. */
+  format: string;
   /** The name the file was uploaded under, without any directory. */
   file_name: string;
   submitted_at: string;

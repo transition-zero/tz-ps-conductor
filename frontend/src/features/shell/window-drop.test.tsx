@@ -77,7 +77,7 @@ test("a drag of files shows the overlay until it leaves the window", async () =>
 
 	// Assert
 	expect(overlay()).toHaveTextContent(
-		"Drop .nc files or a folder to import them as new networks in Sandbox",
+		"Drop network files or a folder to import them as new networks in Sandbox",
 	);
 
 	// Act

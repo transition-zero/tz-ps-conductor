@@ -171,7 +171,8 @@ def _submit_import(store: ImportStore) -> str:
     request = ImportRequest(
         project="acme",
         name="iberia",
-        framework="pypsa",
+        framework="PyPSA",
+        format="pypsa-netcdf",
         file_name="iberia.nc",
         staged_file="0123.nc",
     )

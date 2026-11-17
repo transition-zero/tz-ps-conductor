@@ -46,49 +46,59 @@ def file_format_package_context() -> Iterator[FileFormatPackageContext]:
     sys.modules.pop(_EXAMPLE_PACKAGE, None)
 
 
+@dataclass(frozen=True)
+class StandInFormat:
+    slug: str
+    framework: str
+    members: str
+
+
 def _install_format_package(
     context: FileFormatPackageContext,
     site: Path,
     monkeypatch: pytest.MonkeyPatch,
-    file_format: str,
-    members: str,
+    stand_in: StandInFormat,
 ) -> None:
     site.mkdir()
     monkeypatch.syspath_prepend(str(site))
-    (site / f"{_EXAMPLE_PACKAGE}.py").write_text(
-        _build_format_class(file_format, members), encoding="utf-8"
-    )
+    (site / f"{_EXAMPLE_PACKAGE}.py").write_text(_build_format_class(stand_in), encoding="utf-8")
     metadata = site / f"{_EXAMPLE_PACKAGE}-1.0.dist-info"
     metadata.mkdir()
     (metadata / "METADATA").write_text(
         f"Metadata-Version: 2.1\nName: {_EXAMPLE_PACKAGE}\nVersion: 1.0\n", encoding="utf-8"
     )
     (metadata / "entry_points.txt").write_text(
-        f"[{NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP}]\n{file_format} = {_EXAMPLE_PACKAGE}:Example\n",
+        f"[{NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP}]\n"
+        f"{stand_in.slug} = {_EXAMPLE_PACKAGE}:Example\n",
         encoding="utf-8",
     )
     importlib.invalidate_caches()
     context.installed.append(site)
 
 
-def _build_format_class(file_format: str, members: str) -> str:
-    bases = ", ".join(_list_bases(members))
-    is_self_contained = not file_format.endswith("-yaml")
-    extension = ".yaml" if file_format.endswith("-yaml") else ".nc"
+# Keyed by the word a stand-in format's slug ends with, so a scenario picks an extension
+# by naming the format "example-parquet" rather than "example-netcdf".
+_STAND_IN_EXTENSIONS = {"netcdf": ".nc", "yaml": ".yaml", "parquet": ".parquet"}
+
+
+def _build_format_class(stand_in: StandInFormat) -> str:
+    bases = ", ".join(_list_bases(stand_in.members))
+    extension = _STAND_IN_EXTENSIONS[stand_in.slug.rsplit("-", 1)[-1]]
+    is_self_contained = extension != ".yaml"
     header = textwrap.dedent(
         f"""\
         from tz_ps_ports import {bases}
 
 
         class Example({bases}):
-            format = {file_format!r}
-            framework = "Example"
+            format = {stand_in.slug!r}
+            framework = {stand_in.framework!r}
             title = "Example"
             file_extension = {extension!r}
             is_self_contained = {is_self_contained!r}
         """
     )
-    return header + members
+    return header + stand_in.members
 
 
 def _list_bases(members: str) -> list[str]:
@@ -111,7 +121,31 @@ def _(
 ) -> None:
     members = _READ + _WRITE if ability == "reads and writes" else _READ
     _install_format_package(
-        file_format_package_context, tmp_path / "site-packages", monkeypatch, file_format, members
+        file_format_package_context,
+        tmp_path / "site-packages",
+        monkeypatch,
+        StandInFormat(file_format, "Example", members),
+    )
+
+
+@given(
+    parsers.re(
+        r'an installed file package that advertises a format "(?P<file_format>[^"]+)" for '
+        r'framework "(?P<framework>[^"]+)" whose class only reads$'
+    )
+)
+def _(
+    file_format_package_context: FileFormatPackageContext,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    file_format: str,
+    framework: str,
+) -> None:
+    _install_format_package(
+        file_format_package_context,
+        tmp_path / "site-packages",
+        monkeypatch,
+        StandInFormat(file_format, framework, _READ),
     )
 
 

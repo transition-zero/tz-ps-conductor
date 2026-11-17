@@ -15,7 +15,8 @@ from tz_ps_ports.errors import (
     TransientSolveError,
     UnknownScheduledJobError,
 )
-from tz_ps_ports.executor import Executor, ImportExecutor, WorkflowRunExecutor
+from tz_ps_ports.executor import Executor, ExportExecutor, ImportExecutor, WorkflowRunExecutor
+from tz_ps_ports.export_steps import ExportSteps
 from tz_ps_ports.import_steps import ImportSteps
 from tz_ps_ports.library_loggers import LIBRARY_LOGGER_ENTRY_POINT_GROUP
 from tz_ps_ports.log_context import build_log_context, set_log_context
@@ -83,9 +84,11 @@ __all__ = [
     "SolveAttempt",
     "Published",
     "Executor",
+    "ExportExecutor",
     "ImportExecutor",
     "WorkflowRunExecutor",
     "WorkflowRuns",
+    "ExportSteps",
     "ImportSteps",
     "MeasuresSteps",
     "MeasuresWritten",

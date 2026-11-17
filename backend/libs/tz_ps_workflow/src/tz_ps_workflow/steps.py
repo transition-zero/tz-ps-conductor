@@ -21,6 +21,7 @@ from tz_ps_models import (
 from tz_ps_models.values import is_series_value
 
 from tz_ps_composer import ComponentHandle, Network, Project
+from tz_ps_composer.project import run_in_project
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._feasibility import FeasibilityReport
@@ -290,7 +291,11 @@ def _save_as_new_network(
         raise SaveTargetError(
             f"as_new_network names the version {target.version_id!r}, and a new network has none"
         )
-    info = Project.get(target.project).save_network_as(
-        net, target.name, title=title, authored_by=authored_by
+    info = run_in_project(
+        Project.build_default_factory(),
+        target.project,
+        lambda project: project.save_network_as(
+            net, target.name, title=title, authored_by=authored_by
+        ),
     )
     return target.model_copy(update={"version_id": info.version_id})

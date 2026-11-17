@@ -4,18 +4,26 @@ import concurrent.futures
 from collections.abc import Mapping
 
 from dbos import DBOS, SetWorkflowID, WorkflowStatusString
-from tz_ps_datawarehouse import DurableRunStore, ImportStore
+from tz_ps_datawarehouse import DurableRunStore, ExportStore, ImportStore
 from tz_ps_models import RecordResult, RunInput, RunTarget
-from tz_ps_ports import Executor, ImportExecutor, MeasuresWritten, WorkflowRunExecutor
+from tz_ps_ports import (
+    Executor,
+    ExportExecutor,
+    ImportExecutor,
+    MeasuresWritten,
+    WorkflowRunExecutor,
+)
 
 from tz_ps_durable_runner.config import RetryPolicy
 from tz_ps_durable_runner.root_workflows import submit_root_workflow
 from tz_ps_durable_runner.runtime import (
     APPLICATION_VERSION,
+    EXPORT_QUEUE_NAME,
     IMPORT_QUEUE_NAME,
     MEASURES_QUEUE_NAME,
     QUEUE_NAME,
     build_workflow_id,
+    export_durably,
     import_durably,
     solve_durably,
     submit_workflow_run,
@@ -82,6 +90,17 @@ class DbosImportExecutor(ImportExecutor):
             pool.submit(_cancel_waiting_workflow, workflow_id).result()
 
 
+class DbosExportExecutor(ExportExecutor):
+    def __init__(self, dispatches: ExportStore) -> None:
+        self._dispatches = dispatches
+
+    def submit_export(self, export_id: str) -> None:
+        workflow_id = build_workflow_id(export_id)
+        if self._dispatches.record_dispatch(export_id, workflow_id) is not RecordResult.APPLIED:
+            return
+        submit_export_workflow(export_id, workflow_id)
+
+
 class DbosWorkflowRunExecutor(WorkflowRunExecutor):
     @property
     def executor_id(self) -> str:
@@ -107,6 +126,12 @@ def submit_import_workflow(import_id: str, workflow_id: str) -> None:
     """DBOS takes the workflow id as an idempotency key, so a second submission under an
     id it already holds starts nothing."""
     submit_root_workflow(workflow_id, IMPORT_QUEUE_NAME, import_durably, import_id)
+
+
+def submit_export_workflow(export_id: str, workflow_id: str) -> None:
+    """DBOS takes the workflow id as an idempotency key, as ``submit_import_workflow``
+    says."""
+    submit_root_workflow(workflow_id, EXPORT_QUEUE_NAME, export_durably, export_id)
 
 
 def submit_measures_backfill() -> str:

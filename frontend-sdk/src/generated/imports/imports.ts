@@ -122,12 +122,12 @@ export const getImportNetworkUrl = (project: string,
 }
 
 /**
- * The file is the form's one part, named `file`; the network's name,
- * framework, title and description travel in the query. The import is
- * queued and runs as a job: poll the Location until its status is terminal.
+ * The file is the form's one part, named `file`; the network's name, file
+ * format, title and description travel in the query. The import is queued
+ * and runs as a job: poll the Location until its status is terminal.
  *
- * A missing project, a name the project already holds, and a framework this
- * deployment cannot read are refused before the file is kept, and so is a
+ * A missing project, a name the project already holds, and a format this
+ * deployment cannot import are refused before the file is kept, and so is a
  * file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
  * by default). Each refusal keeps nothing.
  * @summary Upload a network file to import as a new network.
@@ -186,12 +186,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportNetworkMutationVariables = {project: string;data: ImportNetworkBody;params: ImportNetworkParams}
 
     /**
- * The file is the form's one part, named `file`; the network's name,
- * framework, title and description travel in the query. The import is
- * queued and runs as a job: poll the Location until its status is terminal.
+ * The file is the form's one part, named `file`; the network's name, file
+ * format, title and description travel in the query. The import is queued
+ * and runs as a job: poll the Location until its status is terminal.
  *
- * A missing project, a name the project already holds, and a framework this
- * deployment cannot read are refused before the file is kept, and so is a
+ * A missing project, a name the project already holds, and a format this
+ * deployment cannot import are refused before the file is kept, and so is a
  * file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
  * by default). Each refusal keeps nothing.
  * @summary Upload a network file to import as a new network.

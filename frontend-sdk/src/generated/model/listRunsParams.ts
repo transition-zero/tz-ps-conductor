@@ -57,7 +57,7 @@ import type { PageOffsetParameter } from './pageOffsetParameter.ts';
 
 export type ListRunsParams = {
   /**
-   * Keep only the runs of this project's networks. `_unassigned` names the reserved project that holds networks filed under no project.
+   * Keep only the runs of this project's networks. `_unassigned` names the project that holds networks filed under no project.
    * @minLength 1
    */
   project?: string;
