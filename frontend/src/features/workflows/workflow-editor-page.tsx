@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
@@ -81,9 +82,9 @@ export function WorkflowEditorPage({
 }) {
 	const isStored = name !== NEW_WORKFLOW;
 	const navigate = useNavigate();
-	const [startedRunId, setStartedRunId] = useState<string | undefined>(
-		undefined,
-	);
+	// The run the editor started, with the version it ran: a node is marked by a run of
+	// another version only when the two are known to match.
+	const [started, setStarted] = useState<WorkflowRun | undefined>(undefined);
 	const [isRunOpen, setRunOpen] = useState(false);
 	const stored = useQuery({
 		...storedWorkflowQueryOptions(project, name),
@@ -99,7 +100,7 @@ export function WorkflowEditorPage({
 	const draft = useWorkflowDraft(project, name) ?? first;
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
 	const { data } = useQuery(stepListQueryOptions());
-	const openRunId = startedRunId ?? runId;
+	const openRunId = started?.id ?? runId;
 	const runRead = useQuery(editorRunQueryOptions(openRunId));
 	const nodesRead = useQuery(runNodesQueryOptions(openRunId));
 	const [passes, setPasses] = useState<Record<string, number>>({});
@@ -108,7 +109,11 @@ export function WorkflowEditorPage({
 	// graph on screen is the draft, so the version to compare is the one the draft began on,
 	// never the version the stored workflow has since reached.
 	const openVersionId = draft.baseVersionId;
-	const openRunVersionId = runRead.data?.workflow_version_id ?? runVersionId;
+	const read = runRead.data;
+	const openRunVersionId =
+		read !== undefined && read.id === openRunId
+			? read.workflow_version_id
+			: (started?.workflow_version_id ?? runVersionId);
 	const isRunOfThisVersion =
 		openRunVersionId == null ||
 		openVersionId === undefined ||
@@ -193,11 +198,11 @@ export function WorkflowEditorPage({
 						project={project}
 						name={name}
 						variables={draft.workflow.variables}
-						stepKeys={listStepKeys(draft.workflow)}
+						stepKeys={listStepKeys(stored.data?.workflow ?? undefined)}
 						open={isRunOpen}
 						onOpenChange={setRunOpen}
 						onStarted={(run) => {
-							setStartedRunId(run.id);
+							setStarted(run);
 							setRunOpen(false);
 						}}
 					/>
@@ -441,25 +446,14 @@ function buildFirstDraft(
 	return buildStoredDraft(stored, stored.workflow);
 }
 
-/** Every key a run may stop after: each step of the form, and each step of a loop's body
- * under its loop. The run keys of milestone 2 read `loop/pass/step`, and the editor knows
- * no pass before a run, so it names the loop and its steps alone. */
-function listStepKeys(form: WorkflowForm): string[] {
-	const keys: string[] = [];
-	for (const node of form.steps) {
-		if (node.kind === "finished_when") {
-			continue;
-		}
-		keys.push(node.id);
-		if (node.kind === "loop_until") {
-			for (const held of node.body) {
-				if (held.kind !== "finished_when") {
-					keys.push(`${node.id}/${held.id}`);
-				}
-			}
-		}
-	}
-	return keys;
+/** Every key a run may stop after: each step of the form and each loop, and nothing
+ * inside a loop. A key that names a step of a loop's body reads `loop/pass/step`, and the
+ * editor knows no pass before the run starts, so a key of `loop/step` is one the server
+ * refuses. */
+function listStepKeys(form: WorkflowForm | undefined): string[] {
+	return (form?.steps ?? [])
+		.filter((node) => node.kind !== "finished_when")
+		.map((node) => node.id);
 }
 
 function byStepName(
