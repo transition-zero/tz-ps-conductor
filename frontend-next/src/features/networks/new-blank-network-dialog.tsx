@@ -96,7 +96,7 @@ function NewBlankNetworkForm({
 					project,
 					data: {
 						name,
-						framework: destination.values.framework,
+						framework: destination.form.state.values.framework,
 						...(description !== "" && { description }),
 						...(timesteps && { timesteps }),
 					},
