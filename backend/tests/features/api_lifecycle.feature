@@ -657,7 +657,6 @@ Feature: Driving a solve over the HTTP API
       | versioned   |
       | unversioned |
 
-  # The unassigned project is listed too, so three created make four.
   Scenario: The project listing pages and reports a total
     Given a running API against an empty warehouse
     When project "alpha" is created

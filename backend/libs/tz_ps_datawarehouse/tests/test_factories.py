@@ -166,6 +166,28 @@ def test_the_async_postgresql_form_builds_on_a_running_loop(postgresql_url: str)
     assert is_created
 
 
+def test_the_async_postgresql_form_removes_an_empty_unassigned_project(
+    postgresql_url: str,
+) -> None:
+    # Arrange
+    first = build_warehouse(_postgresql_storage(postgresql_url))
+    first.projects.create(ProjectModel(name=""))
+    first.stop()
+
+    async def build_then_ask() -> bool:
+        warehouse = build_async_warehouse(_postgresql_storage(postgresql_url))
+        try:
+            return await warehouse.projects.exists("")
+        finally:
+            await warehouse.stop()
+
+    # Act
+    exists = asyncio.run(build_then_ask())
+
+    # Assert
+    assert not exists
+
+
 def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> None:
     # Arrange
     storage = _storage(tmp_path, WarehouseKind.NON_VERSIONED)
