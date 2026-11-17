@@ -6,9 +6,10 @@ import {
 import { useSaveWorkflowRunStepOutput } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useAppForm } from "#/features/forms/app-form";
 import { MessageInput } from "#/features/forms/field-message";
 import { nameRefusal } from "#/features/forms/names";
-import { mapProblem } from "#/features/forms/problem";
+import { shownError, useRefusal } from "#/features/forms/refusal";
 import { ProjectField } from "#/features/networks/project-field";
 import { Button } from "#/ui/components/button";
 import {
@@ -36,16 +37,29 @@ export function SaveStepOutputDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const [submitting, setSubmitting] = useState(false);
+
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				// A request that finishes after a close would otherwise shut a reopened dialog.
+				if (next || !submitting) {
+					onOpenChange(next);
+				}
+			}}
+		>
 			{/* The form holds the fields, and the dialog unmounts it on close, so a second
 			    save opens on an empty form. */}
 			<DialogContent className="sm:max-w-lg">
-				<SaveStepOutputForm
-					runId={runId}
-					stepKey={stepKey}
-					onClose={() => onOpenChange(false)}
-				/>
+				{open && (
+					<SaveStepOutputForm
+						runId={runId}
+						stepKey={stepKey}
+						onSubmittingChange={setSubmitting}
+						onDone={() => onOpenChange(false)}
+					/>
+				)}
 			</DialogContent>
 		</Dialog>
 	);
@@ -54,90 +68,133 @@ export function SaveStepOutputDialog({
 function SaveStepOutputForm({
 	runId,
 	stepKey,
-	onClose,
+	onSubmittingChange,
+	onDone,
 }: {
 	runId: string;
 	stepKey: string;
-	onClose: () => void;
+	onSubmittingChange: (submitting: boolean) => void;
+	onDone: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const save = useSaveWorkflowRunStepOutput();
+	const { refusal, reset, refuse, clear } = useRefusal<"name">();
 	const [project, setProject] = useState("");
-	const [name, setName] = useState("");
-	// A pristine field shows no refusal: "Enter a name" before the modeller has typed is
-	// noise, not help.
-	const [isNameTyped, setIsNameTyped] = useState(false);
-	const [refusal, setRefusal] = useState<string | undefined>(undefined);
 	const networks = useQuery({
 		...getListNetworksQueryOptions(project),
 		enabled: project !== "",
 	});
-	const taken = (networks.data?.items ?? []).map((each) => each.name);
-	const problem = refusal ?? nameRefusal(name, taken, "A network");
-	const shownProblem = isNameTyped ? problem : undefined;
+	const names = networks.data?.items.map((each) => each.name) ?? [];
 
-	const submit = async () => {
-		if (project === "") {
-			return;
-		}
-		try {
-			const saved = await save.mutateAsync({
-				id: runId,
-				data: { step_key: stepKey, as_new_network: { project, name } },
-			});
-			await queryClient.invalidateQueries({
-				queryKey: getListNetworksQueryKey(project),
-			});
-			toast.success(`Saved ${saved.name}.`);
-			onClose();
-		} catch (error) {
-			const { fields, form } = mapProblem(error, ["name"]);
-			setRefusal(fields.name ?? form);
-		}
-	};
+	const form = useAppForm({
+		defaultValues: { name: "" },
+		onSubmit: async ({ value }) => {
+			if (project === "") {
+				return;
+			}
+			reset();
+			onSubmittingChange(true);
+			try {
+				const saved = await save.mutateAsync({
+					id: runId,
+					data: {
+						step_key: stepKey,
+						as_new_network: { project, name: value.name.trim() },
+					},
+				});
+				// Inside the submission, so the controls stay disabled until the listing is
+				// fresh; a Save enabled before then would write a second network.
+				await queryClient.invalidateQueries({
+					queryKey: getListNetworksQueryKey(project),
+				});
+				toast.success(`Saved ${saved.name}.`);
+				onDone();
+			} catch (error) {
+				refuse(error, ["name"]);
+			} finally {
+				onSubmittingChange(false);
+			}
+		},
+	});
 
 	return (
-		<>
+		<form
+			noValidate
+			onSubmit={(event) => {
+				event.preventDefault();
+				void form.handleSubmit();
+			}}
+			className="grid gap-4"
+		>
 			<DialogHeader>
 				<DialogTitle>Save output as new network</DialogTitle>
 			</DialogHeader>
+			{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
 			<FieldGroup>
-				<ProjectField
-					id="save-step-output-project"
-					label="Project"
-					project={project === "" ? undefined : project}
-					disabled={save.isPending}
-					onChange={setProject}
-				/>
-				<Field data-invalid={shownProblem !== undefined}>
-					<FieldLabel htmlFor="save-step-output-name">Name</FieldLabel>
-					<MessageInput
-						id="save-step-output-name"
-						value={name}
-						error={shownProblem}
-						disabled={save.isPending}
-						onChange={(event) => {
-							setRefusal(undefined);
-							setIsNameTyped(true);
-							setName(event.target.value);
-						}}
-					/>
-					{shownProblem !== undefined && (
-						<FieldError>{shownProblem}</FieldError>
+				<form.Subscribe selector={(state) => state.isSubmitting}>
+					{(submitting) => (
+						<ProjectField
+							id="save-step-output-project"
+							label="Project"
+							project={project === "" ? undefined : project}
+							disabled={submitting}
+							onChange={(next) => {
+								// The name was refused for the old project, and it may be free in
+								// the new one.
+								clear("name");
+								setProject(next);
+							}}
+						/>
 					)}
-				</Field>
-			</FieldGroup>
-			<DialogFooter>
-				<Button variant="outline" onClick={onClose} disabled={save.isPending}>
-					Cancel
-				</Button>
-				<Button
-					onClick={submit}
-					disabled={save.isPending || project === "" || problem !== undefined}
+				</form.Subscribe>
+				<form.Field
+					name="name"
+					validators={{
+						onChange: ({ value }) => nameRefusal(value, names, "network"),
+					}}
 				>
-					{save.isPending ? "Saving…" : "Save network"}
-				</Button>
-			</DialogFooter>
-		</>
+					{(field) => {
+						const message = shownError(refusal.fields.name, field.state.meta);
+						return (
+							<Field data-invalid={message !== undefined}>
+								<FieldLabel htmlFor="save-step-output-name">Name</FieldLabel>
+								<MessageInput
+									id="save-step-output-name"
+									error={message}
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(event) => {
+										clear("name");
+										field.handleChange(event.target.value);
+									}}
+								/>
+							</Field>
+						);
+					}}
+				</form.Field>
+			</FieldGroup>
+			<form.Subscribe
+				selector={(state) => [state.isSubmitting, state.canSubmit] as const}
+			>
+				{([submitting, canSubmit]) => (
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={submitting}
+							onClick={onDone}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="submit"
+							disabled={submitting || project === "" || !canSubmit}
+						>
+							{submitting ? "Saving…" : "Save network"}
+						</Button>
+					</DialogFooter>
+				)}
+			</form.Subscribe>
+		</form>
 	);
 }

@@ -945,7 +945,10 @@ def _list_done_when_problems(cells: list[str]) -> list[str]:
     if swept is None:
         return problems
     after = cells[swept:]
-    if not any("StepOutputExpiredError" in source for source in after):
+    # Both in one cell: the name alone is satisfied by the import that catches it.
+    if not any(
+        "get_step_preview" in source and "StepOutputExpiredError" in source for source in after
+    ):
         problems.append(_NO_EXPIRED_READ)
     if not any("still_there" in _parse_asserted_names(source) for source in after):
         problems.append(_NO_SAVED_NETWORK)
@@ -977,6 +980,15 @@ def test_the_done_when_check_flags_a_step_preview_example_that_drifts() -> None:
         "no cell calls discard_unused_outputs and then asserts on 'deleted': "
         "deletes the outputs after the cache time"
     ]
+    # Only the read after the deletion goes, and the import of the error stays, so a check
+    # that reads the error's name alone passes.
+    swept = _find_cell(cells, 0, "discard_unused_outputs")
+    assert swept is not None
+    without_expired_read = [
+        source.replace("run.get_step_preview('solve')", "None") if at >= swept else source
+        for at, source in enumerate(cells)
+    ]
+    assert _list_done_when_problems(without_expired_read) == [_NO_EXPIRED_READ]
 
 
 def test_the_step_preview_example_checks_the_saved_network_against_plain_pypsa() -> None:
