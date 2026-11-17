@@ -134,12 +134,10 @@ class RunDsl:
         values = _get_reference(template).measures.get((measure, component_type, name))
         if values is None:
             raise ValueError(f"template {template!r} records no {measure} of {component}")
-        self._driver.confirm_measure_matches_reference(measure, component_type, name, values)
+        self._driver.confirm_measure(measure, component_type, name, values)
 
     def confirm_measure(self, measure: str, component: str, values: Sequence[float]) -> None:
-        self._driver.confirm_measure_matches_reference(
-            measure, *_parse_component(component), values
-        )
+        self._driver.confirm_measure(measure, *_parse_component(component), values)
 
     def confirm_measure_sums_to_total(self, measure: str, component: str) -> None:
         self._driver.confirm_measure_sums_to_total(measure, *_parse_component(component))

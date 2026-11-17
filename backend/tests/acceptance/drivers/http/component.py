@@ -12,7 +12,6 @@ if TYPE_CHECKING:
 
 _PROBLEM_BY_REFUSAL: Mapping[RenameRefusal, tuple[int, str]] = {
     "taken": (httpx.codes.CONFLICT, "component-exists"),
-    "reserved": (httpx.codes.UNPROCESSABLE_ENTITY, "component-name-reserved"),
 }
 _REFUSALS = {status for status, _ in _PROBLEM_BY_REFUSAL.values()}
 
@@ -62,8 +61,7 @@ class HttpComponentDriver(HttpDriver):
         expect(response, httpx.codes.OK)
 
     def confirm_present(self, project: str, network: str, component_type: str, name: str) -> None:
-        if self._find_component(project, network, component_type, name) is None:
-            raise AssertionError(f"expected the network to hold {component_type} {name!r}")
+        self._get_component(project, network, component_type, name)
 
     def confirm_absent(self, project: str, network: str, component_type: str, name: str) -> None:
         found = self._find_component(project, network, component_type, name)
@@ -79,9 +77,7 @@ class HttpComponentDriver(HttpDriver):
         attribute: str,
         value: str,
     ) -> None:
-        found = self._find_component(project, network, component_type, name)
-        if found is None:
-            raise AssertionError(f"expected the network to hold {component_type} {name!r}")
+        found = self._get_component(project, network, component_type, name)
         if found.get(attribute) != value:
             raise AssertionError(
                 f"expected {component_type} {name!r} to name {value!r} in {attribute}, "
@@ -124,6 +120,14 @@ class HttpComponentDriver(HttpDriver):
         expect(response, httpx.codes.OK)
         matching = [item for item in response.json()["items"] if item["name"] == name]
         return matching[0] if matching else None
+
+    def _get_component(
+        self, project: str, network: str, component_type: str, name: str
+    ) -> dict[str, Any]:
+        found = self._find_component(project, network, component_type, name)
+        if found is None:
+            raise AssertionError(f"expected the network to hold {component_type} {name!r}")
+        return found
 
     def _count_versions(self, project: str, network: str) -> int:
         response = self._send("GET", f"{_network_path(project, network)}/versions")

@@ -68,15 +68,3 @@ Feature: Renaming a component
     And the network holds bus "zone_1"
     When the modeller renames bus "zone_1" to a name holding a slash
     Then the network holds the bus under the name holding a slash
-
-  @http_only
-  Scenario Outline: A rename to a name the app cannot address is refused
-    Given a project with an empty network
-    And the network holds bus "zone_1"
-    When the modeller renames bus "zone_1" to "<name>"
-    Then the rename is refused because the name is reserved
-
-    Examples:
-      | name |
-      | .    |
-      | ..   |

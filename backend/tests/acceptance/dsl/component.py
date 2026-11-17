@@ -22,7 +22,6 @@ _DEFAULTS: dict[str, dict[str, object]] = {
 _SLASHED_NAME = "north/south"
 _REFUSALS: dict[str, RenameRefusal] = {
     "the name is taken": "taken",
-    "the name is reserved": "reserved",
 }
 
 

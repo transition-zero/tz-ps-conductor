@@ -82,7 +82,7 @@ class PythonRunDriver:
             found = _read_series(solved, "Bus", bus, "marginal_price")
             confirm_values(f"bus {bus!r} priced", found, expected)
 
-    def confirm_measure_matches_reference(
+    def confirm_measure(
         self, measure: str, component_type: str, component: str, values: Sequence[float]
     ) -> None:
         found, _ = self._read_measure(measure, component_type, component)

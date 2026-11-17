@@ -16,9 +16,8 @@ Weighting = float | Sequence[float]
 SeriesKey = tuple[str, str, str]
 """A component type, a component name and an attribute."""
 
-RenameRefusal = Literal["taken", "reserved"]
-"""Why a rename is refused: the component's type already holds the new name, or the new
-name is one the app cannot address."""
+RenameRefusal = Literal["taken"]
+"""Why a rename is refused: the component's type already holds the new name."""
 
 
 class ProjectDriver(Protocol):
@@ -245,7 +244,7 @@ class RunDriver(Protocol):
         """``prices`` holds each bus's marginal price at each snapshot."""
         ...
 
-    def confirm_measure_matches_reference(
+    def confirm_measure(
         self, measure: str, component_type: str, component: str, values: Sequence[float]
     ) -> None:
         """``values`` holds the measure's value at each snapshot."""

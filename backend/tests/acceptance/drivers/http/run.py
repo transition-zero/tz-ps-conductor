@@ -84,7 +84,7 @@ class HttpRunDriver(HttpDriver):
                 f"bus {bus!r} priced", self._read_series("Bus", bus, "marginal_price"), expected
             )
 
-    def confirm_measure_matches_reference(
+    def confirm_measure(
         self, measure: str, component_type: str, component: str, values: Sequence[float]
     ) -> None:
         found = self._query_measure(measure, component_type, component)["values"]

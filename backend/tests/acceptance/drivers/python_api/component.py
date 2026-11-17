@@ -83,12 +83,7 @@ class PythonComponentDriver:
             raise AssertionError(f"expected {self._versions_before} versions still, found {found}")
 
     def confirm_refused(self, reason: RenameRefusal) -> None:
-        expected = _ERROR_BY_REFUSAL.get(reason)
-        if expected is None:
-            raise AssertionError(
-                f"expected a refusal because the name is {reason}, but the "
-                "library refuses no name for that reason"
-            )
+        expected = _ERROR_BY_REFUSAL[reason]
         if not isinstance(self._refusal, expected):
             raise AssertionError(f"expected {expected.__name__}, found {self._refusal!r}")
 
