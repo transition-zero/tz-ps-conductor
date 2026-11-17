@@ -427,6 +427,35 @@ test("Values that read the same count as one value", async () => {
 	expect(await shownWeighting("Weightings")).toBe("1 to 2, 2 values");
 });
 
+test("Values that all read the same are one value at every snapshot", async () => {
+	// Arrange
+	givenNetwork(hoursFrom("2030-01-01T00:00:00", 4), {
+		values: [1, 1.0000001, 1.0000002, 1],
+	});
+
+	// Act
+	await openTimeAxis();
+
+	// Assert
+	expect(await shownWeighting("Weightings")).toBe("1 at every snapshot");
+});
+
+test("Weightings that read as the step match the spacing", async () => {
+	// Arrange
+	givenNetwork(hoursFrom("2030-01-01T00:00:00", 4, 3), {
+		weighting: 2.9999999999,
+	});
+
+	// Act
+	await openTimeAxis();
+
+	// Assert
+	expect(await shownWeighting("Weightings")).toBe("3 at every snapshot");
+	expect(
+		timeAxis().queryByText("Weightings differ from the spacing."),
+	).toBeNull();
+});
+
 test.each([
 	["differ from", 1, true],
 	["match", 3, false],

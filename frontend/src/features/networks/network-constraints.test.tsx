@@ -150,8 +150,9 @@ test("a network with no constraints says so and offers Add constraint", async ()
 test.each([
 	["PyPSA", "e.g. sum(Generator.p_nom) <= 200"],
 	["Calliope", "e.g. sum(Tech.flow_out) <= 60000"],
+	["OSeMOSYS", null],
 ])(
-	"on a %s network the empty expression box shows an example",
+	"on a %s network the empty expression box shows its framework's example, if any",
 	async (framework, example) => {
 		// Arrange
 		const state = serveConstraints(undefined);
@@ -167,10 +168,9 @@ test.each([
 		const dialog = await screen.findByRole("dialog", {
 			name: "Add constraint",
 		});
-		expect(within(dialog).getByLabelText("Expression")).toHaveAttribute(
-			"placeholder",
-			example,
-		);
+		expect(
+			within(dialog).getByLabelText("Expression").getAttribute("placeholder"),
+		).toBe(example);
 	},
 );
 

@@ -35,9 +35,7 @@ function timeAxis(page: Page) {
 }
 
 function inputSeries(page: Page) {
-	return timeAxis(page)
-		.getByText("Input series", { exact: true })
-		.locator("..");
+	return timeAxis(page).getByText(/^Input series /);
 }
 
 async function pickTimestep(

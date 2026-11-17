@@ -1,5 +1,5 @@
 import { HOUR, readInstant } from "#/features/series/fit";
-import { formatNumber } from "#/lib/format-number";
+import { formatNumber, plural } from "#/lib/format-number";
 
 export function weightingLabel(name: string): string {
 	return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
@@ -70,10 +70,12 @@ export function weightingProblem(text: string): string | undefined {
 		: "Enter a number of 0 or more.";
 }
 
+// Compared as they read, so values that differ past the shown digits are one value.
 export function describeWeighting(values: readonly number[]): string {
-	const one = uniformValue(values);
-	if (one !== undefined) {
-		return `${formatNumber(one)} at every snapshot`;
+	const distinct = distinctValues(values);
+	const [only] = distinct;
+	if (distinct.length === 1 && only !== undefined) {
+		return `${only.shown} at every snapshot`;
 	}
 	let least = Number.POSITIVE_INFINITY;
 	let most = Number.NEGATIVE_INFINITY;
@@ -81,8 +83,7 @@ export function describeWeighting(values: readonly number[]): string {
 		least = Math.min(least, value);
 		most = Math.max(most, value);
 	}
-	const count = distinctValues(values).length;
-	return `${formatNumber(least)} to ${formatNumber(most)}, ${count} values`;
+	return `${formatNumber(least)} to ${formatNumber(most)}, ${plural(distinct.length, "value")}`;
 }
 
 export function isSameWeighting(
@@ -91,6 +92,9 @@ export function isSameWeighting(
 ): boolean {
 	return (
 		left.length === right.length &&
-		left.every((value, at) => value === right[at])
+		left.every(
+			(value, at) =>
+				formatNumber(value) === formatNumber(right[at] ?? Number.NaN),
+		)
 	);
 }

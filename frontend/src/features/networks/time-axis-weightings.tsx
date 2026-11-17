@@ -150,19 +150,24 @@ export function useTimeAxisWeightings(network: Network): {
 						</span>
 					</p>
 				) : (
-					<dl className="grid w-fit grid-cols-[auto_auto] gap-x-3 gap-y-0.5">
-						<dt className="col-span-2 text-muted-foreground">Weightings</dt>
-						{kinds.map((kind) => (
-							<div key={kind.name} className="contents">
-								<dt className="ps-3 text-muted-foreground">
-									{weightingLabel(kind.name)}
-								</dt>
-								<dd className="tabular-nums">
-									{describeWeighting(kind.values)}
-								</dd>
-							</div>
-						))}
-					</dl>
+					<div className="grid gap-0.5">
+						<p className="text-muted-foreground">Weightings</p>
+						<dl
+							aria-label="Weightings"
+							className="grid w-fit grid-cols-[auto_auto] gap-x-3 gap-y-0.5"
+						>
+							{kinds.map((kind) => (
+								<div key={kind.name} className="contents">
+									<dt className="ps-3 text-muted-foreground">
+										{weightingLabel(kind.name)}
+									</dt>
+									<dd className="tabular-nums">
+										{describeWeighting(kind.values)}
+									</dd>
+								</div>
+							))}
+						</dl>
+					</div>
 				)}
 				{offStep && (
 					<p className="flex items-center gap-2 text-muted-foreground">

@@ -822,6 +822,12 @@ test("a network with no time axis and no series says so", async () => {
 		),
 	).toBeInTheDocument();
 	expect(await timeAxisOf().findByText("None")).toBeInTheDocument();
+	expect(
+		timeAxisOf().queryByRole("button", { name: "Edit weightings…" }),
+	).toBeNull();
+	expect(
+		timeAxisOf().queryByRole("button", { name: "Weight by spacing" }),
+	).toBeNull();
 });
 
 function cacheSeriesReads(
