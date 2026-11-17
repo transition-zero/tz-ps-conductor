@@ -19,8 +19,8 @@ from typing import ClassVar, override
 from pydantic import BaseModel, ConfigDict, field_validator
 from tz_ps_models import Config, NetworkFileWarning
 from tz_ps_ports import (
-    FILE_LOADER_ENTRY_POINT_GROUP,
     LIBRARY_LOGGER_ENTRY_POINT_GROUP,
+    NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP,
     build_log_context,
 )
 
@@ -49,7 +49,7 @@ SOLVER_ENTRY_POINT_GROUP = "tz_ps_runner.solvers"
 def _list_logger_names() -> tuple[str, ...]:
     """The packages whose logs this configures.
 
-    A framework, solver or file-loader package is found through its entry point rather
+    A framework, solver or file package is found through its entry point rather
     than named here: nothing above that layer may name one, and reading the entry point
     metadata does not import it.
     """
@@ -58,7 +58,7 @@ def _list_logger_names() -> tuple[str, ...]:
         for group in (
             FRAMEWORK_ENTRY_POINT_GROUP,
             SOLVER_ENTRY_POINT_GROUP,
-            FILE_LOADER_ENTRY_POINT_GROUP,
+            NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP,
         )
         for entry_point in importlib.metadata.entry_points(group=group)
     }

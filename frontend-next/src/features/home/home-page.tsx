@@ -19,6 +19,8 @@ export function HomePage() {
 	const scrolledPast = useScrolledPast();
 	const openNewNetwork = useNewNetwork((state) => state.open);
 	const onBlank = () => openNewNetwork("blank");
+	const onCopy = () => openNewNetwork("copy");
+	const onImport = () => openNewNetwork("import");
 	const [creatingProject, setCreatingProject] = useState(false);
 	const networks = useQuery(recentNetworksQueryOptions()).data;
 	const projects = useQuery(recentProjectsQueryOptions()).data;
@@ -47,7 +49,11 @@ export function HomePage() {
 						{t`Home`}
 					</h1>
 					<div className="flex items-center gap-3">
-						<NewNetworkButton onBlank={onBlank} />
+						<NewNetworkButton
+							onBlank={onBlank}
+							onImport={onImport}
+							onCopy={networks && networks.total > 0 ? onCopy : undefined}
+						/>
 						<Button
 							variant="outline"
 							className="bg-card"
@@ -61,7 +67,7 @@ export function HomePage() {
 			</header>
 			<div className="mx-auto flex max-w-7xl flex-col gap-10 px-8 pb-8">
 				{firstVisit ? (
-					<StartCards onBlank={onBlank} />
+					<StartCards onImport={onImport} onBlank={onBlank} />
 				) : (
 					<>
 						<RecentRuns />

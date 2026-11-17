@@ -217,6 +217,32 @@ test("an empty network's types offer Add component, which asks for a type and op
 	);
 });
 
+test("the + beside a network asks for a type and opens its Add sheet, without expanding the network", async () => {
+	// Arrange
+	arrange();
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+
+	// Act
+	await userEvent.click(
+		await tree().findByRole("button", {
+			name: "Add component to iberia-base",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Generator" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Add generator" }),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/Iberia 2035/networks/iberia-base/components/generators",
+	);
+});
+
 test("a type in the tree links to its grid", async () => {
 	// Arrange
 	arrange();

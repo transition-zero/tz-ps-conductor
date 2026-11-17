@@ -10,7 +10,7 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel
 from tz_ps_models.parameter import ValueKind
-from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP, NetworkLoadError
+from tz_ps_ports import NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP, NetworkLoadError
 
 from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.network import Network
@@ -125,12 +125,12 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
     # that group: other callers read their own during this scenario.
     real = importlib.metadata.entry_points
 
-    def without_any_file_loader(*, group: str) -> object:
-        if group == FILE_LOADER_ENTRY_POINT_GROUP:
+    def without_any_file_format(*, group: str) -> object:
+        if group == NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP:
             return importlib.metadata.EntryPoints()
         return real(group=group)
 
-    monkeypatch.setattr(importlib.metadata, "entry_points", without_any_file_loader)
+    monkeypatch.setattr(importlib.metadata, "entry_points", without_any_file_format)
 
 
 def _import(context: NetcdfImportContext) -> None:

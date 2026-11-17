@@ -60,8 +60,9 @@ from tz_ps_models import NetworkModel, ProjectModel
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 from tz_ps_testing.rss_growth import PeakRssSampler
 
-from tz_ps_composer.dependencies import get_file_loader
+from tz_ps_composer.dependencies import get_network_file_formats
 from tz_ps_composer.network import Network
+from tz_ps_composer.network_file_formats import get_network_file_reader
 
 _FRAMEWORK = "pypsa"
 _PROJECT = "acme"
@@ -301,7 +302,8 @@ def _read_and_build(
     file: Path, name: str, timer: StageTimer
 ) -> tuple[NetworkModel | None, dict[str, StageTime]]:
     """The reader's frames go out of scope on return, as they do in an import."""
-    read, read_time = timer("read", lambda: get_file_loader(_FRAMEWORK)(file))
+    reader = get_network_file_reader(get_network_file_formats(), _FRAMEWORK, file.suffix)
+    read, read_time = timer("read", lambda: reader.read(file))
     if read_time.error is not None:
         return None, {"read": read_time}
     network, build_time = timer("build", lambda: _build_model(read, name))

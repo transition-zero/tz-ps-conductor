@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Capability } from './capability.ts';
+import type { NetworkFilesCapability } from './networkFilesCapability.ts';
 
 /**
  * What a user can do on this server. Each capability is named for what the user can do, not for the storage or service behind it, so a new backend changes the answer and not the shape.
@@ -62,4 +63,6 @@ export interface Capabilities {
   network_history: Capability;
   /** Whether the server keeps the measures each run computes, such as a component's supply or capex. When it does not, a solve still succeeds, and its measures and per-cell constraint duals cannot be read. */
   run_measures: Capability;
+  /** Which network file formats the server can import or export. A format comes from an installed file package, so a server without that package does not list it. */
+  network_files: NetworkFilesCapability;
 }

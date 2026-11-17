@@ -379,8 +379,8 @@ section keeps only what none of them states.
   (`NetworkWarehouse.keeps_history`), since the server may fall back from what the config
   names. The types live in `backend/src/tz_ps_composer/capabilities.py`, not in
   `tz_ps_models`, because they describe the server, not the domain. Each capability is
-  `{is_available, reason, detail}`: a new `CapabilityReason` is a contract change, and
-  `detail` may be reworded. The route answers an `ETag`, a digest of the body, and
+  `{is_available, reason, detail}`, and may carry the list of choices it offers: a new
+  `CapabilityReason` is a contract change, and `detail` may be reworded. The route answers an `ETag`, a digest of the body, and
   `Cache-Control: no-cache`.
 - **The constraint check reads no series.** `constraints:check` and `PUT …/constraints`
   check a model built without its series, so a framework's `check_constraints` and

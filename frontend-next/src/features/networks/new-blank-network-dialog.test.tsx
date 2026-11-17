@@ -1,5 +1,6 @@
 import type { NetworkCreate } from "@tz-ps-composer/sdk/generated/model/networkCreate";
 import type { ProjectCreate } from "@tz-ps-composer/sdk/generated/model/projectCreate";
+import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
@@ -216,6 +217,69 @@ test("Create sends the network, opens its Overview with no toast, and refreshes 
 	expect(screen.queryByRole("status")).toBeNull();
 	await waitFor(() => expect(projectReads).toBeGreaterThan(projectsBefore));
 	expect(networkReads).toBeGreaterThan(networksBefore);
+});
+
+test("a refused read of the project's networks shows the error and keeps Create disabled", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler(() => {
+			throw problem(403, "forbidden", "You cannot read this project.");
+		}),
+	);
+
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"You cannot read this project.",
+	);
+	expect(nameOf(dialog)).toHaveValue("");
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
+test("changing the project does not select the name again", async () => {
+	// Arrange
+	const select = vi.spyOn(HTMLInputElement.prototype, "select");
+	const { dialog } = await openDialog();
+	select.mockClear();
+
+	// Act
+	await chooseProject(dialog, "gb");
+
+	// Assert
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 1"));
+	expect(select).not.toHaveBeenCalled();
+	select.mockRestore();
+});
+
+test("the networks read of a project made on Create is cancelled before the dialog closes", async () => {
+	// Arrange
+	server.use(
+		listProjects([]),
+		getCreateProjectMockHandler(async ({ request }) =>
+			getGetProjectResponseMock({ name: (await request.json()).name }),
+		),
+		getCreateNetworkMockHandler(async ({ params, request }) =>
+			getGetNetworkResponseMock({
+				project: String(params.project),
+				name: (await request.json()).name,
+			}),
+		),
+	);
+	const { dialog, router, queryClient } = await openDialog();
+	const cancel = vi.spyOn(queryClient, "cancelQueries");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toBe("/projects/Project 1/networks/Network 1"),
+	);
+	expect(cancel).toHaveBeenCalledWith({
+		queryKey: getListNetworksQueryKey("Project 1"),
+	});
 });
 
 test("a description is added from the link and sent trimmed", async () => {
@@ -486,6 +550,28 @@ test("a 409 on Create shows under Name and keeps what was typed", async () => {
 	expect(nameOf(dialog)).toHaveValue("Zonal");
 	expect(dialog.getByRole("textbox", { name: "Description" })).toHaveValue("x");
 	expect(router.history.location.pathname).toBe("/");
+});
+
+test("a 409 on Create refreshes the lists", async () => {
+	// Arrange
+	let projectReads = 0;
+	server.use(
+		listProjects(PROJECTS, () => {
+			projectReads += 1;
+		}),
+		getCreateNetworkMockHandler(() => {
+			throw problem(409, "network-exists", "taken");
+		}),
+	);
+	const { dialog } = await openDialog();
+	const before = projectReads;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	await waitFor(() => expect(projectReads).toBeGreaterThan(before));
 });
 
 test("a 409 in one project does not block the same name in another", async () => {

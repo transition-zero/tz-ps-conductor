@@ -51,6 +51,31 @@ const ROW = "flex flex-wrap items-center gap-2";
 const ROW_LABEL = "w-11 shrink-0 font-normal text-muted-foreground";
 const CONTROL = "bg-card";
 
+function unitWord(unit: LengthUnit, count: number) {
+	switch (unit) {
+		case "minutes":
+			return plural(count, { one: "minute", other: "minutes" });
+		case "hours":
+			return plural(count, { one: "hour", other: "hours" });
+		case "days":
+			return plural(count, { one: "day", other: "days" });
+		case "weeks":
+			return plural(count, { one: "week", other: "weeks" });
+		case "months":
+			return plural(count, { one: "month", other: "months" });
+		case "years":
+			return plural(count, { one: "year", other: "years" });
+	}
+}
+
+function FieldError({ id, children }: { id: string; children?: string }) {
+	return children === undefined ? null : (
+		<span id={id} className="sr-only">
+			{children}
+		</span>
+	);
+}
+
 function Choice<T extends string>({
 	value,
 	items,
@@ -139,7 +164,8 @@ export function TimeAxisFields({
 	useLayoutEffect(() => {
 		latest.current = value;
 	}, [value]);
-	const isValid = timeAxisProblem(value) === undefined;
+	const problem = timeAxisProblem(value);
+	const isValid = problem === undefined;
 	useEffect(() => {
 		onValidityChange?.(isValid);
 	}, [isValid, onValidityChange]);
@@ -147,48 +173,37 @@ export function TimeAxisFields({
 	const set = (patch: Partial<TimeAxisValue>) =>
 		onChange({ ...value, ...patch });
 	const underADay = isUnderADay(value.unit);
-	const errorId = `${id}-error`;
-	const problem = timeAxisProblem(value);
-	const isOverLimit = planAxis(value)?.isOverLimit === true;
-	const describedBy = (own: string | undefined) =>
-		own !== undefined && (own === problem || isOverLimit) ? errorId : undefined;
+	const limitError = limitProblem(value);
+	const startError = startProblem(value);
+	const lengthError = lengthProblem(value) ?? limitError;
+	const untilError = untilProblem(value) ?? limitError;
+	const everyError =
+		value.unit === "minutes"
+			? undefined
+			: everyProblem(value.every, value.unit);
+	const describedBy = (field: string, error: string | undefined) =>
+		error === undefined ? undefined : `${id}-${field}-error`;
 	const untilInput = (
-		<Input
-			id={`${id}-until`}
-			type={underADay ? "datetime-local" : "date"}
-			className={`${CONTROL} ${underADay ? "w-46" : "w-40"}`}
-			value={value.until}
-			aria-invalid={
-				untilProblem(value) !== undefined || limitProblem(value) !== undefined
-			}
-			aria-describedby={describedBy(untilProblem(value) ?? limitProblem(value))}
-			onChange={(event) => set({ until: event.target.value })}
-		/>
+		<>
+			<Input
+				id={`${id}-until`}
+				type={underADay ? "datetime-local" : "date"}
+				className={`${CONTROL} ${underADay ? "w-46" : "w-40"}`}
+				value={value.until}
+				aria-invalid={untilError !== undefined}
+				aria-describedby={describedBy("until", untilError)}
+				onChange={(event) => set({ until: event.target.value })}
+			/>
+			<FieldError id={`${id}-until-error`}>{untilError}</FieldError>
+		</>
 	);
 	const lengthItems = [
 		...lengthUnitsFor(value.unit).map((unit) => ({
 			value: unit,
-			label: lengthLabel(unit, value.length === "1"),
+			label: unitWord(unit, Number(value.length)),
 		})),
 		{ value: "until" as const, label: t`until a date` },
 	];
-	function lengthLabel(unit: LengthUnit, one: boolean) {
-		switch (unit) {
-			case "minutes":
-				return one ? t`minute` : t`minutes`;
-			case "hours":
-				return one ? t`hour` : t`hours`;
-			case "days":
-				return one ? t`day` : t`days`;
-			case "weeks":
-				return one ? t`week` : t`weeks`;
-			case "months":
-				return one ? t`month` : t`months`;
-			case "years":
-				return one ? t`year` : t`years`;
-		}
-	}
-	const unitLabel = (unit: Unit) => lengthLabel(unit, false);
 	const stepLabel = (choice: StepChoice) => {
 		switch (choice) {
 			case "Hourly":
@@ -247,7 +262,7 @@ export function TimeAxisFields({
 					value={value}
 					latest={latest}
 					onChange={onChange}
-					errorId={errorId}
+					errorId={`${id}-csv-error`}
 				/>
 			) : (
 				<>
@@ -260,8 +275,8 @@ export function TimeAxisFields({
 							type={underADay ? "datetime-local" : "date"}
 							className={`${CONTROL} ${underADay ? "w-46" : "w-40"}`}
 							value={underADay ? value.start : value.start.slice(0, 10)}
-							aria-invalid={startProblem(value) !== undefined}
-							aria-describedby={describedBy(startProblem(value))}
+							aria-invalid={startError !== undefined}
+							aria-describedby={describedBy("start", startError)}
 							onChange={(event) =>
 								set({
 									start:
@@ -271,6 +286,7 @@ export function TimeAxisFields({
 								})
 							}
 						/>
+						<FieldError id={`${id}-start-error`}>{startError}</FieldError>
 						{value.connector === "for" && (
 							<>
 								<span className="text-sm text-muted-foreground">{t`for`}</span>
@@ -279,17 +295,13 @@ export function TimeAxisFields({
 									inputMode="numeric"
 									className={`${CONTROL} w-14 text-center`}
 									value={value.length}
-									aria-invalid={
-										lengthProblem(value) !== undefined ||
-										limitProblem(value) !== undefined
-									}
-									aria-describedby={describedBy(
-										lengthProblem(value) ?? limitProblem(value),
-									)}
+									aria-invalid={lengthError !== undefined}
+									aria-describedby={describedBy("length", lengthError)}
 									onChange={(event) =>
 										set({ length: event.target.value.trim() })
 									}
 								/>
+								<FieldError id={`${id}-length-error`}>{lengthError}</FieldError>
 								<Choice<LengthUnit | "until">
 									key={value.unit}
 									aria-label={t`Length unit`}
@@ -364,24 +376,21 @@ export function TimeAxisFields({
 										inputMode="numeric"
 										className={`${CONTROL} w-14 text-center`}
 										value={value.every}
-										aria-invalid={
-											everyProblem(value.every, value.unit) !== undefined
-										}
-										aria-describedby={describedBy(
-											everyProblem(value.every, value.unit),
-										)}
+										aria-invalid={everyError !== undefined}
+										aria-describedby={describedBy("every", everyError)}
 										onChange={(event) =>
 											set({ every: event.target.value.trim() })
 										}
 									/>
 								)}
+								<FieldError id={`${id}-every-error`}>{everyError}</FieldError>
 								<Choice<Unit>
 									aria-label={t`Every unit`}
 									className="w-28"
 									value={value.unit}
 									items={UNITS.map((unit) => ({
 										value: unit,
-										label: unitLabel(unit),
+										label: unitWord(unit, Number(value.every)),
 									}))}
 									onChange={(unit) =>
 										onChange({
@@ -397,7 +406,7 @@ export function TimeAxisFields({
 							</>
 						)}
 					</div>
-					<AxisSummary value={value} errorId={errorId} />
+					<AxisSummary value={value} problem={problem} />
 				</>
 			)}
 		</fieldset>
@@ -406,28 +415,25 @@ export function TimeAxisFields({
 
 function AxisSummary({
 	value,
-	errorId,
+	problem,
 }: {
 	value: TimeAxisValue;
-	errorId: string;
+	problem: string | undefined;
 }) {
 	const { t, i18n } = useLingui();
 	const plan = planAxis(value);
-	const problem = timeAxisProblem(value);
 	const day = monthEndDay(value);
 	const limit = i18n.number(MAX_TIMESTEPS);
 	const steps = plan && plural(plan.count, { one: "# step", other: "# steps" });
 	return (
 		<div role="status" className="flex flex-col gap-0.5 text-sm tabular-nums">
 			{plan?.isOverLimit ? (
-				<span id={errorId} className="text-destructive">
+				<span className="text-destructive">
 					<span className="font-medium">{steps}</span> ·{" "}
 					{t`over the ${limit} limit`}
 				</span>
 			) : problem !== undefined ? (
-				<span id={errorId} className="text-destructive">
-					{problem}
-				</span>
+				<span className="text-destructive">{problem}</span>
 			) : (
 				plan && (
 					<>
