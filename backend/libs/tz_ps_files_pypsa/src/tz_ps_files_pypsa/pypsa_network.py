@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Hashable, Sequence
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, cast
 
+import pandas as pd
 import pypsa
 from tz_ps_models import ComponentModel, NetworkModel, Parameter
 from tz_ps_models.parameter import ValueKind
@@ -12,6 +15,11 @@ from tz_ps_models.parameter import ValueKind
 _COMPOSER = "composer"
 _CONSTRAINTS = "constraints"
 _HAS_TIMESTEPS = "has_timesteps"
+
+# The column of pypsa's attribute table that holds an attribute's default, and the name
+# pypsa gives the component axis of a static frame and of a dynamic frame.
+_DEFAULT = "default"
+_NAME = "name"
 
 
 class UnexportableValueKindError(ValueError):
@@ -34,17 +42,113 @@ def build_pypsa_network_with_snapshots(
         # Before the components: pypsa aligns a series input against the snapshots the
         # network holds when the component is added, and invents one when it has none.
         network.set_snapshots(snapshots)
-    model.validate_snapshot_weightings()
-    # The model holds only the weightings that are not 1, and PyPSA starts each at 1.
-    for name, values in model.snapshot_weightings.items():
-        network.snapshot_weightings[name] = list(values)
-    for component in model.components:
-        # metadata is a dynamic attribute bag; pypsa.add types each field individually.
-        network.add(component.component_type, component.name, **_build_pypsa_arguments(component))
+    _set_snapshot_weightings(network, model)
+    for component_type, components in _group_by_type(model).items():
+        _add_one_type(network, component_type, components)
     composer = _build_composer_meta(model)
     if composer:
         network.meta = {_COMPOSER: composer}
     return network
+
+
+def _set_snapshot_weightings(network: pypsa.Network, model: NetworkModel) -> None:
+    model.validate_snapshot_weightings()
+    # The model holds only the weightings that are not 1, and PyPSA starts each at 1.
+    for name, values in model.snapshot_weightings.items():
+        network.snapshot_weightings[name] = list(values)
+
+
+def _group_by_type(model: NetworkModel) -> dict[str, list[ComponentModel]]:
+    grouped: dict[str, list[ComponentModel]] = defaultdict(list)
+    for component in model.components:
+        grouped[component.component_type].append(component)
+    return grouped
+
+
+def _add_one_type(
+    network: pypsa.Network, component_type: str, components: Sequence[ComponentModel]
+) -> None:
+    """One ``add`` for the whole type: pypsa charges its validation and its frame work
+    once for each call, not once for each component."""
+    grouped = _GroupedComponents.build(components)
+    if grouped.names:
+        statics = grouped.build_statics(_pypsa_defaults(network, component_type))
+        network.add(component_type, grouped.names, **statics)
+    for attribute, frame in grouped.build_series_frames(network.snapshots).items():
+        network.components[component_type].dynamic[attribute] = frame
+    for component in grouped.holding_a_curve:
+        # A curve goes one component at a time: pypsa reads it as a mapping.
+        network.add(component_type, component.name, **_build_pypsa_arguments(component))
+
+
+@dataclass
+class _GroupedComponents:
+    names: list[str] = field(default_factory=list)
+    statics: dict[str, dict[str, Any]] = field(default_factory=lambda: defaultdict(dict))
+    series: dict[str, dict[str, Any]] = field(default_factory=lambda: defaultdict(dict))
+    holding_a_curve: list[ComponentModel] = field(default_factory=list)
+
+    @classmethod
+    def build(cls, components: Sequence[ComponentModel]) -> _GroupedComponents:
+        grouped = cls()
+        for component in components:
+            grouped._gather(component)
+        return grouped
+
+    def _gather(self, component: ComponentModel) -> None:
+        if _holds_a_curve(component):
+            self.holding_a_curve.append(component)
+        else:
+            self._gather_inputs(component)
+
+    def _gather_inputs(self, component: ComponentModel) -> None:
+        self.names.append(component.name)
+        # metadata is a dynamic attribute bag; pypsa.add types each field individually.
+        for attribute, value in component.metadata.items():
+            self.statics[attribute][component.name] = value
+        for parameter in component.parameters:
+            held = self.series if parameter.value_kind is ValueKind.SERIES else self.statics
+            held[parameter.attribute][component.name] = _build_pypsa_value(parameter)
+
+    def build_statics(self, defaults: pd.Series) -> dict[str, Any]:
+        """Each static over ``names``, because pypsa refuses one whose index is not those
+        names: ``Series p_nom has an index which does not align with the passed names``."""
+        return {
+            attribute: pd.Series(held).reindex(
+                self.names, fill_value=_default_of(defaults, attribute)
+            )
+            for attribute, held in self.statics.items()
+        }
+
+    def build_series_frames(self, snapshots: pd.Index) -> dict[str, pd.DataFrame]:
+        return {
+            attribute: pd.DataFrame(held, index=snapshots, columns=_component_names(held))
+            for attribute, held in self.series.items()
+        }
+
+
+def _component_names(held: dict[str, Any]) -> pd.Index:
+    """Named and of object dtype, as pypsa builds the columns of a dynamic frame."""
+    return pd.Index(held, name=_NAME, dtype=object)
+
+
+def _holds_a_curve(component: ComponentModel) -> bool:
+    return any(parameter.value_kind is ValueKind.CURVE for parameter in component.parameters)
+
+
+def _pypsa_defaults(network: pypsa.Network, component_type: str) -> pd.Series:
+    return cast(pd.Series, network.components[component_type].defaults[_DEFAULT])
+
+
+def _default_of(defaults: pd.Series, attribute: str) -> Any:
+    """What pypsa writes where a component of the type does not set ``attribute``.
+
+    A component with an attribute pypsa does not declare takes NaN, which is what a
+    per-component ``add`` leaves in the column for every other component of the type.
+    """
+    if attribute in defaults.index:
+        return defaults[attribute]
+    return float("nan")
 
 
 def _build_composer_meta(model: NetworkModel) -> dict[str, Any]:
