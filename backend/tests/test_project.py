@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -603,24 +603,13 @@ class TestTheUnassignedProject:
         assert Project.get("").description == "old work"
 
 
-def _without_the_unassigned_project() -> None:
-    with suppress(ProjectNotFoundError):
-        Project.get("").delete()
-
-
 class TestAWriteIntoAnAbsentUnassignedProject:
     def test_it_is_absent_until_a_network_is_written(self, warehouse_kind: WarehouseKind) -> None:
-        # Arrange
-        _without_the_unassigned_project()
-
         # Act / Assert
         with pytest.raises(ProjectNotFoundError):
             Project.get("")
 
     def test_a_saved_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
-        # Arrange
-        _without_the_unassigned_project()
-
         # Act
         _network().save(title="v1")
 
@@ -631,7 +620,6 @@ class TestAWriteIntoAnAbsentUnassignedProject:
 
     def test_an_imported_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
         # Arrange
-        _without_the_unassigned_project()
         network = Network.load_network_file("pypsa", FIXTURES / "example_3.nc", name="iberia")
 
         # Act
@@ -643,7 +631,6 @@ class TestAWriteIntoAnAbsentUnassignedProject:
     def test_a_copied_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
         # Arrange
         Project.create("acme").save_network(_network(project="acme"), title="v1")
-        _without_the_unassigned_project()
 
         # Act
         Project.get("acme").copy_network("baseline", to_project="", to_name="loose")

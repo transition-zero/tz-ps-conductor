@@ -44,7 +44,8 @@ PROJECT = Table(
     "project",
     METADATA,
     Column("project_id", BigInteger, Identity(always=True), primary_key=True),
-    # The empty name is the reserved unassigned project, which the first revision writes.
+    # The empty name is the unassigned project. The first revision writes it, and the
+    # warehouse deletes it on opening while it holds no network.
     Column("name", Text, nullable=False, unique=True),
     Column("description", Text, nullable=False, server_default=""),
     Column("created_at", DateTime(timezone=True), nullable=False),
