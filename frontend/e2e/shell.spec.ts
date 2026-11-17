@@ -113,11 +113,18 @@ test("a collapsed rail stays collapsed on reload, and expanding restores its las
 	await expect(show).toHaveAttribute("aria-expanded", "false");
 	await expect(page.getByRole("navigation", { name: "Projects" })).toBeHidden();
 	expect(await railWidth(page)).toBe(0);
+	await expect(page.getByRole("separator")).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 	await show.click();
 	await expect.poll(() => railWidth(page)).toBe(300);
 	await expect(
 		page.getByRole("navigation", { name: "Projects" }),
 	).toBeVisible();
+	await expect(page.getByRole("separator")).not.toHaveAttribute(
+		"aria-disabled",
+	);
 });
 
 for (const path of ["/nowhere/at-all", "/frameworks/pypsa"]) {

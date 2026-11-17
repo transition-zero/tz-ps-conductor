@@ -132,6 +132,7 @@ export function AppShell({
 				{/* The handle takes no width, so hiding the rail does not change the group's
 				    width and rescale the saved layout; the body's padding is the gap. */}
 				<ResizableHandle
+					disabled={!railOpen}
 					className={cn(
 						"w-0 bg-transparent after:w-2 after:translate-x-0 after:start-0",
 						!railOpen && "pointer-events-none",
