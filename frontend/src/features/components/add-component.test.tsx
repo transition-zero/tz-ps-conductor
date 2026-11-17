@@ -457,6 +457,21 @@ test("the name suggested is the next free New generator", async () => {
 	);
 });
 
+test("the sheet opens on the name with it selected, so typing replaces it", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const name = sheet.getByRole("textbox", { name: "Name" });
+	await waitFor(() => expect(name).toHaveFocus());
+
+	// Act
+	await userEvent.keyboard("Gas turbine");
+
+	// Assert
+	expect(name).toHaveValue("Gas turbine");
+});
+
 test("a name in use and an empty required field are refused in the sheet", async () => {
 	// Arrange
 	arrange();

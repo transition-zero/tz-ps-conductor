@@ -19,7 +19,7 @@ LoadFixture = Callable[[str], NetworkModel]
 @pytest.fixture
 def load_calliope_fixture() -> LoadFixture:
     def load(name: str) -> NetworkModel:
-        from tz_ps_reader_calliope.loader import load_calliope_model
+        from tz_ps_files_calliope.loader import load_calliope_model
 
         return CalliopeFramework().import_network(load_calliope_model(FIXTURES / f"{name}.nc"))
 

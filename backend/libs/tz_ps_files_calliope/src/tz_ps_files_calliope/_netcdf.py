@@ -17,7 +17,7 @@ from tz_ps_calliope.math_yaml import load_calliope_yaml
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_reader_support import open_dataset
 
-from tz_ps_reader_calliope._read_model import build_read_model, listify
+from tz_ps_files_calliope._read_model import build_read_model, listify
 
 
 def read_netcdf_model(path: Path | str) -> ReadModel:

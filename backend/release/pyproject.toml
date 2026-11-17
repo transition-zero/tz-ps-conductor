@@ -53,11 +53,11 @@ GIT = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBack
 NON_VERSIONED = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:NonVersionedBackend"
 POSTGRESQL = "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
 
+[project.entry-points."tz_ps_composer.network_file_formats"]
+pypsa-netcdf = "tz_ps_files_pypsa:PyPSANetCDF"
+
 [project.entry-points."tz_ps_composer.frameworks"]
 tz-ps-pypsa = "tz_ps_pypsa:PyPSAFramework"
-
-[project.entry-points."tz_ps_composer.file_loaders"]
-pypsa = "tz_ps_reader_pypsa.loader:load_pypsa_network"
 
 [project.entry-points."tz_ps_runner.solvers"]
 pypsa = "tz_ps_solver_pypsa:PyPSASolver"
@@ -88,12 +88,12 @@ packages = [
     "libs/tz_ps_duckdb_filesystem/src/tz_ps_duckdb_filesystem",
     "libs/tz_ps_durable_runner/src/tz_ps_durable_runner",
     "libs/tz_ps_expressions/src/tz_ps_expressions",
+    "libs/tz_ps_files_pypsa/src/tz_ps_files_pypsa",
     "libs/tz_ps_http/src/tz_ps_http",
     "libs/tz_ps_local_objectstore/src/tz_ps_local_objectstore",
     "libs/tz_ps_models/src/tz_ps_models",
     "libs/tz_ps_ports/src/tz_ps_ports",
     "libs/tz_ps_pypsa/src/tz_ps_pypsa",
-    "libs/tz_ps_reader_pypsa/src/tz_ps_reader_pypsa",
     "libs/tz_ps_reader_support/src/tz_ps_reader_support",
     "libs/tz_ps_runner/src/tz_ps_runner",
     "libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa",

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,10 +25,10 @@ from tz_ps_composer import Project
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     clear_dependencies,
-    get_file_loader,
     get_import_staging_space,
     get_import_store,
 )
+from tz_ps_composer.network_file_formats import get_network_file_reader
 
 _ADDED_AGAIN = "Added again"
 # Taken before any scenario holds imports at their save.
@@ -67,15 +67,16 @@ def import_gates() -> Iterator[ImportGates]:
 
 
 def _hold_imports(gates: ImportGates, monkeypatch: pytest.MonkeyPatch) -> None:
-    def get_held_file_loader(framework: str) -> Callable[[Path], Any]:
-        read_file = get_file_loader(framework)
+    def get_held_reader(formats: Any, framework_name: str, file_extension: str) -> Any:
+        reader = get_network_file_reader(formats, framework_name, file_extension)
 
-        def read_when_let(path: Path) -> Any:
-            gates.reading.set()
-            assert gates.let_read.wait(TIMEOUT_SECONDS), "the import was never let read"
-            return read_file(path)
+        class _ReadWhenLet:
+            def read(self, path: Path) -> Any:
+                gates.reading.set()
+                assert gates.let_read.wait(TIMEOUT_SECONDS), "the import was never let read"
+                return reader.read(path)
 
-        return read_when_let
+        return _ReadWhenLet()
 
     add_imported_network = Project.add_imported_network
 
@@ -85,7 +86,7 @@ def _hold_imports(gates: ImportGates, monkeypatch: pytest.MonkeyPatch) -> None:
         assert gates.let_finish.wait(TIMEOUT_SECONDS), "the import was never let finish"
         return added
 
-    monkeypatch.setattr(network_module, "get_file_loader", get_held_file_loader)
+    monkeypatch.setattr(network_module, "get_network_file_reader", get_held_reader)
     monkeypatch.setattr(Project, "add_imported_network", add_then_hold)
 
 

@@ -8,8 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
+from tz_ps_files_pypsa.loader import load_pypsa_network
 from tz_ps_models import NetworkFileWarning
-from tz_ps_reader_pypsa.loader import load_pypsa_network
 
 if TYPE_CHECKING:
     import pypsa

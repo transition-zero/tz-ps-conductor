@@ -159,8 +159,10 @@ shape of another response or from the config.
 
 - **A capability is named for what the user can do** (`network_history`), not for the
   adapter behind it.
-- **Each is `{is_available, reason, detail}`.** `reason` is a fixed slug the frontend
-  matches on, as it matches a problem's `type`, and a new reason is a contract change.
+- **Each is `{is_available, reason, detail}`. A capability may also carry the list of
+  choices it offers,** as `network_files` carries `formats`. `reason` is a fixed slug the
+  frontend matches on, as it matches a problem's `type`, and a new reason is a contract
+  change.
   `detail` is a sentence a page may show, chiefly as the remedy, and may be reworded; the
   page writes its own context around it.
 - **The capability types live in `backend/src/tz_ps_composer/capabilities.py`,** not in

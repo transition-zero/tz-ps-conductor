@@ -11,6 +11,7 @@ import pandas as pd
 import pypsa
 import pypsa.statistics.expressions
 import pytest
+from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import NetworkModel
 from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import FRAMEWORK_NAME
@@ -20,7 +21,6 @@ from tz_ps_solver_pypsa._measures import (
     _build_timestep_rows,
 )
 from tz_ps_solver_pypsa.errors import UnweightedMeasureError
-from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
 
 requires_pypsa = pytest.mark.skipif(
