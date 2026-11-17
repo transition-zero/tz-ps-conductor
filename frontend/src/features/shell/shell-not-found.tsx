@@ -109,11 +109,7 @@ export function ShellNotFound({ data }: NotFoundRouteProps) {
 				<EmptyTitle>
 					{missing ? TITLES[missing.kind] : "Page not found"}
 				</EmptyTitle>
-				{missing && (
-					<EmptyDescription>
-						{missing.kind === "project" ? missing.name : missing.name}
-					</EmptyDescription>
-				)}
+				{missing && <EmptyDescription>{missing.name}</EmptyDescription>}
 			</EmptyHeader>
 			<EmptyContent className="flex-row justify-center">
 				{missing?.network === undefined ? (
