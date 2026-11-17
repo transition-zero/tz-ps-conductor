@@ -35,7 +35,7 @@ from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_composer.network import Network
 from tz_ps_composer.network_file_formats import get_importable_format
-from tz_ps_composer.project import ProjectFactory
+from tz_ps_composer.project import Project, ProjectFactory, run_in_project
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ class NetworkImports:
         The name is checked again when the import runs, since another write may take it."""
         importable = _find_importable_format(file_format)
         _validate_the_name_ends_as_the_format_does(file_name, importable)
-        owner = self.projects.get(project)
+        owner = run_in_project(self.projects, project, lambda owner: owner)
         if owner.has_network(name):
             raise NetworkAlreadyExistsError(NetworkKey(project=owner.name, name=name))
         staged_file = self.staging.write_staged_file(
@@ -213,7 +213,15 @@ class NetworkImports:
     def _save_network(self, import_id: str, request: ImportRequest, network: Network) -> VersionId:
         """A replay after a stop between the save and the step's checkpoint finds the
         network it saved, and answers that version rather than ``network-exists``."""
-        project = self.projects.get(request.project)
+        return run_in_project(
+            self.projects,
+            request.project,
+            lambda project: self._add_imported_network(project, import_id, request, network),
+        )
+
+    def _add_imported_network(
+        self, project: Project, import_id: str, request: ImportRequest, network: Network
+    ) -> VersionId:
         try:
             return project.add_imported_network(
                 network,
