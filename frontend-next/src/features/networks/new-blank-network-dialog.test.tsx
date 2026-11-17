@@ -96,7 +96,6 @@ function problem(status: number, slug: string, detail: string) {
 const PROJECTS = [
 	{ name: "gb", updatedMinutesAgo: 50 },
 	{ name: "vn", updatedMinutesAgo: 5 },
-	{ name: "_unassigned", updatedMinutesAgo: 1 },
 ];
 
 afterEach(() => {
@@ -601,7 +600,7 @@ test("a typed name taken in the newly chosen project is flagged", async () => {
 	);
 });
 
-test("the project list leaves out Unassigned and offers New project last", async () => {
+test("the project list offers New project last", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
 

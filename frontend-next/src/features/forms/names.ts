@@ -1,5 +1,4 @@
 import { t } from "@lingui/core/macro";
-import { UNASSIGNED } from "@/features/projects/constants";
 
 // The API enforces these on every addressable name but does not publish them in
 // the contract, so they are restated here for feedback as the name is typed.
@@ -14,13 +13,6 @@ export function nameProblem(name: string): string | undefined {
 		return t`A name cannot contain control characters`;
 	if (trimmed === "." || trimmed === "..") return t`A name cannot be . or ..`;
 	return undefined;
-}
-
-export function projectNameProblem(name: string): string | undefined {
-	return (
-		nameProblem(name) ??
-		(name.trim() === UNASSIGNED ? t`This name is reserved` : undefined)
-	);
 }
 
 export function nextNewName(base: string, names: readonly string[]): string {

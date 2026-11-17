@@ -7,8 +7,6 @@ import {
 import { useEffect, useState } from "react";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import { ProjectName } from "@/features/projects/project-name";
-import { useProjectLabel } from "@/features/projects/use-project-label";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -48,7 +46,6 @@ export function CopyNetworkPicker() {
 
 function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 	const { t } = useLingui();
-	const projectLabel = useProjectLabel();
 	const openMakeCopy = useMakeCopy((state) => state.open);
 	const [search, setSearch] = useState("");
 	const [chosen, setChosen] = useState<Source>();
@@ -82,7 +79,7 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 		seen.add(key);
 		return (
 			row.name.toLowerCase().includes(needle) ||
-			projectLabel(row.project).toLowerCase().includes(needle)
+			row.project.toLowerCase().includes(needle)
 		);
 	});
 	const picked = rows.find(
@@ -150,7 +147,7 @@ function CopyNetworkPickerBody({ onClose }: { onClose: () => void }) {
 										{row.name}
 									</span>
 									<span className="max-w-9/20 shrink-0 truncate text-foreground-secondary">
-										<ProjectName name={row.project} />
+										{row.project}
 									</span>
 									{selected && <CheckIcon className="size-4 shrink-0" />}
 								</button>
