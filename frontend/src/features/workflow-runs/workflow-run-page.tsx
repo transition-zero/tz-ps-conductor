@@ -15,7 +15,6 @@ import {
 } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import type { ReactNode } from "react";
 import { problemSlug, readProblem } from "#/features/forms/problem";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { formatElapsed } from "#/features/runs/run-format";
 import { Elapsed, pollWhile } from "#/features/runs/run-status";
@@ -264,7 +263,7 @@ function formatVariableValue(
 	value: unknown,
 ): string {
 	if (variable.type === "NetworkRef" && isNetworkRef(value)) {
-		return `${projectLabel(value.project)} / ${value.name}`;
+		return `${value.project} / ${value.name}`;
 	}
 	return formatWorkflowValue(value as WorkflowValue);
 }

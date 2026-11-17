@@ -16,7 +16,6 @@ import { getGetWorkflowRunQueryOptions } from "@tz-ps-composer/sdk/generated/wor
 import { cn } from "cn";
 import type { ReactElement, ReactNode } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { useRunTitle } from "#/features/runs/run-title";
 import { workflowRunName } from "#/features/workflow-runs/workflow-run-status";
 import {
@@ -88,7 +87,7 @@ export function ShellBreadcrumbs() {
 				{project !== undefined && (
 					<Crumb>
 						<PickerCrumb
-							label={projectLabel(project)}
+							label={project}
 							link={
 								name === undefined ? undefined : (
 									<Link to="/projects/$project" params={{ project }} />
@@ -224,7 +223,7 @@ function WorkflowRunCrumbs({ id }: { id: string }) {
 						}
 						className="min-w-0 truncate"
 					>
-						<CrumbText>{projectLabel(run.project)}</CrumbText>
+						<CrumbText>{run.project}</CrumbText>
 					</BreadcrumbLink>
 				</Crumb>
 			)}
