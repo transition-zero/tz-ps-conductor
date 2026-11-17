@@ -524,7 +524,6 @@ function seedSolveDraft() {
 function renderEditorInRouter(props: {
 	runId?: string;
 	runVersionId?: string;
-	currentVersionId?: string;
 }) {
 	const router = createRouter({
 		routeTree: createRootRoute({
@@ -591,16 +590,15 @@ test("the editor marks no node while the run is of another version", async () =>
 	);
 
 	// Act
-	renderEditorInRouter({
-		runId: "run-1",
-		runVersionId: "v2",
-		currentVersionId: "v2",
-	});
+	renderEditorInRouter({ runId: "run-1", runVersionId: "v2" });
 
 	// Assert
 	expect(await screen.findByText(/another version/)).toBeVisible();
-	// findBy waits, so this fails if the status arrives late rather than never.
-	await expect(screen.findByText("Running")).rejects.toThrow();
+	// The run's own pill reads Running in the header, which is right for a run of any
+	// version, so the node is where this reads. findBy waits, so a status that arrives
+	// late fails here rather than passing.
+	const solve = await screen.findByRole("group", { name: /Solve \(solve\)/ });
+	await expect(within(solve).findByText("Running")).rejects.toThrow();
 });
 
 test("a pass the modeller selects sets the statuses of the body's nodes", async () => {

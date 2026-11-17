@@ -23,7 +23,9 @@ import {
 	PageSection,
 } from "#/ui/components/page-header";
 import { DraftVersionBanner } from "./draft-version-banner";
+import { EditorRunStatus, editorRunQueryOptions } from "./editor-run";
 import { RunVersionBanner } from "./run-version-banner";
+import { RunWorkflowDialog } from "./run-workflow-dialog";
 import { stepListQueryOptions } from "./step-list";
 import { StepPalette } from "./step-palette";
 import {
@@ -79,6 +81,10 @@ export function WorkflowEditorPage({
 }) {
 	const isStored = name !== NEW_WORKFLOW;
 	const navigate = useNavigate();
+	const [startedRunId, setStartedRunId] = useState<string | undefined>(
+		undefined,
+	);
+	const [isRunOpen, setRunOpen] = useState(false);
 	const stored = useQuery({
 		...storedWorkflowQueryOptions(project, name),
 		enabled: isStored,
@@ -93,17 +99,20 @@ export function WorkflowEditorPage({
 	const draft = useWorkflowDraft(project, name) ?? first;
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
 	const { data } = useQuery(stepListQueryOptions());
-	const nodesRead = useQuery(runNodesQueryOptions(runId));
+	const openRunId = startedRunId ?? runId;
+	const runRead = useQuery(editorRunQueryOptions(openRunId));
+	const nodesRead = useQuery(runNodesQueryOptions(openRunId));
 	const [passes, setPasses] = useState<Record<string, number>>({});
 	// An edit during a run makes a new version, and the run carries on with its own, so the
 	// statuses of a run of another version belong to steps that are no longer these. The
 	// graph on screen is the draft, so the version to compare is the one the draft began on,
 	// never the version the stored workflow has since reached.
 	const openVersionId = draft.baseVersionId;
+	const openRunVersionId = runRead.data?.workflow_version_id ?? runVersionId;
 	const isRunOfThisVersion =
-		runVersionId === undefined ||
+		openRunVersionId == null ||
 		openVersionId === undefined ||
-		runVersionId === openVersionId;
+		openRunVersionId === openVersionId;
 	const statuses = isRunOfThisVersion ? nodesRead.data : undefined;
 	const descriptions = useMemo(
 		() => byStepName(data?.items ?? []),
@@ -163,6 +172,12 @@ export function WorkflowEditorPage({
 					</PageHeaderTitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
+					{runRead.data !== undefined && <EditorRunStatus run={runRead.data} />}
+					{isStored && (
+						<Button variant="outline" onClick={() => setRunOpen(true)}>
+							Run
+						</Button>
+					)}
 					<SaveWorkflowButton
 						project={project}
 						name={isStored ? name : undefined}
@@ -173,10 +188,24 @@ export function WorkflowEditorPage({
 				</PageHeaderActions>
 			</PageHeader>
 			<PageBody>
-				{runId !== undefined && (
+				{isStored && (
+					<RunWorkflowDialog
+						project={project}
+						name={name}
+						variables={draft.workflow.variables}
+						stepKeys={listStepKeys(draft.workflow)}
+						open={isRunOpen}
+						onOpenChange={setRunOpen}
+						onStarted={(run) => {
+							setStartedRunId(run.id);
+							setRunOpen(false);
+						}}
+					/>
+				)}
+				{openRunId !== undefined && (
 					<RunVersionBanner
-						runId={runId}
-						runVersionId={runVersionId}
+						runId={openRunId}
+						runVersionId={openRunVersionId ?? undefined}
 						currentVersionId={openVersionId}
 					/>
 				)}
@@ -410,6 +439,27 @@ function buildFirstDraft(
 		return buildEmptyDraft(name === NEW_WORKFLOW ? "" : name);
 	}
 	return buildStoredDraft(stored, stored.workflow);
+}
+
+/** Every key a run may stop after: each step of the form, and each step of a loop's body
+ * under its loop. The run keys of milestone 2 read `loop/pass/step`, and the editor knows
+ * no pass before a run, so it names the loop and its steps alone. */
+function listStepKeys(form: WorkflowForm): string[] {
+	const keys: string[] = [];
+	for (const node of form.steps) {
+		if (node.kind === "finished_when") {
+			continue;
+		}
+		keys.push(node.id);
+		if (node.kind === "loop_until") {
+			for (const held of node.body) {
+				if (held.kind !== "finished_when") {
+					keys.push(`${node.id}/${held.id}`);
+				}
+			}
+		}
+	}
+	return keys;
 }
 
 function byStepName(
