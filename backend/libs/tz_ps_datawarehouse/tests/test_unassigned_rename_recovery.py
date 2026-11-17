@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import ProjectAlreadyExistsError
+from tz_ps_datawarehouse import ProjectNotFoundError
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git_rename, _json_rename
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
@@ -56,42 +56,13 @@ def _stop(*args: object, **kwargs: object) -> None:
     raise OSError("the process stopped here")
 
 
-def _get(projects: ProjectWarehouse) -> None:
-    projects.get("")
-
-
-def _list(projects: ProjectWarehouse) -> None:
-    projects.list()
-
-
-def _update(projects: ProjectWarehouse) -> None:
-    projects.update(ProjectModel(name="", description="edited"))
-
-
-def _create(projects: ProjectWarehouse) -> None:
-    with pytest.raises(ProjectAlreadyExistsError):
-        projects.create(ProjectModel(name=""))
-
-
-def _delete(projects: ProjectWarehouse) -> None:
-    projects.delete("")
-
-
-_THEN_A_CALL_MEETS_IT = {
-    "get": _get,
-    "list": _list,
-    "update": _update,
-    "create": _create,
-    "delete": _delete,
-}
-
-
 class TestACallMeetingARenameOfTheUnassignedProjectStoppedAfterItsSourceWasRemoved:
     @pytest.fixture(params=list(_AFTER_THE_SOURCE_IS_GONE))
     def stopped(self, request: pytest.FixtureRequest, tmp_path: Path) -> _Stopped:
         """Built before the stop, so it plays a process that never rolled the rename forward."""
         stop = _AFTER_THE_SOURCE_IS_GONE[str(request.param)]
         projects = stop.build(tmp_path)
+        projects.create(ProjectModel(name=""))
         projects.update(ProjectModel(name="", description=DESCRIPTION))
         with pytest.MonkeyPatch.context() as stopping:
             stopping.setattr(stop.owner, stop.name, _stop)
@@ -99,50 +70,70 @@ class TestACallMeetingARenameOfTheUnassignedProjectStoppedAfterItsSourceWasRemov
                 projects.rename("", LEGACY)
         return _Stopped(projects, lambda: stop.build(tmp_path))
 
-    @pytest.mark.parametrize("call", list(_THEN_A_CALL_MEETS_IT))
-    def test_the_destination_keeps_its_description_and_creation_time(
-        self, stopped: _Stopped, call: str
+    def test_a_create_of_the_name_leaves_the_destination_its_description_and_creation_time(
+        self, stopped: _Stopped
     ) -> None:
         # Arrange
         before = stopped.projects.get(LEGACY)
 
         # Act
-        _THEN_A_CALL_MEETS_IT[call](stopped.projects)
+        stopped.projects.create(ProjectModel(name=""))
 
         # Assert
         after = stopped.reopen().get(LEGACY)
         assert after.project.description == DESCRIPTION
         assert after.created_at == before.created_at
 
-
-class TestARenameStoppingWhileAGetWaitsForTheRecordLock:
-    @pytest.mark.parametrize("stop", list(_AFTER_THE_SOURCE_IS_GONE))
-    def test_the_destination_keeps_its_description_and_creation_time(
-        self, stop: str, tmp_path: Path
-    ) -> None:
-        # Arrange
-        stopping = _AFTER_THE_SOURCE_IS_GONE[stop]
-        projects = stopping.build(tmp_path)
-        projects.update(ProjectModel(name="", description=DESCRIPTION))
-        with pytest.MonkeyPatch.context() as patched:
-            patched.setattr(stopping.owner, stopping.name, _stop)
-            with pytest.raises(OSError):
-                projects.rename("", LEGACY)
-        before = projects.get(LEGACY)
-        finish = projects._finish_every_pending_rename  # type: ignore[attr-defined]
-        scans: list[None] = []
-
-        def _scan_found_nothing(*names: str) -> None:
-            if scans:
-                finish(*names)
-            scans.append(None)
-
+    def test_a_get_of_the_name_writes_no_project_for_it(self, stopped: _Stopped) -> None:
         # Act
-        with pytest.MonkeyPatch.context() as patched:
-            patched.setattr(projects, "_finish_every_pending_rename", _scan_found_nothing)
-            projects.get("")
+        with pytest.raises(ProjectNotFoundError):
+            stopped.projects.get("")
 
         # Assert
-        after = stopping.build(tmp_path).get(LEGACY)
+        reopened = stopped.reopen()
+        assert not reopened.exists("")
+        assert reopened.get(LEGACY).project.description == DESCRIPTION
+
+
+class TestACreateOfANameWhoseRenameStopsAfterTheCreateLookedForPendingRenames:
+    @pytest.fixture(params=list(_AFTER_THE_SOURCE_IS_GONE))
+    def raced(self, request: pytest.FixtureRequest, tmp_path: Path) -> _Stopped:
+        stop = _AFTER_THE_SOURCE_IS_GONE[str(request.param)]
+        projects = stop.build(tmp_path)
+        projects.create(ProjectModel(name=""))
+        projects.update(ProjectModel(name="", description=DESCRIPTION))
+        finish_pending_renames = projects._finish_every_pending_rename  # type: ignore[attr-defined]  # noqa: SLF001
+
+        is_stopped = False
+
+        def look_then_stop_a_rename(*names: str) -> None:
+            nonlocal is_stopped
+            finish_pending_renames(*names)
+            if is_stopped:
+                return
+            is_stopped = True
+            with pytest.MonkeyPatch.context() as stopping:
+                stopping.setattr(stop.owner, stop.name, _stop)
+                with pytest.raises(OSError):
+                    projects.rename("", LEGACY)
+
+        projects._finish_every_pending_rename = look_then_stop_a_rename  # type: ignore[attr-defined]  # noqa: SLF001
+        return _Stopped(projects, lambda: stop.build(tmp_path))
+
+    def test_the_new_project_survives_the_roll_forward_and_the_destination_is_untouched(
+        self, raced: _Stopped
+    ) -> None:
+        # Arrange
+        raced_with_rename = raced.projects.create(ProjectModel(name="", description="new"))
+        reopened = raced.reopen()
+        created_at = reopened.get(LEGACY).created_at
+
+        # Act
+        reopened.update(ProjectModel(name=LEGACY, description=DESCRIPTION))
+
+        # Assert
+        after = reopened.get(LEGACY)
+        assert after.created_at == created_at
         assert after.project.description == DESCRIPTION
-        assert after.created_at == before.created_at
+        assert reopened.get("").project.description == "new"
+        assert raced_with_rename.project.name == ""

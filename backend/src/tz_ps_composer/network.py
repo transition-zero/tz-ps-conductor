@@ -312,10 +312,16 @@ class Network:
         ``expected_version_id``, the save lands only while that version is still the
         current one, and raises VersionConflictError otherwise. Raises
         ProjectNotFoundError if self.project doesn't name an existing,
-        created project. A network is validated before it is stored, so a problem
-        ``validate`` reports raises InvalidNetworkValuesError.
+        created project, except the empty name, which is created. A network is validated
+        before it is stored, so a problem ``validate`` reports raises
+        InvalidNetworkValuesError.
         """
+        from tz_ps_composer.project import Project, create_the_project_if_unassigned
+
         self.validate()
+        create_the_project_if_unassigned(
+            self._projects or Project.build_default_factory(), self.project_name
+        )
         project = self.project
         return project.save_network(
             self, title=title, description=description, expected_version_id=expected_version_id

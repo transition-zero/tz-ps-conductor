@@ -295,16 +295,6 @@ class TestProjectActivityLogging:
             for record in caplog.records
         )
 
-    def test_get_materializing_unassigned_logs_info(
-        self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
-    ) -> None:
-        with caplog.at_level(logging.INFO, logger=_PROJECT_LOGGER):
-            project_warehouse.get("")
-        assert any(
-            record.levelno == logging.INFO and "materialized" in record.message
-            for record in caplog.records
-        )
-
     def test_get_logs_debug(
         self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
     ) -> None:
