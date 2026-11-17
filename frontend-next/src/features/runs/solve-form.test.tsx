@@ -118,6 +118,7 @@ const METHODS = [
 ];
 
 let versionId: string;
+let resultsRunId: string | null;
 let sent: {
 	body: RunCreate | null;
 	ifMatch: string | null;
@@ -130,6 +131,7 @@ let opened: QueryClient;
 
 beforeEach(() => {
 	versionId = "id5";
+	resultsRunId = null;
 	sent = [];
 	networkReads = 0;
 	runReads = 0;
@@ -142,6 +144,7 @@ beforeEach(() => {
 				name: String(params.name),
 				framework: "PyPSA",
 				version_id: versionId,
+				results_run_id: resultsRunId,
 			});
 		}),
 		getGetNetworkVersionMockHandler(({ params }) =>
@@ -1082,6 +1085,22 @@ test("a run that solved it since the dialog opened stops the solve on submit", a
 	).toBeVisible();
 	expect(sent).toHaveLength(0);
 	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
+});
+
+test("a network solved elsewhere since the dialog opened leaves the version it named unsolved", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	await dialog.findByText("This solves v5, the current version of zonal.");
+
+	// Act
+	versionId = "id7";
+	resultsRunId = "gggggggg-0000";
+	listed = [solved("gggggggg-0000", "id6", { output_version_id: "id7" })];
+	await act(() => opened.refetchQueries());
+
+	// Assert
+	expect(dialog.queryByText(/already solved/)).toBeNull();
+	expect(dialog.getByRole("button", { name: "Solve" })).toBeEnabled();
 });
 
 test("when the runs cannot be read on submit, the solve goes", async () => {

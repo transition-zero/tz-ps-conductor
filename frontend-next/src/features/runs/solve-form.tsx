@@ -112,7 +112,11 @@ export function SolveForm({
 					versionId={versionId}
 					methods={declared ?? []}
 					last={latest.data?.items[0]}
-					resultsRunId={network.data?.results_run_id}
+					resultsRunId={
+						versionId === network.data?.version_id
+							? network.data.results_run_id
+							: undefined
+					}
 					post={post}
 					onMoved={setPinned}
 					onDone={onDone}
