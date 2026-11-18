@@ -531,6 +531,7 @@ msgid "Could not rename the network. Try again."
 msgstr "Could not rename the network. Try again."
 
 #: src/features/projects/project-menu.tsx
+#: src/features/projects/project-page.tsx
 msgid "Could not rename the project. Try again."
 msgstr "Could not rename the project. Try again."
 
@@ -1251,6 +1252,7 @@ msgid "Project {project}, switch project"
 msgstr "Project {project}, switch project"
 
 #: src/features/networks/network-destination-fields.tsx
+#: src/features/projects/project-page.tsx
 msgid "Project name"
 msgstr "Project name"
 

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, notFound } from "@tanstack/react-router";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import type { DataGridSort } from "@/components/data-grid";
 import { EmptyState } from "@/components/empty-state";
 import {
@@ -21,8 +21,11 @@ import {
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { networkRow } from "@/features/networks/utils";
 import { ProjectMenu } from "@/features/projects/project-menu";
+import { useRenameProject } from "@/features/projects/use-rename-project";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
+import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
+import { FieldError } from "@/ui/field";
 import { CircleAlertIcon, SearchIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/projects/$project/");
@@ -113,7 +116,7 @@ export function ProjectPage() {
 	return (
 		<div>
 			<PageHeader>
-				<PageHeaderTitle>{name}</PageHeaderTitle>
+				<ProjectTitle name={name} />
 				<PageHeaderActions>
 					{project && (
 						<ProjectMenu
@@ -142,5 +145,45 @@ export function ProjectPage() {
 			</PageHeader>
 			<div className="mx-auto max-w-7xl px-8 pb-8">{body}</div>
 		</div>
+	);
+}
+
+function ProjectTitle({ name }: { name: string }) {
+	const { t } = useLingui();
+	const renameProject = useRenameProject();
+	const [refusal, setRefusal] = useState<string>();
+	const refusalId = useId();
+
+	const rename = async (to: string) => {
+		try {
+			await renameProject(name, to);
+		} catch (error) {
+			setRefusal(
+				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`,
+			);
+			throw error;
+		}
+	};
+
+	return (
+		<Editable
+			value={name}
+			onSubmit={rename}
+			onCancel={() => setRefusal(undefined)}
+			aria-label={t`Project name`}
+			className="-ms-2 me-auto max-w-130"
+		>
+			<PageHeaderTitle>
+				<EditablePreview className="truncate whitespace-nowrap" />
+				<EditableInput
+					aria-invalid={refusal !== undefined}
+					aria-describedby={refusal ? refusalId : undefined}
+					onChange={() => setRefusal(undefined)}
+				/>
+			</PageHeaderTitle>
+			<FieldError id={refusalId} className="px-2">
+				{refusal}
+			</FieldError>
+		</Editable>
 	);
 }

@@ -319,8 +319,7 @@ async function renameTo(name: string) {
 	return dialog;
 }
 
-test("renaming from the ⋯ moves the page to the new name, keeping its search and sort, and asks nothing more of the old", async () => {
-	// Arrange
+const acceptRenames = () =>
 	server.use(
 		getUpdateProjectMockHandler(async ({ request, params }) => {
 			const { name } = (await request.json()) as { name: string };
@@ -333,6 +332,10 @@ test("renaming from the ⋯ moves the page to the new name, keeping its search a
 			return renamed;
 		}),
 	);
+
+test("renaming from the ⋯ moves the page to the new name, keeping its search and sort, and asks nothing more of the old", async () => {
+	// Arrange
+	acceptRenames();
 	const { router } = await openPage("/projects/Aurelia?search=a&sort=name");
 	const afterRename: string[] = [];
 	let answered = false;
@@ -381,6 +384,85 @@ test("a name already taken keeps the rename dialog open with the server's word",
 		await dialog.findByText("A project of that name already exists."),
 	).toBeVisible();
 	expect(router.state.location.pathname).toBe("/projects/Aurelia");
+});
+
+const title = () =>
+	within(screen.getByRole("heading", { level: 1 })).getByRole("button", {
+		name: "Aurelia",
+	});
+
+async function retitle(name: string) {
+	await userEvent.click(title());
+	const input = screen.getByRole("textbox", { name: "Project name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, `${name}{Enter}`);
+	return input;
+}
+
+test("clicking the title, typing a new name and pressing Enter moves the page to it", async () => {
+	// Arrange
+	acceptRenames();
+	const { router } = await openPage();
+
+	// Act
+	await retitle("Aurelia v2");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
+	).toBeVisible();
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+});
+
+test("a name already taken leaves the title's editor open with the typed name and the server's word", async () => {
+	// Arrange
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			throw problem(409, "A project of that name already exists.");
+		}),
+	);
+	const { router } = await openPage();
+
+	// Act
+	await retitle("Aurelia v2");
+
+	// Assert
+	const input = await screen.findByRole("textbox", { name: "Project name" });
+	expect(input).toHaveValue("Aurelia v2");
+	expect(input).toHaveAccessibleDescription(
+		"A project of that name already exists.",
+	);
+	expect(router.state.location.pathname).toBe("/projects/Aurelia");
+});
+
+test("Escape restores the title and sends nothing, and the title opens from the keyboard", async () => {
+	// Arrange
+	let saves = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			saves += 1;
+			return getGetProjectResponseMock();
+		}),
+	);
+	await openPage();
+	title().focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+	const input = screen.getByRole("textbox", { name: "Project name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Aurelia v2{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(title()).toHaveFocus();
+	expect(
+		screen.getByRole("heading", { level: 1, name: "Aurelia" }),
+	).toBeVisible();
+	expect(saves).toBe(0);
 });
 
 test("Delete project… goes to the Projects overview and says so", async () => {
