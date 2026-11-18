@@ -8,15 +8,13 @@ import type {
 	NetworkStatus,
 	Run,
 } from "@tz-ps-composer/sdk/generated/model";
-import {
-	getGetNetworkSnapshotWeightingsQueryOptions,
-	getListNetworkVersionsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetNetworkSnapshotWeightingsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import type { ReactNode } from "react";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
+import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import {
 	componentRows,
 	describeWeighting,
@@ -216,15 +214,7 @@ function ComponentRows({
 	);
 }
 
-function useVersions(network: Network) {
-	const versions = useQuery(
-		getListNetworkVersionsQueryOptions(network.project, network.name),
-	);
-	if (isApiNotFound(versions.error)) throw notFound();
-	return versions;
-}
-
-type Versions = ReturnType<typeof useVersions>;
+type Versions = ReturnType<typeof useNetworkVersions>;
 
 function Failed({
 	query,
@@ -441,7 +431,7 @@ export function NetworkFacts({
 }) {
 	const { t } = useLingui();
 	const relative = useRelativeTime();
-	const versions = useVersions(network);
+	const versions = useNetworkVersions(network.project, network.name);
 	const { project } = network;
 	const timesteps = network.timesteps ?? [];
 	const first = timesteps[0];

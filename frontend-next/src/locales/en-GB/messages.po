@@ -37,6 +37,11 @@ msgstr "{0} kB"
 msgid "{0} MB"
 msgstr "{0} MB"
 
+#. placeholder {0}: i18n.number(total - SHOWN)
+#: src/features/networks/version-history.tsx
+msgid "{0} more · {versions}"
+msgstr "{0} more · {versions}"
+
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -168,10 +173,18 @@ msgstr "{s}s"
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
+#: src/features/networks/version-history.tsx
+msgid "{total, plural, one {# version} other {# versions}}"
+msgstr "{total, plural, one {# version} other {# versions}}"
+
 #. placeholder {0}: i18n.number(number)
 #: src/features/networks/network-facts.tsx
 msgid "{word} on v{0}"
 msgstr "{word} on v{0}"
+
+#: src/features/networks/version-history.tsx
+msgid "{word}, current version"
+msgstr "{word}, current version"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "A copy you can change without touching the original."
@@ -418,6 +431,7 @@ msgid "Continue in background"
 msgstr "Continue in background"
 
 #: src/features/networks/network-facts.tsx
+#: src/features/networks/version-history.tsx
 msgid "Copied from"
 msgstr "Copied from"
 
@@ -727,6 +741,7 @@ msgstr "Facts"
 
 #: src/features/networks/last-solve.tsx
 #: src/features/networks/network-facts.tsx
+#: src/features/networks/version-history.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Failed"
 msgstr "Failed"
@@ -877,6 +892,7 @@ msgstr "In progress"
 
 #: src/features/networks/last-solve.tsx
 #: src/features/networks/network-facts.tsx
+#: src/features/networks/version-history.tsx
 msgid "Infeasible"
 msgstr "Infeasible"
 
@@ -886,6 +902,7 @@ msgstr "Interior point (ipm)"
 
 #: src/features/networks/last-solve.tsx
 #: src/features/networks/network-facts.tsx
+#: src/features/networks/version-history.tsx
 msgid "Invalid"
 msgstr "Invalid"
 
@@ -1072,6 +1089,10 @@ msgstr "New network"
 msgid "New project"
 msgstr "New project"
 
+#: src/features/networks/version-history.tsx
+msgid "Newest versions"
+msgstr "Newest versions"
+
 #: src/features/networks/copy-network-picker.tsx
 msgid "Next"
 msgstr "Next"
@@ -1131,6 +1152,7 @@ msgstr "Not blank"
 
 #: src/features/networks/last-solve.tsx
 #: src/features/networks/network-facts.tsx
+#: src/features/networks/version-history.tsx
 msgid "Not run"
 msgstr "Not run"
 
@@ -1182,6 +1204,10 @@ msgstr "Open buses"
 #: src/features/networks/networks-table.tsx
 msgid "Open generators"
 msgstr "Open generators"
+
+#: src/features/networks/version-history.tsx
+msgid "Open history"
+msgstr "Open history"
 
 #: src/features/shell/crumbs.tsx
 msgid "Open History"
@@ -1447,6 +1473,7 @@ msgstr "Stores"
 
 #: src/features/networks/last-solve.tsx
 #: src/features/networks/network-facts.tsx
+#: src/features/networks/version-history.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
 msgstr "Succeeded"
@@ -1588,9 +1615,10 @@ msgid "Use a length"
 msgstr "Use a length"
 
 #. placeholder {0}: i18n.number(number)
+#. placeholder {0}: i18n.number(shown.data.version_number)
 #. placeholder {0}: i18n.number(shown.version_number)
-#. placeholder {0}: i18n.number(version.version_number)
 #: src/features/networks/network-facts.tsx
+#: src/features/networks/version-history.tsx
 #: src/features/runs/cancel-solve.tsx
 #: src/features/shell/crumbs.tsx
 msgid "v{0}"
@@ -1639,6 +1667,10 @@ msgstr "Version"
 #: src/features/shell/crumbs.tsx
 msgid "Version {0}, open versions"
 msgstr "Version {0}, open versions"
+
+#: src/features/networks/version-history.tsx
+msgid "Version history"
+msgstr "Version history"
 
 #: src/features/home/recent-projects.tsx
 msgid "View all"
