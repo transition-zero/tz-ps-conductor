@@ -17,11 +17,6 @@ msgstr ".nc file"
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
-#. placeholder {0}: part.label
-#: src/features/networks/installed-capacity.tsx
-msgid "{0} · {amount}"
-msgstr "{0} · {amount}"
-
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
@@ -130,6 +125,10 @@ msgstr "{h}h {m}m"
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
+
+#: src/features/networks/installed-capacity.tsx
+msgid "{label} · {amount}"
+msgstr "{label} · {amount}"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "{lines, plural, one {# line} other {# lines}}"

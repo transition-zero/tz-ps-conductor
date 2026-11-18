@@ -1,5 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQueries } from "@tanstack/react-query";
+import {
+	useIsFetching,
+	useQueries,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-composer/sdk/generated/components/components";
 import type {
@@ -7,7 +11,9 @@ import type {
 	ComponentPage,
 	Network,
 } from "@tz-ps-composer/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { useEffect } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import {
 	calmColour,
@@ -34,15 +40,21 @@ type Part = {
 	more?: boolean;
 };
 
-const COLOUR = [
-	/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i,
-	/^(?:rgb|hsl)a?\([\d\s.,%/+-]+\)$/i,
-	/^[a-z]+$/i,
-];
+const NOT_A_COLOUR = new Set([
+	"transparent",
+	"currentcolor",
+	"inherit",
+	"initial",
+	"unset",
+	"revert",
+	"revert-layer",
+]);
 
 function colourOf(value: unknown) {
 	const shown = text(value)?.trim();
-	return shown !== undefined && COLOUR.some((pattern) => pattern.test(shown))
+	return shown !== undefined &&
+		!NOT_A_COLOUR.has(shown.toLowerCase()) &&
+		CSS.supports("color", shown)
 		? calmColour(shown)
 		: calmColour(NO_COLOUR);
 }
@@ -90,7 +102,10 @@ export function InstalledCapacity({
 }) {
 	const { t, i18n } = useLingui();
 	const { project, name, framework } = network;
-	const shown = framework.toLowerCase() === "pypsa";
+	const counts = network.component_counts ?? {};
+	const shown =
+		framework.toLowerCase() === "pypsa" &&
+		(counts.generators ?? 0) + (counts.storage_units ?? 0) > 0;
 	const pinned = version ?? network.version_id;
 	const params = pinned == null ? undefined : { version: pinned };
 	const reads = useQueries({
@@ -105,6 +120,26 @@ export function InstalledCapacity({
 			enabled: shown,
 		})),
 	});
+	const retired =
+		version === undefined &&
+		reads.some(
+			(read) =>
+				isApiNotFound(read.error) &&
+				problemOf(read.error)?.type === "/problems/version-not-found",
+		);
+	const queryClient = useQueryClient();
+	const refreshing =
+		useIsFetching({
+			queryKey: getGetNetworkQueryKey(project, name),
+			exact: true,
+		}) > 0;
+	useEffect(() => {
+		if (retired)
+			void queryClient.invalidateQueries({
+				queryKey: getGetNetworkQueryKey(project, name),
+				exact: true,
+			});
+	}, [retired, queryClient, project, name]);
 	const gone = reads.find(
 		(read) =>
 			isApiNotFound(read.error) &&
@@ -114,7 +149,8 @@ export function InstalledCapacity({
 	if (!shown) return null;
 
 	const all = [...reads, ...descriptions];
-	const failed = all.filter((query) => query.isError);
+	const failed =
+		retired && refreshing ? [] : all.filter((query) => query.isError);
 	const [generators, storageUnits, carriers] = reads.map((read) => read.data);
 	const [generatorType, storageType] = descriptions.map(
 		(description) => description.data,
@@ -144,7 +180,8 @@ export function InstalledCapacity({
 			: t`${i18n.number(Math.round(mw))} MW`;
 	const tip = (part: Part) => {
 		const amount = power(part.mw);
-		return t`${part.label} · ${amount}`;
+		const label = part.label;
+		return t`${label} · ${amount}`;
 	};
 	const rest = parts.slice(SHOWN);
 	const restMw = rest.reduce((sum, part) => sum + part.mw, 0);

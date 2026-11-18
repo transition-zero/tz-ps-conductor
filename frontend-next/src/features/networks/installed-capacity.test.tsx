@@ -43,6 +43,9 @@ let failing: string | null;
 let held: string | null;
 let reads: URL[];
 let aborted: string[];
+let retired: string | null;
+let latestReads: number;
+let gate: Promise<void> | null;
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
@@ -97,6 +100,9 @@ beforeEach(() => {
 		storage_units: { p_nom: 0, carrier: "" },
 	};
 	failing = null;
+	retired = null;
+	latestReads = 0;
+	gate = null;
 	held = null;
 	reads = [];
 	aborted = [];
@@ -112,7 +118,14 @@ beforeEach(() => {
 		})),
 		getGetNetworkMockHandler(({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
-			return asked === null ? current : { ...current, version_id: asked };
+			if (asked === null) latestReads += 1;
+			const counts = {
+				generators: components.generators?.length ?? 0,
+				storage_units: components.storage_units?.length ?? 0,
+				...current.component_counts,
+			};
+			const shown = { ...current, component_counts: counts };
+			return asked === null ? shown : { ...shown, version_id: asked };
 		}),
 		getListComponentsMockHandler(async ({ request, params }) => {
 			const type = String(params.type);
@@ -121,6 +134,12 @@ beforeEach(() => {
 			if (type === held) {
 				request.signal.addEventListener("abort", () => aborted.push(type));
 				await delay("infinite");
+			}
+			const pinned = url.searchParams.get("version");
+			if (retired !== null && pinned === retired) {
+				if (gate !== null) await gate;
+				if (current.version_id === retired) current.version_id = "v8";
+				throw problem(404, "/problems/version-not-found", "No such version.");
 			}
 			if (type === failing)
 				throw problem(503, "/problems/store-unavailable", "The store is down.");
@@ -470,6 +489,7 @@ test("an earlier version reads its own components, and Visualisation keeps the v
 test("leaving the page cancels a read still in flight", async () => {
 	// Arrange
 	held = "generators";
+	components.generators = [generator("a", "coal", 600)];
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await waitFor(() =>
 		expect(
@@ -571,4 +591,89 @@ test("the bar fills its width when the total is under 1 MW", async () => {
 			0,
 		),
 	).toBeGreaterThanOrEqual(1);
+});
+
+test("when the shown version has been retired, the network is read again and the total comes from its new version", async () => {
+	// Arrange
+	retired = "v7";
+	components.generators = [generator("a", "coal", 600)];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await total()).toBe("600 MW");
+	expect(reads.some((url) => url.searchParams.get("version") === "v8")).toBe(
+		true,
+	);
+	expect(screen.queryByText("No such version.")).not.toBeInTheDocument();
+});
+
+test("on an earlier version a retired version stays the section's error", async () => {
+	// Arrange
+	retired = "v3";
+	components.generators = [generator("a", "coal", 600)];
+	let release = () => {};
+	gate = new Promise((resolve) => {
+		release = resolve;
+	});
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v3` });
+	await waitFor(() =>
+		expect(reads.some((url) => url.searchParams.get("version") === "v3")).toBe(
+			true,
+		),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	const before = latestReads;
+
+	// Act
+	release();
+
+	// Assert
+	expect(await (await capacity()).findByText("No such version.")).toBeVisible();
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(latestReads).toBe(before);
+});
+
+test.each([
+	["notacolour", "rgb(129, 129, 138)"],
+	["transparent", "rgb(129, 129, 138)"],
+	["currentcolor", "rgb(129, 129, 138)"],
+	["oklch(60% 0.1 120)", "oklch(60% 0.1 120)"],
+])("a carrier colour of %s draws %s", async (colour, drawn) => {
+	// Arrange
+	components.generators = [generator("a", "coal", 600)];
+	components.carriers = [carrier("coal", { color: colour })];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const list = await (await capacity()).findByRole("list", {
+		name: "Installed capacity by carrier",
+	});
+	const [coal] = within(list).getAllByRole("listitem");
+	expect(coal?.firstElementChild).toHaveStyle({ backgroundColor: drawn });
+});
+
+test("a blank PyPSA network reads no components and never shows the capacity skeleton", async () => {
+	// Arrange
+	held = "generators";
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await screen.findByRole("list", { name: "Facts" });
+	expect(
+		screen.queryByRole("status", { name: "Loading installed capacity" }),
+	).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("heading", { name: "Installed capacity" }),
+	).not.toBeInTheDocument();
+	expect(
+		reads.filter((url) =>
+			READ.some((type) => url.pathname.endsWith(`/components/${type}`)),
+		),
+	).toHaveLength(0);
 });
