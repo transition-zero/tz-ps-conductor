@@ -39,6 +39,8 @@ interface StartFrom {
 
 interface Refusal {
 	text: string;
+	// The sentence the server gave for each value it refused, by the variable's name.
+	byVariable?: Readonly<Record<string, string>>;
 	// The step the refused run was to start from, not the one the dialog now holds.
 	stepKey?: string;
 }
@@ -107,6 +109,7 @@ export function RunWorkflowDialog({
 						variables.map((variable) => (
 							<VariableField
 								key={variable.name}
+								refusal={refusal?.byVariable?.[variable.name]}
 								project={project}
 								variable={variable}
 								value={values[variable.name] ?? ""}
@@ -172,6 +175,7 @@ export function RunWorkflowDialog({
 									}
 									setRefusal({
 										text: readRefusal(refused),
+										byVariable: readValueRefusals(refused),
 										stepKey: startFrom?.stepKey,
 									});
 								});
@@ -189,11 +193,14 @@ function VariableField({
 	project,
 	variable,
 	value,
+	refusal,
 	onChange,
 }: {
 	project: string;
 	variable: WorkflowVariable;
 	value: string;
+	// The sentence the server gave for this value, shown under its control.
+	refusal: string | undefined;
 	onChange: (value: string) => void;
 }) {
 	return (
@@ -210,8 +217,12 @@ function VariableField({
 				<Input
 					id={`run-${variable.name}`}
 					value={value}
+					aria-invalid={refusal !== undefined}
 					onChange={(event) => onChange(event.target.value)}
 				/>
+			)}
+			{refusal !== undefined && (
+				<p className="text-destructive text-sm">{refusal}</p>
 			)}
 		</div>
 	);
@@ -372,4 +383,18 @@ function readValue(text: string): unknown {
 
 function readRefusal(error: unknown): string {
 	return readProblem(error)?.detail ?? "The run could not start.";
+}
+
+const VALUE_LOCATION = "body.values.";
+
+/** The sentence the server gave for each value it refused. The detail counts them, and
+ * the modeller needs the one that belongs to the field in front of them. */
+function readValueRefusals(error: unknown): Record<string, string> {
+	const found: Record<string, string> = {};
+	for (const held of readProblem(error)?.errors ?? []) {
+		if (held.location.startsWith(VALUE_LOCATION)) {
+			found[held.location.slice(VALUE_LOCATION.length)] = held.message;
+		}
+	}
+	return found;
 }

@@ -106,6 +106,9 @@ function NodeControls({
 	);
 }
 
+const EMPTY_LOOP =
+	"This loop holds no step, so it cannot stop. Add a step to the loop, then choose the step that stops it.";
+
 function LoopControls({
 	node,
 	onPasses,
@@ -131,7 +134,9 @@ function LoopControls({
 			/>
 			<div className="flex flex-col gap-1">
 				<p className="font-medium text-sm">Finished when</p>
-				{held === undefined ? (
+				{steps.length === 0 ? (
+					<p className="text-muted-foreground text-sm">{EMPTY_LOOP}</p>
+				) : held === undefined ? (
 					<p className="text-muted-foreground text-sm">
 						The loop runs to its pass limit.
 					</p>
