@@ -6,7 +6,7 @@ import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRu
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
-import { Suspense, useMemo, useState } from "react";
+import { type ReactNode, Suspense, useMemo, useState } from "react";
 import { UndoButton, useUndoHistory } from "#/features/components/undo-history";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
@@ -250,32 +250,36 @@ export function WorkflowEditorPage({
 									),
 								)
 							}
-						/>
-						<Button
-							variant="outline"
-							size="sm"
-							className="self-start"
-							onClick={() =>
-								changeForm(
-									addNode(
-										draft.workflow,
-										buildLoopNode(draft.workflow),
-										selectedId,
-									),
-								)
-							}
 						>
-							Add a loop
-						</Button>
-						<p className="font-medium text-sm">Variables</p>
-						<Suspense fallback={<Skeleton className="h-8 w-full" />}>
-							<WorkflowVariablesPanel
-								variables={draft.workflow.variables}
-								onChange={(variables: WorkflowVariable[]) =>
-									changeForm({ ...draft.workflow, variables })
-								}
-							/>
-						</Suspense>
+							<PanelGroup name="Loops">
+								<Button
+									variant="outline"
+									size="sm"
+									className="justify-start"
+									onClick={() =>
+										changeForm(
+											addNode(
+												draft.workflow,
+												buildLoopNode(draft.workflow),
+												selectedId,
+											),
+										)
+									}
+								>
+									Add a loop
+								</Button>
+							</PanelGroup>
+							<PanelGroup name="Variables">
+								<Suspense fallback={<Skeleton className="h-8 w-full" />}>
+									<WorkflowVariablesPanel
+										variables={draft.workflow.variables}
+										onChange={(variables: WorkflowVariable[]) =>
+											changeForm({ ...draft.workflow, variables })
+										}
+									/>
+								</Suspense>
+							</PanelGroup>
+						</StepPalette>
 					</PageSection>
 					<PageSection
 						className="min-h-0"
@@ -367,6 +371,17 @@ export function WorkflowEditorPage({
 				</div>
 			</PageBody>
 		</>
+	);
+}
+
+/** A group of the Steps panel that the editor owns, drawn as the palette draws the
+ * server's own groups. */
+function PanelGroup({ name, children }: { name: string; children: ReactNode }) {
+	return (
+		<fieldset aria-label={name} className="flex flex-col gap-1">
+			<p className="font-medium text-muted-foreground text-xs">{name}</p>
+			{children}
+		</fieldset>
 	);
 }
 
