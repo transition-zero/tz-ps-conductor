@@ -50,7 +50,7 @@ class PythonSeriesDriver:
         self._spellings: ComponentTypeSpellings | None = None
 
     def note_version(self, project: str, network: str) -> None:
-        self._hold(project, network)
+        self._set_network(project, network)
         self._noted = self._choose_version("current")
 
     def read(
@@ -199,8 +199,12 @@ class PythonSeriesDriver:
         series_reads.confirm_sheet_guards(self._get_sheet(), texts)
 
     def _hold(self, project: str, network: str) -> None:
+        self._set_network(project, network)
+        self._answer, self._refusal = None, None
+
+    def _set_network(self, project: str, network: str) -> None:
         self._project, self._network = project, network
-        self._answer, self._refusal, self._spellings = None, None, None
+        self._spellings = None
 
     def _answer_with(self, call: Any) -> None:
         try:
