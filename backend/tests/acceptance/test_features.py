@@ -34,6 +34,7 @@ from tests.acceptance.steps.series_reads import *  # noqa: F401, F403
 from tests.acceptance.steps.series_sheets import *  # noqa: F401, F403
 from tests.acceptance.steps.single_series_reads import *  # noqa: F401, F403
 from tests.acceptance.steps.snapshot_weightings import *  # noqa: F401, F403
+from tests.acceptance.steps.solve_options import *  # noqa: F401, F403
 from tests.acceptance.steps.time_series_values import *  # noqa: F401, F403
 from tests.acceptance.steps.typed_component_access import *  # noqa: F401, F403
 from tests.acceptance.steps.weighted_custom_constraints import *  # noqa: F401, F403

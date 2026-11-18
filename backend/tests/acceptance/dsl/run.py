@@ -94,6 +94,7 @@ class RunDsl:
         self._template: NetworkTemplate | None = None
         self._framework = "PyPSA"
         self._snapshots: Sequence[str] = ()
+        self._solve_params: Mapping[str, JsonValue] = {}
 
     @property
     def _driver(self) -> RunDriver:
@@ -155,15 +156,20 @@ class RunDsl:
         project: str | None = None,
         method: str | None = None,
         idempotency_key: str | None = None,
+        solve_params: Mapping[str, JsonValue] | None = None,
     ) -> None:
-        """None for ``network`` or ``project`` is the scenario's own. Only a template's own
-        solve params are sent, never the framework's chosen solver, so a submission naming
-        the default method is the same request as one naming none. A run of a method the
-        scenario names takes no solve params, as each method takes options of its own."""
+        """None for ``network`` or ``project`` is the scenario's own. None for
+        ``solve_params`` sends only a template's own solve params, never the framework's
+        chosen solver, so a submission naming the default method is the same request as one
+        naming none. A run of a method the scenario names takes no solve params, as each
+        method takes options of its own."""
         held_project, held_network, framework, _ = self._build_submission()
         held: Mapping[str, JsonValue] = (
             {} if self._template is None or method is not None else self._template.solve_params
         )
+        if solve_params is not None:
+            held = solve_params
+        self._solve_params = held
         self._driver.submit(
             held_project if project is None else self._root.alias(project),
             optional(network, default=held_network),
@@ -172,6 +178,11 @@ class RunDsl:
             method=method,
             idempotency_key=None if idempotency_key is None else self._root.alias(idempotency_key),
         )
+
+    def submit_with_options(self, options: Sequence[tuple[str, JsonValue]]) -> None:
+        """An option inside another is named by its dotted path, as
+        ``solver_options.presolve``."""
+        self.submit(solve_params=_build_solve_params(options))
 
     def confirm_names_submitted_version(self) -> None:
         self._driver.confirm_names_submitted_version()
@@ -205,6 +216,27 @@ class RunDsl:
 
     def confirm_second_is_new(self) -> None:
         self._driver.confirm_second_is_new()
+
+    def confirm_solve_params_kept(self) -> None:
+        self._driver.confirm_solve_params(self._solve_params)
+
+    def confirm_no_solve_params(self) -> None:
+        self._driver.confirm_solve_params({})
+
+    def confirm_solve_params_refused(self, params: Sequence[str]) -> None:
+        self._driver.confirm_solve_params_refused(params)
+
+    def confirm_output_reported(self, component: str, attribute: str) -> None:
+        self._driver.confirm_output_reported(*_parse_component(component), attribute)
+
+    def confirm_no_output(self, component_type: str, attribute: str) -> None:
+        self._driver.confirm_no_output(_COMPONENT_TYPES[component_type], attribute)
+
+    def confirm_second_solved_version_first_saved(self) -> None:
+        self._driver.confirm_second_solved_version_first_saved()
+
+    def confirm_each_run_saved_own_results(self) -> None:
+        self._driver.confirm_each_run_saved_own_results()
 
     def cancel(self) -> None:
         self._driver.cancel()
@@ -379,6 +411,20 @@ def _get_solver_params(framework: str) -> Mapping[str, JsonValue]:
         if name.casefold() == framework.casefold():
             return params
     raise ValueError(f"{framework!r} names no framework the run DSL solves")
+
+
+def _build_solve_params(options: Sequence[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
+    params: dict[str, JsonValue] = {}
+    for path, value in options:
+        *parents, name = path.split(".")
+        held = params
+        for parent in parents:
+            inner = held.setdefault(parent, {})
+            if not isinstance(inner, dict):
+                raise ValueError(f"solve option {parent!r} holds {inner!r}, not options")
+            held = inner
+        held[name] = value
+    return params
 
 
 def _get_reference(template: str) -> Reference:

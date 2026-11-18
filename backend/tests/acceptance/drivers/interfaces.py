@@ -1090,6 +1090,33 @@ class RunDriver(Protocol):
         """The second submission of the scenario answered a run of its own."""
         ...
 
+    def confirm_solve_params(self, params: Mapping[str, JsonValue]) -> None:
+        """Waits until the run ends."""
+        ...
+
+    def confirm_solve_params_refused(self, params: Sequence[str]) -> None:
+        """The last submission was refused for the solve params at ``params``, in that
+        order. A param inside another is written as its dotted path."""
+        ...
+
+    def confirm_output_reported(self, component_type: str, component: str, attribute: str) -> None:
+        """Waits until the run ends."""
+        ...
+
+    def confirm_no_output(self, component_type: str, attribute: str) -> None:
+        """Waits until the run ends. No component of ``component_type`` reports
+        ``attribute``."""
+        ...
+
+    def confirm_second_solved_version_first_saved(self) -> None:
+        """Waits until both runs of the scenario end."""
+        ...
+
+    def confirm_each_run_saved_own_results(self) -> None:
+        """Waits until every run of the scenario ends. Each run saved a version of its own,
+        which holds results and names that run as its author."""
+        ...
+
     def solve_with_unsaved_component(
         self,
         project: str,

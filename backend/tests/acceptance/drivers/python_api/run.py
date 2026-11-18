@@ -214,6 +214,24 @@ class PythonRunDriver:
             )
         return self._runs[position].run_id
 
+    def confirm_solve_params(self, params: Mapping[str, JsonValue]) -> None:
+        raise NotImplementedError
+
+    def confirm_solve_params_refused(self, params: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_output_reported(self, component_type: str, component: str, attribute: str) -> None:
+        raise NotImplementedError
+
+    def confirm_no_output(self, component_type: str, attribute: str) -> None:
+        raise NotImplementedError
+
+    def confirm_second_solved_version_first_saved(self) -> None:
+        raise NotImplementedError
+
+    def confirm_each_run_saved_own_results(self) -> None:
+        raise NotImplementedError
+
     def _wait_until_every_run_ended(self) -> None:
         for run in self._runs:
             wait_until(partial(_has_ended, run), f"the run {run.run_id!r}")
