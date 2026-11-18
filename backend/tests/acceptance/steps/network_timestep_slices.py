@@ -46,6 +46,12 @@ def _confirm_run_version_results_cover(dsl: Dsl, labels: str) -> None:
     dsl.network.confirm_results_cover(_parse_labels(labels), "the version the run saved")
 
 
-@then(parsers.re(r"the slice is refused because (?P<reason>.+)"))
-def _confirm_slice_refused(dsl: Dsl, reason: str) -> None:
-    dsl.network.confirm_slice_refused(reason)
+@then(
+    parsers.re(
+        r'the slice is refused because (?:"(?P<label>[^"]+)" (?P<reason>is not one of the '
+        r"network's snapshots|comes before a snapshot kept ahead of it|is kept twice)|it keeps "
+        r"no snapshot)"
+    )
+)
+def _confirm_slice_refused(dsl: Dsl, label: str | None, reason: str | None) -> None:
+    dsl.network.confirm_slice_refused(label or "", reason or "")

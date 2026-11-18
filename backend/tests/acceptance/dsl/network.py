@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from tests.acceptance.drivers.interfaces import (
     ComparedChange,
     NetworkDriver,
+    SliceRefusal,
     VersionChoice,
     Weighting,
 )
@@ -60,6 +61,12 @@ _EVERY_NTH = {"second": 2, "third": 3}
 _ALL_BUT = "snapshot but "
 _NOTHING = "nothing"
 _CHANGES: Mapping[str, ComparedChange] = {"added": "added", "removed": "removed"}
+_SLICE_REFUSALS: Mapping[str, SliceRefusal] = {
+    "is not one of the network's snapshots": "not on the axis",
+    "comes before a snapshot kept ahead of it": "out of order",
+    "is kept twice": "repeated",
+    "": "empty",
+}
 
 
 class NetworkDsl:
@@ -219,8 +226,8 @@ class NetworkDsl:
     def confirm_slice_saved(self) -> None:
         self._driver.confirm_new_version()
 
-    def confirm_slice_refused(self, reason: str) -> None:
-        self._driver.confirm_slice_refused(reason)
+    def confirm_slice_refused(self, label: str, reason: str) -> None:
+        self._driver.confirm_slice_refused(_SLICE_REFUSALS[reason], label)
 
     def confirm_timesteps(self, labels: Sequence[str]) -> None:
         self._driver.confirm_timesteps(labels)

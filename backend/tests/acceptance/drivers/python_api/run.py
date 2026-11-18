@@ -16,7 +16,7 @@ from tz_ps_models import (
     RunValuesQuery,
     StoredVersionInput,
 )
-from tz_ps_models.errors import InvalidSnapshotWeightingsError
+from tz_ps_models.errors import InvalidNetworkValuesError, InvalidSnapshotWeightingsError
 from tz_ps_testing.solver_harness import (
     Instruction,
     SolveUntilCancelled,
@@ -58,7 +58,7 @@ class PythonRunDriver:
         self._project: Project | None = None
         self._network = ""
         self._run: SolveRun | None = None
-        self._refusal: InvalidSnapshotWeightingsError | None = None
+        self._refusal: InvalidSnapshotWeightingsError | InvalidNetworkValuesError | None = None
         self._runs: list[SolveRun] = []
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
@@ -115,7 +115,17 @@ class PythonRunDriver:
         params: Mapping[str, JsonValue],
         component: tuple[str, str, Mapping[str, object]],
     ) -> None:
-        raise NotImplementedError
+        self._project = Project.get(project)
+        self._network = network
+        self._run = None
+        self._refusal = None
+        component_type, name, attributes = component
+        held = self._project.get_network(network)
+        held.add_component(component_type, name, **attributes)
+        try:
+            self._run = held.solve(params=dict(params))
+        except InvalidNetworkValuesError as refusal:
+            self._refusal = refusal
 
     def cancel(self) -> None:
         run = self._run

@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from tz_ps_models.errors import InvalidNetworkValuesError
+
 from tests.acceptance.drivers.python_api.project import get_project
 from tz_ps_composer import DuplicateComponentError, Network
 from tz_ps_composer.dependencies import discover_frameworks
@@ -23,7 +25,7 @@ class PythonComponentDriver:
         # A notebook discovers the frameworks on its first registry read, which the test
         # process turns off, so a scenario run alone would find no framework.
         discover_frameworks()
-        self._renamed_in: tuple[str, str] | None = None
+        self._changed_in: tuple[str, str] | None = None
         self._versions_before = 0
         self._refusal: Exception | None = None
 
@@ -42,9 +44,7 @@ class PythonComponentDriver:
     def rename(
         self, project: str, network: str, component_type: str, name: str, new_name: str
     ) -> None:
-        self._renamed_in = (project, network)
-        self._versions_before = _count_versions(project, network)
-        self._refusal = None
+        self._start_change(project, network)
         held = _get_network(project, network)
         try:
             held.update_component_name(component_type, name, new_name)
@@ -78,9 +78,9 @@ class PythonComponentDriver:
             )
 
     def confirm_no_new_version(self) -> None:
-        if self._renamed_in is None:
-            raise AssertionError("expected a rename, found none")
-        found = _count_versions(*self._renamed_in)
+        if self._changed_in is None:
+            raise AssertionError("expected a rename or an addition, found none")
+        found = _count_versions(*self._changed_in)
         if found != self._versions_before:
             raise AssertionError(f"expected {self._versions_before} versions still, found {found}")
 
@@ -97,7 +97,13 @@ class PythonComponentDriver:
         name: str,
         attributes: Mapping[str, object],
     ) -> None:
-        raise NotImplementedError
+        self._start_change(project, network)
+        held = _get_network(project, network)
+        held.add_component(component_type, name, **attributes)
+        try:
+            held.save(title=_TITLE)
+        except InvalidNetworkValuesError as refusal:
+            self._refusal = refusal
 
     def change(
         self,
@@ -108,13 +114,30 @@ class PythonComponentDriver:
         attributes: Mapping[str, object],
         cleared: Sequence[str],
     ) -> None:
-        raise NotImplementedError
+        held = _get_network(project, network)
+        held.update_component(component_type, name, set=attributes, clear=cleared)
+        held.save(title=_TITLE)
 
     def remove(self, project: str, network: str, component_type: str, name: str) -> None:
-        raise NotImplementedError
+        held = _get_network(project, network)
+        held.remove_component(component_type, name)
+        held.save(title=_TITLE)
 
     def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
-        raise NotImplementedError
+        if not isinstance(self._refusal, InvalidNetworkValuesError):
+            raise AssertionError(f"expected InvalidNetworkValuesError, found {self._refusal!r}")
+        problems = self._refusal.problems
+        if not any(
+            problem.location == location and referred in problem.message for problem in problems
+        ):
+            raise AssertionError(
+                f"expected a problem at {location} naming {referred!r}, found {problems}"
+            )
+
+    def _start_change(self, project: str, network: str) -> None:
+        self._changed_in = (project, network)
+        self._versions_before = _count_versions(project, network)
+        self._refusal = None
 
 
 def _get_network(project: str, network: str) -> Network:

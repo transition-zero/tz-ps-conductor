@@ -26,6 +26,10 @@ the version ``note_version`` noted, ``run`` the version the last successful run 
 
 ComparedChange = Literal["added", "removed"]
 
+SliceRefusal = Literal["not on the axis", "out of order", "repeated", "empty"]
+"""Why a slice was refused: a label kept is not on the network's axis, comes before a label
+kept ahead of it, is kept twice, or nothing is kept."""
+
 UNASSIGNED_PROJECT = "_unassigned"
 """The name the API gives the unassigned project. The library names it ``""``."""
 
@@ -207,8 +211,8 @@ class NetworkDriver(Protocol):
 
     def confirm_slice_warned(self, text: str) -> None: ...
 
-    def confirm_slice_refused(self, reason: str) -> None:
-        """The slice was refused, and one of the reasons given is ``reason``."""
+    def confirm_slice_refused(self, refusal: SliceRefusal, label: str) -> None:
+        """The slice was refused for ``refusal``, naming ``label``. ``empty`` names none."""
         ...
 
     def confirm_refused_as_misfit_series(self) -> None:

@@ -111,7 +111,7 @@ class HttpRunDriver(HttpDriver):
         params: Mapping[str, JsonValue],
         component: tuple[str, str, Mapping[str, object]],
     ) -> None:
-        raise NotImplementedError
+        raise NotImplementedError("the http driver has no network object to change before a solve")
 
     def cancel(self) -> None:
         path = self._get_run_path()

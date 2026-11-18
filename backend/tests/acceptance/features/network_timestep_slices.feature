@@ -77,11 +77,11 @@ Feature: Slicing a network's time axis
     And the network has no new version
 
     Examples:
-      | case                | keep                       | reason                                                       |
-      | a label not on it   | the snapshots "t0", "t9"   | 't9' is not a timestep of this network                       |
-      | labels out of order | the snapshots "t2", "t0"   | 't0' comes before the label kept ahead of it on the network's axis |
-      | a repeated label    | the snapshots "t0", "t0"   | 't0' is kept twice                                           |
-      | nothing kept        | no snapshots               | a slice keeps at least one timestep                          |
+      | case                | keep                     | reason                                         |
+      | a label not on it   | the snapshots "t0", "t9" | "t9" is not one of the network's snapshots     |
+      | labels out of order | the snapshots "t2", "t0" | "t0" comes before a snapshot kept ahead of it  |
+      | a repeated label    | the snapshots "t0", "t0" | "t0" is kept twice                             |
+      | nothing kept        | no snapshots             | it keeps no snapshot                           |
 
   Scenario: A slice from the version read is saved
     Given a project with a PyPSA network over the snapshots "t0", "t1", "t2"
