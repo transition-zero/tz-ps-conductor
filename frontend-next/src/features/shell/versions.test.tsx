@@ -164,7 +164,7 @@ test("Filter versions keeps the recent versions whose number or title match", as
 
 test("the version list is read only once the badge's menu opens", async () => {
 	// Arrange
-	await renderWithRouter({ initialLocation: NETWORK });
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByText("V5");
 	expect(versionReads).toBe(0);
 

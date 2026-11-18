@@ -4,6 +4,7 @@ import {
 	everyProblem,
 	generateTimesteps,
 	isSameAxis,
+	isSameTimestep,
 	spanOf,
 	stepWords,
 	timestepLabel,
@@ -118,3 +119,41 @@ test("labels on whole minutes keep a span that regenerates them", () => {
 	// Assert
 	expect(span && isSameAxis(generateTimesteps(span), labels)).toBe(true);
 });
+
+test.each([
+	["2019-01-01T00:00:00+00:00", "2019-01-01 00:00Z", true],
+	["2019-01-01 00:00+0100", "2019-01-01T00:00:00+01:00", true],
+	["2019-01-01 10:00+01:00", "2019-01-01 09:00Z", false],
+	["2019-01-01 00:00Z", "2019-01-01 00:00", false],
+])(
+	"%s and %s name the same timestep as the server reads them: %s",
+	(first, second, same) => {
+		// Act
+		const result = isSameTimestep(first, second);
+
+		// Assert
+		expect(result).toBe(same);
+	},
+);
+
+test("labels are matched by their text groups, so a date no calendar holds matches its other spelling", () => {
+	// Act
+	const result = isSameTimestep("2030-02-30T00:00:00", "2030-02-30 00:00");
+
+	// Assert
+	expect(result).toBe(true);
+});
+
+test.each([
+	["٢٠١٩-٠١-٠١T٠٠:٠٠", "٢٠١٩-٠١-٠١ ٠٠:٠٠", true],
+	["٢٠١٩-٠١-٠١ ٠٠:٠٠", "2019-01-01 00:00", false],
+])(
+	"labels in other decimal digits are read as the server reads them: %s and %s, %s",
+	(first, second, same) => {
+		// Act
+		const result = isSameTimestep(first, second);
+
+		// Assert
+		expect(result).toBe(same);
+	},
+);

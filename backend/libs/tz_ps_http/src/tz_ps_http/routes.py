@@ -763,9 +763,13 @@ def write_network_constraints(
     ),
 )
 def get_network_snapshot_weightings(
-    project: ProjectSegment, name: NetworkNameSegment, response: Response, projects: ProjectsDep
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
 ) -> schemas.NetworkSnapshotWeightings:
-    network = _get_network_without_series_values(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects, version)
     version_id = _get_version_id(network)
     _set_etag(response, version_id)
     return schemas.NetworkSnapshotWeightings(
@@ -4462,9 +4466,9 @@ def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
 
 
 def _get_network_without_series_values(
-    project: str, name: str, projects: ProjectFactory
+    project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
 ) -> Network:
-    return projects.get(project).get_network_without_series_values(name)
+    return projects.get(project).get_network_without_series_values(name, version_id=version_id)
 
 
 def _get_network_no_series(
