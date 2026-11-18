@@ -4,6 +4,7 @@ import type { WorkflowForEachNode } from "@tz-ps-composer/sdk/generated/model/wo
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
+import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workflowRefusal";
 import type { WorkflowRunGraphStepDescriptions } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphStepDescriptions";
 import type { WorkflowStepNode } from "@tz-ps-composer/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
@@ -44,6 +45,9 @@ interface Scope {
 	// The id of the loop whose body holds the node.
 	loop: string | undefined;
 	run: RunPlace | undefined;
+	// The one refusal the check answered, which names one node and may name one of its
+	// parameters.
+	refusal?: WorkflowRefusal;
 }
 
 interface BuiltItem<Item extends FlowItem> {
@@ -62,12 +66,32 @@ export function buildWorkflowFlow(
 	form: WorkflowForm,
 	descriptions: WorkflowRunGraphStepDescriptions,
 	statuses?: WorkflowStatuses,
+	refusal?: WorkflowRefusal,
 ): WorkflowFlow {
 	return buildColumn(form.steps, undefined, {
 		descriptions,
 		loop: undefined,
 		run: statuses && { statuses, passes: [] },
+		refusal,
 	});
+}
+
+/** The marks the check's refusal puts on the node it names. */
+function markRefusal(
+	id: string,
+	scope: Scope,
+): { isRefused: true; refusedName?: string; reason: string } | undefined {
+	const refusal = scope.refusal;
+	if (refusal === undefined || refusal.step_id !== id) {
+		return undefined;
+	}
+	return {
+		isRefused: true,
+		// The editor draws the first positional parameter as `input`, so a line is marked
+		// only where the server's name is one the node draws.
+		...(refusal.parameter != null && { refusedName: refusal.parameter }),
+		reason: refusal.message,
+	};
 }
 
 function buildColumn(
@@ -106,6 +130,7 @@ function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
 	const title = description?.label ?? node.step;
 	const box: FlowBox = {
 		kind: "box",
+		...markRefusal(node.id, scope),
 		id: node.id,
 		label: `${title} (${node.id})`,
 		title,
