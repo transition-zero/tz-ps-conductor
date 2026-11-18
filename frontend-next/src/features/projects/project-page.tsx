@@ -123,6 +123,7 @@ export function ProjectPage() {
 					)}
 					{!failed && rows?.length !== 0 && (
 						<SearchBox
+							key={name}
 							kind="networks"
 							search={search}
 							onSearch={(next) =>

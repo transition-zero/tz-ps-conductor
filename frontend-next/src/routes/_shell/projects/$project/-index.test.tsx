@@ -312,7 +312,7 @@ async function renameTo(name: string) {
 	return dialog;
 }
 
-test("renaming from the ⋯ moves the page to the new name and asks nothing more of the old", async () => {
+test("renaming from the ⋯ moves the page to the new name, keeping its search and sort, and asks nothing more of the old", async () => {
 	// Arrange
 	server.use(
 		getUpdateProjectMockHandler(async ({ request, params }) => {
@@ -326,7 +326,7 @@ test("renaming from the ⋯ moves the page to the new name and asks nothing more
 			return renamed;
 		}),
 	);
-	const { router } = await openPage();
+	const { router } = await openPage("/projects/Aurelia?search=a&sort=name");
 	const afterRename: string[] = [];
 	let answered = false;
 	const onEnd = ({ request }: { request: Request }) => {
@@ -346,6 +346,7 @@ test("renaming from the ⋯ moves the page to the new name and asks nothing more
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
 	);
+	expect(router.state.location.search).toEqual({ search: "a", sort: "name" });
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
 	).toBeVisible();
@@ -619,4 +620,53 @@ test("Import from New network's menu opens with this project chosen", async () =
 	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
 		"Aurelia",
 	);
+});
+
+test("a search still being typed stays with its project when another opens", async () => {
+	// Arrange
+	networks = [...networks, network("Other", 0, { project: "Taken" })];
+	const { router } = await openPage();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+		"wind",
+	);
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project",
+			params: { project: "Taken" },
+		}),
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+
+	// Assert
+	expect(router.state.location.pathname).toBe("/projects/Taken");
+	expect(router.state.location.search).toEqual({});
+	expect(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+	).toHaveValue("");
+});
+
+test("Retry after a failed read shows the networks once the server answers", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		getListNetworksMockHandler(() => {
+			reads += 1;
+			if (reads === 1) throw problem(500, "The warehouse is locked.");
+			return { ...empty, items: networks, total: networks.length };
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
+	expect(await screen.findByText("The warehouse is locked.")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("grid", { name: "Networks" }),
+	).toBeInTheDocument();
+	await waitFor(() => expect(rowNames()).toEqual(["B", "A", "C"]));
 });
