@@ -145,7 +145,7 @@ A second solver registered for pypsa cannot replace the real one: the registry k
   - It also forwards `SolveOptionsBuilder` and `MeasuresWriter`, because the runner and the measures backfill find them with `isinstance` (`libs/tz_ps_runner/src/tz_ps_runner/runner.py:158`, `src/tz_ps_composer/measures_backfill.py:112`).
   - `tz_ps_testing` announces it through a new `tz_ps_composer.solver_adapters` entry-point group, as it announces its workflow steps (`libs/tz_ps_testing/pyproject.toml:36-39`). `build_solvers` applies each announced adapter after `LocalProcessSolver`.
   - The harness acts only when the server's config holds a `solver_harness` section that names a control directory, claimed by a `Config` class in `tz_ps_testing`. Without it, the harness passes every call through.
-  - The driver writes the instructions for each run ID into that directory: a result to report, an error to raise, or log lines to write before it waits for the next instruction.
+  - The driver writes the instruction for the next run into that directory before it submits the run: a result to report, an error to raise, or log lines to write before it waits for the next instruction. The queue can start a solve before the submit returns, so an instruction written after the submit can be too late. The harness renames the instruction to the run's ID when it meets the run, so a retry of that run finds it again. This needs each server to run one scenario at a time, as each xdist worker's server does.
   - The image installs only the release wheel (`Dockerfile:63-67`), so the harness never ships.
 - **Option B: as A, but an environment variable names the control directory** in place of a config section: one more variable beside `TZ_PS_COMPOSER_CONFIG`.
 - **Option C: real HiGHS solves only.** Scenarios state results from templates whose references `make template-references-check` solves. Timing and failure scenarios move to `tests/component/` under Decision 5.
@@ -154,7 +154,7 @@ A second solver registered for pypsa cannot replace the real one: the registry k
 
 **Recommendation:** A. It uses the adapter that production already applies and the config sections every package already reads, so the production change is one entry-point read in `build_solvers`. Pass-through by default keeps a real HiGHS solve in every scenario that does not ask for a stub.
 
-**Decided:** A, as recommended. Decided by @jed72 on 2026-11-16.
+**Decided:** A, as recommended. Decided by @jed72 on 2026-11-16. The instruction is bound to the next run, not to a run ID the driver knows in advance, as #2159 found it must be: decided by @jed72 on 2026-11-17.
 
 ### 5. Scenarios that read internal state — **Decided**
 
