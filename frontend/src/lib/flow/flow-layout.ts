@@ -93,6 +93,10 @@ export interface FlowEditing {
 	selectedId?: string;
 	onMove: (id: string, place: FlowPlace) => void;
 	onSelect: (id: string | undefined) => void;
+	// The nodes of one column, top to bottom, after a move changed their order. The column
+	// is the graph's own, so `parentId` names the group that holds it, or nothing for the
+	// outermost column.
+	onOrder?: (parentId: string | undefined, orderedIds: string[]) => void;
 }
 
 // An edge beside the column, for a node that reads one other than the node above it.
