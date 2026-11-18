@@ -6,10 +6,8 @@ import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRu
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
-import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { type ReactNode, Suspense, useMemo, useState } from "react";
 import { UndoButton, useUndoHistory } from "#/features/components/undo-history";
-import { preselectFramework } from "#/features/networks/network-import";
 import { CopyButton } from "#/features/runs/copy-button";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
@@ -144,8 +142,6 @@ export function WorkflowEditorPage({
 		[data?.items],
 	);
 	const checked = useWorkflowCheck(project, draft.workflow);
-	const installed = useQuery(getListFrameworksQueryOptions());
-	const frameworks = (installed.data?.items ?? []).map((held) => held.name);
 	const { check } = checked;
 	const history = useUndoHistory(
 		`${project}/${name}`,
@@ -377,9 +373,6 @@ export function WorkflowEditorPage({
 							className="h-full min-h-0 overflow-y-auto"
 						>
 							<WorkflowNodePanel
-								onAddNetworkVariable={() =>
-									changeForm(addNetworkVariable(draft.workflow, frameworks))
-								}
 								refusal={check?.refusal ?? undefined}
 								node={
 									selectedId === undefined
@@ -451,27 +444,6 @@ function isChanged(
 	stored: WorkflowForm | null | undefined,
 ): boolean {
 	return stored == null || JSON.stringify(draft) !== JSON.stringify(stored);
-}
-
-const NETWORK_VARIABLE_NAME = "network";
-
-/** The variable a step's network field reads, added from that field. A network variable
- * carries the framework of the network it names, and the server refuses one without it. */
-function addNetworkVariable(
-	form: WorkflowForm,
-	frameworks: readonly string[],
-): WorkflowForm {
-	const taken = new Set(form.variables.map((variable) => variable.name));
-	let name = NETWORK_VARIABLE_NAME;
-	for (let count = 2; taken.has(name); count += 1) {
-		name = `${NETWORK_VARIABLE_NAME}_${count}`;
-	}
-	const framework = preselectFramework(frameworks);
-	const added =
-		framework === undefined
-			? { name, type: "NetworkRef" }
-			: { name, type: "NetworkRef", framework };
-	return { ...form, variables: [...form.variables, added] };
 }
 
 /** A group of the Steps panel that the editor owns, drawn as the palette draws the

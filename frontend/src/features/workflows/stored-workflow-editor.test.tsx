@@ -1062,3 +1062,43 @@ test("the versions of a stored workflow are listed, and one restores", async () 
 	// Assert
 	await waitFor(() => expect(restored).toBe("v6"));
 });
+
+test("a refused run names the value it refused, beside that value", async () => {
+	// Arrange
+	await openStored(
+		http.post("*/projects/:project/workflows/:name/runs", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/invalid-run-values",
+					title: "Invalid run values",
+					status: 422,
+					detail: "the run values hold 1 problem",
+					errors: [
+						{
+							location: "body.values.head_room",
+							message: "head_room takes a number, not 'lots'",
+						},
+					],
+				},
+				{ status: 422 },
+			),
+		),
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", "v7", {
+				...FORM,
+				variables: [{ name: "head_room", type: "float" }],
+			}),
+		),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+	await userEvent.type(within(dialog).getByLabelText("head_room"), "lots");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText("head_room takes a number, not 'lots'"),
+	).toBeVisible();
+});

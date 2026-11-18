@@ -1,7 +1,6 @@
 import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
 import { useId } from "react";
 import { FieldControl } from "#/features/forms/field-message";
-import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
@@ -28,8 +27,6 @@ const NO_CONTROL =
 	"This server describes the parameter with a type the editor cannot build a control for.";
 const READS_A_NETWORK =
 	"A step reads its network from the step before it, or from a network variable.";
-const NO_NETWORK_VARIABLE =
-	"This workflow holds no network variable for the step to read.";
 
 export interface StepValueFieldProps {
 	name: string;
@@ -44,8 +41,6 @@ export interface StepValueFieldProps {
 	refusal?: string;
 	// The framework an expression completes from, which a network variable names.
 	framework?: string;
-	// Adds a network variable and names it here, offered where the workflow holds none.
-	onAddNetworkVariable?: () => void;
 }
 
 export function StepValueField(props: StepValueFieldProps) {
@@ -55,22 +50,6 @@ export function StepValueField(props: StepValueFieldProps) {
 		return (
 			<FieldRow id={id} label={props.label} isLabelled={false}>
 				<p className="text-muted-foreground text-sm">{note}</p>
-				{note === READS_A_NETWORK &&
-					props.onAddNetworkVariable !== undefined && (
-						<>
-							<p className="text-muted-foreground text-sm">
-								{NO_NETWORK_VARIABLE}
-							</p>
-							<Button
-								variant="outline"
-								size="sm"
-								className="self-start"
-								onClick={props.onAddNetworkVariable}
-							>
-								Add a network variable
-							</Button>
-						</>
-					)}
 			</FieldRow>
 		);
 	}
@@ -132,6 +111,7 @@ function StepValueControl({
 					onChange={onChange}
 				/>
 			);
+		case "network":
 		case "network_ref":
 			return (
 				<ReferenceControl
@@ -283,10 +263,7 @@ function noteFor({
 	value,
 	references,
 }: StepValueFieldProps): string | undefined {
-	if (type.kind === "network") {
-		return READS_A_NETWORK;
-	}
-	if (type.kind === "network_ref") {
+	if (type.kind === "network" || type.kind === "network_ref") {
 		return (references ?? []).length === 0 && readReferenceName(value) === null
 			? READS_A_NETWORK
 			: undefined;
