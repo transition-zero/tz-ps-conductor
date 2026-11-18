@@ -745,13 +745,11 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   announces.** `discover_step_modules` reads the entry points once per process and imports
   nothing, and `discover_steps` imports those modules and no other. Before it imports any
   module, the parser refuses a line `from M import ...` unless an entry point announces `M`,
-  or `M` is `tz_ps_models` (`NetworkRef`), `tz_ps_conductor` (`Network`) or `tz_ps_workflow`
-  (`Finished`, `LoopResult`, `NextPass`, `OnLimit`, `loop_until`), and `tz_ps_composer`
-  (`Network`), the package's old name. A run stored before the rename imports it, so a read
-  of a stored run rewrites that one line after the hash check (owner, decision 9 of
-  `docs/specs/2026-11-17-rename-to-conductor-design.md`). From an announced module
-  it takes a step that the module defines, or a class that the module holds. A run refuses a
-  step of any other module with `UnknownStepError`, so the two refuse the same modules.
+  or `M` is `tz_ps_models` (`NetworkRef`), `tz_ps_conductor` or `tz_ps_composer` (`Network`) or
+  `tz_ps_workflow` (`Finished`, `LoopResult`, `NextPass`, `OnLimit`, `loop_until`). From an
+  announced module it takes a step that the module defines, or a class that the module
+  holds. A run refuses a step of any other module with `UnknownStepError`, so the two
+  refuse the same modules.
 
 ### Network file imports
 

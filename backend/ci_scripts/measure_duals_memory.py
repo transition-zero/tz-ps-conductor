@@ -248,7 +248,7 @@ def build_iberia(hours: int) -> dict[str, Any]:
 
 def build_scigrid_de() -> dict[str, Any]:
     """PyPSA's bundled SciGrid-DE (585 buses, 1,423 generators, 24 hours), read through the
-    composer's file import."""
+    conductor's file import."""
     import pypsa
 
     from tz_ps_conductor import Network
