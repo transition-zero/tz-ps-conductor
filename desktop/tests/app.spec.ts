@@ -53,8 +53,8 @@ const backend =
 				"backend",
 				".venv",
 				...(process.platform === "win32"
-					? ["Scripts", "tz-ps-composer.exe"]
-					: ["bin", "tz-ps-composer"]),
+					? ["Scripts", "tz-ps-conductor.exe"]
+					: ["bin", "tz-ps-conductor"]),
 			)
 		: undefined);
 const LISTENING = /Backend (\d+) listening at (\S+)/g;
@@ -83,7 +83,7 @@ test.beforeAll(() => {
 	if (backend === undefined) {
 		return;
 	}
-	const missing = `No backend at ${backend}; set ${BACKEND_VARIABLE} to a tz-ps-composer`;
+	const missing = `No backend at ${backend}; set ${BACKEND_VARIABLE} to a tz-ps-conductor`;
 	if (process.env.CI && !existsSync(backend)) {
 		throw new Error(missing);
 	}

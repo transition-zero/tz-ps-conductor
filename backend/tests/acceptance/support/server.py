@@ -69,7 +69,7 @@ def _parse_listening_url(line: str) -> str | None:
 
 @contextmanager
 def start_server(storage: Mapping[str, str]) -> Iterator[ComposerServer]:
-    """Starts `tz-ps-composer serve` on the warehouse `storage` names, on a free port, and
+    """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
     stops it by closing its standard input, so it exits as the desktop app stops it."""
     process = subprocess.Popen(
         [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"],
@@ -87,11 +87,11 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ComposerServer]:
     try:
         wait_until(
             lambda: output.url is not None or process.poll() is not None,
-            "tz-ps-composer serve to listen",
+            "tz-ps-conductor serve to listen",
         )
         if output.url is None:
             raise ServerStartError(
-                f"tz-ps-composer serve exited with {process.returncode}:\n{output.text}"
+                f"tz-ps-conductor serve exited with {process.returncode}:\n{output.text}"
             )
         yield ComposerServer(url=output.url, pid=process.pid, storage=storage)
     finally:
@@ -99,9 +99,9 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ComposerServer]:
 
 
 def _find_executable() -> str:
-    found = shutil.which("tz-ps-composer", path=str(Path(sys.executable).parent))
+    found = shutil.which("tz-ps-conductor", path=str(Path(sys.executable).parent))
     if found is None:
-        raise ServerStartError(f"no tz-ps-composer beside {sys.executable}")
+        raise ServerStartError(f"no tz-ps-conductor beside {sys.executable}")
     return found
 
 
@@ -141,7 +141,7 @@ def _stop(process: subprocess.Popen[str]) -> None:
     if process.stdin is not None:
         process.stdin.close()
     try:
-        wait_until(lambda: process.poll() is not None, "tz-ps-composer serve to stop")
+        wait_until(lambda: process.poll() is not None, "tz-ps-conductor serve to stop")
     finally:
         if process.poll() is None:
             process.kill()

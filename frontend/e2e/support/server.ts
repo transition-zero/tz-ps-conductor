@@ -52,7 +52,7 @@ async function waitUntilReady(
 	while (Date.now() < deadline) {
 		if (child.exitCode !== null) {
 			throw new Error(
-				`tz-ps-composer serve exited with ${child.exitCode}:\n${output()}`,
+				`tz-ps-conductor serve exited with ${child.exitCode}:\n${output()}`,
 			);
 		}
 		try {
@@ -64,7 +64,7 @@ async function waitUntilReady(
 		await new Promise((wait) => setTimeout(wait, 100));
 	}
 	throw new Error(
-		`tz-ps-composer serve was not ready within ${READY_TIMEOUT_MS} ms:\n${output()}`,
+		`tz-ps-conductor serve was not ready within ${READY_TIMEOUT_MS} ms:\n${output()}`,
 	);
 }
 
@@ -81,7 +81,7 @@ export async function startServer(): Promise<ComposerServer> {
 	});
 	const child = spawn(
 		"uv",
-		["run", "--no-sync", "tz-ps-composer", "serve", "--no-open"],
+		["run", "--no-sync", "tz-ps-conductor", "serve", "--no-open"],
 		{
 			cwd: BACKEND,
 			env: { ...process.env, TZ_PS_COMPOSER_CONFIG: config },

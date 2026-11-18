@@ -50,10 +50,10 @@ _PRELUDE = textwrap.dedent(
             return self._load()
 
     def _use_frameworks(*plugins):
-        _group_overrides["tz_ps_composer.frameworks"] = list(plugins)
+        _group_overrides["tz_ps_conductor.frameworks"] = list(plugins)
 
     def _real_frameworks():
-        return list(_real_entry_points(group="tz_ps_composer.frameworks"))
+        return list(_real_entry_points(group="tz_ps_conductor.frameworks"))
 
     def _stub_framework(framework_name):
         from tz_ps_models import ComponentModel
@@ -304,7 +304,7 @@ def test_importing_or_loading_a_network_by_framework_name_discovers_the_framewor
             def read(self, path):
                 return pypsa.Network(str(path))
 
-        _group_overrides["tz_ps_composer.network_file_formats"] = [
+        _group_overrides["tz_ps_conductor.network_file_formats"] = [
             _Plugin("pypsa-netcdf", lambda: _PyPSAOnly)
         ]
         from tz_ps_composer import Network
@@ -405,7 +405,7 @@ def test_the_composer_works_with_no_framework_installed(tmp_path: Path) -> None:
     )
     warnings = _lines_at("WARNING", log_file)
     assert len(warnings) == 1, warnings
-    assert "no framework packages found under 'tz_ps_composer.frameworks'" in warnings[0]
+    assert "no framework packages found under 'tz_ps_conductor.frameworks'" in warnings[0]
 
 
 def test_a_framework_registered_by_hand_sits_beside_the_discovered_ones(tmp_path: Path) -> None:

@@ -1,4 +1,4 @@
-"""Generate the release project the published ``tz-ps-composer`` wheel is built from.
+"""Generate the release project the published ``tz-ps-conductor`` wheel is built from.
 
 Folds every shipped workspace member's ``pyproject.toml`` into ``release/pyproject.toml``:
 third-party dependencies with workspace references dropped and the member extras they
@@ -28,14 +28,14 @@ from typing import Any
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 MANIFEST = BACKEND_DIR / "release" / "pyproject.toml"
 
-DISTRIBUTION = "tz-ps-composer"
+DISTRIBUTION = "tz-ps-conductor"
 DESCRIPTION = "Conductor: the app, its API, and the PyPSA framework and solver."
 # tz-ps-testing is dev-only. Calliope ships from a checkout until a published Calliope
 # is decided; tests/test_release_manifest.py reads this set.
 _NOT_RELEASED = frozenset(
     {"tz-ps-testing", "tz-ps-calliope", "tz-ps-files-calliope", "tz-ps-solver-calliope"}
 )
-ROOT_DISTRIBUTION = "tz-ps-composer-backend"
+ROOT_DISTRIBUTION = "tz-ps-conductor-backend"
 PUBLISHED_EXTRAS = ("postgresql",)
 """The root package's extras the wheel offers as its own; every other extra is folded in."""
 

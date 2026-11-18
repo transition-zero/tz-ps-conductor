@@ -27,10 +27,10 @@ dependencies = [
 calliope = "tz_ps_solver_calliope:CalliopeSolver"
 
 # Imported before a solve process applies its memory limit.
-[project.entry-points."tz_ps_composer.solve_runtimes"]
+[project.entry-points."tz_ps_conductor.solve_runtimes"]
 calliope = "tz_ps_solver_calliope.solve"
 
-[project.entry-points."tz_ps_composer.library_loggers"]
+[project.entry-points."tz_ps_conductor.library_loggers"]
 calliope = "calliope"
 
 [dependency-groups]

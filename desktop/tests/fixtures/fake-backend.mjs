@@ -1,4 +1,4 @@
-// Stands in for `tz-ps-composer serve`, keeping to the supervisor contract.
+// Stands in for `tz-ps-conductor serve`, keeping to the supervisor contract.
 // FAKE_BACKEND_MODE picks a behaviour; FAKE_BACKEND_STATE is a directory that keeps
 // a start count across restarts and records how each run stopped.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -48,7 +48,7 @@ if (config !== undefined) {
 	record(`document ${config}`);
 	if (portFlag !== -1) {
 		process.stderr.write(
-			"tz-ps-composer: error: --port cannot be used with TZ_PS_COMPOSER_CONFIG\n",
+			"tz-ps-conductor: error: --port cannot be used with TZ_PS_COMPOSER_CONFIG\n",
 		);
 		process.exit(2);
 	}
@@ -63,14 +63,14 @@ if (
 		JSON.parse(config).storage?.root_path === held)
 ) {
 	process.stderr.write(
-		"tz-ps-composer: error: Conductor is already running on the storage root /tmp/root; stop that process, or use another root\n",
+		"tz-ps-conductor: error: Conductor is already running on the storage root /tmp/root; stop that process, or use another root\n",
 	);
 	process.exit(4);
 }
 
 if (mode === "config-error") {
 	process.stderr.write(
-		"tz-ps-composer: error: --port cannot be used while TZ_PS_COMPOSER_CONFIG is set\n",
+		"tz-ps-conductor: error: --port cannot be used while TZ_PS_COMPOSER_CONFIG is set\n",
 	);
 	process.exit(2);
 }

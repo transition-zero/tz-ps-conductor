@@ -18,7 +18,7 @@ config=$(jq -nc --arg root "$root/warehouse" --argjson port "$port" \
 # --no-sync: a sync strips the dev group, and pre-commit with it, from the venv.
 (
 	cd "$backend"
-	TZ_PS_COMPOSER_CONFIG=$config nohup uv run --no-sync tz-ps-composer serve --no-open >"$root/server.log" 2>&1 &
+	TZ_PS_COMPOSER_CONFIG=$config nohup uv run --no-sync tz-ps-conductor serve --no-open >"$root/server.log" 2>&1 &
 	echo $! >"$root/server.pid"
 )
 url="http://127.0.0.1:$port/"

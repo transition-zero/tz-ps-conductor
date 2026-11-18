@@ -32,7 +32,7 @@ from tz_ps_composer.dependencies import (
 )
 from tz_ps_composer.logging_config import configure_forwarded_logging
 
-SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_composer.solve_runtimes"
+SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_conductor.solve_runtimes"
 """Each solver names, under its framework's name in any case, the module whose import loads
 every library its solve needs, so this process can import it before the memory limit."""
 

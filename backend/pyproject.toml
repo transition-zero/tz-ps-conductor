@@ -1,5 +1,5 @@
 [project]
-name = "tz-ps-composer-backend"
+name = "tz-ps-conductor-backend"
 version = "0.1.0"
 description = "Backend for Conductor."
 requires-python = ">=3.13,<3.15"

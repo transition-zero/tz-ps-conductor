@@ -12,7 +12,7 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
 
 ### Data, config and logs
 
-- The data is `~/tz-ps-composer`, the same folder `tz-ps-composer serve` uses. Only one of
+- The data is `~/tz-ps-composer`, the same folder `tz-ps-conductor serve` uses. Only one of
   the two can use it at a time. If the other is running, the app shows "Conductor is already
   running" and quits; the backend's exit code for this is 4.
 - The app reads `~/tz-ps-composer/config.json`, or the document that `TZ_PS_COMPOSER_CONFIG`
@@ -107,8 +107,10 @@ make -C desktop smoke       # the app's tests, through Electron, against a real 
 make -C desktop package     # payload, then the installer for this OS, in release/
 ```
 
-`make start` runs `tz-ps-composer` from the PATH, or the one that
-`TZ_PS_COMPOSER_DESKTOP_BACKEND` names, for example `backend/.venv/bin/tz-ps-composer`.
+`make start` runs `tz-ps-conductor` from the PATH, or the one that
+`TZ_PS_COMPOSER_DESKTOP_BACKEND` names, for example `"$PWD/backend/.venv/bin/tz-ps-conductor"`.
+The path must be absolute: the backend starts in the storage root, so a relative one does
+not resolve.
 `TZ_PS_COMPOSER_DESKTOP_ROOT` sets the storage root, so a trial run need not touch
 `~/tz-ps-composer`. A run from source does not check for updates. On macOS its menu bar
 says "Electron", which macOS reads from Electron's own bundle; a packaged app shows
@@ -135,7 +137,7 @@ this on Windows and Linux. The app tests never reach GitHub: they set
 
 | Variable | Effect |
 | --- | --- |
-| `TZ_PS_COMPOSER_DESKTOP_BACKEND` | A `tz-ps-composer` to run in place of the bundled Python. |
+| `TZ_PS_COMPOSER_DESKTOP_BACKEND` | A `tz-ps-conductor` to run in place of the bundled Python. |
 | `TZ_PS_COMPOSER_DESKTOP_ROOT` | The storage root, in place of `~/tz-ps-composer`. |
 | `TZ_PS_COMPOSER_CONFIG` | The backend's config document, read as `serve` reads it. |
 | `TZ_PS_COMPOSER_DESKTOP_GITHUB` | A stand-in for github.com, for tests; it also turns update checks on in an unpackaged app. |

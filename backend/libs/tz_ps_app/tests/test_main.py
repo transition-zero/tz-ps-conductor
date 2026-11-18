@@ -64,7 +64,7 @@ def test_no_command_prints_usage_and_exits_2(capsys: pytest.CaptureFixture[str])
         main([])
 
     assert exit_info.value.code == 2
-    assert "usage: tz-ps-composer" in capsys.readouterr().err
+    assert "usage: tz-ps-conductor" in capsys.readouterr().err
 
 
 def _refuse_to_serve(server: uvicorn.Server) -> None:
