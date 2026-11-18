@@ -1,3 +1,4 @@
+import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
 import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import {
@@ -10,6 +11,7 @@ import { expect, test } from "vitest";
 import {
 	project,
 	storedWorkflow,
+	workflowRun,
 	workflowStepDescription,
 	workflowStepPage,
 } from "#/test/fixtures";
@@ -59,11 +61,13 @@ const FORM = {
 const EDITOR = "/projects/Demo/workflows/raise-gas";
 
 async function openStored(...handlers: Parameters<typeof server.use>) {
+	// A handler a test gives comes first, because the first match answers.
 	server.use(
+		...handlers,
 		getGetProjectMockHandler(project("Demo")),
 		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
 		getGetWorkflowMockHandler(storedWorkflow("raise-gas", "v7", FORM)),
-		...handlers,
+		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "raise-gas"));
 	return await renderWithRouter({ initialLocation: EDITOR });
@@ -152,6 +156,113 @@ test("a save from an out-of-date copy tells the modeller to reload", async () =>
 
 	// Assert
 	expect(await screen.findByText(/Reload it/)).toBeVisible();
+});
+
+test("the Run dialog starts a run of the stored workflow", async () => {
+	// Arrange
+	let sent: unknown;
+	await openStored(
+		http.post(
+			"*/projects/:project/workflows/:name/runs",
+			async ({ request }) => {
+				sent = await request.json();
+				return HttpResponse.json(workflowRun("run-1"), { status: 202 });
+			},
+		),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("dialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual({ values: {}, up_to: null }));
+});
+
+test("a run stops after the step the modeller picks", async () => {
+	// Arrange
+	let sent: { up_to?: unknown } | undefined;
+	await openStored(
+		http.post(
+			"*/projects/:project/workflows/:name/runs",
+			async ({ request }) => {
+				sent = (await request.json()) as { up_to?: unknown };
+				return HttpResponse.json(workflowRun("run-1"), { status: 202 });
+			},
+		),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.selectOptions(
+		within(dialog).getByRole("combobox", { name: "Stop after" }),
+		"solve",
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+
+	// Assert
+	await waitFor(() => expect(sent?.up_to).toBe("solve"));
+});
+
+test("a refused run shows the sentence the server gives", async () => {
+	// Arrange
+	await openStored(
+		http.post("*/projects/:project/workflows/:name/runs", () =>
+			problemResponse(
+				409,
+				"workflow-run-in-progress",
+				"the workflow already has a run in progress",
+			),
+		),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"the workflow already has a run in progress",
+	);
+});
+
+test("a run in flight can be cancelled", async () => {
+	// Arrange
+	let cancelled = false;
+	await openStored(
+		http.post("*/projects/:project/workflows/:name/runs", () =>
+			HttpResponse.json(workflowRun("run-1"), { status: 202 }),
+		),
+		http.get("*/workflow-runs/:id", () =>
+			HttpResponse.json(workflowRun("run-1")),
+		),
+		http.post("*/workflow-runs/:id/cancel", () => {
+			cancelled = true;
+			return HttpResponse.json(
+				workflowRun("run-1", { is_cancel_requested: true }),
+			);
+		}),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	await userEvent.click(
+		within(await screen.findByRole("dialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel run" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(cancelled).toBe(true));
 });
 
 test("a refusal on the step alone shows on the node", async () => {
@@ -519,4 +630,59 @@ test("a save under a new name marks the project's workflow listing stale", async
 	await waitFor(() =>
 		expect(queryClient.getQueryState(listing)?.isInvalidated).toBe(true),
 	);
+});
+
+test("the stop-after list holds the saved steps and no step inside a loop", async () => {
+	// Arrange
+	const loop: WorkflowNode = {
+		kind: "loop_until",
+		id: "raise-loop",
+		max_passes: 10,
+		on_limit: "stop",
+		body: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+	};
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", "v7", {
+				name: "raise-gas",
+				variables: [],
+				steps: [{ kind: "step", id: "load", step: "workflow.solve" }, loop],
+			}),
+		),
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
+	);
+	localStorage.removeItem(draftKey("Demo", "raise-gas"));
+	await renderWithRouter({ initialLocation: EDITOR });
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog");
+	expect(
+		within(within(dialog).getByRole("combobox", { name: "Stop after" }))
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["The whole workflow", "load", "raise-loop"]);
+});
+
+test("the stop-after list leaves out a step the draft holds and the save does not", async () => {
+	// Arrange
+	await openStored();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a loop" }),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Run" }));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog");
+	expect(
+		within(within(dialog).getByRole("combobox", { name: "Stop after" }))
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["The whole workflow", "solve"]);
 });
