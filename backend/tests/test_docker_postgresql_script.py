@@ -17,7 +17,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Stands in for docker: records each call's arguments, finds only the objects named in
-# FAKE_EXISTING, and reports the database ready unless FAKE_NEVER_READY is set.
+# FAKE_EXISTING, reports the database ready unless FAKE_NEVER_READY is set, and with
+# FAKE_FORMER_CLUSTER holds the role composer and no role conductor.
 _FAKE_DOCKER = f"""#!{sys.executable}
 import json, os, sys
 arguments = sys.argv[1:]
@@ -27,6 +28,8 @@ if arguments[1:2] == ["inspect"]:
     sys.exit(0 if arguments[-1] in os.environ.get("FAKE_EXISTING", "").split(",") else 1)
 if "pg_isready" in arguments:
     sys.exit(1 if os.environ.get("FAKE_NEVER_READY") else 0)
+if "psql" in arguments and os.environ.get("FAKE_FORMER_CLUSTER"):
+    sys.exit(1 if arguments[arguments.index("-U") + 1] == "conductor" else 0)
 """
 
 
@@ -227,3 +230,41 @@ def test_start_says_nothing_of_the_old_volume_once_it_is_copied(tmp_path: Path) 
 
     # Assert
     assert "composer-data" not in run.stderr
+
+
+def test_start_refuses_while_the_database_container_from_before_the_rename_exists(
+    tmp_path: Path,
+) -> None:
+    # Act
+    run = _run_script(tmp_path, {"FAKE_EXISTING": "composer-db"})
+
+    # Assert
+    assert run.returncode == 1
+    assert "docker rm -f composer-db" in run.stderr
+    assert not any(call[:2] == ["run", "-d"] for call in run.calls)
+
+
+def test_start_gives_the_commands_that_rename_a_database_folder_from_before_the_rename(
+    tmp_path: Path,
+) -> None:
+    # Act
+    run = _run_script(tmp_path, {"FAKE_FORMER_CLUSTER": "1"})
+
+    # Assert
+    assert run.returncode == 1
+    assert "ALTER ROLE composer RENAME TO conductor" in run.stderr
+    assert "ALTER DATABASE composer RENAME TO conductor" in run.stderr
+    assert "ALTER ROLE conductor PASSWORD 'conductor'" in run.stderr
+    assert not any(call[0] == "build" for call in run.calls)
+
+
+def test_stop_removes_the_database_and_the_network_from_before_the_rename(
+    tmp_path: Path,
+) -> None:
+    # Act
+    run = _run_script(tmp_path, {"FAKE_EXISTING": "composer-net,composer-db"}, "stop")
+
+    # Assert
+    assert run.returncode == 0
+    assert ["rm", "-f", "composer-db"] in run.calls
+    assert ["network", "rm", "composer-net"] in run.calls

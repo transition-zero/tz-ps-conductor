@@ -121,3 +121,20 @@ def test_a_new_backend_holding_the_root_refuses_another_new_one(
 
     # Assert
     assert start_child("new") == "refused"
+
+
+def test_a_new_backend_that_cannot_open_the_old_lock_releases_the_new_one(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "state" / "composer.lock").mkdir(parents=True)
+
+    # Act
+    with pytest.raises(OSError) as failure:
+        RootLock(tmp_path, tmp_path / "state")
+
+    # Assert
+    # The traceback keeps the failed lock alive, so its files are not closed by being
+    # collected.
+    assert failure.tb is not None
+    with (tmp_path / "state" / "conductor.lock").open("a+b") as conductor_lock:
+        conductor_lock.seek(0)
+        _try_lock(conductor_lock.fileno())

@@ -33,7 +33,7 @@ class RootLock:
         self._files = [_open_locked(root, state_path / LOCK_FILENAME)]
         try:
             self._files.append(_open_locked(root, state_path / _FORMER_LOCK_FILENAME))
-        except StorageRootInUseError:
+        except BaseException:
             self.stop()
             raise
 

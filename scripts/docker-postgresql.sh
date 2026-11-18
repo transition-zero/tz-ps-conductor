@@ -15,8 +15,11 @@ network=conductor-net
 database=conductor-db
 image=tz-ps-conductor:postgresql
 volume=conductor-data
-# The script named its volume this before the rename to Conductor.
+# The script's names before the rename to Conductor.
 former_volume=composer-data
+former_network=composer-net
+former_database=composer-db
+former_role=composer
 # The test suite's embedded-postgres is 18, and from 18 the image keeps its files under
 # /var/lib/postgresql/<major>, so a mount at the older /var/lib/postgresql/data fails.
 postgres_image=postgres:18
@@ -35,12 +38,34 @@ main() {
 }
 
 start() {
+  validate_no_former_database
   log_former_volume
   start_network
   start_database
   wait_for_database
+  validate_role
   docker build --build-arg DATABASE=postgresql -t "$image" "$PWD"
   serve_app
+}
+
+# Two servers on one data folder can corrupt it.
+validate_no_former_database() {
+  if docker container inspect "$former_database" >/dev/null 2>&1; then
+    echo "$former_database, from before the rename to Conductor, still holds the database folder. Remove it first: docker rm -f $former_database" >&2
+    exit 1
+  fi
+}
+
+# A folder made before the rename holds the role and database composer, and the image's
+# POSTGRES_USER takes effect only on an empty folder. A session cannot rename its own role,
+# so a second superuser does it.
+validate_role() {
+  if docker exec "$database" psql -U conductor -d postgres -tAc 'SELECT 1' >/dev/null 2>&1 \
+    || ! docker exec "$database" psql -U "$former_role" -d postgres -tAc 'SELECT 1' >/dev/null 2>&1; then
+    return
+  fi
+  echo "$data holds the role and database $former_role from before the rename to Conductor. Rename them, then start again: docker exec $database sh -c \"psql -v ON_ERROR_STOP=1 -U $former_role -d postgres -c 'CREATE ROLE conductor_rename SUPERUSER LOGIN' && psql -v ON_ERROR_STOP=1 -U conductor_rename -d postgres -c 'ALTER ROLE $former_role RENAME TO conductor' -c \\\"ALTER ROLE conductor PASSWORD '$password'\\\" -c 'ALTER DATABASE $former_role RENAME TO conductor' && psql -v ON_ERROR_STOP=1 -U conductor -d postgres -c 'DROP ROLE conductor_rename'\"" >&2
+  exit 1
 }
 
 log_former_volume() {
@@ -87,12 +112,18 @@ serve_app() {
 }
 
 stop() {
-  if docker container inspect "$database" >/dev/null 2>&1; then
-    docker rm -f "$database" >/dev/null
-  fi
-  if docker network inspect "$network" >/dev/null 2>&1; then
-    docker network rm "$network" >/dev/null
-  fi
+  local container
+  for container in "$database" "$former_database"; do
+    if docker container inspect "$container" >/dev/null 2>&1; then
+      docker rm -f "$container" >/dev/null
+    fi
+  done
+  local named
+  for named in "$network" "$former_network"; do
+    if docker network inspect "$named" >/dev/null 2>&1; then
+      docker network rm "$named" >/dev/null
+    fi
+  done
 }
 
 main "$@"

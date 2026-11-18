@@ -81,9 +81,13 @@ little. Where a break would lose a user's data, the design migrates it.
 - `backend/libs/*`: imports; entry-point groups in every `pyproject.toml`; `APP_NAME`,
   `APPLICATION_VERSION` and the DBOS rename in `tz_ps_durable_runner`; the default root in
   `tz_ps_datawarehouse`; the git commit author (`_git.py:491`); `LogSource`; the `.nc` key;
-  the workflow import rewrite; solver-internal constraint names
-  (`solver_pypsa/_custom_constraints.py:69`, `solver_calliope/_custom_constraints.py:121`,
-  `calliope/rules.py:33`); `tz_ps_app`'s CLI name.
+  the workflow import rewrite; the PyPSA solve's constraint names
+  (`solver_pypsa/_custom_constraints.py:69`); `tz_ps_app`'s CLI name. The Calliope names
+  `composer_constraints` (`calliope/rules.py:33`) and `composer_{index}`
+  (`tz_ps_files_calliope/custom_constraints.py:108`) are not solver-internal: an exported
+  Calliope file holds them, and its import reads them back. They keep their names in #2226,
+  and are proposed to move with the file's `composer` attribute in #2230, read under both
+  names, pending the owner.
 - `backend/` config: `pyproject.toml` (the distribution, import-linter), `mutation.toml`,
   `release/pyproject.toml` and its generator, `ci_scripts/*`, `uv.lock`,
   `tests/function_verbs_allow_list.txt`.

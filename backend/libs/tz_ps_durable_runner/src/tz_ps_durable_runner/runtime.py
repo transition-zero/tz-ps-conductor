@@ -140,6 +140,10 @@ _RENAMED_TABLES: Final = (
     "operation_outputs",
 )
 
+# DBOS gives its own SQLite connections the same wait, so a rename beside another process's
+# start waits for it rather than failing at pysqlite's default of 5 seconds.
+_SQLITE_BUSY_TIMEOUT_SECONDS = 30.0
+
 # The name dbos._logger.init_logger gives the handler.
 _DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
 
@@ -273,20 +277,28 @@ def _build_system_database_engine(system_database_url: str) -> sa.Engine:
     url = sa.make_url(system_database_url)
     if url.get_backend_name() == "postgresql":
         # The driver DBOS connects through.
-        url = url.set(drivername="postgresql+psycopg")
-    return sa.create_engine(url, poolclass=NullPool)
+        return sa.create_engine(url.set(drivername="postgresql+psycopg"), poolclass=NullPool)
+    return sa.create_engine(
+        url, poolclass=NullPool, connect_args={"timeout": _SQLITE_BUSY_TIMEOUT_SECONDS}
+    )
 
 
 @contextlib.contextmanager
 def _open_rename_lock(engine: sa.Engine) -> Iterator[None]:
-    """SQLite takes none: its system database is under the storage root, which the root
-    lock gives to one process."""
+    """SQLite takes none: its writes wait on SQLite's own lock for the busy timeout, and a
+    rename a second process repeats moves nothing, as DBOS moves only rows of the old name."""
     if engine.dialect.name != "postgresql":
         yield
         return
     # A session lock, released when NullPool closes the connection, a crash included.
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-        connection.execute(sa.select(sa.func.pg_advisory_lock(RENAME_LOCK_KEY)))
+        if not connection.execute(
+            sa.select(sa.func.pg_try_advisory_lock(RENAME_LOCK_KEY))
+        ).scalar():
+            logger.info(
+                "waiting for another process to finish renaming the durable runner's application"
+            )
+            connection.execute(sa.select(sa.func.pg_advisory_lock(RENAME_LOCK_KEY)))
         yield
 
 
