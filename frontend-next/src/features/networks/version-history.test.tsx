@@ -231,7 +231,7 @@ test("a row opens that version read-only, and the current one opens the network"
 	).toHaveAttribute("href", `${NETWORK}/versions`);
 });
 
-test("an earlier version shows the newest 3 versions, and Open history goes to History", async () => {
+test("an earlier version shows the newest 3 versions", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v2` });
 
@@ -240,9 +240,16 @@ test("an earlier version shows the newest 3 versions, and Open history goes to H
 	const shown = await rows();
 	expect(linkOf(shown[0])).toBe(NETWORK);
 	expect(linkOf(shown[1])).toBe(`${NETWORK}/versions/v6`);
+});
+
+test("on an earlier version, Open history goes to History marking the version being viewed", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v6` });
+
+	// Assert
 	expect(
 		(await card()).getByRole("link", { name: "Open history" }),
-	).toHaveAttribute("href", `${NETWORK}/versions`);
+	).toHaveAttribute("href", `${NETWORK}/versions?version=v6`);
 });
 
 for (const [where, at] of [

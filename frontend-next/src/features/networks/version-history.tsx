@@ -195,7 +195,13 @@ function Count({ total }: { total: number }) {
 		: t`${plural(total, { one: "# version", other: "# versions" })}`;
 }
 
-export function VersionHistory({ network }: { network: Network }) {
+export function VersionHistory({
+	network,
+	version,
+}: {
+	network: Network;
+	version?: string;
+}) {
 	const { t } = useLingui();
 	const { project, name } = network;
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
@@ -215,6 +221,7 @@ export function VersionHistory({ network }: { network: Network }) {
 				<CardAction>
 					<Link
 						{...history}
+						search={version === undefined ? {} : { version }}
 						className="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
 					>
 						{t`Open history`}

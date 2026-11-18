@@ -48,7 +48,7 @@ export function NetworkOverview({
 			<div className="flex flex-col items-start gap-4 lg:flex-row">
 				<div className="flex w-full min-w-0 flex-1 flex-col gap-4">
 					<NetworkCard network={network} version={version} />
-					<VersionHistory network={network} />
+					<VersionHistory network={network} version={version} />
 				</div>
 				<div className="w-full shrink-0 lg:w-96 lg:self-stretch">
 					<aside
