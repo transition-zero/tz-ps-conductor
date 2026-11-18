@@ -1,4 +1,4 @@
-from pytest_bdd import given, parsers, then
+from pytest_bdd import given, parsers, then, when
 
 from tests.acceptance.dsl.root import Dsl
 
@@ -13,6 +13,15 @@ def _confirm_warned_below_zero(
     dsl: Dsl, attribute: str, component_type: str, name: str, value: str
 ) -> None:
     dsl.component.confirm_warned_below_zero(attribute, component_type, name, float(value))
+
+
+@when(
+    parsers.re(
+        r'the modeller clears the (?P<attribute>\w+) of (?P<component_type>\w+) "(?P<name>[^"]+)"'
+    )
+)
+def _update_by_clearing(dsl: Dsl, attribute: str, component_type: str, name: str) -> None:
+    dsl.component.change(component_type, name, {}, attribute)
 
 
 @given(

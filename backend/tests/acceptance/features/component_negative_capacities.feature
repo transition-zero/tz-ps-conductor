@@ -53,6 +53,15 @@ Feature: Capacities below zero
     And the modeller adds carrier "wind"
     Then the addition warns of nothing
 
+  Scenario: A change that only clears a value warns of a capacity it leaves below zero
+    Given a project with an empty network
+    And the network holds bus "zone_1"
+    And the network holds generator "gas" on bus "zone_1"
+    When the modeller changes generator "gas" to a p_nom of -5
+    And the modeller changes generator "gas" to a marginal_cost of 3
+    And the modeller clears the marginal_cost of generator "gas"
+    Then the change warns that the p_nom of generator "gas" is -5.0, below zero
+
   Scenario: The warning names the value as saved, at full precision
     Given a project with an empty network
     And the network holds bus "zone_1"

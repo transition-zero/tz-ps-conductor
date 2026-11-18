@@ -301,12 +301,15 @@ def _apply(network: Network, edit: ComponentEdit) -> list[ComponentModel]:
 
 def _find_written(edit: ComponentEdit) -> tuple[str, str] | None:
     """As the batch route counts it: an added or renamed component, or one given a value
-    that is not a series."""
+    that is not a series, or one with a value cleared."""
     if edit.kind == "rename":
         return edit.component_type, str(edit.attributes["name"])
     if edit.kind == "add" or (
         edit.kind == "change"
-        and any(not isinstance(value, list) for value in edit.attributes.values())
+        and (
+            bool(edit.cleared)
+            or any(not isinstance(value, list) for value in edit.attributes.values())
+        )
     ):
         return edit.component_type, edit.name
     return None
