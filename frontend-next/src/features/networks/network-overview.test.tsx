@@ -887,16 +887,21 @@ test("a description save refreshes the network and its versions, not another pro
 	);
 	await queryClient.fetchQuery(getListNetworksQueryOptions("wales"));
 	const reads = networkReads;
+	const versions = () =>
+		queryClient.getQueryState(getListNetworkVersionsQueryKey("gb", "zonal"));
+	const versionReads = versions()?.dataUpdateCount ?? 0;
 
 	// Act
 	await describeAs("Twenty zones, one day.");
 
 	// Assert
 	await waitFor(() => expect(networkReads).toBeGreaterThan(reads));
-	expect(
-		queryClient.getQueryState(getListNetworkVersionsQueryKey("gb", "zonal"))
-			?.isInvalidated,
-	).toBe(true);
+	await waitFor(() =>
+		expect(
+			versions()?.isInvalidated ||
+				(versions()?.dataUpdateCount ?? 0) > versionReads,
+		).toBe(true),
+	);
 	expect(
 		queryClient.getQueryState(getListNetworksQueryKey("wales"))?.isInvalidated,
 	).toBe(false);
