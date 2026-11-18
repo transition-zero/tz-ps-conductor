@@ -173,6 +173,8 @@ export function TimeAxisFields({
 	const set = (patch: Partial<TimeAxisValue>) =>
 		onChange({ ...value, ...patch });
 	const underADay = isUnderADay(value.unit);
+	const startTimed =
+		underADay || (value.start !== "" && !value.start.endsWith("T00:00"));
 	const limitError = limitProblem(value);
 	const startError = startProblem(value);
 	const lengthError = lengthProblem(value) ?? limitError;
@@ -272,15 +274,15 @@ export function TimeAxisFields({
 						</Label>
 						<Input
 							id={`${id}-start`}
-							type={underADay ? "datetime-local" : "date"}
-							className={`${CONTROL} ${underADay ? "w-46" : "w-40"}`}
-							value={underADay ? value.start : value.start.slice(0, 10)}
+							type={startTimed ? "datetime-local" : "date"}
+							className={`${CONTROL} ${startTimed ? "w-46" : "w-40"}`}
+							value={startTimed ? value.start : value.start.slice(0, 10)}
 							aria-invalid={startError !== undefined}
 							aria-describedby={describedBy("start", startError)}
 							onChange={(event) =>
 								set({
 									start:
-										underADay || event.target.value === ""
+										startTimed || event.target.value === ""
 											? event.target.value
 											: `${event.target.value}T00:00`,
 								})

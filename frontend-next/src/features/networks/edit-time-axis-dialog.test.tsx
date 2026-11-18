@@ -1,4 +1,5 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsQueryKey } from "@tz-ps-composer/sdk/generated/components/components";
 import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
 import type {
 	Network,
@@ -7,6 +8,12 @@ import type {
 	NetworkVersion,
 	TimestepsSlice,
 } from "@tz-ps-composer/sdk/generated/model";
+import {
+	getGetNetworkSeriesItemQueryKey,
+	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
+	getListNetworkVersionsQueryKey,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -19,16 +26,19 @@ import {
 	getSliceNetworkTimestepsMockHandler,
 	getWriteNetworkTimestepsMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -898,4 +908,137 @@ test("Reload after the network is deleted draws Not found", async () => {
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
+});
+
+test("Reload that finds the network gone when it reads the series draws Not found", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v9")
+				throw problem(404, "/problems/network-not-found", "No such network.");
+			return { version_id: "v2", series: {} };
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const alert = await dialog.findByRole("alert");
+	current = { ...current, version_id: "v9" };
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("a daily axis at 09:00 keeps its time of day when only the start date changes", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: Array.from(
+			{ length: 31 },
+			(_, day) => `2019-01-${String(day + 1).padStart(2, "0")}T09:00:00`,
+		),
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 31 snapshots/);
+	const starts = dialog.getByLabelText("Starts");
+	expect(starts).toHaveValue("2019-01-01T09:00");
+
+	// Act
+	fireEvent.change(starts, { target: { value: "2019-02-01T09:00" } });
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(written).toHaveLength(1));
+	const labels = written[0]?.body.timesteps ?? [];
+	expect(labels[0]).toBe("2019-02-01 09:00");
+	expect(labels.every((label) => label.endsWith(" 09:00"))).toBe(true);
+});
+
+test("Cancel then Snapshots opens the dialog fresh on the stored axis", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	const length = dialog.getByRole("textbox", { name: "Length" });
+	await user.clear(length);
+	await user.type(length, "2");
+	await user.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await user.click(
+		await (await facts()).findByRole("button", {
+			name: /^Snapshots 24 snapshots/,
+		}),
+	);
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	expect(reopened.getByRole("textbox", { name: "Length" })).toHaveValue("1");
+	expect(
+		await reopened.findByRole("button", { name: "Save time axis" }),
+	).toBeDisabled();
+});
+
+test("Save refreshes the network, its versions, weightings and series, and the network lists, and no other list", async () => {
+	// Arrange
+	const { user, dialog, queryClient } = await openDialog();
+	await waitFor(() => expect(weightingsReads).toBe(1));
+	const seeded = [
+		getListAllNetworksQueryKey(),
+		getListNetworksQueryKey("gb"),
+		getListProjectsQueryKey(),
+		getListRunsQueryKey(),
+		getListComponentsQueryKey("gb", "zonal", "generators"),
+		getGetNetworkSeriesItemQueryKey(
+			"gb",
+			"zonal",
+			"generators",
+			"p_max_pu",
+			"Wind",
+		),
+		getListNetworkVersionsQueryKey("gb", "zonal", { solved: true }),
+	];
+	for (const key of seeded) queryClient.setQueryData(key, page([]));
+	const updates = seeded.map(
+		(key) => queryClient.getQueryState(key)?.dataUpdateCount ?? 0,
+	);
+	const reads = networkReads;
+	const length = dialog.getByRole("textbox", { name: "Length" });
+
+	// Act
+	await user.clear(length);
+	await user.type(length, "2");
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(weightingsReads).toBe(2));
+	expect(networkReads).toBeGreaterThan(reads);
+	const refreshed = (key: readonly unknown[], at: number) => {
+		const state = queryClient.getQueryState(key);
+		return (
+			state?.isInvalidated === true ||
+			(state?.dataUpdateCount ?? 0) > (updates[at] ?? 0)
+		);
+	};
+	expect(seeded.map(refreshed)).toEqual([
+		true,
+		true,
+		false,
+		false,
+		true,
+		true,
+		true,
+	]);
 });

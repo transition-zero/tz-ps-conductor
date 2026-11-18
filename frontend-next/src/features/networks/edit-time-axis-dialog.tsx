@@ -1,7 +1,11 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
 import type {
@@ -10,8 +14,15 @@ import type {
 	NetworkSeriesIndex,
 } from "@tz-ps-composer/sdk/generated/model";
 import {
+	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
+	getGetNetworkSeriesIndexQueryKey,
 	getGetNetworkSeriesIndexQueryOptions,
+	getGetNetworkSeriesQueryKey,
+	getGetNetworkSnapshotWeightingsQueryKey,
+	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
+	getListNetworkVersionsQueryKey,
 	useSliceNetworkTimesteps,
 	useWriteNetworkTimesteps,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
@@ -32,8 +43,8 @@ import {
 	timeAxisProblem,
 	timeAxisTimesteps,
 } from "@/features/networks/time-axis/utils";
-import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -95,6 +106,26 @@ function seriesInTheWay(problem: Partial<ApiProblem> | null): HeldSeries[] {
 	});
 }
 
+function refreshAxis(queryClient: QueryClient, project: string, name: string) {
+	for (const queryKey of [
+		getGetNetworkQueryKey(project, name),
+		getListNetworkVersionsQueryKey(project, name),
+		getGetNetworkSnapshotWeightingsQueryKey(project, name),
+		getGetNetworkSeriesIndexQueryKey(project, name),
+		getListAllNetworksQueryKey(),
+		getListNetworksQueryKey(project),
+	])
+		void queryClient.invalidateQueries({ queryKey });
+	void invalidatePath(
+		queryClient,
+		getGetNetworkSeriesQueryKey(project, name)[0],
+	);
+	void invalidatePath(
+		queryClient,
+		`${getGetNetworkQueryKey(project, name)[0]}/components`,
+	);
+}
+
 function currentAxis(timesteps: readonly string[]): TimeAxisValue {
 	if (timesteps.length === 0) return defaultTimeAxis("define");
 	const span = spanOf(timesteps);
@@ -125,13 +156,11 @@ export function EditTimeAxisDialog({
 			}}
 		>
 			<DialogContent className="sm:max-w-130" showCloseButton={!submitting}>
-				{open && (
-					<EditTimeAxis
-						network={network}
-						onSubmittingChange={setSubmitting}
-						onDone={() => onOpenChange(false)}
-					/>
-				)}
+				<EditTimeAxis
+					network={network}
+					onSubmittingChange={setSubmitting}
+					onDone={() => onOpenChange(false)}
+				/>
 			</DialogContent>
 		</Dialog>
 	);
@@ -169,6 +198,8 @@ function EditTimeAxis({
 	const [series, setSeries] = useState<NetworkSeriesIndex>();
 	const [refusal, setRefusal] = useState<Refusal>();
 	const [refused, setRefused] = useState<HeldSeries[]>();
+	const [gone, setGone] = useState(false);
+	if (gone) throw notFound();
 	const seriesOptions = (at: string | undefined) =>
 		getGetNetworkSeriesIndexQueryOptions(
 			project,
@@ -207,7 +238,9 @@ function EditTimeAxis({
 			});
 			freshSeries = await readSeries(fresh.version_id ?? undefined);
 		} catch (error) {
-			if (problemOf(error)?.type === "/problems/version-not-found")
+			const type = problemOf(error)?.type;
+			if (type === "/problems/network-not-found") setGone(true);
+			else if (type === "/problems/version-not-found")
 				setRefusal({ stale: true });
 			else if (!isApiNotFound(error))
 				setRefusal({
@@ -399,7 +432,7 @@ function ReplaceForm({
 	onSeriesHeld: (problem: Partial<ApiProblem> | null) => void;
 }) {
 	const { t } = useLingui();
-	const refreshLists = useRefreshLists();
+	const queryClient = useQueryClient();
 	const write = useWriteNetworkTimesteps({
 		request: { headers: ifMatch(version) },
 	});
@@ -419,7 +452,7 @@ function ReplaceForm({
 						title: t`Edit time axis`,
 					},
 				});
-				await refreshLists();
+				refreshAxis(queryClient, project, name);
 				toast.add({ title: t`Time axis saved`, type: "success" });
 				onDone();
 			} catch (error) {
@@ -506,7 +539,7 @@ function SliceForm({
 	onDone,
 }: FormProps & { seriesTotal: number }) {
 	const { t, i18n } = useLingui();
-	const refreshLists = useRefreshLists();
+	const queryClient = useQueryClient();
 	const slice = useSliceNetworkTimesteps({
 		request: { headers: ifMatch(version) },
 	});
@@ -525,7 +558,7 @@ function SliceForm({
 			onSubmittingChange(true);
 			try {
 				await slice.mutateAsync({ project, name, data: { keep } });
-				await refreshLists();
+				refreshAxis(queryClient, project, name);
 				toast.add({ title: t`Time axis sliced`, type: "success" });
 				onDone();
 			} catch (error) {
