@@ -52,7 +52,7 @@ class ReportedOutput(BaseModel):
     component_type: str
     component: str
     attribute: str
-    values: list[float]
+    values: list[Annotated[float, Field(allow_inf_nan=False)]]
 
 
 class Report(BaseModel):

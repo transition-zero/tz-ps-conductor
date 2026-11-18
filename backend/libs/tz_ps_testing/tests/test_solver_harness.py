@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
 import duckdb
 import pytest
+from pydantic import ValidationError
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import ObjectKey, SolveOptions
 from tz_ps_ports import (
@@ -136,6 +138,12 @@ def test_the_next_run_reports_what_it_is_told_and_solves_nothing(tmp_path: Path)
         ("Generator", "gas", "p", 0, 7.0),
         ("Generator", "gas", "p", 1, 8.0),
     ]
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_a_report_of_a_value_that_is_not_finite_is_refused(value: float) -> None:
+    with pytest.raises(ValidationError):
+        ReportedOutput(component_type="Generator", component="gas", attribute="p", values=[value])
 
 
 def test_an_attempt_of_the_same_run_finds_its_instruction_again(tmp_path: Path) -> None:
