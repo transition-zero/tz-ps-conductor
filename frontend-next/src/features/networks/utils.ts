@@ -1,10 +1,13 @@
 import { plural, t } from "@lingui/core/macro";
+import { ApiError } from "@tz-ps-composer/sdk/client";
 import type {
 	ComponentBody,
 	ComponentTypeDescription,
 	ComponentTypeSummary,
 } from "@tz-ps-composer/sdk/generated/model";
+import { HOUR, labelTime } from "@/features/networks/time-axis/timesteps";
 import { i18n } from "@/i18n";
+import { problemOf } from "@/lib/errors";
 
 const PYPSA_ROWS: readonly { token: string; always: boolean }[] = [
 	{ token: "buses", always: true },
@@ -98,6 +101,63 @@ export function isSameWeighting(
 				shownNumber(value) === shownNumber(right[at] ?? Number.NaN),
 		)
 	);
+}
+
+export function weightingProblem(text: string): string | undefined {
+	if (text.trim() === "") return undefined;
+	const value = Number(text);
+	return Number.isFinite(value) && value >= 0
+		? undefined
+		: t`Enter a number of 0 or more.`;
+}
+
+// PyPSA's set_snapshots(weightings_from_timedelta=True): the hours to the next
+// snapshot, and the last repeats the one before it.
+export function weightingsFromSpacing(
+	labels: readonly string[],
+): { hours: number[] } | { problem: string } {
+	const times = labels.map(labelTime);
+	if (!times.every((time): time is number => time !== undefined))
+		return {
+			problem: t`The snapshots must be dates and times to set weightings from their spacing.`,
+		};
+	if (times.length < 2)
+		return {
+			problem: t`The axis needs at least 2 snapshots to set weightings from their spacing.`,
+		};
+	const hours = times
+		.slice(1)
+		.map((time, index) => (time - (times[index] ?? time)) / HOUR);
+	if (hours.some((each) => each <= 0))
+		return {
+			problem: t`The snapshots must be in increasing time order to set weightings from their spacing.`,
+		};
+	return { hours: [...hours, hours[hours.length - 1] ?? 1] };
+}
+
+export type DialogRefusal =
+	| { stale: true; detail?: string }
+	| { stale: false; detail: string };
+
+export function isStale(error: unknown): boolean {
+	const type = problemOf(error)?.type;
+	return (
+		(error instanceof ApiError && error.status === 412) ||
+		type === "/problems/precondition-failed" ||
+		type === "/problems/version-conflict"
+	);
+}
+
+export function refusalOf(error: unknown, fallback: string): DialogRefusal {
+	return isStale(error)
+		? { stale: true }
+		: { stale: false, detail: problemOf(error)?.detail ?? fallback };
+}
+
+// The file-backed warehouse keeps only the latest version, so a read pinned to a
+// version retired since the dialog opened answers 404 version-not-found.
+export function isRetired(error: unknown): boolean {
+	return problemOf(error)?.type === "/problems/version-not-found";
 }
 
 export type FieldDefaults = Readonly<Record<string, unknown>>;

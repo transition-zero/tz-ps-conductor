@@ -2,7 +2,7 @@ import { plural, t } from "@lingui/core/macro";
 import { i18n } from "@/i18n";
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
+export const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const UNITS = ["minutes", "hours", "days", "months", "years"] as const;
@@ -101,6 +101,10 @@ function parseLabel(value: string): number | undefined {
 	}
 	at.setUTCHours(hour, minute, second, Number(`0.${match[7] ?? "0"}`) * 1000);
 	return at.getTime();
+}
+
+export function labelTime(value: string): number | undefined {
+	return parseLabel(value);
 }
 
 // Past the milliseconds a Date cannot hold, so the digits are compared as text.

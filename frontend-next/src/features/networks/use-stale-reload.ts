@@ -1,0 +1,60 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQueryClient } from "@tanstack/react-query";
+import { notFound } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model";
+import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { useState } from "react";
+import { type DialogRefusal, isRetired } from "@/features/networks/utils";
+import { isApiNotFound, problemOf } from "@/lib/errors";
+
+// Reload reads the network, then what the dialog shows at the version it now holds,
+// so the next write's If-Match names a version the person has seen. A network gone
+// throws Not found from the next render, since a click handler cannot reach the router.
+export function useStaleReload<T>(
+	network: Network,
+	readAt: (version: string | undefined) => Promise<T>,
+) {
+	const { t } = useLingui();
+	const queryClient = useQueryClient();
+	const [refusal, setRefusal] = useState<DialogRefusal>();
+	const [gone, setGone] = useState(false);
+	const [reloading, setReloading] = useState(false);
+	if (gone) throw notFound();
+	const { project, name } = network;
+
+	const reload = async () => {
+		setReloading(true);
+		try {
+			return await readFresh();
+		} finally {
+			setReloading(false);
+		}
+	};
+
+	const readFresh = async () => {
+		let fresh: Network;
+		let read: T;
+		try {
+			fresh = await queryClient.fetchQuery({
+				...getGetNetworkQueryOptions(project, name),
+				staleTime: 0,
+			});
+			read = await readAt(fresh.version_id ?? undefined);
+		} catch (error) {
+			if (isRetired(error)) setRefusal({ stale: true });
+			else if (isApiNotFound(error)) setGone(true);
+			else
+				setRefusal({
+					stale: true,
+					detail:
+						problemOf(error)?.detail ??
+						t`Could not read the network. Try again.`,
+				});
+			return undefined;
+		}
+		setRefusal(undefined);
+		return { network: fresh, read };
+	};
+
+	return { refusal, setRefusal, reload, reloading };
+}

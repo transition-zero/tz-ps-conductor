@@ -1,0 +1,368 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useForm, useStore } from "@tanstack/react-form";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { notFound } from "@tanstack/react-router";
+import type {
+	Network,
+	NetworkSnapshotWeightings,
+} from "@tz-ps-composer/sdk/generated/model";
+import {
+	getGetNetworkSnapshotWeightingsQueryOptions,
+	useWriteNetworkSnapshotWeightings,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { useState } from "react";
+import { ReadFailed } from "@/features/networks/read-failed";
+import { RefusalNotice } from "@/features/networks/refusal-notice";
+import { useStaleReload } from "@/features/networks/use-stale-reload";
+import {
+	type DialogRefusal,
+	describeWeighting,
+	isRetired,
+	isSameWeighting,
+	refusalOf,
+	weightingLabel,
+	weightingProblem,
+	weightingsFromSpacing,
+} from "@/features/networks/utils";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { isApiNotFound, problemOf } from "@/lib/errors";
+import { Button } from "@/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/ui/dialog";
+import { FieldError } from "@/ui/field";
+import { TriangleAlert } from "@/ui/icons";
+import { Input } from "@/ui/input";
+import { Label } from "@/ui/label";
+import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
+
+function uniformValue(values: readonly number[]): number | undefined {
+	const [first] = values;
+	return first !== undefined && values.every((value) => value === first)
+		? first
+		: undefined;
+}
+
+function ifMatch(version: string | undefined): Record<string, string> {
+	return version === undefined ? {} : { "If-Match": `"${version}"` };
+}
+
+export function EditWeightingsDialog({
+	network,
+	open,
+	onOpenChange,
+}: {
+	network: Network;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
+	const [submitting, setSubmitting] = useState(false);
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next || !submitting) onOpenChange(next);
+			}}
+		>
+			<DialogContent className="sm:max-w-130" showCloseButton={!submitting}>
+				{open && (
+					<EditWeightings
+						network={network}
+						onSubmittingChange={setSubmitting}
+						onDone={() => onOpenChange(false)}
+					/>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function EditWeightings({
+	network,
+	onSubmittingChange,
+	onDone,
+}: {
+	network: Network;
+	onSubmittingChange: (submitting: boolean) => void;
+	onDone: () => void;
+}) {
+	const { t } = useLingui();
+	const queryClient = useQueryClient();
+	const { project, name } = network;
+	// The form works on the axis and weightings the If-Match version holds, taken when
+	// the dialog opens and replaced only by Reload: a background refetch must not swap
+	// the form under a draft.
+	const [opened, setOpened] = useState(() => ({
+		version: network.version_id ?? undefined,
+		timesteps: network.timesteps ?? [],
+	}));
+	const [held, setHeld] = useState<NetworkSnapshotWeightings>();
+	const weightingsOptions = (at: string | undefined) =>
+		getGetNetworkSnapshotWeightingsQueryOptions(
+			project,
+			name,
+			at === undefined ? undefined : { version: at },
+		);
+	const read = useQuery(weightingsOptions(opened.version));
+	if (held === undefined && read.data !== undefined) setHeld(read.data);
+	if (
+		isApiNotFound(read.error) &&
+		problemOf(read.error)?.type === "/problems/network-not-found"
+	)
+		throw notFound();
+	const { refusal, setRefusal, reload } = useStaleReload(network, (at) =>
+		queryClient.fetchQuery({ ...weightingsOptions(at), staleTime: 0 }),
+	);
+
+	const reloadWeightings = async () => {
+		const fresh = await reload();
+		if (fresh === undefined) return;
+		setHeld(fresh.read);
+		setOpened({
+			version: fresh.network.version_id ?? undefined,
+			timesteps: fresh.network.timesteps ?? [],
+		});
+	};
+
+	const retired = held === undefined && isRetired(read.error);
+	const shownRefusal: DialogRefusal | undefined =
+		refusal ?? (retired ? { stale: true } : undefined);
+
+	return (
+		<div className="grid min-w-0 gap-4">
+			<DialogHeader>
+				<DialogTitle>{t`Edit snapshot weightings`}</DialogTitle>
+				<DialogDescription className="text-foreground-secondary">
+					{t`The hours each snapshot stands for in a solve. A value here applies to every snapshot.`}
+				</DialogDescription>
+			</DialogHeader>
+			{shownRefusal !== undefined && (
+				<RefusalNotice
+					name={name}
+					refusal={shownRefusal}
+					onReload={() => void reloadWeightings()}
+				/>
+			)}
+			{retired ? null : held === undefined && read.isError ? (
+				<ReadFailed error={read.error} onRetry={() => void read.refetch()} />
+			) : held === undefined ? (
+				<Skeleton className="h-40 w-full" />
+			) : (
+				<WeightingsForm
+					key={held.version_id}
+					network={network}
+					version={held.version_id}
+					timesteps={opened.timesteps}
+					weightings={held.weightings}
+					onRefused={setRefusal}
+					onSubmittingChange={onSubmittingChange}
+					onDone={onDone}
+				/>
+			)}
+		</div>
+	);
+}
+
+function WeightingsForm({
+	network,
+	version,
+	timesteps,
+	weightings,
+	onRefused,
+	onSubmittingChange,
+	onDone,
+}: {
+	network: Network;
+	version: string;
+	timesteps: readonly string[];
+	weightings: Readonly<Record<string, number[]>>;
+	onRefused: (refusal: DialogRefusal | undefined) => void;
+	onSubmittingChange: (submitting: boolean) => void;
+	onDone: () => void;
+}) {
+	const { t } = useLingui();
+	const refreshLists = useRefreshLists();
+	const write = useWriteNetworkSnapshotWeightings({
+		request: { headers: ifMatch(version) },
+	});
+	const { project, name } = network;
+	const names = Object.keys(weightings);
+	const [refused, setRefused] = useState<Record<string, string>>({});
+	const [spacing] = useState(() => weightingsFromSpacing(timesteps));
+
+	const send = async (
+		sent: Record<string, number[]>,
+		title: string,
+	): Promise<void> => {
+		onRefused(undefined);
+		setRefused({});
+		onSubmittingChange(true);
+		try {
+			await write.mutateAsync({
+				project,
+				name,
+				data: { weightings: sent, title },
+			});
+			await refreshLists();
+			toast.add({ title: t`Weightings saved`, type: "success" });
+			onDone();
+		} catch (error) {
+			const located = Object.fromEntries(
+				(problemOf(error)?.errors ?? []).flatMap(({ location, message }) => {
+					const field = location.replace(/\[\d+\]$/, "");
+					return names.includes(field) ? [[field, message]] : [];
+				}),
+			);
+			if (Object.keys(located).length > 0) setRefused(located);
+			else
+				onRefused(
+					refusalOf(error, t`Could not save the weightings. Try again.`),
+				);
+		} finally {
+			onSubmittingChange(false);
+		}
+	};
+
+	const form = useForm({
+		defaultValues: {
+			weightings: names.map((each) => ({
+				name: each,
+				value: String(uniformValue(weightings[each] ?? []) ?? ""),
+			})),
+		},
+		onSubmit: ({ value }) =>
+			send(
+				Object.fromEntries(
+					value.weightings.map(({ name: each, value: text }) => {
+						const current = weightings[each] ?? [];
+						return [
+							each,
+							text.trim() === "" ? current : current.map(() => Number(text)),
+						];
+					}),
+				),
+				t`Edit snapshot weightings`,
+			),
+	});
+	const values = useStore(form.store, (state) => state.values.weightings);
+	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const [busy, setBusy] = useState(false);
+	const working = submitting || busy;
+	const invalid = values.some(({ value }) => weightingProblem(value));
+	const changed = values.some(({ name: each, value }) => {
+		if (value.trim() === "") return false;
+		const uniform = uniformValue(weightings[each] ?? []);
+		return uniform === undefined || Number(value) !== uniform;
+	});
+
+	const weightBySpacing = async () => {
+		if ("problem" in spacing) {
+			onRefused({ stale: false, detail: spacing.problem });
+			return;
+		}
+		setBusy(true);
+		try {
+			await send(
+				Object.fromEntries(names.map((each) => [each, spacing.hours])),
+				t`Weight by spacing`,
+			);
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const offStep =
+		"hours" in spacing &&
+		names.some(
+			(each) => !isSameWeighting(weightings[each] ?? [], spacing.hours),
+		);
+	const step = "hours" in spacing ? uniformValue(spacing.hours) : undefined;
+
+	return (
+		<form
+			noValidate
+			onSubmit={(event) => {
+				event.preventDefault();
+				void form.handleSubmit();
+			}}
+			className="grid min-w-0 gap-4"
+		>
+			<div className="grid gap-3">
+				{names.map((each, index) => (
+					<form.Field key={each} name={`weightings[${index}].value`}>
+						{(field) => {
+							const id = `weighting-${each}`;
+							const error =
+								refused[each] ?? weightingProblem(field.state.value);
+							return (
+								<div className="grid gap-1.5">
+									<Label htmlFor={id}>{weightingLabel(each)}</Label>
+									<Input
+										id={id}
+										inputMode="decimal"
+										placeholder={t`Kept as is · ${describeWeighting(weightings[each] ?? [])}`}
+										value={field.state.value}
+										aria-invalid={error !== undefined}
+										aria-describedby={error ? `${id}-error` : undefined}
+										onChange={(event) => {
+											setRefused(({ [each]: _, ...rest }) => rest);
+											field.handleChange(event.target.value);
+										}}
+									/>
+									{error !== undefined && (
+										<FieldError id={`${id}-error`} className="text-xs">
+											{error}
+										</FieldError>
+									)}
+								</div>
+							);
+						}}
+					</form.Field>
+				))}
+			</div>
+			{offStep && (
+				<p className="flex items-center gap-2 text-foreground-secondary">
+					<TriangleAlert className="size-4 shrink-0 text-warning" />
+					{step === undefined
+						? t`Weightings differ from the spacing.`
+						: t`Weightings differ from the spacing (${plural(step, { one: "# hour", other: "# hours" })}).`}
+				</p>
+			)}
+			<DialogFooter>
+				<Button
+					type="button"
+					variant="outline"
+					size="lg"
+					className="sm:me-auto"
+					disabled={working}
+					onClick={() => void weightBySpacing()}
+				>
+					{t`Weight by spacing`}
+				</Button>
+				<Button
+					type="button"
+					variant="ghost"
+					size="lg"
+					disabled={working}
+					onClick={onDone}
+				>
+					{t`Cancel`}
+				</Button>
+				<Button
+					type="submit"
+					size="lg"
+					disabled={invalid || !changed || working}
+				>
+					{t`Set weightings`}
+				</Button>
+			</DialogFooter>
+		</form>
+	);
+}

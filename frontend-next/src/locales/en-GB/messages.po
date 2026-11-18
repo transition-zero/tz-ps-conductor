@@ -171,8 +171,8 @@ msgstr "{n, plural, one {every # month} other {every # months}}"
 msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
 
-#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/overview-header.tsx
+#: src/features/networks/refusal-notice.tsx
 msgid "{name} changed since you opened it."
 msgstr "{name} changed since you opened it."
 
@@ -379,6 +379,7 @@ msgstr "Buses"
 #: src/components/rename-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/edit-time-axis-dialog.tsx
+#: src/features/networks/edit-weightings-dialog.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
@@ -571,8 +572,8 @@ msgstr "Could not load what this needs. Try again."
 msgid "Could not make the copy. Try again."
 msgstr "Could not make the copy. Try again."
 
-#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/use-guarded-edit.ts
+#: src/features/networks/use-stale-reload.ts
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
 
@@ -600,6 +601,10 @@ msgstr "Could not save the description. Try again."
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Could not save the time axis. Try again."
 msgstr "Could not save the time axis. Try again."
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Could not save the weightings. Try again."
+msgstr "Could not save the weightings. Try again."
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Could not slice the time axis. Try again."
@@ -723,6 +728,10 @@ msgstr "Each series holds one value per snapshot. New labels would leave them wi
 msgid "Edit {label}"
 msgstr "Edit {label}"
 
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Edit snapshot weightings"
+msgstr "Edit snapshot weightings"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Edit time axis"
 msgstr "Edit time axis"
@@ -742,6 +751,10 @@ msgstr "Enter 1, 5, 10, 15, 20 or 30 minutes."
 #: src/features/forms/names.ts
 msgid "Enter a name"
 msgstr "Enter a name"
+
+#: src/features/networks/utils.ts
+msgid "Enter a number of 0 or more."
+msgstr "Enter a number of 0 or more."
 
 #: src/features/runs/utils.ts
 msgid "Enter a number."
@@ -1009,6 +1022,11 @@ msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts the series to match, in one version. The network will need to be run again."
 msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts the series to match, in one version. The network will need to be run again."
+
+#. placeholder {0}: describeWeighting(weightings[each] ?? [])
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Kept as is · {0}"
+msgstr "Kept as is · {0}"
 
 #: src/features/networks/network-facts.tsx
 msgid "Last snapshot"
@@ -1441,8 +1459,8 @@ msgstr "Recent"
 msgid "Recent runs"
 msgstr "Recent runs"
 
-#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/overview-header.tsx
+#: src/features/networks/refusal-notice.tsx
 msgid "Reload"
 msgstr "Reload"
 
@@ -1562,6 +1580,10 @@ msgstr "Send feedback"
 msgid "Series in the way"
 msgstr "Series in the way"
 
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Set weightings"
+msgstr "Set weightings"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
@@ -1644,6 +1666,10 @@ msgstr "Tech nodes"
 msgid "Techs"
 msgstr "Techs"
 
+#: src/features/networks/utils.ts
+msgid "The axis needs at least 2 snapshots to set weightings from their spacing."
+msgstr "The axis needs at least 2 snapshots to set weightings from their spacing."
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The axis would pass the year 9999."
 msgstr "The axis would pass the year 9999."
@@ -1673,6 +1699,10 @@ msgstr "The file is larger than 1 GiB, the most the server takes."
 msgid "The file is over {megabytes} MB; at most {0} rows."
 msgstr "The file is over {megabytes} MB; at most {0} rows."
 
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
+msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
@@ -1680,6 +1710,14 @@ msgstr "The import failed."
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."
 msgstr "The server did not take the file. Try again."
+
+#: src/features/networks/utils.ts
+msgid "The snapshots must be dates and times to set weightings from their spacing."
+msgstr "The snapshots must be dates and times to set weightings from their spacing."
+
+#: src/features/networks/utils.ts
+msgid "The snapshots must be in increasing time order to set weightings from their spacing."
+msgstr "The snapshots must be in increasing time order to set weightings from their spacing."
 
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve had finished, so it was not cancelled."
@@ -1863,9 +1901,25 @@ msgstr "weekly"
 msgid "Weekly"
 msgstr "Weekly"
 
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Weight by spacing"
+msgstr "Weight by spacing"
+
 #: src/features/networks/network-facts.tsx
 msgid "Weightings"
 msgstr "Weightings"
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Weightings differ from the spacing ({step, plural, one {# hour} other {# hours}})."
+msgstr "Weightings differ from the spacing ({step, plural, one {# hour} other {# hours}})."
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Weightings differ from the spacing."
+msgstr "Weightings differ from the spacing."
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Weightings saved"
+msgstr "Weightings saved"
 
 #: src/features/shell/feedback-form.tsx
 msgid "What happened, and what did you expect?"

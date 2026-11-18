@@ -1,0 +1,564 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type {
+	Network,
+	NetworkSnapshotWeightingsWeightings,
+	NetworkVersion,
+	SnapshotWeightings,
+} from "@tz-ps-composer/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionMockHandler,
+	getListAllNetworksMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+	getWriteNetworkSnapshotWeightingsMockHandler,
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const NETWORK = "/projects/gb/networks/zonal";
+
+let current: Network;
+let held: NetworkSnapshotWeightingsWeightings;
+let versions: NetworkVersion[];
+let weightingsReads: { version: string | null }[];
+let networkReads: number;
+let written: { body: SnapshotWeightings; ifMatch: string | null }[];
+
+function page<T>(items: T[]) {
+	return { items, total: items.length, limit: 200, offset: 0 };
+}
+
+function version(id: string, number: number): NetworkVersion {
+	return {
+		version_id: id,
+		version_number: number,
+		title: `Edit ${number}`,
+		created_at: "2026-11-01T00:00:00Z",
+		copied_from: null,
+	};
+}
+
+function problem(
+	status: number,
+	type: string,
+	detail: string,
+	errors?: { location: string; message: string }[],
+) {
+	return HttpResponse.json(
+		{ type, title: "Refused", status, detail, ...(errors && { errors }) },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+}
+
+function everyHours(count: number, step: number) {
+	return Array.from({ length: count }, (_, at) => {
+		const hour = at * step;
+		const day = String(1 + Math.floor(hour / 24)).padStart(2, "0");
+		return `2019-01-${day}T${String(hour % 24).padStart(2, "0")}:00:00`;
+	});
+}
+
+beforeEach(() => {
+	current = getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "pypsa",
+		version_id: "v2",
+		status: "not_run",
+		description: "",
+		updated_at: new Date().toISOString(),
+		timesteps: everyHours(4, 3),
+		component_counts: { buses: 1 },
+	});
+	held = {
+		objective: [3, 3, 3, 3],
+		stores: [3, 3, 3, 3],
+		generators: [1, 3, 3, 1],
+	};
+	versions = [version("v1", 1), version("v2", 2)];
+	weightingsReads = [];
+	networkReads = 0;
+	written = [];
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			networkReads += 1;
+			return new URL(request.url).searchParams.get("version") === "v1"
+				? { ...current, version_id: "v1" }
+				: current;
+		}),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			version(String(params.versionId), 1),
+		),
+		getListNetworkVersionsMockHandler(() => ({
+			items: [...versions].reverse(),
+		})),
+		getListFrameworkComponentTypesMockHandler(() => ({
+			items: [{ url_token: "buses", component_type: "Bus", field_count: 1 }],
+		})),
+		getGetNetworkSnapshotWeightingsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			weightingsReads.push({ version });
+			return {
+				version_id: version ?? current.version_id ?? "v2",
+				weightings: held,
+			};
+		}),
+		getGetNetworkSeriesIndexMockHandler(() => ({
+			version_id: current.version_id ?? "v2",
+			series: {},
+		})),
+		getWriteNetworkSnapshotWeightingsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as SnapshotWeightings;
+			written.push({ body, ifMatch: request.headers.get("If-Match") });
+			held = body.weightings as NetworkSnapshotWeightingsWeightings;
+			current = { ...current, version_id: "v3" };
+			versions = [...versions, version("v3", 3)];
+			return version("v3", 3);
+		}),
+		getListRunsMockHandler(() => page([])),
+		getListComponentsMockHandler({
+			version_id: "v2",
+			items: [],
+			total: 0,
+			limit: null,
+			offset: 0,
+		}),
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			fields: [],
+			port_families: [],
+			referenced_by: [],
+		})),
+		getListNetworksMockHandler(page([])),
+		getListAllNetworksMockHandler(page([])),
+		getListProjectsMockHandler(page([])),
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: { is_available: true, reason: "configured", detail: "" },
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+		}),
+	);
+});
+
+async function facts() {
+	const panel = await screen.findByRole("complementary", {
+		name: "Network at a glance",
+	});
+	return within(await within(panel).findByRole("list", { name: "Facts" }));
+}
+
+async function openDialog() {
+	const user = userEvent.setup();
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Weightings/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit snapshot weightings" }),
+	);
+	await dialog.findByLabelText("Objective");
+	return { user, dialog, queryClient };
+}
+
+test("Weightings opens Edit snapshot weightings with a uniform weighting filled and a varying one kept as is", async () => {
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(dialog.getByLabelText("Objective")).toHaveValue("3");
+	expect(dialog.getByLabelText("Stores")).toHaveValue("3");
+	const generators = dialog.getByLabelText("Generators");
+	expect(generators).toHaveValue("");
+	expect(generators).toHaveAttribute(
+		"placeholder",
+		"Kept as is · 1 to 3, 2 values",
+	);
+	expect(
+		dialog.getByText(
+			"The hours each snapshot stands for in a solve. A value here applies to every snapshot.",
+		),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Set weightings" })).toBeDisabled();
+	expect(weightingsReads.at(-1)?.version).toBe("v2");
+});
+
+test("Set weightings sends each field, keeps one left blank, and refreshes the Weightings and Version rows", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+
+	// Act
+	await user.clear(objective);
+	await user.type(objective, "2.5");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit snapshot weightings" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(written).toHaveLength(1);
+	expect(written[0]?.ifMatch).toBe('"v2"');
+	expect(written[0]?.body.weightings).toEqual({
+		objective: [2.5, 2.5, 2.5, 2.5],
+		stores: [3, 3, 3, 3],
+		generators: [1, 3, 3, 1],
+	});
+	const list = await facts();
+	await waitFor(() =>
+		expect(list.getByRole("button", { name: /^Weightings/ })).toHaveTextContent(
+			"Differ by kind",
+		),
+	);
+	await waitFor(() =>
+		expect(list.getByRole("link", { name: /^Version/ })).toHaveTextContent(
+			"v3",
+		),
+	);
+	expect(list.getByText("2.5 at every snapshot")).toBeInTheDocument();
+});
+
+test("a varying weighting given a value is set at every snapshot", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.type(dialog.getByLabelText("Generators"), "4");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	await waitFor(() => expect(written).toHaveLength(1));
+	expect(written[0]?.body.weightings.generators).toEqual([4, 4, 4, 4]);
+	expect(written[0]?.body.weightings.objective).toEqual([3, 3, 3, 3]);
+});
+
+test("a value below 0 or not a number is refused before it is sent", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+
+	// Act
+	await user.clear(objective);
+	await user.type(objective, "-1");
+
+	// Assert
+	expect(dialog.getByText("Enter a number of 0 or more.")).toBeInTheDocument();
+	expect(objective).toHaveAttribute("aria-invalid", "true");
+	expect(dialog.getByRole("button", { name: "Set weightings" })).toBeDisabled();
+
+	// Act
+	await user.clear(objective);
+	await user.type(objective, "three");
+
+	// Assert
+	expect(dialog.getByText("Enter a number of 0 or more.")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Set weightings" })).toBeDisabled();
+});
+
+test("Weight by spacing sets the hours to the next snapshot, the last repeating the interval before it", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: [
+			"2019-01-01T00:00:00",
+			"2019-01-01T03:00:00",
+			"2019-01-01T04:00:00",
+			"2019-01-01T06:00:00",
+		],
+	};
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Weight by spacing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit snapshot weightings" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(written).toHaveLength(1);
+	expect(written[0]?.ifMatch).toBe('"v2"');
+	expect(written[0]?.body.weightings).toEqual({
+		objective: [3, 1, 2, 2],
+		stores: [3, 1, 2, 2],
+		generators: [3, 1, 2, 2],
+	});
+});
+
+test.each([
+	[
+		"labels that are not dates",
+		["peak", "off-peak"],
+		"The snapshots must be dates and times to set weightings from their spacing.",
+	],
+	[
+		"a single snapshot",
+		["2019-01-01T00:00:00"],
+		"The axis needs at least 2 snapshots to set weightings from their spacing.",
+	],
+	[
+		"snapshots out of time order",
+		["2019-01-01T03:00:00", "2019-01-01T00:00:00"],
+		"The snapshots must be in increasing time order to set weightings from their spacing.",
+	],
+])("Weight by spacing refuses %s", async (_, timesteps, message) => {
+	// Arrange
+	current = { ...current, timesteps };
+	held = { objective: timesteps.map(() => 1) };
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Weight by spacing" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(message);
+	expect(written).toHaveLength(0);
+});
+
+test("weightings that differ from the spacing say so with the spacing's hours", async () => {
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(
+		dialog.getByText("Weightings differ from the spacing (3 hours)."),
+	).toBeInTheDocument();
+});
+
+test("weightings that differ from an uneven spacing say so without hours", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: [
+			"2019-01-01T00:00:00",
+			"2019-01-01T01:00:00",
+			"2019-01-01T03:00:00",
+		],
+	};
+	held = { objective: [1, 1, 1] };
+
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(
+		dialog.getByText("Weightings differ from the spacing."),
+	).toBeInTheDocument();
+});
+
+test("weightings that match the spacing say nothing of it", async () => {
+	// Arrange
+	held = { objective: [3, 3, 3, 3] };
+
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(dialog.queryByText(/differ from the spacing/)).toBeNull();
+});
+
+test.each([
+	["a 412", 412, "/problems/precondition-failed"],
+	["a version conflict", 409, "/problems/version-conflict"],
+])(
+	"%s shows Reload, which reads the network and its weightings again and sends their version next",
+	async (_, status, type) => {
+		// Arrange
+		let refused = false;
+		server.use(
+			getWriteNetworkSnapshotWeightingsMockHandler(async ({ request }) => {
+				if (!refused) {
+					refused = true;
+					current = { ...current, version_id: "v9" };
+					held = { ...held, objective: [5, 5, 5, 5] };
+					throw problem(status, type, "Changed.");
+				}
+				const body = (await request.json()) as SnapshotWeightings;
+				written.push({ body, ifMatch: request.headers.get("If-Match") });
+				return version("v10", 10);
+			}),
+		);
+		const { user, dialog } = await openDialog();
+		const objective = dialog.getByLabelText("Objective");
+		await user.clear(objective);
+		await user.type(objective, "2");
+		await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+		const alert = await dialog.findByRole("alert");
+		expect(alert).toHaveTextContent("zonal changed since you opened it.");
+		const reads = networkReads;
+
+		// Act
+		await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+		// Assert
+		await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
+		expect(networkReads).toBeGreaterThan(reads);
+		expect(weightingsReads.at(-1)?.version).toBe("v9");
+		expect(dialog.getByLabelText("Objective")).toHaveValue("5");
+		await user.clear(dialog.getByLabelText("Objective"));
+		await user.type(dialog.getByLabelText("Objective"), "2");
+		await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+		await waitFor(() => expect(written).toHaveLength(1));
+		expect(written[0]?.ifMatch).toBe('"v9"');
+	},
+);
+
+test("Weight by spacing refused as stale shows Reload", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Weight by spacing" }));
+
+	// Assert
+	const alert = await dialog.findByRole("alert");
+	expect(alert).toHaveTextContent("zonal changed since you opened it.");
+	expect(
+		within(alert).getByRole("button", { name: "Reload" }),
+	).toBeInTheDocument();
+});
+
+test("a weighting refused at a snapshot shows its message under the field", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			throw problem(
+				422,
+				"/problems/invalid-snapshot-weightings",
+				"A weighting cannot be used.",
+				[{ location: "objective[2]", message: "Too large for this model." }],
+			);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "9");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Too large for this model."),
+	).toBeInTheDocument();
+	expect(dialog.getByLabelText("Objective")).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+	expect(dialog.queryByText("A weighting cannot be used.")).toBeNull();
+});
+
+test("any other refusal shows the problem's detail and keeps the dialog open", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			throw problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	const alert = await dialog.findByRole("alert");
+	expect(alert).toHaveTextContent("Storage is down.");
+	expect(within(alert).queryByRole("button", { name: "Reload" })).toBeNull();
+	expect(dialog.getByLabelText("Objective")).toHaveValue("2");
+});
+
+test("a version retired before its weightings are read shows Reload", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSnapshotWeightingsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			weightingsReads.push({ version });
+			if (version === "v2")
+				throw problem(404, "/problems/version-not-found", "No such version.");
+			return { version_id: current.version_id ?? "v2", weightings: held };
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Weightings/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit snapshot weightings" }),
+	);
+	const alert = await dialog.findByRole("alert");
+	expect(alert).toHaveTextContent("zonal changed since you opened it.");
+	current = { ...current, version_id: "v4" };
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
+	expect(dialog.getByLabelText("Objective")).toHaveValue("3");
+	expect(weightingsReads.at(-1)?.version).toBe("v4");
+});
+
+test("the form keeps what it opened on when the weightings are read again", async () => {
+	// Arrange
+	const { dialog, queryClient } = await openDialog();
+	held = { ...held, objective: [7, 7, 7, 7] };
+
+	// Act
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(dialog.getByLabelText("Objective")).toHaveValue("3");
+	expect(dialog.getByRole("button", { name: "Set weightings" })).toBeDisabled();
+});
+
+test("an earlier version's Weightings row opens nothing", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v1`,
+	});
+
+	// Assert
+	const list = await facts();
+	await waitFor(() =>
+		expect(list.getByText(/^Weightings/)).toBeInTheDocument(),
+	);
+	expect(list.queryByRole("button", { name: /^Weightings/ })).toBeNull();
+});
