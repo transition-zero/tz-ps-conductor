@@ -194,8 +194,12 @@ msgstr "A project of that name already exists."
 msgid "About {label}"
 msgstr "About {label}"
 
-#: src/features/networks/network-menu.tsx
+#. placeholder {0}: project.name
 #: src/features/projects/project-menu.tsx
+msgid "Actions for {0}"
+msgstr "Actions for {0}"
+
+#: src/features/networks/network-menu.tsx
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
@@ -451,6 +455,14 @@ msgstr "Could not create the network. Try again."
 msgid "Could not create the project. Try again."
 msgstr "Could not create the project. Try again."
 
+#: src/features/projects/project-menu.tsx
+msgid "Could not delete {name}: {detail}"
+msgstr "Could not delete {name}: {detail}"
+
+#: src/features/projects/project-menu.tsx
+msgid "Could not delete {name}. Try again."
+msgstr "Could not delete {name}. Try again."
+
 #: src/features/projects/projects-table.tsx
 msgid "Could not delete {project}: {detail}"
 msgstr "Could not delete {project}: {detail}"
@@ -462,10 +474,6 @@ msgstr "Could not delete {project}. Try again."
 #: src/features/networks/network-menu.tsx
 msgid "Could not delete the network. Try again."
 msgstr "Could not delete the network. Try again."
-
-#: src/features/projects/project-menu.tsx
-msgid "Could not delete the project. Try again."
-msgstr "Could not delete the project. Try again."
 
 #. placeholder {0}: imported.name
 #: src/features/networks/import-network-dialog.tsx

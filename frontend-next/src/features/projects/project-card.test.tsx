@@ -96,7 +96,7 @@ test("deleting a project that holds networks needs its exact name typed, and tak
 	expect(router.history.location.pathname).toBe("/");
 });
 
-test("a cascade that fails part-way reads Home again and shows the refusal", async () => {
+test("a cascade that fails part-way reads Home again and toasts the refusal", async () => {
 	// Arrange
 	let projectReads = 0;
 	server.use(
@@ -125,9 +125,11 @@ test("a cascade that fails part-way reads Home again and shows the refusal", asy
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
 	// Assert
-	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"One network could not be removed.",
-	);
+	expect(
+		await screen.findByText(
+			`Could not delete ${NAME}: One network could not be removed.`,
+		),
+	).toBeVisible();
 	await waitFor(() => expect(projectReads).toBeGreaterThan(readsBefore));
 });
 

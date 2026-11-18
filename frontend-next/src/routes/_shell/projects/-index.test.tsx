@@ -267,7 +267,7 @@ test("a further key in a search that matches nothing keeps saying so while it lo
 	answer();
 });
 
-test("the _unassigned card reads _unassigned, and the server's refusal to delete it shows in the dialog", async () => {
+test("the _unassigned card reads _unassigned, and the server's refusal to delete it is toasted and brings it back", async () => {
 	// Arrange
 	projects = [
 		getGetProjectResponseMock({ name: "_unassigned", network_count: 0 }),
@@ -296,12 +296,12 @@ test("the _unassigned card reads _unassigned, and the server's refusal to delete
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
 	// Assert
-	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"project '_unassigned' is the unassigned project and cannot be changed",
-	);
 	expect(
-		screen.getByRole("link", { name: /^_unassigned0 networks/, hidden: true }),
-	).toBeInTheDocument();
+		await screen.findByText(
+			"Could not delete _unassigned: project '_unassigned' is the unassigned project and cannot be changed",
+		),
+	).toBeVisible();
+	await waitFor(() => expect(cardNames()).toEqual(["_unassigned"]));
 });
 
 test("leaving a search by the Projects tab empties the box and keeps every project", async () => {

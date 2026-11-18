@@ -109,7 +109,7 @@ function NewProjectForm({
 	});
 
 	useEffect(() => {
-		if (!form.getFieldMeta("name")?.isDirty)
+		if (!form.getFieldMeta("name")?.isDirty && form.state.values.name === "")
 			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
 	}, [form, suggestion]);
 

@@ -21,6 +21,17 @@ export function invalidatePath(queryClient: QueryClient, path: string) {
 	});
 }
 
+export function updateListItems<T>(
+	queryClient: QueryClient,
+	path: string,
+	update: (item: T) => T,
+) {
+	queryClient.setQueriesData<{ items: T[] }>(
+		{ predicate: ({ queryKey: [key] }) => key === path },
+		(page) => page && { ...page, items: page.items.map(update) },
+	);
+}
+
 export function removeListItems<T>(
 	queryClient: QueryClient,
 	path: string,
