@@ -9,12 +9,14 @@ import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/network
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getGetNetworkResponseMock,
+	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getGetProjectResponseMock,
+	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
@@ -22,9 +24,10 @@ import {
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { NETWORKS_SORTS } from "@/features/networks/constants";
 import {
 	act,
 	renderWithRouter,
@@ -90,10 +93,12 @@ beforeEach(() => {
 			const items = networks.filter((n) => n.project === params.project);
 			return { ...empty, items, total: items.length };
 		}),
-		http.get("*/projects", () =>
-			HttpResponse.json({ ...empty, items: projects, total: projects.length }),
-		),
-		http.get("*/networks", () => HttpResponse.json(empty)),
+		getListProjectsMockHandler(() => ({
+			...empty,
+			items: projects,
+			total: projects.length,
+		})),
+		getListAllNetworksMockHandler(empty),
 		getListRunsMockHandler(() => {
 			runRequests += 1;
 			return { ...empty, limit: 1 };
@@ -225,6 +230,8 @@ test("Project is not a column, and every column sorts but the menu's", async () 
 			.getAllByRole("columnheader")
 			.map((header) => header.getAttribute("aria-sort")),
 	).toEqual(["none", "none", "none", "none", "none", "none", "none", null]);
+	for (const header of screen.getAllByRole("columnheader").slice(0, -1))
+		expect(NETWORKS_SORTS).toContain(header.getAttribute("col-id"));
 });
 
 test("a search matches a name in any case, and the address keeps it for a reload", async () => {
@@ -669,4 +676,24 @@ test("Retry after a failed read shows the networks once the server answers", asy
 		await screen.findByRole("grid", { name: "Networks" }),
 	).toBeInTheDocument();
 	await waitFor(() => expect(rowNames()).toEqual(["B", "A", "C"]));
+});
+
+test("while the networks load, placeholder rows stand in for the table", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler(() => new Promise(() => {})));
+
+	// Act
+	void renderWithRouter({ initialLocation: "/projects/Aurelia" });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Aurelia" }),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(document.querySelectorAll("[data-slot=skeleton]")).toHaveLength(6),
+	);
+	expect(screen.queryByRole("grid", { name: "Networks" })).toBeNull();
+	expect(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+	).toBeVisible();
 });
