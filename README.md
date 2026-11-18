@@ -93,6 +93,10 @@ uv tool uninstall tz-ps-composer
 uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
 ```
 
+The uninstall removes the old tool's PostgreSQL driver too, so a PostgreSQL deployment
+installs the new wheel with its extra:
+`uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'`.
+
 The command is now `tz-ps-conductor`. An older update banner still prints
 `tz_ps_composer-<version>` as the wheel's file name; the file is named
 `tz_ps_conductor-<version>` from the first release under the new name.
