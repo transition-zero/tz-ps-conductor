@@ -13,6 +13,11 @@ import {
 } from "@tz-ps-composer/sdk/generated/registry/registry";
 import type { ReactNode } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
+import {
+	type FieldDefaults,
+	fieldValue,
+	typeDefaults,
+} from "@/features/networks/utils";
 import { componentTypeLink } from "@/features/shell/tab-links";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { Badge } from "@/ui/badge";
@@ -76,24 +81,19 @@ function CustomRows({ constraints }: { constraints: Constraint[] }) {
 	);
 }
 
-type Defaults = Record<string, unknown>;
-
 function GlobalRow({
 	constraint,
 	defaults,
 	link,
 }: {
 	constraint: ComponentBody;
-	defaults: Defaults;
+	defaults: FieldDefaults;
 	link: LinkOptions;
 }) {
 	const { i18n } = useLingui();
 	const value = (key: string) => text(constraint[key]) ?? text(defaults[key]);
 	const type = value("type");
-	const raw =
-		constraint.constant === "" || constraint.constant == null
-			? defaults.constant
-			: constraint.constant;
+	const raw = fieldValue(constraint, defaults, "constant");
 	const constant =
 		typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "")
 			? Number(raw)
@@ -138,7 +138,7 @@ function GlobalRows({
 }: {
 	items: ComponentBody[];
 	total: number;
-	defaults: Defaults;
+	defaults: FieldDefaults;
 	link: LinkOptions;
 }) {
 	const { t, i18n } = useLingui();
@@ -210,12 +210,7 @@ export function ConstraintsCard({
 			!failed &&
 			(globals.data === undefined || description.data === undefined));
 	const noGlobal = !failed && (declared === false || globals.data?.total === 0);
-	const defaults: Defaults = Object.fromEntries(
-		(description.data?.fields ?? []).map((field) => [
-			field.name,
-			field.default,
-		]),
-	);
+	const defaults = typeDefaults(description.data);
 	const skeleton = (label: string) => (
 		<div
 			role="status"
