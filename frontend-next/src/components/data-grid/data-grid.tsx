@@ -184,9 +184,10 @@ export function DataGrid<TRow>({
 						onSelectionChange(api.getSelectedRows()))
 				}
 				onSortChanged={
-					controlled
+					controlled || onSelectionChange
 						? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
-								if (source !== "uiColumnSorted") return;
+								if (onSelectionChange) api.deselectAll();
+								if (!controlled || source !== "uiColumnSorted") return;
 								const sorted = changed?.find((column) => column.getSort());
 								const direction = sorted?.getSort();
 								onSortChange?.(
