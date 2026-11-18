@@ -126,31 +126,30 @@ export function timestepLabel(value: string): string {
 		: `${new Date(at).toISOString().slice(0, 19).replace("T", " ")}.${fraction}`;
 }
 
-const ZONE = /(Z|[+-]\d{2}:?\d{2})$/;
+// The server's `_build_timestep_key`: its text groups, with no calendar check, and a
+// zone compared as written (`Z` and `+0000` as `+00:00`), so 10:00+01:00 is not 09:00Z.
+const DATE_TIME =
+	/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?$/;
 
-// As the server matches labels: a zone is compared as written, with `Z` as `+00:00`
-// and `+0000` as `+00:00`, never converted, so 10:00+01:00 is not 09:00Z.
-function zoned(value: string): { local: string; zone: string } {
-	const zone = ZONE.exec(value)?.[1];
-	if (zone === undefined) return { local: value, zone: "" };
-	const local = value.slice(0, -zone.length);
-	if (zone === "Z") return { local, zone: "+00:00" };
-	return {
-		local,
-		zone: zone.includes(":") ? zone : `${zone.slice(0, 3)}:${zone.slice(3)}`,
-	};
-}
-
-/** Equal for two labels `isSameTimestep` counts the same, so a set of labels can be matched in one pass. */
 export function timestepKey(value: string): string {
-	const { local, zone } = zoned(value);
-	const at = parseLabel(local);
-	return at === undefined
-		? `text:${value}`
-		: `${at}.${fractionOf(local)}${zone}`;
+	const match = DATE_TIME.exec(value);
+	if (match === null) return `text:${value}`;
+	const [, date, minute, second, fraction, zone] = match;
+	const shownZone =
+		zone === "Z"
+			? "+00:00"
+			: zone !== undefined && !zone.includes(":")
+				? `${zone.slice(0, 3)}:${zone.slice(3)}`
+				: (zone ?? "");
+	return [
+		date,
+		minute,
+		second ?? "00",
+		(fraction ?? "").replace(/0+$/, ""),
+		shownZone,
+	].join("|");
 }
 
-/** Whether two axes name the same timesteps: by text, or as the same date and time in any form. */
 export function isSameTimestep(first: string, second: string): boolean {
 	return first === second || timestepKey(first) === timestepKey(second);
 }

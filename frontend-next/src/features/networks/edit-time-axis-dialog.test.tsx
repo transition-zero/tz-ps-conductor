@@ -760,3 +760,142 @@ test("Reload reads the series again with the axis, so a series removed elsewhere
 	).toBeInTheDocument();
 	expect(dialog.queryByLabelText("To (inclusive)")).toBeNull();
 });
+
+test("a stored label with spaces at either end keeps its own place in the range", async () => {
+	// Arrange
+	current = { ...current, timesteps: [" peak", "peak", "off-peak"] };
+	series = held(1);
+
+	// Act
+	const { dialog } = await openDialog(/^Snapshots 3 snapshots/);
+
+	// Assert
+	expect(dialog.getByLabelText("From")).toHaveValue(" peak");
+	expect(
+		await dialog.findByText("Keeps all 3 snapshots. Choose a shorter range."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+});
+
+test("a range holding a label the slice cannot keep says so before it is sent", async () => {
+	// Arrange
+	current = { ...current, timesteps: [" peak", "peak", "off-peak"] };
+	series = held(1);
+	const { user, dialog } = await openDialog(/^Snapshots 3 snapshots/);
+	const to = dialog.getByLabelText("To (inclusive)");
+
+	// Act
+	await user.clear(to);
+	await user.type(to, "peak");
+
+	// Assert
+	expect(
+		dialog.getByText(
+			"“ peak” has spaces at either end, so a slice cannot keep it. Choose a range without it.",
+		),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+
+	// Act
+	const from = dialog.getByLabelText("From");
+	await user.clear(from);
+	await user.type(from, "peak");
+	await user.clear(to);
+	await user.type(to, "off-peak");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	expect(sliced[0]?.body.keep).toEqual(["peak", "off-peak"]);
+});
+
+test("a version retired before its series are read shows Reload, which reads the network again", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			indexReads += 1;
+			if (new URL(request.url).searchParams.get("version") === "v2")
+				throw problem(404, "/problems/version-not-found", "No such version.");
+			return { version_id: "v9", series: {} };
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+
+	// Assert
+	const alert = await dialog.findByRole("alert");
+	expect(alert).toHaveTextContent("zonal changed since you opened it.");
+	expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+
+	// Act
+	current = { ...current, version_id: "v9" };
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await dialog.findByRole("button", { name: "Save time axis" }),
+	).toBeInTheDocument();
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("a version retired while Reload reads its series keeps the stale notice and Reload", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v9")
+				throw problem(404, "/problems/version-not-found", "No such version.");
+			return { version_id: "v2", series: {} };
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const alert = await dialog.findByRole("alert");
+	current = { ...current, version_id: "v9" };
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	await waitFor(() => expect(networkReads).toBeGreaterThan(1));
+	await waitFor(() =>
+		expect(dialog.getByRole("alert")).toHaveTextContent(
+			/^zonal changed since you opened it\.Reload$/,
+		),
+	);
+});
+
+test("Reload after the network is deleted draws Not found", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const alert = await dialog.findByRole("alert");
+	server.use(
+		getGetNetworkMockHandler(() => {
+			throw problem(404, "/problems/network-not-found", "No such network.");
+		}),
+	);
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});

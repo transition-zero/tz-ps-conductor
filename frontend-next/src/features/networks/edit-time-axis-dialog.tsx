@@ -207,7 +207,9 @@ function EditTimeAxis({
 			});
 			freshSeries = await readSeries(fresh.version_id ?? undefined);
 		} catch (error) {
-			if (!isApiNotFound(error))
+			if (problemOf(error)?.type === "/problems/version-not-found")
+				setRefusal({ stale: true });
+			else if (!isApiNotFound(error))
 				setRefusal({
 					stale: true,
 					detail:
@@ -225,6 +227,14 @@ function EditTimeAxis({
 		});
 	};
 
+	// The file-backed warehouse keeps only the latest version, so a version retired since
+	// the dialog opened answers its series read with 404 version-not-found.
+	const retired =
+		series === undefined &&
+		problemOf(index.error)?.type === "/problems/version-not-found";
+	const shownRefusal: Refusal | undefined =
+		refusal ?? (retired ? { stale: true } : undefined);
+
 	const formProps: FormProps = {
 		network,
 		version,
@@ -239,17 +249,17 @@ function EditTimeAxis({
 			<DialogHeader>
 				<DialogTitle>{t`Edit time axis`}</DialogTitle>
 			</DialogHeader>
-			{refusal !== undefined && (
+			{shownRefusal !== undefined && (
 				<p
 					role="alert"
 					className="flex flex-wrap items-center gap-x-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
 				>
-					{refusal.stale
-						? [t`${name} changed since you opened it.`, refusal.detail]
+					{shownRefusal.stale
+						? [t`${name} changed since you opened it.`, shownRefusal.detail]
 								.filter(Boolean)
 								.join(" ")
-						: refusal.detail}
-					{refusal.stale && (
+						: shownRefusal.detail}
+					{shownRefusal.stale && (
 						<Button
 							variant="link"
 							size="xs"
@@ -261,7 +271,7 @@ function EditTimeAxis({
 					)}
 				</p>
 			)}
-			{series === undefined && index.isError ? (
+			{retired ? null : series === undefined && index.isError ? (
 				<ReadFailed error={index.error} onRetry={() => void index.refetch()} />
 			) : series === undefined ? (
 				<Skeleton className="h-40 w-full" />
@@ -473,7 +483,7 @@ function axisLookup(labels: readonly string[]) {
 	});
 	const at = (typed: string) => {
 		const trimmed = typed.trim();
-		const found = exact.get(trimmed);
+		const found = exact.get(typed) ?? exact.get(trimmed);
 		if (found !== undefined) return found;
 		const matches = byTime.get(timestepKey(trimmed)) ?? [];
 		return matches.length === 1 ? matches[0] : undefined;
@@ -549,6 +559,13 @@ function SliceForm({
 		from !== undefined && to !== undefined && to >= from
 			? to - from + 1
 			: undefined;
+	// The slice API refuses a kept label with spaces at either end.
+	const unkeepable =
+		kept === undefined
+			? undefined
+			: labels
+					.slice(from, (to ?? 0) + 1)
+					.find((label) => label.trim() !== label);
 
 	const picker = (
 		field: "from" | "to",
@@ -609,9 +626,18 @@ function SliceForm({
 							: t`Keeps ${i18n.number(kept)} of ${plural(labels.length, { one: "# snapshot", other: "# snapshots" })} and cuts ${plural(seriesTotal, { one: "the # series", other: "all # series" })} to match, in one version. The network will need to be run again.`}
 				</p>
 			)}
+			{unkeepable !== undefined && (
+				<p className="text-destructive">
+					{t`“${unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it.`}
+				</p>
+			)}
 			<Footer
 				submitting={submitting}
-				disabled={kept === undefined || kept === labels.length}
+				disabled={
+					kept === undefined ||
+					kept === labels.length ||
+					unkeepable !== undefined
+				}
 				label={t`Slice to range`}
 				onCancel={onDone}
 			/>

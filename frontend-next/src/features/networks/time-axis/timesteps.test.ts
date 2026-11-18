@@ -135,3 +135,11 @@ test.each([
 		expect(result).toBe(same);
 	},
 );
+
+test("labels are matched by their text groups, so a date no calendar holds matches its other spelling", () => {
+	// Act
+	const result = isSameTimestep("2030-02-30T00:00:00", "2030-02-30 00:00");
+
+	// Assert
+	expect(result).toBe(true);
+});
