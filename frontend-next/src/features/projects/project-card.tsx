@@ -20,7 +20,7 @@ export function ProjectCard({ project }: { project: Project }) {
 				<span className="truncate pe-8 text-base font-medium">
 					{project.name}
 				</span>
-				<span className="text-xs text-muted-foreground">
+				<span className="text-sm text-muted-foreground">
 					{t`${plural(count, { one: "# network", other: "# networks" })} · Updated ${updated}`}
 				</span>
 			</Link>
