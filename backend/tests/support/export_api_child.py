@@ -1,7 +1,7 @@
 """Child process for the test that the API process never imports a framework's library: it
 serves the app in this process, imports a network, exports it through the API, downloads the
 file, and prints the size of the file and the framework libraries it imported. It reads its
-storage from the inherited ``TZ_PS_COMPOSER_CONFIG``.
+storage from the inherited ``TZ_PS_CONDUCTOR_CONFIG``.
 
 Run from backend/: python -m tests.support.export_api_child <network file>
 """

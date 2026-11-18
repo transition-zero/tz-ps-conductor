@@ -1,4 +1,4 @@
-"""``TZ_PS_COMPOSER_CONFIG`` holds either JSON or a path to a JSON file. Unset,
+"""``TZ_PS_CONDUCTOR_CONFIG`` holds either JSON or a path to a JSON file. Unset,
 ``~/tz-ps-composer/config.json`` is read when it exists, otherwise every package falls
 back to its own defaults. Individual environment variables do not override it: a
 deployment ships its own config.
@@ -86,11 +86,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
+ENV_VAR = "TZ_PS_CONDUCTOR_CONFIG"
 DEFAULT_CONFIG_DIRECTORY = "~/tz-ps-composer"
 DEFAULT_CONFIG_FILENAME = "config.json"
 LOG_DIRECTORY = "logs"
-LOG_FILENAME = "tz-ps-composer.log"
+LOG_FILENAME = "tz-ps-conductor.log"
 # Delete once no deployment still ships a config predating the `storage` rename.
 REPLACED_KEY = "warehouse"
 REPLACEMENT_KEY = "storage"

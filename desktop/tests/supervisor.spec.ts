@@ -226,7 +226,7 @@ test("fails at once with the backend's reason when it refuses its configuration"
 	const [error] = recorded.failed;
 	expect(error).toBeInstanceOf(BackendStartError);
 	expect(error?.message).toBe(
-		"--port cannot be used while TZ_PS_COMPOSER_CONFIG is set",
+		"--port cannot be used while TZ_PS_CONDUCTOR_CONFIG is set",
 	);
 	expect(recorded.crashed).toEqual([]);
 	expect(events().filter((line) => line.startsWith("start"))).toHaveLength(1);
@@ -473,7 +473,7 @@ test("gives the backend's last error line as a trial start's reason", async () =
 
 	// Assert
 	expect(result.outcome === "refused" && result.error.message).toBe(
-		"--port cannot be used while TZ_PS_COMPOSER_CONFIG is set",
+		"--port cannot be used while TZ_PS_CONDUCTOR_CONFIG is set",
 	);
 });
 

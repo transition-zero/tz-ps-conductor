@@ -56,8 +56,8 @@ RUN if [ "$DATABASE" = git ]; then \
         && git config --system --add safe.directory '/data/*'; \
     fi
 # A fixed UID, so a host folder mounted at /data can be given to it (chown 10001).
-RUN groupadd --system --gid 10001 composer \
-    && useradd --system --uid 10001 --gid 10001 --create-home composer \
+RUN groupadd --system --gid 10001 conductor \
+    && useradd --system --uid 10001 --gid 10001 --create-home conductor \
     && mkdir /data \
     && chown 10001:10001 /data
 COPY --from=wheel /src/backend/build/release/dist/ /tmp/dist/
@@ -67,7 +67,7 @@ RUN extra=""; \
     pip install --no-cache-dir --disable-pip-version-check "$(ls /tmp/dist/*.whl)$extra" \
     && rm -rf /tmp/dist
 COPY deploy /app/deploy
-ENV TZ_PS_COMPOSER_CONFIG=/app/deploy/config.${DATABASE}.json \
+ENV TZ_PS_CONDUCTOR_CONFIG=/app/deploy/config.${DATABASE}.json \
     PYTHONUNBUFFERED=1
 VOLUME ["/data"]
 USER 10001:10001

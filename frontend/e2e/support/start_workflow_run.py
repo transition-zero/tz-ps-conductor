@@ -1,4 +1,4 @@
-"""Starts the workflow of milestone 1 in the storage that TZ_PS_COMPOSER_CONFIG names,
+"""Starts the workflow of milestone 1 in the storage that TZ_PS_CONDUCTOR_CONFIG names,
 prints the run id as soon as the run is recorded, and ends when the run ends. With
 --hold-first-solve, the first solve waits until stdin closes."""
 

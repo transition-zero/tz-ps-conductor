@@ -202,7 +202,7 @@ test("the log folder is the folder of a log file the document names", () => {
 	// Arrange
 	writeDefaultConfig({
 		storage: { root_path: "~/elsewhere" },
-		logging: { file: { path: "~/logs/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "~/logs/conductor.log", level: "DEBUG" } },
 	});
 
 	// Act
@@ -249,7 +249,7 @@ test("the log folder of a relative log file path is under the storage folder", (
 	// Arrange
 	writeDefaultConfig({
 		storage: { root_path: "~/elsewhere" },
-		logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "diagnostics/conductor.log", level: "DEBUG" } },
 	});
 
 	// Act

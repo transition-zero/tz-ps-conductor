@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(
 # Stands in for uv: records each call's arguments and the config it would serve with.
 _FAKE_UV = """#!/bin/sh
 echo "$*" >> "$FAKE_CALLS"
-echo "$TZ_PS_COMPOSER_CONFIG" > "$FAKE_CONFIG"
+echo "$TZ_PS_CONDUCTOR_CONFIG" > "$FAKE_CONFIG"
 """
 
 
@@ -99,7 +99,7 @@ def test_serve_keeps_a_config_the_caller_set(tmp_path: Path) -> None:
 
     # Act
     run = _run_serve(
-        tmp_path, {"DATABASE": "postgresql", "TZ_PS_COMPOSER_CONFIG": json.dumps(config)}
+        tmp_path, {"DATABASE": "postgresql", "TZ_PS_CONDUCTOR_CONFIG": json.dumps(config)}
     )
 
     # Assert

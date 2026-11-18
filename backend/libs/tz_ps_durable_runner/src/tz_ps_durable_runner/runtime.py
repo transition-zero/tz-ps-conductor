@@ -6,16 +6,19 @@ something the composition root can hold an instance of.
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import logging
 import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, NoReturn, Protocol, override
 
-from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
+import sqlalchemy as sa
+from dbos import DBOS, DBOSClient, DBOSConfig, Queue, WorkflowStatusString
+from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
     ExportOutcome,
@@ -61,7 +64,13 @@ from tz_ps_durable_runner.takeover import TakeOver, TakeOverLoop
 
 logger = logging.getLogger(__name__)
 
-APP_NAME = "tz-ps-composer"
+APP_NAME = "tz-ps-conductor"
+# A root last run before the rename to Conductor holds DBOS rows of this name, and DBOS
+# refuses to register a queue another name owns, so a start renames them first.
+FORMER_APP_NAME = "tz-ps-composer"
+# Every process that starts on one PostgreSQL database renames and launches under this
+# advisory lock. Any constant nothing else takes on that database.
+RENAME_LOCK_KEY = 2_221_226
 QUEUE_NAME = "tz-ps-solve"
 # Its own queue, so imports never wait behind a long solve for a worker slot.
 IMPORT_QUEUE_NAME = "tz-ps-import"
@@ -102,7 +111,9 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 22: export_durably joins, which a process on 21 has not registered.
 # 23: export_durably's mark-running step answers the export's status, and its write step
 #     answers None for a cancel, where a process on 22 recorded neither.
-APPLICATION_VERSION = "23"
+# 24: APP_NAME becomes tz-ps-conductor. DBOS keeps a version name for one application, and
+#     a process on 23 registers its queues under tz-ps-composer.
+APPLICATION_VERSION = "24"
 
 _SUFFIX_LENGTH = 8
 
@@ -118,6 +129,16 @@ _NOTIFICATION_POLL_SECONDS = 0.05
 
 # The shortest time between two checks of the import queue for new work; DBOS's default is 1.0.
 _IMPORT_QUEUE_POLL_SECONDS = 0.1
+
+# Every table DBOS's rename moves rows of; the rename ends with the step outputs, so a start
+# after one that stopped part way finds rows of the former name there.
+_RENAMED_TABLES: Final = (
+    "workflow_status",
+    "queues",
+    "workflow_schedules",
+    "application_versions",
+    "operation_outputs",
+)
 
 # The name dbos._logger.init_logger gives the handler.
 _DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
@@ -230,9 +251,15 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # The first beat comes before any run this process owns, or another process could
     # read the run's owner as stopped.
     runtime.heartbeats.record_beat(executor_id, time.time())
-    DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
-    DBOS.listen_queues(_list_listened_queues(runtime, executor_id))
-    DBOS.launch()
+    engine = _build_system_database_engine(runtime.system_database_url)
+    try:
+        with _open_rename_lock(engine):
+            _rename_former_application(engine)
+            DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
+            DBOS.listen_queues(_list_listened_queues(runtime, executor_id))
+            DBOS.launch()
+    finally:
+        engine.dispose()
     _remove_the_dbos_console_handler()
     # register_queue refuses to run on a thread with a running event loop.
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
@@ -240,6 +267,58 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
         pool.submit(_save_schedules, runtime.scheduled_jobs).result()
     _take_over_loop = TakeOverLoop(_build_take_over, runtime.config.heartbeat_seconds)
     _take_over_loop.start()
+
+
+def _build_system_database_engine(system_database_url: str) -> sa.Engine:
+    url = sa.make_url(system_database_url)
+    if url.get_backend_name() == "postgresql":
+        # The driver DBOS connects through.
+        url = url.set(drivername="postgresql+psycopg")
+    return sa.create_engine(url, poolclass=NullPool)
+
+
+@contextlib.contextmanager
+def _open_rename_lock(engine: sa.Engine) -> Iterator[None]:
+    """SQLite takes none: its system database is under the storage root, which the root
+    lock gives to one process."""
+    if engine.dialect.name != "postgresql":
+        yield
+        return
+    # A session lock, released when NullPool closes the connection, a crash included.
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        connection.execute(sa.select(sa.func.pg_advisory_lock(RENAME_LOCK_KEY)))
+        yield
+
+
+def _rename_former_application(engine: sa.Engine) -> None:
+    if not _holds_former_rows(engine):
+        return
+    client = DBOSClient(system_database_engine=engine)
+    try:
+        moved = client.rename_application(FORMER_APP_NAME, APP_NAME)
+    finally:
+        client.destroy()
+    logger.info(
+        "moved the durable runner's rows from %r to %r: %s", FORMER_APP_NAME, APP_NAME, moved
+    )
+
+
+def _holds_former_rows(engine: sa.Engine) -> bool:
+    """False for a database DBOS has not created, or one from before DBOS named owners."""
+    schema = "dbos" if engine.dialect.name == "postgresql" else None
+    inspector = sa.inspect(engine)
+    with engine.connect() as connection:
+        for name in _RENAMED_TABLES:
+            if not inspector.has_table(name, schema=schema):
+                continue
+            columns = {column["name"] for column in inspector.get_columns(name, schema=schema)}
+            if "application_name" not in columns:
+                continue
+            table = sa.table(name, sa.column("application_name"), schema=schema)
+            former = sa.select(sa.literal(1)).where(table.c.application_name == FORMER_APP_NAME)
+            if connection.execute(former.limit(1)).first() is not None:
+                return True
+    return False
 
 
 def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:

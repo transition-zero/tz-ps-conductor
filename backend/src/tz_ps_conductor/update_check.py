@@ -24,7 +24,7 @@ REPOSITORY = "transition-zero/tz-ps-composer"
 RELEASES_PATH = f"repos/{REPOSITORY}/releases?per_page=100"
 RELEASES_URL = f"https://api.github.com/{RELEASES_PATH}"
 GH_EXECUTABLE = "gh"
-CHECK_RELEASES_ENV_VAR = "TZ_PS_COMPOSER_CHECK_RELEASES"
+CHECK_RELEASES_ENV_VAR = "TZ_PS_CONDUCTOR_CHECK_RELEASES"
 
 LOOKUP_TIMEOUT_SECONDS = 3.0
 FOUND_CACHE_SECONDS = 60 * 60
@@ -49,7 +49,7 @@ class UpdatesConfig(Config):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     check_releases: bool = True
-    """False means no lookup ever runs. `TZ_PS_COMPOSER_CHECK_RELEASES`, when set, replaces
+    """False means no lookup ever runs. `TZ_PS_CONDUCTOR_CHECK_RELEASES`, when set, replaces
     it, so a launcher can switch the check without editing the document."""
 
     @model_validator(mode="before")

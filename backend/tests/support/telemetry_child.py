@@ -183,7 +183,7 @@ def main(manifest_path: Path, result_path: Path) -> None:
         # Fails fast on a harness bug, using the same model the real process validates
         # its config against.
         TelemetryConfig.model_validate(telemetry_section)
-    os.environ["TZ_PS_COMPOSER_CONFIG"] = json.dumps(manifest["config"])
+    os.environ["TZ_PS_CONDUCTOR_CONFIG"] = json.dumps(manifest["config"])
     for key, value in manifest["env"].items():
         os.environ[key] = value
     for signal in manifest["foreign_providers"]:

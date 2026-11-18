@@ -11,13 +11,16 @@ fi
 cd "$(dirname "$0")/.."
 
 data="${data:-$PWD/.context/postgres}"
-network=composer-net
-database=composer-db
+network=conductor-net
+database=conductor-db
 image=tz-ps-conductor:postgresql
+volume=conductor-data
+# The script named its volume this before the rename to Conductor.
+former_volume=composer-data
 # The test suite's embedded-postgres is 18, and from 18 the image keeps its files under
 # /var/lib/postgresql/<major>, so a mount at the older /var/lib/postgresql/data fails.
 postgres_image=postgres:18
-password="${POSTGRES_PASSWORD:-composer}"
+password="${POSTGRES_PASSWORD:-conductor}"
 readiness_attempts=60
 
 main() {
@@ -32,11 +35,18 @@ main() {
 }
 
 start() {
+  log_former_volume
   start_network
   start_database
   wait_for_database
   docker build --build-arg DATABASE=postgresql -t "$image" "$PWD"
   serve_app
+}
+
+log_former_volume() {
+  if docker volume inspect "$former_volume" >/dev/null 2>&1 && ! docker volume inspect "$volume" >/dev/null 2>&1; then
+    echo "$volume replaces $former_volume; to keep its data, first run: docker run --rm -v $former_volume:/from -v $volume:/to alpine cp -a /from/. /to/" >&2
+  fi
 }
 
 start_network() {
@@ -52,7 +62,7 @@ start_database() {
     return
   fi
   docker run -d --name "$database" --network "$network" \
-    -e POSTGRES_USER=composer -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=composer \
+    -e POSTGRES_USER=conductor -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=conductor \
     -v "$data:/var/lib/postgresql" "$postgres_image" >/dev/null
 }
 
@@ -60,7 +70,7 @@ start_database() {
 wait_for_database() {
   local attempt
   for ((attempt = 1; attempt <= readiness_attempts; attempt++)); do
-    if docker exec "$database" pg_isready -q -h 127.0.0.1 -U composer -d composer; then
+    if docker exec "$database" pg_isready -q -h 127.0.0.1 -U conductor -d conductor; then
       return
     fi
     sleep 1
@@ -70,10 +80,10 @@ wait_for_database() {
 }
 
 serve_app() {
-  local url="postgresql+asyncpg://composer@$database:5432/composer"
+  local url="postgresql+asyncpg://conductor@$database:5432/conductor"
   local config="{\"storage\": {\"kind\": \"local\", \"root_path\": \"/data\", \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_settings\": {\"url\": \"$url\"}}, \"http_server\": {\"host\": \"0.0.0.0\", \"port\": 8080}}"
-  exec docker run --rm --name composer-app --network "$network" -p 8080:8080 \
-    -v composer-data:/data -e PGPASSWORD="$password" -e TZ_PS_COMPOSER_CONFIG="$config" "$image"
+  exec docker run --rm --name conductor-app --network "$network" -p 8080:8080 \
+    -v "$volume:/data" -e PGPASSWORD="$password" -e TZ_PS_CONDUCTOR_CONFIG="$config" "$image"
 }
 
 stop() {
