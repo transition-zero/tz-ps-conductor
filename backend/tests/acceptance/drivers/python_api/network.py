@@ -226,6 +226,7 @@ class PythonNetworkDriver:
 
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()
+        self._comparison = None
         try:
             self._comparison = self._get_project().compare_versions(
                 self._name, self._choose_version(from_version), self._choose_version(to_version)

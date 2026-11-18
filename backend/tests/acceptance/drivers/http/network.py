@@ -161,6 +161,7 @@ class HttpNetworkDriver(HttpDriver):
 
     def slice(self, keep: Sequence[str]) -> None:
         self._start_action()
+        self._slice_warnings = []
         response = self._send(
             "POST",
             f"{self._network_path()}/timesteps:slice",
@@ -203,6 +204,7 @@ class HttpNetworkDriver(HttpDriver):
 
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()
+        self._comparison = None
         response = self._send(
             "GET",
             f"{self._network_path()}/versions:compare",
