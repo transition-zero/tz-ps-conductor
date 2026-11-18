@@ -21,13 +21,21 @@ Feature: A modeller chooses how a run is solved
     And the run keeps no solve options
 
   Scenario: A run that leaves assign_all_duals unchosen reports the dual of a generator's limit
-    Given a project with the "single-snapshot dispatch" network
+    Given a project with an empty network
+    And the network holds bus "zone_1"
+    And the network holds generator "gas" on bus "zone_1"
+    And the network holds load "demand" on bus "zone_1"
+    And the network's load "demand" demands 30
     When the modeller submits a run
     Then the run succeeds
     And the run reports "mu_upper" for generator "gas"
 
   Scenario: A run that turns assign_all_duals off reports no dual of a generator's limit
-    Given a project with the "single-snapshot dispatch" network
+    Given a project with an empty network
+    And the network holds bus "zone_1"
+    And the network holds generator "gas" on bus "zone_1"
+    And the network holds load "demand" on bus "zone_1"
+    And the network's load "demand" demands 30
     When the modeller submits a run with solve option "assign_all_duals" set to false
     Then the run succeeds
     And the run reports no "mu_upper" for any generator
