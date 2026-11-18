@@ -17,6 +17,7 @@ import {
 	PageHeaderTitle,
 	PageSection,
 } from "#/ui/components/page-header";
+import { DraftVersionBanner } from "./draft-version-banner";
 import { stepListQueryOptions } from "./step-list";
 import { StepPalette } from "./step-palette";
 import {
@@ -47,7 +48,15 @@ export const NEW_WORKFLOW = "new";
 const NO_SAVE =
 	"The editor keeps this workflow in the browser alone. Saving it to the project needs the workflow store of milestone 4.";
 
-export function WorkflowEditorPage({ project }: { project: string }) {
+export function WorkflowEditorPage({
+	project,
+	currentVersionId,
+}: {
+	project: string;
+	// The version the stored workflow is at. The new-workflow route has none, so the
+	// banner stays silent there; #1993's route for a stored workflow fills it.
+	currentVersionId?: string;
+}) {
 	const draft =
 		useWorkflowDraft(project, NEW_WORKFLOW) ?? buildEmptyDraft(NEW_WORKFLOW);
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
@@ -79,6 +88,15 @@ export function WorkflowEditorPage({ project }: { project: string }) {
 				</PageHeaderHeading>
 			</PageHeader>
 			<PageBody>
+				<DraftVersionBanner
+					draftVersionId={draft.baseVersionId}
+					currentVersionId={currentVersionId}
+					onKeep={() => change({ ...draft, baseVersionId: currentVersionId })}
+					onDiscard={() => {
+						writeWorkflowDraft(project, NEW_WORKFLOW, undefined);
+						setSelectedId(undefined);
+					}}
+				/>
 				<Alert>
 					<AlertDescription>{NO_SAVE}</AlertDescription>
 				</Alert>
