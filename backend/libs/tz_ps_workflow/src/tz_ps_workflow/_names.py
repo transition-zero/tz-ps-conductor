@@ -24,6 +24,11 @@ _PREVIOUS_PREFIX: Final = "previous_"
 # names could not be given. A keyword added to either call belongs here too.
 _RUN_KEYWORDS: Final = frozenset({"project", "solve_params", "idempotency_key", "up_to"})
 
+# The names the editor's own routes take under /projects/{project}/workflows/, so a
+# workflow of one of these names is one the editor can never open. A route added there
+# belongs here too.
+_EDITOR_ROUTE_NAMES: Final = frozenset({"new"})
+
 _OUTPUT_SUFFIX: Final = "_output"
 _PASS_SUFFIX: Final = "_pass"
 _HYPHENATED: Final = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
@@ -33,6 +38,10 @@ _UNDERSCORED: Final = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 def validate_workflow_name(name: str) -> str:
     _validate_pattern("workflow name", name, _HYPHENATED, "raise-gas")
     _validate_not_keyword("workflow name", name, build_python_name(name))
+    if name in _EDITOR_ROUTE_NAMES:
+        raise ReservedNameError(
+            f"the workflow name {name!r} is kept for the editor's own route; choose another name"
+        )
     return name
 
 
