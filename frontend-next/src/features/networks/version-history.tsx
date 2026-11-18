@@ -48,22 +48,22 @@ const MARK: Record<NetworkVersionStatus, string> = {
 
 function Rail({
 	status,
-	current,
+	shown,
 	top,
 	bottom,
 }: {
 	status: NetworkVersionStatus;
-	current: boolean;
+	shown: boolean;
 	top: boolean;
 	bottom: boolean;
 }) {
 	const { t } = useLingui();
 	const word = useNetworkStatusLabels()[status];
-	const cut = current ? 8 : 0;
+	const cut = shown ? 8 : 0;
 	return (
 		<svg
 			role="img"
-			aria-label={current ? t`${word}, current version` : word}
+			aria-label={shown ? t`${word}, version shown` : word}
 			width={30}
 			height={36}
 			viewBox="0 0 30 36"
@@ -96,7 +96,7 @@ function Rail({
 				strokeWidth={1.25}
 				className={MARK[status]}
 			/>
-			{current && (
+			{shown && (
 				<circle
 					cx={15}
 					cy={18}
@@ -117,13 +117,13 @@ function isToday(date: Date) {
 function VersionRow({
 	version,
 	link,
-	current,
+	shown,
 	top,
 	bottom,
 }: {
 	version: NetworkVersion;
 	link: LinkOptions;
-	current: boolean;
+	shown: boolean;
 	top: boolean;
 	bottom: boolean;
 }) {
@@ -137,7 +137,7 @@ function VersionRow({
 			>
 				<Rail
 					status={version.status ?? "not_run"}
-					current={current}
+					shown={shown}
 					top={top}
 					bottom={bottom}
 				/>
@@ -215,7 +215,7 @@ export function VersionHistory({
 	const viewed = items.findIndex((item) => item.version_id === version);
 	const start = viewed === -1 ? items.length - NEWEST : viewed - AROUND;
 	const end = viewed === -1 ? items.length : viewed + AROUND + 1;
-	const shown = items.slice(Math.max(start, 0), end).reverse();
+	const rows = items.slice(Math.max(start, 0), end).reverse();
 	const newerHidden = end < items.length;
 	const olderHidden = start > 0;
 	const copiedFrom = items[0]?.copied_from;
@@ -257,15 +257,17 @@ export function VersionHistory({
 				<>
 					{copiedFrom && <CopiedFromLine source={copiedFrom} />}
 					<ol aria-label={t`Newest versions`} className="flex flex-col py-1">
-						{shown.map((version, index) => {
-							const current = version.version_id === latest.data?.version_id;
+						{rows.map((row, index) => {
+							const current = row.version_id === latest.data?.version_id;
 							return (
 								<VersionRow
-									key={version.version_id}
-									version={version}
-									current={current}
+									key={row.version_id}
+									version={row}
+									shown={
+										version === undefined ? current : row.version_id === version
+									}
 									top={index > 0 || newerHidden}
-									bottom={index < shown.length - 1 || olderHidden}
+									bottom={index < rows.length - 1 || olderHidden}
 									link={
 										current
 											? linkOptions({
@@ -278,7 +280,7 @@ export function VersionHistory({
 													params: {
 														project,
 														name,
-														version: version.version_id,
+														version: row.version_id,
 													},
 													activeOptions: { exact: true },
 												})
@@ -289,7 +291,7 @@ export function VersionHistory({
 					</ol>
 					<CardFooter className="py-1.5 text-sm">
 						<span className="min-w-0 flex-1 truncate">
-							<Count total={items.length} shown={shown.length} />
+							<Count total={items.length} shown={rows.length} />
 						</span>
 					</CardFooter>
 				</>

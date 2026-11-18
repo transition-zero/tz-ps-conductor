@@ -239,8 +239,8 @@ msgid "{word} on v{0}"
 msgstr "{word} on v{0}"
 
 #: src/features/networks/version-history.tsx
-msgid "{word}, current version"
-msgstr "{word}, current version"
+msgid "{word}, version shown"
+msgstr "{word}, version shown"
 
 #. placeholder {0}: i18n.number(more)
 #: src/features/networks/edit-time-axis-dialog.tsx

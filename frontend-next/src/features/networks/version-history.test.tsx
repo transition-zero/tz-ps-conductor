@@ -198,7 +198,7 @@ test("a server without history has no Version history card", async () => {
 	);
 });
 
-test("each row is marked by its version's status, and the current one is ringed", async () => {
+test("each row is marked by its version's status, and on the Overview the current one is ringed as shown", async () => {
 	// Arrange
 	versions = [
 		...upTo(4),
@@ -212,7 +212,7 @@ test("each row is marked by its version's status, and the current one is ringed"
 
 	// Assert
 	expect((await rows()).map(markOf)).toEqual([
-		"Not run, current version",
+		"Not run, version shown",
 		"Succeeded",
 		"Failed",
 	]);
@@ -288,24 +288,45 @@ test("on an earlier version, Open history goes to History marking the version be
 	).toHaveAttribute("href", `${NETWORK}/versions?version=v6`);
 });
 
-for (const [where, at] of [
-	["the Overview", NETWORK],
-	["an earlier version", `${NETWORK}/versions/v5`],
-] as const)
-	test(`on ${where}, the network's current version is ringed and opens the network, even when a newer one exists`, async () => {
-		// Arrange
-		versions = [...upTo(5), version(6, "not_run"), version(7, "succeeded")];
-		current = { ...current, version_id: "v6" };
+test("on the Overview, the network's current version is ringed and opens the network, even when a newer one exists", async () => {
+	// Arrange
+	versions = [...upTo(5), version(6, "not_run"), version(7, "succeeded")];
+	current = { ...current, version_id: "v6" };
 
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const [newest, edited] = await rows();
+	expect(markOf(newest as HTMLElement)).toBe("Succeeded");
+	expect(markOf(edited as HTMLElement)).toBe("Not run, version shown");
+	expect(linkOf(newest)).toBe(`${NETWORK}/versions/v7`);
+	expect(linkOf(edited)).toBe(NETWORK);
+});
+
+for (const [shown, newest] of [
+	["v4", `${NETWORK}/versions/v6`],
+	["v5", NETWORK],
+] as const)
+	test(`on ${shown}, the ring and "version shown" are on ${shown}'s row, and not on v7, the current version`, async () => {
 		// Act
-		await renderWithRouter({ initialLocation: at });
+		await renderWithRouter({ initialLocation: `${NETWORK}/versions/${shown}` });
 
 		// Assert
-		const [newest, edited] = await rows();
-		expect(markOf(newest as HTMLElement)).toBe("Succeeded");
-		expect(markOf(edited as HTMLElement)).toBe("Not run, current version");
-		expect(linkOf(newest)).toBe(`${NETWORK}/versions/v7`);
-		expect(linkOf(edited)).toBe(NETWORK);
+		const items = await rows();
+		expect(items.map(markOf)).toEqual([
+			"Not run",
+			"Not run",
+			"Not run, version shown",
+			"Not run",
+			"Not run",
+		]);
+		const ringed = items[2] as HTMLElement;
+		expect(within(ringed).getByText(shown)).toBeVisible();
+		expect(ringed.querySelector("a")?.getAttribute("aria-current")).toBe(
+			"page",
+		);
+		expect(linkOf(items[0])).toBe(newest);
 	});
 
 test("on an earlier version only its own row is the current page", async () => {
