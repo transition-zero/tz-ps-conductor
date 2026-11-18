@@ -57,6 +57,7 @@ import {
 	buildStepNode,
 	changeNode,
 	findNode,
+	orderNodes,
 	removeNode,
 	setChanges,
 	setFinishedWhen,
@@ -234,8 +235,9 @@ export function WorkflowEditorPage({
 					<RunWorkflowDialog
 						project={project}
 						name={name}
-						variables={draft.workflow.variables}
+						variables={stored.data?.workflow?.variables ?? []}
 						stepKeys={listStepKeys(stored.data?.workflow ?? undefined)}
+						isDraftChanged={isChanged(draft.workflow, stored.data?.workflow)}
 						earlierRun={runRead.data}
 						open={isRunOpen}
 						onOpenChange={setRunOpen}
@@ -354,6 +356,11 @@ export function WorkflowEditorPage({
 												...draft,
 												layout: { ...draft.layout, [id]: place },
 											})
+										}
+										onOrder={(parentId, orderedIds) =>
+											changeForm(
+												orderNodes(draft.workflow, parentId, orderedIds),
+											)
 										}
 									/>
 								</div>
@@ -506,6 +513,7 @@ function EditorGraph({
 	selectedId,
 	onSelect,
 	onMove,
+	onOrder,
 }: {
 	draft: WorkflowDraft;
 	descriptions: Record<string, WorkflowStepDescription>;
@@ -515,6 +523,7 @@ function EditorGraph({
 	selectedId: string | undefined;
 	onSelect: (id: string | undefined) => void;
 	onMove: (id: string, place: FlowPlace) => void;
+	onOrder: (parentId: string | undefined, orderedIds: string[]) => void;
 }) {
 	const { items, links } = useMemo(
 		() =>
@@ -538,6 +547,7 @@ function EditorGraph({
 				places: draft.layout,
 				selectedId,
 				onMove,
+				onOrder,
 				onSelect,
 			}}
 		/>
