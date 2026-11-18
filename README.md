@@ -269,7 +269,7 @@ from a subproject or with `make -C <subproject> <target>`:
 | Command | Description |
 | --- | --- |
 | `make install` | Set up both subprojects, hook included. |
-| `make dev` | Run both dev servers, with PyPSA only. `make dev CALLIOPE=1` also installs the Calliope framework. |
+| `make dev` | Run both dev servers, with PyPSA only. `make dev CALLIOPE=1` also installs the Calliope framework. `make dev TZ_HIGHSPY=1` also installs the private `tz-highspy` build. |
 | `make lint` | Run all pre-commit hooks over the repo. |
 | `make test` | Run both test suites. |
 | `make check` | `lint`, `test`, and the frontend's `typecheck` and `build`. |
@@ -314,8 +314,9 @@ again on the same storage. Without a mount, Docker makes an anonymous volume, wh
 and its API on one port (`tz-ps-conductor serve`). Set `TZ_PS_CONDUCTOR_MODE=api` to serve
 the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
 example behind a frontend hosted elsewhere. A frontend on another origin also needs that
-origin in `http_server.allowed_origins`, so pass a config that names it. Any other value
-of `TZ_PS_CONDUCTOR_MODE` stops the container before it seeds or serves.
+origin in `http_server.allowed_origins`, so pass a config that names it. An unset or empty
+`TZ_PS_CONDUCTOR_MODE` is `app`, which serves both, and a value other than `app` or `api`
+stops the container before it seeds or serves.
 
 It builds the frontend, assembles the release wheel as `make -C backend release` does
 (versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs

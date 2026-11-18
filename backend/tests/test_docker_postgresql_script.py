@@ -17,7 +17,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Stands in for docker: records each call's arguments, finds only the objects named in
-# FAKE_EXISTING, and reports the database ready unless FAKE_NEVER_READY is set.
+# FAKE_EXISTING, reports the database ready unless FAKE_NEVER_READY is set, and reports a
+# container named in FAKE_GONE gone by the time it is removed.
 _FAKE_DOCKER = f"""#!{sys.executable}
 import json, os, sys
 arguments = sys.argv[1:]
@@ -25,6 +26,9 @@ with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as calls:
     calls.write(json.dumps(arguments) + "\\n")
 if arguments[1:2] == ["inspect"]:
     sys.exit(0 if arguments[-1] in os.environ.get("FAKE_EXISTING", "").split(",") else 1)
+if arguments[:2] == ["rm", "-f"] and arguments[-1] in os.environ.get("FAKE_GONE", "").split(","):
+    sys.stderr.write("Error response from daemon: No such container: " + arguments[-1] + "\\n")
+    sys.exit(1)
 if "pg_isready" in arguments:
     sys.exit(1 if os.environ.get("FAKE_NEVER_READY") else 0)
 """
@@ -202,6 +206,20 @@ def test_stop_removes_the_app_before_its_network(tmp_path: Path) -> None:
     assert run.calls.index(["rm", "-f", "conductor-app"]) < run.calls.index(
         ["network", "rm", "conductor-net"]
     )
+
+
+def test_stop_goes_on_when_the_app_is_gone_before_its_removal(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(
+        tmp_path,
+        {"FAKE_EXISTING": "conductor-net,conductor-app,conductor-db", "FAKE_GONE": "conductor-app"},
+        "stop",
+    )
+
+    # Assert
+    assert run.returncode == 0
+    assert ["rm", "-f", "conductor-db"] in run.calls
+    assert ["network", "rm", "conductor-net"] in run.calls
 
 
 def test_stop_removes_nothing_that_does_not_exist(tmp_path: Path) -> None:

@@ -33,7 +33,7 @@ Common tasks are exposed via the `Makefile`:
 | `make test`        | Run the test suite with pytest. |
 | `make coverage`    | Run the test suite with coverage reporting. |
 | `make maintainability` | Score each source file's maintainability index and fail if any drops below grade A. |
-| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope. |
+| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope. `make serve TZ_HIGHSPY=1` also installs the private `tz-highspy` build. |
 
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
@@ -285,6 +285,14 @@ solved for real. The `calliope` extra brings the Calliope framework, its solver 
 Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn it on, run
 `make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
 `--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
+`make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
+`tz-highspy-extras` from the private registry after that sync. They overwrite the files of
+`highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
+without the variable finds them and reinstalls the locked pair. Any other sync does not: after
+`make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
+--reinstall-package highspy-extras`. uv reads the registry
+with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)
+and a `gcloud auth application-default login`.
 Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 
@@ -428,11 +436,11 @@ unfinished and starts each unfinished import again from its staged file. A Postg
 deployment starts fresh under the new name: nothing is renamed there.
 
 Before the first start, set `TZ_PS_CONDUCTOR_CONFIG` to the value `TZ_PS_COMPOSER_CONFIG`
-held, and check that it still names the same `storage.root_path`. The new release reads
-only the new name: without it, it starts on the default settings, finds none of the old
-networks, rows or staged imports, and reports no error. The old root is left as it was, so
-setting the variable and starting again recovers it. An installation that sets no
-variable, and reads `~/tz-ps-composer/config.json`, needs no change.
+held. The new release reads only the new name. With it unset, the release reads
+`~/tz-ps-composer/config.json` when that file exists, and its defaults otherwise. If what it
+reads selects another root than the old variable did, it finds none of the old networks,
+rows or staged imports there, and reports no error. The old root is left as it was, so
+setting the variable and starting again recovers it.
 
 ### The measures backfill
 

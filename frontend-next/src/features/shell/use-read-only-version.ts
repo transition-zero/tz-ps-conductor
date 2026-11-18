@@ -11,7 +11,5 @@ export function useReadOnlyVersion() {
 		...getGetNetworkVersionQueryOptions(project, name, version ?? ""),
 		enabled: version !== undefined,
 	});
-	return version !== undefined && data
-		? { version_id: data.version_id, version_number: data.version_number }
-		: null;
+	return version !== undefined && data ? data : null;
 }
