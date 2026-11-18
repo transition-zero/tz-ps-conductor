@@ -184,6 +184,7 @@ function BackgroundImport({
 						void navigate({
 							to: "/projects/$project/networks/$name",
 							params: { project: imported.project, name: imported.name },
+							state: (previous) => ({ ...previous, imported }),
 						}),
 				},
 			});
@@ -368,6 +369,7 @@ function ImportNetworkForm({
 					void navigate({
 						to: "/projects/$project/networks/$name",
 						params: { project: imported.project, name: imported.name },
+						state: (previous) => ({ ...previous, imported }),
 					});
 				}}
 				onNameTaken={(imported) => {
