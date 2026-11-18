@@ -124,6 +124,8 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
 | Input series count beside the axis | `network-time-axis.tsx:47` | **Drop** from the panel. The Slice dialog lists the series in the way. |
 | No-axis explanation | `network-time-axis.tsx:47` | **Keep** as Snapshots "Not set", which links to Edit time axis. |
 | "Weightings differ from the spacing" | `time-axis-weightings.tsx:172` | **Keep**, in the weightings dialog (picture 12), not on the panel. |
+| Edit time axis's "Now N steps · first to last" line | `edit-time-axis-dialog.tsx:107` | **Drop.** The design's Edit time axis dialog does not draw it. |
+| Edit time axis's "No input series use the axis" line | `edit-time-axis-dialog.tsx:417` | **Drop.** The design's Edit time axis dialog does not draw it. |
 | "The network has changed since this run" | `latest-run-card.tsx:44` | **Drop.** Last solve's "on v6" beside Version "v8" says it. |
 | Constraint checks (errors and warnings per constraint) | `network-constraints.tsx:123` | **Defer** to the constraint editor epic. |
 | Constraint result figures and binding cells | `constraint-results.tsx:62` | **Defer** to Visualisation. |

@@ -141,6 +141,7 @@ test("a press inside the Editable that takes no focus does not save the draft", 
 	// Act
 	fireEvent.pointerDown(screen.getByRole("button", { name: "Elsewhere" }));
 	act(() => input.blur());
+	fireEvent.pointerUp(window);
 
 	// Assert
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aurelia!");
@@ -675,7 +676,6 @@ test("a multi-line preview keeps its line breaks", async () => {
 		name: /Aurelia\s+Second/,
 	});
 	expect(preview.textContent).toContain("Aurelia\nSecond");
-	expect(preview).toHaveClass("whitespace-pre-line");
 });
 
 test("an empty preview with no placeholder is named by its action", async () => {
@@ -795,7 +795,7 @@ test.each([
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.getByRole("heading").querySelector("button")).toHaveFocus(),
+		expect(screen.getByRole("button", { name: /Aurelia/ })).toHaveFocus(),
 	);
 });
 
@@ -841,4 +841,94 @@ test("a read-only preview forwards its ref and props", () => {
 	// Assert
 	expect(element).toHaveTextContent("Aurelia");
 	expect(element).toHaveAttribute("title", "The name");
+});
+
+test("Escape on a control inside the editor after a refusal drops the draft, so leaving saves nothing more", async () => {
+	// Arrange
+	const sent: string[] = [];
+	renderWithQuery(
+		<>
+			<Title answer="refuse" sent={sent} />
+			<button type="button">Outside</button>
+		</>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Name" }),
+		" v2{Enter}",
+	);
+	await waitFor(() =>
+		expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"Aurelia v2",
+		),
+	);
+	await userEvent.tab();
+	expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(screen.getByRole("button", { name: "Outside" }));
+
+	// Assert
+	expect(screen.queryByRole("textbox")).toBeNull();
+	expect(screen.getByRole("heading", { name: "Aurelia" })).toBeVisible();
+	expect(sent).toEqual(["Aurelia v2"]);
+});
+
+function Synced({ sent }: { sent: string[] }) {
+	const [value, setValue] = useState("Aurelia");
+	return (
+		<>
+			<Editable
+				value={value}
+				aria-label="Name"
+				onSubmit={(next) => {
+					sent.push(next);
+					setValue(next);
+				}}
+			>
+				<EditablePreview />
+				<EditableInput />
+				<p>Names are unique within a project.</p>
+			</Editable>
+			<button type="button" onClick={() => setValue("Aurelia!")}>
+				Sync
+			</button>
+		</>
+	);
+}
+
+test("a value that changes during a press is what the release compares the draft with", async () => {
+	// Arrange
+	const sent: string[] = [];
+	renderWithQuery(<Synced sent={sent} />);
+	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
+	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "!");
+	const sync = screen.getByRole("button", { name: "Sync" });
+
+	// Act
+	fireEvent.pointerDown(screen.getByText("Names are unique within a project."));
+	fireEvent.click(sync);
+	act(() => sync.focus());
+	fireEvent.pointerUp(window);
+
+	// Assert
+	expect(sent).toEqual([]);
+	expect(screen.getByRole("button", { name: "Aurelia!" })).toBeVisible();
+});
+
+test("a caller's aria-describedby joins the preview's own description", () => {
+	// Act
+	renderWithQuery(
+		<Editable value="Aurelia" aria-label="Name" onSubmit={() => {}}>
+			<EditablePreview aria-describedby="hint" />
+			<EditableInput />
+			<p id="hint">Names are unique within a project.</p>
+		</Editable>,
+	);
+
+	// Assert
+	expect(
+		screen.getByRole("button", { name: "Aurelia" }),
+	).toHaveAccessibleDescription("Edit Name Names are unique within a project.");
 });

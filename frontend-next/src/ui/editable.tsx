@@ -18,7 +18,6 @@ type EditableContextValue = {
 	reopened: React.RefObject<boolean>;
 	multiline: React.RefObject<boolean>;
 	start: () => void;
-	cancel: (refocus: boolean) => void;
 	submit: (draft: string, refocus: boolean) => void;
 };
 
@@ -121,6 +120,12 @@ function Editable({
 		}
 	};
 
+	// A press holds its release across renders, and must compare with the value then.
+	const latestSubmit = React.useRef(submit);
+	React.useLayoutEffect(() => {
+		latestSubmit.current = submit;
+	});
+
 	React.useEffect(() => {
 		if (editing) finished.current = false;
 	}, [editing]);
@@ -154,7 +159,6 @@ function Editable({
 		reopened,
 		multiline,
 		start,
-		cancel,
 		submit: (next, refocus) => void submit(next, refocus),
 	};
 
@@ -187,10 +191,18 @@ function Editable({
 									!finished.current &&
 									!rootRef.current?.contains(focus)
 								)
-									void submit(editor.value, false);
+									void latestSubmit.current(editor.value, false);
 							};
 							window.addEventListener("pointerup", release, true);
 							window.addEventListener("pointercancel", release, true);
+						},
+						onKeyDown: (event) => {
+							if (!editing || event.key !== "Escape") return;
+							// Safari reports a composing IME's keys by keyCode 229 alone.
+							if (event.nativeEvent.isComposing || event.keyCode === 229)
+								return;
+							event.preventDefault();
+							cancel(true);
 						},
 						onBlur: (event) => {
 							if (!editing || finished.current || pressedInside.current) return;
@@ -212,6 +224,7 @@ const box =
 function EditablePreview({
 	className,
 	ref,
+	"aria-describedby": callerDescribedBy,
 	...props
 }: Omit<React.ComponentProps<"button">, "ref"> & {
 	ref?: React.Ref<HTMLElement>;
@@ -231,6 +244,7 @@ function EditablePreview({
 		return (
 			<span
 				{...(props as React.ComponentProps<"span">)}
+				aria-describedby={callerDescribedBy}
 				ref={refs}
 				data-slot="editable-preview"
 				data-empty={shown === "" ? "" : undefined}
@@ -256,7 +270,9 @@ function EditablePreview({
 			{...mergeProps<"button">(
 				{
 					onClick: start,
-					"aria-describedby": describedBy,
+					"aria-describedby": callerDescribedBy
+						? `${describedBy} ${callerDescribedBy}`
+						: describedBy,
 					"aria-label": text ? undefined : t`Edit ${label}`,
 				},
 				props,
@@ -283,7 +299,6 @@ function useEditorProps<E extends HTMLInputElement | HTMLTextAreaElement>(
 		setDraft,
 		editing,
 		label,
-		cancel,
 		submit,
 		multiline: kind,
 		rootRef,
@@ -322,10 +337,7 @@ function useEditorProps<E extends HTMLInputElement | HTMLTextAreaElement>(
 			onKeyDown: (event: React.KeyboardEvent<E>) => {
 				// Safari reports a composing IME's Enter by keyCode 229 alone.
 				if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-				if (event.key === "Escape") {
-					event.preventDefault();
-					cancel(true);
-				} else if (event.key === "Enter" && !event.shiftKey) {
+				if (event.key === "Enter" && !event.shiftKey) {
 					event.preventDefault();
 					submit(event.currentTarget.value, true);
 				}
