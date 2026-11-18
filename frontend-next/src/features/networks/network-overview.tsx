@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { ConstraintsCard } from "@/features/networks/constraints-card";
+import { InstalledCapacity } from "@/features/networks/installed-capacity";
 import { NetworkCard } from "@/features/networks/network-card";
 import { NetworkFacts } from "@/features/networks/network-facts";
 import { OverviewHeader } from "@/features/networks/overview-header";
@@ -58,6 +59,7 @@ export function NetworkOverview({
 						className="flex flex-col rounded-lg border bg-card p-3 lg:sticky lg:top-4"
 					>
 						<NetworkFacts network={network} version={version} />
+						<InstalledCapacity network={network} version={version} />
 					</aside>
 				</div>
 			</div>

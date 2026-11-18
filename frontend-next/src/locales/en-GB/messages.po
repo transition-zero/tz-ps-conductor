@@ -17,10 +17,20 @@ msgstr ".nc file"
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
+#. placeholder {0}: part.label
+#: src/features/networks/installed-capacity.tsx
+msgid "{0} · {amount}"
+msgstr "{0} · {amount}"
+
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
+
+#. placeholder {0}: i18n.number(mw / 1000, { maximumFractionDigits: 1 })
+#: src/features/networks/installed-capacity.tsx
+msgid "{0} GW"
+msgstr "{0} GW"
 
 #. placeholder {0}: values.file.name
 #: src/features/networks/import-network-dialog.tsx
@@ -38,7 +48,9 @@ msgid "{0} MB"
 msgstr "{0} MB"
 
 #. placeholder {0}: i18n.number(constraints.length - SHOWN)
+#. placeholder {0}: i18n.number(rest.length)
 #: src/features/networks/constraints-card.tsx
+#: src/features/networks/installed-capacity.tsx
 msgid "{0} more"
 msgstr "{0} more"
 
@@ -46,6 +58,11 @@ msgstr "{0} more"
 #: src/features/networks/version-history.tsx
 msgid "{0} more · {total, plural, one {# version} other {# versions}}"
 msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
+
+#. placeholder {0}: i18n.number(Math.round(mw))
+#: src/features/networks/installed-capacity.tsx
+msgid "{0} MW"
+msgstr "{0} MW"
 
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
@@ -916,6 +933,14 @@ msgstr "In progress"
 msgid "Infeasible"
 msgstr "Infeasible"
 
+#: src/features/networks/installed-capacity.tsx
+msgid "Installed capacity"
+msgstr "Installed capacity"
+
+#: src/features/networks/installed-capacity.tsx
+msgid "Installed capacity by carrier"
+msgstr "Installed capacity by carrier"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
@@ -989,6 +1014,10 @@ msgstr "Loading constraints"
 #: src/features/networks/constraints-card.tsx
 msgid "Loading global constraints"
 msgstr "Loading global constraints"
+
+#: src/features/networks/installed-capacity.tsx
+msgid "Loading installed capacity"
+msgstr "Loading installed capacity"
 
 #: src/features/networks/utils.ts
 msgid "Loads"
@@ -1718,6 +1747,7 @@ msgstr "View all"
 msgid "viewing"
 msgstr "viewing"
 
+#: src/features/networks/installed-capacity.tsx
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Visualisation"
