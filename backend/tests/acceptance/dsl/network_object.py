@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from tests.acceptance.drivers.interfaces import HandleEdit, NetworkObjectDriver
 from tests.acceptance.dsl.component import COMPONENT_TYPES, parse_curve, parse_value
+from tests.acceptance.dsl.time_series_values import parse_given_value, parse_value_refusals
 
 if TYPE_CHECKING:
     from tests.acceptance.dsl.root import Dsl
@@ -13,6 +15,9 @@ _SET_CURVE = re.compile(r"the (?P<attribute>\w+) curve to (?P<value>.+)")
 _SET = re.compile(r"the (?P<attribute>\w+) to (?P<value>.+)")
 _READ_CURVE = re.compile(r"reads the (?P<attribute>\w+) curve")
 _READ = re.compile(r"reads the (?P<attribute>\w+)")
+_GIVEN = re.compile(r"the (?P<attribute>\w+) set to (?P<value>.+)")
+_HOURS = re.compile(r"the (?P<count>\d+) hours from (?P<first>.+)")
+_LABEL = re.compile(r'"([^"]*)"')
 
 
 class NetworkObjectDsl:
@@ -83,6 +88,55 @@ class NetworkObjectDsl:
         self._driver.remove_by_class(
             *self._network, COMPONENT_TYPES[component_type], name, if_present=if_present
         )
+
+    def add_with_values(
+        self,
+        component_type: str,
+        name: str,
+        buses: Sequence[str],
+        values: str,
+        *,
+        replace: bool = False,
+    ) -> None:
+        """``buses`` names the bus, or each port's bus in order. ``values`` is each value in
+        the modeller's words, as ``the p_max_pu set to 0.1, 0.4 and the p_nom set to 100``."""
+        attributes: dict[str, object] = _build_buses(buses)
+        for written in values.removeprefix("the ").split(" and the "):
+            found = _GIVEN.fullmatch(f"the {written}")
+            if found is None:
+                raise ValueError(f"no value reads {written!r}")
+            attributes[found["attribute"]] = parse_given_value(found["value"])
+        self._driver.add(
+            *self._network, COMPONENT_TYPES[component_type], name, attributes, replace=replace
+        )
+
+    def set_hourly_snapshots(self, hours: str) -> None:
+        """``hours`` is as ``the 2 hours from 2013-01-01 00:00``."""
+        found = _HOURS.fullmatch(hours)
+        if found is None:
+            raise ValueError(f"no snapshots read {hours!r}")
+        self._driver.set_hourly_snapshots(*self._network, found["first"], int(found["count"]))
+
+    def confirm_landed(self) -> None:
+        self._driver.confirm_landed()
+
+    def confirm_refused_because(self, reasons: str) -> None:
+        self._driver.confirm_refused_because(parse_value_refusals(reasons))
+
+    def confirm_holds_values(
+        self, component_type: str, name: str, attribute: str, values: str | None
+    ) -> None:
+        """``values`` is as ``0.1, 0.4``, or None for no value."""
+        self._driver.confirm_holds_values(
+            COMPONENT_TYPES[component_type],
+            name,
+            attribute,
+            None if values is None else [float(value) for value in values.split(", ")],
+        )
+
+    def confirm_snapshots(self, labels: str) -> None:
+        """``labels`` is as ``"t0", "t1"``."""
+        self._driver.confirm_snapshots(_LABEL.findall(labels))
 
     def confirm_handle_reaches(self, component_type: str, name: str) -> None:
         self._driver.confirm_handle_reaches(COMPONENT_TYPES[component_type], name)
@@ -171,7 +225,11 @@ def _parse_edit(edit: str) -> HandleEdit:
             raise ValueError(f"no handle edit sets {unread[0]!r}")
         return HandleEdit(
             "set",
-            {found["attribute"]: parse_value(found["value"]) for found in values.values() if found},
+            {
+                found["attribute"]: parse_given_value(found["value"])
+                for found in values.values()
+                if found
+            },
         )
     if edit.startswith("clears the "):
         return HandleEdit(
@@ -186,3 +244,9 @@ def _parse_edit(edit: str) -> HandleEdit:
     if read is None:
         raise ValueError(f"no handle edit reads {edit!r}")
     return HandleEdit("read value", attributes=(read["attribute"],))
+
+
+def _build_buses(buses: Sequence[str]) -> dict[str, object]:
+    if len(buses) == 1:
+        return {"bus": buses[0]}
+    return {f"bus{port}": bus for port, bus in enumerate(buses)}

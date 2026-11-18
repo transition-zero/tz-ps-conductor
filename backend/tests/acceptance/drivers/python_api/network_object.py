@@ -12,7 +12,7 @@ from tz_ps_composer import ComponentNotFoundError, DuplicateComponentError
 from tz_ps_composer.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
-    from tests.acceptance.drivers.interfaces import Curve, HandleEdit
+    from tests.acceptance.drivers.interfaces import Curve, HandleEdit, ValueRefusal
     from tz_ps_composer import Network
     from tz_ps_composer.component_handle import ComponentHandle
 
@@ -276,6 +276,23 @@ class PythonNetworkObjectDriver:
         found = self._get_last_answer()
         if found is not None:
             raise AssertionError(f"expected nothing, found {found!r}")
+
+    def set_hourly_snapshots(self, project: str, network: str, first: str, count: int) -> None:
+        raise NotImplementedError
+
+    def confirm_landed(self) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_because(self, refusals: Sequence[ValueRefusal]) -> None:
+        raise NotImplementedError
+
+    def confirm_holds_values(
+        self, component_type: str, name: str, attribute: str, values: Sequence[float] | None
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_snapshots(self, labels: Sequence[str]) -> None:
+        raise NotImplementedError
 
     def _get_network(self, project: str, network: str) -> Network:
         if self._held is None:

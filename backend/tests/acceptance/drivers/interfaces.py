@@ -65,6 +65,53 @@ class HandleEdit:
     attributes: Sequence[str] = ()
 
 
+GivenIndex = Literal["labels", "hours", "positions", "pairs"]
+"""How a notebook indexes a Series it builds: by the labels named, by the hours from the
+first one named, by position, or by pairs of labels."""
+
+
+@dataclass(frozen=True)
+class GivenSeries:
+    """A pandas Series as a notebook builds one, or with ``is_table`` a table of one column.
+    ``labels`` holds the index labels, or for ``hours`` the first hour."""
+
+    values: tuple[object, ...]
+    index: GivenIndex
+    labels: tuple[str, ...] = ()
+    is_table: bool = False
+
+
+ValueRefusalCause = Literal[
+    "count",
+    "index",
+    "no snapshots",
+    "not one series",
+    "not snapshots",
+    "not series-capable",
+    "unknown",
+    "framework",
+    "curve",
+    "not a number",
+]
+"""Why a call on the network object refuses one value: a list or Series of the wrong
+length, a Series index that differs from the snapshots, a Series before the network has
+snapshots, a table, an index whose labels are not snapshots, a value that may not vary over
+time, a name the type does not declare, a value the framework's model refuses, a curve given
+as a value, or a text where a number belongs."""
+
+
+@dataclass(frozen=True)
+class ValueRefusal:
+    """One value a call refused. ``counts`` holds a ``count`` refusal's value and snapshot
+    counts. ``label`` holds an ``index`` refusal's first differing label, its position and
+    the snapshot there, when the scenario names them."""
+
+    attribute: str
+    cause: ValueRefusalCause
+    counts: tuple[int, int] | None = None
+    label: tuple[str, int, str] | None = None
+
+
 @dataclass(frozen=True)
 class WriteWarning:
     """``location`` is as ``Generator.g.carrier``. A ``below zero`` warning names ``value``."""
@@ -754,6 +801,31 @@ class NetworkObjectDriver(Protocol):
         ...
 
     def confirm_answered_nothing(self) -> None: ...
+
+    def set_hourly_snapshots(self, project: str, network: str, first: str, count: int) -> None:
+        """Sets the network object's snapshots from ``count`` hours from ``first``, as a
+        notebook sets them from a range of dates."""
+        ...
+
+    def confirm_landed(self) -> None:
+        """The last call refused nothing."""
+        ...
+
+    def confirm_refused_because(self, refusals: Sequence[ValueRefusal]) -> None:
+        """The last call refused exactly ``refusals``, as the error a notebook catches for
+        them: a count alone, a value the framework's model refuses, or any other shape."""
+        ...
+
+    def confirm_holds_values(
+        self, component_type: str, name: str, attribute: str, values: Sequence[float] | None
+    ) -> None:
+        """The network object's component holds ``values`` in ``attribute``, or with None
+        nothing."""
+        ...
+
+    def confirm_snapshots(self, labels: Sequence[str]) -> None:
+        """The network object's snapshots are ``labels``, as written."""
+        ...
 
 
 class ImportDriver(Protocol):

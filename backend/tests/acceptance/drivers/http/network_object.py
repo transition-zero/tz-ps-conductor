@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from tests.acceptance.drivers.interfaces import Curve, HandleEdit
+    from tests.acceptance.drivers.interfaces import Curve, HandleEdit, ValueRefusal
 
 _PYTHON_ONLY = "the http driver holds no network object, which only the library hands over"
 
@@ -109,4 +109,21 @@ class HttpNetworkObjectDriver:
         raise NotImplementedError(_PYTHON_ONLY)
 
     def confirm_answered_nothing(self) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def set_hourly_snapshots(self, project: str, network: str, first: str, count: int) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def confirm_landed(self) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def confirm_refused_because(self, refusals: Sequence[ValueRefusal]) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def confirm_holds_values(
+        self, component_type: str, name: str, attribute: str, values: Sequence[float] | None
+    ) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def confirm_snapshots(self, labels: Sequence[str]) -> None:
         raise NotImplementedError(_PYTHON_ONLY)
