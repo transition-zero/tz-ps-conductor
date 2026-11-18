@@ -1,9 +1,11 @@
 import { expect, test } from "vitest";
 import {
+	buildPanExtent,
 	type FlowBox,
 	type FlowGroup,
 	type FlowItem,
 	layoutFlow,
+	withEditing,
 } from "./flow-layout";
 
 function box(id: string, lines = 0): FlowItem {
@@ -307,4 +309,71 @@ test("an expanded box wraps its reason as it wraps its values", () => {
 
 	// Assert
 	expect(node?.height).toBe(40 + 3 * 20 + 8);
+});
+
+test("a modeller may pan one viewport past the nodes", () => {
+	// Arrange
+	const { nodes } = layoutFlow([box("load"), box("solve")]);
+
+	// Act
+	const extent = buildPanExtent(nodes, { width: 500, height: 400 });
+
+	// Assert
+	expect(extent).toEqual([
+		[-500, -400],
+		[788, 512],
+	]);
+});
+
+test("the place a modeller moved a node to moves the limit of the pan", () => {
+	// Arrange
+	const { nodes } = layoutFlow([box("load")]);
+	const moved = withEditing(nodes, {
+		places: { load: { x: 1000, y: 600 } },
+		onMove: () => {},
+		onSelect: () => {},
+	});
+
+	// Act
+	const extent = buildPanExtent(moved, { width: 500, height: 400 });
+
+	// Assert
+	expect(extent).toEqual([
+		[500, 200],
+		[1788, 1040],
+	]);
+});
+
+test("a node inside a group counts for nothing: the group already holds it", () => {
+	// Arrange
+	const loop: FlowGroup = {
+		kind: "group",
+		id: "loop",
+		label: "loop",
+		title: "loop",
+		columns: [[box("solve")]],
+	};
+	const { nodes } = layoutFlow([loop]);
+	const moved = withEditing(nodes, {
+		places: { loop: { x: 1000, y: 0 } },
+		onMove: () => {},
+		onSelect: () => {},
+	});
+
+	// Act
+	const [[left]] = buildPanExtent(moved, { width: 0, height: 0 });
+
+	// Assert
+	expect(left).toBe(1000);
+});
+
+test("a graph with no node may pan one viewport from the origin", () => {
+	// Arrange and act
+	const extent = buildPanExtent([], { width: 500, height: 400 });
+
+	// Assert
+	expect(extent).toEqual([
+		[-500, -400],
+		[500, 400],
+	]);
 });
