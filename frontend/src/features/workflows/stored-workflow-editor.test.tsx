@@ -191,6 +191,9 @@ test("the code view shows the code the check answered", async () => {
 		}),
 	);
 
+	// Act
+	await userEvent.click(await screen.findByRole("tab", { name: "Code" }));
+
 	// Assert
 	expect(await screen.findByText(/def raise_gas/)).toBeVisible();
 });
