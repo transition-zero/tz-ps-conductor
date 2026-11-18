@@ -1,16 +1,29 @@
 import { useLingui } from "@lingui/react/macro";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ListProjectsSort } from "@tz-ps-composer/sdk/generated/model/listProjectsSort";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
-import { useMemo } from "react";
+import {
+	getListProjectsQueryKey,
+	useDeleteProject,
+} from "@tz-ps-composer/sdk/generated/projects/projects";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
 	type DataGridColumn,
+	type DataGridHandle,
 	type DataGridSort,
 } from "@/components/data-grid";
+import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
 import { ProjectMenu } from "@/features/projects/project-menu";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { problemOf } from "@/lib/errors";
+import { removeListItems } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
+import { Trash2Icon } from "@/ui/icons";
+import { toast } from "@/ui/toast";
 
 type Cell<TValue = unknown> = DataGridCellProps<Project, TValue>;
 
@@ -67,6 +80,64 @@ export function ProjectsTable({
 }) {
 	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	const refresh = useRefreshLists();
+	const grid = useRef<DataGridHandle>(null);
+	const [ticked, setTicked] = useState<Project[]>([]);
+	const [confirming, setConfirming] = useState<{
+		open: boolean;
+		projects: Project[];
+		deleted?: boolean;
+	}>({ open: false, projects: [] });
+	const deleteProject = useDeleteProject({
+		mutation: {
+			onError: (error, { project }) => {
+				const detail = problemOf(error)?.detail;
+				toast.add({
+					title: detail
+						? t`Could not delete ${project}: ${detail}`
+						: t`Could not delete ${project}. Try again.`,
+					type: "error",
+				});
+			},
+		},
+	});
+
+	const dialogOpen = confirming.open;
+	const clear = () => {
+		grid.current?.deselectAll();
+		grid.current?.focus();
+	};
+	useEffect(() => {
+		if (ticked.length === 0 || dialogOpen) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			const inBar = Boolean(document.activeElement?.closest("[role=toolbar]"));
+			grid.current?.deselectAll();
+			if (inBar) grid.current?.focus();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [ticked.length, dialogOpen]);
+
+	const remove = async (chosen: Project[]) => {
+		setConfirming({ open: false, projects: chosen, deleted: true });
+		grid.current?.deselectAll();
+		const path = getListProjectsQueryKey()[0];
+		await queryClient.cancelQueries({ queryKey: [path] });
+		removeListItems<Project>(queryClient, path, (item) =>
+			chosen.some((project) => project.name === item.name),
+		);
+		await Promise.allSettled(
+			chosen.map((project) =>
+				deleteProject.mutateAsync({
+					project: project.name,
+					params: project.network_count > 0 ? { cascade: true } : undefined,
+				}),
+			),
+		);
+		await refresh();
+	};
 	const columns = useMemo<DataGridColumn<Project>[]>(
 		() => [
 			{
@@ -122,28 +193,54 @@ export function ProjectsTable({
 		: null;
 
 	return (
-		<DataGrid
-			aria-label={t`Projects`}
-			columns={columns}
-			rows={projects}
-			rowId={projectId}
-			fitRows
-			sort={gridSort}
-			onSortChange={(next) =>
-				onSortChange(
-					Object.values(ListProjectsSort).find(
-						(value) =>
-							next &&
-							value === `${next.direction === "desc" ? "-" : ""}${next.colId}`,
-					),
-				)
-			}
-			onRowOpen={(project) =>
-				void navigate({
-					to: "/projects/$project",
-					params: { project: project.name },
-				})
-			}
-		/>
+		<>
+			<DataGrid
+				ref={grid}
+				onSelectionChange={setTicked}
+				aria-label={t`Projects`}
+				columns={columns}
+				rows={projects}
+				rowId={projectId}
+				fitRows
+				sort={gridSort}
+				onSortChange={(next) => {
+					grid.current?.deselectAll();
+					onSortChange(
+						Object.values(ListProjectsSort).find(
+							(value) =>
+								next &&
+								value ===
+									`${next.direction === "desc" ? "-" : ""}${next.colId}`,
+						),
+					);
+				}}
+				onRowOpen={(project) =>
+					void navigate({
+						to: "/projects/$project",
+						params: { project: project.name },
+					})
+				}
+			/>
+			<SelectionBar count={ticked.length} onClear={clear}>
+				<SelectionBarAction
+					variant="destructive"
+					onClick={() => setConfirming({ open: true, projects: ticked })}
+				>
+					<Trash2Icon />
+					{t`Delete…`}
+				</SelectionBarAction>
+			</SelectionBar>
+			<DeleteProjectsDialog
+				open={confirming.open}
+				projects={confirming.projects}
+				onOpenChange={(open) => setConfirming((prev) => ({ ...prev, open }))}
+				onDelete={(chosen) => void remove(chosen)}
+				finalFocus={() => {
+					if (!confirming.deleted) return true;
+					grid.current?.focus();
+					return false;
+				}}
+			/>
+		</>
 	);
 }

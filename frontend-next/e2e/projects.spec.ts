@@ -75,3 +75,51 @@ test("the table sorts by Networks on the server, and the order stays in the addr
 	await expect(table).toBeVisible();
 	await expect(first).toContainText(`${prefix}-two`);
 });
+
+test("ticking two projects in the table and deleting them takes them away", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const prefix = `ticked-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	for (const suffix of ["a", "b", "kept"]) {
+		await request.post("/api/projects", {
+			data: { name: `${prefix}-${suffix}` },
+		});
+	}
+	await page.request.post(`/api/projects/${prefix}-a/networks`, {
+		data: { name: "n0", framework: "PyPSA", timesteps: ["t0"] },
+	});
+	await page.goto(`/projects?search=${prefix}`);
+	await page.getByRole("button", { name: "Table" }).click();
+	const table = page.getByRole("grid", { name: "Projects" });
+	for (const suffix of ["a", "b"]) {
+		await table
+			.getByRole("row", { name: new RegExp(`${prefix}-${suffix}\\b`) })
+			.getByRole("checkbox")
+			.check();
+	}
+	await expect(page.getByRole("toolbar", { name: "Selected" })).toContainText(
+		"2 selected",
+	);
+
+	// Act
+	await page.getByRole("button", { name: "Delete…" }).click();
+	const dialog = page.getByRole("dialog", { name: "Delete 2 projects" });
+	await expect(dialog).toContainText(
+		"Their 1 network is deleted with them, with every version.",
+	);
+	await dialog.getByRole("button", { name: "Delete" }).click();
+
+	// Assert
+	await expect(table.getByRole("row", { name: /-a\b|-b\b/ })).toHaveCount(0);
+	await expect(
+		table.getByRole("row", { name: new RegExp(`${prefix}-kept`) }),
+	).toHaveCount(1);
+	await page.reload();
+	await expect(
+		page
+			.getByRole("grid", { name: "Projects" })
+			.getByRole("row", { name: new RegExp(prefix) }),
+	).toHaveCount(1);
+});
