@@ -8,6 +8,13 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
+	getGetNetworkQueryKey,
+	getListAllNetworksQueryOptions,
+	getListNetworksQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getDeleteNetworkMockHandler,
+	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
@@ -67,6 +74,7 @@ function network(
 let projects: Project[];
 let networks: Network[];
 let runRequests: number;
+let projectReads: number;
 
 beforeEach(() => {
 	projects = [
@@ -79,8 +87,10 @@ beforeEach(() => {
 		network("C", 2, { status: "infeasible" }),
 	];
 	runRequests = 0;
+	projectReads = 0;
 	server.use(
 		getGetProjectMockHandler(({ params }) => {
+			projectReads += 1;
 			const found = projects.find((p) => p.name === params.project);
 			if (!found) throw problem(404, "No such project.");
 			return {
@@ -236,7 +246,7 @@ test("a sort in the address orders the rows when the page opens", async () => {
 	);
 });
 
-test("Project is not a column, and every column sorts but the menu's", async () => {
+test("Project is not a column, and every column sorts but the tick's and the menu's", async () => {
 	// Act
 	await openPage();
 
@@ -245,6 +255,7 @@ test("Project is not a column, and every column sorts but the menu's", async () 
 		.getAllByRole("columnheader")
 		.map((header) => header.textContent?.trim());
 	expect(headers).toEqual([
+		"",
 		"Name",
 		"Buses",
 		"Lines",
@@ -258,8 +269,18 @@ test("Project is not a column, and every column sorts but the menu's", async () 
 		screen
 			.getAllByRole("columnheader")
 			.map((header) => header.getAttribute("aria-sort")),
-	).toEqual(["none", "none", "none", "none", "none", "none", "none", null]);
-	for (const header of screen.getAllByRole("columnheader").slice(0, -1))
+	).toEqual([
+		null,
+		"none",
+		"none",
+		"none",
+		"none",
+		"none",
+		"none",
+		"none",
+		null,
+	]);
+	for (const header of screen.getAllByRole("columnheader").slice(1, -1))
 		expect(NETWORKS_SORTS).toContain(header.getAttribute("col-id"));
 });
 
@@ -331,27 +352,52 @@ test("a count reads the network's time axis as its snapshots", async () => {
 	).toHaveTextContent(/^7$/);
 });
 
-async function renameTo(name: string) {
+async function openRenameFromMenu() {
 	await userEvent.click(
 		screen.getByRole("button", { name: "Actions for Aurelia" }),
 	);
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Rename…" }),
 	);
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Rename project" }),
-	);
-	const input = dialog.getByRole("textbox", { name: "Name" });
-	await userEvent.clear(input);
-	await userEvent.type(input, name);
-	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
-	return dialog;
+	return screen.findByRole("textbox", { name: "Project name" });
 }
 
-test("renaming from the ⋯ moves the page to the new name, keeping its search and sort, and asks nothing more of the old", async () => {
+async function renameTo(name: string) {
+	const input = await openRenameFromMenu();
+	await userEvent.clear(input);
+	await userEvent.type(input, `${name}{Enter}`);
+	return input;
+}
+
+test("Rename… in the ⋯ opens the title's editor with the name selected, and keeps focus there once the menu closes", async () => {
 	// Arrange
+	let saves = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			saves += 1;
+			return getGetProjectResponseMock();
+		}),
+	);
+	await openPage();
+
+	// Act
+	const input = (await openRenameFromMenu()) as HTMLInputElement;
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(input).toBeInTheDocument();
+	expect(input).toHaveFocus();
+	expect(input).toHaveValue("Aurelia");
+	expect([input.selectionStart, input.selectionEnd]).toEqual([0, 7]);
+	expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull();
+	expect(saves).toBe(0);
+});
+
+const acceptRenames = (answer?: Promise<unknown>) =>
 	server.use(
 		getUpdateProjectMockHandler(async ({ request, params }) => {
+			await answer;
 			const { name } = (await request.json()) as { name: string };
 			const renamed = {
 				...projects.find((p) => p.name === params.project),
@@ -362,6 +408,10 @@ test("renaming from the ⋯ moves the page to the new name, keeping its search a
 			return renamed;
 		}),
 	);
+
+test("renaming from the ⋯ moves the page to the new name, keeping its search and sort, and asks nothing more of the old", async () => {
+	// Arrange
+	acceptRenames();
 	const { router } = await openPage("/projects/Aurelia?search=a&sort=name");
 	const afterRename: string[] = [];
 	let answered = false;
@@ -386,14 +436,14 @@ test("renaming from the ⋯ moves the page to the new name, keeping its search a
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
 	).toBeVisible();
-	expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull();
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
 	await screen.findByRole("grid", { name: "Networks" });
 	expect(
 		afterRename.filter((path) => /\/projects\/Aurelia(\/|$)/.test(path)),
 	).toEqual([]);
 });
 
-test("a name already taken keeps the rename dialog open with the server's word", async () => {
+test("a name already taken from the ⋯ keeps the title's editor open with the server's word", async () => {
 	// Arrange
 	server.use(
 		getUpdateProjectMockHandler(() => {
@@ -403,13 +453,186 @@ test("a name already taken keeps the rename dialog open with the server's word",
 	const { router } = await openPage();
 
 	// Act
-	const dialog = await renameTo("Taken");
+	await renameTo("Taken");
+
+	// Assert
+	const input = await screen.findByRole("textbox", { name: "Project name" });
+	await waitFor(() =>
+		expect(input).toHaveAccessibleDescription(
+			"A project of that name already exists.",
+		),
+	);
+	expect(input).toHaveValue("Taken");
+	expect(router.state.location.pathname).toBe("/projects/Aurelia");
+});
+
+const title = () =>
+	within(screen.getByRole("heading", { level: 1 })).getByRole("button", {
+		name: "Aurelia",
+	});
+
+async function retitle(name: string) {
+	await userEvent.click(title());
+	const input = screen.getByRole("textbox", { name: "Project name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, `${name}{Enter}`);
+	return input;
+}
+
+test("clicking the title, typing a new name and pressing Enter moves the page to it", async () => {
+	// Arrange
+	acceptRenames();
+	const { router } = await openPage();
+
+	// Act
+	await retitle("Aurelia v2");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
+	).toBeVisible();
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(screen.getByRole("button", { name: "Aurelia v2" })).toHaveFocus();
+});
+
+test("a name already taken leaves the title's editor open with the typed name and the server's word, until a retry saves", async () => {
+	// Arrange
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			throw problem(409, "A project of that name already exists.");
+		}),
+	);
+	const { router } = await openPage();
+
+	// Act
+	await retitle("Aurelia v2");
+
+	// Assert
+	const input = await screen.findByRole("textbox", { name: "Project name" });
+	expect(input).toHaveValue("Aurelia v2");
+	expect(input).toHaveAccessibleDescription(
+		"A project of that name already exists.",
+	);
+	expect(router.state.location.pathname).toBe("/projects/Aurelia");
+
+	// Arrange
+	let answer = () => {};
+	acceptRenames(
+		new Promise<void>((resolve) => {
+			answer = resolve;
+		}),
+	);
+
+	// Act
+	await userEvent.type(input, "{Enter}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+	answer();
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
+	).toBeVisible();
+	expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("an edit left open on one project's title, refused or not, goes no further when another project opens", async () => {
+	// Arrange
+	let saves = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			saves += 1;
+			throw problem(409, "A project of that name already exists.");
+		}),
+	);
+	const { router } = await openPage();
+	await retitle("Aurelia v2");
+	await screen.findByRole("alert");
+
+	// Act
+	await act(() =>
+		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
+	);
 
 	// Assert
 	expect(
-		await dialog.findByText("A project of that name already exists."),
+		await screen.findByRole("heading", { level: 1, name: "Taken" }),
 	).toBeVisible();
-	expect(router.state.location.pathname).toBe("/projects/Aurelia");
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(screen.queryByRole("alert")).toBeNull();
+	await userEvent.keyboard("{Enter}");
+	expect(saves).toBe(1);
+});
+
+test("a refusal that answers after another project opened leaves that project's title alone", async () => {
+	// Arrange
+	let saves = 0;
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(async () => {
+			saves += 1;
+			await answered;
+			throw problem(409, "A project of that name already exists.");
+		}),
+	);
+	const { router } = await openPage();
+	await retitle("Aurelia v2");
+	await act(() =>
+		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
+	);
+	await screen.findByRole("button", { name: "Import a network" });
+
+	// Act
+	await act(async () => {
+		answer();
+		await answered;
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Taken" }),
+	).toBeVisible();
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(screen.queryByRole("alert")).toBeNull();
+	await userEvent.keyboard("{Enter}");
+	expect(saves).toBe(1);
+});
+
+test("Escape restores the title and sends nothing, and the title opens from the keyboard", async () => {
+	// Arrange
+	let saves = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			saves += 1;
+			return getGetProjectResponseMock();
+		}),
+	);
+	await openPage();
+	for (let i = 0; i < 20 && document.activeElement !== title(); i++)
+		await userEvent.tab();
+	expect(title()).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+	const input = screen.getByRole("textbox", { name: "Project name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Aurelia v2{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(title()).toHaveFocus();
+	expect(
+		screen.getByRole("heading", { level: 1, name: "Aurelia" }),
+	).toBeVisible();
+	expect(saves).toBe(0);
 });
 
 async function confirmDelete() {
@@ -804,6 +1027,395 @@ test("a search still being typed stays with its project when another opens", asy
 	expect(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 	).toHaveValue("");
+});
+
+async function tickRow(name: string) {
+	const id = gridTestId.selectionColumnCheckbox(`Aurelia/${name}`);
+	await waitFor(() => expect(screen.getAllByTestId(id)).toHaveLength(1));
+	await userEvent.click(screen.getByTestId(id));
+}
+
+const bar = () => screen.queryByRole("toolbar", { name: "Selected" });
+
+test("ticking two shows 2 selected, Clear selection clears both, and a search clears the ticks", async () => {
+	// Arrange
+	await openPage();
+	await tickRow("A");
+	await tickRow("B");
+	expect(bar()).toHaveTextContent("2 selected");
+	expect(
+		within(bar() as HTMLElement)
+			.getAllByRole("button")
+			.map((b) => b.title || b.textContent),
+	).toEqual(["Delete…", "Clear selection"]);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Clear selection" }),
+	);
+
+	// Assert
+	expect(bar()).toBeNull();
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Aurelia/A")),
+	).not.toBeChecked();
+	await tickRow("A");
+	await tickRow("C");
+	expect(bar()).toHaveTextContent("2 selected");
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+		"a",
+	);
+	await waitFor(() => expect(rowNames()).toEqual(["A"]));
+	expect(bar()).toBeNull();
+});
+
+test("a header click clears the ticks", async () => {
+	// Arrange
+	await openPage();
+	await tickRow("A");
+
+	// Act
+	await clickHeader("Name");
+
+	// Assert
+	await waitFor(() => expect(bar()).toBeNull());
+});
+
+test("Delete… names the networks, focuses Cancel, and Escape closes it with the ticks kept", async () => {
+	// Arrange
+	await openPage();
+	await tickRow("B");
+	await tickRow("A");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 networks",
+	});
+	expect(
+		within(dialog)
+			.getAllByRole("listitem")
+			.map((item) => item.firstChild?.textContent),
+	).toEqual(["B", "A"]);
+	expect(dialog).toHaveAccessibleDescription(
+		"Each is deleted with every version. Their runs are kept. This cannot be undone.",
+	);
+	await waitFor(() =>
+		expect(
+			within(dialog).getByRole("button", { name: "Cancel" }),
+		).toHaveFocus(),
+	);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(bar()).toHaveTextContent("2 selected");
+});
+
+test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then brings back the 2nd and 4th with a toast", async () => {
+	// Arrange
+	networks = ["n1", "n2", "n3", "n4", "n5", "keep"].map((name, i) =>
+		network(name, i),
+	);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const started: string[] = [];
+	const deleted: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			started.push(params.name);
+			await held;
+			if (params.name === "n2" || params.name === "n4")
+				throw problem(500, `${params.name} is busy.`);
+			deleted.push(params.name);
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	const { queryClient } = await openPage();
+	await queryClient.prefetchQuery(getListAllNetworksQueryOptions());
+	for (const name of ["n1", "n2", "n3", "n4", "n5"]) await tickRow(name);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 5 networks",
+	});
+	const reads = projectReads;
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toEqual(["keep"]));
+	expect(bar()).toBeNull();
+	await waitFor(() =>
+		expect(started.sort()).toEqual(["n1", "n2", "n3", "n4", "n5"]),
+	);
+	release();
+	await waitFor(() => expect(rowNames()).toEqual(["n2", "n4", "keep"]));
+	expect(deleted.sort()).toEqual(["n1", "n3", "n5"]);
+	expect(screen.getByText("Could not delete n2: n2 is busy.")).toBeVisible();
+	expect(screen.getByText("Could not delete n4: n4 is busy.")).toBeVisible();
+	expect(screen.getAllByText(/^Could not delete/)).toHaveLength(2);
+	expect(screen.getByText("Deleted 3 networks")).toBeVisible();
+	await waitFor(() => expect(projectReads).toBeGreaterThan(reads));
+	expect(
+		queryClient.getQueryState(getListAllNetworksQueryOptions().queryKey)
+			?.isInvalidated,
+	).toBe(true);
+});
+
+test("a network deleted with others opens as Not found, not from what was cached", async () => {
+	// Arrange
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			if (params.name === "B") throw problem(409, "B is busy.");
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+		getGetNetworkMockHandler(({ params }) => {
+			const found = networks.find((n) => n.name === params.name);
+			if (!found) throw problem(404, "No such network.");
+			return found;
+		}),
+	);
+	const { router, queryClient } = await openPage();
+	for (const [name, cached] of networks.map((n) => [n.name, n] as const))
+		queryClient.setQueryData(getGetNetworkQueryKey("Aurelia", name), cached);
+	await tickRow("A");
+	await tickRow("B");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 networks",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	await screen.findByText("Could not delete B: B is busy.");
+	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
+	expect(
+		queryClient.getQueryData(getGetNetworkQueryKey("Aurelia", "A")),
+	).toBeUndefined();
+	await router.navigate({
+		to: "/projects/$project/networks/$name",
+		params: { project: "Aurelia", name: "A" },
+	});
+
+	// Assert
+	expect(await screen.findByText("Page not found")).toBeVisible();
+	expect(
+		queryClient.getQueryData(getGetNetworkQueryKey("Aurelia", "B")),
+	).toBeDefined();
+});
+
+test("Delete… waits until the delete before it has finished", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await openPage();
+	await tickRow("A");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 1 network",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
+
+	// Act
+	await tickRow("B");
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Delete…" })).toBeDisabled();
+	release();
+	expect(await screen.findByText("Deleted 1 network")).toBeVisible();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Delete…" })).toBeEnabled(),
+	);
+});
+
+test("the dialog for one network is titled for one, with the same sentence", async () => {
+	// Arrange
+	await openPage();
+	await tickRow("A");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Delete 1 network" }),
+	).toHaveAccessibleDescription(
+		"Each is deleted with every version. Their runs are kept. This cannot be undone.",
+	);
+});
+
+test("a delete still running when another project opens leaves that project alone", async () => {
+	// Arrange
+	networks = [...networks, network("A", 3, { project: "Taken" })];
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			networks = networks.filter(
+				(n) => !(n.project === params.project && n.name === params.name),
+			);
+		}),
+	);
+	const { router, queryClient } = await openPage();
+	queryClient.setQueryData(
+		getGetNetworkQueryKey("Taken", "A"),
+		networks.find((n) => n.project === "Taken"),
+	);
+	await queryClient.prefetchQuery(getListNetworksQueryOptions("Taken"));
+	await tickRow("A");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 1 network",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
+
+	// Act
+	await router.navigate({
+		to: "/projects/$project",
+		params: { project: "Taken" },
+	});
+	await screen.findByRole("heading", { level: 1, name: "Taken" });
+	const box = gridTestId.selectionColumnCheckbox("Taken/A");
+	await waitFor(() => expect(screen.getAllByTestId(box)).toHaveLength(1));
+	await userEvent.click(screen.getByTestId(box));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Delete…" })).toBeEnabled();
+	release();
+	expect(await screen.findByText("Deleted 1 network")).toBeVisible();
+	expect(
+		queryClient.getQueryData(getGetNetworkQueryKey("Taken", "A")),
+	).toBeDefined();
+});
+
+test("Escape that cancels a title edit keeps the ticks", async () => {
+	// Arrange
+	await openPage();
+	await tickRow("A");
+	await tickRow("B");
+	await userEvent.click(title());
+	const input = screen.getByRole("textbox", { name: "Project name" });
+
+	// Act
+	await userEvent.type(input, "x{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(bar()).toHaveTextContent("2 selected");
+});
+
+test("a sort undone by Back clears the ticks", async () => {
+	// Arrange
+	const { router } = await openPage();
+	await clickHeader("Name");
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ sort: "name" }),
+	);
+	await tickRow("A");
+
+	// Act
+	router.history.back();
+
+	// Assert
+	await waitFor(() => expect(router.state.location.search).toEqual({}));
+	await waitFor(() => expect(bar()).toBeNull());
+});
+
+test("deleting every match of a search leaves focus in the search box", async () => {
+	// Arrange
+	networks = [
+		network("High wind 2030", 0),
+		network("Cheap solar", 1),
+		network("Wind low", 2),
+	];
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await openPage("/projects/Aurelia?search=wind");
+	await waitFor(() =>
+		expect(rowNames()).toEqual(["High wind 2030", "Wind low"]),
+	);
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 networks",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Delete 2 networks" }),
+		).toBeNull(),
+	);
+	await waitFor(() =>
+		expect(
+			screen.getByRole("searchbox", { name: "Search networks" }),
+		).toHaveFocus(),
+	);
+	await waitFor(() => expect(rowNames()).toEqual([]));
+});
+
+test("deleting every network where one is refused shows the toast and brings that one back", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			if (params.name === "B") throw problem(500, "B is busy.");
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await openPage();
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 3 networks",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Import a network" }),
+	).toBeVisible();
+	release();
+	expect(
+		await screen.findByText("Could not delete B: B is busy."),
+	).toBeVisible();
+	expect(
+		await screen.findByRole("grid", { name: "Networks" }),
+	).toBeInTheDocument();
+	await waitFor(() => expect(rowNames()).toEqual(["B"]));
 });
 
 test("while the networks load, placeholder rows stand in for the table", async () => {

@@ -1,18 +1,42 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, notFound, useMatchRoute } from "@tanstack/react-router";
-import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	getRouteApi,
+	notFound,
+	useMatchRoute,
+	useRouter,
+} from "@tanstack/react-router";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import {
+	getGetNetworkQueryKey,
+	getListNetworksQueryKey,
+	getListNetworksQueryOptions,
+	useDeleteNetwork,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { type ReactNode, useMemo } from "react";
-import type { DataGridSort } from "@/components/data-grid";
+import {
+	type ComponentProps,
+	type ReactNode,
+	type RefObject,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import type { DataGridHandle, DataGridSort } from "@/components/data-grid";
 import {
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderTitle,
 } from "@/components/page-header";
 import { SearchBox } from "@/components/search-box";
+import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { NewNetworkButton } from "@/features/home/new-network-button";
 import { StartCards } from "@/features/home/start-cards";
+import { DeleteNetworksDialog } from "@/features/networks/delete-networks-dialog";
 import {
 	NetworksTable,
 	NetworksTableSkeleton,
@@ -20,9 +44,16 @@ import {
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { networkRow } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
+import { ProjectDetails } from "@/features/projects/project-details";
 import { ProjectMenu } from "@/features/projects/project-menu";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { useRenameProject } from "@/features/projects/use-rename-project";
 import { isApiNotFound, problemOf } from "@/lib/errors";
-import { SearchIcon } from "@/ui/icons";
+import { removeListItems, removePath } from "@/lib/query-client";
+import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
+import { FieldError } from "@/ui/field";
+import { SearchIcon, Trash2Icon } from "@/ui/icons";
+import { toast } from "@/ui/toast";
 
 const routeApi = getRouteApi("/_shell/projects/$project/");
 
@@ -36,6 +67,23 @@ export function ProjectPage() {
 	const navigate = routeApi.useNavigate();
 	const matchRoute = useMatchRoute();
 	const openNewNetwork = useNewNetwork((state) => state.open);
+	const searchBox = useRef<HTMLInputElement>(null);
+	const [renaming, setRenaming] = useState(false);
+	const [renamingIn, setRenamingIn] = useState(name);
+	if (renamingIn !== name) {
+		setRenamingIn(name);
+		setRenaming(false);
+	}
+	const leaveIfShown = async () => {
+		if (
+			matchRoute({
+				to: "/projects/$project",
+				params: { project: name },
+				fuzzy: true,
+			})
+		)
+			await navigate({ to: "/projects" });
+	};
 	const { data: project, error: projectError } = useQuery(
 		getGetProjectQueryOptions(name),
 	);
@@ -80,7 +128,10 @@ export function ProjectPage() {
 		);
 	} else {
 		body = (
-			<NetworksTable
+			<ProjectNetworks
+				key={name}
+				project={name}
+				searchBox={searchBox}
 				networks={matches}
 				showProject={false}
 				sort={gridSort}
@@ -108,25 +159,31 @@ export function ProjectPage() {
 	return (
 		<div>
 			<PageHeader>
-				<PageHeaderTitle>{name}</PageHeaderTitle>
+				<ProjectTitle
+					name={name}
+					editing={renaming}
+					onEditingChange={setRenaming}
+				/>
 				<PageHeaderActions>
+					{project && (
+						<ProjectDetails
+							key={`details-${name}`}
+							project={project}
+							lastUpdated={rows && (rows[0] ?? null)}
+							onRename={() => setRenaming(true)}
+							onDeleted={leaveIfShown}
+						/>
+					)}
 					{project && (
 						<ProjectMenu
 							project={project}
-							onDeleted={async () => {
-								if (
-									matchRoute({
-										to: "/projects/$project",
-										params: { project: name },
-										fuzzy: true,
-									})
-								)
-									await navigate({ to: "/projects" });
-							}}
+							onRename={() => setRenaming(true)}
+							onDeleted={leaveIfShown}
 						/>
 					)}
 					{rows?.length !== 0 && (
 						<SearchBox
+							ref={searchBox}
 							key={name}
 							kind="networks"
 							search={search}
@@ -155,6 +212,190 @@ export function ProjectPage() {
 					</>
 				)}
 			</p>
+		</div>
+	);
+}
+
+function ProjectNetworks({
+	project,
+	searchBox,
+	networks,
+	...props
+}: ComponentProps<typeof NetworksTable> & {
+	project: string;
+	searchBox: RefObject<HTMLInputElement | null>;
+}) {
+	const { t } = useLingui();
+	const queryClient = useQueryClient();
+	const refresh = useRefreshLists();
+	const grid = useRef<DataGridHandle>(null);
+	const [ticked, setTicked] = useState<NetworkSummary[]>([]);
+	const [deleting, setDeleting] = useState(false);
+	const [confirming, setConfirming] = useState<{
+		open: boolean;
+		networks: NetworkSummary[];
+		deleted?: boolean;
+	}>({ open: false, networks: [] });
+	const deleteNetwork = useDeleteNetwork({
+		mutation: {
+			onSuccess: (_, variables) =>
+				removePath(
+					queryClient,
+					getGetNetworkQueryKey(variables.project, variables.name)[0],
+				),
+			onError: (error, { name }) => {
+				const detail = problemOf(error)?.detail;
+				toast.add({
+					title: detail
+						? t`Could not delete ${name}: ${detail}`
+						: t`Could not delete ${name}. Try again.`,
+					type: "error",
+				});
+			},
+		},
+	});
+
+	const dialogOpen = confirming.open;
+	useEffect(() => {
+		if (ticked.length === 0 || dialogOpen) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape" && !event.defaultPrevented)
+				grid.current?.deselectAll();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [ticked.length, dialogOpen]);
+
+	const remove = async (chosen: NetworkSummary[]) => {
+		setConfirming({ open: false, networks: chosen, deleted: true });
+		setDeleting(true);
+		grid.current?.deselectAll();
+		const path = getListNetworksQueryKey(project)[0];
+		await queryClient.cancelQueries({ queryKey: [path] });
+		removeListItems<Network>(queryClient, path, (item) =>
+			chosen.some((network) => network.name === item.name),
+		);
+		const settled = await Promise.allSettled(
+			chosen.map((network) =>
+				deleteNetwork.mutateAsync({ project, name: network.name }),
+			),
+		);
+		const deleted = settled.filter((result) => result.status === "fulfilled");
+		if (deleted.length > 0)
+			toast.add({
+				title: t`Deleted ${plural(deleted.length, { one: "# network", other: "# networks" })}`,
+				type: "success",
+			});
+		await refresh().finally(() => setDeleting(false));
+	};
+
+	return (
+		<>
+			<NetworksTable
+				{...props}
+				ref={grid}
+				networks={networks}
+				onSelectionChange={(rows) => {
+					setTicked(rows);
+					if (rows.length > 0) return;
+					if (document.activeElement?.closest("[role=toolbar]"))
+						grid.current?.focus();
+					setConfirming((prev) => ({ ...prev, open: false }));
+				}}
+			/>
+			<SelectionBar
+				count={ticked.length}
+				onClear={() => grid.current?.deselectAll()}
+			>
+				<SelectionBarAction
+					variant="destructive"
+					disabled={deleting}
+					onClick={() => setConfirming({ open: true, networks: ticked })}
+				>
+					<Trash2Icon />
+					{t`Delete…`}
+				</SelectionBarAction>
+			</SelectionBar>
+			<DeleteNetworksDialog
+				open={confirming.open}
+				networks={confirming.networks}
+				onOpenChange={(open) => setConfirming((prev) => ({ ...prev, open }))}
+				onDelete={(chosen) => void remove(chosen)}
+				finalFocus={() => {
+					if (!confirming.deleted && ticked.length > 0) return true;
+					const emptied =
+						networks.length === 0 ||
+						(confirming.deleted &&
+							networks.every((network) =>
+								confirming.networks.some((gone) => gone.name === network.name),
+							));
+					(emptied ? searchBox.current : grid.current)?.focus();
+					return false;
+				}}
+			/>
+		</>
+	);
+}
+
+function ProjectTitle({
+	name,
+	editing,
+	onEditingChange,
+}: {
+	name: string;
+	editing: boolean;
+	onEditingChange: (editing: boolean) => void;
+}) {
+	const { t } = useLingui();
+	const renameProject = useRenameProject();
+	const router = useRouter();
+	const [refusal, setRefusal] = useState<string>();
+	const [shownName, setShownName] = useState(name);
+	const refusalId = useId();
+	if (shownName !== name) {
+		setShownName(name);
+		setRefusal(undefined);
+	}
+
+	const rename = async (to: string) => {
+		setRefusal(undefined);
+		try {
+			await renameProject(name, to);
+		} catch (error) {
+			const page = router.state.matches.find(
+				(match) => match.routeId === "/_shell/projects/$project/",
+			);
+			if (page?.params.project !== name) return;
+			setRefusal(
+				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`,
+			);
+			throw error;
+		}
+	};
+
+	return (
+		<div className="-ms-2 me-auto min-w-48 max-w-130 grow basis-0">
+			<Editable
+				value={name}
+				onSubmit={rename}
+				editing={editing}
+				onEditingChange={onEditingChange}
+				onCancel={() => setRefusal(undefined)}
+				aria-label={t`Project name`}
+				className="w-fit max-w-full"
+			>
+				<PageHeaderTitle>
+					<EditablePreview className="truncate whitespace-nowrap" />
+					<EditableInput
+						aria-invalid={refusal !== undefined}
+						aria-describedby={refusal ? refusalId : undefined}
+						onChange={() => setRefusal(undefined)}
+					/>
+				</PageHeaderTitle>
+				<FieldError id={refusalId} className="px-2 wrap-anywhere">
+					{refusal}
+				</FieldError>
+			</Editable>
 		</div>
 	);
 }
