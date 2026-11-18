@@ -246,6 +246,14 @@ class TestOneAddForEachComponentType:
         assert list(varying["curved"]) == pytest.approx([0.8, 0.9])
         assert list(varying["flat"]) == pytest.approx([0.4, 0.5])
 
+    def test_a_component_holding_a_curve_keeps_its_place_in_the_model_order(self) -> None:
+        # The export writes the static index, so a changed order comes back on a read.
+        pypsa_network = build_pypsa_network(_two_link_network())
+
+        assert list(pypsa_network.links.index) == ["curved", "flat"]
+        columns = pypsa_network.components["Link"].dynamic["p_max_pu"].columns
+        assert list(columns) == ["curved", "flat"]
+
     def test_an_absent_static_takes_pypsas_own_default(self) -> None:
         # `gen_2` sets no `p_nom` and no `marginal_cost`, and PyPSA's default for
         # each is 0, not NaN.
@@ -269,7 +277,8 @@ class TestOneAddForEachComponentType:
 def _two_link_network() -> NetworkModel:
     """Two links of which one holds a curve, so the Link type takes two adds.
 
-    Each link also holds a per-timestep ``p_max_pu``.
+    Each link also holds a per-timestep ``p_max_pu``. ``curved`` is the first of the
+    two, where the add of its curve is the last of the type.
     """
     return NetworkModel.model_validate(
         {
@@ -281,21 +290,21 @@ def _two_link_network() -> NetworkModel:
                 {"component_type": "Bus", "name": "elec"},
                 {
                     "component_type": "Link",
-                    "name": "flat",
-                    "bus0": "gas",
-                    "bus1": "elec",
-                    "p_nom": 100.0,
-                    "efficiency": 0.55,
-                    "p_max_pu": (0.4, 0.5),
-                },
-                {
-                    "component_type": "Link",
                     "name": "curved",
                     "bus0": "gas",
                     "bus1": "elec",
                     "p_nom": 100.0,
                     "efficiency": {0.0: 0.0, 0.5: 0.50, 1.0: 0.60},
                     "p_max_pu": (0.8, 0.9),
+                },
+                {
+                    "component_type": "Link",
+                    "name": "flat",
+                    "bus0": "gas",
+                    "bus1": "elec",
+                    "p_nom": 100.0,
+                    "efficiency": 0.55,
+                    "p_max_pu": (0.4, 0.5),
                 },
             ],
         }

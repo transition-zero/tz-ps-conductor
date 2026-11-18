@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -71,14 +71,32 @@ def _add_one_type(
     """One ``add`` for the whole type: pypsa charges its validation and its frame work
     once for each call, not once for each component."""
     grouped = _GroupedComponents.build_from_components(components)
+    _add_without_curves(network, component_type, grouped)
+    for component in grouped.holding_a_curve:
+        # A curve goes one component at a time: pypsa reads it as a mapping.
+        network.add(component_type, component.name, **_build_pypsa_arguments(component))
+    if grouped.holding_a_curve:
+        _set_model_order(network.components[component_type], components)
+
+
+def _add_without_curves(
+    network: pypsa.Network, component_type: str, grouped: _GroupedComponents
+) -> None:
     if grouped.names:
         statics = grouped.build_statics(_get_pypsa_defaults(network, component_type))
         network.add(component_type, grouped.names, **statics)
     for attribute, frame in grouped.build_series_frames(network.snapshots).items():
         network.components[component_type].dynamic[attribute] = frame
-    for component in grouped.holding_a_curve:
-        # A curve goes one component at a time: pypsa reads it as a mapping.
-        network.add(component_type, component.name, **_build_pypsa_arguments(component))
+
+
+def _set_model_order(owned: pypsa.Components, components: Sequence[ComponentModel]) -> None:
+    """A component holding a curve is added after the rest of its type, and pypsa reads
+    the order of a type off its static frame, which an export then writes."""
+    order = _build_component_names([component.name for component in components])
+    owned.static = owned.static.reindex(order)
+    for attribute, frame in list(owned.dynamic.items()):
+        if len(frame.columns):
+            owned.dynamic[attribute] = frame.reindex(columns=order[order.isin(frame.columns)])
 
 
 @dataclass
@@ -127,9 +145,9 @@ class _GroupedComponents:
         }
 
 
-def _build_component_names(held: dict[str, Any]) -> pd.Index:
-    """Named and of object dtype, as pypsa builds the columns of a dynamic frame."""
-    return pd.Index(held, name=_NAME, dtype=object)
+def _build_component_names(names: Iterable[str]) -> pd.Index:
+    """Named and of object dtype, as pypsa builds the component axis of a frame."""
+    return pd.Index(names, name=_NAME, dtype=object)
 
 
 def _holds_a_curve(component: ComponentModel) -> bool:
