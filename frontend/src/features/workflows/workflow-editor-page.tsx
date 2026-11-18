@@ -192,6 +192,7 @@ export function WorkflowEditorPage({
 						</Button>
 					)}
 					<SaveWorkflowButton
+						isChanged={isChanged(draft.workflow, stored.data?.workflow)}
 						project={project}
 						name={isStored ? name : undefined}
 						form={draft.workflow}
@@ -372,6 +373,15 @@ export function WorkflowEditorPage({
 			</PageBody>
 		</>
 	);
+}
+
+/** A draft the project already stores needs no save, so the button rests. A workflow the
+ * project stores none of is always a change. */
+function isChanged(
+	draft: WorkflowForm,
+	stored: WorkflowForm | null | undefined,
+): boolean {
+	return stored == null || JSON.stringify(draft) !== JSON.stringify(stored);
 }
 
 /** A group of the Steps panel that the editor owns, drawn as the palette draws the
