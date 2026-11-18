@@ -7,7 +7,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useProjectsView } from "@/features/projects/use-projects-view";
 import {
@@ -951,6 +951,7 @@ test("a refresh paused offline keeps a refused delete's page until it lands", as
 		name: "Delete 2 projects",
 	});
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	onTestFinished(() => onlineManager.setOnline(true));
 	onlineManager.setOnline(false);
 
 	// Act

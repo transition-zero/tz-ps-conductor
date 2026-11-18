@@ -128,6 +128,15 @@ test("ticking two projects in the table and deleting them takes them away", asyn
 	await expect(dialog).toContainText(
 		"Their 1 network is deleted with them, with every version.",
 	);
+	const deleted = Promise.all(
+		["a", "b"].map((suffix) =>
+			page.waitForResponse(
+				(response) =>
+					response.request().method() === "DELETE" &&
+					response.url().includes(`/api/projects/${prefix}-${suffix}`),
+			),
+		),
+	);
 	await dialog.getByRole("button", { name: "Delete" }).click();
 
 	// Assert
@@ -135,6 +144,7 @@ test("ticking two projects in the table and deleting them takes them away", asyn
 	await expect(
 		table.getByRole("row", { name: new RegExp(`${prefix}-kept`) }),
 	).toHaveCount(1);
+	for (const response of await deleted) expect(response.status()).toBe(204);
 	await page.reload();
 	await expect(
 		page
