@@ -205,7 +205,11 @@ class PythonNetworkDriver:
                 if weightings is None
                 else {name: [weightings] * len(snapshots) for name in held},
             )
-        except (TimestepsHaveSeriesError, VersionConflictError) as refusal:
+        except (
+            TimestepsHaveSeriesError,
+            VersionConflictError,
+            InvalidSnapshotWeightingsError,
+        ) as refusal:
             self._refusal = refusal
 
     def remove_series(self, component_type: str, component: str, attribute: str) -> None:

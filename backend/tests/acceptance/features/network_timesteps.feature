@@ -96,3 +96,14 @@ Feature: Replacing a network's time axis
     And the network's load "demand" demands 30, 20
     When the modeller replaces the snapshots with "a", "b"
     Then the change is refused because the network changed since it was read
+
+  Scenario Outline: Snapshot weightings a solve cannot use refuse the snapshots, <case>
+    Given a project with a PyPSA network over 4 hourly snapshots
+    When the modeller replaces the time axis with <count> hourly snapshots, each weighted -1
+    Then the change is refused because each weighting must be 0 or more
+    And the network has no new version
+
+    Examples:
+      | case                         | count |
+      | with the snapshots held      | 4     |
+      | with new snapshots           | 8     |
