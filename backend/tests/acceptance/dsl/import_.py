@@ -59,6 +59,7 @@ class ImportDsl:
     def import_network(self, network: str | None = None) -> None:
         name = optional(network, default=_NETWORK)
         project = self._root.project.name
+        self._imported = name
         self._driver.import_network(project, name)
         self._root.drivers.network.has_imported_network(project, name)
 
