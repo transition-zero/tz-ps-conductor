@@ -8,27 +8,29 @@ import type {
 	NetworkStatus,
 	Run,
 } from "@tz-ps-composer/sdk/generated/model";
-import {
-	getGetNetworkSnapshotWeightingsQueryOptions,
-	getListNetworkVersionsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetNetworkSnapshotWeightingsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
+import { EditTimeAxisDialog } from "@/features/networks/edit-time-axis-dialog";
+import { EditWeightingsDialog } from "@/features/networks/edit-weightings-dialog";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
+import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
+import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import {
 	componentRows,
 	describeWeighting,
 	isSameWeighting,
 	typeLabel,
 	weightingLabel,
+	weightingNames,
 } from "@/features/networks/utils";
 import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { latestRunQueryOptions } from "@/features/runs/utils";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
-import { tabLinks } from "@/features/shell/tab-links";
+import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -74,6 +76,7 @@ function Row({
 	label,
 	value,
 	link,
+	onClick,
 	muted = false,
 	className,
 }: {
@@ -81,6 +84,7 @@ function Row({
 	label: ReactNode;
 	value: ReactNode;
 	link?: LinkOptions;
+	onClick?: () => void;
 	muted?: boolean;
 	className?: string;
 }) {
@@ -98,9 +102,19 @@ function Row({
 			<span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end text-foreground-secondary tabular-nums">
 				{value}
 			</span>
-			<Chevron shown={link !== undefined} />
+			<Chevron shown={link !== undefined || onClick !== undefined} />
 		</>
 	);
+	if (onClick !== undefined)
+		return (
+			<button
+				type="button"
+				onClick={onClick}
+				className={cn(ROW, LINK_ROW, className)}
+			>
+				{body}
+			</button>
+		);
 	return link === undefined ? (
 		<div className={cn(ROW, className)}>{body}</div>
 	) : (
@@ -149,17 +163,6 @@ function ComponentRows({
 	const counts = network.component_counts ?? {};
 	const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
 	const links = tabLinks(project, name, version ?? null);
-	const typeLink = (type: string): LinkOptions =>
-		version === undefined
-			? {
-					to: "/projects/$project/networks/$name/components/$type",
-					params: { project, name, type },
-				}
-			: {
-					to: "/projects/$project/networks/$name/versions/$version/components/$type",
-					params: { project, name, version, type },
-				};
-
 	return (
 		<>
 			{types.isError ? (
@@ -187,7 +190,12 @@ function ComponentRows({
 									icon={<ComponentGlyph token={token} />}
 									label={typeLabel(token)}
 									value={i18n.number(count)}
-									link={typeLink(token)}
+									link={componentTypeLink(
+										project,
+										name,
+										version ?? null,
+										token,
+									)}
 								/>
 							</li>
 						),
@@ -216,15 +224,7 @@ function ComponentRows({
 	);
 }
 
-function useVersions(network: Network) {
-	const versions = useQuery(
-		getListNetworkVersionsQueryOptions(network.project, network.name),
-	);
-	if (isApiNotFound(versions.error)) throw notFound();
-	return versions;
-}
-
-type Versions = ReturnType<typeof useVersions>;
+type Versions = ReturnType<typeof useNetworkVersions>;
 
 function Failed({
 	query,
@@ -346,14 +346,7 @@ function RunOutcome({ run, versions }: { run?: Run; versions: Versions }) {
 }
 
 function VersionOutcome({ status }: { status: NetworkStatus }) {
-	const { t } = useLingui();
-	const words: Record<NetworkStatus, string> = {
-		succeeded: t`Succeeded`,
-		failed: t`Failed`,
-		invalid: t`Invalid`,
-		infeasible: t`Infeasible`,
-		not_run: t`Not run`,
-	};
+	const words = useNetworkStatusLabels();
 	return (
 		<>
 			<Dot className={OUTCOME_DOT[status]} />
@@ -365,9 +358,11 @@ function VersionOutcome({ status }: { status: NetworkStatus }) {
 function WeightingsRow({
 	network,
 	version,
+	onEdit,
 }: {
 	network: Network;
 	version?: string;
+	onEdit?: () => void;
 }) {
 	const { t } = useLingui();
 	const weightings = useQuery(
@@ -396,9 +391,10 @@ function WeightingsRow({
 				/>
 			</li>
 		);
-	const kinds = Object.entries(weightings.data.weightings).filter(
-		([, values]) => values.length > 0,
-	);
+	const held = weightings.data.weightings;
+	const kinds = weightingNames(held)
+		.map((kind) => [kind, held[kind] ?? []] as const)
+		.filter(([, values]) => values.length > 0);
 	const [first] = kinds;
 	if (first === undefined) return null;
 	const shared = kinds.every(([, values]) => isSameWeighting(values, first[1]));
@@ -407,6 +403,7 @@ function WeightingsRow({
 			<Row
 				icon={icon}
 				label={label}
+				onClick={onEdit}
 				value={
 					<span className="truncate">
 						{shared ? describeWeighting(first[1]) : t`Differ by kind`}
@@ -441,13 +438,15 @@ export function NetworkFacts({
 }) {
 	const { t } = useLingui();
 	const relative = useRelativeTime();
-	const versions = useVersions(network);
+	const versions = useNetworkVersions(network.project, network.name);
 	const { project } = network;
 	const timesteps = network.timesteps ?? [];
 	const first = timesteps[0];
 	const last = timesteps[timesteps.length - 1];
 	const copiedFrom = versions.data?.items[0]?.copied_from;
 	const count = timesteps.length;
+	const [editingAxis, setEditingAxis] = useState(false);
+	const [editingWeightings, setEditingWeightings] = useState(false);
 
 	return (
 		<>
@@ -489,6 +488,9 @@ export function NetworkFacts({
 						icon={<CalendarClock className={ROW_ICON} />}
 						label={t`Snapshots`}
 						muted={count === 0}
+						onClick={
+							version === undefined ? () => setEditingAxis(true) : undefined
+						}
 						value={
 							count === 0 ? (
 								<span className="text-muted-foreground">{t`Not set`}</span>
@@ -514,7 +516,15 @@ export function NetworkFacts({
 								value={<Stamp label={last} />}
 							/>
 						</li>
-						<WeightingsRow network={network} version={version} />
+						<WeightingsRow
+							network={network}
+							version={version}
+							onEdit={
+								version === undefined
+									? () => setEditingWeightings(true)
+									: undefined
+							}
+						/>
 					</>
 				)}
 				<li>
@@ -532,6 +542,20 @@ export function NetworkFacts({
 					/>
 				</li>
 			</ul>
+			{version === undefined && (
+				<>
+					<EditTimeAxisDialog
+						network={network}
+						open={editingAxis}
+						onOpenChange={setEditingAxis}
+					/>
+					<EditWeightingsDialog
+						network={network}
+						open={editingWeightings}
+						onOpenChange={setEditingWeightings}
+					/>
+				</>
+			)}
 		</>
 	);
 }

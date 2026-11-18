@@ -1,4 +1,5 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
 import type {
 	ComponentTypeSummary,
 	Network,
@@ -18,7 +19,10 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
@@ -144,6 +148,20 @@ beforeEach(() => {
 			return { version_id: "v2", weightings };
 		}),
 		getListRunsMockHandler(() => page(runs)),
+		getListComponentsMockHandler({
+			version_id: "v2",
+			items: [],
+			total: 0,
+			limit: null,
+			offset: 0,
+		}),
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			fields: [],
+			port_families: [],
+			referenced_by: [],
+		})),
 		getListNetworksMockHandler(page([])),
 		getListAllNetworksMockHandler(page([])),
 		getListProjectsMockHandler(page([])),
@@ -406,6 +424,33 @@ test("Weightings that differ by kind read so, with a line for each", async () =>
 	expect(kinds.map((kind) => kind.textContent)).toEqual([
 		"Objective 3 at every snapshot",
 		"Generators 1 to 168, 2 values",
+	]);
+});
+
+test("Weightings that differ by kind are listed Objective, Stores, Generators, then any other as read", async () => {
+	// Arrange
+	weightings = {
+		line_loss: hourly(24).map(() => 2),
+		objective: hourly(24).map(() => 3),
+		generators: hourly(24).map(() => 1),
+		stores: hourly(24).map(() => 4),
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Weightings")).toHaveTextContent("Differ by kind"),
+	);
+	const kinds = within((await fact("Weightings")) as HTMLElement)
+		.getAllByRole("listitem")
+		.map((kind) => kind.textContent);
+	expect(kinds).toEqual([
+		"Objective 3 at every snapshot",
+		"Stores 4 at every snapshot",
+		"Generators 1 at every snapshot",
+		"Line loss 2 at every snapshot",
 	]);
 });
 
