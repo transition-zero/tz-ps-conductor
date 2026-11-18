@@ -117,6 +117,11 @@ export function FlowGraph({
 					? undefined
 					: (changes) => reportChanges(changes, editing)
 			}
+			onNodeDragStop={
+				editing === undefined
+					? undefined
+					: (_event, dropped) => reportOrder(nodes, dropped, editing)
+			}
 			onPaneClick={
 				editing === undefined ? undefined : () => editing.onSelect(undefined)
 			}
@@ -155,6 +160,29 @@ function reportChanges(
 		}
 	}
 	reportSelection(changes, editing);
+}
+
+/** The column the dropped node sits in, top to bottom. A modeller drags a node above
+ * another to put it first, so the order on screen is the order the caller keeps. */
+function reportOrder(
+	nodes: readonly FlowNode[],
+	dropped: FlowNode,
+	editing: FlowEditing,
+): void {
+	if (editing.onOrder === undefined) {
+		return;
+	}
+	const column = nodes
+		.filter(
+			(node) => node.parentId === dropped.parentId && node.id !== dropped.id,
+		)
+		.map((node) => ({ id: node.id, y: node.position.y }));
+	column.push({ id: dropped.id, y: dropped.position.y });
+	column.sort((left, right) => left.y - right.y);
+	editing.onOrder(
+		dropped.parentId,
+		column.map((node) => node.id),
+	);
 }
 
 /** One batch holds the node that was picked and the one that was dropped, in an order of

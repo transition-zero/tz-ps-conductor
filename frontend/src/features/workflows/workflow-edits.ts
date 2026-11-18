@@ -99,6 +99,61 @@ export function addNode(
 	return { ...form, steps: addToBlock(form.steps, node, afterId) };
 }
 
+/** The nodes of one block, in the order the graph now draws them. A node the order does
+ * not name keeps its place, and a loop's finished-when test stays last. */
+export function orderNodes(
+	form: WorkflowForm,
+	parentId: string | undefined,
+	orderedIds: readonly string[],
+): WorkflowForm {
+	return {
+		...form,
+		steps:
+			parentId === undefined
+				? orderBlock(form.steps, orderedIds)
+				: orderInside(form.steps, parentId, orderedIds),
+	};
+}
+
+function orderBlock(
+	nodes: readonly WorkflowNode[],
+	orderedIds: readonly string[],
+): WorkflowNode[] {
+	const rank = new Map(orderedIds.map((id, at) => [id, at]));
+	const held = nodes.map((node, at) => ({ node, at }));
+	held.sort((left, right) => rankOf(rank, left) - rankOf(rank, right));
+	const moved = held
+		.map(({ node }) => node)
+		.filter((node) => node.kind !== "finished_when");
+	const last = nodes.filter((node) => node.kind === "finished_when");
+	return [...moved, ...last];
+}
+
+function rankOf(
+	rank: ReadonlyMap<string, number>,
+	held: { node: WorkflowNode; at: number },
+): number {
+	if (held.node.kind === "finished_when") {
+		return held.at;
+	}
+	return rank.get(held.node.id) ?? held.at;
+}
+
+function orderInside(
+	nodes: readonly WorkflowNode[],
+	parentId: string,
+	orderedIds: readonly string[],
+): WorkflowNode[] {
+	return nodes.map((node) => {
+		if (node.kind !== "loop_until") {
+			return node;
+		}
+		return node.id === parentId
+			? { ...node, body: orderBlock(node.body, orderedIds) }
+			: { ...node, body: orderInside(node.body, parentId, orderedIds) };
+	});
+}
+
 export function removeNode(form: WorkflowForm, id: string): WorkflowForm {
 	return { ...form, steps: removeFromBlock(form.steps, id) };
 }
