@@ -12,9 +12,9 @@ export function useFollowRename() {
 		const oldPath = router.buildLocation(from).pathname;
 		const { pathname, searchStr, hash } = router.state.location;
 		if (pathname !== oldPath && !pathname.startsWith(`${oldPath}/`)) return;
-		const newPath = router.buildLocation(to).pathname;
+		const { publicHref } = router.buildLocation(to);
 		await navigate({
-			href: `${newPath}${pathname.slice(oldPath.length)}${searchStr}${hash && `#${hash}`}`,
+			href: `${publicHref}${pathname.slice(oldPath.length)}${searchStr}${hash && `#${hash}`}`,
 			replace: true,
 		});
 	};

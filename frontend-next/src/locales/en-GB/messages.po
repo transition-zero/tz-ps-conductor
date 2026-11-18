@@ -509,15 +509,12 @@ msgstr "Could not import {0}"
 msgid "Could not import {name}"
 msgstr "Could not import {name}"
 
-#: src/features/projects/project-page.tsx
-msgid "Could not load networks"
-msgstr "Could not load networks"
-
 #: src/features/projects/projects-page.tsx
 msgid "Could not load projects"
 msgstr "Could not load projects"
 
 #: src/features/networks/copy-network-picker.tsx
+#: src/features/projects/project-page.tsx
 msgid "Could not load the networks. Try again."
 msgstr "Could not load the networks. Try again."
 
@@ -1395,7 +1392,6 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
-#: src/features/projects/project-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
 msgstr "Retry"
@@ -1632,7 +1628,6 @@ msgstr "Try a different name, or start a new project."
 msgid "Try a different name."
 msgstr "Try a different name."
 
-#: src/features/projects/project-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Try again."
 msgstr "Try again."

@@ -1,7 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, notFound, useRouter } from "@tanstack/react-router";
+import {
+	getRouteApi,
+	notFound,
+	useMatchRoute,
+	useRouter,
+} from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
@@ -22,7 +27,6 @@ import {
 	useState,
 } from "react";
 import type { DataGridHandle, DataGridSort } from "@/components/data-grid";
-import { EmptyState } from "@/components/empty-state";
 import {
 	PageHeader,
 	PageHeaderActions,
@@ -39,16 +43,16 @@ import {
 } from "@/features/networks/networks-table";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { networkRow } from "@/features/networks/utils";
+import { EmptyState } from "@/features/projects/empty-state";
 import { ProjectDetails } from "@/features/projects/project-details";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { removeListItems, removePath } from "@/lib/query-client";
-import { Button } from "@/ui/button";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import { FieldError } from "@/ui/field";
-import { CircleAlertIcon, SearchIcon, Trash2Icon } from "@/ui/icons";
+import { SearchIcon, Trash2Icon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
 const routeApi = getRouteApi("/_shell/projects/$project/");
@@ -61,17 +65,30 @@ export function ProjectPage() {
 	const { project: name } = routeApi.useParams();
 	const { search, sort } = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
+	const matchRoute = useMatchRoute();
 	const openNewNetwork = useNewNetwork((state) => state.open);
+	const searchBox = useRef<HTMLInputElement>(null);
 	const [renaming, setRenaming] = useState(false);
 	const [renamingIn, setRenamingIn] = useState(name);
 	if (renamingIn !== name) {
 		setRenamingIn(name);
 		setRenaming(false);
 	}
-	const searchBox = useRef<HTMLInputElement>(null);
-	const project = useQuery(getGetProjectQueryOptions(name)).data;
-	const { data, error, refetch } = useQuery(projectNetworksQueryOptions(name));
-	if (isApiNotFound(error)) throw notFound();
+	const leaveIfShown = async () => {
+		if (
+			matchRoute({
+				to: "/projects/$project",
+				params: { project: name },
+				fuzzy: true,
+			})
+		)
+			await navigate({ to: "/projects" });
+	};
+	const { data: project, error: projectError } = useQuery(
+		getGetProjectQueryOptions(name),
+	);
+	const { data, error } = useQuery(projectNetworksQueryOptions(name));
+	if (isApiNotFound(projectError) || isApiNotFound(error)) throw notFound();
 
 	const rows = useMemo(
 		() =>
@@ -92,19 +109,12 @@ export function ProjectPage() {
 			: { colId: sort, direction: "asc" }
 		: null;
 
-	const failed = error && !data;
 	let body: ReactNode;
-	if (failed) {
+	if (error && !data) {
 		body = (
-			<EmptyState
-				icon={<CircleAlertIcon />}
-				title={t`Could not load networks`}
-				description={problemOf(error)?.detail ?? t`Try again.`}
-			>
-				<Button variant="outline" onClick={() => void refetch()}>
-					{t`Retry`}
-				</Button>
-			</EmptyState>
+			<p className="text-sm text-destructive">
+				{problemOf(error)?.detail ?? t`Could not load the networks. Try again.`}
+			</p>
 		);
 	} else if (!matches) {
 		body = <NetworksTableSkeleton />;
@@ -160,16 +170,17 @@ export function ProjectPage() {
 							project={project}
 							lastUpdated={rows?.[0]}
 							onRename={() => setRenaming(true)}
-							onDeleted={() => navigate({ to: "/projects" })}
+							onDeleted={leaveIfShown}
 						/>
 					)}
 					{project && (
 						<ProjectMenu
 							project={project}
-							onDeleted={() => navigate({ to: "/projects" })}
+							onRename={() => setRenaming(true)}
+							onDeleted={leaveIfShown}
 						/>
 					)}
-					{!failed && rows?.length !== 0 && (
+					{rows?.length !== 0 && (
 						<SearchBox
 							ref={searchBox}
 							key={name}
@@ -183,13 +194,23 @@ export function ProjectPage() {
 							}
 						/>
 					)}
-					<NewNetworkButton
-						onBlank={() => openNewNetwork("blank", name)}
-						onImport={() => openNewNetwork("import", name)}
-					/>
+					{project && (
+						<NewNetworkButton
+							size="lg"
+							onBlank={() => openNewNetwork("blank", name)}
+							onImport={() => openNewNetwork("import", name)}
+						/>
+					)}
 				</PageHeaderActions>
 			</PageHeader>
 			<div className="mx-auto max-w-7xl px-8 pb-8">{body}</div>
+			<p role="status" className="sr-only">
+				{rows?.length !== 0 && matches?.length === 0 && (
+					<>
+						{t`No networks found`} {t`Try a different name.`}
+					</>
+				)}
+			</p>
 		</div>
 	);
 }
