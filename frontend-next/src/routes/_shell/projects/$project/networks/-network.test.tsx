@@ -195,14 +195,12 @@ test("a URL that is no page shows Page not found inside the shell", async () => 
 });
 
 test.each([
-	["", "Overview"],
 	["/map", "Map"],
 	["/components", "Components"],
 	["/components/Bus", "Components"],
 	["/visualisation", "Visualisation"],
 	["/versions", "History"],
 	["/solve", "Solve"],
-	["/versions/v1", "Overview"],
 	["/versions/v1/map", "Map"],
 	["/versions/v1/components", "Components"],
 	["/versions/v1/components/Bus", "Components"],
@@ -252,7 +250,7 @@ test("an earlier version's Overview selects Overview alone", async () => {
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Overview" }),
+		await screen.findByRole("heading", { level: 1, name: "zonal" }),
 	).toBeVisible();
 	expect(selectedTabs()).toEqual(["Overview"]);
 });
