@@ -1,5 +1,6 @@
 import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
 import { useId } from "react";
+import { FieldControl } from "#/features/forms/field-message";
 import { Checkbox } from "#/ui/components/checkbox";
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
@@ -13,6 +14,14 @@ import {
 import { AttributeChangesField, ChangeField } from "./step-change-fields";
 import { ExpressionField } from "./step-expression-field";
 import { JsonField } from "./step-json-field";
+
+// The className and the aria-* props FieldControl gives its one child. They belong on the
+// element that takes focus, which is the trigger of a select and the box of an input.
+interface FieldMarks {
+	className?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
+}
 
 const NO_CONTROL =
 	"This server describes the parameter with a type the editor cannot build a control for.";
@@ -28,6 +37,8 @@ export interface StepValueFieldProps {
 	// The names of the variables a reference may name. Without them a reference kind
 	// shows a note alone, because a workflow with no variable has nothing to point at.
 	references?: readonly string[];
+	// Why the check refused this field, shown on its control.
+	refusal?: string;
 }
 
 export function StepValueField(props: StepValueFieldProps) {
@@ -42,7 +53,9 @@ export function StepValueField(props: StepValueFieldProps) {
 	}
 	return (
 		<FieldRow id={id} label={props.label} isLabelled={isLabelled(props.type)}>
-			<StepValueControl {...props} id={id} />
+			<FieldControl error={props.refusal}>
+				<StepValueControl {...props} id={id} />
+			</FieldControl>
 		</FieldRow>
 	);
 }
@@ -54,11 +67,17 @@ function StepValueControl({
 	value,
 	onChange,
 	references,
+	refusal,
+	...marks
 }: StepValueFieldProps & { id: string }) {
+	// FieldControl gives its one child the className and the aria-* props, and they belong
+	// on the element that takes focus, or a refusal marks and describes nothing.
+	void refusal;
 	switch (type.kind) {
 		case "boolean":
 			return (
 				<Checkbox
+					{...marks}
 					id={id}
 					checked={value === true}
 					onCheckedChange={(checked) => onChange(checked === true)}
@@ -68,6 +87,7 @@ function StepValueControl({
 		case "number":
 			return (
 				<Input
+					{...marks}
 					id={id}
 					type="number"
 					step={type.kind === "integer" ? 1 : "any"}
@@ -80,6 +100,7 @@ function StepValueControl({
 		case "enum":
 			return (
 				<EnumControl
+					{...marks}
 					id={id}
 					label={label}
 					values={type.allowed_values ?? []}
@@ -90,6 +111,7 @@ function StepValueControl({
 		case "network_ref":
 			return (
 				<ReferenceControl
+					{...marks}
 					id={id}
 					label={label}
 					names={references ?? []}
@@ -166,7 +188,8 @@ function EnumControl({
 	values,
 	value,
 	onChange,
-}: {
+	...marks
+}: FieldMarks & {
 	id: string;
 	label: string;
 	values: readonly string[];
@@ -178,7 +201,7 @@ function EnumControl({
 			value={typeof value === "string" ? value : null}
 			onValueChange={(next) => next !== null && onChange(next)}
 		>
-			<SelectTrigger aria-label={label} id={id}>
+			<SelectTrigger {...marks} aria-label={label} id={id}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
@@ -255,7 +278,8 @@ function ReferenceControl({
 	isOptional,
 	value,
 	onChange,
-}: {
+	...marks
+}: FieldMarks & {
 	id: string;
 	label: string;
 	names: readonly string[];
@@ -271,7 +295,7 @@ function ReferenceControl({
 			value={held}
 			onValueChange={(next) => next !== null && onChange(readReference(next))}
 		>
-			<SelectTrigger aria-label={label} id={id}>
+			<SelectTrigger {...marks} aria-label={label} id={id}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>

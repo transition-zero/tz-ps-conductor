@@ -3360,6 +3360,60 @@ components:
         description: {type: string, default: ''}
         workflow: {$ref: '#/components/schemas/WorkflowForm'}
 
+    StoredWorkflowSummary:
+      type: object
+      additionalProperties: false
+      required: [name, version]
+      description: One workflow the project stores, at its current version.
+      properties:
+        name: {type: string}
+        version: {$ref: '#/components/schemas/StoredWorkflowVersion'}
+
+    StoredWorkflowPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/StoredWorkflowSummary'}
+
+    WorkflowCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [workflow]
+      properties:
+        workflow: {$ref: '#/components/schemas/WorkflowForm'}
+
+    WorkflowRefusal:
+      type: object
+      additionalProperties: false
+      required: [message, location, step_id, parameter]
+      description: |
+        Why the fluent API refused the document, and where. `location` is the path in the
+        form, as a save answers it. `step_id` names the node the refusal belongs to, and
+        `parameter` that node's parameter, both null where the check knows neither.
+      properties:
+        message: {type: string}
+        location: {type: string}
+        step_id: {type: [string, 'null']}
+        parameter: {type: [string, 'null']}
+
+    WorkflowCheck:
+      type: object
+      additionalProperties: false
+      required: [code, refusal]
+      description: |
+        The code the fluent API writes for the document, and the refusal that stopped it.
+        One of the two is null: the builder stops at the first refusal, so a document it
+        refuses has no code.
+      properties:
+        code: {type: [string, 'null']}
+        refusal:
+          oneOf:
+            - {$ref: '#/components/schemas/WorkflowRefusal'}
+            - {type: 'null'}
+
     StoredWorkflowUpdate:
       type: object
       additionalProperties: false
@@ -8229,6 +8283,64 @@ paths:
           description: |
             The document is not a workflow the fluent API accepts (`invalid-workflow`),
             or the body is malformed (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/stored-workflows:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+    get:
+      tags: [workflows]
+      operationId: list_stored_workflows
+      summary: List the workflows a project stores.
+      description: |
+        Each workflow the project stores, at its current version. `list_workflows` lists
+        the workflows that runs name instead, so a workflow that is stored and never run
+        is in this list alone, and a run of a workflow the project does not store is in
+        that one alone.
+      responses:
+        '200':
+          description: The workflows the project stores.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflowPage'}
+        '404':
+          description: No such project (`project-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows:check:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+    post:
+      tags: [workflows]
+      operationId: check_workflow
+      summary: Check a workflow document, writing nothing.
+      description: |
+        Replays the document as calls to the fluent API, as a save does, and answers the
+        Python module it writes. A document the builder refuses answers no code and the
+        refusal, with the step and the parameter it belongs to, so an editor shows it on
+        that node and that field. No version is written either way.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorkflowCheckRequest'}
+      responses:
+        '200':
+          description: The code, or the refusal that stopped the builder.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowCheck'}
+        '404':
+          description: No such project (`project-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The body is malformed (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

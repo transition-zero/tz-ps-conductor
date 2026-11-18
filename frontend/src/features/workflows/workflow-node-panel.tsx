@@ -1,12 +1,14 @@
 import type { WorkflowFinishedWhenNode } from "@tz-ps-composer/sdk/generated/model/workflowFinishedWhenNode";
 import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
+import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workflowRefusal";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
 import type { WorkflowStepNode } from "@tz-ps-composer/sdk/generated/model/workflowStepNode";
 import type { WorkflowStepParameter } from "@tz-ps-composer/sdk/generated/model/workflowStepParameter";
 import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import { Button } from "#/ui/components/button";
+import { FieldError } from "#/ui/components/field";
 import { stepLabel } from "./step-list";
 import { StepValueField } from "./step-value-field";
 import { listNetworkVariables } from "./workflow-variables-panel";
@@ -16,6 +18,8 @@ const READ_ONLY = "The editor does not edit this kind of node yet.";
 
 export interface NodePanelProps {
 	node: WorkflowNode | undefined;
+	// The refusal the check answered, which belongs to one node and one of its parameters.
+	refusal?: WorkflowRefusal;
 	description: WorkflowStepDescription | undefined;
 	variables: readonly WorkflowVariable[];
 	onKeyword: (name: string, value: WorkflowValue) => void;
@@ -43,6 +47,7 @@ export function WorkflowNodePanel(props: NodePanelProps) {
 					Remove
 				</Button>
 			</div>
+			<NodeRefusal refusal={props.refusal} node={node} />
 			<NodeControls {...props} node={node} />
 		</div>
 	);
@@ -57,6 +62,7 @@ function NodeControls({
 	onInput,
 	onPasses,
 	onFinishedWhen,
+	refusal,
 }: NodePanelProps & { node: WorkflowNode }) {
 	if (node.kind === "loop_until") {
 		return (
@@ -64,6 +70,7 @@ function NodeControls({
 				node={node}
 				onPasses={onPasses}
 				onFinishedWhen={onFinishedWhen}
+				refusal={readRefusal(refusal, node.id, "max_passes")}
 			/>
 		);
 	}
@@ -84,6 +91,7 @@ function NodeControls({
 					references={listNetworkVariables(variables).map(
 						(variable) => variable.name,
 					)}
+					refusal={readRefusal(refusal, node.id, parameter.name)}
 					value={readArgument(node, parameter, index, description)}
 					onChange={(value) =>
 						writeArgument(
@@ -101,10 +109,12 @@ function LoopControls({
 	node,
 	onPasses,
 	onFinishedWhen,
+	refusal,
 }: {
 	node: WorkflowLoopUntilNode;
 	onPasses: (value: WorkflowValue) => void;
 	onFinishedWhen: (stepId: string) => void;
+	refusal: string | undefined;
 }) {
 	const held = findFinishedWhen(node);
 	const steps = listBodyStepIds(node);
@@ -114,6 +124,7 @@ function LoopControls({
 				name="max_passes"
 				label="Pass limit"
 				type={{ kind: "integer", is_optional: false }}
+				refusal={refusal}
 				value={node.max_passes}
 				onChange={(value) => onPasses(value as WorkflowValue)}
 			/>
@@ -175,6 +186,37 @@ function titleOf(
 	}
 	const name = description === undefined ? node.id : stepLabel(description);
 	return `${name} (${node.id})`;
+}
+
+/** A refusal the builder put on the step and on no parameter belongs to the node itself,
+ * so it shows above the controls rather than on one of them. */
+function NodeRefusal({
+	refusal,
+	node,
+}: {
+	refusal: WorkflowRefusal | undefined;
+	node: WorkflowNode;
+}) {
+	if (
+		refusal === undefined ||
+		node.kind === "finished_when" ||
+		refusal.step_id !== node.id ||
+		refusal.parameter !== null
+	) {
+		return null;
+	}
+	return <FieldError>{refusal.message}</FieldError>;
+}
+
+function readRefusal(
+	refusal: WorkflowRefusal | undefined,
+	stepId: string,
+	parameter: string,
+): string | undefined {
+	if (refusal === undefined || refusal.step_id !== stepId) {
+		return undefined;
+	}
+	return refusal.parameter === parameter ? refusal.message : undefined;
 }
 
 function readArgument(

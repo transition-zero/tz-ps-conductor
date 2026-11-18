@@ -25,6 +25,10 @@ import {
 	prefetchProjectWorkflowRuns,
 } from "#/features/workflow-runs/project-workflow-runs";
 import { NewWorkflowButton } from "#/features/workflows/new-workflow-button";
+import {
+	ProjectWorkflows,
+	prefetchProjectWorkflows,
+} from "#/features/workflows/project-workflows";
 import { EditableText } from "#/ui/components/editable-text";
 import {
 	PageBody,
@@ -42,6 +46,7 @@ export async function loadProjectPage(
 	project: string,
 ): Promise<void> {
 	prefetchProjectWorkflowRuns(queryClient, project);
+	prefetchProjectWorkflows(queryClient, project);
 	try {
 		const [, networks] = await Promise.all([
 			queryClient.ensureQueryData(getGetProjectSuspenseQueryOptions(project)),
@@ -113,6 +118,7 @@ export function ProjectPage({ project }: { project: string }) {
 				</PageHeaderActions>
 			</PageHeader>
 			<NetworksGrid project={project} networks={networks.items} />
+			<ProjectWorkflows key={`${project}-workflows`} project={project} />
 			<ProjectWorkflowRuns key={project} project={project} />
 		</PageBody>
 	);

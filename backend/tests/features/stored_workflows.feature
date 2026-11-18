@@ -52,3 +52,21 @@ Feature: Keeping the proving workflow of milestone 1 in a project
     Then the API answers 200
     And the stored code is the text the fluent API writes for that workflow
     And the answered JSON form is the one the server writes for that workflow
+
+  Scenario: A check answers the code the fluent API writes, and stores nothing
+    When the proving workflow of milestone 1 is checked in project "Demo"
+    Then the API answers 200
+    And the checked code is the text the fluent API writes for that workflow
+    And project "Demo" holds no workflow
+
+  Scenario: A check places its refusal on the step and the parameter that holds it
+    When a workflow whose loop takes no pass is checked in project "Demo"
+    Then the API answers 200
+    And the check answers no code
+    And the check places its refusal on the step "raise-loop" at the parameter "max_passes"
+
+  Scenario: The stored list holds each workflow the project stores
+    Given the proving workflow of milestone 1 is stored as "raise-gas" in project "Demo"
+    When the stored workflows of project "Demo" are listed
+    Then the API answers 200
+    And the stored list names "raise-gas"

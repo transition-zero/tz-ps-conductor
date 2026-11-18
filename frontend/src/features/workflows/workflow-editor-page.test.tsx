@@ -7,10 +7,15 @@ import {
 import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListWorkflowRunNodesMockHandler } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import {
+	getCheckWorkflowMockHandler,
+	getGetWorkflowMockHandler,
+} from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
 import {
 	project,
+	storedWorkflow,
 	workflowRunGraph,
 	workflowRunNode,
 	workflowRunNodes,
@@ -83,22 +88,14 @@ async function openStoredEditor(stored: unknown) {
 	return await renderWithRouter({ initialLocation: EDITOR });
 }
 
-function readDraft() {
-	const raw = localStorage.getItem(draftKey("Demo", "new"));
+function readDraft(name = "new") {
+	const raw = localStorage.getItem(draftKey("Demo", name));
 	return raw === null ? undefined : JSON.parse(raw);
 }
 
 async function addSolve() {
 	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
 }
-
-test("the editor says that it keeps the workflow in the browser alone", async () => {
-	// Arrange and act
-	await openEditor();
-
-	// Assert
-	expect(await screen.findByText(/browser alone/)).toBeVisible();
-});
 
 test("a step picked from the palette joins the draft and the graph", async () => {
 	// Arrange
@@ -380,7 +377,9 @@ test("a stored draft whose steps are not nodes opens an empty workflow", async (
 	});
 
 	// Assert
-	expect(await screen.findByText(/browser alone/)).toBeVisible();
+	expect(
+		(await screen.findAllByRole("region", { name: "Steps" }))[0],
+	).toBeVisible();
 });
 
 test("a stored draft with no layout opens an empty workflow", async () => {
@@ -395,7 +394,9 @@ test("a stored draft with no layout opens an empty workflow", async () => {
 	});
 
 	// Assert
-	expect(await screen.findByText(/browser alone/)).toBeVisible();
+	expect(
+		(await screen.findAllByRole("region", { name: "Steps" }))[0],
+	).toBeVisible();
 });
 
 test("a parameter the step leaves out shows the default of the step", async () => {
@@ -445,10 +446,13 @@ test("the editor tells the modeller when the workflow changed since their draft"
 		getGetProjectMockHandler(project("Demo")),
 		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
 	);
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("raise-gas", "v2", null)),
+	);
 	localStorage.setItem(
-		draftKey("Demo", "new"),
+		draftKey("Demo", "raise-gas"),
 		JSON.stringify({
-			workflow: { name: "new", variables: [], steps: [] },
+			workflow: { name: "raise-gas", variables: [], steps: [] },
 			layout: {},
 			baseVersionId: "v1",
 		}),
@@ -457,7 +461,7 @@ test("the editor tells the modeller when the workflow changed since their draft"
 	// Act
 	renderWithQuery(
 		<ThemeProvider>
-			<WorkflowEditorPage project="Demo" currentVersionId="v2" />
+			<WorkflowEditorPage project="Demo" name="raise-gas" />
 		</ThemeProvider>,
 	);
 
@@ -473,11 +477,14 @@ test("discarding the draft from the banner empties it", async () => {
 		getGetProjectMockHandler(project("Demo")),
 		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
 	);
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("raise-gas", "v2", null)),
+	);
 	localStorage.setItem(
-		draftKey("Demo", "new"),
+		draftKey("Demo", "raise-gas"),
 		JSON.stringify({
 			workflow: {
-				name: "new",
+				name: "raise-gas",
 				variables: [],
 				steps: [{ kind: "step", id: "solve", step: "workflow.solve" }],
 			},
@@ -487,7 +494,7 @@ test("discarding the draft from the banner empties it", async () => {
 	);
 	renderWithQuery(
 		<ThemeProvider>
-			<WorkflowEditorPage project="Demo" currentVersionId="v2" />
+			<WorkflowEditorPage project="Demo" name="raise-gas" />
 		</ThemeProvider>,
 	);
 
@@ -497,7 +504,7 @@ test("discarding the draft from the banner empties it", async () => {
 	);
 
 	// Assert
-	await waitFor(() => expect(readDraft()).toBeUndefined());
+	await waitFor(() => expect(readDraft("raise-gas")).toBeUndefined());
 });
 
 function seedSolveDraft() {
@@ -682,3 +689,95 @@ test("the editor says when the statuses could not be refreshed", async () => {
 	expect(screen.getByText("Running")).toBeVisible();
 	// The poll runs every 5 seconds, so this test waits longer than the default 5.
 }, 20_000);
+
+async function nameTheWorkflow(name: string) {
+	await userEvent.click(
+		await screen.findByRole("button", { name: /^Edit name/ }),
+	);
+	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), name);
+	await userEvent.keyboard("{Enter}");
+}
+
+test("a new workflow opens with no name, so the editor asks for one", async () => {
+	// Arrange and act
+	await openEditor();
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Edit name: Name this workflow",
+		}),
+	).toBeVisible();
+});
+
+test("a new workflow cannot be saved until the modeller names it", async () => {
+	// Arrange
+	await openEditor();
+	expect(
+		await screen.findByRole("button", { name: "Save workflow" }),
+	).toBeDisabled();
+
+	// Act
+	await nameTheWorkflow("raise-gas");
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Save workflow" })).toBeEnabled();
+});
+
+test("a name of spaces alone does not count as a name", async () => {
+	// Arrange
+	await openEditor();
+
+	// Act
+	await nameTheWorkflow("   ");
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Save workflow" }),
+	).toBeDisabled();
+});
+
+test("the Code panel says the check could not run", async () => {
+	// Arrange and act
+	// No handler answers the check, so the request fails.
+	await openEditor();
+
+	// Assert
+	expect(
+		await within(
+			await screen.findByRole("region", { name: "Code" }),
+		).findByText("The check could not run, so there is no code to show."),
+	).toBeVisible();
+});
+
+test("the Code panel keeps the code of the last answer the check gave", async () => {
+	// Arrange
+	let checks = 0;
+	server.use(
+		getCheckWorkflowMockHandler(() => {
+			checks += 1;
+			return checks === 1
+				? { code: "# raise_gas.py\n", refusal: null }
+				: {
+						code: null,
+						refusal: {
+							message: "step 'solve': missing a required argument: 'net'",
+							location: "steps.0",
+							step_id: "solve",
+							parameter: null,
+						},
+					};
+		}),
+	);
+	await openEditor();
+	expect(await screen.findByText(/# raise_gas.py/)).toBeVisible();
+
+	// Act
+	await addSolve();
+
+	// Assert
+	expect(
+		await screen.findByText("This code is the answer to an earlier draft."),
+	).toBeVisible();
+	expect(screen.getByText(/# raise_gas.py/)).toBeVisible();
+});

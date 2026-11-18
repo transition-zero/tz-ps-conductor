@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
@@ -10,12 +12,14 @@ import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
 import { FlowGraph } from "#/lib/flow/flow-graph";
 import type { FlowPlace } from "#/lib/flow/flow-layout";
 import { plural } from "#/lib/format-number";
-import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
+import { EditableText } from "#/ui/components/editable-text";
 import {
 	PageBody,
 	PageHeader,
+	PageHeaderActions,
 	PageHeaderHeading,
+	PageHeaderSubtitle,
 	PageHeaderTitle,
 	PageSection,
 } from "#/ui/components/page-header";
@@ -23,6 +27,11 @@ import { DraftVersionBanner } from "./draft-version-banner";
 import { RunVersionBanner } from "./run-version-banner";
 import { stepListQueryOptions } from "./step-list";
 import { StepPalette } from "./step-palette";
+import {
+	buildStoredDraft,
+	storedWorkflowQueryOptions,
+} from "./stored-workflow";
+import { useWorkflowCheck, type WorkflowCheckState } from "./workflow-check";
 import {
 	buildEmptyDraft,
 	readWorkflowDraft,
@@ -44,31 +53,47 @@ import {
 import { reconcileLayout } from "./workflow-layout";
 import { WorkflowNodePanel } from "./workflow-node-panel";
 import { runNodesQueryOptions } from "./workflow-run-statuses";
+import { SaveWorkflowButton } from "./workflow-save";
 import { WorkflowVariablesPanel } from "./workflow-variables-panel";
 
-// The one workflow a project can hold a draft of until milestone 4 stores workflows.
+// The draft of a workflow the project does not store yet.
 export const NEW_WORKFLOW = "new";
 
-const NO_SAVE =
-	"The editor keeps this workflow in the browser alone. Saving it to the project needs the workflow store of milestone 4.";
+const UNNAMED = "Unnamed workflow";
+
+const STALE_CODE = "This code is the answer to an earlier draft.";
+const NO_CODE_YET = "The check has not answered yet.";
+const CHECK_FAILED = "The check could not run, so there is no code to show.";
 
 export function WorkflowEditorPage({
 	project,
-	currentVersionId,
+	name = NEW_WORKFLOW,
 	runId,
 	runVersionId,
 }: {
 	project: string;
-	// The version the stored workflow is at. The new-workflow route has none, so the
-	// banner stays silent there; #1993's route for a stored workflow fills it.
-	currentVersionId?: string;
+	// The stored workflow the editor opens. The new-workflow route stores none, so its
+	// draft lives in the browser until the first save.
+	name?: string;
 	// The run whose statuses the nodes show. The new-workflow route starts no run, so it
-	// gives none; the Run dialog of milestone 5 fills both.
+	// gives none; the Run dialog fills both.
 	runId?: string;
 	runVersionId?: string;
 }) {
-	const draft =
-		useWorkflowDraft(project, NEW_WORKFLOW) ?? buildEmptyDraft(NEW_WORKFLOW);
+	const isStored = name !== NEW_WORKFLOW;
+	const navigate = useNavigate();
+	const stored = useQuery({
+		...storedWorkflowQueryOptions(project, name),
+		enabled: isStored,
+	});
+	const currentVersionId = stored.data?.version.version_id;
+	// The first draft is held, not built on each render: a new object would start a check,
+	// whose answer renders again, which would build another object and check for ever.
+	const first = useMemo(
+		() => buildFirstDraft(name, stored.data),
+		[name, stored.data],
+	);
+	const draft = useWorkflowDraft(project, name) ?? first;
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
 	const { data } = useQuery(stepListQueryOptions());
 	const nodesRead = useQuery(runNodesQueryOptions(runId));
@@ -87,14 +112,37 @@ export function WorkflowEditorPage({
 		() => byStepName(data?.items ?? []),
 		[data?.items],
 	);
+	const checked = useWorkflowCheck(project, draft.workflow);
+	const { check } = checked;
 	const history = useUndoHistory(
-		`${project}/${NEW_WORKFLOW}`,
+		`${project}/${name}`,
 		draft,
-		() => readWorkflowDraftOrEmpty(project),
-		(held) => writeWorkflowDraft(project, NEW_WORKFLOW, held),
+		() => readWorkflowDraft(project, name) ?? first,
+		(held) => writeWorkflowDraft(project, name, held),
 	);
 	const change = (next: WorkflowDraft) =>
-		history.undoable(() => writeWorkflowDraft(project, NEW_WORKFLOW, next));
+		history.undoable(() => writeWorkflowDraft(project, name, next));
+	// A save under another name stores the workflow under that name: a first save stores
+	// the name the modeller gave, and a save of a stored workflow under a new name renames
+	// it. Either way the workflow now lives at another route, so the editor moves there
+	// with its draft.
+	const keepSaved = (saved: StoredWorkflow) => {
+		// The draft is read again here, not taken from the render that started the save: a
+		// modeller edits while the save is in flight, and those edits are the draft now.
+		// The version is not an edit either, so it goes in without the undo history.
+		const held = readWorkflowDraft(project, name) ?? first;
+		const kept = { ...held, baseVersionId: saved.version.version_id };
+		if (isStored && saved.name === name) {
+			writeWorkflowDraft(project, name, kept);
+			return;
+		}
+		writeWorkflowDraft(project, name, undefined);
+		writeWorkflowDraft(project, saved.name, kept);
+		void navigate({
+			to: "/projects/$project/workflows/$name",
+			params: { project, name: saved.name },
+		});
+	};
 	// The code wins, so a place whose node the change removed goes with it.
 	const changeForm = (form: WorkflowForm) =>
 		change({
@@ -106,8 +154,29 @@ export function WorkflowEditorPage({
 		<>
 			<PageHeader>
 				<PageHeaderHeading>
-					<PageHeaderTitle>{draft.workflow.name}</PageHeaderTitle>
+					<PageHeaderTitle>{draft.workflow.name || UNNAMED}</PageHeaderTitle>
+					{/* The shell hides a page title, so the name an editor edits goes in the
+					    detail line the shell does show. */}
+					<PageHeaderSubtitle>
+						<EditableText
+							value={draft.workflow.name}
+							label="Name"
+							placeholder="Name this workflow"
+							commit={async (next) =>
+								changeForm({ ...draft.workflow, name: next })
+							}
+						/>
+					</PageHeaderSubtitle>
 				</PageHeaderHeading>
+				<PageHeaderActions>
+					<SaveWorkflowButton
+						project={project}
+						name={isStored ? name : undefined}
+						form={draft.workflow}
+						baseVersionId={draft.baseVersionId}
+						onSaved={(saved) => keepSaved(saved)}
+					/>
+				</PageHeaderActions>
 			</PageHeader>
 			<PageBody>
 				{runId !== undefined && (
@@ -127,13 +196,10 @@ export function WorkflowEditorPage({
 					currentVersionId={currentVersionId}
 					onKeep={() => change({ ...draft, baseVersionId: currentVersionId })}
 					onDiscard={() => {
-						writeWorkflowDraft(project, NEW_WORKFLOW, undefined);
+						writeWorkflowDraft(project, name, undefined);
 						setSelectedId(undefined);
 					}}
 				/>
-				<Alert>
-					<AlertDescription>{NO_SAVE}</AlertDescription>
-				</Alert>
 				<div className="grid gap-4 lg:grid-cols-[16rem_1fr_20rem]">
 					<PageSection title="Steps">
 						<StepPalette
@@ -201,6 +267,7 @@ export function WorkflowEditorPage({
 					</PageSection>
 					<PageSection title="Node">
 						<WorkflowNodePanel
+							refusal={check?.refusal ?? undefined}
 							node={
 								selectedId === undefined
 									? undefined
@@ -256,9 +323,39 @@ export function WorkflowEditorPage({
 						/>
 					</PageSection>
 				</div>
+				<WorkflowCodeSection checked={checked} />
 			</PageBody>
 		</>
 	);
+}
+
+/** The code the fluent API writes for the draft, as the check answers it. The modeller
+ * reads it and does not edit it: the graph is what they edit. */
+function WorkflowCodeSection({ checked }: { checked: WorkflowCheckState }) {
+	if (checked.code === undefined) {
+		return (
+			<PageSection title="Code">
+				<p className="text-muted-foreground text-sm">
+					{checked.hasFailed ? CHECK_FAILED : NO_CODE_YET}
+				</p>
+			</PageSection>
+		);
+	}
+	return (
+		<PageSection title="Code">
+			{isOfAnEarlierDraft(checked) && (
+				<p className="text-muted-foreground text-sm">{STALE_CODE}</p>
+			)}
+			<pre className="overflow-x-auto rounded-md border bg-background p-3 text-xs">
+				<code>{checked.code}</code>
+			</pre>
+		</PageSection>
+	);
+}
+
+// A check that failed or refused the draft answers no code, so the code kept is older.
+function isOfAnEarlierDraft({ check, hasFailed }: WorkflowCheckState): boolean {
+	return hasFailed || check?.code == null;
 }
 
 function EditorGraph({
@@ -308,10 +405,17 @@ function EditorGraph({
 	);
 }
 
-function readWorkflowDraftOrEmpty(project: string): WorkflowDraft {
-	return (
-		readWorkflowDraft(project, NEW_WORKFLOW) ?? buildEmptyDraft(NEW_WORKFLOW)
-	);
+/** A stored workflow opens on the form its code reads back into, at the version read. A
+ * version whose code no longer reads back answers no form, so the editor opens empty. */
+function buildFirstDraft(
+	name: string,
+	stored: StoredWorkflow | undefined,
+): WorkflowDraft {
+	if (stored?.workflow == null) {
+		// The route segment of a new workflow is not a name a modeller chose.
+		return buildEmptyDraft(name === NEW_WORKFLOW ? "" : name);
+	}
+	return buildStoredDraft(stored, stored.workflow);
 }
 
 function byStepName(
