@@ -475,7 +475,7 @@ msgstr "Column filter"
 msgid "Column filtered"
 msgstr "Column filtered"
 
-#: src/features/networks/overview-actions.tsx
+#: src/features/shell/network-menu.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
 msgstr "Coming soon"
@@ -548,7 +548,7 @@ msgstr "Could not create the network. Try again."
 msgid "Could not create the project. Try again."
 msgstr "Could not create the project. Try again."
 
-#: src/features/networks/overview-actions.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Could not delete {name}"
 msgstr "Could not delete {name}"
 
@@ -693,13 +693,13 @@ msgid "Delete project…"
 msgstr "Delete project…"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/networks/overview-actions.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Delete…"
 msgstr "Delete…"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/networks/overview-actions.tsx
 #: src/features/projects/project-card.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
 
@@ -1124,7 +1124,6 @@ msgid "Loads"
 msgstr "Loads"
 
 #: src/features/networks/make-copy-dialog.tsx
-#: src/features/networks/overview-actions.tsx
 msgid "Make a copy"
 msgstr "Make a copy"
 
@@ -1163,15 +1162,10 @@ msgstr "Months without day {day} use their last day."
 msgid "More"
 msgstr "More"
 
-#: src/features/networks/overview-actions.tsx
-msgid "More network actions"
-msgstr "More network actions"
-
 #: src/features/home/new-network-button.tsx
 msgid "More ways to make a network"
 msgstr "More ways to make a network"
 
-#: src/features/networks/overview-actions.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
 msgstr "Move to project…"
@@ -1510,8 +1504,8 @@ msgid "Rename project"
 msgstr "Rename project"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/networks/overview-actions.tsx
 #: src/features/projects/project-card.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Rename…"
 msgstr "Rename…"
 

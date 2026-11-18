@@ -191,7 +191,7 @@ async function describeAs(text: string) {
 	return input;
 }
 
-test("the Overview shows the network's name, description and actions", async () => {
+test("the Overview's header shows the network's name and description, and no actions", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
@@ -200,10 +200,8 @@ test("the Overview shows the network's name, description and actions", async () 
 		await screen.findByRole("heading", { level: 1, name: "zonal" }),
 	).toBeVisible();
 	expect(header().getByText("Great Britain in 20 zones.")).toBeVisible();
-	expect(header().getByRole("button", { name: "Make a copy" })).toBeVisible();
-	expect(
-		header().getByRole("button", { name: "More network actions" }),
-	).toBeVisible();
+	expect(header().queryByRole("button", { name: /Make a copy/ })).toBeNull();
+	expect(header().queryByRole("button", { name: /menu|actions/ })).toBeNull();
 });
 
 test("the title stays on one line, and the description keeps its line breaks", async () => {
@@ -457,14 +455,14 @@ test("an edit refused on one network does not follow the person to another", asy
 	expect(screen.queryByRole("textbox")).toBeNull();
 });
 
-test("the ⋯ menu's Rename… opens the title for editing, and its save is guarded on the version it opened at", async () => {
+test("the tab bar's Rename… opens the title for editing, and its save is guarded on the version it opened at", async () => {
 	// Arrange
 	const sent = updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More network actions" }),
+		await screen.findByRole("button", { name: "Network menu" }),
 	);
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Rename…" }),
@@ -475,6 +473,34 @@ test("the ⋯ menu's Rename… opens the title for editing, and its save is guar
 	expect(input).toHaveValue("zonal");
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	expect(input).toHaveFocus();
+	await userEvent.type(input, "-2030{Enter}");
+	await waitFor(() =>
+		expect(sent).toEqual([
+			{ ifMatch: '"v2"', name: "zonal", data: { name: "zonal-2030" } },
+		]),
+	);
+});
+
+test("the tab bar's Rename… on another tab opens the Overview with its title open for editing", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network menu" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	);
+
+	// Assert
+	const input = await screen.findByRole("textbox", { name: "Network name" });
+	expect(router.state.location.pathname).toBe(NETWORK);
+	expect(input).toHaveValue("zonal");
+	await waitFor(() => expect(input).toHaveFocus());
 	await userEvent.type(input, "-2030{Enter}");
 	await waitFor(() =>
 		expect(sent).toEqual([
@@ -1047,7 +1073,7 @@ test("Reload that fails shows the problem's detail under the field, and still of
 
 async function confirmDelete() {
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More network actions" }),
+		await screen.findByRole("button", { name: "Network menu" }),
 	);
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Delete…" }),
@@ -1132,9 +1158,7 @@ test("Delete… is disabled while a rename is being saved", async () => {
 	await renameTo("zonal-2030");
 
 	// Act
-	await userEvent.click(
-		screen.getByRole("button", { name: "More network actions" }),
-	);
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
 
 	// Assert
 	expect(
@@ -1199,7 +1223,7 @@ test("Move to project… is disabled until it exists", async () => {
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More network actions" }),
+		await screen.findByRole("button", { name: "Network menu" }),
 	);
 
 	// Assert
@@ -1208,22 +1232,6 @@ test("Move to project… is disabled until it exists", async () => {
 	});
 	expect(item).toHaveAttribute("aria-disabled", "true");
 	expect(within(item).getByText("Coming soon")).toBeVisible();
-});
-
-test("the header's Make a copy opens Make a copy for this network", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: NETWORK });
-
-	// Act
-	await userEvent.click(
-		await header().findByRole("button", { name: "Make a copy" }),
-	);
-
-	// Assert
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Make a copy" }),
-	);
-	expect(await dialog.findByLabelText("Name")).toHaveValue("zonal · copy");
 });
 
 async function tabBarMakeACopy() {
@@ -1259,5 +1267,21 @@ test("the tab bar's Make a copy… on an earlier version copies that version", a
 	// Assert
 	expect(await dialog.findByLabelText("From version")).toHaveTextContent(
 		"v1 · Edit 1",
+	);
+});
+
+test("the tab bar's menu on an earlier version offers Make a copy… and Export netCDF only", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network menu" }),
+	);
+
+	// Assert
+	const menu = within(await screen.findByRole("menu"));
+	expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
+		["Make a copy…", "Export netCDF"],
 	);
 });
