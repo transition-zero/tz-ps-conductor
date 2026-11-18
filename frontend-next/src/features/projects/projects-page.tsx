@@ -64,10 +64,11 @@ export function ProjectsPage() {
 	);
 	const [typed, setTyped] = useState(search ?? "");
 	const [shown, setShown] = useState(search);
-	const [written, setWritten] = useState(search);
+	const [written, setWritten] = useState<string | null | undefined>(search);
 	if (search !== shown) {
 		setShown(search);
 		if (search !== written) setTyped(search ?? "");
+		else setWritten(null);
 	}
 	const { data, error, isPlaceholderData, refetch } = useQuery(
 		projectsQueryOptions(params),
@@ -120,7 +121,11 @@ export function ProjectsPage() {
 				))}
 			</ProjectsGrid>
 		);
-	} else if (data.total > 0 && data.items.length === 0) {
+	} else if (
+		data.items.length === 0 &&
+		page > Math.ceil(data.total / PROJECTS_PAGE_SIZE) &&
+		data.total > 0
+	) {
 		const last = Math.ceil(data.total / PROJECTS_PAGE_SIZE);
 		body = (
 			<Navigate

@@ -196,7 +196,11 @@ export function ProjectsTable({
 		<>
 			<DataGrid
 				ref={grid}
-				onSelectionChange={setTicked}
+				onSelectionChange={(rows) => {
+					setTicked(rows);
+					if (rows.length === 0)
+						setConfirming((prev) => ({ ...prev, open: false }));
+				}}
 				aria-label={t`Projects`}
 				columns={columns}
 				rows={projects}

@@ -827,3 +827,61 @@ test("Clear selection clears the ticks and keeps keyboard focus in the table", a
 	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
 	expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
 });
+
+test("Back to a search the box wrote shows it again and keeps it", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+	const box = await screen.findByRole("searchbox", { name: "Search projects" });
+	await userEvent.type(box, "p4");
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ search: "p4" }),
+	);
+	await userEvent.click(screen.getByRole("link", { name: "Projects" }));
+	await waitFor(() => expect(box).toHaveValue(""));
+
+	// Act
+	router.history.back();
+
+	// Assert
+	await waitFor(() => expect(box).toHaveValue("p4"));
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(router.state.location.search).toEqual({ search: "p4" });
+});
+
+test("deleting a whole first page stays on the first page", async () => {
+	// Arrange
+	projects = Array.from({ length: 110 }, (_, i) => project(`p${i + 1}`, i));
+	const { release } = holdDeletes();
+	const { router } = await openTable();
+	await screen.findByText("1–48 of 110");
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 48 projects",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	release();
+
+	// Assert
+	expect(await screen.findByText("1–48 of 62")).toBeVisible();
+	expect(router.state.location.search).toEqual({});
+});
+
+test("new rows close a delete dialog whose ticks they cleared", async () => {
+	// Arrange
+	const { router } = await openTable();
+	await tickRow("p1");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	await screen.findByRole("dialog", { name: "Delete 1 project" });
+
+	// Act
+	await router.navigate({ to: "/projects", search: { page: 2 } });
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+});

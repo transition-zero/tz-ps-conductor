@@ -4,6 +4,7 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
+import axe from "axe-core";
 import { expect, test } from "vitest";
 import { ListPager } from "@/components/list-pager";
 import { act, renderWithQuery, screen, within } from "@/test/render";
@@ -98,4 +99,18 @@ test("one page holds everything, so there is no pager", async () => {
 	// Assert
 	expect(screen.queryByRole("navigation")).toBeNull();
 	expect(screen.queryByText(/of 48/)).toBeNull();
+});
+
+test("passes an axe check", async () => {
+	// Arrange
+	const { container } = await renderPager(
+		{ page: 5, total: 480, pageSize: 48 },
+		"/?page=5",
+	);
+
+	// Act
+	const { violations } = await axe.run(container);
+
+	// Assert
+	expect(violations).toEqual([]);
 });

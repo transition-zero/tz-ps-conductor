@@ -59,7 +59,7 @@ const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
 // A click on one of these does its own thing, and does not open the row.
 const OWN_CLICK =
-	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem]";
+	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem], [col-id=ag-Grid-SelectionColumn]";
 
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.

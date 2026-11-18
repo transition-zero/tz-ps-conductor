@@ -798,3 +798,28 @@ test("new rows clear the ticks, and so does deselectAll", async () => {
 	act(() => grid.current?.deselectAll());
 	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
 });
+
+test("a click in the tick column beside the box does not open the row", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+			onSelectionChange={() => {}}
+		/>,
+	);
+	await screen.findByText("Cestas");
+	const cell = screen
+		.getByTestId(gridTestId.selectionColumnCheckbox("p1"))
+		.closest("[col-id=ag-Grid-SelectionColumn]");
+
+	// Act
+	await userEvent.click(cell as Element);
+
+	// Assert
+	expect(onRowOpen).not.toHaveBeenCalled();
+});
