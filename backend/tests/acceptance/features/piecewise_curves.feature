@@ -2,16 +2,17 @@ Feature: Values that vary with output, as piecewise curves
   A curve gives an attribute a value at each breakpoint of its output, such as a
   conversion efficiency that falls as a plant runs below its rating. The modeller writes a
   curve as breakpoints, each an output and the value there. An attribute that takes a curve
-  then holds no single value. An attribute that takes no curve refuses one, and so does a
-  curve that names one breakpoint twice. Breakpoints given out of order are sorted, each
-  value kept with its own breakpoint. A file's curves are imported, and a curve that does
-  not rise is warned of and left out alone.
+  then holds no single value, and a curve scaled by a rating needs that rating. An
+  attribute that takes no curve refuses one, and so does a curve that names one breakpoint
+  twice. Breakpoints given out of order are sorted, each value kept with its own
+  breakpoint. A file's curves are imported, and a curve that does not rise is warned of
+  and left out alone.
 
   Scenario: An efficiency that varies with output is added as a curve
     Given a project with an empty network
     And the network holds bus "gas"
     And the network holds bus "elec"
-    When the modeller adds link "ccgt" from bus "gas" to bus "elec", with an efficiency curve through 0.0:0.0, 0.5:0.50, 1.0:0.60
+    When the modeller adds link "ccgt" from bus "gas" to bus "elec", with a p_nom of 100 and an efficiency curve through 0.0:0.0, 0.5:0.50, 1.0:0.60
     Then link "ccgt" holds an efficiency curve through 0.0:0.0, 0.5:0.5, 1.0:0.6
     And link "ccgt" holds no single efficiency
 

@@ -12,7 +12,7 @@ from tests.acceptance.drivers.pypsa_import import (
     WEIGHTING_OTHER_THAN_ONE,
 )
 from tests.acceptance.drivers.write_warnings import FoundWarning, confirm_warned
-from tests.acceptance.support.pypsa_files import write_pypsa_file
+from tests.acceptance.support.pypsa_files import write_pypsa_file, write_pypsa_file_with_curves
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -49,7 +49,7 @@ class HttpImportDriver(HttpDriver):
         )
 
     def has_pypsa_file_with_curves(self, attribute: str, curves: Mapping[str, Curve]) -> None:
-        raise NotImplementedError
+        self._file = write_pypsa_file_with_curves(self._files / FILE_NAME, attribute, curves)
 
     def has_pypsa_network(
         self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]

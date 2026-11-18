@@ -150,9 +150,17 @@ class ComponentDsl:
         self.add(component_type, name, bus, {attribute: parse_value(curve)})
 
     def add_with_ports_and_curve(
-        self, component_type: str, name: str, buses: Sequence[str], attribute: str, curve: str
+        self,
+        component_type: str,
+        name: str,
+        buses: Sequence[str],
+        nominal_power: float,
+        attribute: str,
+        curve: str,
     ) -> None:
-        self.add_with_ports(component_type, name, buses, {attribute: parse_value(curve)})
+        self.add_with_ports(
+            component_type, name, buses, {"p_nom": nominal_power, attribute: parse_value(curve)}
+        )
 
     def add_shape(self, name: str, component_type: str, component: str) -> None:
         attributes = {"component": COMPONENT_TYPES[component_type], "idx": component}

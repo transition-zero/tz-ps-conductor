@@ -33,4 +33,6 @@ def _is_match(warning: WriteWarning, found: FoundWarning) -> bool:
         return False
     if found.kind is not None and found.kind != warning.kind:
         return False
+    if warning.kind == "not rising" and "increasing" not in found.message:
+        return False
     return warning.value is None or f"{warning.value!r} is below zero" in found.message

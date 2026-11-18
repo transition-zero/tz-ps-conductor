@@ -9,13 +9,23 @@ _CURVE = r"(?P<curve>[\w.:, -]+)"
 @when(
     parsers.re(
         r'the modeller adds (?P<component_type>link) "(?P<name>[^"]+)" from bus "(?P<bus0>[^"]+)" '
-        rf'to bus "(?P<bus1>[^"]+)", with an? (?P<attribute>\w+) curve through {_CURVE}'
+        rf'to bus "(?P<bus1>[^"]+)", with a p_nom of (?P<p_nom>[\d.]+) and an? (?P<attribute>\w+) '
+        rf"curve through {_CURVE}"
     )
 )
 def _add_with_ports_and_curve(
-    dsl: Dsl, component_type: str, name: str, bus0: str, bus1: str, attribute: str, curve: str
+    dsl: Dsl,
+    component_type: str,
+    name: str,
+    bus0: str,
+    bus1: str,
+    p_nom: str,
+    attribute: str,
+    curve: str,
 ) -> None:
-    dsl.component.add_with_ports_and_curve(component_type, name, [bus0, bus1], attribute, curve)
+    dsl.component.add_with_ports_and_curve(
+        component_type, name, [bus0, bus1], float(p_nom), attribute, curve
+    )
 
 
 @when(

@@ -5,8 +5,10 @@ from pathlib import Path
 
 import pandas as pd
 import pypsa
+import tz_ps_pypsa
+from tz_ps_models import Framework
 
-from tests.acceptance.drivers.interfaces import Weighting
+from tests.acceptance.drivers.interfaces import Curve, Weighting
 
 _BUS = "electricity"
 _GENERATOR = ("gas", 100.0)
@@ -41,3 +43,49 @@ def write_pypsa_file(
 ) -> Path:
     build_pypsa_network(snapshots, weightings, generator).export_to_netcdf(path)
     return path
+
+
+def write_pypsa_file_with_curves(path: Path, attribute: str, curves: Mapping[str, Curve]) -> Path:
+    """One generator for each of ``curves``, holding its curve on ``attribute`` with the
+    breakpoints in the order given. PyPSA pads a shorter curve to the longest one."""
+    network = pypsa.Network()
+    network.add("Bus", _BUS)
+    for name in curves:
+        network.add("Generator", name, bus=_BUS, p_nom=100.0)
+    output = _find_curve_output(attribute)
+    length = max(len(curve) for curve in curves.values())
+    padding = (float("nan"), float("nan"))
+    rows = [
+        [
+            cell
+            for curve in curves.values()
+            for cell in (curve[row] if row < len(curve) else padding)
+        ]
+        for row in range(length)
+    ]
+    columns = [pair for name in curves for pair in ((name, output), (name, attribute))]
+    network.components["Generator"].piecewise[attribute] = pd.DataFrame(
+        rows,
+        index=pd.Index(range(length), name="breakpoint"),
+        columns=pd.MultiIndex.from_tuples(columns, names=["name", "attribute"]),
+    )
+    network.export_to_netcdf(path)
+    return path
+
+
+def _find_curve_output(attribute: str) -> str:
+    """The attribute a generator's curve on ``attribute`` runs along, as the registry
+    declares it."""
+    generator = next(
+        component_type
+        for component_type in Framework.get(tz_ps_pypsa.FRAMEWORK_NAME).component_types
+        if component_type.name == "Generator"
+    )
+    declared = next(
+        parameter_type
+        for parameter_type in generator.parameter_types
+        if parameter_type.name == attribute
+    )
+    if declared.curve is None:
+        raise ValueError(f"a generator's {attribute} takes no curve")
+    return declared.curve.x
