@@ -154,6 +154,34 @@ SINGLE_SNAPSHOT_DISPATCH = BuiltTemplate(
     reference=Reference(objective=1500.0),
 )
 
+_TWO_SNAPSHOT_DISPATCH = replace(SINGLE_SNAPSHOT_DISPATCH, snapshots=2, reference=Reference())
+
+# One bus whose load demands 0, 100 and 0 MW, and a committable 100 MW generator with a
+# p_min_pu of 1, so "gas" is off, on, then off whatever its costs: it starts up in the
+# second snapshot and shuts down in the third. An up_time_before of 0 means it was off
+# before the first snapshot, so no shut-down is charged there.
+_COMMITMENT = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=3,
+    spacing_hours=1,
+    components=(
+        TemplateComponent("Bus", "zone_1", {}),
+        TemplateComponent(
+            "Generator",
+            "gas",
+            {
+                "bus": "zone_1",
+                "p_nom": 100.0,
+                "p_min_pu": 1.0,
+                "marginal_cost": 0.0,
+                "committable": True,
+                "up_time_before": 0,
+            },
+        ),
+        TemplateComponent("Load", "demand", {"bus": "zone_1", "p_set": [0.0, 100.0, 0.0]}),
+    ),
+)
+
 # The same bus and 30 MW load, with the generator's capacity left to the solver at 10 per
 # MW, so it builds 30 MW and the objective is 30 * 50 + 30 * 10.
 SINGLE_SNAPSHOT_EXPANSION = BuiltTemplate(
@@ -438,6 +466,8 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
         reference=Reference(objective=8078135675.451242),
     ),
     "single-snapshot dispatch": SINGLE_SNAPSHOT_DISPATCH,
+    "two-snapshot dispatch": _TWO_SNAPSHOT_DISPATCH,
+    "commitment": _COMMITMENT,
     "single-snapshot expansion": SINGLE_SNAPSHOT_EXPANSION,
     "single-snapshot coupled": SINGLE_SNAPSHOT_COUPLED,
     "three-hourly expansion": _THREE_HOURLY_EXPANSION,

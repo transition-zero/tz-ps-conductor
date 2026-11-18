@@ -164,6 +164,20 @@ class SeriesNarrowing:
     components: Sequence[str] = ()
 
 
+SeriesChangeRefusalKind = Literal["not a component", "cannot vary", "wrong length"]
+
+
+@dataclass(frozen=True)
+class SeriesChangeRefusal:
+    """Why one series of a change is refused: the network holds no such component, the
+    attribute cannot vary over time, or the series holds ``length`` values for a network of
+    ``snapshots``."""
+
+    kind: SeriesChangeRefusalKind
+    length: int = 0
+    snapshots: int = 0
+
+
 VersionFinding = Literal["solved", "succeeded", "by run", "by version solved"]
 """A filter of a network's versions: solved ones, those whose status is succeeded, those a
 run saved, and those saved from the version a run solved."""
@@ -952,6 +966,36 @@ class SeriesDriver(Protocol):
     def confirm_sheet_guards(self, texts: Sequence[str]) -> None:
         """Each of ``texts``, a component's name or a snapshot, is in the sheet guarded from
         running as a formula."""
+        ...
+
+    def sets(self, project: str, network: str, series: Mapping[SeriesKey, Sequence[float]]) -> None:
+        """Sets every series of ``series`` in one change. A refusal is kept for
+        ``confirm_change_refused``, not raised."""
+        ...
+
+    def clears(self, project: str, network: str, key: SeriesKey, *, as_empty: bool) -> None:
+        """Clears one series in a change of its own, given as an empty list when
+        ``as_empty``. A refusal is kept for ``confirm_change_refused``, not raised."""
+        ...
+
+    def confirm_new_version(self) -> None:
+        """The last change made one version, whose parent is the version held before it,
+        and which is now the network's current version."""
+        ...
+
+    def confirm_no_new_version(self) -> None:
+        """The last change made no version, and answered the version held before it."""
+        ...
+
+    def confirm_changed(
+        self, changed: Collection[SeriesKey], unchanged: Collection[SeriesKey]
+    ) -> None:
+        """The last change named exactly ``changed`` as changed and ``unchanged`` as not."""
+        ...
+
+    def confirm_change_refused(self, key: SeriesKey, refusal: SeriesChangeRefusal) -> None:
+        """The last change was refused for ``key`` alone, and the network is still at the
+        version it held before the change."""
         ...
 
 

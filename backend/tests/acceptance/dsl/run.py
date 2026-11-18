@@ -222,6 +222,9 @@ class RunDsl:
             raise ValueError(f"template {template!r} records no {measure} of {component}")
         self._driver.confirm_measure(measure, component_type, name, values)
 
+    def confirm_objective(self, objective: float) -> None:
+        self._driver.confirm_objective_matches_reference(objective)
+
     def confirm_output(self, component: str, attribute: str, values: Sequence[float]) -> None:
         self._driver.confirm_output(*_parse_component(component), attribute, values)
 

@@ -10,6 +10,7 @@ from tests.acceptance.drivers.http.api import HttpDriver, expect
 
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import (
+        SeriesChangeRefusal,
         SeriesKey,
         SeriesNarrowing,
         SeriesRefusal,
@@ -133,6 +134,26 @@ class HttpSeriesDriver(HttpDriver):
 
     def confirm_sheet_guards(self, texts: Sequence[str]) -> None:
         series_reads.confirm_sheet_guards(self._get_sheet(), texts)
+
+    def sets(self, project: str, network: str, series: Mapping[SeriesKey, Sequence[float]]) -> None:
+        raise NotImplementedError
+
+    def clears(self, project: str, network: str, key: SeriesKey, *, as_empty: bool) -> None:
+        raise NotImplementedError
+
+    def confirm_new_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_no_new_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_changed(
+        self, changed: Collection[SeriesKey], unchanged: Collection[SeriesKey]
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_change_refused(self, key: SeriesKey, refusal: SeriesChangeRefusal) -> None:
+        raise NotImplementedError
 
     def _find_path(self, project: str, network: str) -> str:
         self._path = f"/projects/{project}/networks/{network}"

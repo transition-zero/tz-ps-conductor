@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from tests.acceptance.drivers.interfaces import (
+    SeriesChangeRefusal,
     SeriesDriver,
     SeriesKey,
     SeriesNarrowing,
@@ -46,6 +47,15 @@ _ONE_SERIES = re.compile(
 )
 _GAP_AT = 2
 _INFINITY_AT = 1
+_NAMED_SERIES = r'the (?P<attribute>\w+) of (?P<component_type>\w+) "(?P<name>[^"]+)"'
+_SET = re.compile(rf"{_NAMED_SERIES} to (?P<values>-?[\w.]+(?:, -?[\w.]+)*)")
+_NAMED_ONE = re.compile(_NAMED_SERIES)
+_NOTHING = "nothing"
+_CHANGE_REFUSALS: Mapping[str, SeriesChangeRefusal] = {
+    "the network holds no such component": SeriesChangeRefusal("not a component"),
+    "it cannot vary over time": SeriesChangeRefusal("cannot vary"),
+}
+_WRONG_LENGTH = re.compile(r"it holds (?P<length>\d+) values? for (?P<snapshots>\d+) snapshots?")
 
 
 class SeriesDsl:
@@ -202,6 +212,53 @@ class SeriesDsl:
     def confirm_sheet_guards(self, texts: str) -> None:
         self._driver.confirm_sheet_guards(_QUOTED.findall(texts))
 
+    def sets(self, series: str) -> None:
+        """``series`` names each series and its values, as ``the p_set of load "demand" to
+        30, 20 and the p_max_pu of generator "gas" to 1, 0.5``."""
+        found = list(_SET.finditer(series))
+        if not found:
+            raise ValueError(f"no series set is named in {series!r}")
+        self._driver.sets(
+            *self._network,
+            {
+                (COMPONENT_TYPES[one["component_type"]], one["name"], one["attribute"]): (
+                    _parse_values(one["values"])
+                )
+                for one in found
+            },
+        )
+
+    def clears(
+        self, component_type: str, name: str, attribute: str, *, as_empty: bool = False
+    ) -> None:
+        self._driver.clears(
+            *self._network, (COMPONENT_TYPES[component_type], name, attribute), as_empty=as_empty
+        )
+
+    def confirm_values(
+        self, component_type: str, name: str, attribute: str, values: Sequence[float] | None
+    ) -> None:
+        """None checks that the network holds no such series."""
+        self._root.drivers.network.confirm_series(
+            *self._network, (COMPONENT_TYPES[component_type], name, attribute), values
+        )
+
+    def confirm_new_version(self) -> None:
+        self._driver.confirm_new_version()
+
+    def confirm_no_new_version(self) -> None:
+        self._driver.confirm_no_new_version()
+
+    def confirm_changed(self, changed: str, unchanged: str) -> None:
+        self._driver.confirm_changed(_parse_named(changed), _parse_named(unchanged))
+
+    def confirm_change_refused(
+        self, component_type: str, name: str, attribute: str, reason: str
+    ) -> None:
+        self._driver.confirm_change_refused(
+            (COMPONENT_TYPES[component_type], name, attribute), _parse_change_refusal(reason)
+        )
+
     def _find_network(self, network: str | None) -> tuple[str, str]:
         if network is None:
             return self._network
@@ -256,6 +313,32 @@ def _parse_narrowing(narrowing: str | None) -> SeriesNarrowing:
     if not named:
         raise ValueError(f"no narrowing of the series is known as {narrowing!r}")
     return SeriesNarrowing(components=tuple(named))
+
+
+def _parse_values(text: str) -> list[float]:
+    return [float(value) for value in text.split(", ")]
+
+
+def _parse_named(named: str) -> list[SeriesKey]:
+    if named == _NOTHING:
+        return []
+    found = [
+        (COMPONENT_TYPES[one["component_type"]], one["name"], one["attribute"])
+        for one in _NAMED_ONE.finditer(named)
+    ]
+    if not found:
+        raise ValueError(f"no series is named in {named!r}")
+    return found
+
+
+def _parse_change_refusal(reason: str) -> SeriesChangeRefusal:
+    known = _CHANGE_REFUSALS.get(reason)
+    if known is not None:
+        return known
+    wrong = _WRONG_LENGTH.fullmatch(reason)
+    if wrong is None:
+        raise ValueError(f"no refusal of a series change is known as {reason!r}")
+    return SeriesChangeRefusal("wrong length", int(wrong["length"]), int(wrong["snapshots"]))
 
 
 def _parse_held(held: str) -> list[SeriesKey]:
