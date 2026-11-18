@@ -15,9 +15,13 @@ make install
 ```
 
 This runs `uv sync --all-packages --all-extras` (creating `.venv/` and installing
-every workspace member plus dev tools) and `uv run pre-commit install`.
+every workspace member plus dev tools) and `uv run pre-commit install`. That writes two
+git hooks: the `pre-commit` one that runs the lint and scan hooks, and the
+`prepare-commit-msg` one that adds the `Signed-off-by` trailer every commit needs.
 
-Run `make install` again after you change to a revision that removes or renames a
+Run `make install` again after a revision adds a git hook type, as the sign-off hook
+did: `pre-commit install` writes one file per hook type, and only another run adds a new
+one. Run it again, too, after you change to a revision that removes or renames a
 workspace member. `uv run` installs what is missing, but it does not remove a package
 that the lock no longer names. The old package keeps its entry points, so an
 entry-point lookup can find two packages for one framework.

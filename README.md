@@ -243,11 +243,12 @@ make dev        # both dev servers; open http://localhost:3000
 
 `make install` runs each subproject's install. The backend half runs `uv sync`
 (creating `backend/.venv/` with the backend and its dev tools) and installs the
-repo-wide pre-commit hook — ruff, mypy, biome, secret scanning, and the GitHub Actions
-pin check. The hook then runs on every commit; the first commit also fetches the
+repo-wide git hooks — ruff, mypy, biome, secret scanning and the GitHub Actions pin
+check on `pre-commit`, and the `Signed-off-by` trailer every commit needs on
+`prepare-commit-msg`. They then run on every commit; the first commit also fetches the
 TruffleHog binary (see [Secret scanning](#secret-scanning)). The frontend half installs
 the shared SDK in `frontend-sdk/`, then each app's packages. Run the whole thing even if
-you only intend to work on one side — the backend is what wires up the shared git hook.
+you only intend to work on one side — the backend is what wires up the shared git hooks.
 
 `make dev` starts the API on :8080 and the frontend on :3000, and Ctrl-C stops both.
 **Use http://localhost:3000** — the frontend proxies the API's paths through to the

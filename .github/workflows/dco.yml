@@ -1,0 +1,66 @@
+name: DCO
+
+# Every commit a pull request adds must certify the Developer Certificate of Origin
+# (the `DCO` file at the repository root) with a `Signed-off-by` trailer. This is a
+# plain git+bash check rather than a GitHub App, so a fork gets the same gate without
+# anyone installing anything.
+#
+# No `paths:` filter, which is also what lets it be a required status check: a
+# path-filtered job would stay pending forever on a PR that misses its filter. The
+# `pull_request` trigger carries no `branches:` filter either, so a rung of a stack is
+# checked as it is written rather than only once the bottom rung reaches main.
+#
+# Whether a missing sign-off blocks a merge is a ruleset rule, not a condition here.
+# The job always runs and always reports.
+#
+# The checker exempts a pull request that was open before the check landed, and reads
+# that pull request's number from GITHUB_REF, which the runner sets. Nothing here passes
+# it: this file is the pull request's own copy, so a number passed from here would be the
+# author's to choose.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The pull_request event checks out a merge commit with a shallow history,
+      # so fetch enough of it to walk every commit the PR adds.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Check every commit is signed off
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          # Run the checker as the base branch holds it, not as the pull request
+          # holds it, so no pull request can edit the gate it has to pass. The
+          # fallback is for the one pull request that first adds the checker: it
+          # reads the tip of the base branch, so once the checker is on that
+          # branch every later pull request meets it whatever it is based on.
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+
+          checker="${RUNNER_TEMP}/check_dco.sh"
+          if git cat-file -e "origin/${BASE_REF}:scripts/check_dco.sh" 2>/dev/null; then
+            git show "origin/${BASE_REF}:scripts/check_dco.sh" > "$checker"
+          else
+            echo "::warning::${BASE_REF} carries no scripts/check_dco.sh yet, so this pull request's own copy is running."
+            cp scripts/check_dco.sh "$checker"
+          fi
+
+          bash "$checker" "$BASE_SHA" "$HEAD_SHA"
