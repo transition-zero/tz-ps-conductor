@@ -113,6 +113,9 @@ class HttpRunDriver(HttpDriver):
     ) -> None:
         raise NotImplementedError("the http driver has no network object to change before a solve")
 
+    def confirm_no_new_version(self) -> None:
+        raise NotImplementedError("the http driver has no network object to change before a solve")
+
     def cancel(self) -> None:
         path = self._get_run_path()
         if isinstance(self._run_instruction, SolveUntilCancelled):

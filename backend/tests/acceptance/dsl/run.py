@@ -111,6 +111,9 @@ class RunDsl:
             *self._build_submission(), (_COMPONENT_TYPES[component_type], name, {"bus": bus})
         )
 
+    def confirm_no_new_version(self) -> None:
+        self._driver.confirm_no_new_version()
+
     def confirm_solve_refused_as_unresolved(
         self, component_type: str, name: str, referred_type: str, referred: str
     ) -> None:

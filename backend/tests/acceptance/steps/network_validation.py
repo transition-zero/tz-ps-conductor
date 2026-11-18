@@ -41,3 +41,8 @@ def _confirm_absent(dsl: Dsl, component_type: str, name: str) -> None:
 @then("the addition makes no new version of the network")
 def _confirm_no_new_version(dsl: Dsl) -> None:
     dsl.component.confirm_no_new_version()
+
+
+@then("the solve makes no new version of the network")
+def _confirm_solve_made_no_version(dsl: Dsl) -> None:
+    dsl.run.confirm_no_new_version()

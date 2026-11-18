@@ -532,9 +532,10 @@ class RunDriver(Protocol):
         params: Mapping[str, JsonValue],
         component: tuple[str, str, Mapping[str, object]],
     ) -> None:
-        """Adds ``component``, its type, name and attributes, to a network object without
-        saving it, and solves that object. A refusal is kept for ``confirm_solve_refused``,
-        not raised."""
+        """Adds ``component``, its type, name and attributes, to a network object the
+        driver does not save, and solves that object, as ``submit`` does. The solve saves
+        the change only once the network passes validation. A refusal is kept for
+        ``confirm_solve_refused``, not raised."""
         ...
 
     def cancel(self) -> None: ...
@@ -652,6 +653,10 @@ class RunDriver(Protocol):
     def confirm_link_delay(self, link: str, snapshots: int) -> None:
         """What the link takes in at each snapshot leaves it ``snapshots`` snapshots later,
         wrapping from the last snapshot to the first."""
+        ...
+
+    def confirm_no_new_version(self) -> None:
+        """The network holds as many versions as before the last submission."""
         ...
 
     def confirm_solve_refused(self, location: str, label: str) -> None:

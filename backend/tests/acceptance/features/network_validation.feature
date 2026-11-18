@@ -18,4 +18,5 @@ Feature: Refusing a network that is not consistent
     When the modeller adds generator "wind" on bus "ghost" to the network object and solves it
     Then the solve is refused because generator "wind" names bus "ghost", which the network does not hold
     And the network holds no generator "wind"
+    And the solve makes no new version of the network
     And the network is not run
