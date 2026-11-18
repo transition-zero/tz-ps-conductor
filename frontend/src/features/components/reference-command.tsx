@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ComponentPage } from "@tz-ps-composer/sdk/generated/model/componentPage";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { StandardTypePage } from "@tz-ps-composer/sdk/generated/model/standardTypePage";
-import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { ComponentPage } from "@tz-ps-conductor/sdk/generated/model/componentPage";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { StandardTypePage } from "@tz-ps-conductor/sdk/generated/model/standardTypePage";
+import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useState } from "react";
 import {
 	Command,

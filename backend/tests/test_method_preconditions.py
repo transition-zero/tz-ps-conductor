@@ -33,9 +33,9 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "precondition-fw"
 

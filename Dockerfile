@@ -1,8 +1,8 @@
-# Build from the repository root: docker build -t tz-ps-composer .
+# Build from the repository root: docker build -t tz-ps-conductor .
 # DATABASE chooses the warehouse's database: --build-arg DATABASE=postgresql.
 # VERSION is stamped into the wheel; CI passes --build-arg VERSION=0.0.0+pr<number>.<sha>.
 
-FROM node:24-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS frontend
+FROM node:26-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS frontend
 RUN apt-get update \
     && apt-get install -y --no-install-recommends make \
     && rm -rf /var/lib/apt/lists/*
@@ -17,7 +17,7 @@ COPY frontend frontend
 RUN make -C frontend install
 RUN make bundle
 
-FROM ghcr.io/astral-sh/uv:0.13.1-python3.13-trixie-slim@sha256:7dd72af08bdef012fdf433082190d2b5133a96b6a43aca0bb71c2aa793e47e20 AS wheel
+FROM ghcr.io/astral-sh/uv:0.13.9-python3.13-trixie-slim@sha256:803d2b80b6913e562837d69f037f39bfea80f51ef3f0dd0d8fdffbd95688fd6d AS wheel
 RUN apt-get update \
     && apt-get install -y --no-install-recommends make \
     && rm -rf /var/lib/apt/lists/*
@@ -33,7 +33,7 @@ RUN make -C backend release-manifest-check
 ARG VERSION=0.0.0+local
 RUN make -C backend release VERSION="$VERSION"
 
-FROM python:3.13-slim-trixie@sha256:8296499feed1c18bd8064c279d45e2a1b4b6be586f8b9e16dcf2aaf843480d88
+FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
 # The warehouse's database, and the only one the image installs: git (the default) or
 # postgresql. A postgresql image runs only with a config that names its
 # storage.warehouse_settings.url.

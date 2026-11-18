@@ -14,7 +14,7 @@ from tz_ps_solver_calliope import CalliopeSolver
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 _TIMESTEPS = [str(timestep) for timestep in pd.date_range("2005-01-01", periods=48, freq="h")]
 

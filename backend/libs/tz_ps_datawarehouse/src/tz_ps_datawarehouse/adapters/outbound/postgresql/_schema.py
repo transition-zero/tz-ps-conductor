@@ -19,10 +19,13 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    case,
+    collate,
     false,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from tz_ps_models import UNASSIGNED_PROJECT_TOKEN
 
 METADATA = MetaData(
     naming_convention={
@@ -41,7 +44,8 @@ PROJECT = Table(
     "project",
     METADATA,
     Column("project_id", BigInteger, Identity(always=True), primary_key=True),
-    # The empty name is the reserved unassigned project, which the first revision writes.
+    # The empty name is the unassigned project. The first revision writes it, and the
+    # warehouse deletes it on opening while it holds no network.
     Column("name", Text, nullable=False, unique=True),
     Column("description", Text, nullable=False, server_default=""),
     Column("created_at", DateTime(timezone=True), nullable=False),
@@ -67,7 +71,17 @@ NETWORK = Table(
     Column("current_version_number", Integer, nullable=False),
     # The number the last save took; a save takes the next, so a deleted number stays unused.
     Column("last_version_number", Integer, nullable=False),
+    # The created_at of the version that current_version_number names.
+    Column("current_created_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("project_id", "name"),
+)
+
+Index("ix_network_current_created_at", NETWORK.c.current_created_at.desc(), NETWORK.c.network_id)
+Index("ix_network_project_current_created_at", NETWORK.c.project_id, NETWORK.c.current_created_at)
+Index("ix_network_project_name_c", NETWORK.c.project_id, collate(NETWORK.c.name, "C"))
+Index(
+    "ix_project_sort_name_c",
+    collate(case((PROJECT.c.name == "", UNASSIGNED_PROJECT_TOKEN), else_=PROJECT.c.name), "C"),
 )
 
 VERSION = Table(
@@ -107,6 +121,7 @@ VERSION = Table(
     Column("timesteps", ARRAY(Text), nullable=False),
     Column("constraints", JSONB, nullable=False),
     Column("derived_values", JSONB, nullable=False),
+    Column("snapshot_weightings", JSONB, nullable=True),
     Column("keyframe_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(
@@ -371,11 +386,13 @@ IMPORTS = Table(
     Column("project", Text, nullable=False),
     Column("network_name", Text, nullable=False),
     Column("framework", Text, nullable=False),
+    Column("format", Text, nullable=False),
     Column("file_name", Text, nullable=False),
     Column("staged_file", Text, nullable=False),
     Column("title", Text, nullable=True),
     Column("description", Text, nullable=True),
     Column("status", Text, nullable=False),
+    Column("phase", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("workflow_id", Text, nullable=True),
     Column("started_at", DateTime(timezone=True), nullable=True),
@@ -386,6 +403,29 @@ IMPORTS = Table(
     Column("load_failure_reason", Text, nullable=True),
     # JSON text, as on SQLite, so both read it with one codec.
     Column("warnings", Text, nullable=True),
+    Column("dropped_warnings", Integer, nullable=False, server_default="0"),
+    Column("cleaned_up_at", DateTime(timezone=True), nullable=True),
+)
+
+EXPORTS = Table(
+    "exports",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("export_id", Text, nullable=False, unique=True),
+    Column("project", Text, nullable=False),
+    Column("network_name", Text, nullable=False),
+    Column("version_id", Text, nullable=False),
+    Column("framework", Text, nullable=False),
+    Column("format", Text, nullable=False),
+    Column("file_name", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("workflow_id", Text, nullable=True),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("file_key", Text, nullable=True),
+    Column("failure_reason", Text, nullable=True),
+    Column("failure_detail", Text, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(

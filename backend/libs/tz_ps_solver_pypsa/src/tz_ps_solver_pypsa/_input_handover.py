@@ -5,11 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import NetworkModel
 from tz_ps_ports import NetworkHandover, SolveLimits
 from tz_ps_solver_support import WideFrame, open_connection, read_input_document, read_wide_frames
-
-from tz_ps_solver_pypsa.statics import build_pypsa_network
 
 if TYPE_CHECKING:
     import pypsa

@@ -9,8 +9,8 @@ from tz_ps_models import InvalidNetworkValuesError
 from tz_ps_runner import Runner
 
 from tests.steps.network_validation import ValidationContext
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "calliope"
 _PROJECT = "calliope"

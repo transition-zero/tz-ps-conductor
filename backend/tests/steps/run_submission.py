@@ -42,7 +42,7 @@ from tests.steps.api_lifecycle import (
     _stub_runner,
     _with_output,
 )
-from tz_ps_composer.dependencies import get_config, get_persistence, get_warehouse
+from tz_ps_conductor.dependencies import get_config, get_persistence, get_warehouse
 
 
 @dataclass
@@ -424,6 +424,26 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str, method: s
     if response.status_code == 202:
         lifecycle_context.run_id = response.json()["id"]
         lifecycle_context.run_ids.append(lifecycle_context.run_id)
+
+
+@when(
+    parsers.parse(
+        'a run is submitted for "{project}"/"{network}" with method "{method}" '
+        "and solve params '{params}'"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, project: str, network: str, method: str, params: str
+) -> None:
+    response = post(
+        _client(lifecycle_context),
+        f"{network_url(project, network)}/runs",
+        {"method": method, "solve_params": json.loads(params)},
+    )
+    assert response.status_code == 202, response.text
+    lifecycle_context.response = response
+    lifecycle_context.run_id = response.json()["id"]
+    lifecycle_context.run_ids.append(lifecycle_context.run_id)
 
 
 @then(parsers.parse('the run reads method "{method}"'))

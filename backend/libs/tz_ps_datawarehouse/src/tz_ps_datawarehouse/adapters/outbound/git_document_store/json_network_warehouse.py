@@ -47,8 +47,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
     RunValueName,
@@ -63,12 +65,14 @@ from tz_ps_models import (
     build_document_with_derived_values,
     document_without_results,
 )
+from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
+    holds_changes,
     is_kept_in_place,
     list_renamed_series,
     validate_components_change,
@@ -100,6 +104,14 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
     build_solved_document,
+)
+from tz_ps_datawarehouse.adapters.outbound._stored_project import (
+    ProjectTally,
+    build_project_tallies,
+)
+from tz_ps_datawarehouse.adapters.outbound._summaries import (
+    build_network_summary,
+    build_summary_page,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
@@ -151,6 +163,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     build_unsplit_record,
     find_run_values_name,
     parse_authoring_step,
+    read_network_document,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -170,6 +183,7 @@ from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     SeriesChange,
     SeriesWriteResult,
+    SnapshotWeightingsChange,
     SolveResult,
     StepSave,
     TimestepsChange,
@@ -191,6 +205,14 @@ class _NewVersion:
     key: NetworkKey
     content: VersionContent | SeriesChange
     status: NetworkStatus | None
+    components_change: ComponentsChange | None = None
+    """The components change a series change is written with."""
+
+    @property
+    def components(self) -> ComponentsChange | None:
+        if isinstance(self.content, ComponentsChange):
+            return self.content
+        return self.components_change
 
     @property
     def removed_series(self) -> frozenset[SeriesIdentity]:
@@ -219,9 +241,8 @@ class _NewVersion:
 
     @property
     def series_sources(self) -> dict[SeriesIdentity, SeriesIdentity]:
-        if isinstance(self.content, ComponentsChange):
-            return list_renamed_series(self.content)
-        return {}
+        components = self.components
+        return {} if components is None else list_renamed_series(components)
 
     @property
     def run_values(self) -> StoredObject | None:
@@ -309,42 +330,21 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _build_version_info(
         self, path: Path, created_at: datetime, status: NetworkStatus
     ) -> VersionInfo:
-        """There is no version genealogy for this adapter: version_number, title,
-        description and parent_version_id are always the same fixed values."""
-        payload = StoredNetwork.payload_in(path)
-        return VersionInfo(
-            version_id=_read_version_id_in(payload, path),
-            version_number=1,
-            title="",
-            description="",
-            created_at=created_at,
-            parent_version_id=None,
-            status=status,
-            authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
-            authoring_step=parse_authoring_step(payload, path),
-        )
+        return _build_version_info_in(StoredNetwork.payload_in(path), path, created_at, status)
 
     def _read_version_id(self, path: Path) -> VersionId:
         return _read_version_id_in(StoredNetwork.payload_in(path), path)
 
     def _read_record(self, path: Path) -> NetworkRecord:
-        # version_id is read from the file apart from the document, so it is read under
-        # the same lock - otherwise a write racing in between pairs this document with
-        # the next write's version_id.
+        # The lock also covers the mtime that stands in for an old record's version id.
         with record_lock(path):
             payload = StoredNetwork.payload_in(path)
             try:
-                document = payload["network"]
+                document = read_network_document(payload)
                 created_at = datetime.fromisoformat(payload["created_at"])
-                return build_record(
-                    document,
-                    created_at=created_at,
-                    version=self._build_version_info(
-                        path,
-                        created_at,
-                        NetworkStatus(document.get("status", NetworkStatus.NOT_RUN)),
-                    ),
-                )
+                status = NetworkStatus(document.get("status", NetworkStatus.NOT_RUN))
+                version = _build_version_info_in(payload, path, created_at, status)
+                return build_record(document, created_at=created_at, version=version)
             except (KeyError, TypeError, ValueError) as unreadable:
                 raise CorruptRecordError(path) from unreadable
 
@@ -545,13 +545,15 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
         validate_version_text(title, description)
+        applied = components_change if holds_changes(components_change) else None
         with self._hold_existing_record(key) as path:
             written = self._write_the_series_change(
-                path, _NewVersion(key, change, None), change, expected_version_id
+                path, _NewVersion(key, change, None, applied), change, expected_version_id
             )
         if written.created:
             self._log_the_write(key, written.version, change)
@@ -574,8 +576,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             change.removed_series,
         )
         carried = self._build_stored_series(payload, path)
-        comparison = read_series_comparison(document, reader, carried, change.removed_series)
-        if not comparison.changed:
+        comparison = read_series_comparison(
+            document, reader, carried, change.removed_series, new.series_sources
+        )
+        if not comparison.changed and new.components is None:
             status = NetworkStatus(self._build_document(payload, path)["status"])
             current = self._build_version_info(path, created_at, status)
             return SeriesWriteResult(current, False, comparison.changed, comparison.unchanged)
@@ -587,6 +591,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             reader.build_narrowed(comparison.changed),
             carried,
             change.removed_series & comparison.changed,
+            series_sources=new.series_sources,
         )
         version = self._build_version_info(path, created_at, NetworkStatus(document["status"]))
         return SeriesWriteResult(version, True, comparison.changed, comparison.unchanged)
@@ -621,7 +626,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _can_keep_held_partitions(
         self, payload: dict[str, Any], path: Path, new: _NewVersion, document: dict[str, Any]
     ) -> bool:
-        if isinstance(new.content, ConstraintsChange | DerivedValuesChange):
+        if isinstance(
+            new.content, ConstraintsChange | SnapshotWeightingsChange | DerivedValuesChange
+        ):
             return True
         if not isinstance(new.content, ComponentsChange):
             return False
@@ -669,9 +676,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_kept_timesteps(cleared, content.keep_indices)
         if isinstance(content, ConstraintsChange):
             return build_document_with_constraints(cleared, content.constraints)
-        if isinstance(content, ComponentsChange):
-            validate_components_change(new.key, content, build_parent_holdings(parent))
-            return build_document_with_components(parent, content)
+        if isinstance(content, SnapshotWeightingsChange):
+            return build_document_with_snapshot_weightings(cleared, content.snapshot_weightings)
+        components = new.components
+        if components is not None:
+            validate_components_change(new.key, components, build_parent_holdings(parent))
+            return build_document_with_components(parent, components)
         return cleared
 
     def _build_incoming_series_reader(
@@ -859,6 +869,18 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if expected_version_id != found:
             raise_logged(logger, VersionConflictError(key, expected_version_id, found))
 
+    def _validate_current_import(
+        self, path: Path, key: NetworkKey, expected_import_id: str | None
+    ) -> None:
+        if expected_import_id is None:
+            return
+        if StoredNetwork.payload_in(path).get(AUTHORING_IMPORT_KEY) != expected_import_id:
+            found = self._read_version_id(path)
+            raise_logged(
+                logger,
+                VersionConflictError(key, found, found, expected_import_id=expected_import_id),
+            )
+
     def _validate_version(self, path: Path, key: NetworkKey, version_id: VersionId) -> None:
         if version_id == VersionId.LATEST:
             return
@@ -929,8 +951,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         _json_network_rename.rename_network(self._root, intent)
         return self._read_record(self._build_record_path(intent.new_key))
 
-    def delete(self, key: NetworkKey) -> None:
+    def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
         with self._hold_existing_record(key) as path:
+            self._validate_current_import(path, key, expected_import_id)
+            self._validate_current_version(path, key, expected_version_id)
             path.unlink()
             discard_series_except(path, keep=None)
             discard_run_values_except(path, keep=None)
@@ -1081,14 +1111,30 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def list_aliases(self) -> list[NetworkAlias]:
         return _json_network_rename.read_aliases(self._root)
 
-    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        name = None if project is None else get_project_name(project)
-        records = sorted(
-            (self._read_record(file) for file in self._list_record_paths(name)),
-            key=lambda record: record.key,
-        )
-        logger.debug("listed network records for project %r: %d found", name, len(records))
+    def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        records = self._iterate_readable_records(None)
+        summaries = (build_network_summary(record) for record in records)
+        return build_summary_page(summaries, order, limit=limit, offset=offset)
+
+    def read_records_in_project(self, project: str) -> list[NetworkRecord]:
+        records = sorted(self._iterate_readable_records(project), key=lambda record: record.key)
+        logger.debug("listed network records for project %r: %d found", project, len(records))
         return records
+
+    def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
+        return build_project_tallies(self._iterate_readable_records(project))
+
+    def _iterate_readable_records(self, project: str | None) -> Iterator[NetworkRecord]:
+        """Leaves out a record deleted since the scan, and one that cannot be read."""
+        for path in self._list_record_paths(project):
+            try:
+                yield self._read_record(path)
+            except FileNotFoundError:
+                continue
+            except CorruptRecordError as unreadable:
+                logger.warning("left network %s out of the listing: %s", unreadable.at, unreadable)
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         name = None if project is None else get_project_name(project)
@@ -1105,6 +1151,24 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             except FileNotFoundError:
                 continue
             yield key
+
+
+def _build_version_info_in(
+    payload: dict[str, Any], path: Path, created_at: datetime, status: NetworkStatus
+) -> VersionInfo:
+    """There is no version genealogy for this adapter: version_number, title,
+    description and parent_version_id are always the same fixed values."""
+    return VersionInfo(
+        version_id=_read_version_id_in(payload, path),
+        version_number=1,
+        title="",
+        description="",
+        created_at=created_at,
+        parent_version_id=None,
+        status=status,
+        authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
+        authoring_step=parse_authoring_step(payload, path),
+    )
 
 
 def _read_version_id_in(payload: dict[str, Any], path: Path) -> VersionId:

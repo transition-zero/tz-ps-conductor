@@ -1,0 +1,432 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { Run, RunStatus } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
+	getGetNetworkVersionResponseMock,
+	getListNetworkVersionsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getCancelRunMockHandler,
+	getGetRunResponseMock,
+	getListRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { delay, HttpResponse, http } from "msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const NETWORK = "/projects/gb/networks/zonal";
+const NOW = new Date("2026-11-11T12:00:00Z");
+
+let runs: Run[];
+let currentVersion: number;
+let runReads: number;
+let networkReads: number;
+let cancelled: string[];
+
+function run(status: RunStatus, startedSecondsAgo = 0): Run {
+	return getGetRunResponseMock({
+		id: "r1",
+		status,
+		started_at: new Date(Date.now() - startedSecondsAgo * 1000).toISOString(),
+		network: { project: "gb", name: "zonal", version_id: "id5" },
+	});
+}
+
+beforeEach(() => {
+	vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+	runs = [];
+	currentVersion = 5;
+	runReads = 0;
+	networkReads = 0;
+	cancelled = [];
+	server.use(
+		getGetNetworkMockHandler(({ params }) => {
+			networkReads += 1;
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: String(params.name),
+				version_id: `id${currentVersion}`,
+			});
+		}),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			getGetNetworkVersionResponseMock({
+				version_id: String(params.versionId),
+				version_number: Number(String(params.versionId).slice(2)),
+			}),
+		),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getGetCapabilitiesMockHandler(),
+		getListRunsMockHandler(() => {
+			runReads += 1;
+			return { items: runs, total: runs.length, limit: 1, offset: 0 };
+		}),
+	);
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+test("a run started 121 s ago shows Running · 2m 1s and Cancel solve, and no Solve", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Running · 2m 1s" }),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Cancel solve" })).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
+});
+
+test("a running run's elapsed time ticks each second", async () => {
+	// Arrange
+	runs = [run("running", 42)];
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("link", { name: "Running · 42s" });
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+
+	// Assert
+	expect(screen.getByRole("link", { name: "Running · 43s" })).toBeVisible();
+});
+
+test("a run running for over an hour shows hours and minutes", async () => {
+	// Arrange
+	runs = [run("running", 3900)];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Running · 1h 5m" }),
+	).toBeVisible();
+});
+
+test("a run that goes queued, running, succeeded is read three times, then refreshes the network", async () => {
+	// Arrange
+	runs = [run("queued")];
+	await renderWithRouter({ initialLocation: NETWORK });
+	expect(await screen.findByRole("link", { name: "Queued" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/solve`,
+	);
+	expect(screen.getByRole("button", { name: "Cancel solve" })).toBeVisible();
+	runs = [run("running", 5)];
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await screen.findByRole("link", { name: /^Running · / });
+	const before = networkReads;
+
+	// Act
+	runs = [run("succeeded")];
+	currentVersion = 6;
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "Succeeded" })).toBeVisible();
+	expect(await screen.findByText("V6")).toBeVisible();
+	expect(networkReads).toBeGreaterThan(before);
+	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
+	await act(() => vi.advanceTimersByTimeAsync(15000));
+	expect(runReads).toBe(3);
+});
+
+test("a run replaced by another in flight between two polls refreshes the network", async () => {
+	// Arrange
+	runs = [run("running", 5)];
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("link", { name: /^Running · / });
+	const before = networkReads;
+
+	// Act
+	runs = [{ ...run("queued"), id: "r2" }];
+	currentVersion = 6;
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Assert
+	expect(await screen.findByText("V6")).toBeVisible();
+	expect(networkReads).toBeGreaterThan(before);
+});
+
+test("a poll answered 4xx keeps the run shown and stops polling", async () => {
+	// Arrange
+	runs = [run("running", 5)];
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("link", { name: /^Running · / });
+	server.use(
+		http.get("*/runs", () => {
+			runReads += 1;
+			return HttpResponse.json(
+				{ title: "Not Found", status: 404, detail: "Gone." },
+				{ status: 404 },
+			);
+		}),
+	);
+	const before = runReads;
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(() => vi.advanceTimersByTimeAsync(20000));
+
+	// Assert
+	expect(runReads).toBe(before + 1);
+	expect(screen.getByRole("link", { name: /^Running · / })).toBeVisible();
+});
+
+test.each([
+	["failed", "Failed"],
+	["cancelled", "Cancelled"],
+] as const)("a %s run shows %s beside Solve", async (status, words) => {
+	// Arrange
+	runs = [run(status)];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await screen.findByRole("link", { name: words })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
+});
+
+test("a network with no run shows Solve and no pill", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Solve" })).toBeVisible();
+	await waitFor(() => expect(runReads).toBe(1));
+	expect(
+		screen.queryByRole("link", {
+			name: /Queued|Running|Succeeded|Failed|Cancelled/,
+		}),
+	).toBeNull();
+});
+
+test("an earlier version shows no pill and no Solve, and keeps the ⋯ menu", async () => {
+	// Arrange
+	runs = [run("succeeded")];
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id1` });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Network menu" })).toBeVisible();
+	expect(screen.queryByRole("link", { name: "Succeeded" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
+});
+
+async function openCancel() {
+	runs = [run("running", 121)];
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	return within(await screen.findByRole("dialog", { name: "Cancel solve" }));
+}
+
+test("Cancel solve asks first, naming the network, its version and the run's state, with Keep solving focused", async () => {
+	// Act
+	const dialog = await openCancel();
+
+	// Assert
+	expect(await dialog.findByText("zonal")).toHaveTextContent("zonal · v5");
+	expect(dialog.getByText("Running")).toHaveTextContent("Running · 2m 1s");
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Keep solving" })).toHaveFocus(),
+	);
+});
+
+test("Keep solving closes the dialog and cancels nothing", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	const dialog = await openCancel();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Keep solving" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(cancelled).toEqual([]);
+});
+
+function refuse(type: string, status: number, detail?: string) {
+	return http.post("*/runs/:id/cancel", ({ params }) => {
+		cancelled.push(String(params.id));
+		return HttpResponse.json(
+			{ type, title: "Refused", status, detail },
+			{ status },
+		);
+	});
+}
+
+test.each([
+	[
+		"accepted",
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			runs = [run("cancelled")];
+			return runs[0] as Run;
+		}),
+		"Solve cancelled.",
+	],
+	[
+		"refused as finished",
+		refuse("/problems/run-finished", 409),
+		"The solve had finished, so it was not cancelled.",
+	],
+	[
+		"refused while writing results",
+		refuse("/problems/run-writing-results", 409),
+		"The solve is writing its results, so it was not cancelled.",
+	],
+	[
+		"that never reached the server",
+		http.post("*/runs/:id/cancel", ({ params }) => {
+			cancelled.push(String(params.id));
+			return HttpResponse.error();
+		}),
+		"Could not cancel the solve. Try again.",
+	],
+	[
+		"refused otherwise",
+		refuse("/problems/unavailable", 503, "The executor is offline."),
+		"The executor is offline.",
+	],
+])(
+	"a cancel %s toasts its outcome and reads the run again",
+	async (_, handler, words) => {
+		// Arrange
+		server.use(handler);
+		const dialog = await openCancel();
+		const before = runReads;
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+		// Assert
+		expect(await screen.findByText(words)).toBeVisible();
+		await waitFor(() => expect(runReads).toBeGreaterThan(before));
+		expect(cancelled).toEqual(["r1"]);
+	},
+);
+
+test("Cancel solve closes, cancelling nothing, when another run replaces the one it named", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	await openCancel();
+
+	// Act
+	runs = [{ ...run("queued"), id: "r2" }];
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(cancelled).toEqual([]);
+});
+
+test("an accepted cancel moves focus to Solve, which replaces Cancel solve", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(() => {
+			runs = [run("cancelled")];
+			return runs[0] as Run;
+		}),
+	);
+	const dialog = await openCancel();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Solve" })).toHaveFocus(),
+	);
+});
+
+test("an in-flight run read on load does not take focus", async () => {
+	// Arrange
+	runs = [run("running", 5)];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	).not.toHaveFocus();
+});
+
+test("a cancel being sent cannot be confirmed again, and its dialog stays open until it is answered", async () => {
+	// Arrange
+	server.use(
+		http.post("*/runs/:id/cancel", async ({ params }) => {
+			cancelled.push(String(params.id));
+			await delay(100);
+			runs = [run("cancelled")];
+			return HttpResponse.json(runs[0], { status: 202 });
+		}),
+	);
+	const dialog = await openCancel();
+	const confirm = dialog.getByRole("button", { name: "Cancel solve" });
+
+	// Act
+	await userEvent.click(confirm);
+
+	// Assert
+	expect(confirm).toBeDisabled();
+	expect(screen.getByRole("dialog", { name: "Cancel solve" })).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual(["r1"]);
+});
+
+test("the ⋯ menu's items are disabled", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network menu" }),
+	);
+	const menu = within(await screen.findByRole("menu"));
+	const items = menu.getAllByRole("menuitem");
+
+	// Assert
+	expect(items.map((item) => item.textContent)).toEqual([
+		"Make a copy…",
+		"Move to project…",
+		"Export netCDF",
+	]);
+	for (const item of items) {
+		expect(item).toHaveAttribute("aria-disabled", "true");
+	}
+});

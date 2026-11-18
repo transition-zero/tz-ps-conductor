@@ -5,12 +5,12 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, redirect } from "@tanstack/react-router";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getGetNetworkQueryKey,
 	getNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetRunSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetRunSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
 import {
 	capabilitiesQueryOptions,
@@ -18,7 +18,6 @@ import {
 } from "#/features/capabilities/capabilities";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
 	type VersionRef,
@@ -232,13 +231,13 @@ export function RunPage({ id }: { id: string }) {
 	} = useSuspenseQuery(capabilitiesQueryOptions());
 	const watched = written !== undefined && !history.is_available;
 	const current = useQuery({
-		...currentNetworkQueryOptions(written ?? NO_NETWORK),
+		...currentNetworkQueryOptions(watched ? written : NO_NETWORK),
 		enabled: watched,
 	});
 	const movedOn =
 		current.data !== undefined && current.data.version_id !== written?.version;
 	const output = useQuery({
-		...versionBodyQueryOptions(written ?? NO_NETWORK),
+		...versionBodyQueryOptions(watched ? written : NO_NETWORK),
 		enabled: watched && !movedOn,
 	});
 	const replaced = watched && (movedOn || isReplacedProblem(output.error));
@@ -262,7 +261,7 @@ export function RunPage({ id }: { id: string }) {
 									}}
 									className="text-link"
 								>
-									{projectLabel(run.network.project)} / {run.network.name}
+									{run.network.project} / {run.network.name}
 								</Link>
 								{history.is_available ? (
 									<VersionName network={run.network} link="version" />
@@ -274,8 +273,10 @@ export function RunPage({ id }: { id: string }) {
 						<span aria-hidden>·</span>
 						<span>submitted {formatMoment(run.submitted_at)}</span>
 						<span aria-hidden>·</span>
-						<span className="select-all font-mono">{run.id}</span>
-						<CopyButton text={run.id} failure="Could not copy the run id." />
+						<span className="inline-flex items-center gap-2">
+							<span className="select-all font-mono">{run.id}</span>
+							<CopyButton text={run.id} failure="Could not copy the run id." />
+						</span>
 					</PageHeaderSubtitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-sm">
 						<span className="flex items-center gap-2">

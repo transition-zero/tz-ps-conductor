@@ -8,6 +8,7 @@ cost of the process does not count.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterator, Sequence
@@ -87,6 +88,23 @@ _POSTGRESQL_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE = 140
 """Raise it only with a new measurement in
 ``_MEASURED_POSTGRESQL_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE``."""
 
+_MEASURED_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 84.2
+"""The highest median of three runs on one Apple Silicon Mac, for a series write and a combined
+write on each of the git and non-versioned kinds, which measured 83.7 to 84.2 bytes. It is the
+cost of the copy from the change's parquet that an inputs change measures too; a combined write
+measured no more than a series write. Not yet measured on Linux."""
+
+_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 100
+"""Raise it only with a new measurement in ``_MEASURED_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
+
+_MEASURED_POSTGRESQL_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 127.7
+"""The higher median of three runs on one Apple Silicon Mac, which measured 127.7 bytes for a
+series write and 120.9 for a combined write. Not yet measured on Linux."""
+
+_POSTGRESQL_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 140
+"""Raise it only with a new measurement in
+``_MEASURED_POSTGRESQL_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
+
 _BYTES_PER_PYTHON_FLOAT = 32
 """24 for the float object and 8 for the reference to it."""
 
@@ -117,18 +135,22 @@ def storages(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[_Storag
     holds it under a root of its own."""
     kind: WarehouseKind = request.param
     roots = [(tmp_path / f"small-{run}", tmp_path / f"large-{run}") for run in range(_REPEATS)]
-    if kind is not WarehouseKind.POSTGRESQL:
-        yield _Storages(
-            kind, tuple((_Storage(small, None), _Storage(large, None)) for small, large in roots)
-        )
-        return
-    from tz_ps_testing.postgresql import create_test_database
+    with ExitStack() as cleanup:
+        # pytest keeps every tmp_path until the session ends, and one test's roots hold up
+        # to 2 GB, which fills a GitHub Linux runner's disk partway through the suite.
+        cleanup.callback(shutil.rmtree, tmp_path, ignore_errors=True)
+        if kind is not WarehouseKind.POSTGRESQL:
+            yield _Storages(
+                kind,
+                tuple((_Storage(small, None), _Storage(large, None)) for small, large in roots),
+            )
+            return
+        from tz_ps_testing.postgresql import create_test_database
 
-    server = request.getfixturevalue("postgresql_server")
-    with ExitStack() as databases:
+        server = request.getfixturevalue("postgresql_server")
 
         def create() -> str:
-            return databases.enter_context(contextmanager(create_test_database)(server))
+            return cleanup.enter_context(contextmanager(create_test_database)(server))
 
         yield _Storages(
             kind,
@@ -219,6 +241,24 @@ def test_each_value_a_change_of_inputs_adds_holds_a_few_bytes(storages: _Storage
     assert growth.bytes <= _inputs_change_limit(storages.kind), growth.description
 
 
+def test_each_value_a_series_write_adds_holds_a_few_bytes(storages: _Storages) -> None:
+    """A new series for each generator."""
+    # Act
+    growth = _measure_each_added_value(storages, ["add", "write_series_parquet", "series_write"])
+
+    # Assert
+    assert growth.bytes <= _series_write_limit(storages.kind), growth.description
+
+
+def test_each_value_a_combined_write_adds_holds_a_few_bytes(storages: _Storages) -> None:
+    """A rename and a new component, with a new series for each generator, as one version."""
+    # Act
+    growth = _measure_each_added_value(storages, ["add", "write_series_parquet", "combined_write"])
+
+    # Assert
+    assert growth.bytes <= _series_write_limit(storages.kind), growth.description
+
+
 def _write_limit(kind: WarehouseKind) -> int:
     if sys.platform == "darwin" and kind is not WarehouseKind.POSTGRESQL:
         return _MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE
@@ -229,6 +269,12 @@ def _inputs_change_limit(kind: WarehouseKind) -> int:
     if kind is WarehouseKind.POSTGRESQL:
         return _POSTGRESQL_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE
     return _INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE
+
+
+def _series_write_limit(kind: WarehouseKind) -> int:
+    if kind is WarehouseKind.POSTGRESQL:
+        return _POSTGRESQL_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE
+    return _SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE
 
 
 def _read_limit() -> int:
@@ -258,6 +304,14 @@ def _read_limit() -> int:
             _MEASURED_POSTGRESQL_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE,
             _POSTGRESQL_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE,
         ),
+        (
+            _MEASURED_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE,
+            _SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE,
+        ),
+        (
+            _MEASURED_POSTGRESQL_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE,
+            _POSTGRESQL_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE,
+        ),
     ],
     ids=[
         "write",
@@ -266,6 +320,8 @@ def _read_limit() -> int:
         "macos-read",
         "inputs-change",
         "postgresql-inputs-change",
+        "series-write",
+        "postgresql-series-write",
     ],
 )
 def test_one_more_python_float_for_each_value_would_fail(measured: float, limit: int) -> None:

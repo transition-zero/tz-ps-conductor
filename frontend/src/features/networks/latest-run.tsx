@@ -1,13 +1,14 @@
 import { ArrowRightIcon } from "@phosphor-icons/react";
 import type { QueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
-import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
+import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { toast } from "sonner";
 import { runToastId } from "#/features/runs/cancel-run";
+import { ALL_RUNS } from "#/features/runs/repeated-run";
 import {
 	failureWords,
 	formatObjective,
@@ -22,7 +23,7 @@ import { RUN_POLL_MS } from "#/features/runs/run-status";
 import { RunResultsLink } from "#/features/versions/version-components";
 import { formatDate } from "#/lib/format-date";
 import { StatusPill } from "#/ui/components/status";
-import { isNetworkQuery } from "./network-query";
+import { isNetworkQuery, isNetworkRunsQuery } from "./network-query";
 
 export function latestRunQueryOptions(project: string, network: string) {
 	return {
@@ -170,7 +171,10 @@ export function invalidateLanded(
 			queryKey: getListNetworksQueryKey(project),
 		}),
 		queryClient.invalidateQueries({
-			queryKey: runHistoryQueryOptions(project, network).queryKey,
+			predicate: ({ queryKey }) =>
+				isNetworkRunsQuery(queryKey, project, network) &&
+				queryKey[2] !== ALL_RUNS,
+			refetchType: "all",
 		}),
 	]);
 }

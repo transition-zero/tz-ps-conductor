@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -8,6 +9,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -31,13 +33,14 @@ from tz_ps_app.__main__ import (
 from tz_ps_ports import MeasuresWritten
 from uvicorn.config import STARTUP_FAILURE
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     DEFAULT_CONFIG_FILENAME,
     ENV_VAR,
 )
 
 _STARTUP_TIMEOUT_SECONDS = 60.0
+_REQUEST_TIMEOUT_SECONDS = 10.0
 _SHUTDOWN_TIMEOUT_SECONDS = 30.0
 
 
@@ -61,7 +64,7 @@ def test_no_command_prints_usage_and_exits_2(capsys: pytest.CaptureFixture[str])
         main([])
 
     assert exit_info.value.code == 2
-    assert "usage: tz-ps-composer" in capsys.readouterr().err
+    assert "usage: tz-ps-conductor" in capsys.readouterr().err
 
 
 def _refuse_to_serve(server: uvicorn.Server) -> None:
@@ -231,16 +234,67 @@ def _interrupt(process: subprocess.Popen[bytes]) -> None:
         process.send_signal(signal.SIGINT)
 
 
-def _read_when_up(url: str, process: subprocess.Popen[bytes]) -> int:
+def _read_when_up(
+    url: str,
+    process: subprocess.Popen[bytes],
+    request_timeout: float = _REQUEST_TIMEOUT_SECONDS,
+) -> int:
     deadline = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
     while time.monotonic() < deadline and process.poll() is None:
         try:
-            with urllib.request.urlopen(url, timeout=1) as response:
+            with urllib.request.urlopen(url, timeout=request_timeout) as response:
                 status: int = response.status
                 return status
-        except (urllib.error.URLError, ConnectionError):
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
             time.sleep(0.2)
     raise AssertionError(f"nothing answered {url}")
+
+
+def test_read_when_up_retries_an_answer_slower_than_the_request_timeout() -> None:
+    # Arrange
+    response = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    listener = socket.create_server(("127.0.0.1", 0))
+    # Closing a socket from another thread does not wake a blocked accept on Linux, so
+    # the loop polls a stop event instead.
+    listener.settimeout(0.1)
+    port: int = listener.getsockname()[1]
+    stop = threading.Event()
+
+    def answer() -> None:
+        first = True
+        while not stop.is_set():
+            try:
+                connection, _ = listener.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            connection.settimeout(None)
+            with connection:
+                connection.recv(4096)
+                if first:
+                    time.sleep(1.5)
+                    first = False
+                with contextlib.suppress(OSError):
+                    connection.sendall(response)
+
+    server = threading.Thread(target=answer, daemon=True)
+    server.start()
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+
+    # Act
+    try:
+        status = _read_when_up(f"http://127.0.0.1:{port}/", process, request_timeout=0.5)
+    finally:
+        process.kill()
+        process.wait()
+        stop.set()
+        server.join(timeout=5)
+        listener.close()
+
+    # Assert
+    assert status == 200
+    assert not server.is_alive()
 
 
 class _Served(NamedTuple):
@@ -282,7 +336,7 @@ def test_serve_answers_and_stops_cleanly(served: _Served) -> None:
 
     output = served.output.read_text(encoding="utf-8", errors="replace")
     assert status == 200
-    assert f"Serving Composer at http://127.0.0.1:{served.port}/" in output
+    assert f"Serving Conductor at http://127.0.0.1:{served.port}/" in output
     assert "INFO uvicorn.error Application shutdown complete." in _read_log_file(served.root)
 
 
@@ -389,7 +443,7 @@ def test_serve_on_port_0_reports_a_url_that_answers(
     # Assert
     assert not url.endswith(":0/")
     assert _read_status(f"{url}api/projects") == 200
-    assert f"Serving Composer at {url}" in served.read_stdout()
+    assert f"Serving Conductor at {url}" in served.read_stdout()
 
 
 def test_serve_on_a_host_name_reports_the_address_it_bound(
@@ -466,13 +520,45 @@ def test_serve_on_a_bound_port_exits_with_the_startup_code_and_says_the_port_is_
         port = holder.getsockname()[1]
 
         # Act
-        refused = start_serve(tmp_path / "root", "--port", str(port))
+        refused = start_serve(
+            None,
+            config={
+                "storage": {"root_path": str(tmp_path / "root")},
+                "http_server": {"host": "127.0.0.1", "port": port},
+            },
+        )
         returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
 
     # Assert
     assert returncode == STARTUP_FAILURE
     # desktop/src/supervisor.ts's PORT_TAKEN.
     assert re.search(r"error while attempting to bind on address", refused.read_stderr())
+
+
+def test_a_bound_port_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    with socket.socket() as holder:
+        holder.bind(("127.0.0.1", 0))
+        holder.listen()
+        port = holder.getsockname()[1]
+
+        # Act
+        refused = start_serve(
+            None,
+            config={
+                "storage": {"root_path": str(tmp_path / "root")},
+                "http_server": {"host": "127.0.0.1", "port": port},
+            },
+        )
+        returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    failure = _read_startup_failed(refused)
+    assert failure["reason"] == "OSError"
+    assert str(port) in failure["detail"]
 
 
 def test_a_second_serve_on_the_same_root_is_refused(
@@ -594,6 +680,48 @@ def test_a_root_another_process_holds_is_reported_as_a_startup_failed_event(
     failure = _read_startup_failed(second)
     assert failure["reason"] == "StorageRootInUseError"
     assert str(root.resolve()) in failure["detail"]
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_a_build_app_failure_is_reported_as_a_startup_failed_event(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    def _refuse(*, allowed_origins: object) -> None:
+        raise RuntimeError("no app today")
+
+    monkeypatch.setattr(app_main, "build_app", _refuse)
+
+    # Act
+    with pytest.raises(RuntimeError):
+        main(["serve", "--no-open", "--port", "0", "--root", str(tmp_path / "root")])
+
+    # Assert
+    lines = [line for line in capsys.readouterr().out.splitlines() if line[:1] == "{"]
+    assert [json.loads(line) for line in lines] == [
+        {"event": "startup-failed", "reason": "RuntimeError", "detail": "no app today"}
+    ]
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_a_server_construction_failure_is_reported_as_a_startup_failed_event(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    def _refuse(*args: object, **kwargs: object) -> None:
+        raise OSError("no server today")
+
+    monkeypatch.setattr(app_main, "_ReportingServer", _refuse)
+
+    # Act
+    with pytest.raises(OSError, match="no server today"):
+        main(["serve", "--no-open", "--port", "0", "--root", str(tmp_path / "root")])
+
+    # Assert
+    lines = [line for line in capsys.readouterr().out.splitlines() if line[:1] == "{"]
+    assert [json.loads(line) for line in lines] == [
+        {"event": "startup-failed", "reason": "OSError", "detail": "no server today"}
+    ]
 
 
 @pytest.mark.usefixtures("_unset_config_variable")

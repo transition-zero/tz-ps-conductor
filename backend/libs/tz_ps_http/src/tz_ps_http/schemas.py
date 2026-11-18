@@ -23,10 +23,13 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     Dimension,
+    ExportFailureReason,
+    ExportStatus,
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
+    ImportPhase,
     ImportStatus,
     MethodPrecondition,
     MethodWrites,
@@ -54,9 +57,9 @@ from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow.graph import NodeStatus
 
-from tz_ps_composer.capabilities import CapabilityReason
-from tz_ps_composer.measures_backfill import UnavailableMeasureReason
-from tz_ps_composer.release import ReleaseChannel
+from tz_ps_conductor.capabilities import CapabilityReason
+from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
+from tz_ps_conductor.release import ReleaseChannel
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
@@ -285,22 +288,43 @@ class NetworkUpdate(BaseModel):
         return self
 
 
+WeightingValuesByName = dict[str, list[ExtendedFloat]]
+"""A JSON body cannot hold a NaN or an infinity as a number, so it spells them as
+``ExtendedFloat`` strings, which reach the model's check and are refused there."""
+
+
 class NetworkTimesteps(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     timesteps: Timesteps
+    snapshot_weightings: WeightingValuesByName | None = None
+    title: VersionTitle | None = None
+
+
+class SnapshotWeightings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    weightings: WeightingValuesByName
+    title: VersionTitle | None = None
+
+
+class NetworkSnapshotWeightings(BaseModel):
+    version_id: str
+    weightings: dict[str, list[float]]
 
 
 class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+    title: VersionTitle | None = None
 
 
 class NetworkDerivedValues(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     derived_values: Annotated[list[DerivedValue], AfterValidator(_validate_distinct_derived_values)]
+    title: VersionTitle | None = None
 
 
 class ConstraintCheckProblem(BaseModel):
@@ -619,6 +643,10 @@ class WriteWarning(BaseModel):
     message: str
 
 
+class TimestepsSliceWrite(NetworkVersion):
+    warnings: list[WriteWarning]
+
+
 class RemovedComponent(BaseModel):
     type: str
     """The url token, as in an item route's path."""
@@ -690,6 +718,7 @@ class MeasureDescription(BaseModel):
     description: str
     unit: str
     dimensions: list[Dimension]
+    component_types: list[str] | None
 
 
 class FrameworkMeasures(BaseModel):
@@ -707,9 +736,23 @@ class Capability(BaseModel):
     detail: str
 
 
+class NetworkFileFormat(BaseModel):
+    format: str
+    framework: str
+    title: str
+    file_extension: str
+    can_import: bool
+    can_export: bool
+
+
+class NetworkFilesCapability(Capability):
+    formats: list[NetworkFileFormat]
+
+
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
+    network_files: NetworkFilesCapability
 
 
 class NewerRelease(BaseModel):
@@ -882,9 +925,11 @@ class RunLogPage(BaseModel):
 class NetworkImport(BaseModel):
     id: str
     status: ImportStatus
+    phase: ImportPhase | None = None
     project: str
     name: str
     framework: str
+    format: str
     file_name: str
     submitted_at: datetime
     started_at: datetime | None = None
@@ -894,6 +939,23 @@ class NetworkImport(BaseModel):
     load_failure_reason: LoadFailureReason | None = None
     network: Network | None = None
     warnings: list[WriteWarning]
+    dropped_warnings: int
+
+
+class NetworkExport(BaseModel):
+    id: str
+    status: ExportStatus
+    project: str
+    name: str
+    version_id: str
+    framework: str
+    format: str
+    file_name: str
+    submitted_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+    failure_reason: ExportFailureReason | None = None
 
 
 class WorkflowRun(BaseModel):
@@ -1093,6 +1155,28 @@ class DerivedValueComparison(BaseModel):
     changed: list[ChangedDerivedValue]
 
 
+class WeightingValue(BaseModel):
+    value: float
+    snapshots: int
+
+
+class WeightingSummary(BaseModel):
+    values: Annotated[list[WeightingValue], Field(max_length=5)]
+    other_snapshots: int
+
+
+class ComparedWeighting(BaseModel):
+    name: str
+    changed: bool
+    from_summary: WeightingSummary = Field(serialization_alias="from")
+    to_summary: WeightingSummary = Field(serialization_alias="to")
+
+
+class SnapshotWeightingsComparison(BaseModel):
+    changed: bool
+    weightings: list[ComparedWeighting]
+
+
 class ComparisonSummary(BaseModel):
     added: int
     removed: int
@@ -1108,6 +1192,7 @@ class NetworkVersionComparison(BaseModel):
     series: SeriesComparison
     constraints: ConstraintComparison
     derived_values: DerivedValueComparison
+    snapshot_weightings: SnapshotWeightingsComparison
     summary: ComparisonSummary
     """Components only, across every type."""
 
@@ -1125,10 +1210,23 @@ class SeriesValues(BaseModel):
     values: list[ExtendedFloat] = Field(min_length=1)
 
 
-def build_series_patch_schemas() -> dict[str, Any]:
+# `edit_components` reads its form as it streams, so no model describes it. A part other
+# than these two is skipped, so the schema admits extra members.
+_COMPONENT_BATCH_WITH_SERIES = {
+    "type": "object",
+    "required": ["batch"],
+    "properties": {
+        "batch": {"$ref": _COMPONENT_REF.format(model="ComponentBatch")},
+        "series": {"$ref": _COMPONENT_REF.format(model="SeriesPatch")},
+    },
+}
+
+
+def build_streamed_body_schemas() -> dict[str, Any]:
     return {
         "SeriesPatch": SeriesPatch.model_json_schema(ref_template=_COMPONENT_REF),
         "SeriesValues": SeriesValues.model_json_schema(ref_template=_COMPONENT_REF),
+        "ComponentBatchWithSeries": _COMPONENT_BATCH_WITH_SERIES,
     }
 
 

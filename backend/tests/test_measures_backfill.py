@@ -33,8 +33,8 @@ from tz_ps_ports import NetworkHandover
 from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner, UnknownSolverError
 
 from tests.support.waits import wait_until
-from tz_ps_composer import dependencies, measures_backfill
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import dependencies, measures_backfill
+from tz_ps_conductor.dependencies import (
     get_config,
     get_object_store,
     get_runner,
@@ -43,24 +43,30 @@ from tz_ps_composer.dependencies import (
     run_measures_backfill,
     stop_runner,
 )
-from tz_ps_composer.measures_backfill import (
+from tz_ps_conductor.measures_backfill import (
     MeasuresBackfill,
     list_failed_measures,
     list_missing_measures,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 HELD = "supply"
 
 EVERY_MEASURE = (
     "optimal_capacity",
     "installed_capacity",
+    "optimal_energy_capacity",
+    "installed_energy_capacity",
     "supply",
     "withdrawal",
     "capex",
     "opex",
+    "start_up_opex",
+    "shut_down_opex",
     "revenue",
+    "congestion_rent",
+    "load_weighted_price",
 )
 
 

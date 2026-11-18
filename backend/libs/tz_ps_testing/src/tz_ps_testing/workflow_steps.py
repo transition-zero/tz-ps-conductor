@@ -12,7 +12,7 @@ from tz_ps_models import OBJECTIVE, NetworkModel, NetworkRef
 from tz_ps_workflow import LoopResult, Recovery, step
 from tz_ps_workflow.steps import ComponentId, SolveResult
 
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 
 
 class Fuel(StrEnum):

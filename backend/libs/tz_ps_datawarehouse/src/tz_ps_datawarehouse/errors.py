@@ -58,14 +58,32 @@ class VersionConflictError(RuntimeError):
     are known - the write is refused by a state precondition, not by a missing key.
     """
 
-    def __init__(self, key: NetworkKey, expected: VersionId, found: VersionId) -> None:
-        super().__init__(
-            f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
-            f"to {found!r} while the write was being prepared"
-        )
+    def __init__(
+        self,
+        key: NetworkKey,
+        expected: VersionId,
+        found: VersionId,
+        *,
+        expected_import_id: str | None = None,
+    ) -> None:
+        """Given ``expected_import_id``, the guard on the import that wrote the current
+        version failed. Version ids restart on a network added again under its name, so
+        that message quotes no versions."""
+        if expected_import_id is None:
+            message = (
+                f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
+                f"to {found!r} while the write was being prepared"
+            )
+        else:
+            message = (
+                f"project {key.project!r}, name {key.name!r} was replaced by another import, "
+                f"or written by something other than import {expected_import_id!r}"
+            )
+        super().__init__(message)
         self.key = key
         self.expected = expected
         self.found = found
+        self.expected_import_id = expected_import_id
 
 
 class ProjectNotFoundError(KeyError):
@@ -96,19 +114,6 @@ class ProjectHasNetworksError(RuntimeError):
         )
         self.name = name
         self.network_count = network_count
-
-
-class ReservedProjectError(RuntimeError):
-    """Raised by create(), update() and delete(), and by a workflow run, for the reserved
-    unassigned project.
-
-    Not a KeyError, for the same reason as ProjectHasNetworksError: ``exists("")`` is
-    always True, so the project is present and the operation is refused for what it is.
-    """
-
-    def __init__(self, name: str) -> None:
-        super().__init__(f"project {name!r} is the reserved unassigned project")
-        self.name = name
 
 
 class VersionHasDerivedVersionsError(RuntimeError):
@@ -203,6 +208,15 @@ class StorageUnwritableError(RuntimeError):
         self.path = path
 
 
+class DamagedIndexFileError(RuntimeError):
+    def __init__(self, path: Path) -> None:
+        super().__init__(
+            f"the network index file {path} is damaged and cannot be moved aside; it is a cache"
+            " that git can build again, so it is safe to delete"
+        )
+        self.path = path
+
+
 class StorageTimeoutError(TimeoutError):
     def __init__(self) -> None:
         super().__init__("a warehouse call did not finish within its time limit")
@@ -224,6 +238,12 @@ class ImportNotFoundError(KeyError):
     def __init__(self, import_id: str) -> None:
         super().__init__(f"no import with id {import_id!r}")
         self.import_id = import_id
+
+
+class ExportNotFoundError(KeyError):
+    def __init__(self, export_id: str) -> None:
+        super().__init__(f"no export with id {export_id!r}")
+        self.export_id = export_id
 
 
 class WorkflowRunNotFoundError(KeyError):
@@ -283,7 +303,7 @@ class PostgresqlDriverNotInstalledError(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
             "asyncpg is not installed, and the POSTGRESQL warehouse needs it. Install the "
-            "postgresql extra: tz-ps-composer[postgresql] from a release, DATABASE=postgresql "
+            "postgresql extra: tz-ps-conductor[postgresql] from a release, DATABASE=postgresql "
             "for the image or `make serve`. To use the default instead, set "
             "storage.warehouse_kind to GIT."
         )

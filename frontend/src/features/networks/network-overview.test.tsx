@@ -1,11 +1,11 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { storeDraft } from "#/test/draft";
@@ -33,10 +33,15 @@ const V1 = version(1, "Imported", {
 	created_at: "2026-10-12T09:00:00Z",
 });
 
-function solved(id: string, versionId: string, submittedAt: string) {
+function solved(
+	id: string,
+	versionId: string,
+	submittedAt: string,
+	objective = 1234.5,
+) {
 	return run(id, {
 		status: "succeeded",
-		objective: 1234.5,
+		objective,
 		solve_seconds: 161,
 		submitted_at: submittedAt,
 		finished_at: submittedAt,
@@ -99,6 +104,18 @@ test("the latest run card shows the objective and solve time, and links to the r
 		),
 	);
 	expect(card.queryByText(/changed since/)).not.toBeInTheDocument();
+});
+
+test("the latest run card shows a seven-figure objective in grouped digits", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-2", "2026-10-23T09:00:00Z", 2_227_450.3)]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Latest run" });
+	expect(await region("Latest run").findByText("2,227,450")).toBeVisible();
 });
 
 test("the latest run card says when the network has changed since the run", async () => {
@@ -662,8 +679,7 @@ test("the time axis card names the step between timesteps", async () => {
 
 	// Assert
 	await screen.findByRole("region", { name: "Time axis" });
-	const step = region("Time axis").getByText("Step");
-	expect(step.nextElementSibling).toHaveTextContent("Hourly");
+	expect(region("Time axis").getByText(/^Hourly · /)).toBeInTheDocument();
 });
 
 test("the time axis card names an hourly step for labels that include seconds", async () => {
@@ -687,8 +703,7 @@ test("the time axis card names an hourly step for labels that include seconds", 
 
 	// Assert
 	await screen.findByRole("region", { name: "Time axis" });
-	const step = region("Time axis").getByText("Step");
-	expect(step.nextElementSibling).toHaveTextContent("Hourly");
+	expect(region("Time axis").getByText(/^Hourly · /)).toBeInTheDocument();
 });
 
 test("the time axis card shows the first and last timesteps without zero seconds", async () => {
@@ -713,12 +728,12 @@ test("the time axis card shows the first and last timesteps without zero seconds
 	// Assert
 	await screen.findByRole("region", { name: "Time axis" });
 	const card = region("Time axis");
-	expect(card.getByText("First").nextElementSibling).toHaveTextContent(
-		/^2011-01-01 00:00$/,
-	);
-	expect(card.getByText("Last").nextElementSibling).toHaveTextContent(
-		/^2011-01-01 02:00$/,
-	);
+	expect(
+		card.getByText("2011-01-01 00:00", { exact: true }),
+	).toBeInTheDocument();
+	expect(
+		card.getByText("2011-01-01 02:00", { exact: true }),
+	).toBeInTheDocument();
 });
 
 test.each([
@@ -751,8 +766,7 @@ test.each([
 
 		// Assert
 		await screen.findByRole("region", { name: "Time axis" });
-		const step = region("Time axis").getByText("Step");
-		expect(step.nextElementSibling).toHaveTextContent("Hourly");
+		expect(region("Time axis").getByText(/^Hourly · /)).toBeInTheDocument();
 	},
 );
 
@@ -777,8 +791,7 @@ test("the time axis card names an hourly step for labels that all carry the same
 
 	// Assert
 	await screen.findByRole("region", { name: "Time axis" });
-	const step = region("Time axis").getByText("Step");
-	expect(step.nextElementSibling).toHaveTextContent("Hourly");
+	expect(region("Time axis").getByText(/^Hourly · /)).toBeInTheDocument();
 });
 
 test("the time axis card calls labels with out-of-range seconds irregular", async () => {
@@ -802,8 +815,7 @@ test("the time axis card calls labels with out-of-range seconds irregular", asyn
 
 	// Assert
 	await screen.findByRole("region", { name: "Time axis" });
-	const step = region("Time axis").getByText("Step");
-	expect(step.nextElementSibling).toHaveTextContent("Irregular");
+	expect(region("Time axis").getByText(/^Irregular · /)).toBeInTheDocument();
 });
 
 test("on storage that keeps one version, the history names the current version and offers no compare", async () => {

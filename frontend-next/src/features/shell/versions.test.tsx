@@ -1,12 +1,13 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
 	getListNetworkVersionsMockHandler,
 	getRestoreNetworkVersionMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
@@ -49,6 +50,7 @@ function capabilities(networkHistory: boolean) {
 	return getGetCapabilitiesMockHandler({
 		network_history: capability,
 		run_measures: capability,
+		network_files: { ...capability, formats: [] },
 	});
 }
 
@@ -259,21 +261,45 @@ test("picking v1 in the badge menu opens it read-only with Restore in the row", 
 	).toBeVisible();
 });
 
-test("Make a copy… is disabled and says it is coming soon", async () => {
+test("Make a copy… opens the copy dialog for this network", async () => {
 	// Arrange
+	server.use(
+		getListProjectsMockHandler({ items: [], total: 0, limit: 200, offset: 0 }),
+	);
 	await renderWithRouter({ initialLocation: NETWORK });
 	const menu = await openMenu();
-	const copy = await menu.findByRole("menuitem", { name: "Make a copy…" });
 
 	// Act
-	await userEvent.hover(copy.parentElement as HTMLElement);
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: "Make a copy…" }),
+	);
 
 	// Assert
-	expect(copy).toHaveAttribute("aria-disabled", "true");
-	await waitFor(() =>
-		expect(
-			document.querySelector('[data-slot="tooltip-content"]'),
-		).toHaveTextContent("Coming soon"),
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	);
+	expect(await dialog.findByLabelText("Name")).toHaveValue("zonal · copy");
+});
+
+test("Make a copy… on an earlier version proposes the version being viewed", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler({ items: [], total: 0, limit: 200, offset: 0 }),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id1/map` });
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: "Make a copy…" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	);
+	expect(await dialog.findByLabelText("From version")).toHaveTextContent(
+		"v1 · Initial version",
 	);
 });
 

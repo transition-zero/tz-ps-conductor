@@ -105,12 +105,40 @@ class PostgresqlImportStore(AsyncImportStore):
         logger.debug("listed pending import dispatches: %d found", len(pending))
         return pending
 
+    async def list_cancelled_to_clean_up(self) -> list[NetworkImport]:
+        async with self._engine.connect() as connection:
+            rows = await connection.execute(_STATEMENTS.build_cancelled_to_clean_up_query())
+            cancelled = [build_import(row) for row in rows]
+        logger.debug("listed cancelled imports to clean up: %d found", len(cancelled))
+        return cancelled
+
     async def mark_running(self, import_id: str) -> ImportStatus:
         async with self._engine.begin() as connection:
             if not (await connection.execute(_STATEMENTS.build_start(import_id))).rowcount:
                 return (await _get_import(connection, import_id)).status
         logger.info("import %r is running", import_id)
         return ImportStatus.RUNNING
+
+    async def mark_saving(self, import_id: str) -> ImportStatus:
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(_STATEMENTS.build_saving(import_id))).rowcount:
+                return (await _get_import(connection, import_id)).status
+        logger.info("import %r is saving its network", import_id)
+        return ImportStatus.RUNNING
+
+    async def mark_cancelled(self, import_id: str) -> ImportStatus:
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(_STATEMENTS.build_cancel(import_id))).rowcount:
+                return (await _get_import(connection, import_id)).status
+        logger.info("import %r is cancelled", import_id)
+        return ImportStatus.CANCELLED
+
+    async def mark_cleaned_up(self, import_id: str) -> None:
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(_STATEMENTS.build_cleaned_up(import_id))).rowcount:
+                await _get_import(connection, import_id)
+                return
+        logger.info("cancelled import %r is cleaned up", import_id)
 
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         advance = _STATEMENTS.build_outcome(import_id, outcome)
@@ -123,7 +151,7 @@ class PostgresqlImportStore(AsyncImportStore):
 
 
 async def _get_import(connection: AsyncConnection, import_id: str) -> NetworkImport:
-    row = (await connection.execute(_STATEMENTS.build_import_query(import_id))).one_or_none()
+    row = (await connection.execute(_STATEMENTS.build_query(import_id))).one_or_none()
     if row is None:
         raise_logged(logger, ImportNotFoundError(import_id))
     return build_import(row)

@@ -25,7 +25,7 @@ export const BACKEND_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_BACKEND";
 export const ROOT_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_ROOT";
 export { CONFIG_VARIABLE };
 
-const DEFAULT_BACKEND = "tz-ps-composer";
+const DEFAULT_BACKEND = "tz-ps-conductor";
 const LOG_DIRECTORY = "logs";
 const PAYLOAD_DIRECTORY = "payload";
 const LOGIN_SHELL_TIMEOUT_MS = 15_000;

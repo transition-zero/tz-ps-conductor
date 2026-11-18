@@ -5,7 +5,7 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 """
 
 import json
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
@@ -16,18 +16,19 @@ from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
+from tests.acceptance.support.server import ConductorServer, start_server
 from tests.support.expected_failures import (
     build_stale_names_check,
     mark_expected_failures,
     read_expected_failures,
 )
-from tz_ps_composer import logging_config, update_check
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_persistence
+from tz_ps_conductor import logging_config, update_check
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_persistence
 
 if TYPE_CHECKING:
     from tz_ps_models import VersionInfo
 
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.project import Project
 
 
 class TwiceSolvedNetwork(NamedTuple):
@@ -58,7 +59,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         PYPSA_COVERAGE_OPTION,
         action="store_true",
-        help="run the PyPSA coverage ports under docs/examples/pypsa/, which CI leaves out",
+        help="run the PyPSA coverage notebooks under docs/examples/pypsa/, skipped by default",
     )
 
 
@@ -73,9 +74,9 @@ def pytest_collection_modifyitems(
 
 
 def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
-    """The ports are a point-in-time assessment of what the composer covers, run on
-    demand with ``make pypsa-coverage``. In CI they added about 40 minutes to each test job."""
-    skip = pytest.mark.skip(reason=f"a PyPSA coverage port: pass {PYPSA_COVERAGE_OPTION}")
+    """The notebooks added about 40 minutes to each CI test job. ``make pypsa-coverage`` and
+    CI's ``pypsa-weightings`` job pass the option."""
+    skip = pytest.mark.skip(reason=f"a PyPSA coverage notebook: pass {PYPSA_COVERAGE_OPTION}")
     for item in items:
         if item.get_closest_marker("pypsa_coverage"):
             item.add_marker(skip)
@@ -243,9 +244,9 @@ def solved_project(register_stub_framework: Callable[[str], Framework]) -> "Proj
     from tz_ps_datawarehouse import SolveResult
     from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
 
-    from tz_ps_composer.dependencies import get_warehouse
-    from tz_ps_composer.network import Network
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.dependencies import get_warehouse
+    from tz_ps_conductor.network import Network
+    from tz_ps_conductor.project import Project
 
     register_stub_framework("acme-fw")
     project = Project.create("acme")
@@ -290,9 +291,9 @@ def solved_generators(
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
     from tz_ps_testing.series_parquet import write_series_parquet
 
-    from tz_ps_composer.dependencies import get_warehouse
-    from tz_ps_composer.network import Network
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.dependencies import get_warehouse
+    from tz_ps_conductor.network import Network
+    from tz_ps_conductor.project import Project
 
     def write(
         framework: str = "pypsa",
@@ -371,9 +372,9 @@ def twice_solved_project(
     from tz_ps_datawarehouse import SolveResult
     from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
 
-    from tz_ps_composer.dependencies import get_warehouse
-    from tz_ps_composer.network import Network
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.dependencies import get_warehouse
+    from tz_ps_conductor.network import Network
+    from tz_ps_conductor.project import Project
 
     register_stub_framework("acme-fw")
     project = Project.create("acme")
@@ -491,3 +492,34 @@ def unregister_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Non
 @pytest.fixture
 def acme_framework(register_stub_framework: Callable[[str], Framework]) -> Framework:
     return register_stub_framework("acme-fw")
+
+
+@pytest.fixture(scope="session")
+def conductor_server(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[ConductorServer]:
+    """One server for each worker, on a warehouse of its own: git, or PostgreSQL under
+    `--versioned-warehouse=postgresql`."""
+    root = tmp_path_factory.mktemp("warehouse")
+    if request.config.getoption(VERSIONED_WAREHOUSE_OPTION) != POSTGRESQL:
+        with start_server(_build_storage(root, WarehouseKind.GIT)) as server:
+            yield server
+        return
+    from tz_ps_testing.postgresql import create_test_database
+
+    database = create_test_database(request.getfixturevalue("postgresql_server"))
+    url = next(database)
+    try:
+        with start_server(_build_storage(root, WarehouseKind.POSTGRESQL, url)) as server:
+            yield server
+    finally:
+        next(database, None)
+
+
+def _build_storage(
+    root: Path, kind: WarehouseKind, warehouse_url: str | None = None
+) -> dict[str, str]:
+    storage = {"root_path": str(root), "warehouse_kind": kind.value}
+    if warehouse_url is not None:
+        storage["warehouse_url"] = warehouse_url
+    return storage

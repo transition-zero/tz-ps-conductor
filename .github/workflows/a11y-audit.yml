@@ -36,11 +36,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+      - name: Set up the backend
+        uses: ./.github/actions/setup-backend
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -58,20 +55,6 @@ jobs:
         working-directory: frontend
         run: pnpm install --frozen-lockfile
 
-      - name: Resolve the Python version
-        id: resolve
-        working-directory: backend
-        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
-
-      - name: Set up Python ${{ steps.resolve.outputs.version }}
-        working-directory: backend
-        run: uv python install ${{ steps.resolve.outputs.version }}
-
-      # tz-ps-app owns `tz-ps-composer serve` and depends on the backend's pypsa extra.
-      - name: Sync what serve needs
-        working-directory: backend
-        run: uv sync --locked --package tz-ps-app
-
       - name: Build and bundle
         run: make bundle
 
@@ -79,7 +62,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/servers"
           cd backend
-          setsid nohup uv run --no-sync tz-ps-composer serve --no-open --port 3000 --root "$RUNNER_TEMP/storage" > "$RUNNER_TEMP/servers/backend.log" 2>&1 &
+          setsid nohup uv run --no-sync tz-ps-conductor serve --no-open --port 3000 --root "$RUNNER_TEMP/storage" > "$RUNNER_TEMP/servers/backend.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/servers/backend.pid"
           curl --retry 90 --retry-delay 2 --retry-all-errors -fsS -o /dev/null "$A11Y_BASE_URL/api/projects"
 

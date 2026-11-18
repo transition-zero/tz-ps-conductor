@@ -2,16 +2,21 @@ import { Menu } from "@base-ui/react/menu";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 	getListNetworksQueryOptions,
 	getListNetworkVersionsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
+import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { placeLink } from "@/features/shell/place-link";
+import { useCurrentPlace } from "@/features/shell/use-current-place";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -34,16 +39,12 @@ import {
 	SearchIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
-import { keepsNetworkHistory } from "./keeps-history";
-import { useReadOnlyVersion } from "./read-only-version";
-import { placeLink, useCurrentPlace } from "./tab-links";
 
 type FooterItem = {
 	label: string;
 	Icon: LucideIcon;
-	// null draws the item disabled, as coming soon.
 	link: ReactElement | null;
+	onSelect?: () => void;
 };
 
 function Switcher({
@@ -67,7 +68,6 @@ function Switcher({
 	children?: ReactNode;
 	footer: FooterItem[];
 }) {
-	const { t } = useLingui();
 	return (
 		<Menu.FilterProvider {...query} filter={null}>
 			<DropdownMenu>
@@ -103,22 +103,26 @@ function Switcher({
 							</>
 						)}
 						<div className="shrink-0">
-							{footer.map(({ label, Icon, link }) =>
-								link ? (
+							{footer.map(({ label, Icon, link, onSelect }) =>
+								onSelect ? (
+									<DropdownMenuItem
+										key={label}
+										label={label}
+										onClick={onSelect}
+									>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
+								) : link ? (
 									<DropdownMenuItem key={label} label={label} render={link}>
 										<Icon />
 										<span className="truncate">{label}</span>
 									</DropdownMenuItem>
 								) : (
-									<Tooltip key={label}>
-										<TooltipTrigger render={<div />}>
-											<DropdownMenuItem label={label} disabled>
-												<Icon />
-												<span className="truncate">{label}</span>
-											</DropdownMenuItem>
-										</TooltipTrigger>
-										<TooltipContent>{t`Coming soon`}</TooltipContent>
-									</Tooltip>
+									<DropdownMenuItem key={label} label={label} disabled>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
 								),
 							)}
 						</div>
@@ -438,9 +442,9 @@ export function VersionBadge({
 			onIntent={
 				keepsHistory
 					? () =>
-							void queryClient.prefetchQuery(
-								getListNetworkVersionsQueryOptions(project, name),
-							)
+							void queryClient
+								.query(getListNetworkVersionsQueryOptions(project, name))
+								.catch(() => {})
 					: undefined
 			}
 			footer={[
@@ -458,7 +462,15 @@ export function VersionBadge({
 							},
 						]
 					: []),
-				{ label: t`Make a copy…`, Icon: CopyIcon, link: null },
+				{
+					label: t`Make a copy…`,
+					Icon: CopyIcon,
+					link: null,
+					onSelect: () =>
+						useMakeCopy
+							.getState()
+							.open({ project, name, versionId: readOnly?.version_id }),
+				},
 			]}
 		>
 			{keepsHistory ? (

@@ -1,4 +1,4 @@
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { cn } from "cn";
 import Papa from "papaparse";
 import { type ReactNode, useMemo, useState } from "react";
@@ -110,16 +110,20 @@ export function valueColumn<TRow>({
 	colId,
 	headerName,
 	headerSubtitle,
+	headerHint,
 	headerEnd,
 	exportHeader,
 	divisor = 1,
+	compact = false,
 	format,
 	cell,
 }: {
 	colId: string;
 	headerName: string;
 	headerSubtitle?: string;
+	headerHint?: string;
 	headerEnd?: ReactNode;
+	compact?: boolean;
 	exportHeader: string;
 	divisor?: number;
 	// In place of formatCell scaled by `divisor`.
@@ -130,11 +134,13 @@ export function valueColumn<TRow>({
 		colId,
 		headerName,
 		headerSubtitle,
+		headerHint,
 		headerEnd,
 		exportHeader,
 		numeric: true,
 		flex: 1,
-		minWidth: 170,
+		minWidth: compact ? 80 : 170,
+		...(compact && { wrapHeaderText: true, autoHeaderHeight: true }),
 		valueGetter: ({ data }) => (data === undefined ? null : cell(data)),
 		valueFormatter: ({ value, data }) =>
 			format === undefined || data === undefined
@@ -147,16 +153,18 @@ export function keyColumn<TRow>({
 	colId,
 	headerName,
 	key,
+	compact = false,
 }: {
 	colId: string;
 	headerName: string;
 	key: (row: TRow) => string | null;
+	compact?: boolean;
 }): DataGridColumn<TRow> {
 	return {
 		colId,
 		headerName,
 		pinned: "left",
-		width: 180,
+		width: compact ? 120 : 180,
 		valueGetter: ({ data }) => (data === undefined ? null : key(data)),
 		valueFormatter: ({ value }) => value ?? "—",
 	};

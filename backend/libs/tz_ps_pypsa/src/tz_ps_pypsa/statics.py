@@ -28,6 +28,7 @@ from tz_ps_pypsa.invalid_values import (
 from tz_ps_pypsa.models import parse_component
 from tz_ps_pypsa.piecewise import import_curves
 from tz_ps_pypsa.registry import build_standard_type_table
+from tz_ps_pypsa.snapshot_weightings import import_snapshot_weightings
 
 logger = logging.getLogger(__name__)
 
@@ -470,6 +471,7 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
     from tz_ps_pypsa.dynamics import import_dynamics
 
     import_dynamics(base_model, pypsa_network, network_components)
+    import_snapshot_weightings(base_model, pypsa_network)
 
     import_constraints(base_model, getattr(pypsa_network, "meta", None))
     _log_negative_capacities(base_model)

@@ -4,21 +4,25 @@ from __future__ import annotations
 
 import itertools
 import logging
-import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import calliope.model
 import pandas as pd
-import yaml
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
 from tz_ps_calliope.methods import CALLIOPE_METHODS, OPERATE
 from tz_ps_calliope.registry import load_registry
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, list_network_problems
+from tz_ps_files_calliope.calliope_model import build_calliope_model
+from tz_ps_files_calliope.custom_constraints import (
+    CompiledConstraint,
+    build_compiled_constraints,
+    build_constraint_data,
+    build_constraint_math,
+)
 from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, MethodPrecondition, NetworkModel
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
@@ -33,20 +37,16 @@ from tz_ps_solver_support import (
 )
 
 from tz_ps_solver_calliope._constraint_values import build_constraint_values
-from tz_ps_solver_calliope._custom_constraints import (
-    CompiledConstraint,
-    SolvedConstraint,
-    build_constraint_data,
-    build_constraint_math,
-    build_constraint_metadata,
-    compile_constraints,
-    read_solved_constraints,
-)
 from tz_ps_solver_calliope._measures import (
     SolvedOutputs,
     build_measure_values,
     list_measure_names,
     read_constants,
+)
+from tz_ps_solver_calliope._solved_constraints import (
+    SolvedConstraint,
+    build_constraint_metadata,
+    read_solved_constraints,
 )
 from tz_ps_solver_calliope.parameters import RunParameters, validate_run_parameters
 from tz_ps_solver_calliope.placement import place_outputs
@@ -87,7 +87,7 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
     is_operate = request.method == OPERATE
     if is_operate:
         _validate_operable(document.model)
-    compiled = compile_constraints(document.model)
+    compiled = build_compiled_constraints(document.model)
     appended = {CONSTRAINTS_MATH_NAME: build_constraint_math(compiled)} if compiled else None
     series = _read_series(request.input_handover, document.timesteps, limits)
     exported = build_model_definition(
@@ -129,7 +129,6 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
                 **series,
                 **{(frame.component_type, frame.attribute): frame.frame for frame in placed.frames},
             },
-            len(document.timesteps),
         )
         measure_values = build_measure_values(outputs)
         constraint_values = build_constraint_values(
@@ -152,7 +151,6 @@ def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | Non
         document.model,
         read_constants(document.model),
         _read_series(request.handover, document.timesteps, limits),
-        len(document.timesteps),
     )
     write_run_values(
         request.handover,
@@ -325,21 +323,12 @@ def _calculate_operating_cost(model: calliope.model.Model) -> float:
 
 
 def _read_model(exported: CalliopeModelDefinition) -> calliope.model.Model:
-    # Calliope takes a definition path's parent only when it names an existing file, so
-    # the directory the maths files are in is passed, not a model.yaml inside it.
-    with tempfile.TemporaryDirectory() as directory:
-        _write_math_files(Path(directory), exported.math_files)
-        try:
-            model: calliope.model.Model = calliope.model.read_dict(
-                exported.definition,
-                data_table_dfs=exported.data_tables,
-                definition_path=directory,
-            )
-        except MemoryError:
-            raise
-        except Exception as error:
-            raise _as_solve_error(error) from error
-    return model
+    try:
+        return build_calliope_model(exported)
+    except MemoryError:
+        raise
+    except Exception as error:
+        raise _as_solve_error(error) from error
 
 
 def _build_and_solve(model: calliope.model.Model, parameters: RunParameters) -> None:
@@ -356,12 +345,3 @@ def _as_solve_error(error: Exception) -> SolveError:
     """Every failure inside Calliope's read, build or solve is about the model or a run
     parameter a person wrote, so it is a solver error that names Calliope's reason."""
     return SolveError(FailureReason.SOLVER_ERROR, detail=f"calliope refused the model: {error}")
-
-
-def _write_math_files(directory: Path, math_files: Mapping[str, Mapping[str, Any]]) -> None:
-    """Each path is built from a maths name that the `Global.math` check has already shown to be one
-    snake_case word, so none leaves ``directory``."""
-    for relative, content in math_files.items():
-        path = directory / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(yaml.safe_dump(dict(content), sort_keys=False), encoding="utf-8")

@@ -12,7 +12,7 @@ Feature: Choosing how a run is solved
     When the solve options of framework "pypsa" are read
     Then the API answers 200
     And option "solver" is a string defaulting to "highs", offering the solvers licensed here
-    And option "algorithm" offers simplex, ipm and pdlp, the algorithms the locked HiGHS accepts, and applies only when "solver" is "highs"
+    And option "algorithm" offers simplex, ipm, ipx, hipo and pdlp, declares no default, and applies only when "solver" is "highs"
     And option "solver_options" accepts only these keys, and applies only when "solver" is "highs"
       | key                          |
       | presolve                     |
@@ -25,6 +25,7 @@ Feature: Choosing how a run is solved
       | mip_feasibility_tolerance    |
       | mip_abs_gap                  |
       | random_seed                  |
+      | qp_regularization_value      |
     And option "pass_names_to_solver" is a boolean defaulting to false
     And option "limits_as_bounds" is a boolean defaulting to false
     And option "sparse_kirchhoff" is a boolean defaulting to true
@@ -47,6 +48,17 @@ Feature: Choosing how a run is solved
       | transmission_losses        |
       | assign_all_duals           |
       | compute_infeasibilities    |
+
+  Scenario: Each option of a framework carries the label a client shows
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And the options carry these labels
+      | name                       | label                      |
+      | solver                     | Solver                     |
+      | algorithm                  | Algorithm                  |
+      | mip_gap                    | MIP gap                    |
+      | linearized_unit_commitment | Linearised unit commitment |
 
   Scenario: The solve options are revalidated before reuse, and answer 304 while current
     Given a running API against an empty warehouse

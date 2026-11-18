@@ -1,13 +1,13 @@
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -59,7 +59,7 @@ const IBERIA = network("Iberia 2035", "iberia-base", {
 	component_counts: { generators: 2 },
 });
 
-function arrange() {
+function arrange(series: Record<string, Record<string, number>> = {}) {
 	const sent: unknown[] = [];
 	server.use(
 		getListProjectsMockHandler(
@@ -81,7 +81,10 @@ function arrange() {
 		http.get("*/projects/:project/networks/:name/components/:type", () =>
 			HttpResponse.json(componentPage(ROWS)),
 		),
-		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v-8",
+			series: { generators: series },
+		}),
 		http.post(
 			"*/projects/:project/networks/:name/components\\:batch",
 			async ({ request }) => {
@@ -211,6 +214,155 @@ test("Space with the checkbox itself focused flips it once", async () => {
 	// Assert
 	await waitFor(() => expect(box("Committable of ccgt")).not.toBeChecked());
 	expect(storedDraft().entries[0].patch).toEqual({ committable: false });
+});
+
+test("an unticked checkbox in a changed cell has a visible outline", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Committable of ccgt" }),
+	);
+
+	// Act
+	await waitFor(() => expect(box("Committable of ccgt")).not.toBeChecked());
+
+	// Assert
+	expect(await cell("ccgt", "committable")).toHaveClass("bg-warning-accent/25");
+	expect(box("Committable of ccgt")).toHaveClass("border-foreground/50");
+	expect(box("Committable of solar, default")).not.toHaveClass(
+		"border-foreground/50",
+	);
+});
+
+// solar's and ccgt's Committable and P Nom Extendable, with the focus on solar's.
+async function selectCheckboxes(user: ReturnType<typeof userEvent.setup>) {
+	await user.click(await cell("solar", "committable"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+}
+
+function patches() {
+	return Object.fromEntries(
+		storedDraft().entries.map(
+			(entry: { name: string; patch: Record<string, unknown> }) => [
+				entry.name,
+				entry.patch,
+			],
+		),
+	);
+}
+
+test("Space on a range of checkboxes ticks them all as one change, and again unticks them all", async () => {
+	// Arrange
+	arrange();
+	const user = userEvent.setup();
+	await renderComponentGrid();
+	await selectCheckboxes(user);
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			solar: { committable: true, p_nom_extendable: true },
+			ccgt: { p_nom_extendable: true },
+		}),
+	);
+	expect(
+		screen.queryByRole("textbox", { name: /^P Nom|^Committable/ }),
+	).toBeNull();
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			solar: { committable: false },
+			ccgt: { committable: false, p_nom_extendable: false },
+		}),
+	);
+});
+
+test("Space decides over the checkboxes it can change, not a series cell it skips", async () => {
+	// Arrange
+	arrange({ committable: { solar: 4 } });
+	const user = userEvent.setup();
+	await renderComponentGrid();
+	await screen.findByRole("button", {
+		name: "Open the committable series of solar",
+	});
+	await user.click(await cell("solar", "committable"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({ ccgt: { committable: false } }),
+	);
+});
+
+test("Undo takes back a ticked range as one step", async () => {
+	// Arrange
+	arrange();
+	const user = userEvent.setup();
+	await renderComponentGrid();
+	await selectCheckboxes(user);
+	await user.keyboard(" ");
+	await waitFor(() => expect(storedDraft().entries).toHaveLength(2));
+
+	// Act
+	await user.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	await waitFor(() => expect(storedDraft()).toBeNull());
+});
+
+test("Tick and Untick in the right-click menu set the selected checkboxes, and list the cells that are not one", async () => {
+	// Arrange
+	arrange();
+	const user = userEvent.setup();
+	await renderComponentGrid();
+	await user.click(await cell("solar", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Act
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: await cell("ccgt", "committable"),
+	});
+	await user.click(await screen.findByRole("menuitem", { name: "Tick" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			solar: { committable: true },
+		}),
+	);
+	const skipped = await screen.findByRole("list", { name: "Not written" });
+	expect(
+		within(skipped)
+			.getAllByRole("listitem")
+			.map((item) => item.textContent),
+	).toEqual(["solarP Nom is not a checkbox", "ccgtP Nom is not a checkbox"]);
+
+	// Act
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: await cell("ccgt", "committable"),
+	});
+	await user.click(await screen.findByRole("menuitem", { name: "Untick" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			solar: { committable: false },
+			ccgt: { committable: false },
+		}),
+	);
 });
 
 test("a deleted row's bool cell is disabled, and Space there selects the row", async () => {

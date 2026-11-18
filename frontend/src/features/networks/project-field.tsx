@@ -2,7 +2,6 @@ import { CaretUpDownIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { FieldControl } from "#/features/forms/field-message";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { ProjectPickerList } from "#/features/shell/project-picker";
 import { Button } from "#/ui/components/button";
 import { Field, FieldLabel } from "#/ui/components/field";
@@ -21,7 +20,6 @@ export function ProjectField({
 	project,
 	disabled,
 	error,
-	warning,
 	placeholder = "Select a project",
 	onChange,
 	onCreate,
@@ -31,7 +29,6 @@ export function ProjectField({
 	project: string | undefined;
 	disabled: boolean;
 	error?: string;
-	warning?: string;
 	placeholder?: string;
 	onChange: (project: string) => void;
 	onCreate?: () => void;
@@ -46,7 +43,7 @@ export function ProjectField({
 		<Field data-invalid={error !== undefined}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
 			<Popover open={open} onOpenChange={setOpen}>
-				<FieldControl error={error} warning={warning}>
+				<FieldControl error={error}>
 					<PopoverTrigger
 						id={id}
 						role="combobox"
@@ -63,7 +60,7 @@ export function ProjectField({
 								? "New project"
 								: project === ""
 									? placeholder
-									: projectLabel(project)}
+									: project}
 						</span>
 						<CaretUpDownIcon className="text-muted-foreground" />
 					</PopoverTrigger>
@@ -77,7 +74,6 @@ export function ProjectField({
 							onCreate={
 								onCreate === undefined ? undefined : () => choose(onCreate)
 							}
-							reservedLast
 						/>
 					</ProjectsBoundary>
 				</PopoverContent>

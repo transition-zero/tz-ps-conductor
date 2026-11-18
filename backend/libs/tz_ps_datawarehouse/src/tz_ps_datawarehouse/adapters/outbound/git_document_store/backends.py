@@ -14,7 +14,10 @@ from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
 if TYPE_CHECKING:
+    from tz_ps_ports import ScheduledJobs
+
     from tz_ps_datawarehouse.config import StorageConfig
+    from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
     from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
     from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
     from tz_ps_datawarehouse.log_cap import LogCap
@@ -56,10 +59,15 @@ class _FileWarehouseBackend(ABC):
             warehouse=warehouse,
             run_store=self.build_run_store(storage, log_cap),
             import_store=self.build_import_store(storage),
+            export_store=self.build_export_store(storage),
             workflow_run_store=self.build_workflow_run_store(storage),
             heartbeat_store=self.build_heartbeat_store(storage),
             stop=warehouse.stop,
+            scheduled_jobs=self.build_scheduled_jobs(warehouse),
         )
+
+    def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
+        return None
 
     def build_run_store(self, storage: StorageConfig, log_cap: LogCap) -> DurableRunStore:
         from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
@@ -85,6 +93,16 @@ class _FileWarehouseBackend(ABC):
 
         return ThreadedImportStore(self.build_import_store(storage))
 
+    def build_export_store(self, storage: StorageConfig) -> ExportStore:
+        from tz_ps_datawarehouse.adapters.outbound.sqlite.export_store import SqliteExportStore
+
+        return SqliteExportStore(storage.jobs_url)
+
+    def build_async_export_store(self, storage: StorageConfig) -> AsyncExportStore:
+        from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedExportStore
+
+        return ThreadedExportStore(self.build_export_store(storage))
+
     def build_workflow_run_store(self, storage: StorageConfig) -> WorkflowRunStore:
         from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
             SqliteWorkflowRunStore,
@@ -106,8 +124,13 @@ class GitBackend(_FileWarehouseBackend):
     retired_keys: Mapping[str, str] = MappingProxyType({"git_path": "git_path"})
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
+        from tz_ps_datawarehouse.adapters.outbound._unassigned_project import (
+            create_the_unassigned_project_if_it_holds_networks,
+            discard_an_empty_unassigned_project,
+        )
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
             _git,
+            _network_index,
             git_json_network_warehouse,
             git_json_project_warehouse,
         )
@@ -115,10 +138,28 @@ class GitBackend(_FileWarehouseBackend):
         _git.configure_git(storage.get_warehouse_settings(GitSettings).git_path)
         root = storage.resolved_root_path
         networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
-            root, storage.max_inline_series_length, storage.duckdb_limits
+            root,
+            storage.max_inline_series_length,
+            storage.duckdb_limits,
+            index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
         )
-        projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
-        return Warehouse(networks=networks, projects=projects)
+        warehouse = Warehouse(
+            networks=networks,
+            projects=git_json_project_warehouse.GitJsonProjectWarehouse(root, networks),
+        )
+        create_the_unassigned_project_if_it_holds_networks(warehouse)
+        discard_an_empty_unassigned_project(warehouse.projects)
+        return warehouse
+
+    def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+            git_json_network_warehouse,
+            scheduled_jobs,
+        )
+
+        networks = warehouse.networks
+        assert isinstance(networks, git_json_network_warehouse.GitJsonNetworkWarehouse)
+        return scheduled_jobs.GitScheduledJobs(networks)
 
 
 class NonVersionedBackend(_FileWarehouseBackend):
@@ -127,6 +168,10 @@ class NonVersionedBackend(_FileWarehouseBackend):
     retired_keys: Mapping[str, str] = MappingProxyType({})
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
+        from tz_ps_datawarehouse.adapters.outbound._unassigned_project import (
+            create_the_unassigned_project_if_it_holds_networks,
+            discard_an_empty_unassigned_project,
+        )
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (  # noqa: E501
             JsonNetworkWarehouse,
         )
@@ -138,4 +183,7 @@ class NonVersionedBackend(_FileWarehouseBackend):
         networks = JsonNetworkWarehouse(
             root, storage.max_inline_series_length, storage.duckdb_limits
         )
-        return Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+        warehouse = Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+        create_the_unassigned_project_if_it_holds_networks(warehouse)
+        discard_an_empty_unassigned_project(warehouse.projects)
+        return warehouse

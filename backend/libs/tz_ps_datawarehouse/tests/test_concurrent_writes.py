@@ -38,7 +38,11 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    json_network_warehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
     NetworkMirror,
     ProjectMirror,
@@ -61,7 +65,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.errors import GitCommandError
-from tz_ps_datawarehouse.warehouse import RESERVED_PROJECT
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
@@ -872,10 +875,10 @@ class TestProjectUpdateRacesADelete:
             *,
             title: str,
             expected: str | None,
-        ) -> None:
+        ) -> StoredProject:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            real_commit_project(self, project, title=title, expected=expected)
+            return real_commit_project(self, project, title=title, expected=expected)
 
         monkeypatch.setattr(GitJsonProjectWarehouse, "_commit_project", blocking_commit_project)
 
@@ -1016,59 +1019,6 @@ def _let_another_creator_land_mid_project_commit(warehouses: Warehouses) -> None
         return commit_sha
 
     projects._commit_project_onto = commit_then_hand_over  # type: ignore[method-assign]
-
-
-class TestAReaderMeetsTheUnassignedProjectBeingMaterialized:
-    """The first read of the unassigned project writes it. A second read that arrives
-    meanwhile waits for every part of that write, so none outlives its answer."""
-
-    @pytest.mark.parametrize("held_in", ["update_refs", "record_mirror_publish"])
-    def test_the_reader_waits_and_commits_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held_in: str
-    ) -> None:
-        # Arrange
-        networks = GitJsonNetworkWarehouse(tmp_path)
-        projects = GitJsonProjectWarehouse(tmp_path, networks)
-        entered = threading.Event()
-        release = threading.Event()
-        real_call = getattr(_git, held_in)
-
-        def held_call(*args: Any) -> Any:
-            monkeypatch.setattr(_git, held_in, real_call)
-            entered.set()
-            release.wait(timeout=_HELD_WRITE_SECONDS)
-            return real_call(*args)
-
-        monkeypatch.setattr(_git, held_in, held_call)
-
-        # Act
-        with (
-            _contended_record_lock(monkeypatch, ProjectMirror) as at_the_lock,
-            ThreadPoolExecutor(max_workers=2) as pool,
-        ):
-            materializing = pool.submit(projects.get, RESERVED_PROJECT)
-            assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(materializing)
-            reading = pool.submit(projects.get, RESERVED_PROJECT)
-            reached_the_lock = at_the_lock.wait(timeout=_HELD_WRITE_SECONDS)
-            answered_early = wait([reading], timeout=_BLOCKED_SECONDS).done
-            release.set()
-            materializing.result(timeout=_HELD_WRITE_SECONDS)
-            reading.result(timeout=_HELD_WRITE_SECONDS)
-
-        # Assert
-        assert reached_the_lock, "the reader answered without waiting for the write"
-        assert not answered_early, "the reader answered while the write was held"
-        ref = GitJsonProjectWarehouse.build_project_current_ref(
-            encode_project_segment(RESERVED_PROJECT)
-        )
-        commits = subprocess.run(
-            ["git", "rev-list", "--count", ref],
-            cwd=tmp_path,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        assert int(commits) == 1
 
 
 class TestAStaleParentOnTheNonVersionedAdapter:
@@ -1310,7 +1260,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
 
         assert history[0].version_id == before
 
-    def test_list_records_is_not_raced_by_a_write(
+    def test_list_summaries_is_not_raced_by_a_write(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
     ) -> None:
         held = _seeded(warehouses)
@@ -1320,7 +1270,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
             _every_version_info_held(monkeypatch) as blocked,
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
-            reading = pool.submit(warehouses.networks.list_records)
+            reading = pool.submit(warehouses.networks.list_summaries, limit=10)
             assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
             writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
             # An unguarded writer needs no lock here, so this is enough time for it to
@@ -1328,37 +1278,36 @@ class TestVersionIdMatchesTheModelItWasReadWith:
             # guards against. A guarded writer stays blocked past this window instead.
             wait([writing], timeout=_BLOCKED_SECONDS)
             blocked.release.set()
-            records = reading.result(timeout=_HELD_WRITE_SECONDS)
+            page = reading.result(timeout=_HELD_WRITE_SECONDS)
             writing.result(timeout=_HELD_WRITE_SECONDS)
 
-        assert records[0].version.version_id == before
+        assert page.items[0].version_id == before
 
 
 @contextmanager
 def _every_version_info_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrite]:
-    """Stop the first reader inside _version_info, which reads a version_id from
-    the record file - separately from the content read it must be paired with.
-    Only the first call blocks, so the racing writer's own reads and writes proceed
-    normally; released on the way out, so a failing assertion does not leave the
-    reader waiting.
+    """Stop the first reader where it builds the version info, after its content read,
+    since the version_id must come from that same read. Only the first call blocks, so
+    the racing writer's own reads and writes proceed normally; released on the way out,
+    so a failing assertion does not leave the reader waiting.
 
-    Patches the method rather than Path.stat directly: Path.exists() (used by the
+    Patches the function rather than Path.stat directly: Path.exists() (used by the
     lock acquisition every read and write starts with) calls Path.stat() too, so
     blocking there stops a caller before it ever takes the lock this is meant to
     check the scope of.
     """
     blocked = _ABlockedWrite(threading.Event(), threading.Event())
-    real_version_info = JsonNetworkWarehouse._build_version_info
+    real_version_info = json_network_warehouse._build_version_info_in
 
     def blocking_version_info(
-        self: JsonNetworkWarehouse, path: Path, created_at: datetime, status: NetworkStatus
+        payload: dict[str, Any], path: Path, created_at: datetime, status: NetworkStatus
     ) -> VersionInfo:
         if not blocked.entered.is_set():
             blocked.entered.set()
             blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
-        return real_version_info(self, path, created_at, status)
+        return real_version_info(payload, path, created_at, status)
 
-    monkeypatch.setattr(JsonNetworkWarehouse, "_build_version_info", blocking_version_info)
+    monkeypatch.setattr(json_network_warehouse, "_build_version_info_in", blocking_version_info)
     try:
         yield blocked
     finally:

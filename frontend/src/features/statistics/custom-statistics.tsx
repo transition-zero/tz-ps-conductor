@@ -7,18 +7,19 @@ import {
 	WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
-import type { DerivedValueCells } from "@tz-ps-composer/sdk/generated/model/derivedValueCells";
-import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
-import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { useWriteNetworkDerivedValues } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { DerivedValue } from "@tz-ps-conductor/sdk/generated/model/derivedValue";
+import type { DerivedValueCells } from "@tz-ps-conductor/sdk/generated/model/derivedValueCells";
+import type { DerivedValueResult } from "@tz-ps-conductor/sdk/generated/model/derivedValueResult";
+import type { MeasureDescription } from "@tz-ps-conductor/sdk/generated/model/measureDescription";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { useWriteNetworkDerivedValues } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	getGetRunDerivedValuesQueryKey,
 	getGetRunDerivedValuesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
+import { followVersion } from "#/features/components/draft/store";
 import { readProblem } from "#/features/forms/problem";
 import { DeleteListedDialog } from "#/features/networks/delete-listed-dialog";
 import { calledMeasures } from "#/features/networks/measures";
@@ -33,6 +34,7 @@ import { seriesHeader } from "#/features/series/csv";
 import { ifMatch } from "#/features/series/series-write";
 import { ExpressionText } from "#/lib/expressions/expression-text";
 import { saveFile } from "#/lib/save-file";
+import { versionTitle } from "#/lib/version-title";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
@@ -70,12 +72,22 @@ export function CustomStatistics({
 	const write = useWriteNetworkDerivedValues({
 		request: { headers: ifMatch(network.version_id) },
 	});
-	const deleteStatistic = (name: string) =>
-		write.mutateAsync({
+	const deleteStatistic = async (name: string) => {
+		const written = await write.mutateAsync({
 			project: network.project,
 			name: network.name,
-			data: { derived_values: saved.filter((one) => one.name !== name) },
+			data: {
+				derived_values: saved.filter((one) => one.name !== name),
+				title: versionTitle("Delete", "custom statistic", name),
+			},
 		});
+		await followVersion(
+			network.project,
+			network.name,
+			network.version_id,
+			written,
+		);
+	};
 	const results = useQuery(
 		derivedValuesQueryOptions(
 			runId,

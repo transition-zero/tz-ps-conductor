@@ -1,19 +1,19 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ComponentOutputs } from "@tz-ps-composer/sdk/generated/model/componentOutputs";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ComponentOutputs } from "@tz-ps-conductor/sdk/generated/model/componentOutputs";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { http } from "msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
@@ -27,6 +27,7 @@ import {
 	componentTypeSummaryPage,
 	field,
 	network,
+	networkExport,
 	networkPage,
 	project,
 	projectPage,
@@ -179,7 +180,9 @@ describe("the components route at a named version", () => {
 			screen.getByRole("link", { name: "Latest version" }),
 		).toHaveAttribute("href", BASE);
 		expect(reads).toContainEqual({ version: "v-5", outputs: "true" });
-		expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+		expect(
+			within(screen.getByRole("main")).queryByRole("button", { name: /^Add / }),
+		).toBeNull();
 
 		// Act
 		await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
@@ -233,7 +236,9 @@ describe("the components route at a named version", () => {
 
 		// Assert
 		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("4,000");
-		expect(screen.getByRole("button", { name: /^Add / })).toBeInTheDocument();
+		expect(
+			within(screen.getByRole("main")).getByRole("button", { name: /^Add / }),
+		).toBeInTheDocument();
 		expect(screen.queryByText("Read-only")).toBeNull();
 		expect(screen.queryByRole("link", { name: "Latest version" })).toBeNull();
 	});
@@ -259,7 +264,9 @@ describe("the components route at a named version", () => {
 		// Assert
 		await waitFor(() => expect(router.state.location.search).toEqual({}));
 		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("4,000");
-		expect(screen.getByRole("button", { name: /^Add / })).toBeInTheDocument();
+		expect(
+			within(screen.getByRole("main")).getByRole("button", { name: /^Add / }),
+		).toBeInTheDocument();
 		expect(screen.queryByText("Read-only")).toBeNull();
 	});
 
@@ -272,7 +279,9 @@ describe("the components route at a named version", () => {
 
 		// Assert
 		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("4,000");
-		expect(screen.getByRole("button", { name: /^Add / })).toBeInTheDocument();
+		expect(
+			within(screen.getByRole("main")).getByRole("button", { name: /^Add / }),
+		).toBeInTheDocument();
 		expect(screen.queryByText("Read-only")).toBeNull();
 		expect(screen.queryByRole("link", { name: "Latest version" })).toBeNull();
 		expect(screen.queryByRole("status")).toBeNull();
@@ -331,6 +340,34 @@ describe("the components route at a named version", () => {
 			),
 		);
 		expect(router.state.location.search).toEqual({ version: "v-5" });
+	});
+
+	test("the export in a network's row menu sends the version the page shows", async () => {
+		// Arrange
+		arrange();
+		const submitted: URL[] = [];
+		server.use(
+			http.post("*/projects/:project/networks/:action", ({ request }) => {
+				submitted.push(new URL(request.url));
+				return HttpResponse.json(networkExport("e-1"), { status: 202 });
+			}),
+		);
+		await open("?version=v-5");
+		await cell("ES1-ccgt", "p_nom");
+
+		// Act
+		await userEvent.click(
+			await tree().findByRole("button", { name: "iberia-base actions" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", {
+				name: "Export as PyPSA NetCDF (.nc)",
+			}),
+		);
+
+		// Assert
+		await waitFor(() => expect(submitted).toHaveLength(1));
+		expect(submitted[0]?.searchParams.get("version")).toBe("v-5");
 	});
 
 	test("another network's type links do not carry the version being read", async () => {

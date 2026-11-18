@@ -4,7 +4,7 @@ import {
 	QuestionIcon,
 	XIcon,
 } from "@phosphor-icons/react";
-import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
+import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model/solveOption";
 import { cn } from "cn";
 import { type ReactNode, useId, useState } from "react";
 import { withFieldGroup } from "#/features/forms/app-form";
@@ -229,7 +229,7 @@ function CheckboxField({
 function OptionField(props: OptionProps) {
 	const { option, value, touched, blocked, refusal, disabled } = props;
 	const id = useId();
-	const label = optionLabel(option.name);
+	const label = optionLabel([option], option.name);
 	const error =
 		refusal ??
 		(touched && blocked === undefined ? problemOf(option, value) : undefined);

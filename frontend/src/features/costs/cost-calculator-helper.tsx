@@ -1,6 +1,9 @@
 import { CalculatorIcon } from "@phosphor-icons/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { getGetNetworkSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetNetworkSnapshotWeightingsSuspenseQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import type {
 	FieldHelper,
 	FieldHelperPanelProps,
@@ -37,7 +40,13 @@ function CostCalculatorHelperPanel({
 	const { data: networkRead } = useSuspenseQuery(
 		getGetNetworkSuspenseQueryOptions(project, network),
 	);
+	const {
+		data: { weightings },
+	} = useSuspenseQuery(
+		getGetNetworkSnapshotWeightingsSuspenseQueryOptions(project, network),
+	);
 	const length = fields.find((other) => other.name === "length");
+	const maxHours = fields.find((other) => other.name === "max_hours");
 	return (
 		<CostCalculatorPanel
 			framework={framework}
@@ -54,7 +63,18 @@ function CostCalculatorHelperPanel({
 								finiteIn(values, length.name) ?? (Number(length.default) || 0),
 						},
 					})}
+			{...(maxHours === undefined
+				? {}
+				: {
+						maxHours: {
+							label: maxHours.display_name,
+							hours:
+								finiteIn(values, maxHours.name) ??
+								(Number(maxHours.default) || 0),
+						},
+					})}
 			timesteps={networkRead.timesteps ?? NONE}
+			objective={weightings.objective}
 			onUse={onUse}
 		/>
 	);

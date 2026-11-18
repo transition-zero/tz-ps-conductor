@@ -1,36 +1,37 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 	getListNetworkVersionsQueryKey,
 	getListNetworkVersionsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getListFrameworkComponentTypesQueryOptions,
 	getListFrameworkMethodsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	createRun,
 	getListNetworkMethodsQueryKey,
 	getListNetworkMethodsQueryOptions,
 	useCreateRun,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
+import { restsOn } from "#/features/components/draft/record";
+import { useDraftRecord } from "#/features/components/draft/store";
 import {
 	type DraftDialog,
 	DraftDialogs,
 } from "#/features/components/draft-dialogs";
 import { typeMaps } from "#/features/components/type-label";
-import { useDraft } from "#/features/components/use-draft";
 import { useAppForm } from "#/features/forms/app-form";
 import {
 	type ProblemMapping,
@@ -94,7 +95,7 @@ export function RunNetworkButton({
 }) {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const draft = useDraft(project, network.name);
+	const draft = useDraftRecord(project, network.name);
 	const [open, setOpen] = useState<"confirm" | DraftDialog>();
 	// One post per confirmation: a second click can land before the dialog closes,
 	// even after the first post has returned. The key outlives a post that got no
@@ -306,7 +307,8 @@ export function RunNetworkButton({
 				[
 					refused.form,
 					...Object.entries(refused.fields).map(
-						([name, message]) => `${optionLabel(name)}: ${message}`,
+						([name, message]) =>
+							`${optionLabel(options ?? [], name)}: ${message}`,
 					),
 				]
 					.filter((line) => line !== undefined)
@@ -408,7 +410,7 @@ export function RunNetworkButton({
 	const next =
 		draft === undefined
 			? "confirm"
-			: draft.baseVersion === network.version_id
+			: network.version_id != null && restsOn(draft, network.version_id)
 				? "save"
 				: "rebase";
 	const current = isHistoryKept

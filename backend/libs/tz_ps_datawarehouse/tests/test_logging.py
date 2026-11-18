@@ -295,16 +295,6 @@ class TestProjectActivityLogging:
             for record in caplog.records
         )
 
-    def test_get_materializing_unassigned_logs_info(
-        self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
-    ) -> None:
-        with caplog.at_level(logging.INFO, logger=_PROJECT_LOGGER):
-            project_warehouse.get("")
-        assert any(
-            record.levelno == logging.INFO and "materialized" in record.message
-            for record in caplog.records
-        )
-
     def test_get_logs_debug(
         self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
     ) -> None:
@@ -329,7 +319,7 @@ class TestProjectActivityLogging:
     def test_list_network_records_logs_debug(
         self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        # JsonProjectWarehouse logs nothing itself here: JsonNetworkWarehouse.list_records
+        # JsonProjectWarehouse logs nothing itself here: the network warehouse's record read
         # does, so this asserts on the delegated network logger rather than
         # _PROJECT_LOGGER.
         project_warehouse.create(_project())

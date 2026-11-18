@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo } from "react";
-import { formatCount } from "#/lib/format-number";
+import { formatCount, plural } from "#/lib/format-number";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { EditTimeAxisButton } from "./edit-time-axis-dialog";
 import { seriesCount } from "./network-components";
+import { useTimeAxisWeightings } from "./time-axis-weightings";
 import { axisStep, stepWords, timestepLabel } from "./timesteps";
 
 function stepOf(timesteps: readonly string[]): string {
@@ -27,49 +28,55 @@ export function NetworkTimeAxis({ network }: { network: Network }) {
 		() => stepOf(network.timesteps ?? []),
 		[network.timesteps],
 	);
+	const weightings = useTimeAxisWeightings(network);
 	const index = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(network.project, network.name),
 	);
 
 	return (
 		<PageSection
-			title="Time axis"
-			actions={<EditTimeAxisButton network={network} />}
+			title={<span className="whitespace-nowrap">Time axis</span>}
+			actions={
+				<div className="flex flex-wrap gap-2">
+					<EditTimeAxisButton network={network} />
+					{weightings.actions}
+				</div>
+			}
 			className="rounded-xl border p-4"
 		>
-			{timesteps.length === 0 && (
+			{timesteps.length === 0 ? (
 				<p className="text-muted-foreground text-sm">
 					No time axis. A solve uses the one its framework sets.
 				</p>
-			)}
-			<dl className="grid w-fit grid-cols-[auto_auto] gap-x-6 gap-y-1 text-sm">
-				{timesteps.length > 0 && (
-					<>
-						<dt className="text-muted-foreground">Timesteps</dt>
-						<dd className="tabular-nums">{formatCount(timesteps.length)}</dd>
-						<dt className="text-muted-foreground">Step</dt>
-						<dd>{step}</dd>
-						<dt className="text-muted-foreground">First</dt>
-						<dd className="font-mono">{timestepLabel(timesteps[0] ?? "")}</dd>
-						<dt className="text-muted-foreground">Last</dt>
-						<dd className="font-mono">
-							{timestepLabel(timesteps[timesteps.length - 1] ?? "")}
-						</dd>
-					</>
-				)}
-				<dt className="text-muted-foreground">Input series</dt>
-				<dd>
-					{index.isPending ? (
-						<Skeleton className="h-4 w-16" />
-					) : index.isError ? (
-						<span className="text-muted-foreground">Unavailable</span>
-					) : seriesCount(index.data) === 0 ? (
-						"None"
-					) : (
-						`${formatCount(seriesCount(index.data))} held`
+			) : (
+				<p className="text-sm">
+					<span className="font-mono">{timestepLabel(timesteps[0] ?? "")}</span>
+					{timesteps.length > 1 && (
+						<>
+							{" – "}
+							<span className="font-mono">
+								{timestepLabel(timesteps[timesteps.length - 1] ?? "")}
+							</span>
+						</>
 					)}
-				</dd>
-			</dl>
+					<span className="block text-muted-foreground">
+						{`${step} · ${plural(timesteps.length, "timestep")}`}
+					</span>
+				</p>
+			)}
+			{weightings.summary}
+			<div className="text-sm">
+				<span className="text-muted-foreground">Input series</span>{" "}
+				{index.isPending ? (
+					<Skeleton className="inline-block h-4 w-16 align-middle" />
+				) : index.isError ? (
+					<span className="text-muted-foreground">Unavailable</span>
+				) : seriesCount(index.data) === 0 ? (
+					"None"
+				) : (
+					`${formatCount(seriesCount(index.data))} held`
+				)}
+			</div>
 		</PageSection>
 	);
 }

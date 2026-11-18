@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +12,11 @@ import tz_ps_pypsa
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    NetworkWarehouse,
     ProjectAlreadyExistsError,
-    ReservedProjectError,
+    ProjectNotFoundError,
     StorageConfig,
+    WarehouseKind,
     build_warehouse,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -30,13 +33,15 @@ from tz_ps_models import (
 from tz_ps_ports import WritableBinaryStream
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
-from tz_ps_composer.errors import ProjectMismatchError
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
-from tz_ps_composer.series_patch import SeriesStagingSpace
+from tz_ps_conductor.dependencies import get_config, get_series_staging_space, get_warehouse
+from tz_ps_conductor.errors import ProjectMismatchError
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
+from tz_ps_conductor.series_patch import SeriesStagingSpace
 
 pytestmark = pytest.mark.usefixtures("acme_framework")
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def _network(name: str = "baseline", project: str = "") -> Network:
@@ -51,7 +56,50 @@ class TestCreate:
         assert Project.get("acme").description == "Acme's networks"
 
 
+def _count_record_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    projects = get_warehouse().projects
+    reads: list[str] = []
+    read = projects.get
+
+    def count_then_read(name: str) -> ProjectRecord:
+        reads.append(name)
+        return read(name)
+
+    monkeypatch.setattr(projects, "get", count_then_read)
+    return reads
+
+
 class TestGet:
+    def test_a_get_reads_no_record(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Arrange
+        Project.create("acme")
+        reads = _count_record_reads(monkeypatch)
+
+        # Act
+        Project.get("acme")
+
+        # Assert
+        assert reads == []
+
+    def test_the_record_is_read_once_when_first_asked_for(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        Project.create("acme", description="Acme's networks")
+        reads = _count_record_reads(monkeypatch)
+        project = Project.get("acme")
+
+        # Act
+        description = project.description
+        record = project.record
+
+        # Assert
+        assert (description, record.network_count, reads) == ("Acme's networks", 0, ["acme"])
+
+    def test_a_name_no_project_holds_raises(self) -> None:
+        with pytest.raises(ProjectNotFoundError):
+            Project.get("nobody")
+
     def test_the_record_is_the_one_the_record_listing_holds(self) -> None:
         # Arrange
         Project.create("acme", description="Acme's networks")
@@ -494,7 +542,7 @@ class TestDeleteNetworkVersion:
 
 
 class TestList:
-    def test_it_answers_every_project_as_a_project_after_the_reserved_one(self) -> None:
+    def test_it_answers_every_project_as_a_project(self) -> None:
         # Arrange
         Project.create("zeta")
         Project.create("alpha")
@@ -504,7 +552,7 @@ class TestList:
 
         # Assert
         assert all(isinstance(project, Project) for project in found)
-        assert [project.name for project in found] == ["", "alpha", "zeta"]
+        assert [project.name for project in found] == ["alpha", "zeta"]
 
     def test_a_listed_project_can_be_described(self) -> None:
         # Arrange
@@ -521,7 +569,7 @@ class TestList:
         # Assert
         assert Project.get("acme").description == "2035 pathways"
 
-    def test_it_returns_every_project_by_name_after_the_reserved_one(self) -> None:
+    def test_it_returns_every_project_by_name(self) -> None:
         # Arrange
         zeta = Project.create("zeta")
         alpha = Project.create("alpha")
@@ -531,8 +579,8 @@ class TestList:
 
         # Assert
         assert all(isinstance(record, ProjectRecord) for record in found)
-        assert [record.project.name for record in found] == ["", "alpha", "zeta"]
-        assert [record.created_at for record in found[1:]] == [alpha.created_at, zeta.created_at]
+        assert [record.project.name for record in found] == ["alpha", "zeta"]
+        assert [record.created_at for record in found] == [alpha.created_at, zeta.created_at]
 
     def test_the_classmethod_lists_over_the_shared_warehouse(self) -> None:
         # Arrange
@@ -542,31 +590,92 @@ class TestList:
         found = Project.list_projects()
 
         # Assert
-        assert [project.name for project in found] == ["", "acme"]
+        assert [project.name for project in found] == ["acme"]
 
 
-class TestTheReservedProject:
-    def test_it_refuses_a_description(self) -> None:
+class TestTheUnassignedProject:
+    def test_it_takes_a_description(self) -> None:
         # Arrange
-        project = Project.get("")
+        project = Project.create("")
 
+        # Act
+        project.update_description("old work")
+
+        # Assert
+        assert Project.get("").description == "old work"
+
+
+class TestAWriteIntoAnAbsentUnassignedProject:
+    def test_it_is_absent_until_a_network_is_written(self, warehouse_kind: WarehouseKind) -> None:
         # Act / Assert
-        with pytest.raises(ReservedProjectError):
-            project.update_description("mine now")
+        with pytest.raises(ProjectNotFoundError):
+            Project.get("")
 
-    def test_it_is_reserved(self) -> None:
+    def test_a_saved_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
         # Act
-        project = Project.get("")
+        _network().save(title="v1")
 
         # Assert
-        assert project.is_reserved
+        assert [record.key.name for record in Project.get("").list_network_records()] == [
+            "baseline"
+        ]
 
-    def test_a_created_project_is_not_reserved(self) -> None:
+    def test_an_imported_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
+        # Arrange
+        network = Network.load_network_file("pypsa", FIXTURES / "example_3.nc", name="iberia")
+
         # Act
-        project = Project.create("acme")
+        network.save(title="Import example_3.nc")
 
         # Assert
-        assert not project.is_reserved
+        assert [record.key.name for record in Project.get("").list_network_records()] == ["iberia"]
+
+    def test_a_copied_network_creates_it(self, warehouse_kind: WarehouseKind) -> None:
+        # Arrange
+        Project.create("acme").save_network(_network(project="acme"), title="v1")
+
+        # Act
+        Project.get("acme").copy_network("baseline", to_project="", to_name="loose")
+
+        # Assert
+        assert [record.key.name for record in Project.get("").list_network_records()] == ["loose"]
+
+    def test_a_copy_lands_when_another_opening_deletes_it_before_the_write(
+        self, warehouse_kind: WarehouseKind
+    ) -> None:
+        # Arrange
+        warehouse = get_warehouse()
+        networks = _OpenedAgainBeforeTheFirstWriteIntoTheUnassignedProject(warehouse.networks)
+        projects = Project.build_factory(
+            replace(warehouse, networks=networks),
+            get_series_staging_space(),
+        )
+        projects.create("acme").save_network(_network(project="acme"), title="v1")
+
+        # Act
+        projects.get("acme").copy_network("baseline", to_project="", to_name="loose")
+
+        # Assert
+        assert networks.has_opened
+        assert [record.key.name for record in Project.get("").list_network_records()] == ["loose"]
+
+
+class _OpenedAgainBeforeTheFirstWriteIntoTheUnassignedProject:
+    """Opens the warehouse as another process would, after the conductor has created the
+    empty name and before its write lands there."""
+
+    def __init__(self, networks: NetworkWarehouse) -> None:
+        self._networks = networks
+        self.has_opened = False
+
+    def add(self, network: NetworkModel, *args: Any, **kwargs: Any) -> Any:
+        if network.project_name == "" and not self.has_opened:
+            self.has_opened = True
+            build_warehouse(get_config(StorageConfig)).stop()
+        return self._networks.add(network, *args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._networks, name)
 
 
 class _RecordingObjectStore(InMemoryObjectStore):

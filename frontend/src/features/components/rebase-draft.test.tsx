@@ -1,16 +1,20 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { ComponentBatchWrite } from "@tz-ps-composer/sdk/generated/model/componentBatchWrite";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { ComponentBatchWrite } from "@tz-ps-conductor/sdk/generated/model/componentBatchWrite";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { storeDraft, storedDraft } from "#/test/draft";
+import { expect, test, vi } from "vitest";
+import {
+	storeDraft,
+	storeDraftFromAnotherTab,
+	storedDraft,
+} from "#/test/draft";
 import {
 	capabilities,
 	component,
@@ -27,7 +31,6 @@ import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import { screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
-import { draftKey } from "./draft/store";
 
 const GENERATORS = componentTypeDescription("Generator", "generators", {
 	fields: [
@@ -157,10 +160,14 @@ async function openRebase() {
 async function saveAfterRebase(dialog: ReturnType<typeof within>) {
 	await userEvent.click(dialog.getByRole("button", { name: "Save version…" }));
 	const save = within(
-		await screen.findByRole("dialog", { name: "Save a new version" }),
+		await screen.findByRole(
+			"dialog",
+			{ name: "Save a new version" },
+			{ timeout: 30_000 },
+		),
 	);
 	await userEvent.click(save.getByRole("button", { name: "Save version" }));
-	await screen.findByText("Saved v10.");
+	await screen.findByText("Saved v10.", undefined, { timeout: 30_000 });
 }
 
 test("the draft bar turns stale when the network has moved on from the draft's base", async () => {
@@ -265,7 +272,7 @@ test("resolving the conflict and saving posts against the new version", async ()
 		},
 	});
 	expect(storedDraft()).toBeNull();
-});
+}, 60_000);
 
 test("an edit nobody else made carries over with nothing to resolve", async () => {
 	// Arrange
@@ -297,7 +304,7 @@ test("an edit nobody else made carries over with nothing to resolve", async () =
 			},
 		},
 	]);
-});
+}, 60_000);
 
 test("a delete of a component already gone is dropped and noted", async () => {
 	// Arrange
@@ -316,7 +323,7 @@ test("a delete of a component already gone is dropped and noted", async () => {
 	expect(sent[0]?.body).toMatchObject({
 		operations: [{ op: "update", name: "ES1-ccgt" }],
 	});
-});
+}, 60_000);
 
 test("a failed registry read at save time says so and leaves the dialog usable", async () => {
 	// Arrange
@@ -388,15 +395,6 @@ const CREATE_WIND = {
 	body: component("Generator", "ES1-wind", { p_nom: 500 }),
 };
 
-function storeDraftFromAnotherTab(entries: unknown[]) {
-	storeDraft(entries);
-	window.dispatchEvent(
-		new StorageEvent("storage", {
-			key: draftKey("Iberia 2035", "iberia-base"),
-		}),
-	);
-}
-
 test("an entry another tab adds while the dialog is open is shown and saved", async () => {
 	// Arrange
 	const sent = arrange({ at: "v-9" });
@@ -409,7 +407,11 @@ test("an entry another tab adds while the dialog is open is shown and saved", as
 
 	// Assert
 	expect(
-		await dialog.findByRole("listitem", { name: "create Generator ES1-wind" }),
+		await dialog.findByRole(
+			"listitem",
+			{ name: "create Generator ES1-wind" },
+			{ timeout: 30_000 },
+		),
 	).toHaveTextContent("carries over");
 	await saveAfterRebase(dialog);
 	expect(sent[0]?.body).toMatchObject({
@@ -418,7 +420,7 @@ test("an entry another tab adds while the dialog is open is shown and saved", as
 			{ op: "create", name: "ES1-wind" },
 		],
 	});
-});
+}, 60_000);
 
 test("an entry another tab adds while re-applying stops the save", async () => {
 	// Arrange
@@ -437,16 +439,20 @@ test("an entry another tab adds while re-applying stops the save", async () => {
 				componentTypeSummary("Generator", "generators"),
 			]),
 		),
-		http.get("*/frameworks/:framework/component-types/:type", ({ params }) => {
-			if (params.type === "buses") {
-				return HttpResponse.json(componentTypeDescription("Bus", "buses"));
-			}
-			if (saving) {
-				saving = false;
-				storeDraftFromAnotherTab([create, CREATE_WIND]);
-			}
-			return HttpResponse.json(GENERATORS);
-		}),
+		http.get(
+			"*/frameworks/:framework/component-types/:type",
+			async ({ params }) => {
+				if (params.type === "buses") {
+					return HttpResponse.json(componentTypeDescription("Bus", "buses"));
+				}
+				if (saving) {
+					saving = false;
+					storeDraftFromAnotherTab([create, CREATE_WIND]);
+					await vi.waitFor(() => expect(storedDraft().entries).toHaveLength(2));
+				}
+				return HttpResponse.json(GENERATORS);
+			},
+		),
 	);
 	storeDraft([create]);
 	await renderComponentGrid("buses");

@@ -4,20 +4,19 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSuspenseQueryOptions,
 	getNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getListRunsQueryKey,
 	listRuns,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect } from "react";
 import { loadCapabilities } from "#/features/capabilities/capabilities";
 import { track } from "#/features/product-tips/track";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { fetchFresh } from "#/lib/fetch-fresh";
@@ -133,7 +132,7 @@ export function StatisticsPage({
 							params={{ project, name }}
 							className="text-link"
 						>
-							{projectLabel(project)} / {name}
+							{project} / {name}
 						</Link>
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>

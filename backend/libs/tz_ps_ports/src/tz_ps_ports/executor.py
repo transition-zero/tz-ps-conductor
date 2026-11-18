@@ -45,6 +45,33 @@ class ImportExecutor(Protocol):
         the request from the import's record, never from a queue payload."""
         ...
 
+    def cancel_import(self, import_id: str) -> None:
+        """Take a queued import off its queue, so it never starts.
+
+        The caller records the import's cancel first. An import the executor never
+        accepted, or one already ended, is not an error. A running import must be left to
+        run: it reads the cancel in its record before its next step, and only its own
+        steps delete a network it saved.
+        """
+        ...
+
+
+class ExportExecutor(Protocol):
+    def submit_export(self, export_id: str) -> None:
+        """Schedule the export off the caller's thread and return. The implementer reads
+        the request from the export's record, never from a queue payload."""
+        ...
+
+    def cancel_export(self, export_id: str) -> None:
+        """Take a queued export off its queue, so it never starts.
+
+        The caller records the export's cancel first. An export the executor never
+        accepted, or one already ended, is not an error. A running export must be left to
+        run: its write reads the cancel from the record and stops, and only its own steps
+        delete the file it wrote.
+        """
+        ...
+
 
 class WorkflowRunExecutor(Protocol):
     @property

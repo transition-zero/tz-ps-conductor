@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.metadata
 import json
 import logging
 import shutil
@@ -13,6 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 import tz_ps_datawarehouse
+from dbos import DBOS
 from tz_ps_datawarehouse import (
     LogCap,
     Persistence,
@@ -37,14 +37,14 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
-from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
+from tz_ps_ports import ScheduledJob
 from tz_ps_runner import Runner
 from tz_ps_testing.paths import BACKEND
 
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
-from tz_ps_composer import dependencies
-from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY
+from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     ENV_VAR,
     build_logging_config,
@@ -58,11 +58,12 @@ from tz_ps_composer.dependencies import (
     get_persistence,
     get_runner,
     get_warehouse,
+    start_root_lock,
     stop_persistence,
     stop_runner,
 )
-from tz_ps_composer.errors import InvalidConfigError
-from tz_ps_composer.logging_config import FileLoggingConfig, configure_logging
+from tz_ps_conductor.errors import InvalidConfigError
+from tz_ps_conductor.logging_config import FileLoggingConfig, configure_logging
 
 _THREAD_COUNT = 8
 
@@ -391,13 +392,13 @@ class TestBuildLoggingConfig:
 
         # Act
         configure_logging(build_logging_config())
-        logging.getLogger("tz_ps_composer.dependencies").debug("a debug line")
-        for handler in logging.getLogger("tz_ps_composer").handlers:
+        logging.getLogger("tz_ps_conductor.dependencies").debug("a debug line")
+        for handler in logging.getLogger("tz_ps_conductor").handlers:
             handler.flush()
 
         # Assert
         written = (tmp_path / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
-        assert " DEBUG tz_ps_composer.dependencies a debug line" in written
+        assert " DEBUG tz_ps_conductor.dependencies a debug line" in written
 
     def test_a_named_file_is_kept(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         named = {"path": str(tmp_path / "elsewhere.log"), "level": "DEBUG"}
@@ -505,7 +506,7 @@ class TestGetRunner:
             left_at_launch.append(left.exists())
             start_durable_runtime(runtime)
 
-        monkeypatch.setattr("tz_ps_composer.durability.start_durable_runtime", record_then_launch)
+        monkeypatch.setattr("tz_ps_conductor.durability.start_durable_runtime", record_then_launch)
 
         # Act
         build_runner()
@@ -527,7 +528,7 @@ class TestGetRunner:
             left_at_launch.append(left.parent.exists())
             start_durable_runtime(runtime)
 
-        monkeypatch.setattr("tz_ps_composer.durability.start_durable_runtime", record_then_launch)
+        monkeypatch.setattr("tz_ps_conductor.durability.start_durable_runtime", record_then_launch)
 
         # Act
         build_runner()
@@ -581,6 +582,41 @@ def test_get_runner_builds_one_runner_under_concurrent_first_calls(
     assert len({id(runner) for runner in runners}) == 1
 
 
+class _StubScheduledJobs:
+    def list_scheduled_jobs(self) -> list[ScheduledJob]:
+        return [ScheduledJob("stub-job", "0 */5 * * * *")]
+
+    def run_scheduled_job(self, name: str) -> bool:
+        return False
+
+
+@pytest.fixture()
+def persistence_with_a_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    def build(storage: StorageConfig, log_cap: LogCap) -> Persistence:
+        built = build_real_persistence(storage, log_cap)
+        return replace(built, scheduled_jobs=_StubScheduledJobs())
+
+    monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", build)
+
+
+@pytest.mark.usefixtures("persistence_with_a_job")
+class TestScheduledJobs:
+    def test_the_process_that_holds_the_root_lock_saves_the_schedule(self) -> None:
+        # Act
+        start_root_lock()
+        get_runner()
+
+        # Assert
+        assert [schedule["schedule_name"] for schedule in DBOS.list_schedules()] == ["stub-job"]
+
+    def test_a_process_that_does_not_hold_the_root_lock_saves_none(self) -> None:
+        # Act
+        get_runner()
+
+        # Assert
+        assert DBOS.list_schedules() == []
+
+
 class TestGetWarehouse:
     def test_is_memoised(self) -> None:
         assert get_warehouse() is get_warehouse()
@@ -597,7 +633,7 @@ class TestGetWarehouse:
             {"storage": {"root_path": str(tmp_path / "other")}},
         )
 
-        assert [record.project.name for record in get_warehouse().projects.list()] == [""]
+        assert [record.project.name for record in get_warehouse().projects.list()] == []
 
 
 def _build_a_persistence_that_records_its_stop(
@@ -680,7 +716,7 @@ def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> 
     """
     import logging
 
-    from tz_ps_composer.logging_config import (
+    from tz_ps_conductor.logging_config import (
         LoggingConfig,
         clear_logging_handlers,
         configure_logging,
@@ -695,11 +731,11 @@ def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> 
             )
         )
         logging.getLogger("tz_ps_pypsa.dynamics").warning("dropped 5 row(s)")
-        logging.getLogger("tz_ps_composer.dependencies").warning("framework failed to load")
+        logging.getLogger("tz_ps_conductor.dependencies").warning("framework failed to load")
         logging.getLogger("tz_ps_datawarehouse.x").warning("warehouse warning")
         for handler in logging.getLogger("tz_ps_datawarehouse").handlers:
             handler.flush()
-        for name in ("tz_ps_pypsa", "tz_ps_composer"):
+        for name in ("tz_ps_pypsa", "tz_ps_conductor"):
             for handler in logging.getLogger(name).handlers:
                 handler.flush()
     finally:
@@ -718,7 +754,7 @@ def test_every_package_that_logs_is_configured() -> None:
     """
     import subprocess
 
-    from tz_ps_composer.logging_config import _list_logger_names
+    from tz_ps_conductor.logging_config import _list_logger_names
 
     found = subprocess.run(
         [
@@ -773,7 +809,7 @@ def _list_packages_without_a_null_handler(backend: Path) -> list[str]:
 
     shipped = sorted(
         path.name
-        for path in [backend / "src" / "tz_ps_composer", *backend.glob("libs/*/src/tz_ps_*")]
+        for path in [backend / "src" / "tz_ps_conductor", *backend.glob("libs/*/src/tz_ps_*")]
         if path.name != "tz_ps_testing"
     )
     assert len(shipped) > 1
@@ -795,12 +831,12 @@ def test_discovering_no_frameworks_at_all_says_so(
     import importlib.metadata
     import logging
 
-    from tz_ps_composer import dependencies
+    from tz_ps_conductor import dependencies
 
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_: [])
     monkeypatch.setattr(dependencies, "_frameworks_discovered", False)
 
-    with caplog.at_level(logging.WARNING, logger="tz_ps_composer.dependencies"):
+    with caplog.at_level(logging.WARNING, logger="tz_ps_conductor.dependencies"):
         dependencies.discover_frameworks()
 
     assert "no framework" in caplog.text.lower()
@@ -815,7 +851,7 @@ def test_a_framework_that_fails_to_load_is_reported_and_skipped(
     import logging
     from types import SimpleNamespace
 
-    from tz_ps_composer import dependencies
+    from tz_ps_conductor import dependencies
 
     def _raise() -> None:
         raise RuntimeError("boom")
@@ -825,7 +861,7 @@ def test_a_framework_that_fails_to_load_is_reported_and_skipped(
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_: [broken])
     monkeypatch.setattr(dependencies, "_frameworks_discovered", False)
 
-    with caplog.at_level(logging.ERROR, logger="tz_ps_composer.dependencies"):
+    with caplog.at_level(logging.ERROR, logger="tz_ps_conductor.dependencies"):
         dependencies.discover_frameworks()
 
     assert "broken" in caplog.text
@@ -839,7 +875,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
     # A framework that fails to load is reported by discover_frameworks, so
     # configuring the sink afterwards would send that record to bare stderr -
     # the exact fault the sink configuration exists to fix.
-    from tz_ps_composer import dependencies
+    from tz_ps_conductor import dependencies
 
     order: list[str] = []
     monkeypatch.setattr(
@@ -850,7 +886,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
         dependencies,
         "build_persistence",
         lambda: Persistence(
-            Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
+            Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
         ),
     )
     monkeypatch.setattr(dependencies, "build_runner", lambda **_: object())
@@ -860,39 +896,6 @@ def test_logging_is_configured_before_frameworks_are_discovered(
     getattr(dependencies, entry_point)()
 
     assert order == ["configure_logging", "discover"]
-
-
-def test_a_file_loader_whose_runtime_is_missing_chains_the_cause(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The registered case that still fails: the importer package is installed but the
-    # runtime it needs is not, which is the one path with a cause worth chaining.
-    from tz_ps_composer import dependencies
-
-    class _Refusing:
-        name = "pypsa"
-        # logging_config reads every entry point's package from its value.
-        value = "tz_ps_pypsa:load_network_file"
-
-        def load(self) -> object:
-            raise ModuleNotFoundError("No module named 'pypsa'", name="pypsa")
-
-    real = importlib.metadata.entry_points
-
-    def only_the_loader_group(*, group: str) -> object:
-        # Scoped to the one group: other callers read their own groups during this test
-        # and need the real entries.
-        if group == FILE_LOADER_ENTRY_POINT_GROUP:
-            return [_Refusing()]
-        return real(group=group)
-
-    monkeypatch.setattr(importlib.metadata, "entry_points", only_the_loader_group)
-
-    with pytest.raises(ImportError) as raised:
-        dependencies.get_file_loader("pypsa")
-
-    assert "pypsa" in str(raised.value)
-    assert isinstance(raised.value.__cause__, ModuleNotFoundError)
 
 
 class TestTheObjectStore:

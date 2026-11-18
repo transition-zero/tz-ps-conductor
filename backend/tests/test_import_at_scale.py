@@ -19,7 +19,7 @@ from tz_ps_testing.paths import REPOSITORY
 
 from tests.generated_networks import OLD_WRITER
 from tests.projection_check import check_projection
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 # Not in the repository, so this is absent on a fresh clone and in CI.
 WORKING_FIXTURE = REPOSITORY / "data/pypsa/networks/solved_2030_base.nc"
@@ -88,7 +88,15 @@ class TestClassifiedOmissions:
         model = imported.model
         assert not hasattr(model, "crs")
         assert not hasattr(model, "meta")
-        assert not hasattr(model, "snapshot_weightings")
+
+    def test_the_snapshot_weightings_are_pypsas(
+        self, source: pypsa.Network, imported: Network
+    ) -> None:
+        expected = {
+            str(name): tuple(source.snapshot_weightings[name])
+            for name in source.snapshot_weightings.columns
+        }
+        assert imported.snapshot_weightings == expected
 
 
 class TestValues:

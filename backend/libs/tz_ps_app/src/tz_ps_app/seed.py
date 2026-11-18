@@ -5,11 +5,11 @@ from contextlib import suppress
 from tz_ps_models import Parameter
 from tz_ps_pypsa import FRAMEWORK_NAME
 
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 
 SAMPLE_PROJECT = "sample"
 SAMPLE_NETWORK = "dispatch"
-_SAMPLE_DESCRIPTION = "A sample project to explore Composer"
+_SAMPLE_DESCRIPTION = "A sample project to explore Conductor"
 
 
 def seed() -> bool:

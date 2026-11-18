@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
-import type { ComposerServer } from "./server";
+import type { ConductorServer } from "./server";
 
 const BACKEND = resolve(import.meta.dirname, "../../../backend");
 const SCRIPT = resolve(import.meta.dirname, "start_workflow_run.py");
@@ -35,10 +35,10 @@ export interface HeldRun extends StartedRun {
 
 /** Starts the workflow of milestone 1 on a network as a notebook does, in a second process on the server's storage. */
 export class WorkflowRuns {
-	private readonly server: ComposerServer;
+	private readonly server: ConductorServer;
 	private readonly scripts: Script[] = [];
 
-	constructor(server: ComposerServer) {
+	constructor(server: ConductorServer) {
 		this.server = server;
 	}
 

@@ -1,9 +1,9 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkResults } from "@tz-ps-composer/sdk/generated/model/networkResults";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkResults } from "@tz-ps-conductor/sdk/generated/model/networkResults";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
@@ -13,11 +13,11 @@ import {
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -242,7 +242,7 @@ function tab(name: "Log") {
 	return screen.getByRole("tab", { name });
 }
 
-test("a queued run names itself, its status, the network and version it solves, linking to that version's page, and when it was submitted", async () => {
+test("a queued run names itself, its status, the network and version it solves, linking to that version's page, when it was submitted, and its id beside its Copy button", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -253,8 +253,11 @@ test("a queued run names itself, its status, the network and version it solves, 
 	// Assert
 	const heading = screen.getByRole("heading", { level: 1 });
 	await waitFor(() => expect(heading).toHaveTextContent("Optimize run of v9"));
-	expect(header().getByText(ID)).toBeInTheDocument();
-	expect(header().getByRole("button", { name: "Copy" })).toBeInTheDocument();
+	const idWithCopy = header().getByText(ID).parentElement as HTMLElement;
+	expect(
+		within(idWithCopy).getByRole("button", { name: "Copy" }),
+	).toBeInTheDocument();
+	expect(idWithCopy).not.toHaveTextContent("Queued");
 	expect(header().getByText("Queued")).toBeInTheDocument();
 	expect(
 		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
@@ -533,6 +536,36 @@ test("a run that failed before it started times its duration from submission", a
 	).toBeInTheDocument();
 });
 
+test("opening the network from a succeeded run shows the network page while its read is still in flight", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	server.use(
+		http.get("*/projects/:project/networks/:name", async () => {
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			return HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: "v-10",
+					timesteps: ["t1", "t2", "t3"],
+					component_counts: { generators: 2, buses: 1 },
+				}),
+			);
+		}),
+	);
+	await renderRun();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "iberia-base" }),
+	).toBeVisible();
+	expect(screen.queryByText("Something went wrong")).toBeNull();
+});
+
 test("a succeeded run has only its Log tab, and its Output version card links to its statistics", async () => {
 	// Arrange
 	arrangeNetwork();
@@ -702,7 +735,7 @@ test("the run page shows the objective, the solve time, and the output and solve
 
 	// Assert
 	const objective = screen.getByRole("region", { name: "Objective" });
-	expect(within(objective).getByText("1.235 × 10⁹")).toBeInTheDocument();
+	expect(within(objective).getByText("1,234,567,890")).toBeInTheDocument();
 	expect(within(objective).getByText("1,234,567,890.12")).toBeInTheDocument();
 	expect(
 		within(screen.getByRole("region", { name: "Solve time" })).getByText(

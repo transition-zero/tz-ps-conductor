@@ -1,15 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 	getListNetworkVersionsQueryKey,
 	useRestoreNetworkVersion,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
+import { problemOf } from "@/lib/errors";
+import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -21,12 +24,6 @@ import {
 } from "@/ui/dialog";
 import { RotateCcwIcon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
-
-function problemOf(error: unknown) {
-	return error instanceof ApiError
-		? (error.body as { type?: string; detail?: string } | null)
-		: null;
-}
 
 export function RestoreVersion({
 	project,
@@ -93,11 +90,9 @@ export function RestoreVersion({
 				to: "/projects/$project/networks/$name",
 				params: { project, name },
 			});
-			const [prefix] = getGetNetworkQueryKey(project, name);
+			void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 			void queryClient.invalidateQueries({
-				predicate: ({ queryKey: [key] }) =>
-					typeof key === "string" &&
-					(key === prefix || key.startsWith(`${prefix}/`)),
+				queryKey: getListProjectsQueryKey(),
 			});
 		} catch (error) {
 			const refusal = problemOf(error);

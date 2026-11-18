@@ -20,8 +20,8 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 
 def _save_short_of_supply(*, has_gas: bool = True) -> VersionInfo:
@@ -203,12 +203,12 @@ def test_a_save_after_another_save_of_base_keeps_both_versions_and_current_stays
     assert project.get_network_record("short-of-supply").version.version_id == theirs.version_id
 
 
-def _build_save_as_new_network() -> Workflow:
+def _build_save_as_new_network(project: str = "Branch") -> Workflow:
     return (
         Workflow("copy-out")
         .add_variable("base", NetworkRef)
         .add_step("load", load, Var("base"))
-        .add_step("save", save, as_new_network=NetworkRef(project="Branch", name="raised"))
+        .add_step("save", save, as_new_network=NetworkRef(project=project, name="raised"))
     )
 
 
@@ -226,6 +226,18 @@ def test_save_as_a_new_network_writes_its_first_version_in_any_project() -> None
     assert [version.authoring_step for version in created] == [
         AuthoringStep(workflow_run_id=run.run_id, step_key="save")
     ]
+
+
+def test_save_as_a_new_network_creates_an_absent_unassigned_project() -> None:
+    # Arrange
+    _save_short_of_supply()
+
+    # Act
+    run = get_finished_run(_build_save_as_new_network("").run(project=RUN_PROJECT, base=_base()))
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert [record.key.name for record in Project.get("").list_network_records()] == ["raised"]
 
 
 def test_save_as_a_new_network_refuses_a_name_that_another_writer_holds() -> None:

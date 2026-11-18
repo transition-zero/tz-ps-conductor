@@ -1,6 +1,6 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSuspenseQueryOptions,
@@ -8,8 +8,8 @@ import {
 	getListNetworkVersionsSuspenseQueryOptions,
 	restoreNetworkVersion,
 	useRestoreNetworkVersion,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { problemSlug, readProblem } from "#/features/forms/problem";

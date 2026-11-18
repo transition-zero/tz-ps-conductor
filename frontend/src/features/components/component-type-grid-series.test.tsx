@@ -58,7 +58,7 @@ test("double-clicking a series-capable cell without a series edits its value, ne
 	expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });
 
-test("a component the draft creates shows Add series disabled, saying to save it first", async () => {
+test("a component the draft creates offers Add series, as a saved one does", async () => {
 	// Arrange
 	arrangeSeries();
 	storeDraft(
@@ -79,8 +79,8 @@ test("a component the draft creates shows Add series disabled, saying to save it
 	const button = created.getByRole("button", {
 		name: "Add series for p_max_pu of ES1-new",
 	});
-	expect(button).toBeDisabled();
-	expect(button).toHaveAttribute("title", "Save the component first");
+	expect(button).toBeEnabled();
+	expect(button).toHaveAttribute("title", "Add series");
 });
 
 test("a column header says how many series it holds, and links to that attribute's series page", async () => {
@@ -98,7 +98,7 @@ test("a column header says how many series it holds, and links to that attribute
 	const header = within(
 		await screen.findByTestId(gridTestId.headerCell("p_max_pu")),
 	);
-	expect(header.getByRole("link", { name: "2 series" })).toHaveAttribute(
+	expect(await header.findByRole("link", { name: "2 series" })).toHaveAttribute(
 		"href",
 		`${SERIES_PAGE}?attribute=p_max_pu`,
 	);
@@ -119,7 +119,7 @@ test("the series link in a column header takes Tab and Enter from the header cel
 	const { router } = await renderComponentGrid();
 	const user = userEvent.setup();
 	const cell = await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
-	const link = within(cell).getByRole("link", { name: "2 series" });
+	const link = await within(cell).findByRole("link", { name: "2 series" });
 	cell.focus();
 
 	// Act
@@ -155,7 +155,7 @@ test.each([
 		await renderComponentGrid();
 		const user = userEvent.setup();
 		const cell = await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
-		const link = within(cell).getByRole("link", { name: "2 series" });
+		const link = await within(cell).findByRole("link", { name: "2 series" });
 
 		// Act
 		if (modifier !== undefined) {
@@ -180,7 +180,9 @@ test("a header with one series says so in the singular", async () => {
 	const header = within(
 		await screen.findByTestId(gridTestId.headerCell("p_max_pu")),
 	);
-	expect(header.getByRole("link", { name: "1 series" })).toBeInTheDocument();
+	expect(
+		await header.findByRole("link", { name: "1 series" }),
+	).toBeInTheDocument();
 });
 
 test("Edit series opens the series page of the first attribute holding a series", async () => {
@@ -228,3 +230,85 @@ test("drawing the grid reads no series value", async () => {
 	expect(requested.some((path) => path.endsWith("/series:index"))).toBe(true);
 	expect(requested.filter((path) => /\/series(\/|$)/.test(path))).toEqual([]);
 });
+
+test("Enter on a series-capable cell without a series edits its value, never opening the series panel", async () => {
+	// Arrange
+	arrangeSeries();
+	await renderComponentGrid();
+	const user = userEvent.setup();
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu")),
+	);
+
+	// Act
+	await user.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "P Max Pu" }),
+	).toBeVisible();
+	await new Promise((settled) => setTimeout(settled, 300));
+	expect(screen.getAllByRole("dialog")).toHaveLength(1);
+	expect(
+		screen.queryByRole("dialog", { name: "ES1-ccgt · p_max_pu" }),
+	).toBeNull();
+});
+
+test("Enter on a cell that holds a series opens its series panel", async () => {
+	// Arrange
+	arrangeSeries();
+	await renderComponentGrid();
+	const user = userEvent.setup();
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
+	);
+
+	// Act
+	await user.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "ES1-solar · p_max_pu" }),
+	).toBeVisible();
+});
+
+test("the right-click menu of a series-capable cell without a series offers Add series, which opens the panel", async () => {
+	// Arrange
+	arrangeSeries();
+	await renderComponentGrid();
+	const user = userEvent.setup();
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ES1-ccgt", "p_max_pu"),
+	);
+
+	// Act
+	await user.click(cell);
+	await user.pointer({ keys: "[MouseRight]", target: cell });
+	await user.click(await screen.findByRole("menuitem", { name: "Add series" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "ES1-ccgt · p_max_pu" }),
+	).toBeVisible();
+});
+
+test.each([
+	["a cell that holds a series", "ES1-solar", "p_max_pu"],
+	["a cell that takes no series", "ES1-ccgt", "p_nom"],
+])(
+	"the right-click menu of %s offers no Add series",
+	async (_, row, column) => {
+		// Arrange
+		arrangeSeries();
+		await renderComponentGrid();
+		const user = userEvent.setup();
+		const cell = await screen.findByTestId(gridTestId.cell(row, column));
+
+		// Act
+		await user.pointer({ keys: "[MouseRight]", target: cell });
+
+		// Assert
+		await screen.findByRole("menuitem", { name: /^Set selected cells/ });
+		expect(screen.queryByRole("menuitem", { name: "Add series" })).toBeNull();
+	},
+);

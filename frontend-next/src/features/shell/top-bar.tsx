@@ -1,21 +1,25 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
+import {
+	NetworkCrumb,
+	ProjectCrumb,
+	VersionBadge,
+} from "@/features/shell/crumbs";
+import { HelpMenu } from "@/features/shell/help-menu";
+import tzIcon from "@/features/shell/tz-icon.svg";
 import { HouseIcon } from "@/ui/icons";
-import { NetworkCrumb, ProjectCrumb, VersionBadge } from "./crumbs";
-import { HelpMenu } from "./help-menu";
-import tzIcon from "./tz-icon.svg";
 
 export function TopBar() {
 	const { t } = useLingui();
 	const { project, name } = useParams({ strict: false });
 
 	return (
-		<header className="sticky top-0 z-40 flex h-12 shrink-0 items-center gap-4 border-b border-border/55 bg-card/90 px-3 backdrop-blur-md">
+		<header className="flex h-12 shrink-0 items-center gap-4 border-b border-border/55 bg-card/90 px-3 backdrop-blur-md">
 			<div className="@container flex min-w-0 flex-1 items-center gap-2">
 				<Link
 					to="/"
-					aria-label={t`Composer`}
+					aria-label={t`Conductor`}
 					className="group/home flex shrink-0 items-center gap-2 rounded-sm pe-1 outline-none"
 				>
 					<span className="relative flex size-8 items-center justify-center rounded-sm transition-colors group-hover/home:bg-accent group-focus-visible/home:bg-accent">
@@ -30,7 +34,7 @@ export function TopBar() {
 						/>
 					</span>
 					{project === undefined && (
-						<span className="text-sm font-semibold">{t`Composer`}</span>
+						<span className="text-sm font-semibold">{t`Conductor`}</span>
 					)}
 				</Link>
 				{project !== undefined && (

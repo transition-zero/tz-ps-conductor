@@ -1,17 +1,19 @@
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import type { RunCreateSolveParams } from "@tz-ps-composer/sdk/generated/model/runCreateSolveParams";
-import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
-import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunCreateSolveParams } from "@tz-ps-conductor/sdk/generated/model/runCreateSolveParams";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
+import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model/solveOption";
 import {
 	getListRunsQueryKey,
 	listRuns,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 
 const RUNS_PER_PAGE = 200;
 
+export const ALL_RUNS = "all";
+
 export function networkRunsQueryOptions(project: string, network: string) {
 	return {
-		queryKey: [...getListRunsQueryKey({ project, network }), "all"],
+		queryKey: [...getListRunsQueryKey({ project, network }), ALL_RUNS],
 		queryFn: async () => {
 			const runs: Run[] = [];
 			let total = Number.POSITIVE_INFINITY;

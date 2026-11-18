@@ -1,6 +1,6 @@
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { FailureReason } from "@tz-ps-composer/sdk/generated/model/failureReason";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { FailureReason } from "@tz-ps-conductor/sdk/generated/model/failureReason";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import { formatDate } from "#/lib/format-date";
 
 export function isPartlyConverged(run: Run): boolean {
@@ -33,12 +33,17 @@ export function formatObjective(value: ExtendedFloat): string {
 		return NON_FINITE[value];
 	}
 	const magnitude = Math.abs(value);
-	if (magnitude !== 0 && (magnitude >= 1e6 || magnitude < 1e-3)) {
+	if (magnitude !== 0 && (magnitude > 1e12 || magnitude < 1e-3)) {
 		const [mantissa = "", exponent = "0"] = value.toExponential(3).split("e");
 		return `${String(Number(mantissa)).replace("-", "−")} × 10${superscript(Number(exponent))}`;
 	}
 	return value
-		.toLocaleString("en-GB", { maximumSignificantDigits: 6 })
+		.toLocaleString(
+			"en-GB",
+			magnitude >= 1e6
+				? { maximumFractionDigits: 0 }
+				: { maximumSignificantDigits: 6 },
+		)
 		.replace("-", "−");
 }
 
