@@ -94,18 +94,24 @@ def _check(
     github_ref: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     arguments = [base, head] if pull_request is None else [base, head, pull_request]
+    environment = {
+        **os.environ,
+        **_ISOLATED_GIT,
+        "DCO_EXEMPT_UP_TO_PULL_REQUEST": str(_EXEMPT_UP_TO),
+    }
+    # This suite runs in CI, where the runner sets GITHUB_REF to CI's own pull request,
+    # and the checker prefers that over its argument. A test that names no ref must not
+    # inherit one, or every case that passes a number tests the wrong number.
+    environment.pop("GITHUB_REF", None)
+    if github_ref is not None:
+        environment["GITHUB_REF"] = github_ref
     return subprocess.run(
         ["bash", str(_SCRIPT), *arguments],
         cwd=repository,
         capture_output=True,
         text=True,
         timeout=60,
-        env={
-            **os.environ,
-            **_ISOLATED_GIT,
-            "DCO_EXEMPT_UP_TO_PULL_REQUEST": str(_EXEMPT_UP_TO),
-            **({} if github_ref is None else {"GITHUB_REF": github_ref}),
-        },
+        env=environment,
     )
 
 
