@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
 
 if TYPE_CHECKING:
@@ -16,8 +17,24 @@ Weighting = float | Sequence[float]
 SeriesKey = tuple[str, str, str]
 """A component type, a component name and an attribute."""
 
-RenameRefusal = Literal["taken"]
-"""Why a rename is refused: the component's type already holds the new name."""
+ComponentRefusal = Literal["taken", "stale", "not held", "invalid value"]
+"""Why a component edit is refused: the component's type already holds the new name, the
+network changed since the modeller read it, the network does not hold the component named,
+or a value is not one its attribute takes."""
+
+EditKind = Literal["add", "change", "rename", "remove", "remove with dependents"]
+
+
+@dataclass(frozen=True)
+class ComponentEdit:
+    """One edit of a change. ``attributes`` holds what an ``add`` or a ``change`` sets, and a
+    list value is a series; a ``rename`` holds the new name under ``name``."""
+
+    kind: EditKind
+    component_type: str
+    name: str
+    attributes: Mapping[str, object] = field(default_factory=dict)
+
 
 VersionChoice = Literal["current", "first", "before last change", "read", "noted", "run", "missing"]
 """A version of the network a driver holds. ``read`` is the version ``read`` read, ``noted``
@@ -389,8 +406,9 @@ class NetworkDriver(Protocol):
 class ComponentDriver(Protocol):
     """Every check raises AssertionError naming what it expected and what it found.
 
-    A driver keeps the refusal of its last rename or addition, and the versions the network
-    held before it, for the checks that follow."""
+    A driver keeps the refusal and the warnings of its last write, and the versions the
+    network held before it, for the checks that follow. A write after ``read`` lands only
+    while the network is still at the version read."""
 
     def has_component(
         self,
@@ -400,6 +418,8 @@ class ComponentDriver(Protocol):
         name: str,
         attributes: Mapping[str, object],
     ) -> None: ...
+
+    def read(self, project: str, network: str) -> None: ...
 
     def rename(
         self, project: str, network: str, component_type: str, name: str, new_name: str
@@ -430,7 +450,22 @@ class ComponentDriver(Protocol):
         """Sets ``attributes`` and clears the attributes ``cleared`` names."""
         ...
 
-    def remove(self, project: str, network: str, component_type: str, name: str) -> None: ...
+    def remove(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        *,
+        with_dependents: bool = False,
+    ) -> None:
+        """Without ``with_dependents``, a component another one needs is refused. A refusal
+        is kept, not raised."""
+        ...
+
+    def save_edits(self, project: str, network: str, edits: Sequence[ComponentEdit]) -> None:
+        """Saves every edit as one change, or none of them. A refusal is kept, not raised."""
+        ...
 
     def confirm_present(
         self, project: str, network: str, component_type: str, name: str
@@ -447,20 +482,34 @@ class ComponentDriver(Protocol):
         component_type: str,
         name: str,
         attribute: str,
-        value: str,
+        value: object,
     ) -> None:
-        """The component's ``attribute``, such as ``bus2`` or ``carrier``, names ``value``."""
+        """The component's ``attribute``, such as ``bus2`` or ``carrier``, holds ``value``."""
+        ...
+
+    def confirm_new_version(self) -> None:
+        """The network holds one version more than before the last write."""
         ...
 
     def confirm_no_new_version(self) -> None:
-        """The network holds as many versions as before the last rename or addition."""
+        """The network holds as many versions as before the last write."""
         ...
 
-    def confirm_refused(self, reason: RenameRefusal) -> None: ...
+    def confirm_refused(self, reason: ComponentRefusal) -> None: ...
+
+    def confirm_refused_as_needed(self, referrers: Sequence[tuple[str, str]]) -> None:
+        """The last write was refused because each component of ``referrers``, a type and a
+        name, needs a component it removes, and no other component is named."""
+        ...
 
     def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
-        """The addition was refused with a problem at ``location``, such as
+        """The last write was refused with a problem at ``location``, such as
         ``Generator.wind.bus``, whose message names ``referred``."""
+        ...
+
+    def confirm_warned(self, locations: Sequence[str]) -> None:
+        """The last write warned that the reference at each of ``locations``, such as
+        ``Generator.g.carrier``, names nothing, and warned of nothing else."""
         ...
 
 

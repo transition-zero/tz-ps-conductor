@@ -13,10 +13,10 @@ from tz_ps_composer.dependencies import discover_frameworks
 if TYPE_CHECKING:
     from tz_ps_models import ComponentModel
 
-    from tests.acceptance.drivers.interfaces import RenameRefusal
+    from tests.acceptance.drivers.interfaces import ComponentEdit, ComponentRefusal
 
 _TITLE = "acceptance"
-_ERROR_BY_REFUSAL: Mapping[RenameRefusal, type[Exception]] = {
+_ERROR_BY_REFUSAL: Mapping[ComponentRefusal, type[Exception]] = {
     "taken": DuplicateComponentError,
 }
 
@@ -69,7 +69,7 @@ class PythonComponentDriver:
         component_type: str,
         name: str,
         attribute: str,
-        value: str,
+        value: object,
     ) -> None:
         found = getattr(_get_component(project, network, component_type, name), attribute)
         if found != value:
@@ -85,7 +85,7 @@ class PythonComponentDriver:
         if found != self._versions_before:
             raise AssertionError(f"expected {self._versions_before} versions still, found {found}")
 
-    def confirm_refused(self, reason: RenameRefusal) -> None:
+    def confirm_refused(self, reason: ComponentRefusal) -> None:
         expected = _ERROR_BY_REFUSAL[reason]
         if not isinstance(self._refusal, expected):
             raise AssertionError(f"expected {expected.__name__}, found {self._refusal!r}")
@@ -119,7 +119,15 @@ class PythonComponentDriver:
         held.update_component(component_type, name, set=attributes, clear=cleared)
         held.save(title=_TITLE)
 
-    def remove(self, project: str, network: str, component_type: str, name: str) -> None:
+    def remove(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        *,
+        with_dependents: bool = False,
+    ) -> None:
         held = _get_network(project, network)
         held.remove_component(component_type, name)
         held.save(title=_TITLE)
@@ -137,6 +145,21 @@ class PythonComponentDriver:
             raise AssertionError(
                 f"expected a problem at {location} naming {referred!r}, found {problems}"
             )
+
+    def read(self, project: str, network: str) -> None:
+        raise NotImplementedError
+
+    def save_edits(self, project: str, network: str, edits: Sequence[ComponentEdit]) -> None:
+        raise NotImplementedError
+
+    def confirm_new_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_as_needed(self, referrers: Sequence[tuple[str, str]]) -> None:
+        raise NotImplementedError
+
+    def confirm_warned(self, locations: Sequence[str]) -> None:
+        raise NotImplementedError
 
     def _start_change(self, project: str, network: str) -> None:
         self._changed_in = (project, network)

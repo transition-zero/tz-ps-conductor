@@ -126,6 +126,7 @@ class NetworkDsl:
 
     def read(self) -> None:
         self._driver.read()
+        self._root.component.read()
 
     def has_description_changed_by_another(self) -> None:
         self._driver.has_description_changed(_DESCRIPTION_BY_ANOTHER)
@@ -421,6 +422,15 @@ class NetworkDsl:
             self._driver.confirm_refused_as_missing_version()
         else:
             raise ValueError(f"no refusal is known as {reason!r}")
+
+    def confirm_series_values(
+        self, component_type: str, component: str, attribute: str, values: Sequence[float]
+    ) -> None:
+        self._driver.confirm_series(
+            *self._find_network(None, None),
+            (_COMPONENT_TYPE_BY_WORD[component_type], component, attribute),
+            values,
+        )
 
     def confirm_demand(
         self, load: str, network: str, project: str | None, values: Sequence[float] | None

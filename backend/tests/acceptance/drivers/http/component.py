@@ -8,9 +8,9 @@ import httpx
 from tests.acceptance.drivers.http.api import HttpDriver, expect
 
 if TYPE_CHECKING:
-    from tests.acceptance.drivers.interfaces import RenameRefusal
+    from tests.acceptance.drivers.interfaces import ComponentEdit, ComponentRefusal
 
-_PROBLEM_BY_REFUSAL: Mapping[RenameRefusal, tuple[int, str]] = {
+_PROBLEM_BY_REFUSAL: Mapping[ComponentRefusal, tuple[int, str]] = {
     "taken": (httpx.codes.CONFLICT, "component-exists"),
 }
 _REFUSALS = {status for status, _ in _PROBLEM_BY_REFUSAL.values()}
@@ -75,7 +75,7 @@ class HttpComponentDriver(HttpDriver):
         component_type: str,
         name: str,
         attribute: str,
-        value: str,
+        value: object,
     ) -> None:
         found = self._get_component(project, network, component_type, name)
         if found.get(attribute) != value:
@@ -91,7 +91,7 @@ class HttpComponentDriver(HttpDriver):
         if found != self._versions_before:
             raise AssertionError(f"expected {self._versions_before} versions still, found {found}")
 
-    def confirm_refused(self, reason: RenameRefusal) -> None:
+    def confirm_refused(self, reason: ComponentRefusal) -> None:
         status, slug = _PROBLEM_BY_REFUSAL[reason]
         refusal = self._refusal
         if refusal is None:
@@ -166,7 +166,15 @@ class HttpComponentDriver(HttpDriver):
         body = {**attributes, **dict.fromkeys(cleared)}
         self._send_batch(project, network, "update", component_type, name, body)
 
-    def remove(self, project: str, network: str, component_type: str, name: str) -> None:
+    def remove(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        *,
+        with_dependents: bool = False,
+    ) -> None:
         self._send_batch(project, network, "delete", component_type, name, None)
 
     def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
@@ -181,6 +189,21 @@ class HttpComponentDriver(HttpDriver):
             raise AssertionError(
                 f"expected an error at {location} naming {referred!r}, found {errors}"
             )
+
+    def read(self, project: str, network: str) -> None:
+        raise NotImplementedError
+
+    def save_edits(self, project: str, network: str, edits: Sequence[ComponentEdit]) -> None:
+        raise NotImplementedError
+
+    def confirm_new_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_as_needed(self, referrers: Sequence[tuple[str, str]]) -> None:
+        raise NotImplementedError
+
+    def confirm_warned(self, locations: Sequence[str]) -> None:
+        raise NotImplementedError
 
     def _start_change(self, project: str, network: str) -> None:
         self._changed_in = (project, network)
