@@ -117,23 +117,77 @@ class NetworkNotSolvedError(ComposerError):
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
 
 
-class UnsupportedImportFileError(ComposerError):
-    """An uploaded file of a kind an import never reads. ``file_name`` is the name the
-    client sent."""
-
-    def __init__(self, file_name: str) -> None:
+class NetworkNotSavedError(ComposerError):
+    def __init__(self, project: str, name: str) -> None:
         super().__init__(
-            f"{file_name!r} is a YAML file; upload a NetCDF file (.nc) instead. A model.yaml "
-            "can name other files and imports on the server's disk, so it is read from "
-            "Python only"
+            f"network {name!r} in project {project!r} has never been saved, so it holds no "
+            "version; save it first"
         )
+        self.project = project
+        self.name = name
+
+
+class UnsupportedImportFileError(ComposerError):
+    """An uploaded file whose name does not end as the format it names does.
+    ``file_name`` is the name the client sent."""
+
+    def __init__(self, file_name: str, file_extension: str) -> None:
+        super().__init__(f"{file_name!r} is not a {file_extension} file")
         self.file_name = file_name
+        self.file_extension = file_extension
+
+
+class UnknownFileFormatError(ComposerError):
+    def __init__(self, file_format: str) -> None:
+        super().__init__(f"this server cannot import network files in the format {file_format!r}")
+        self.file_format = file_format
+
+
+class UnknownExportFormatError(ComposerError):
+    """Published under the problem slug of ``UnknownFileFormatError``."""
+
+    def __init__(self, file_format: str, framework: str) -> None:
+        super().__init__(
+            f"this server cannot export a {framework} network in the format {file_format!r}"
+        )
+        self.file_format = file_format
+        self.framework = framework
+
+
+class ExportNotSucceededError(ComposerError):
+    def __init__(self, export_id: str, status: str) -> None:
+        super().__init__(f"export {export_id!r} is {status}, so it has no file")
+        self.export_id = export_id
+        self.status = status
+
+
+class ExportFinishedError(ComposerError):
+    def __init__(self, export_id: str, reason: str) -> None:
+        super().__init__(f"export {export_id!r} cannot be cancelled: {reason}")
+        self.export_id = export_id
+        self.reason = reason
+
+
+class ExportFileGoneError(ComposerError):
+    def __init__(self, export_id: str) -> None:
+        super().__init__(
+            f"the file of export {export_id!r} is gone: a download or a restart of the server "
+            "deleted it; export the version again"
+        )
+        self.export_id = export_id
 
 
 class FileTooLargeError(ComposerError):
     def __init__(self, max_bytes: int) -> None:
         super().__init__(f"the file is larger than the {max_bytes} bytes an import takes")
         self.max_bytes = max_bytes
+
+
+class ImportFinishedError(ComposerError):
+    def __init__(self, import_id: str, reason: str) -> None:
+        super().__init__(f"import {import_id!r} cannot be cancelled: {reason}")
+        self.import_id = import_id
+        self.reason = reason
 
 
 class StorageRootInUseError(ComposerError):

@@ -17,7 +17,7 @@ A named group of networks. A project has no versions.
 _Avoid_: Workspace, folder, study
 
 **Unassigned project**:
-The one reserved project that holds each network that nobody put in a project.
+The project that holds each network that nobody put in a project. It exists once a network is written into it, and no other project may take its name.
 _Avoid_: Unfiled, no project, default project
 
 **Network**:

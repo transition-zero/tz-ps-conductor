@@ -21,7 +21,6 @@ import {
 	allProjectNames,
 	FIRST_PROJECTS_PAGE,
 } from "#/features/projects/project-pages";
-import { isReservedProject } from "#/features/projects/reserved-project";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { ProjectField } from "./project-field";
 
@@ -113,11 +112,6 @@ export const DestinationFields = withFieldGroup({
 					project={project}
 					disabled={disabled}
 					error={projectRefusal}
-					warning={
-						project !== undefined && isReservedProject(project)
-							? "The network will not be in a project."
-							: undefined
-					}
 					onChange={onChoose}
 					onCreate={() => onChoose(undefined)}
 				/>

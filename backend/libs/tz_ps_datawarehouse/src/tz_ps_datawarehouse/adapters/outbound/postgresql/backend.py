@@ -14,6 +14,7 @@ from tz_ps_datawarehouse.config import WarehouseKind
 if TYPE_CHECKING:
     from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import LoopBoundEngine
     from tz_ps_datawarehouse.config import StorageConfig
+    from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
     from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
     from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
     from tz_ps_datawarehouse.log_cap import LogCap
@@ -95,6 +96,21 @@ class PostgresqlBackend:
         settings = _get_settings(storage)
         return build_async_postgresql_import_store(settings.url, settings.limits)
 
+    def build_export_store(self, storage: StorageConfig) -> ExportStore:
+        from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import (
+            build_postgresql_export_store,
+        )
+
+        return build_postgresql_export_store(_start_engine(storage))
+
+    def build_async_export_store(self, storage: StorageConfig) -> AsyncExportStore:
+        from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import (
+            build_async_postgresql_export_store,
+        )
+
+        settings = _get_settings(storage)
+        return build_async_postgresql_export_store(settings.url, settings.limits)
+
     def build_workflow_run_store(self, storage: StorageConfig) -> WorkflowRunStore:
         from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
             build_postgresql_workflow_run_store,
@@ -113,6 +129,9 @@ class PostgresqlBackend:
 def _build_persistence_on(
     started: LoopBoundEngine, storage: StorageConfig, log_cap: LogCap
 ) -> Persistence:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import (
+        build_postgresql_export_store,
+    )
     from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
         build_postgresql_heartbeat_store,
     )
@@ -135,6 +154,7 @@ def _build_persistence_on(
         warehouse=_build_warehouse_on(started, storage),
         run_store=build_postgresql_run_store(started, log_cap),
         import_store=build_postgresql_import_store(started),
+        export_store=build_postgresql_export_store(started),
         workflow_run_store=build_postgresql_workflow_run_store(started),
         heartbeat_store=build_postgresql_heartbeat_store(started),
         stop=started.stop,

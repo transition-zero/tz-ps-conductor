@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from tz_ps_datawarehouse.config import StorageConfig
+    from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
     from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
     from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
     from tz_ps_datawarehouse.log_cap import LogCap
@@ -68,6 +69,10 @@ class WarehouseBackend(Protocol):
     def build_import_store(self, storage: StorageConfig) -> ImportStore: ...
 
     def build_async_import_store(self, storage: StorageConfig) -> AsyncImportStore: ...
+
+    def build_export_store(self, storage: StorageConfig) -> ExportStore: ...
+
+    def build_async_export_store(self, storage: StorageConfig) -> AsyncExportStore: ...
 
     def build_workflow_run_store(self, storage: StorageConfig) -> WorkflowRunStore: ...
 

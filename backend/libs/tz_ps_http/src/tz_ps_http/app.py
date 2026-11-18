@@ -18,13 +18,13 @@ from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
+    ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
     NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    ReservedProjectError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
@@ -34,7 +34,6 @@ from tz_ps_datawarehouse import (
     WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
-    UNASSIGNED_PROJECT_TOKEN,
     ConstraintProblem,
     ConstraintsNotSupportedError,
     InvalidConstraintsError,
@@ -65,6 +64,7 @@ from tz_ps_composer import (
     CurrentVersionCannotBeDeletedError,
     DuplicateComponentError,
     FileTooLargeError,
+    ImportFinishedError,
     InvalidComponentAttributesError,
     LastVersionError,
     MalformedSeriesChangeError,
@@ -74,6 +74,8 @@ from tz_ps_composer import (
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnknownExportFormatError,
+    UnknownFileFormatError,
     UnsupportedImportFileError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -86,7 +88,12 @@ from tz_ps_composer import (
     stop_root_lock,
     stop_runner,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.errors import (
+    ExportFileGoneError,
+    ExportFinishedError,
+    ExportNotSucceededError,
+    NetworkNotSolvedError,
+)
 from tz_ps_composer.release import get_release
 from tz_ps_composer.telemetry import (
     TelemetryConfig,
@@ -214,10 +221,6 @@ def _current_version(exc: Exception) -> str:
         f"version {refused.version_id!r} is the current version of network "
         f"{refused.key.name!r} and cannot be deleted"
     )
-
-
-def _reserved_project(_exc: Exception) -> str:
-    return f"project {UNASSIGNED_PROJECT_TOKEN!r} is the unassigned project and cannot be changed"
 
 
 def _storage_is_not_writable(_exc: Exception) -> str:
@@ -443,6 +446,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
+    ExportNotFoundError: Problem(404, "export-not-found", "Export not found"),
     WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
@@ -474,9 +478,6 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
     ProjectHasNetworksError: Problem(409, "project-has-networks", "Project still has networks"),
-    ReservedProjectError: Problem(
-        409, "reserved-project", "Project is reserved", _reserved_project
-    ),
     ProjectMismatchError: Problem(409, "project-mismatch", "Network belongs to another project"),
     LastVersionError: Problem(409, "last-version", "Version is the network's only version"),
     CurrentVersionCannotBeDeletedError: Problem(
@@ -603,6 +604,11 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         log_detail=str,
     ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
+    UnknownFileFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
+    UnknownExportFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
+    ExportNotSucceededError: Problem(409, "export-not-succeeded", "Export has no file"),
+    ExportFinishedError: Problem(409, "export-finished", "Export has finished"),
+    ExportFileGoneError: Problem(410, "export-file-gone", "Export file is gone"),
     UnknownMethodError: Problem(422, "unknown-method", "Unknown method"),
     CorruptRecordError: Problem(
         500,
@@ -619,6 +625,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     UnsupportedImportFileError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     FileTooLargeError: Problem(413, "file-too-large", "File too large"),
+    ImportFinishedError: Problem(409, "import-finished", "Import has finished"),
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"
     ),

@@ -73,8 +73,7 @@ export function NetworkButtons({ network }: { network: Network }) {
 				onStarted={(run) => recordStartedRun(queryClient, project, name, run)}
 			/>
 			<NetworkActions
-				project={project}
-				name={name}
+				network={network}
 				trigger={
 					<Button
 						variant="outline"

@@ -122,12 +122,12 @@ export const getImportNetworkUrl = (project: string,
 }
 
 /**
- * The file is the form's one part, named `file`; the network's name,
- * framework, title and description travel in the query. The import is
- * queued and runs as a job: poll the Location until its status is terminal.
+ * The file is the form's one part, named `file`; the network's name, file
+ * format, title and description travel in the query. The import is queued
+ * and runs as a job: poll the Location until its status is terminal.
  *
- * A missing project, a name the project already holds, and a framework this
- * deployment cannot read are refused before the file is kept, and so is a
+ * A missing project, a name the project already holds, and a format this
+ * deployment cannot import are refused before the file is kept, and so is a
  * file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
  * by default). Each refusal keeps nothing.
  * @summary Upload a network file to import as a new network.
@@ -186,12 +186,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportNetworkMutationVariables = {project: string;data: ImportNetworkBody;params: ImportNetworkParams}
 
     /**
- * The file is the form's one part, named `file`; the network's name,
- * framework, title and description travel in the query. The import is
- * queued and runs as a job: poll the Location until its status is terminal.
+ * The file is the form's one part, named `file`; the network's name, file
+ * format, title and description travel in the query. The import is queued
+ * and runs as a job: poll the Location until its status is terminal.
  *
- * A missing project, a name the project already holds, and a framework this
- * deployment cannot read are refused before the file is kept, and so is a
+ * A missing project, a name the project already holds, and a format this
+ * deployment cannot import are refused before the file is kept, and so is a
  * file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
  * by default). Each refusal keeps nothing.
  * @summary Upload a network file to import as a new network.
@@ -215,9 +215,10 @@ export const useImportNetwork = <TError = ErrorType<Error>,
 }
 
 /**
- * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+ * `phase` says whether it reads the file or saves the network. A succeeded import
  * carries the network it wrote; a failed one says why. The uploaded file is
- * deleted either way.
+ * deleted in every case.
  * @summary Get an import's status.
  */
 export const getImport = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<NetworkImport> => {
@@ -265,9 +266,10 @@ export type GetImportQueryError = ErrorType<Error>
 
 
 /**
- * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+ * `phase` says whether it reads the file or saves the network. A succeeded import
  * carries the network it wrote; a failed one says why. The uploaded file is
- * deleted either way.
+ * deleted in every case.
  * @summary Get an import's status.
  */
 export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
@@ -281,9 +283,10 @@ export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TErr
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+ * `phase` says whether it reads the file or saves the network. A succeeded import
  * carries the network it wrote; a failed one says why. The uploaded file is
- * deleted either way.
+ * deleted in every case.
  * @summary Get an import's status.
  */
 export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
@@ -297,9 +300,10 @@ export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+ * `phase` says whether it reads the file or saves the network. A succeeded import
  * carries the network it wrote; a failed one says why. The uploaded file is
- * deleted either way.
+ * deleted in every case.
  * @summary Get an import's status.
  */
 export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
@@ -307,9 +311,10 @@ export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+ * `phase` says whether it reads the file or saves the network. A succeeded import
  * carries the network it wrote; a failed one says why. The uploaded file is
- * deleted either way.
+ * deleted in every case.
  * @summary Get an import's status.
  */
 export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
@@ -352,9 +357,10 @@ export type GetImportSuspenseQueryError = ErrorType<Error>
 
 
 /**
- * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+ * `phase` says whether it reads the file or saves the network. A succeeded import
  * carries the network it wrote; a failed one says why. The uploaded file is
- * deleted either way.
+ * deleted in every case.
  * @summary Get an import's status.
  */
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
@@ -362,9 +368,10 @@ export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+ * `phase` says whether it reads the file or saves the network. A succeeded import
  * carries the network it wrote; a failed one says why. The uploaded file is
- * deleted either way.
+ * deleted in every case.
  * @summary Get an import's status.
  */
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
@@ -372,9 +379,10 @@ export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+ * `phase` says whether it reads the file or saves the network. A succeeded import
  * carries the network it wrote; a failed one says why. The uploaded file is
- * deleted either way.
+ * deleted in every case.
  * @summary Get an import's status.
  */
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
@@ -382,9 +390,10 @@ export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+ * `phase` says whether it reads the file or saves the network. A succeeded import
  * carries the network it wrote; a failed one says why. The uploaded file is
- * deleted either way.
+ * deleted in every case.
  * @summary Get an import's status.
  */
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
@@ -404,3 +413,78 @@ export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport
 
 
 
+export const getCancelImportUrl = (id: string,) => {
+
+
+
+
+  return `/imports/${encodeURIComponent(String(id))}:cancel`
+}
+
+/**
+ * The import reads as `cancelled` at once, with no `phase`. A queued import never starts. A running one stops before its next step and deletes any network it saved, so the name is free again, which is why the answer is 202. The uploaded file is deleted. Cancelling a cancelled import changes nothing and answers 202 again.
+ * @summary Cancel a queued or running import.
+ */
+export const cancelImport = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<NetworkImport> => {
+
+  return customFetch<NetworkImport>(getCancelImportUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCancelImportMutationKey = () => ['cancelImport'] as const;
+
+export const getCancelImportMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelImport>>, TError,CancelImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelImport>>, TError,CancelImportMutationVariables, TContext> => {
+
+const mutationKey = getCancelImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelImport>>, CancelImportMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelImport(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelImportMutationResult = NonNullable<Awaited<ReturnType<typeof cancelImport>>>
+
+    export type CancelImportMutationError = ErrorType<Error>
+    export type CancelImportMutationVariables = {id: string}
+
+    /**
+ * The import reads as `cancelled` at once, with no `phase`. A queued import never starts. A running one stops before its next step and deletes any network it saved, so the name is free again, which is why the answer is 202. The uploaded file is deleted. Cancelling a cancelled import changes nothing and answers 202 again.
+ * @summary Cancel a queued or running import.
+ */
+export const useCancelImport = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelImport>>, TError,CancelImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancelImport>>,
+        TError,
+        CancelImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelImportMutationOptions(options), queryClient);
+    }

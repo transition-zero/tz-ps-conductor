@@ -1,6 +1,7 @@
 """Child process for the import recovery test: submit an import, then block inside its
-import step so the parent can kill this process mid-flight. Given ``after-save``, it
-blocks once the network is saved, before the step's result is checkpointed.
+save step, after the read step held the network, so the parent can kill this process
+mid-flight. Given ``after-save``, it blocks once the network is saved, before the step's
+result is checkpointed.
 
 Run: python durable_import_child.py <state_dir> [after-save]
 """
@@ -27,7 +28,7 @@ from tz_ps_durable_runner import (
     build_workflows_url,
     start_durable_runtime,
 )
-from tz_ps_models import ImportOutcome
+from tz_ps_models import ImportOutcome, ImportStatus
 from tz_ps_ports import SolverDependencies
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
@@ -54,20 +55,29 @@ class BlockingImportSteps:
         self._state_dir = state_dir
         self._after_save = after_save
 
-    def mark_running(self, import_id: str) -> None:
-        self._imports.mark_running(import_id)
+    def mark_running(self, import_id: str) -> ImportStatus:
+        return self._imports.mark_running(import_id)
 
-    def import_staged_file(self, import_id: str) -> ImportOutcome:
+    def read_staged_file(self, import_id: str) -> ImportOutcome | None:
+        return self._imports.read_staged_file(import_id)
+
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        return self._imports.mark_saving(import_id)
+
+    def save_read_network(self, import_id: str) -> ImportOutcome:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("child\n")
         if self._after_save:
-            self._imports.import_staged_file(import_id)
+            self._imports.save_read_network(import_id)
         (self._state_dir / SENTINEL).write_text("importing")
         time.sleep(_BLOCK_SECONDS)
-        return self._imports.import_staged_file(import_id)
+        return self._imports.save_read_network(import_id)
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         self._imports.record_outcome(import_id, outcome)
+
+    def discard_cancelled_network(self, import_id: str) -> None:
+        self._imports.discard_cancelled_network(import_id)
 
 
 def build_network_imports(storage: StorageConfig) -> NetworkImports:
@@ -114,7 +124,7 @@ def main(state_dir: Path, *, after_save: bool) -> None:
         PROJECT,
         NETWORK,
         [FIXTURE.read_bytes()],
-        framework="pypsa",
+        file_format="pypsa-netcdf",
         file_name=FIXTURE.name,
         max_bytes=1 << 30,
     )

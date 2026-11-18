@@ -288,14 +288,14 @@ test("a run with no stored network reads Workflow run and does not link", async 
 	expect((await section("Recent runs")).queryByRole("link")).toBeNull();
 });
 
-test("projects come newest first with their counts, and Unassigned only while it holds networks", async () => {
+test("projects come newest first with their counts, each with its menu", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(({ request }) => {
 			listProjectsUrls.push(new URL(request.url));
 			return page([
 				project("gb", { network_count: 2, last_updated_at: minutesAgo(1) }),
-				project("_unassigned", { network_count: 1 }),
+				project("za", { network_count: 1 }),
 				project("vn"),
 			]);
 		}),
@@ -310,10 +310,17 @@ test("projects come newest first with their counts, and Unassigned only while it
 	});
 	expect(cards.map((card) => card.textContent)).toEqual([
 		"gb2 networks · Updated 1m ago",
-		"Unassigned1 network · Updated 5m ago",
+		"za1 network · Updated 5m ago",
 		"vn1 network · Updated 5m ago",
 	]);
-	expect(cards[1]).toHaveAttribute("href", "/projects/_unassigned");
+	expect(cards[1]).toHaveAttribute("href", "/projects/za");
+	await userEvent.click(screen.getByRole("button", { name: "Actions for za" }));
+	expect(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	).toBeVisible();
+	expect(
+		screen.getByRole("menuitem", { name: "Delete project…" }),
+	).toBeVisible();
 	expect(
 		(await section("Projects")).getByRole("link", { name: "View all" }),
 	).toHaveAttribute("href", "/projects");
@@ -323,38 +330,22 @@ test("projects come newest first with their counts, and Unassigned only while it
 	expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
 });
 
-test("an empty Unassigned project gets no card, and six projects are shown at most", async () => {
+test("six projects are asked for at most", async () => {
 	// Arrange
-	const names = ["a", "b", "c", "d", "e", "f", "g"];
+	let listed: URL | undefined;
 	server.use(
-		getListProjectsMockHandler(
-			page([
-				project("_unassigned", { network_count: 0 }),
-				...names.map((name) => project(name)),
-			]),
-		),
+		getListProjectsMockHandler(({ request }) => {
+			listed = new URL(request.url);
+			return page([project("a")]);
+		}),
 	);
 
 	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
 	// Assert
-	const cards = await (await section("Projects")).findAllByRole("link", {
-		name: /network ·/,
-	});
-	expect(cards.map((card) => card.getAttribute("href"))).toEqual(
-		names.slice(0, 6).map((name) => `/projects/${name}`),
-	);
-});
-
-test("the Unassigned project's page names it Unassigned", async () => {
-	// Act
-	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
-
-	// Assert
-	expect(
-		await screen.findByRole("heading", { name: "Unassigned" }),
-	).toBeVisible();
+	await (await section("Projects")).findByRole("link", { name: /network ·/ });
+	expect(listed?.searchParams.get("limit")).toBe("6");
 });
 
 test("a slow load shows four placeholder runs, three projects and six networks", async () => {
@@ -435,7 +426,7 @@ test("networks list as the server orders them, even after a header click, each w
 					component_counts: { buses: 1200, generators: 4 },
 					snapshot_count: 8760,
 				}),
-				network("draft", { project: "_unassigned" }),
+				network("draft", { project: "za" }),
 				network("base", { project: "vn", status: "succeeded" }),
 			]);
 		}),
@@ -448,7 +439,7 @@ test("networks list as the server orders them, even after a header click, each w
 	// Assert
 	expect(await networkRows()).toEqual([
 		["zonal", "gb", "1,200", "0", "4", "8,760", "Infeasible", "1m ago", ""],
-		["draft", "Unassigned", "3", "2", "1", "24", "Not run", "5m ago", ""],
+		["draft", "za", "3", "2", "1", "24", "Not run", "5m ago", ""],
 		["base", "vn", "3", "2", "1", "24", "Succeeded", "5m ago", ""],
 	]);
 	expect(listed?.searchParams.get("sort")).toBe("-updated_at");
@@ -657,9 +648,7 @@ test("a failed network read shows its detail in Networks alone", async () => {
 test("a first visit shows how to build a first network, with the header's buttons and no sections", async () => {
 	// Arrange
 	server.use(
-		getListProjectsMockHandler(
-			page([project("_unassigned", { network_count: 0 })]),
-		),
+		getListProjectsMockHandler(page([])),
 		getListRunsMockHandler(page([run("orphan", "succeeded", 1)])),
 	);
 
@@ -672,8 +661,8 @@ test("a first visit shows how to build a first network, with the header's button
 	).toBeVisible();
 	expect(
 		screen.getByRole("button", { name: "Import a network" }),
-	).toBeDisabled();
-	expect(screen.getByRole("button", { name: "Blank network" })).toBeDisabled();
+	).toBeEnabled();
+	expect(screen.getByRole("button", { name: "Blank network" })).toBeEnabled();
 	expect(screen.getByRole("button", { name: "New network" })).toBeVisible();
 	expect(screen.getByRole("button", { name: "New project" })).toBeVisible();
 	for (const name of ["Recent runs", "Projects", "Networks"])
@@ -683,9 +672,7 @@ test("a first visit shows how to build a first network, with the header's button
 test("a failed network read over no projects shows Networks and its detail, not the first visit", async () => {
 	// Arrange
 	server.use(
-		getListProjectsMockHandler(
-			page([project("_unassigned", { network_count: 0 })]),
-		),
+		getListProjectsMockHandler(page([])),
 		http.get("*/networks", () =>
 			HttpResponse.json(
 				{ title: "Server error", status: 500, detail: "No networks today." },

@@ -644,6 +644,21 @@ test("the custom statistic editor offers a Calliope measure and the run-level bu
 	expect(box).toHaveValue("objective()");
 });
 
+test("the empty expression box shows an example statistic", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+
+	// Act
+	const { box } = await openAddDialog();
+
+	// Assert
+	expect(box).toHaveAttribute(
+		"placeholder",
+		"e.g. mean(Bus.marginal_price, over=time)",
+	);
+});
+
 test("the custom statistic editor offers every component type, and a type's results and references", async () => {
 	// Arrange
 	serveDerivedValues([]);

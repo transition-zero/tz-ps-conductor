@@ -91,7 +91,7 @@ def _build_with(
     loaded: list[str] = []
     registry = _Registry()
     monkeypatch.setattr(solve_process, "SolverRegistry", registry)
-    monkeypatch.setattr(solve_process, "_load_solve_runtime", loaded.append)
+    monkeypatch.setattr(solve_process, "load_solve_runtime", loaded.append)
     monkeypatch.setattr(
         solve_process, "configure_forwarded_logging", lambda config, write_log_record: None
     )
@@ -334,7 +334,7 @@ from tz_ps_composer import solve_process
 framework, library = sys.argv[1:]
 solver = SolverRegistry(SolverDependencies(InMemoryObjectStore())).get_solver(framework)
 before = library in sys.modules
-solve_process._load_solve_runtime(solver.framework)
+solve_process.load_solve_runtime(solver.framework)
 print(before, library in sys.modules)
 """
 
