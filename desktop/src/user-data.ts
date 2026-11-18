@@ -75,6 +75,9 @@ export async function copyOldUserData(
 		return "old-app-running";
 	}
 	const partial = path.join(parent, `${partialPrefix}${process.pid}`);
+	// A crashed launch whose pid this one reused may have left this folder, and cpSync
+	// merges into it rather than replacing it.
+	rmSync(partial, { recursive: true, force: true });
 	try {
 		await copyProfile(old, partial);
 		await renameIntoPlace(partial, userData);
@@ -205,16 +208,19 @@ async function isOldAppRunning(old: string): Promise<boolean> {
 		}
 	}
 	const link = path.join(old, "SingletonSocket");
-	let socket: string;
 	try {
 		lstatSync(path.join(old, "SingletonLock"));
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code !== "ENOENT";
+	}
+	let socket: string;
+	try {
 		// The link's short target, since a socket path has a length limit of about 100.
 		socket = path.resolve(old, readlinkSync(link));
 	} catch (error) {
 		const code = (error as NodeJS.ErrnoException).code;
-		if (code === "ENOENT") {
-			return false;
-		}
+		// Chromium makes SingletonLock before SingletonSocket, so a lock with no socket yet
+		// is an app still starting.
 		if (code !== "EINVAL") {
 			return true;
 		}

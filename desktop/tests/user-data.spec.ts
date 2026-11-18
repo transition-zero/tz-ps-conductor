@@ -158,6 +158,13 @@ test("removes a copy a crash left part way, and copies again", async () => {
 	const leftover = path.join(appData, `${USER_DATA_FOLDER}.copying-${stopped}`);
 	mkdirSync(path.join(leftover, "Local Storage"), { recursive: true });
 	writeFileSync(path.join(leftover, "preferences.json"), "{}");
+	// One whose pid this process reused: its files must not join the copy.
+	const reused = path.join(
+		appData,
+		`${USER_DATA_FOLDER}.copying-${process.pid}`,
+	);
+	mkdirSync(reused);
+	writeFileSync(path.join(reused, "obsolete"), "x");
 
 	// Act
 	const result = await copyOldUserData(current);
@@ -195,6 +202,20 @@ test("copies nothing once the old settings were skipped", async () => {
 	// Assert
 	expect(result).toBe("not-needed");
 	expect(files(current)).not.toContain("backend.json");
+});
+
+test("refuses while the old app has its lock but no socket yet, as it does while starting", async () => {
+	test.skip(process.platform === "win32", "Windows has no SingletonSocket");
+	// Arrange
+	seedOldProfile();
+	symlinkSync("host-1", path.join(old, "SingletonLock"));
+
+	// Act
+	const result = await copyOldUserData(current, { lockWaitMs: 300 });
+
+	// Assert
+	expect(result).toBe("old-app-running");
+	expect(existsSync(current)).toBe(false);
 });
 
 test("waits for the old app to quit, and refuses to copy while it does not", async () => {
