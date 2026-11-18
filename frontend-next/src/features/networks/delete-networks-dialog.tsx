@@ -61,9 +61,7 @@ export function DeleteNetworksDialog({
 					)}
 				</ul>
 				<DialogDescription className="text-sm/relaxed text-foreground-secondary">
-					{count === 1
-						? t`It is deleted with every version. Its runs are kept. This cannot be undone.`
-						: t`Each is deleted with every version. Their runs are kept. This cannot be undone.`}
+					{t`Each is deleted with every version. Their runs are kept. This cannot be undone.`}
 				</DialogDescription>
 				<DialogFooter>
 					<Button

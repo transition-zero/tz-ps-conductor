@@ -10,6 +10,7 @@ import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getGetNetworkQueryKey,
 	getListAllNetworksQueryOptions,
+	getListNetworksQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
@@ -1000,6 +1001,7 @@ test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then br
 	expect(screen.getByText("Could not delete n2: n2 is busy.")).toBeVisible();
 	expect(screen.getByText("Could not delete n4: n4 is busy.")).toBeVisible();
 	expect(screen.getAllByText(/^Could not delete/)).toHaveLength(2);
+	expect(screen.getByText("Deleted 3 networks")).toBeVisible();
 	await waitFor(() => expect(projectReads).toBeGreaterThan(reads));
 	expect(
 		queryClient.getQueryState(getListAllNetworksQueryOptions().queryKey)
@@ -1076,12 +1078,13 @@ test("Delete… waits until the delete before it has finished", async () => {
 	// Assert
 	expect(screen.getByRole("button", { name: "Delete…" })).toBeDisabled();
 	release();
+	expect(await screen.findByText("Deleted 1 network")).toBeVisible();
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Delete…" })).toBeEnabled(),
 	);
 });
 
-test("the dialog for one network speaks of it alone", async () => {
+test("the dialog for one network is titled for one, with the same sentence", async () => {
 	// Arrange
 	await openPage();
 	await tickRow("A");
@@ -1093,8 +1096,56 @@ test("the dialog for one network speaks of it alone", async () => {
 	expect(
 		await screen.findByRole("dialog", { name: "Delete 1 network" }),
 	).toHaveAccessibleDescription(
-		"It is deleted with every version. Its runs are kept. This cannot be undone.",
+		"Each is deleted with every version. Their runs are kept. This cannot be undone.",
 	);
+});
+
+test("a delete still running when another project opens leaves that project alone", async () => {
+	// Arrange
+	networks = [...networks, network("A", 3, { project: "Taken" })];
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			networks = networks.filter(
+				(n) => !(n.project === params.project && n.name === params.name),
+			);
+		}),
+	);
+	const { router, queryClient } = await openPage();
+	queryClient.setQueryData(
+		getGetNetworkQueryKey("Taken", "A"),
+		networks.find((n) => n.project === "Taken"),
+	);
+	await queryClient.prefetchQuery(getListNetworksQueryOptions("Taken"));
+	await tickRow("A");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 1 network",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
+
+	// Act
+	await router.navigate({
+		to: "/projects/$project",
+		params: { project: "Taken" },
+	});
+	await screen.findByRole("heading", { level: 1, name: "Taken" });
+	const box = gridTestId.selectionColumnCheckbox("Taken/A");
+	await waitFor(() => expect(screen.getAllByTestId(box)).toHaveLength(1));
+	await userEvent.click(screen.getByTestId(box));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Delete…" })).toBeEnabled();
+	release();
+	expect(await screen.findByText("Deleted 1 network")).toBeVisible();
+	expect(
+		queryClient.getQueryData(getGetNetworkQueryKey("Taken", "A")),
+	).toBeDefined();
 });
 
 test("Escape that cancels a title edit keeps the ticks", async () => {
@@ -1158,7 +1209,11 @@ test("deleting every match of a search leaves focus in the search box", async ()
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Delete 2 networks" }),
+		).toBeNull(),
+	);
 	await waitFor(() =>
 		expect(
 			screen.getByRole("searchbox", { name: "Search networks" }),

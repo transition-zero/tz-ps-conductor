@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, notFound, useRouter } from "@tanstack/react-router";
@@ -111,6 +112,7 @@ export function ProjectPage() {
 	} else {
 		body = (
 			<ProjectNetworks
+				key={name}
 				project={name}
 				searchBox={searchBox}
 				networks={matches}
@@ -195,8 +197,11 @@ function ProjectNetworks({
 	}>({ open: false, networks: [] });
 	const deleteNetwork = useDeleteNetwork({
 		mutation: {
-			onSuccess: (_, { name }) =>
-				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]),
+			onSuccess: (_, variables) =>
+				removePath(
+					queryClient,
+					getGetNetworkQueryKey(variables.project, variables.name)[0],
+				),
 			onError: (error, { name }) => {
 				const detail = problemOf(error)?.detail;
 				toast.add({
@@ -229,11 +234,17 @@ function ProjectNetworks({
 		removeListItems<Network>(queryClient, path, (item) =>
 			chosen.some((network) => network.name === item.name),
 		);
-		await Promise.allSettled(
+		const settled = await Promise.allSettled(
 			chosen.map((network) =>
 				deleteNetwork.mutateAsync({ project, name: network.name }),
 			),
 		);
+		const deleted = settled.filter((result) => result.status === "fulfilled");
+		if (deleted.length > 0)
+			toast.add({
+				title: t`Deleted ${plural(deleted.length, { one: "# network", other: "# networks" })}`,
+				type: "success",
+			});
 		await refresh().finally(() => setDeleting(false));
 	};
 
