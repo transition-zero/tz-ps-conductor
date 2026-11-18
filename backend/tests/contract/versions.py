@@ -240,6 +240,7 @@ def test_restoring_the_current_version_answers_it_whatever_a_stale_if_match_says
     # Arrange
     read = network.version_id
     current = network.describe("For the 2030 run")
+    assert current != read
     count = len(network.list_version_ids())
 
     # Act

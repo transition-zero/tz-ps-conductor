@@ -156,10 +156,8 @@ def test_a_refusal_counts_every_series_in_the_way_and_lists_the_first_20(
     # Assert
     problem = _assert_problem(response, httpx.codes.CONFLICT, "timesteps-have-series")
     locations = [error["location"] for error in problem["errors"]]
-    assert len(set(locations)) == 20, locations
-    assert all(
-        location.startswith("Load.load_") and location.endswith(".p_set") for location in locations
-    ), locations
+    assert len(locations) == len(set(locations)) == 20, locations
+    assert set(locations) <= {f"Load.{name}.p_set" for name in names}, locations
     assert "25 input series" in problem["detail"]
 
 
