@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-composer/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { ReadFailed } from "@/features/networks/read-failed";
 import { tabLinks } from "@/features/shell/tab-links";
 import {
 	Card,
@@ -30,7 +29,6 @@ export function NetworkCard({
 	const buses = counts.buses ?? 0;
 	if (
 		buses === 0 &&
-		!types.isError &&
 		!types.data?.items.some((type) => type.url_token === "buses")
 	)
 		return null;
@@ -53,13 +51,7 @@ export function NetworkCard({
 				</CardAction>
 			</CardHeader>
 			<CardContent className="flex min-h-32 flex-col items-center justify-center gap-1 text-center">
-				{buses === 0 && types.isError ? (
-					<ReadFailed
-						error={types.error}
-						onRetry={() => void types.refetch()}
-						className="items-center"
-					/>
-				) : buses === 0 ? (
+				{buses === 0 ? (
 					<>
 						<p className="text-sm text-foreground">{t`No buses yet.`}</p>
 						<p className="text-sm text-muted-foreground">

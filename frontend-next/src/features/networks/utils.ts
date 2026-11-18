@@ -45,6 +45,9 @@ export function typeLabel(token: string): string {
 		loads: t`Loads`,
 		storage_units: t`Storage units`,
 		stores: t`Stores`,
+		nodes: t`Nodes`,
+		techs: t`Techs`,
+		tech_nodes: t`Tech nodes`,
 	};
 	return known[token] ?? tokenLabel(token);
 }

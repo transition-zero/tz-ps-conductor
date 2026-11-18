@@ -15,7 +15,6 @@ import {
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import type { ReactNode } from "react";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
-import { UNASSIGNED_PROJECT } from "@/features/networks/constants";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
 import {
@@ -75,17 +74,26 @@ function Row({
 	label,
 	value,
 	link,
+	muted = false,
 	className,
 }: {
 	icon: ReactNode;
 	label: ReactNode;
 	value: ReactNode;
 	link?: LinkOptions;
+	muted?: boolean;
 	className?: string;
 }) {
 	const body = (
 		<>
-			<span className={cn(ICON, "text-foreground")}>{icon}</span>
+			<span
+				className={cn(
+					ICON,
+					muted ? "text-muted-foreground" : "text-foreground",
+				)}
+			>
+				{icon}
+			</span>
 			<span className="shrink-0 text-foreground">{label}</span>{" "}
 			<span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end text-foreground-secondary tabular-nums">
 				{value}
@@ -118,8 +126,10 @@ function Stamp({ label }: { label: string }) {
 	return time === undefined ? (
 		<span className="truncate">{shown}</span>
 	) : (
-		<span className="truncate text-foreground">
-			{date} <span className="ms-1 text-muted-foreground">{time}</span>
+		<span className="truncate">
+			{date}
+			<span className="sr-only"> </span>
+			<span className="ms-2.5 text-muted-foreground">{time}</span>
 		</span>
 	);
 }
@@ -184,7 +194,6 @@ function ComponentRows({
 				<li>
 					<Link
 						{...links.components}
-						activeOptions={undefined}
 						className={cn(
 							ROW,
 							LINK_ROW,
@@ -435,7 +444,6 @@ export function NetworkFacts({
 	const first = timesteps[0];
 	const last = timesteps[timesteps.length - 1];
 	const copiedFrom = versions.data?.items[0]?.copied_from;
-	const icon = ROW_ICON;
 	const count = timesteps.length;
 
 	return (
@@ -447,20 +455,16 @@ export function NetworkFacts({
 			<ul aria-label={t`Facts`} className="mt-3 flex flex-col gap-0.5 px-1">
 				<li>
 					<Row
-						icon={<FolderOpen className={icon} />}
+						icon={<FolderOpen className={ROW_ICON} />}
 						label={t`Project`}
-						value={
-							<span className="truncate">
-								{project === UNASSIGNED_PROJECT ? t`Unassigned` : project}
-							</span>
-						}
+						value={<span className="truncate">{project}</span>}
 						link={{ to: "/projects/$project", params: { project } }}
 					/>
 				</li>
 				{copiedFrom && (
 					<li>
 						<Row
-							icon={<Copy className={icon} />}
+							icon={<Copy className={ROW_ICON} />}
 							label={t`Copied from`}
 							value={<span className="truncate">{copiedFrom.network}</span>}
 							link={{
@@ -478,8 +482,9 @@ export function NetworkFacts({
 				</li>
 				<li>
 					<Row
-						icon={<CalendarClock className={icon} />}
+						icon={<CalendarClock className={ROW_ICON} />}
 						label={t`Snapshots`}
+						muted={count === 0}
 						value={
 							count === 0 ? (
 								<span className="text-muted-foreground">{t`Not set`}</span>
@@ -493,14 +498,14 @@ export function NetworkFacts({
 					<>
 						<li>
 							<Row
-								icon={<ChevronFirst className={icon} />}
+								icon={<ChevronFirst className={ROW_ICON} />}
 								label={t`First snapshot`}
 								value={<Stamp label={first} />}
 							/>
 						</li>
 						<li>
 							<Row
-								icon={<ChevronLast className={icon} />}
+								icon={<ChevronLast className={ROW_ICON} />}
 								label={t`Last snapshot`}
 								value={<Stamp label={last} />}
 							/>
@@ -517,7 +522,7 @@ export function NetworkFacts({
 				</li>
 				<li>
 					<Row
-						icon={<Clock className={icon} />}
+						icon={<Clock className={ROW_ICON} />}
 						label={t`Last updated`}
 						value={relative(network.updated_at)}
 					/>

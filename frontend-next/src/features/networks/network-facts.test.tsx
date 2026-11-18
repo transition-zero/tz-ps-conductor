@@ -17,6 +17,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
@@ -306,7 +307,7 @@ test("the facts name the project, the version, the time axis and when the networ
 	expect(await fact("Copied from")).toBeUndefined();
 });
 
-test("a network in the unassigned project names it Unassigned", async () => {
+test("a network in the unassigned project names it as received, linked", async () => {
 	// Arrange
 	current = { ...current, project: "_unassigned" };
 
@@ -316,7 +317,9 @@ test("a network in the unassigned project names it Unassigned", async () => {
 	});
 
 	// Assert
-	expect(await fact("Project")).toHaveTextContent("Project Unassigned");
+	const project = await fact("Project");
+	expect(project).toHaveTextContent(/^Project _unassigned$/);
+	expect(linkOf(project)).toBe("/projects/_unassigned");
 });
 
 test("a copy names the network it was copied from, from its first version", async () => {
@@ -687,4 +690,75 @@ test("a network without buses draws no Network card until its framework's types 
 	// Assert
 	await panel();
 	expect(screen.queryByRole("link", { name: "Open map" })).toBeNull();
+});
+
+test("a network without buses whose framework's types fail to load has no Network card, and one error", async () => {
+	// Arrange
+	current = { ...current, component_counts: {} };
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw problem(503, "/problems/unavailable", "The registry is down.");
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await (await panel()).findByText("The registry is down."),
+	).toBeVisible();
+	expect(screen.getAllByText("The registry is down.")).toHaveLength(1);
+	expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
+	expect(screen.queryByRole("link", { name: "Open map" })).toBeNull();
+});
+
+test("a framework known to declare no buses keeps no Network card after a failed refresh of its types", async () => {
+	// Arrange
+	current = {
+		...current,
+		framework: "Calliope",
+		component_counts: { nodes: 5 },
+	};
+	types = ["nodes", "techs", "tech_nodes"];
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	expect(await components()).toContain("Nodes 5");
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw problem(503, "/problems/unavailable", "The registry is down.");
+		}),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getListFrameworkComponentTypesQueryKey("Calliope"),
+		}),
+	);
+
+	// Assert
+	expect(
+		queryClient.getQueryState(
+			getListFrameworkComponentTypesQueryKey("Calliope"),
+		)?.status,
+	).toBe("error");
+	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+	expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
+	expect(screen.queryByRole("link", { name: "Open map" })).toBeNull();
+});
+
+test("Last solve reads the run's state alone when its version is no longer listed", async () => {
+	// Arrange
+	versions = [version("v2", 2)];
+	runs = [run("succeeded", "v1")];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Last solve")).toHaveTextContent(
+			/^Last solve Succeeded$/,
+		),
+	);
 });
