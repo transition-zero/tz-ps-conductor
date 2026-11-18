@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { importNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import { importNetwork } from "@tz-ps-conductor/sdk/generated/imports/imports";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { nextNewName } from "#/features/forms/names";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { invalidateNetworkLists } from "#/features/networks/network-lists";

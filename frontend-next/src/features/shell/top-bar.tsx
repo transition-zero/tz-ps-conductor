@@ -19,7 +19,7 @@ export function TopBar() {
 			<div className="@container flex min-w-0 flex-1 items-center gap-2">
 				<Link
 					to="/"
-					aria-label={t`Composer`}
+					aria-label={t`Conductor`}
 					className="group/home flex shrink-0 items-center gap-2 rounded-sm pe-1 outline-none"
 				>
 					<span className="relative flex size-8 items-center justify-center rounded-sm transition-colors group-hover/home:bg-accent group-focus-visible/home:bg-accent">
@@ -34,7 +34,7 @@ export function TopBar() {
 						/>
 					</span>
 					{project === undefined && (
-						<span className="text-sm font-semibold">{t`Composer`}</span>
+						<span className="text-sm font-semibold">{t`Conductor`}</span>
 					)}
 				</Link>
 				{project !== undefined && (

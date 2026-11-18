@@ -1,5 +1,5 @@
-import type { NetworkCopy } from "@tz-ps-composer/sdk/generated/model/networkCopy";
-import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
+import type { NetworkCopy } from "@tz-ps-conductor/sdk/generated/model/networkCopy";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
@@ -7,13 +7,13 @@ import {
 	getGetNetworkVersionResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useMakeCopy } from "@/features/networks/use-make-copy";

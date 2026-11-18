@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 const { peerDependencies = {}, peerDependenciesMeta = {} } = JSON.parse(
 	readFileSync("package.json", "utf8"),
 );
-const entry = "'@tz-ps-composer/sdk@file:../frontend-sdk':";
+const entry = "'@tz-ps-conductor/sdk@file:../frontend-sdk':";
 const key = (name) => (name.startsWith("@") ? `'${name}'` : name);
 
 const expected = [];

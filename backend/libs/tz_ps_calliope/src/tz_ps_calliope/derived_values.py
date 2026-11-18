@@ -86,7 +86,7 @@ def _find_target(parameter_type: ParameterType) -> str | None:
 
 class ValueLookup:
     """A ``tz_ps_expressions.ValueLookup`` over a Calliope network: each component's
-    ``techs`` and ``nodes`` are where Composer places it, as Calliope's results are."""
+    ``techs`` and ``nodes`` are where Conductor places it, as Calliope's results are."""
 
     def __init__(self, network: NetworkModel) -> None:
         self._by_type: defaultdict[str, dict[str, ComponentModel]] = defaultdict(dict)

@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 data="${data:-$PWD/.context/postgres}"
 network=composer-net
 database=composer-db
-image=tz-ps-composer:postgresql
+image=tz-ps-conductor:postgresql
 # The test suite's embedded-postgres is 18, and from 18 the image keeps its files under
 # /var/lib/postgresql/<major>, so a mount at the older /var/lib/postgresql/data fails.
 postgres_image=postgres:18

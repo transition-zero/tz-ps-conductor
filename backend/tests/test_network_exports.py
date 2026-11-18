@@ -26,11 +26,11 @@ from tz_ps_runner import ExportFileRecord
 
 from tests.support.export_objects import write_export_objects
 from tests.support.waits import wait_until
-from tz_ps_composer import Network, NetworkNotSavedError, Project, UnknownExportFormatError
-from tz_ps_composer.dependencies import build_network_exports, get_config, get_object_store
-from tz_ps_composer.errors import ExportFinishedError
-from tz_ps_composer.export_space import EXPORT_PREFIX, ExportSpace
-from tz_ps_composer.network_exports import NetworkExports
+from tz_ps_conductor import Network, NetworkNotSavedError, Project, UnknownExportFormatError
+from tz_ps_conductor.dependencies import build_network_exports, get_config, get_object_store
+from tz_ps_conductor.errors import ExportFinishedError
+from tz_ps_conductor.export_space import EXPORT_PREFIX, ExportSpace
+from tz_ps_conductor.network_exports import NetworkExports
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "example_3.nc"
 _PYPSA_NETCDF = "pypsa-netcdf"

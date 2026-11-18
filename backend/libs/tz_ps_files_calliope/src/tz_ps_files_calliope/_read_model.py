@@ -121,7 +121,7 @@ def _remove_constraint_lookups(inputs: xr.Dataset, files: Mapping[str, Any]) -> 
 def _leave_out_undeclared_series(inputs: xr.Dataset, undeclared: list[str]) -> xr.Dataset:
     """A component's ``unmapped`` holds constants only, so an undeclared input that varies
     over timesteps cannot be kept. It is left out and each component that held it is told,
-    rather than refusing a file the rest of which Composer can represent."""
+    rather than refusing a file the rest of which Conductor can represent."""
     series = [name for name in undeclared if "timesteps" in inputs[name].dims]
     for name in series:
         for component_type, component_name in _list_holders(inputs[name]):
@@ -177,7 +177,7 @@ def _read_inputs(inputs: xr.Dataset, custom: Mapping[str, Any]) -> dict[str, pd.
 def _log_timestep_weights_left_out() -> None:
     logger.warning(
         "the timestep weights are not all 1, and are left out: Calliope %s weighs every "
-        "timestep of a model that is not clustered 1, and Composer refuses clustering",
+        "timestep of a model that is not clustered 1, and Conductor refuses clustering",
         read_registry_version(),
         extra=NetworkFileWarning.build_log_extra(
             "Global", GLOBAL_NAME, _TIMESTEP_WEIGHTS, value_left_out=True

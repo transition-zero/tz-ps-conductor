@@ -136,7 +136,7 @@ def _log_investment_period_weightings_left_out(dataset: xr.Dataset) -> None:
         if (counts.index == 1).all():
             continue
         logger.warning(
-            "The investment period weighting `%s` is left out, because Composer keeps no "
+            "The investment period weighting `%s` is left out, because Conductor keeps no "
             "investment periods. The file holds %s.",
             weighting,
             _build_weights_summary(counts),

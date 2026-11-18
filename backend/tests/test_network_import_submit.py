@@ -8,10 +8,10 @@ import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
 from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig, build_warehouse
 
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_config, get_import_staging_space, get_import_store
-from tz_ps_composer.import_staging import ImportStagingSpace
-from tz_ps_composer.network_imports import NetworkImports
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_config, get_import_staging_space, get_import_store
+from tz_ps_conductor.import_staging import ImportStagingSpace
+from tz_ps_conductor.network_imports import NetworkImports
 
 
 def test_a_request_refused_after_its_file_is_staged_leaves_no_file_staged(

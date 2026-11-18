@@ -1,4 +1,4 @@
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { captureDownloads } from "#/test/download";

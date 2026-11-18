@@ -12,8 +12,8 @@ from tz_ps_models import AttributeFailure, ComponentModel
 from tz_ps_models.values import CurvePoints
 from tz_ps_pypsa.models import Bus, Generator
 
-from tz_ps_composer import ComponentHandle
-from tz_ps_composer.network import Network
+from tz_ps_conductor import ComponentHandle
+from tz_ps_conductor.network import Network
 
 
 def test_each_merged_method_type_checks_in_both_forms() -> None:
@@ -82,7 +82,7 @@ def test_a_handle_of_a_subclass_is_accepted_as_a_handle_of_the_base() -> None:
 
 
 def test_attribute_failure_is_imported_from_tz_ps_models_only() -> None:
-    import tz_ps_composer.errors
+    import tz_ps_conductor.errors
 
     assert AttributeFailure.__module__ == "tz_ps_models.errors"
-    assert not hasattr(tz_ps_composer.errors, "AttributeFailure")
+    assert not hasattr(tz_ps_conductor.errors, "AttributeFailure")

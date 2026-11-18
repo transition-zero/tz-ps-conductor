@@ -10,20 +10,20 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, notFound, useNavigate } from "@tanstack/react-router";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getGetNetworkOutputSeriesIndexQueryOptions,
 	getGetNetworkSeriesIndexSuspenseQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeSuspenseQueryOptions,
 	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import { overlayRows } from "#/features/components/draft/draft";

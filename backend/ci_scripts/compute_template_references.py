@@ -5,7 +5,7 @@ its weightings set on `n.snapshot_weightings`, and solved with HiGHS and its own
 options. Every value the template records is computed again under the key it is recorded
 under, from PyPSA 1.4.0's `n.statistics` with `round=0` and `drop_zero=False`, weighted per
 decision 6 of `docs/specs/2026-11-06-snapshot-weightings-design.md`. Nothing here uses
-Composer.
+Conductor.
 
     uv run python -m ci_scripts.compute_template_references          # print them
     uv run python -m ci_scripts.compute_template_references --check  # compare with the recorded

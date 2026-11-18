@@ -96,14 +96,14 @@ class Framework(Protocol):
 
     @classmethod
     def register_unsupported(cls, name: str) -> Framework:
-        """Register a generic framework under ``name``, for one Composer does not support.
+        """Register a generic framework under ``name``, for one Conductor does not support.
 
         A registered name is answered as it stands, without a warning.
         """
         if cls.is_registered(name):
             return cls.get(name)
         warnings.warn(
-            f"framework {name!r} is not supported by Composer: its networks hold generic "
+            f"framework {name!r} is not supported by Conductor: its networks hold generic "
             "components, with no kind or capability checks",
             UnsupportedFrameworkWarning,
             stacklevel=2,
@@ -441,7 +441,7 @@ class _EveryAttribute(frozenset[str]):
 
 
 class UnsupportedFramework(ComponentModelFramework):
-    """A framework Composer does not support. It declares no series capability, so any
+    """A framework Conductor does not support. It declares no series capability, so any
     attribute may hold a series."""
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:

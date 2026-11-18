@@ -1,13 +1,13 @@
-import { apiUrl } from "@tz-ps-composer/sdk/client";
+import { apiUrl } from "@tz-ps-conductor/sdk/client";
 import {
 	cancelExport,
 	exportNetwork,
 	getExport,
 	getGetExportFileUrl,
-} from "@tz-ps-composer/sdk/generated/exports/exports";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkExport } from "@tz-ps-composer/sdk/generated/model/networkExport";
-import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
+} from "@tz-ps-conductor/sdk/generated/exports/exports";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
 import { toast } from "sonner";
 import {
 	problemSlug,

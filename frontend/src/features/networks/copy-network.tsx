@@ -1,11 +1,11 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getListNetworksQueryKey,
 	useCopyNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { nameInUse, nextNewName } from "#/features/forms/names";

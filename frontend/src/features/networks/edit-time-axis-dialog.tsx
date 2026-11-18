@@ -4,16 +4,16 @@ import {
 	WarningIcon,
 } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSeriesIndex } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndex";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSeriesIndex } from "@tz-ps-conductor/sdk/generated/model/networkSeriesIndex";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkSeriesIndexQueryKey,
 	getGetNetworkSeriesIndexQueryOptions,
 	useSliceNetworkTimesteps,
 	useWriteNetworkTimesteps,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useState } from "react";
 import { toast } from "sonner";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";

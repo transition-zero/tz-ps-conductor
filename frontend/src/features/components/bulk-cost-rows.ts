@@ -1,4 +1,4 @@
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import { finiteIn } from "#/features/costs/cost-calculator-helper";
 import type { BulkRow } from "#/features/costs/cost-calculator-panel";
 import type { DraftRow } from "./draft/draft";

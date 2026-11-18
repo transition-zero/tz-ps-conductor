@@ -4,9 +4,9 @@ import {
 	getGetCapabilitiesQueryKey,
 	getGetCapabilitiesQueryOptions,
 	getGetCapabilitiesSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
-import type { Capabilities } from "@tz-ps-composer/sdk/generated/model/capabilities";
-import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
+} from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model/capabilities";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
 import { fetchFresh } from "#/lib/fetch-fresh";
 
 export function capabilitiesQueryOptions() {

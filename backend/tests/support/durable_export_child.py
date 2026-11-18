@@ -30,8 +30,8 @@ from tz_ps_models import ExportOutcome, ExportStatus
 from tz_ps_ports import SolverDependencies
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
-from tz_ps_composer import NetworkExports, Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import NetworkExports, Project
+from tz_ps_conductor.dependencies import (
     build_network_exports,
     build_object_store,
     get_config,

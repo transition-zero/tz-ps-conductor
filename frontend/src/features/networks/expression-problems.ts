@@ -1,7 +1,7 @@
-import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
-import type { ConstraintQuantity } from "@tz-ps-composer/sdk/generated/model/constraintQuantity";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { ProblemSeverity } from "@tz-ps-composer/sdk/generated/model/problemSeverity";
+import type { ConstraintCheckProblem } from "@tz-ps-conductor/sdk/generated/model/constraintCheckProblem";
+import type { ConstraintQuantity } from "@tz-ps-conductor/sdk/generated/model/constraintQuantity";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { ProblemSeverity } from "@tz-ps-conductor/sdk/generated/model/problemSeverity";
 import { useMemo } from "react";
 import type { Range } from "#/lib/expressions/expression-text";
 import { underlined, utf16Range } from "#/lib/expressions/position";

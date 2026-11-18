@@ -1,5 +1,5 @@
 {
-  "name": "@tz-ps-composer/sdk",
+  "name": "@tz-ps-conductor/sdk",
   "private": true,
   "type": "module",
   "engines": {

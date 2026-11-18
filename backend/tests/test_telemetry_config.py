@@ -6,7 +6,7 @@ from pydantic import HttpUrl, ValidationError
 from tests.support.telemetry_endpoints import (
     MALFORMED_ENDPOINT_WITH_CREDENTIALS,
 )
-from tz_ps_composer.telemetry import TelemetryConfig
+from tz_ps_conductor.telemetry import TelemetryConfig
 
 
 def test_no_section_leaves_telemetry_off() -> None:

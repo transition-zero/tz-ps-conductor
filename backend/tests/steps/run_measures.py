@@ -21,9 +21,9 @@ from tests.steps.api_client import (
     post,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_config, get_object_store, get_runner
-from tz_ps_composer.measures_backfill import MeasuresBackfill
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_config, get_object_store, get_runner
+from tz_ps_conductor.measures_backfill import MeasuresBackfill
 
 TWO_BUS_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Bus", "name": "north"},

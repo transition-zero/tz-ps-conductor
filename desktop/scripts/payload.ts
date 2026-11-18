@@ -147,7 +147,7 @@ export interface PayloadOptions {
 	readonly work: string;
 }
 
-/** Builds `output/python`, the standalone Python with Composer installed. */
+/** Builds `output/python`, the standalone Python with Conductor installed. */
 export async function buildPayload(options: PayloadOptions): Promise<void> {
 	const { version, backend, output, work } = options;
 	const key = `${process.platform}-${process.arch}`;

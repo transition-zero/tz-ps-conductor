@@ -37,15 +37,15 @@ from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
 from tests.conftest import StubFramework
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 
 def _example_1() -> Network:

@@ -2,11 +2,11 @@ import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import {
 	getListProjectsQueryKey,
 	useCreateProject,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useState } from "react";
 import { nextNewName } from "@/features/forms/names";
 import { allProjectsQueryOptions } from "@/features/projects/utils";
