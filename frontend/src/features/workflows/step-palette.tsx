@@ -26,10 +26,7 @@ export function StepPalette({
 	const { data } = useQuery(stepListQueryOptions());
 	const steps = data?.items ?? [];
 	return (
-		<section
-			aria-label="Steps"
-			className="flex max-h-80 flex-col gap-4 overflow-y-auto pr-1"
-		>
+		<section aria-label="Steps" className="flex flex-col gap-4">
 			{groupSteps(steps.filter((step) => step.is_editable)).map((group) => (
 				<StepGroupList
 					key={group.name}
