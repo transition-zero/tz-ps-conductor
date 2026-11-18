@@ -165,9 +165,13 @@ def _parse_edit(edit: str) -> HandleEdit:
                 "set curve",
                 {found["attribute"]: parse_value(found["value"]) for found in curves if found},
             )
-        values = [_SET.fullmatch(part) for part in written]
+        values = {part: _SET.fullmatch(part) for part in written}
+        unread = [part for part, found in values.items() if found is None]
+        if unread:
+            raise ValueError(f"no handle edit sets {unread[0]!r}")
         return HandleEdit(
-            "set", {found["attribute"]: parse_value(found["value"]) for found in values if found}
+            "set",
+            {found["attribute"]: parse_value(found["value"]) for found in values.values() if found},
         )
     if edit.startswith("clears the "):
         return HandleEdit(
