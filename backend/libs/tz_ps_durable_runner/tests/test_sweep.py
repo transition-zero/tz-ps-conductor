@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 from dbos import DBOS, SetEnqueueOptions, SetWorkflowID, WorkflowStatusString
-from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse import ImportStore, StorageConfig, build_import_store
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
@@ -40,6 +39,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_testing.dbos_tables import move_workflow_to_another_executor
 
 RUN = "run-1"
 _TIMEOUT_SECONDS = 30.0
@@ -397,15 +397,6 @@ def test_an_import_the_sweep_cannot_settle_leaves_the_rest_swept(
     assert imports.get(refused).outcome is None
 
 
-def _move_to_another_executor(workflows_url: str, workflow_id: str) -> None:
-    """As if another process, live or stopped, ran the workflow."""
-    with create_engine(workflows_url).begin() as connection:
-        connection.execute(
-            text("UPDATE workflow_status SET executor_id = 'another' WHERE workflow_uuid = :id"),
-            {"id": workflow_id},
-        )
-
-
 def test_a_job_whose_workflow_another_executor_runs_is_left_alone(
     store: SqliteRunStore,
     runtime_for: Callable[..., DurableRuntime],
@@ -424,7 +415,7 @@ def test_a_job_whose_workflow_another_executor_runs_is_left_alone(
         assert work.started.wait(timeout=_TIMEOUT_SECONDS)
         workflow_id = store.get_job(job_id).workflow_id
         assert workflow_id is not None
-        _move_to_another_executor(build_workflows_url, workflow_id)
+        move_workflow_to_another_executor(build_workflows_url, workflow_id)
 
         # Act
         stranded = mark_stranded_jobs_failed(store, RecordingCompletion(store))
@@ -445,7 +436,7 @@ def test_an_import_whose_workflow_another_executor_runs_is_left_alone(
     assert import_steps.started.wait(timeout=_TIMEOUT_SECONDS)
     workflow_id = imports.get(import_id).workflow_id
     assert workflow_id is not None
-    _move_to_another_executor(build_workflows_url, workflow_id)
+    move_workflow_to_another_executor(build_workflows_url, workflow_id)
 
     # Act
     submitted = submit_stranded_imports(imports, import_steps)

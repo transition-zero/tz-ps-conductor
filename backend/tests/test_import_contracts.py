@@ -394,6 +394,70 @@ def test_the_sdk_import_scan_finds_an_sdk_import(tmp_path: Path) -> None:
     ]
 
 
+# The warehouse library owns SQLAlchemy: it holds every engine, statement and migration.
+# The test support builds the test databases with it. import-linter reads a root package
+# alone, and never a `tests/` directory, so this scan is what holds the rule.
+_SQLALCHEMY_IMPORTERS = {
+    "libs/tz_ps_datawarehouse": "owns every engine, statement and migration",
+    "libs/tz_ps_testing": "builds the test databases, and runs the DBOS system-table queries",
+    "tests/steps/run_details.py": (
+        "writes runs at warehouse migration 0003, which no shipped code can write"
+    ),
+}
+
+
+def _list_scanned_roots() -> list[Path]:
+    backend = _PYPROJECT.parent
+    members = sorted(path.parent for path in (backend / "libs").glob("*/pyproject.toml"))
+    roots = [backend / "src", backend / "tests"]
+    roots += [member / folder for member in members for folder in ("src", "tests")]
+    return [root for root in roots if root.is_dir()]
+
+
+def _find_sqlalchemy_imports(root: Path) -> list[str]:
+    found = []
+    for path in sorted(root.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                if name == "sqlalchemy" or name.startswith("sqlalchemy."):
+                    found.append(f"{path}:{node.lineno}: {name}")
+    return found
+
+
+def test_only_the_listed_files_import_sqlalchemy() -> None:
+    backend = _PYPROJECT.parent
+    roots = _list_scanned_roots()
+    assert backend / "libs" / "tz_ps_durable_runner" / "tests" in roots
+    allowed = [backend / entry for entry in _SQLALCHEMY_IMPORTERS]
+    assert all(path.exists() for path in allowed), allowed
+
+    found = [hit for root in roots for hit in _find_sqlalchemy_imports(root)]
+
+    assert found, roots
+    assert [hit for hit in found if not hit.startswith(tuple(str(p) for p in allowed))] == []
+
+
+def test_the_sqlalchemy_scan_finds_a_sqlalchemy_import(tmp_path: Path) -> None:
+    (tmp_path / "module.py").write_text(
+        "from sqlalchemy import text\n"
+        "import sqlalchemy.ext.asyncio\n"
+        "from sqlalchemy_utils import nothing\n"
+        "import sqlite3\n",
+        encoding="utf-8",
+    )
+
+    assert [hit.split(": ", 1)[1] for hit in _find_sqlalchemy_imports(tmp_path)] == [
+        "sqlalchemy",
+        "sqlalchemy.ext.asyncio",
+    ]
+
+
 def _find_private_imports(source: Path) -> list[str]:
     found: list[str] = []
     for path in sorted(source.rglob("*.py")):
