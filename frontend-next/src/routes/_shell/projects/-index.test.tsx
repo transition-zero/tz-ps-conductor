@@ -152,6 +152,9 @@ test("a failed read shows the server's detail, and Retry shows the cards once it
 	// Assert
 	await waitFor(() => expect(cardNames()).toEqual(["p1", "p2"]));
 	expect(screen.queryByText("Could not load projects")).toBeNull();
+	expect(
+		screen.getByRole("searchbox", { name: "Search projects" }),
+	).toHaveFocus();
 });
 
 test("typing a search waits, then shows the first page of matches and drops the page", async () => {
@@ -231,6 +234,37 @@ test("a search that matches nothing says so, and Clear search shows every projec
 	expect(await screen.findByText("1–48 of 50")).toBeVisible();
 	expect(router.state.location.search).toEqual({});
 	expect(box).toHaveValue("");
+	expect(box).toHaveFocus();
+});
+
+test("a further key in a search that matches nothing keeps saying so while it loads", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/projects?search=zzz" });
+	expect(await screen.findByText("No projects found")).toBeVisible();
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let asked = false;
+	server.use(
+		getListProjectsMockHandler(async () => {
+			asked = true;
+			await held;
+			return { items: [], total: 0, limit: 48, offset: 0 };
+		}),
+	);
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search projects" }),
+		"z",
+	);
+
+	// Assert
+	await waitFor(() => expect(asked).toBe(true));
+	expect(document.querySelector("[data-slot=skeleton]")).toBeNull();
+	expect(screen.getByText("No projects found")).toBeVisible();
+	answer();
 });
 
 test("the _unassigned card reads _unassigned, and the server's refusal to delete it shows in the dialog", async () => {
@@ -833,6 +867,22 @@ test("Clear selection clears the ticks and keeps keyboard focus in the table", a
 
 	// Assert
 	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+	expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
+});
+
+test("new rows that clear the ticks move keyboard focus from the bar to the table", async () => {
+	// Arrange
+	const { router } = await openTable();
+	await tickRow("p1");
+	act(() => screen.getByRole("button", { name: "Delete…" }).focus());
+
+	// Act
+	await router.navigate({ to: "/projects", search: { page: 2 } });
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
+	);
 	expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
 });
 

@@ -103,6 +103,7 @@ export function ProjectsPage() {
 		void navigate({
 			search: (prev) => ({ ...prev, search: undefined, page: undefined }),
 		});
+		searchBox.current?.focus();
 	};
 
 	const newProject = (
@@ -120,7 +121,13 @@ export function ProjectsPage() {
 				title={t`Could not load projects`}
 				description={problemOf(error)?.detail ?? t`Try again.`}
 			>
-				<Button variant="outline" onClick={() => void refetch()}>
+				<Button
+					variant="outline"
+					onClick={() => {
+						searchBox.current?.focus();
+						void refetch();
+					}}
+				>
 					{t`Retry`}
 				</Button>
 			</ProjectsEmpty>
@@ -128,7 +135,7 @@ export function ProjectsPage() {
 	} else if (
 		!data ||
 		(data.items.length === 0 &&
-			(isPlaceholderData ||
+			((isPlaceholderData && (data.total > 0 || !search)) ||
 				(data.total > 0 && (deleting > 0 || fetchStatus !== "idle"))))
 	) {
 		body = (
@@ -140,10 +147,8 @@ export function ProjectsPage() {
 		);
 	} else if (
 		data.items.length === 0 &&
-		deleting === 0 &&
-		fetchStatus === "idle" &&
-		page > Math.ceil(data.total / PROJECTS_PAGE_SIZE) &&
-		data.total > 0
+		data.total > 0 &&
+		page > Math.ceil(data.total / PROJECTS_PAGE_SIZE)
 	) {
 		const last = Math.ceil(data.total / PROJECTS_PAGE_SIZE);
 		body = (

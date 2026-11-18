@@ -200,8 +200,10 @@ export function ProjectsTable({
 				ref={grid}
 				onSelectionChange={(rows) => {
 					setTicked(rows);
-					if (rows.length === 0)
-						setConfirming((prev) => ({ ...prev, open: false }));
+					if (rows.length > 0) return;
+					if (document.activeElement?.closest("[role=toolbar]"))
+						grid.current?.focus();
+					setConfirming((prev) => ({ ...prev, open: false }));
 				}}
 				aria-label={t`Projects`}
 				columns={columns}
