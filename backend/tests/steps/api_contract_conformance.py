@@ -456,3 +456,12 @@ def _(conformance_context: ConformanceContext) -> None:
     assert set(_schema(contract, "ComponentTypeDisplay")["required"]) == set(
         _schema(served, "ComponentTypeDisplay")["required"]
     )
+    for name in ("glyph", "rank", "visibility"):
+        assert _build_display_property_shape(contract, name) == _build_display_property_shape(
+            served, name
+        ), name
+
+
+def _build_display_property_shape(spec: dict[str, Any], name: str) -> dict[str, Any]:
+    schema = _resolve(spec, _schema(spec, "ComponentTypeDisplay")["properties"][name]) or {}
+    return {key: schema.get(key) for key in ("type", "enum", "format")}

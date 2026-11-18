@@ -970,8 +970,8 @@ class ComponentTypeDisplay(BaseModel):
     visibility: TypeVisibility
 
 
-# A framework that says nothing is listed as before display existed: every type, in
-# url_token order.
+# Rank 0 for every type keeps them in url_token order, because the client's sort is
+# stable.
 _UNDESCRIBED_DISPLAY = ComponentTypeDisplay(
     glyph=TypeGlyph.GENERIC, rank=0, visibility=TypeVisibility.ALWAYS
 )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from tz_ps_models import TypeGlyph, TypeVisibility
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
+from tz_ps_pypsa.registry.type_display import DISPLAY_BY_URL_TOKEN
 
 
 def test_every_entry_is_scoped_to_pypsa() -> None:
@@ -31,8 +32,12 @@ def test_energy_is_counted_by_the_generators_weighting_pypsa_declares() -> None:
 def test_each_type_is_drawn_ordered_and_listed_as_the_overview_lists_it() -> None:
     # Act
     displays = {
-        ct.url_token: (ct.display.glyph, ct.display.rank, ct.display.visibility)
-        for ct in PyPSAFramework().component_types
+        component_type.url_token: (
+            component_type.display.glyph,
+            component_type.display.rank,
+            component_type.display.visibility,
+        )
+        for component_type in PyPSAFramework().component_types
     }
 
     # Assert
@@ -53,3 +58,11 @@ def test_each_type_is_drawn_ordered_and_listed_as_the_overview_lists_it() -> Non
         "line_types": (TypeGlyph.STANDARD_TYPE, 140, TypeVisibility.ON_EXPAND),
         "transformer_types": (TypeGlyph.STANDARD_TYPE, 150, TypeVisibility.ON_EXPAND),
     }
+
+
+def test_the_display_table_names_every_pypsa_type_and_no_other() -> None:
+    # Act
+    url_tokens = {component_type.url_token for component_type in PyPSAFramework().component_types}
+
+    # Assert
+    assert DISPLAY_BY_URL_TOKEN.keys() == url_tokens

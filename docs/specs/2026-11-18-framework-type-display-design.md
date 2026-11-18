@@ -19,7 +19,7 @@ A hand-kept table per framework, beside its registry, as `default_fields.py` and
 | --- | --- | --- |
 | `glyph` | `TypeGlyph` | Which drawing the frontend shows. |
 | `rank` | integer | Where the type sits in a list; ascending. |
-| `visibility` | `always` \| `when_present` \| `on_expand` | `always`: listed even at 0. `when_present`: listed when the network holds one. `on_expand`: listed only after Show all types. |
+| `visibility` | `TypeVisibility`: `always` \| `when_present` \| `on_expand` | `always`: listed even at 0. `when_present`: listed when the network holds one. `on_expand`: listed only after Show all types. |
 
 `TypeGlyph`: `node`, `line`, `link`, `transformer`, `generator`, `load`, `storage_unit`, `store`, `carrier`, `constraint`, `shape`, `standard_type`, `shunt`, `process`, `technology`, `generic`.
 
@@ -43,7 +43,7 @@ A hand-kept table per framework, beside its registry, as `default_fields.py` and
 | line_types | standard_type | 140 | on_expand |
 | transformer_types | standard_type | 150 | on_expand |
 
-This reproduces the Overview's rows as they are today.
+The collapsed rows are the Overview's rows as they are today. The expanded tail now follows the ranks, rather than the order it had before (owner's choice).
 
 ### Calliope
 
@@ -56,7 +56,7 @@ This reproduces the Overview's rows as they are today.
 
 ## Contract
 
-`ComponentTypeSummary` and `ComponentTypeDescription` gain a required `display` (new `ComponentTypeDisplay` schema and `TypeGlyph` enum). The list stays in `url_token` order, as documented; a client sorts by `display.rank`. The conformance feature checks it; the SDK is regenerated.
+`ComponentTypeSummary` and `ComponentTypeDescription` gain a required `display` (new `ComponentTypeDisplay` schema, `TypeGlyph` enum and `TypeVisibility` enum). The list stays in `url_token` order, as documented; a client sorts by `display.rank`. The conformance feature checks it; the SDK is regenerated.
 
 ## Frontend
 

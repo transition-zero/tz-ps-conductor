@@ -30,10 +30,13 @@ test("every glyph key draws its own shape in its own colour", () => {
 	);
 });
 
-test("a glyph key the frontend does not know draws the generic glyph", () => {
-	// Act
-	const unknown = drawing("windmill");
+test.each(["windmill", "constructor", "toString", "__proto__"])(
+	"a glyph key the frontend does not know, %s, draws the generic glyph",
+	(glyph) => {
+		// Act
+		const unknown = drawing(glyph);
 
-	// Assert
-	expect(unknown).toEqual(drawing("generic"));
-});
+		// Assert
+		expect(unknown).toEqual(drawing("generic"));
+	},
+);

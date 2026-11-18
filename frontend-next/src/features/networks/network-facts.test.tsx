@@ -65,7 +65,6 @@ function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
 }
 
-// Each framework's display, as the backend's type_display tables give it.
 const DISPLAYS: Record<string, ComponentTypeDisplay> = {
 	buses: { glyph: "node", rank: 10, visibility: "always" },
 	lines: { glyph: "line", rank: 20, visibility: "always" },
