@@ -207,6 +207,29 @@ def _flatten(series: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _read_text(context: LifecycleContext) -> str:
+    assert context.response is not None, "no request has been sent"
+    return context.response.content.decode("utf-8")
+
+
+@then(parsers.parse('the answer is a CSV attachment named "{file_name}"'))
+def _(lifecycle_context: LifecycleContext, file_name: str) -> None:
+    response = lifecycle_context.response
+    assert response is not None, "no request has been sent"
+    assert response.headers["content-type"].split(";")[0] == "text/csv"
+    assert response.headers["content-disposition"] == f'attachment; filename="{file_name}"'
+
+
+@then(parsers.parse('the file\'s header is "{header}"'))
+def _(lifecycle_context: LifecycleContext, header: str) -> None:
+    assert _read_text(lifecycle_context).split("\r\n")[0] == header
+
+
+@then(parsers.parse('the file\'s rows are "{rows}"'))
+def _(lifecycle_context: LifecycleContext, rows: str) -> None:
+    assert _read_text(lifecycle_context).split("\r\n")[1:] == rows.split(", ")
+
+
 @then("every page answers 200 and names the network's current version, in its body and its ETag")
 def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext) -> None:
     current = _current_version(lifecycle_context)
