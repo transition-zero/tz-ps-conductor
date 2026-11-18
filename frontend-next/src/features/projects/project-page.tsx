@@ -44,7 +44,7 @@ export function ProjectPage() {
 		() =>
 			data?.items
 				.map(networkRow)
-				.sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
+				.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
 		[data],
 	);
 	const matches = useMemo(() => {
@@ -59,8 +59,9 @@ export function ProjectPage() {
 			: { colId: sort, direction: "asc" }
 		: null;
 
+	const failed = error && !data;
 	let body: ReactNode;
-	if (error && !data) {
+	if (failed) {
 		body = (
 			<EmptyState
 				icon={<CircleAlertIcon />}
@@ -120,7 +121,7 @@ export function ProjectPage() {
 							onDeleted={() => navigate({ to: "/projects" })}
 						/>
 					)}
-					{rows?.length !== 0 && (
+					{!failed && rows?.length !== 0 && (
 						<SearchBox
 							kind="networks"
 							search={search}

@@ -52,7 +52,6 @@ interface DataGridProps<TRow> {
 	sort?: DataGridSort | null;
 	sortOnClient?: boolean;
 	onSortChange?: (sort: DataGridSort | null) => void;
-	// Shown under the header when there are no rows; `empty` replaces the whole grid.
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
 	ref?: Ref<DataGridHandle>;

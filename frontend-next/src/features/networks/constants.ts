@@ -11,6 +11,6 @@ export const NETWORKS_SORTS = [
 	"lines",
 	"generators",
 	"snapshot_count",
-	"last-solve",
+	"last_solve",
 	"updated_at",
 ].flatMap((column) => [column, `-${column}`]);

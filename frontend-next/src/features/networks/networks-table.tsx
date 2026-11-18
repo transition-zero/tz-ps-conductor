@@ -29,7 +29,6 @@ const SOLVE_RANK: Record<NetworkSummaryStatus, number> = {
 	not_run: 2,
 };
 
-// Not run sorts last whichever way the column runs.
 function bySolve(
 	a: NetworkSummary,
 	b: NetworkSummary,
@@ -44,6 +43,7 @@ function bySolve(
 }
 
 const byName = (a: string, b: string) => a.localeCompare(b);
+const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
 
 const networkId = (network: NetworkSummary) =>
 	`${network.project}/${network.name}`;
@@ -165,7 +165,7 @@ export function NetworksTable({
 			{
 				...PLAIN,
 				...up,
-				colId: "last-solve",
+				colId: "last_solve",
 				headerName: t`Last solve`,
 				width: 140,
 				valueGetter: ({ data }) => data,
@@ -176,6 +176,7 @@ export function NetworksTable({
 				...PLAIN,
 				...down,
 				field: "updated_at",
+				comparator: byTime,
 				headerName: t`Updated`,
 				width: 150,
 				cellRenderer: UpdatedCell,

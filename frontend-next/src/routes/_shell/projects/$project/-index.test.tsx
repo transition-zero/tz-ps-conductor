@@ -1,5 +1,11 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import {
+	getGetImportMockHandler,
+	getGetImportResponseMock,
+	getImportNetworkMockHandler,
+} from "@tz-ps-conductor/sdk/generated/imports/imports.msw";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getGetNetworkResponseMock,
@@ -17,9 +23,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -72,7 +79,10 @@ beforeEach(() => {
 		getGetProjectMockHandler(({ params }) => {
 			const found = projects.find((p) => p.name === params.project);
 			if (!found) throw problem(404, "No such project.");
-			return found;
+			return {
+				...found,
+				network_count: networks.filter((n) => n.project === found.name).length,
+			};
 		}),
 		getListNetworksMockHandler(({ params }) => {
 			if (!projects.some((p) => p.name === params.project))
@@ -150,15 +160,34 @@ test("Last solve sorts succeeded before the rest, with not run last either way",
 		network("bad", 1, { status: "infeasible" }),
 		network("good", 2, { status: "succeeded" }),
 	];
-	await openPage();
+	const { router } = await openPage();
 
 	// Act
 	await clickHeader("Last solve");
 
 	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["good", "bad", "never"]));
+	expect(router.state.location.search).toEqual({ sort: "last_solve" });
 	await clickHeader("Last solve");
 	await waitFor(() => expect(rowNames()).toEqual(["bad", "good", "never"]));
+});
+
+test("rows and Updated order by time, whether or not a second has a fraction", async () => {
+	// Arrange
+	networks = [
+		network("whole", 0, { updated_at: "2026-11-18T13:10:00Z" }),
+		network("half", 0, { updated_at: "2026-11-18T13:10:00.500000Z" }),
+	];
+	await openPage();
+	await waitFor(() => expect(rowNames()).toEqual(["half", "whole"]));
+
+	// Act
+	await clickHeader("Updated");
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toEqual(["half", "whole"]));
+	await clickHeader("Updated");
+	await waitFor(() => expect(rowNames()).toEqual(["whole", "half"]));
 });
 
 test("a sort in the address orders the rows when the page opens", async () => {
@@ -385,7 +414,7 @@ test("an unknown project shows Not found", async () => {
 	expect(await screen.findByText("Page not found")).toBeVisible();
 });
 
-test("a failed read of the networks shows the server's detail in place of the table", async () => {
+test("a failed read of the networks shows the server's detail in place of the table, with no search", async () => {
 	// Arrange
 	server.use(
 		getListNetworksMockHandler(() => {
@@ -399,6 +428,9 @@ test("a failed read of the networks shows the server's detail in place of the ta
 	// Assert
 	expect(await screen.findByText("The warehouse is locked.")).toBeVisible();
 	expect(screen.queryByRole("grid", { name: "Networks" })).toBeNull();
+	expect(
+		screen.queryByRole("searchbox", { name: "Search networks" }),
+	).toBeNull();
 });
 
 test("an empty project offers Import and Blank bare, with no search", async () => {
@@ -459,5 +491,132 @@ test("New network opens a blank network with this project chosen", async () => {
 		expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
 			"Aurelia",
 		),
+	);
+});
+
+const available = {
+	is_available: true,
+	reason: "configured",
+	detail: "",
+} as const;
+
+function anImport(overrides: Partial<NetworkImport>): NetworkImport {
+	return getGetImportResponseMock({
+		id: "imp-1",
+		project: "Aurelia",
+		name: "scigrid-de",
+		framework: "pypsa",
+		file_name: "scigrid-de.nc",
+		status: "queued",
+		phase: null,
+		started_at: null,
+		finished_at: null,
+		error: null,
+		failure_reason: null,
+		network: null,
+		warnings: [],
+		dropped_warnings: 0,
+		...overrides,
+	});
+}
+
+async function chooseFile(dialog: ReturnType<typeof within>) {
+	const file = document.querySelector<HTMLInputElement>('input[type="file"]');
+	if (!file) throw new Error("No file input");
+	await userEvent.upload(file, new File(["netcdf"], "scigrid-de.nc"));
+	await waitFor(() =>
+		expect(dialog.getByRole("combobox", { name: "Project" })).toBeEnabled(),
+	);
+}
+
+test("a network imported into an empty project goes with it when the project is deleted", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	networks = [];
+	let current = anImport({});
+	let deleted: string | undefined;
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: available,
+			run_measures: available,
+			network_files: {
+				...available,
+				formats: [
+					{
+						format: "pypsa-netcdf",
+						framework: "PyPSA",
+						title: "PyPSA NetCDF",
+						file_extension: ".nc",
+						can_import: true,
+						can_export: true,
+					},
+				],
+			},
+		}),
+		getImportNetworkMockHandler(() => current),
+		getGetImportMockHandler(() => current),
+		getDeleteProjectMockHandler(({ request }) => {
+			deleted = new URL(request.url).search;
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Import a network" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import a network" }),
+	);
+	await chooseFile(dialog);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Continue in background" }),
+	);
+	networks = [network("scigrid-de", 0)];
+	current = anImport({ status: "succeeded", network: networks[0] });
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	expect(await screen.findByText("Imported scigrid-de")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Actions for Aurelia" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project…" }),
+	);
+	const confirm = within(
+		await screen.findByRole("dialog", { name: "Delete Aurelia?" }),
+	);
+	await userEvent.type(
+		confirm.getByRole("textbox", { name: "Type Aurelia to confirm" }),
+		"Aurelia",
+	);
+	await userEvent.click(confirm.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(deleted).toBe("?cascade=true"));
+});
+
+test("Import from New network's menu opens with this project chosen", async () => {
+	// Arrange
+	await openPage();
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to make a network" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import a network" }),
+	);
+	await chooseFile(dialog);
+	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+		"Aurelia",
 	);
 });
