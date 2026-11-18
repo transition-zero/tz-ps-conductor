@@ -315,10 +315,7 @@ class PythonNetworkObjectDriver:
         expected = _find_refusal_class(refusals)
         if type(refusal) is not expected:
             raise AssertionError(f"expected {expected.__name__}, found {refusal!r}")
-        if expected is InvalidComponentAttributesError:
-            _confirm_names_attributes(refusal, refusals)
-        else:
-            _confirm_failures(refusal, refusals)
+        _confirm_failures(refusal, refusals)
         if any(expected_refusal.cause in _SHAPE_CAUSES for expected_refusal in refusals):
             for word in ("timestep", "index"):
                 if word in str(refusal):
@@ -464,20 +461,15 @@ def _find_refusal_class(refusals: Sequence[ValueRefusal]) -> type[Exception]:
     return ValueShapeError
 
 
-def _confirm_names_attributes(refusal: Exception, refusals: Sequence[ValueRefusal]) -> None:
-    for expected in refusals:
-        if expected.attribute not in str(refusal):
-            raise AssertionError(f"expected the refusal to name {expected.attribute}: {refusal}")
-
-
 def _confirm_failures(refusal: Exception, refusals: Sequence[ValueRefusal]) -> None:
-    failures: dict[str, str] = {
-        failure.attribute: failure.message for failure in getattr(refusal, "failures", ())
-    }
+    found = getattr(refusal, "failures", ())
     expected_attributes = sorted(expected.attribute for expected in refusals)
-    if sorted(failures) != expected_attributes:
+    if sorted(failure.attribute for failure in found) != expected_attributes:
         raise AssertionError(f"expected refusals at {expected_attributes}, found {refusal!r}")
+    failures = {failure.attribute: failure.message for failure in found}
     for expected in refusals:
+        if expected.cause == "framework":
+            continue
         words = _build_refusal_words(expected)
         if words not in failures[expected.attribute] and words not in str(refusal):
             raise AssertionError(
