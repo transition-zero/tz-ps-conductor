@@ -4,6 +4,7 @@ export type {
 } from "@/components/data-grid/columns";
 export {
 	DataGrid,
+	type DataGridHandle,
 	type DataGridSort,
 } from "@/components/data-grid/data-grid";
 export {

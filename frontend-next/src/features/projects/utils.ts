@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { ListProjectsSort } from "@tz-ps-composer/sdk/generated/model/listProjectsSort";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import {
 	getListProjectsQueryKey,
@@ -22,12 +23,16 @@ export const allProjectsQueryOptions = () =>
 		},
 	});
 
-export type ProjectsSearch = { search?: string; page?: number };
+export type ProjectsSearch = {
+	search?: string;
+	sort?: ListProjectsSort;
+	page?: number;
+};
 
 export function validateProjectsSearch(
 	search: Record<string, unknown>,
 ): ProjectsSearch {
-	const { search: text, page } = search;
+	const { search: text, sort, page } = search;
 	return {
 		search:
 			typeof text === "string" ||
@@ -36,6 +41,7 @@ export function validateProjectsSearch(
 			text === null
 				? String(text).trim() || undefined
 				: undefined,
+		sort: Object.values(ListProjectsSort).find((value) => value === sort),
 		page:
 			typeof page === "number" && Number.isInteger(page) && page > 1
 				? page

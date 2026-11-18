@@ -7,7 +7,10 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { useProjectsView } from "@/features/projects/use-projects-view";
 import {
+	act,
 	fireEvent,
 	renderWithRouter,
 	screen,
@@ -51,9 +54,18 @@ beforeEach(() => {
 			const search = params.get("search")?.toLowerCase() ?? "";
 			const offset = Number(params.get("offset") ?? 0);
 			const limit = Number(params.get("limit") ?? 50);
-			const matches = projects.filter((p) =>
-				p.name.toLowerCase().includes(search),
-			);
+			const sort = params.get("sort") ?? "name";
+			const key = sort.replace(/^-/, "") as keyof Project;
+			const sign = sort.startsWith("-") ? -1 : 1;
+			const matches = projects
+				.filter((p) => p.name.toLowerCase().includes(search))
+				.sort(
+					(a, b) =>
+						sign *
+						String(a[key]).localeCompare(String(b[key]), "en", {
+							numeric: true,
+						}),
+				);
 			return {
 				items: matches.slice(offset, offset + limit),
 				total: matches.length,
@@ -145,8 +157,8 @@ test("typing a search waits, then shows the first page of matches and drops the 
 	// Arrange
 	projects = [
 		...projects,
-		project("Wind farms"),
-		project("offshore WIND"),
+		project("Wind farms", 1),
+		project("offshore WIND", 2),
 		project("solar"),
 	];
 	const { router } = await renderWithRouter({
@@ -385,4 +397,433 @@ test("a key typed while the search is being written to the address is kept", asy
 		expect(router.state.location.search).toEqual({ search: "win" }),
 	);
 	expect(box).toHaveValue("win");
+});
+
+const columnHeaders = () =>
+	screen
+		.getAllByRole("columnheader")
+		.map((header) => header.textContent?.trim());
+
+const clickHeader = (name: string) =>
+	userEvent.click(
+		within(
+			screen.getByRole("columnheader", { name: new RegExp(`^${name}`) }),
+		).getByText(name),
+	);
+
+test("choosing Table shows Name, Description, Networks and Updated, with a ⋯ per row", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/projects" });
+	await screen.findByText("1–48 of 50");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Table" }));
+
+	// Assert
+	await screen.findByRole("grid", { name: "Projects" });
+	expect(columnHeaders()).toEqual([
+		"",
+		"Name",
+		"Description",
+		"Networks",
+		"Updated",
+		"",
+	]);
+	expect(
+		screen.getByRole("button", { name: "Actions for p1" }),
+	).toBeInTheDocument();
+});
+
+test("a table chosen in an earlier visit opens as a table", async () => {
+	// Arrange
+	localStorage.setItem(
+		"composer:projects-view",
+		JSON.stringify({ state: { view: "table" }, version: 0 }),
+	);
+	await act(() => useProjectsView.persist.rehydrate());
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		await screen.findByRole("grid", { name: "Projects" }),
+	).toBeInTheDocument();
+});
+
+test("Networks sorts most first, then fewest, then back to newest updated", async () => {
+	// Arrange
+	projects = [
+		{ ...project("small", 5), network_count: 1 },
+		{ ...project("big", 9), network_count: 8 },
+		{ ...project("mid", 1), network_count: 4 },
+	];
+	useProjectsView.setState({ view: "table" });
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+	await screen.findByRole("grid", { name: "Projects" });
+	const order = () =>
+		screen
+			.getAllByRole("row")
+			.slice(1)
+			.sort(
+				(a, b) =>
+					Number(a.getAttribute("aria-rowindex")) -
+					Number(b.getAttribute("aria-rowindex")),
+			)
+			.map((row) => row.getAttribute("row-id"));
+
+	// Act
+	await clickHeader("Networks");
+
+	// Assert
+	await waitFor(() => expect(order()).toEqual(["big", "mid", "small"]));
+	expect(router.state.location.search).toEqual({ sort: "-network_count" });
+	expect(
+		screen.getByRole("columnheader", { name: /^Networks/ }),
+	).toHaveAttribute("aria-sort", "descending");
+
+	await clickHeader("Networks");
+	await waitFor(() => expect(order()).toEqual(["small", "mid", "big"]));
+	expect(router.state.location.search).toEqual({ sort: "network_count" });
+
+	await clickHeader("Networks");
+	await waitFor(() => expect(order()).toEqual(["mid", "small", "big"]));
+	expect(router.state.location.search).toEqual({});
+	expect(
+		screen.getByRole("columnheader", { name: /^Networks/ }),
+	).toHaveAttribute("aria-sort", "none");
+});
+
+test("Name sorts A to Z, and the cards keep that order", async () => {
+	// Arrange
+	projects = [project("Zeta"), project("alpha", 9), project("Mid", 5)];
+	useProjectsView.setState({ view: "table" });
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+	await screen.findByRole("grid", { name: "Projects" });
+
+	// Act
+	await clickHeader("Name");
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ sort: "name" }),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Cards" }));
+
+	// Assert
+	await waitFor(() => expect(cardNames()).toEqual(["alpha", "Mid", "Zeta"]));
+	expect(router.state.location.search).toEqual({ sort: "name" });
+	expect(requests.at(-1)?.get("sort")).toBe("name");
+});
+
+test("a project without a description has a blank Description cell", async () => {
+	// Arrange
+	projects = [
+		{ ...project("bare"), description: "" },
+		{ ...project("told"), description: "Least-cost pathway to 2040" },
+	];
+	useProjectsView.setState({ view: "table" });
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("told", "description")),
+	).toHaveTextContent("Least-cost pathway to 2040");
+	expect(
+		screen.getByTestId(gridTestId.cell("bare", "description")),
+	).toHaveTextContent(/^$/);
+	expect(
+		screen.getByTestId(gridTestId.cell("told", "description")).firstChild,
+	).toHaveAttribute("title", "Least-cost pathway to 2040");
+});
+
+test("a row opens its project, and a new order starts at the first page", async () => {
+	// Arrange
+	useProjectsView.setState({ view: "table" });
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects?page=2",
+	});
+	await screen.findByRole("grid", { name: "Projects" });
+
+	// Act
+	await clickHeader("Name");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ sort: "name" }),
+	);
+	expect(requests.at(-1)?.get("offset")).toBe("0");
+	await userEvent.click(
+		await screen.findByTestId(gridTestId.cell("p10", "description")),
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/p10"),
+	);
+});
+
+test("a stored view this page does not know shows the cards, with Cards pressed", async () => {
+	// Arrange
+	localStorage.setItem(
+		"composer:projects-view",
+		JSON.stringify({ state: { view: "list" }, version: 0 }),
+	);
+	await act(() => useProjectsView.persist.rehydrate());
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(await screen.findByText("1–48 of 50")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Cards" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(screen.getByRole("group", { name: "View" })).toBeVisible();
+});
+
+async function tickRow(name: string) {
+	const id = gridTestId.selectionColumnCheckbox(name);
+	await waitFor(() => expect(screen.getAllByTestId(id)).toHaveLength(1));
+	await userEvent.click(screen.getByTestId(id));
+}
+
+const rowNames = () =>
+	screen
+		.getAllByRole("row")
+		.slice(1)
+		.sort(
+			(a, b) =>
+				Number(a.getAttribute("aria-rowindex")) -
+				Number(b.getAttribute("aria-rowindex")),
+		)
+		.map((row) => row.getAttribute("row-id"));
+
+function holdDeletes(refused: Record<string, number> = {}) {
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const deleted: string[] = [];
+	server.use(
+		http.delete("*/projects/:project", async ({ params, request }) => {
+			await held;
+			const name = String(params.project);
+			const status = refused[name];
+			if (status) return problem(status, `${name} is in use.`);
+			deleted.push(`${name}?${new URL(request.url).searchParams}`);
+			projects = projects.filter((p) => p.name !== name);
+			return new HttpResponse(null, { status: 204 });
+		}),
+	);
+	return { release, deleted };
+}
+
+async function openTable(location = "/projects") {
+	useProjectsView.setState({ view: "table" });
+	const rendered = await renderWithRouter({ initialLocation: location });
+	await screen.findByRole("grid", { name: "Projects" });
+	return rendered;
+}
+
+test("ticking two rows shows the bar with Delete…, and Esc clears them", async () => {
+	// Arrange
+	await openTable();
+	await tickRow("p1");
+	await tickRow("p2");
+	const bar = screen.getByRole("toolbar", { name: "Selected" });
+	expect(bar).toHaveTextContent("2 selected");
+	expect(within(bar).getByRole("button", { name: "Delete…" })).toBeVisible();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("p1")),
+	).not.toBeChecked();
+});
+
+test("ticks are dropped by a new page, a new search and a switch to cards", async () => {
+	// Arrange
+	await openTable();
+	await tickRow("p1");
+	await tickRow("p2");
+
+	// Act
+	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
+
+	// Assert
+	await screen.findByText("49–50 of 50");
+	await waitFor(() =>
+		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
+	);
+	await tickRow("p49");
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search projects" }),
+		"p4",
+	);
+	await waitFor(() =>
+		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
+	);
+	await waitFor(() => expect(rowNames()).toContain("p40"));
+	await tickRow("p4");
+	await userEvent.click(screen.getByRole("button", { name: "Cards" }));
+	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+});
+
+test("the dialog lists the projects with their networks and counts them", async () => {
+	// Arrange
+	projects = [
+		{ ...project("gb"), network_count: 4 },
+		{ ...project("vn", 6), network_count: 8 },
+	];
+	await openTable();
+	await tickRow("gb");
+	await tickRow("vn");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete 2 projects" }),
+	);
+	expect(
+		dialog.getAllByRole("listitem").map((item) => item.textContent),
+	).toEqual(["gb4 networks", "vn8 networks"]);
+	expect(
+		screen.getByRole("dialog", { name: "Delete 2 projects" }),
+	).toHaveAccessibleDescription(
+		"Their 12 networks are deleted with them, with every version. This cannot be undone.",
+	);
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus(),
+	);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(screen.getByRole("toolbar", { name: "Selected" })).toHaveTextContent(
+		"2 selected",
+	);
+});
+
+test("deleting three takes them off at once, and the one the server refuses comes back with a toast", async () => {
+	// Arrange
+	projects = [
+		{ ...project("a", 1), network_count: 2 },
+		{ ...project("b", 2), network_count: 0 },
+		{ ...project("c", 3), network_count: 1 },
+		project("d", 4),
+	];
+	const { release, deleted } = holdDeletes({ b: 500 });
+	await openTable();
+	for (const name of ["a", "b", "c"]) await tickRow(name);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 3 projects",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toEqual(["d"]));
+	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+	await waitFor(() =>
+		expect(document.activeElement?.closest("[role=grid]")).not.toBeNull(),
+	);
+	release();
+	await waitFor(() => expect(rowNames()).toEqual(["b", "d"]));
+	expect(deleted.sort()).toEqual(["a?cascade=true", "c?cascade=true"]);
+	expect(screen.getByText("Could not delete b: b is in use.")).toBeVisible();
+	expect(screen.getAllByText(/^Could not delete/)).toHaveLength(1);
+});
+
+test("deleting every project on the last page moves to the new last page", async () => {
+	// Arrange
+	projects = Array.from({ length: 98 }, (_, i) => project(`p${i + 1}`, i));
+	const { release } = holdDeletes();
+	const { router } = await openTable("/projects?page=3");
+	await screen.findByText("97–98 of 98");
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 projects",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	release();
+
+	// Assert
+	expect(await screen.findByText("49–96 of 96")).toBeVisible();
+	expect(router.state.location.search).toEqual({ page: 2 });
+});
+
+test("a refusal that settles first does not bring back a project still being deleted", async () => {
+	// Arrange
+	projects = [project("a", 1), project("b", 2), project("c", 3)];
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.delete("*/projects/b", () => problem(500, "b is in use.")),
+		http.delete("*/projects/a", async () => {
+			await held;
+			projects = projects.filter((p) => p.name !== "a");
+			return new HttpResponse(null, { status: 204 });
+		}),
+	);
+	await openTable();
+	await tickRow("a");
+	await tickRow("b");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 projects",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Could not delete b: b is in use."),
+	).toBeVisible();
+	await waitFor(() => expect(rowNames()).toEqual(["c"]));
+	const reads = requests.length;
+	release();
+	await waitFor(() => expect(rowNames()).toEqual(["b", "c"]));
+	expect(requests.length).toBe(reads + 1);
+});
+
+test("a first click on Updated, the order already shown, still clears the ticks", async () => {
+	// Arrange
+	await openTable();
+	await tickRow("p1");
+
+	// Act
+	await clickHeader("Updated");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
+	);
+});
+
+test("Clear selection clears the ticks and keeps keyboard focus in the table", async () => {
+	// Arrange
+	await openTable();
+	await tickRow("p1");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Clear selection" }),
+	);
+
+	// Assert
+	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+	expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
 });
