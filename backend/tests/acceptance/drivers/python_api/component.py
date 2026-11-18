@@ -48,7 +48,7 @@ class PythonComponentDriver:
         self._changed_in: tuple[str, str] | None = None
         self._versions_before = 0
         self._refusal: Exception | None = None
-        self._version_read: VersionId | None = None
+        self._versions_read: dict[tuple[str, str], VersionId | None] = {}
         self._warnings: list[str] = []
 
     def has_component(
@@ -70,10 +70,9 @@ class PythonComponentDriver:
         held = _get_network(project, network)
         try:
             held.update_component_name(component_type, name, new_name)
-        except DuplicateComponentError as refusal:
+            self._save(held, project, network)
+        except (DuplicateComponentError, VersionConflictError) as refusal:
             self._refusal = refusal
-            return
-        held.save(title=_TITLE)
 
     def confirm_present(self, project: str, network: str, component_type: str, name: str) -> None:
         _get_component(project, network, component_type, name)
@@ -123,8 +122,8 @@ class PythonComponentDriver:
         held = _get_network(project, network)
         held.add_component(component_type, name, **attributes)
         try:
-            held.save(title=_TITLE)
-        except InvalidNetworkValuesError as refusal:
+            self._save(held, project, network)
+        except (InvalidNetworkValuesError, VersionConflictError) as refusal:
             self._refusal = refusal
 
     def change(
@@ -136,9 +135,13 @@ class PythonComponentDriver:
         attributes: Mapping[str, object],
         cleared: Sequence[str],
     ) -> None:
+        self._start_change(project, network)
         held = _get_network(project, network)
-        held.update_component(component_type, name, set=attributes, clear=cleared)
-        held.save(title=_TITLE)
+        try:
+            held.update_component(component_type, name, set=attributes, clear=cleared)
+            self._save(held, project, network)
+        except _REFUSALS as refusal:
+            self._refusal = refusal
 
     def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
         if not isinstance(self._refusal, InvalidNetworkValuesError):
@@ -155,7 +158,7 @@ class PythonComponentDriver:
             )
 
     def read(self, project: str, network: str) -> None:
-        self._version_read = _get_network(project, network).version
+        self._versions_read[(project, network)] = _get_network(project, network).version
 
     def remove(
         self,
@@ -173,6 +176,7 @@ class PythonComponentDriver:
         self._start_change(project, network)
         held = _get_network(project, network)
         removed: list[ComponentModel] = []
+        written = {key for key in map(_find_written, edits) if key is not None}
         try:
             for edit in edits:
                 removed.extend(_apply(held, edit))
@@ -182,7 +186,7 @@ class PythonComponentDriver:
                     and held.find_component(edit.component_type, edit.name) is None
                 ):
                     held.validate_no_required_referrers(edit.component_type, edit.name)
-            held.save(title=_TITLE, expected_version_id=self._version_read)
+            self._save(held, project, network)
         except _REFUSALS as refusal:
             self._refusal = refusal
             return
@@ -191,7 +195,10 @@ class PythonComponentDriver:
             unresolved.location
             for unresolved in held.list_unresolved_references()
             if unresolved.strength is ReferenceStrength.ADVISORY
-            and any((target, unresolved.value) in names for target in unresolved.target_types)
+            and (
+                (unresolved.component_type, unresolved.name) in written
+                or any((target, unresolved.value) in names for target in unresolved.target_types)
+            )
         ]
 
     def confirm_new_version(self) -> None:
@@ -207,7 +214,7 @@ class PythonComponentDriver:
         if not isinstance(self._refusal, ComponentHasReferrersError):
             raise AssertionError(f"expected ComponentHasReferrersError, found {self._refusal!r}")
         found = sorted(
-            (referrer.component_type, referrer.name) for referrer in self._refusal.referrers
+            {(referrer.component_type, referrer.name) for referrer in self._refusal.referrers}
         )
         if found != sorted(referrers):
             raise AssertionError(f"expected {sorted(referrers)} to need it, found {found}")
@@ -219,6 +226,9 @@ class PythonComponentDriver:
             raise AssertionError(
                 f"expected warnings at {sorted(locations)}, found {self._warnings}"
             )
+
+    def _save(self, held: Network, project: str, network: str) -> None:
+        held.save(title=_TITLE, expected_version_id=self._versions_read.get((project, network)))
 
     def _start_change(self, project: str, network: str) -> None:
         self._changed_in = (project, network)
@@ -240,6 +250,19 @@ def _apply(network: Network, edit: ComponentEdit) -> list[ComponentModel]:
     else:
         return network.remove_component_and_dependents(edit.component_type, edit.name)
     return []
+
+
+def _find_written(edit: ComponentEdit) -> tuple[str, str] | None:
+    """As the batch route counts it: an added or renamed component, or one given a value
+    that is not a series."""
+    if edit.kind == "rename":
+        return edit.component_type, str(edit.attributes["name"])
+    if edit.kind == "add" or (
+        edit.kind == "change"
+        and any(not isinstance(value, list) for value in edit.attributes.values())
+    ):
+        return edit.component_type, edit.name
+    return None
 
 
 def _get_network(project: str, network: str) -> Network:

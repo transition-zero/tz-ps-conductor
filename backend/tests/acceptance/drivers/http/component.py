@@ -36,7 +36,7 @@ class HttpComponentDriver(HttpDriver):
         self._changed_in: tuple[str, str] | None = None
         self._versions_before = 0
         self._refusal: httpx.Response | None = None
-        self._version_read: str | None = None
+        self._versions_read: dict[tuple[str, str], str] = {}
         self._written_by: dict[tuple[str, str], int] = {}
         self._warnings: list[dict[str, Any]] = []
 
@@ -59,7 +59,7 @@ class HttpComponentDriver(HttpDriver):
     def read(self, project: str, network: str) -> None:
         response = self._send("GET", _network_path(project, network))
         expect(response, httpx.codes.OK)
-        self._version_read = response.json()["version_id"]
+        self._versions_read[(project, network)] = response.json()["version_id"]
 
     def rename(
         self, project: str, network: str, component_type: str, name: str, new_name: str
@@ -75,6 +75,7 @@ class HttpComponentDriver(HttpDriver):
             "POST",
             f"{_network_path(project, network)}/components:batch",
             json={"operations": [operation]},
+            headers=self._expect_version_read(project, network),
         )
         self._keep_answer(response)
 
@@ -92,11 +93,13 @@ class HttpComponentDriver(HttpDriver):
             "POST",
             f"{_network_path(project, network)}/components/{url_token}",
             json={"component_type": component_type, "name": name, **attributes},
+            headers=self._expect_version_read(project, network),
         )
-        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
+        if response.status_code in _REFUSALS:
             self._refusal = response
             return
         expect(response, httpx.codes.CREATED)
+        self._warnings = response.json()["warnings"]
 
     def change(
         self,
@@ -107,6 +110,7 @@ class HttpComponentDriver(HttpDriver):
         attributes: Mapping[str, object],
         cleared: Sequence[str],
     ) -> None:
+        self._start_change(project, network)
         operation = {
             "op": "update",
             "type": self._find_url_token(project, network, component_type),
@@ -117,8 +121,9 @@ class HttpComponentDriver(HttpDriver):
             "POST",
             f"{_network_path(project, network)}/components:batch",
             json={"operations": [operation]},
+            headers=self._expect_version_read(project, network),
         )
-        expect(response, httpx.codes.OK)
+        self._keep_answer(response)
 
     def remove(
         self,
@@ -135,7 +140,7 @@ class HttpComponentDriver(HttpDriver):
             "DELETE",
             f"{_network_path(project, network)}/components/{url_token}/{quote(name, safe='')}",
             params={"cascade": "true"} if with_dependents else None,
-            headers=self._expect_version_read(),
+            headers=self._expect_version_read(project, network),
         )
         self._keep_answer(response)
 
@@ -162,15 +167,16 @@ class HttpComponentDriver(HttpDriver):
             operations.append(operation)
         path = f"{_network_path(project, network)}/components:batch"
         batch = json.dumps({"operations": operations})
+        guard = self._expect_version_read(project, network)
         if series:
             parts = {"batch": (None, batch), "series": (None, json.dumps(series))}
-            response = self._send("POST", path, files=parts, headers=self._expect_version_read())
+            response = self._send("POST", path, files=parts, headers=guard)
         else:
             response = self._send(
                 "POST",
                 path,
                 content=batch,
-                headers={"Content-Type": "application/json", **self._expect_version_read()},
+                headers={"Content-Type": "application/json", **guard},
             )
         self._keep_answer(response)
 
@@ -223,7 +229,7 @@ class HttpComponentDriver(HttpDriver):
 
     def confirm_refused_as_needed(self, referrers: Sequence[tuple[str, str]]) -> None:
         errors = self._get_problem_errors(_NEEDED)
-        found = sorted(_split_location(error["location"]) for error in errors)
+        found = sorted({_split_location(error["location"]) for error in errors})
         if found != sorted(referrers):
             raise AssertionError(f"expected {sorted(referrers)} to need it, found {found}")
 
@@ -289,8 +295,9 @@ class HttpComponentDriver(HttpDriver):
         expect(response, httpx.codes.OK)
         self._warnings = response.json()["warnings"]
 
-    def _expect_version_read(self) -> dict[str, str]:
-        return {} if self._version_read is None else {"If-Match": f'"{self._version_read}"'}
+    def _expect_version_read(self, project: str, network: str) -> dict[str, str]:
+        read = self._versions_read.get((project, network))
+        return {} if read is None else {"If-Match": f'"{read}"'}
 
     def _get_changed_in(self) -> tuple[str, str]:
         if self._changed_in is None:

@@ -84,7 +84,16 @@ Feature: Editing several components in one change
     When the modeller plans to change generator "gas" to a marginal_cost of 30
     And the modeller saves the planned edits as one change
     Then the edits are refused because the network changed since it was read
+    And the edits make no new version of the network
     And generator "gas" has a marginal_cost of 50
+
+  Scenario: A generator added with a carrier the network does not hold is added, with a warning
+    Given a project with an empty network
+    And the network holds bus "b"
+    When the modeller plans to add generator "g" on bus "b" with a carrier of "wind"
+    And the modeller saves the planned edits as one change
+    Then the network holds generator "g"
+    And the edits warn that the carrier of generator "g" names nothing
 
   Scenario: A removal with what needs it does not take a component an earlier edit moved away
     Given a project with an empty network
@@ -119,6 +128,7 @@ Feature: Editing several components in one change
     And the modeller plans to add generator "g" on bus "nowhere"
     And the modeller saves the planned edits as one change
     Then the edits are refused because generator "g" names bus "nowhere", which the network does not hold
+    And the edits make no new version of the network
     And the network holds bus "zone_1"
     And the network holds load "demand"
 

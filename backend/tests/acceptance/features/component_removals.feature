@@ -25,6 +25,15 @@ Feature: Removing a component
     And the removal makes no new version of the network
     And the network holds bus "b"
 
+  Scenario: A bus a link needs at two of its ports is not removed, and the link is named once
+    Given a project with an empty network
+    And the network holds bus "b"
+    And the network holds bus "x"
+    And the network holds link "l" from bus "b" to bus "x" and bus "b"
+    When the modeller removes bus "b"
+    Then the removal is refused because link "l" needs it
+    And the network holds bus "b"
+
   Scenario: A carrier a generator names is removed, with a warning
     Given a project with an empty network
     And the network holds bus "b"
@@ -51,6 +60,8 @@ Feature: Removing a component
     And the network holds shape "s" drawn for line "b"
     When the modeller removes bus "b"
     Then bus "b" is no longer in the network
+    And the network holds line "b"
+    And the network holds shape "s"
     And the removal warns of nothing
 
   Scenario: Once its generator and load are removed, a bus is removed

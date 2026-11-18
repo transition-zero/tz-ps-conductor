@@ -435,7 +435,7 @@ class ComponentDriver(Protocol):
         name: str,
         attributes: Mapping[str, object],
     ) -> None:
-        """A refusal is kept for ``confirm_refused_as_unresolved``, not raised."""
+        """A refusal is kept, not raised."""
         ...
 
     def change(
@@ -447,7 +447,8 @@ class ComponentDriver(Protocol):
         attributes: Mapping[str, object],
         cleared: Sequence[str],
     ) -> None:
-        """Sets ``attributes`` and clears the attributes ``cleared`` names."""
+        """Sets ``attributes`` and clears the attributes ``cleared`` names. A refusal is kept,
+        not raised."""
         ...
 
     def remove(
