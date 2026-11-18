@@ -16,12 +16,18 @@ import {
 	type WebPreferences,
 } from "electron";
 import electronUpdater from "electron-updater";
-import { saveMovedConfigFile } from "./config-document.ts";
+import {
+	DEFAULT_ROOT,
+	expandHome,
+	FORMER_DEFAULT_ROOT,
+	saveMovedConfigFile,
+} from "./config-document.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
 import { ProductTips, readUserpilotToken } from "./product-tips.ts";
-import { readSettings } from "./settings.ts";
+import { migrateDefaultRoot } from "./root-move.ts";
+import { findBackendProgram, readSettings } from "./settings.ts";
 import { SettingsController } from "./settings-window/controller.ts";
 import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
 import {
@@ -147,15 +153,31 @@ function stopBeforeStart(
 }
 
 function run(): void {
+	const installation = {
+		resourcesPath: process.resourcesPath,
+		home: homedir(),
+		platform: process.platform,
+	};
+	const migration = migrateDefaultRoot(
+		findBackendProgram(process.env, installation),
+		process.env,
+		installation.home,
+	);
+	if (migration === "in-use") {
+		refuseOldRootInUse();
+		return;
+	}
+	if (migration instanceof Error) {
+		// The backend tries again at its first config read.
+		console.error(`The old storage folder was not moved: ${migration.message}`);
+	}
 	try {
 		saveMovedConfigFile(process.env, homedir());
 	} catch (error) {
 		console.error(`The config file was not saved: ${(error as Error).message}`);
 	}
 	const settings = readSettings(process.env, {
-		resourcesPath: process.resourcesPath,
-		home: homedir(),
-		platform: process.platform,
+		...installation,
 		loginPath: pathCache(
 			path.join(app.getPath("userData"), LOGIN_PATH_FILE),
 			app.getVersion(),
@@ -708,6 +730,24 @@ function run(): void {
 		if (app.isPackaged || github !== undefined) {
 			updates.start();
 		}
+	});
+}
+
+function refuseOldRootInUse(): void {
+	const old = expandHome(FORMER_DEFAULT_ROOT, homedir());
+	const message = "Conductor is already running";
+	const detail = `Another Conductor is using ${old}, so it could not be moved to ${expandHome(DEFAULT_ROOT, homedir())}.\n\nClose the other Conductor, then open this one again.`;
+	console.error(`${message}: ${detail}`);
+	void app.whenReady().then(async () => {
+		await dialog.showMessageBox({
+			type: "error",
+			message,
+			detail,
+			buttons: ["Quit"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		app.quit();
 	});
 }
 

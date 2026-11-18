@@ -1,0 +1,305 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pytest_bdd import given, parsers, then, when
+from tz_ps_app.__main__ import build_parser, configure_run
+from tz_ps_datawarehouse import StorageConfig
+from tz_ps_durable_runner import DurableConfig
+
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
+from tz_ps_conductor.dependencies import (
+    ENV_VAR,
+    LOG_DIRECTORY,
+    LOG_FILENAME,
+    clear_dependencies,
+    get_config,
+    get_persistence,
+)
+from tz_ps_conductor.errors import StorageRootInUseError
+
+_OLD_ROOT = "tz-ps-composer"
+_NEW_ROOT = "tz-ps-conductor"
+_KEPT_FILE = Path("objects") / "kept"
+_ROOT_LOCK_CHILD = Path(__file__).resolve().parents[1] / "support" / "root_lock_child.py"
+_HOLDERS = {"from before the rename": "old", "of this version": "new"}
+
+
+class _StoppedBeforeRename(BaseException):
+    """Stands in for the process dying, so nothing the move catches can swallow it."""
+
+
+@dataclass
+class RootMoveContext:
+    home: Path
+    storage: StorageConfig | None = None
+    refusal: StorageRootInUseError | None = None
+    stopped: bool = False
+    children: list[subprocess.Popen[str]] = field(default_factory=list)
+    pipe: int | None = None
+
+    @property
+    def old_root(self) -> Path:
+        return self.home / _OLD_ROOT
+
+    @property
+    def new_root(self) -> Path:
+        return self.home / _NEW_ROOT
+
+    @property
+    def other_root(self) -> Path:
+        return self.home / "elsewhere"
+
+
+@pytest.fixture
+def root_move_context(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[RootMoveContext]:
+    # Set first so that the undo removes what configure_run writes into os.environ.
+    monkeypatch.setenv(ENV_VAR, "{}")
+    monkeypatch.delenv(ENV_VAR)
+    context = RootMoveContext(isolated_home)
+    yield context
+    if context.pipe is not None:
+        os.close(context.pipe)
+    for child in context.children:
+        child.kill()
+        child.wait(timeout=TIMEOUT_SECONDS)
+
+
+def _write_root(root: Path, document: dict[str, Any]) -> None:
+    root.mkdir()
+    (root / "config.json").write_text(json.dumps(document), encoding="utf-8")
+    (root / _KEPT_FILE).parent.mkdir()
+    (root / _KEPT_FILE).write_text(root.name, encoding="utf-8")
+
+
+def _read_config_file(root: Path) -> dict[str, Any]:
+    document: dict[str, Any] = json.loads((root / "config.json").read_text(encoding="utf-8"))
+    return document
+
+
+def _start_migrator(context: RootMoveContext) -> subprocess.Popen[str]:
+    env = {**os.environ, "HOME": str(context.home), "USERPROFILE": str(context.home)}
+    env.pop(ENV_VAR, None)
+    child = subprocess.Popen(
+        [sys.executable, "-m", "tz_ps_app", "migrate-root"],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    context.children.append(child)
+    return child
+
+
+def _start_reading(stream: Any) -> list[str]:
+    lines: list[str] = []
+    threading.Thread(target=lambda: lines.extend(stream), daemon=True).start()
+    return lines
+
+
+@given(parsers.parse("an old root whose config file sets {solves:d} solves at once"))
+def _(root_move_context: RootMoveContext, solves: int) -> None:
+    _write_root(root_move_context.old_root, {"durable": {"worker_concurrency": solves}})
+
+
+@given(parsers.parse("a new root whose config file sets {solves:d} solves at once"))
+def _(root_move_context: RootMoveContext, solves: int) -> None:
+    _write_root(root_move_context.new_root, {"durable": {"worker_concurrency": solves}})
+
+
+@given("an old root whose config file names it as the storage root")
+def _(root_move_context: RootMoveContext) -> None:
+    _write_root(
+        root_move_context.old_root,
+        {"storage": {"root_path": f"~/{_OLD_ROOT}"}, "durable": {"worker_concurrency": 3}},
+    )
+
+
+@given("an old root whose config file the test writes only once a reader opens it")
+def _(root_move_context: RootMoveContext) -> None:
+    if sys.platform == "win32":
+        pytest.skip("the config file is a named pipe, which Windows has no path for")
+    _write_root(root_move_context.old_root, {})
+    (root_move_context.old_root / "config.json").unlink()
+    os.mkfifo(root_move_context.old_root / "config.json")
+
+
+@given(parsers.parse("a backend {holder} holds the old root"))
+def _(root_move_context: RootMoveContext, holder: str) -> None:
+    child = subprocess.Popen(
+        [sys.executable, str(_ROOT_LOCK_CHILD), _HOLDERS[holder], str(root_move_context.old_root)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    root_move_context.children.append(child)
+    assert child.stdout is not None
+    lines = _start_reading(child.stdout)
+    wait_until(lambda: bool(lines), "the holder's status line")
+    assert lines[0].strip() == "held"
+
+
+@given("the config variable names another root")
+def _(root_move_context: RootMoveContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    storage = {"root_path": str(root_move_context.other_root)}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+
+
+@given("the --root flag names another root")
+def _(root_move_context: RootMoveContext) -> None:
+    configure_run(build_parser(), root=root_move_context.other_root)
+
+
+@given("a start that stops between rewriting the config file and renaming the root")
+def _(root_move_context: RootMoveContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    rename = Path.rename
+
+    def _stop_once(path: Path, target: Any) -> Path:
+        if not root_move_context.stopped:
+            root_move_context.stopped = True
+            raise _StoppedBeforeRename
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", _stop_once)
+
+
+@when("the config is first read")
+@when("the config is read by the next start")
+def _(root_move_context: RootMoveContext) -> None:
+    clear_dependencies()
+    try:
+        root_move_context.storage = get_config(StorageConfig)
+    except StorageRootInUseError as exc:
+        root_move_context.refusal = exc
+    except _StoppedBeforeRename:
+        pass
+
+
+@when("a migrator starts and opens the old root's config file")
+def _(root_move_context: RootMoveContext) -> None:
+    _start_migrator(root_move_context)
+    pipe = root_move_context.old_root / "config.json"
+
+    def _is_opened() -> bool:
+        try:
+            root_move_context.pipe = os.open(pipe, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError:
+            return False
+        return True
+
+    wait_until(_is_opened, "the first migrator to open the config file")
+
+
+@when("a second migrator starts and waits for the first")
+def _(root_move_context: RootMoveContext) -> None:
+    second = _start_migrator(root_move_context)
+    assert second.stderr is not None
+    said = _start_reading(second.stderr)
+    wait_until(
+        lambda: any("waiting" in line for line in said) or second.poll() is not None,
+        "the second migrator to wait or finish",
+    )
+    assert any("waiting" in line for line in said), said
+
+
+@when("the first migrator is given a config file that names the old root")
+def _(root_move_context: RootMoveContext) -> None:
+    assert root_move_context.pipe is not None
+    document = {"storage": {"root_path": f"~/{_OLD_ROOT}"}, "durable": {"worker_concurrency": 3}}
+    os.write(root_move_context.pipe, json.dumps(document).encode())
+    os.close(root_move_context.pipe)
+    root_move_context.pipe = None
+
+
+@then("both migrators finish without an error")
+def _(root_move_context: RootMoveContext) -> None:
+    outcomes = [child.communicate(timeout=TIMEOUT_SECONDS) for child in root_move_context.children]
+    assert [child.returncode for child in root_move_context.children] == [0, 0], outcomes
+
+
+@then("the new root holds the old root's files")
+def _(root_move_context: RootMoveContext) -> None:
+    assert (root_move_context.new_root / _KEPT_FILE).read_text(encoding="utf-8") == _OLD_ROOT
+
+
+@then("no old root remains")
+def _(root_move_context: RootMoveContext) -> None:
+    assert not root_move_context.old_root.exists()
+
+
+@then("no new root exists")
+def _(root_move_context: RootMoveContext) -> None:
+    assert not root_move_context.new_root.exists()
+
+
+@then("the old root still holds its files")
+def _(root_move_context: RootMoveContext) -> None:
+    assert (root_move_context.old_root / _KEPT_FILE).read_text(encoding="utf-8") == _OLD_ROOT
+    assert _read_config_file(root_move_context.old_root) == {"durable": {"worker_concurrency": 3}}
+
+
+@then(parsers.parse("the config sets {solves:d} solves at once"))
+def _(root_move_context: RootMoveContext, solves: int) -> None:
+    assert get_config(DurableConfig).worker_concurrency == solves
+
+
+@when("the warehouse is opened, which configures logging")
+def _() -> None:
+    get_persistence()
+
+
+@then("the log says that the old root remains")
+def _(root_move_context: RootMoveContext) -> None:
+    log = root_move_context.new_root / LOG_DIRECTORY / LOG_FILENAME
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert any("WARNING" in line and str(root_move_context.old_root) in line for line in lines)
+
+
+@then("the start is refused because the old root is in use")
+def _(root_move_context: RootMoveContext) -> None:
+    assert root_move_context.refusal is not None
+    assert root_move_context.refusal.root == root_move_context.old_root
+
+
+@then("the storage root is the new root")
+def _(root_move_context: RootMoveContext) -> None:
+    assert root_move_context.storage is not None
+    assert root_move_context.storage.resolved_root_path == root_move_context.new_root
+
+
+@then("the storage root is the other root")
+def _(root_move_context: RootMoveContext) -> None:
+    assert root_move_context.storage is not None
+    assert root_move_context.storage.resolved_root_path == root_move_context.other_root
+
+
+@then("the new root's config file names the new root")
+def _(root_move_context: RootMoveContext) -> None:
+    assert _read_config_file(root_move_context.new_root) == {
+        "storage": {"root_path": f"~/{_NEW_ROOT}"},
+        "durable": {"worker_concurrency": 3},
+    }
+
+
+@then("the old root's config file names the new root")
+def _(root_move_context: RootMoveContext) -> None:
+    assert _read_config_file(root_move_context.old_root)["storage"] == {
+        "root_path": f"~/{_NEW_ROOT}"
+    }
+
+
+@then("the start stopped before the rename")
+def _(root_move_context: RootMoveContext) -> None:
+    assert root_move_context.stopped
+    assert root_move_context.storage is None

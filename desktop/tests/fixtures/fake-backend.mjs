@@ -1,12 +1,36 @@
 // Stands in for `tz-ps-conductor serve`, keeping to the supervisor contract.
 // FAKE_BACKEND_MODE picks a behaviour; FAKE_BACKEND_STATE is a directory that keeps
 // a start count across restarts and records how each run stopped.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	readFileSync,
+	realpathSync,
+	renameSync,
+	writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
 const state = process.env.FAKE_BACKEND_STATE;
 const config = process.env.TZ_PS_CONDUCTOR_CONFIG;
+// FAKE_BACKEND_MIGRATE=in-use answers as a backend does while another holds the old root;
+// otherwise the old default folder is renamed, as the real move does, but only under a
+// home a test made, never a developer's own.
+if (process.argv[2] === "migrate-root") {
+	record("migrate-root");
+	if (process.env.FAKE_BACKEND_MIGRATE === "in-use") {
+		process.exit(4);
+	}
+	if (!realpathSync(homedir()).startsWith(realpathSync(tmpdir()))) {
+		process.exit(1);
+	}
+	renameSync(
+		path.join(homedir(), "tz-ps-composer"),
+		path.join(homedir(), "tz-ps-conductor"),
+	);
+	process.exit(0);
+}
 // A config document's `fake_backend.mode` wins, so a restart can change the behaviour.
 const mode =
 	(config === undefined ? undefined : JSON.parse(config).fake_backend?.mode) ??

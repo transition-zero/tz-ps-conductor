@@ -34,7 +34,10 @@ from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     DEFAULT_CONFIG_FILENAME,
     ENV_VAR,
+    load_config,
 )
+from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
+from tz_ps_conductor.root_move import log_root_move, migrate_default_root
 
 if sys.platform == "win32":
     import ctypes
@@ -83,6 +86,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     backfill_parser.add_argument("--root", type=Path, help="the storage root for this run")
     backfill_parser.set_defaults(run=run_backfill_measures)
+
+    migrate_parser = commands.add_parser(
+        "migrate-root",
+        help="move the storage root from ~/tz-ps-composer, as every other command does first",
+    )
+    migrate_parser.set_defaults(run=run_migrate_root)
     return parser
 
 
@@ -91,6 +100,8 @@ def configure_run(
 ) -> None:
     """Must run before anything reads config, which is read once per process. The flags
     are laid over the default config file, which the variable would otherwise hide."""
+    if root is None and ENV_VAR not in os.environ:
+        migrate_default_root()
     overrides: dict[str, dict[str, object]] = {}
     if root is not None:
         overrides["storage"] = {"root_path": str(root.expanduser().resolve())}
@@ -280,6 +291,16 @@ def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namesp
         print(f"Run {result.run_id} gained no measures: {result.failure}", file=sys.stderr)
     if failed:
         sys.exit(BACKFILL_FAILED_EXIT_CODE)
+
+
+def run_migrate_root(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """The desktop app runs this before it reads the config file itself. Exit code 4 says
+    a backend holds the old root, which is left where it is."""
+    # To the console only, so the move's own lines show before the config is read.
+    configure_logging(LoggingConfig(console_level="INFO"))
+    move = load_config()
+    if move is not None:
+        log_root_move(move)
 
 
 def build_url(host: str, port: int) -> str:

@@ -65,7 +65,12 @@ same root exits with an error naming it.
 `tz-ps-conductor seed` adds a `sample` project holding one small network to solve, and
 leaves an existing one alone.
 
-Everything is kept under `~/tz-ps-composer`:
+Everything is kept under `~/tz-ps-conductor`. Before the rename to Conductor it was
+`~/tz-ps-composer`; the first start of a newer version moves that folder, with its
+`config.json`, unless the config or `--root` names a root of its own. When both folders
+exist, the new one is used and the log says that the old one remains. Nothing moves while
+another Conductor runs on the old folder: the start refuses, and the next one moves it.
+
 
 | Path | Holds |
 | --- | --- |
@@ -137,7 +142,7 @@ failed. To switch the check off, see
 
 Conductor also ships as a desktop app that carries its own Python, so it needs no `uv` or
 Python install. It runs the same backend and shows the same web app in a window, on the same
-data under `~/tz-ps-composer`. Each release carries an installer for each OS: a Windows
+data under `~/tz-ps-conductor`. Each release carries an installer for each OS: a Windows
 `.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
 Windows and macOS warn on the first open (see below).
 
@@ -202,9 +207,9 @@ starts on the Nightly channel. The choice is kept by the app, not in the Conduct
 A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
 backend's tests pass on all three.
 
-Only one Conductor can use `~/tz-ps-composer` at a time. If `tz-ps-conductor serve` is
+Only one Conductor can use `~/tz-ps-conductor` at a time. If `tz-ps-conductor serve` is
 running on it, the app says so and quits; close the other one and open the app again. Logs
-are in `~/tz-ps-composer/logs`; **Help → Open Logs** opens that folder, and the app offers
+are in `~/tz-ps-conductor/logs`; **Help → Open Logs** opens that folder, and the app offers
 it when the backend stops unexpectedly or fails to start. See [`desktop/README.md`](desktop/README.md) for more, and
 for building the app.
 

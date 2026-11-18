@@ -41,17 +41,23 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 ## Configuration
 
 One JSON document, held by `TZ_PS_CONDUCTOR_CONFIG` either inline or as a path to a
-file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
+file, falling back to `~/tz-ps-conductor/config.json`, then to each package's defaults.
 Individual environment variables do not override it, except `TZ_PS_CONDUCTOR_CHECK_RELEASES`; the Docker image ships its own
 (the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
 {
-  "storage": {"kind": "local", "root_path": "~/tz-ps-composer"},
+  "storage": {"kind": "local", "root_path": "~/tz-ps-conductor"},
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
+
+A config file at `~/tz-ps-composer/config.json`, the default before the rename, moves with
+its folder on the first config read (see the root README's [storage layout](../README.md#try-it)),
+and a `storage.root_path` there that names `~/tz-ps-composer` is rewritten to
+`~/tz-ps-conductor`. `tz-ps-conductor migrate-root` makes that move alone; it exits with
+code 4, and moves nothing, while a backend holds the old folder.
 
 ### Checking for a newer release
 
@@ -165,7 +171,7 @@ The service writes one log, to the console and to a file, in one format. Three s
 under `logging` control it:
 
 ```json
-{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-composer/logs/service.log", "level": "INFO"}}}
+{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-conductor/logs/service.log", "level": "INFO"}}}
 ```
 
 - `console_level` is the lowest level the console shows. It is `WARNING` by default.
@@ -309,7 +315,7 @@ make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@local
 ```
 
 With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
-in this checkout instead of the shared `~/tz-ps-composer`. Two checkouts either side of a
+in this checkout instead of the shared `~/tz-ps-conductor`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
 across worktrees breaks whichever one is behind. Setting the variable turns this off, and
 the data of a checkout goes when the checkout does.
@@ -337,7 +343,7 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 ### Try the API
 
 `tz-ps-conductor seed` stores a `sample` project holding a network named `dispatch`. It
-seeds the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-composer` when the variable is
+seeds the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-conductor` when the variable is
 unset, so export the variable above first to seed the root `make serve` uses. A store
 that already has a `sample` project is left as it is, even one without `dispatch`, and the
 POST below then answers 404. Seed, start a server, then:
@@ -403,7 +409,7 @@ dependency.
 Tune it with a `durable` section in `TZ_PS_CONDUCTOR_CONFIG`:
 
 ```json
-{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
+{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-conductor"}}
 ```
 
 | Field | Default | Meaning |

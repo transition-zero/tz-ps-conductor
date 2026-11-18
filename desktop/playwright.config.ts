@@ -27,6 +27,7 @@ export default defineConfig({
 				"product-tips.spec.ts",
 				"user-data.spec.ts",
 				"nsis-guid.spec.ts",
+				"root-move.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,

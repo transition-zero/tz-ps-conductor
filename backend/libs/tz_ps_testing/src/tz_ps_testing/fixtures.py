@@ -45,7 +45,7 @@ def isolated_home(
 ) -> Path:
     """Config defaults resolve through expanduser, so a test that builds the real
     dependencies without a `storage` section would otherwise read and write the
-    developer's real ~/tz-ps-composer.
+    developer's real ~/tz-ps-conductor.
     """
     home = tmp_path / "home"
     home.mkdir()
