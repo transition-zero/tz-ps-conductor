@@ -891,13 +891,13 @@ const NETWORK_HISTORY = {
 const RUN_HISTORY = {
 	free: {
 		is_available: false,
-		reason: "free-plan",
+		reason: "latest-run-only",
 		detail:
 			"Only the latest run of each workflow is kept, for 30 days.",
 	},
 	paid: {
 		is_available: true,
-		reason: "paid-plan",
+		reason: "every-run",
 		detail: "Every run of each workflow is kept, for 30 days.",
 	},
 } as const satisfies Record<string, Capabilities["run_history"]>;
