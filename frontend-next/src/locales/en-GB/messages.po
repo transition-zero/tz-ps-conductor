@@ -1245,6 +1245,10 @@ msgstr "no repeats"
 msgid "No rows to show"
 msgstr "No rows to show"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "No snapshot matches."
+msgstr "No snapshot matches."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."

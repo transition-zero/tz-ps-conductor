@@ -47,6 +47,14 @@ import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
+	Combobox,
+	ComboboxContent,
+	ComboboxEmpty,
+	ComboboxInput,
+	ComboboxItem,
+	ComboboxList,
+} from "@/ui/combobox";
+import {
 	Dialog,
 	DialogContent,
 	DialogFooter,
@@ -54,12 +62,13 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { TriangleAlert } from "@/ui/icons";
-import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 
 const LISTED = 3;
+// A year of hourly labels is 8,760 options; the picker renders the first matches only.
+const PICKER_LIMIT = 50;
 
 interface HeldSeries {
 	type: string;
@@ -526,7 +535,8 @@ function axisLookup(labels: readonly string[]) {
 		const short = timestepLabel(label);
 		return at(short) === index ? short : label;
 	};
-	return { labels, at, shown };
+	const indices = labels.map((_, index) => index);
+	return { labels, indices, at, shown };
 }
 
 function SliceForm({
@@ -544,7 +554,9 @@ function SliceForm({
 		request: { headers: ifMatch(version) },
 	});
 	const { project, name } = network;
-	const [{ labels, at, shown }] = useState(() => axisLookup(timesteps));
+	const [{ labels, indices, at, shown }] = useState(() =>
+		axisLookup(timesteps),
+	);
 	const offAxis = t`Not a snapshot on this axis.`;
 
 	const form = useForm({
@@ -557,9 +569,26 @@ function SliceForm({
 			onRefused(undefined);
 			onSubmittingChange(true);
 			try {
-				await slice.mutateAsync({ project, name, data: { keep } });
+				const { warnings } = await slice.mutateAsync({
+					project,
+					name,
+					data: { keep },
+				});
 				refreshAxis(queryClient, project, name);
-				toast.add({ title: t`Time axis sliced`, type: "success" });
+				toast.add({
+					title: t`Time axis sliced`,
+					type: "success",
+					description: warnings.length
+						? warnings.map((warning) => (
+								<span
+									key={`${warning.type}:${warning.location}`}
+									className="block"
+								>
+									{warning.message}
+								</span>
+							))
+						: undefined,
+				});
 				onDone();
 			} catch (error) {
 				onRefused(
@@ -609,13 +638,40 @@ function SliceForm({
 			{(state) => (
 				<div className="grid gap-1.5">
 					<Label htmlFor={`slice-${field}`}>{label}</Label>
-					<Input
-						id={`slice-${field}`}
-						value={state.state.value}
-						aria-invalid={error !== undefined}
-						aria-describedby={error ? `slice-${field}-error` : undefined}
-						onChange={(event) => state.handleChange(event.target.value)}
-					/>
+					<Combobox<number>
+						items={indices}
+						limit={PICKER_LIMIT}
+						value={at(state.state.value) ?? null}
+						inputValue={state.state.value}
+						onInputValueChange={state.handleChange}
+						onValueChange={(index) => {
+							if (index !== null) state.handleChange(shown(index));
+						}}
+						itemToStringLabel={shown}
+						filter={(index, query) => {
+							const typed = query.trim().toLowerCase();
+							return (
+								shown(index).toLowerCase().includes(typed) ||
+								(labels[index] ?? "").toLowerCase().includes(typed)
+							);
+						}}
+					>
+						<ComboboxInput
+							id={`slice-${field}`}
+							aria-invalid={error !== undefined}
+							aria-describedby={error ? `slice-${field}-error` : undefined}
+						/>
+						<ComboboxContent>
+							<ComboboxEmpty>{t`No snapshot matches.`}</ComboboxEmpty>
+							<ComboboxList>
+								{(index: number) => (
+									<ComboboxItem key={index} value={index}>
+										{shown(index)}
+									</ComboboxItem>
+								)}
+							</ComboboxList>
+						</ComboboxContent>
+					</Combobox>
 					{error !== undefined && (
 						<span
 							id={`slice-${field}-error`}

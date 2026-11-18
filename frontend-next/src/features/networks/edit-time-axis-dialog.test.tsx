@@ -205,6 +205,16 @@ async function facts() {
 	return within(await within(panel).findByRole("list", { name: "Facts" }));
 }
 
+async function typeLabel(
+	user: ReturnType<typeof userEvent.setup>,
+	input: HTMLElement,
+	text: string,
+) {
+	await user.clear(input);
+	await user.type(input, text);
+	await user.keyboard("{Escape}");
+}
+
 async function openDialog(name: RegExp = /^Snapshots 24 snapshots/) {
 	const user = userEvent.setup();
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
@@ -356,8 +366,7 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 
 	// Act
 	const to = dialog.getByLabelText("To (inclusive)");
-	await user.clear(to);
-	await user.type(to, "2019-01-01 11:00");
+	await typeLabel(user, to, "2019-01-01 11:00");
 
 	// Assert
 	expect(
@@ -392,8 +401,7 @@ test("one series held reads in the singular and cuts the series", async () => {
 
 	// Act
 	const from = dialog.getByLabelText("From");
-	await user.clear(from);
-	await user.type(from, "2019-01-01 12:00");
+	await typeLabel(user, from, "2019-01-01 12:00");
 
 	// Assert
 	expect(
@@ -416,18 +424,15 @@ test("a range that ends before it starts, or names a label off the axis, is refu
 	const to = dialog.getByLabelText("To (inclusive)");
 
 	// Act
-	await user.clear(to);
-	await user.type(to, "2019-01-01 03:00");
-	await user.clear(from);
-	await user.type(from, "2019-01-01 05:00");
+	await typeLabel(user, to, "2019-01-01 03:00");
+	await typeLabel(user, from, "2019-01-01 05:00");
 
 	// Assert
 	expect(dialog.getByText("The end is before the start.")).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 
 	// Act
-	await user.clear(from);
-	await user.type(from, "2020-01-01 00:00");
+	await typeLabel(user, from, "2020-01-01 00:00");
 
 	// Assert
 	expect(dialog.getByText("Not a snapshot on this axis.")).toBeInTheDocument();
@@ -517,8 +522,7 @@ test("a failed Reload shows the problem and keeps Reload", async () => {
 	);
 	const { user, dialog } = await openDialog();
 	const to = await dialog.findByLabelText("To (inclusive)");
-	await user.clear(to);
-	await user.type(to, "2019-01-01 01:00");
+	await typeLabel(user, to, "2019-01-01 01:00");
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 	const alert = await dialog.findByRole("alert");
 	server.use(
@@ -601,18 +605,15 @@ test("labels that read as the same time are told apart, and Slice keeps each exa
 
 	// Act
 	const from = dialog.getByLabelText("From");
-	await user.clear(from);
-	await user.type(from, "2019-01-01 00:00:00");
+	await typeLabel(user, from, "2019-01-01 00:00:00");
 
 	// Assert
 	expect(dialog.getByText("Not a snapshot on this axis.")).toBeInTheDocument();
 
 	// Act
-	await user.clear(from);
-	await user.type(from, "2019-01-01T00:00:00");
+	await typeLabel(user, from, "2019-01-01T00:00:00");
 	const to = dialog.getByLabelText("To (inclusive)");
-	await user.clear(to);
-	await user.type(to, "2019-01-01 01:00");
+	await typeLabel(user, to, "2019-01-01 01:00");
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 
 	// Assert
@@ -633,8 +634,7 @@ test("Slice keeps from the axis it opened on when the network is read again", as
 
 	// Act
 	const to = dialog.getByLabelText("To (inclusive)");
-	await user.clear(to);
-	await user.type(to, "2019-01-01 11:00");
+	await typeLabel(user, to, "2019-01-01 11:00");
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 
 	// Assert
@@ -686,8 +686,7 @@ test("a range being typed stays when the series are read again and none are held
 	series = held(1);
 	const { user, dialog, queryClient } = await openDialog();
 	const to = await dialog.findByLabelText("To (inclusive)");
-	await user.clear(to);
-	await user.type(to, "2019-01-01 05:00");
+	await typeLabel(user, to, "2019-01-01 05:00");
 
 	// Act
 	series = {};
@@ -755,8 +754,7 @@ test("Reload reads the series again with the axis, so a series removed elsewhere
 	);
 	const { user, dialog } = await openDialog();
 	const to = await dialog.findByLabelText("To (inclusive)");
-	await user.clear(to);
-	await user.type(to, "2019-01-01 01:00");
+	await typeLabel(user, to, "2019-01-01 01:00");
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 	const alert = await dialog.findByRole("alert");
 	series = {};
@@ -795,8 +793,7 @@ test("a range holding a label the slice cannot keep says so before it is sent", 
 	const to = dialog.getByLabelText("To (inclusive)");
 
 	// Act
-	await user.clear(to);
-	await user.type(to, "peak");
+	await typeLabel(user, to, "peak");
 
 	// Assert
 	expect(
@@ -808,10 +805,8 @@ test("a range holding a label the slice cannot keep says so before it is sent", 
 
 	// Act
 	const from = dialog.getByLabelText("From");
-	await user.clear(from);
-	await user.type(from, "peak");
-	await user.clear(to);
-	await user.type(to, "off-peak");
+	await typeLabel(user, from, "peak");
+	await typeLabel(user, to, "off-peak");
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 
 	// Assert
@@ -1041,4 +1036,121 @@ test("Save refreshes the network, its versions, weightings and series, and the n
 		true,
 		true,
 	]);
+});
+
+test("Slice's From and To are pickers that filter the axis as typed and set the range from the label chosen", async () => {
+	// Arrange
+	series = held(5);
+	const { user, dialog } = await openDialog();
+	const from = dialog.getByRole("combobox", { name: "From" });
+	const to = dialog.getByRole("combobox", { name: "To (inclusive)" });
+
+	// Act
+	await user.clear(from);
+	await user.type(from, "05:00");
+
+	// Assert
+	const shown = await screen.findAllByRole("option");
+	expect(shown.map((option) => option.textContent)).toEqual([
+		"2019-01-01 05:00",
+	]);
+
+	// Act
+	await user.click(shown[0] as HTMLElement);
+	await user.clear(to);
+	await user.type(to, "10:");
+	await user.click(
+		await screen.findByRole("option", { name: "2019-01-01 10:00" }),
+	);
+
+	// Assert
+	expect(from).toHaveValue("2019-01-01 05:00");
+	expect(to).toHaveValue("2019-01-01 10:00");
+	expect(
+		dialog.getByText(
+			"Keeps 6 of 24 snapshots and cuts all 5 series to match, in one version. The network will need to be run again.",
+		),
+	).toBeInTheDocument();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	expect(sliced[0]?.body.keep).toEqual(hourly(24).slice(5, 11));
+});
+
+test("a year of hourly snapshots lists only the first matches as typed", async () => {
+	// Arrange
+	series = held(1);
+	current = {
+		...current,
+		timesteps: Array.from({ length: 8760 }, (_, hour) =>
+			new Date(Date.UTC(2019, 0, 1, hour)).toISOString().slice(0, 19),
+		),
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 8,760 snapshots/);
+	const to = dialog.getByRole("combobox", { name: "To (inclusive)" });
+
+	// Act
+	await user.clear(to);
+	await user.type(to, "2019-0");
+
+	// Assert
+	expect(await screen.findAllByRole("option")).toHaveLength(50);
+
+	// Act
+	await user.type(to, "6-30 2");
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((option) => option.textContent),
+	).toEqual([
+		"2019-06-30 20:00",
+		"2019-06-30 21:00",
+		"2019-06-30 22:00",
+		"2019-06-30 23:00",
+	]);
+});
+
+test("a slice the server warns about lists each warning in the toast", async () => {
+	// Arrange
+	series = held(1);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as TimestepsSlice;
+			sliced.push({ body, ifMatch: request.headers.get("If-Match") });
+			current = { ...current, version_id: "v3", timesteps: body.keep };
+			return {
+				...version("v3", 3),
+				warnings: [
+					{
+						type: "part-year-investment",
+						location: "timesteps",
+						message: "The kept range is part of a year.",
+					},
+					{
+						type: "other-warning",
+						location: "timesteps",
+						message: "Another thing to know.",
+					},
+				],
+			};
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const to = dialog.getByLabelText("To (inclusive)");
+	await typeLabel(user, to, "2019-01-01 11:00");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	const toast = (await screen.findByText("Time axis sliced")).closest(
+		"[data-slot=toast-content]",
+	) as HTMLElement;
+	expect(
+		within(toast).getByText("The kept range is part of a year."),
+	).toBeVisible();
+	expect(within(toast).getByText("Another thing to know.")).toBeVisible();
 });
