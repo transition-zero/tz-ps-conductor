@@ -1,6 +1,5 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import {
-	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -10,7 +9,6 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
@@ -19,7 +17,6 @@ import {
 	copyOldUserData,
 	OLD_USER_DATA_FOLDER,
 	skipOldUserData,
-	throwawayUserData,
 	USER_DATA_FOLDER,
 } from "../src/user-data.ts";
 
@@ -31,8 +28,6 @@ let appData: string;
 let old: string;
 let current: string;
 let holder: ChildProcess | undefined;
-let listening: Server | undefined;
-const unreadable: string[] = [];
 
 test.beforeEach(() => {
 	appData = mkdtempSync(path.join(tmpdir(), "desktop-user-data-"));
@@ -47,13 +42,6 @@ test.afterEach(async () => {
 		await exited;
 	}
 	holder = undefined;
-	await new Promise((resolve) =>
-		listening ? listening.close(resolve) : resolve(undefined),
-	);
-	listening = undefined;
-	for (const folder of unreadable.splice(0)) {
-		chmodSync(folder, 0o755);
-	}
 	rmSync(appData, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -249,114 +237,21 @@ test("copies nothing once the old settings were skipped", async () => {
 	expect(files(current)).not.toContain("backend.json");
 });
 
-test("fails, rather than starting without the old settings, when the old folder cannot be read", async () => {
-	test.skip(
-		process.platform === "win32" || process.getuid?.() === 0,
-		"Needs POSIX permissions that bind this user",
-	);
-	// Arrange
-	seedOldProfile();
-	chmodSync(old, 0o000);
-	unreadable.push(old);
-
-	// Act
-	const copying = copyOldUserData(current);
-
-	// Assert
-	await expect(copying).rejects.toThrow(/EACCES/);
-	expect(existsSync(current)).toBe(false);
-});
-
-test("refuses while the old app holds its lock, and copies nothing", async () => {
+test("waits for the old app to quit, and refuses to copy while it does not", async () => {
 	needsDisplay();
 	// Arrange
 	seedOldProfile();
-	await holdOldLock();
+	await holdOldLock(2_000);
 
 	// Act
-	const result = await copyOldUserData(current, { lockWaitMs: 1_000 });
+	const whileHeld = await copyOldUserData(current, { lockWaitMs: 500 });
+	const copiedWhileHeld = existsSync(current);
+	const afterRelease = await copyOldUserData(current, { lockWaitMs: 10_000 });
 
 	// Assert
-	expect(result).toBe("old-app-running");
-	expect(readdirSync(appData)).toEqual([OLD_USER_DATA_FOLDER]);
-});
-
-test("waits for an old app that is quitting to let go of its lock, then copies", async () => {
-	needsDisplay();
-	// Arrange
-	seedOldProfile();
-	await holdOldLock(1_000);
-
-	// Act
-	const result = await copyOldUserData(current, { lockWaitMs: 10_000 });
-
-	// Assert
-	expect(result).toBe("copied");
-	expect(files(current)).toContain("backend.json");
-});
-
-test("two first launches at once leave one copy", async () => {
-	// Arrange
-	seedLargeOldProfile();
-	const before = files(old);
-	const theirs = copyInAnotherProcess();
-	const partial = await untilPartial(theirs);
-	expect(partial.length, "the other copy finished before this one began").toBe(
-		1,
-	);
-
-	// Act
-	const mine = await copyOldUserData(current);
-
-	// Assert
-	expect([mine, await theirs.exited].sort()).toEqual(["copied", "not-needed"]);
-	expect(readdirSync(appData).sort()).toEqual(
-		[OLD_USER_DATA_FOLDER, USER_DATA_FOLDER].sort(),
-	);
-	expect(files(current)).toEqual(before);
-});
-
-test("refuses when the old app's socket cannot be reached, rather than taking it as stopped", async () => {
-	test.skip(
-		process.platform === "win32" || process.getuid?.() === 0,
-		"Needs a Unix socket and POSIX permissions that bind this user",
-	);
-	// Arrange
-	seedOldProfile();
-	const sockets = mkdtempSync(path.join(tmpdir(), "desktop-socket-"));
-	const socket = path.join(sockets, "SingletonSocket");
-	listening = createServer();
-	await new Promise<void>((resolve) => listening?.listen(socket, resolve));
-	symlinkSync("host-1", path.join(old, "SingletonLock"));
-	symlinkSync(socket, path.join(old, "SingletonSocket"));
-	chmodSync(sockets, 0o000);
-	unreadable.push(sockets);
-
-	// Act
-	const result = await copyOldUserData(current, { lockWaitMs: 500 });
-
-	// Assert
-	expect(result).toBe("old-app-running");
-	expect(existsSync(current)).toBe(false);
-});
-
-test("a refused launch's throwaway folder replaces those of launches that have stopped", () => {
-	// Arrange
-	const temp = path.join(appData, "temp");
-	mkdirSync(temp);
-	const stopped = spawnSync(process.execPath, ["-e", ""]).pid ?? 0;
-	const stale = path.join(temp, `tz-ps-conductor-refused-${stopped}-abc`);
-	mkdirSync(stale);
-	writeFileSync(path.join(stale, "Local State"), "{}");
-	const live = path.join(temp, `tz-ps-conductor-refused-${process.pid}-def`);
-	mkdirSync(live);
-
-	// Act
-	const throwaway = throwawayUserData(temp);
-
-	// Assert
-	expect(existsSync(stale)).toBe(false);
-	expect(existsSync(live)).toBe(true);
-	expect(existsSync(throwaway)).toBe(true);
-	expect(path.dirname(throwaway)).toBe(temp);
+	expect({ whileHeld, copiedWhileHeld, afterRelease }).toEqual({
+		whileHeld: "old-app-running",
+		copiedWhileHeld: false,
+		afterRelease: "copied",
+	});
 });

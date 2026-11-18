@@ -91,9 +91,8 @@ jobs:
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main')
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    # A Windows leg runs two update tests of about 19 min each after a 20 min build, and
-    # builds the app twice more for the update and upgrade tests.
-    timeout-minutes: 105
+    # A Windows leg runs two update tests of about 19 min each after a 20 min build.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       # A push or same-repository pull_request run has no inputs, so it builds every OS. The
@@ -250,30 +249,17 @@ jobs:
           pnpm exec electron-builder --publish never -c.extraMetadata.version="$next" -c.directories.output=release-next
           bash scripts/latest-metadata.sh release-next nightly
 
-      # Built from this commit, not downloaded: once a renamed nightly ships, the newest
-      # release is no longer the old app, and the nightly prune deletes the old ones a
-      # week later. An empty nsis.guid makes electron-builder derive it from the old appId,
-      # as it did for the old app.
-      - name: Build the app as the old TZ Power System Composer, for the upgrade test
-        if: runner.os == 'Windows' && env.APP_VERSION == ''
-        run: |
-          pnpm exec electron-builder --publish never -c.appId=org.transitionzero.composer \
-            -c.productName="TZ Power System Composer" \
-            -c.extraMetadata.productName="TZ Power System Composer" \
-            -c.nsis.guid= -c.directories.output=release-old
-
       # An AppImage mounts itself with FUSE 2, which the runner image leaves out.
       - name: Install FUSE 2
         if: runner.os == 'Linux' && env.APP_VERSION == ''
         working-directory: .
         run: sudo apt-get update && sudo apt-get install --yes libfuse2
 
-      - name: Update the installed app to the next version, and on Windows install it over the old app
+      - name: Update the installed app to the next version from a local feed
         if: runner.os != 'macOS' && env.APP_VERSION == ''
         env:
           DESKTOP_UPDATE_FROM: ${{ github.workspace }}/desktop/release
           DESKTOP_UPDATE_TO: ${{ github.workspace }}/desktop/release-next
-          DESKTOP_UPGRADE_FROM: ${{ github.workspace }}/desktop/release-old
         run: |
           {
             echo "### ${RUNNER_OS} update downloads"

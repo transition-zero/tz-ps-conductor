@@ -114,7 +114,7 @@ little. Where a break would lose a user's data, the design migrates it.
 | The desktop copies old userData, skipping `Singleton*`, and keeps its port | `desktop/tests` against a fake appData folder, including an interrupted copy |
 | The desktop refuses to copy while the old app runs | A `desktop/tests` case with a live old single-instance lock |
 | A packaged app keeps the old app's drafts and remembered columns | The packaged desktop check in `desktop.yml`, seeded with an old profile |
-| A Windows install upgrades the old app in place | A packaged upgrade check in `desktop.yml` |
+| A Windows install upgrades the old app in place | A `desktop/tests` check that `nsis.guid` is the GUID electron-builder derived from the old appId (owner, 2026-11-18: no packaged test) |
 | Stored run log lines with source `composer` read back as `conductor` | A run store contract test on SQLite and PostgreSQL |
 | An `.nc` file exported before the rename keeps its constraints and timestep flag on import | An import test with a fixture file carrying the `composer` meta key, and one carrying both keys |
 | A new backend and an old one cannot both hold one root, whichever starts first | Child-process tests: an old-style holder of `composer.lock` refuses a new start; a new holder refuses an old-style start; a failed second lock releases the first |
@@ -124,6 +124,7 @@ little. Where a break would lose a user's data, the design migrates it.
 
 ## Left for later
 
-- **The Windows update from a running old app.** Sub-issue 6 (#2227) proves that the new
-  installer replaces the old app, but no test runs electron-updater in an old build and
-  installs the renamed one through it.
+- **A packaged Windows upgrade test.** The in-place upgrade is pinned by the GUID only:
+  sub-issue 6 (#2227) tests that `nsis.guid` is the one electron-builder derived from the
+  old appId, and no packaged test installs the renamed app over the old one, by hand or
+  through electron-updater (owner, 2026-11-18).
