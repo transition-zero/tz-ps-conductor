@@ -93,27 +93,21 @@ export function ProjectMenuDialogs() {
 	};
 
 	const remove = async () => {
-		await queryClient.cancelQueries({ queryKey: [path] });
-		removeListItems<Project>(queryClient, path, (item) => item.name === name);
-		deleteProject
-			.mutateAsync({
+		try {
+			await deleteProject.mutateAsync({
 				project: name,
 				params: count > 0 ? { cascade: true } : undefined,
-			})
-			.then(
-				() => toast.add({ title: t`Deleted ${name}`, type: "success" }),
-				(error) => {
-					const detail = problemOf(error)?.detail;
-					toast.add({
-						title: detail
-							? t`Could not delete ${name}: ${detail}`
-							: t`Could not delete ${name}. Try again.`,
-						type: "error",
-					});
-				},
-			)
-			.finally(() => void refresh());
-		return undefined;
+			});
+		} catch (error) {
+			void refresh();
+			return (
+				problemOf(error)?.detail ?? t`Could not delete the project. Try again.`
+			);
+		}
+		await queryClient.cancelQueries({ queryKey: [path] });
+		removeListItems<Project>(queryClient, path, (item) => item.name === name);
+		toast.add({ title: t`Deleted ${name}`, type: "success" });
+		void refresh();
 	};
 
 	return (
