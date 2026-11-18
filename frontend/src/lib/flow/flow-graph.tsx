@@ -5,14 +5,23 @@ import {
 	ReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { type CSSProperties, useMemo, useState } from "react";
+import {
+	type CSSProperties,
+	type RefObject,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useTheme } from "#/ui/components/theme-provider";
 import { toggleId, withExpansion } from "./flow-expansion";
 import {
+	buildPanExtent,
 	type FlowEditing,
 	type FlowItem,
 	type FlowLink,
 	type FlowNode,
+	type FlowSize,
 	layoutFlow,
 	withEditing,
 } from "./flow-layout";
@@ -61,6 +70,8 @@ export function FlowGraph({
 	editing?: FlowEditing;
 }) {
 	const { resolvedTheme } = useTheme();
+	const pane = useRef<HTMLDivElement>(null);
+	const viewport = usePaneSize(pane);
 	const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
@@ -75,8 +86,13 @@ export function FlowGraph({
 		return { ...laid, nodes: withEditing(laid.nodes, editing) };
 	}, [items, links, expandedIds, editing]);
 	const isEditable = editing !== undefined;
+	const panExtent = useMemo(
+		() => buildPanExtent(nodes, viewport),
+		[nodes, viewport],
+	);
 	return (
 		<ReactFlow
+			ref={pane}
 			aria-label={label}
 			nodes={nodes}
 			edges={edges}
@@ -86,6 +102,7 @@ export function FlowGraph({
 			fitView
 			fitViewOptions={FIT_VIEW}
 			minZoom={0.25}
+			translateExtent={panExtent}
 			nodesDraggable={isEditable}
 			nodesConnectable={false}
 			elementsSelectable={isEditable}
@@ -108,6 +125,24 @@ export function FlowGraph({
 			<Controls showInteractive={false} />
 		</ReactFlow>
 	);
+}
+
+/** The graph's own box, which is how far past the nodes a modeller may pan. A box that
+ * was never measured is zero, and the limit is then the nodes themselves. */
+function usePaneSize(pane: RefObject<HTMLDivElement | null>): FlowSize {
+	const [size, setSize] = useState<FlowSize>({ width: 0, height: 0 });
+	useEffect(() => {
+		const element = pane.current;
+		if (element === null) {
+			return;
+		}
+		const observer = new ResizeObserver(() =>
+			setSize({ width: element.clientWidth, height: element.clientHeight }),
+		);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [pane]);
+	return size;
 }
 
 function reportChanges(

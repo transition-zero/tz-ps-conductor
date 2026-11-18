@@ -1,3 +1,4 @@
+import { ReactFlowProvider, useStore } from "@xyflow/react";
 import { expect, test, vi } from "vitest";
 import { fireEvent, renderWithQuery, screen, userEvent } from "#/test/render";
 import { ThemeProvider } from "#/ui/components/theme-provider";
@@ -159,4 +160,39 @@ test("an edited node says how to select and move it, and keeps its description",
 	// Assert
 	expect(node).toHaveAccessibleDescription(/Solves the network\./);
 	expect(node).toHaveAccessibleDescription(/arrow keys/);
+});
+
+// The store is the only place the limit of a pan can be read: jsdom lays nothing out, so
+// no drag of the pane moves the graph.
+function PanLimit() {
+	const extent = useStore((state) => state.translateExtent);
+	return <output>{JSON.stringify(extent)}</output>;
+}
+
+function renderWithPanLimit(editing: FlowEditing) {
+	return renderWithQuery(
+		<ReactFlowProvider>
+			<ThemeProvider>
+				<FlowGraph label="raise-gas" items={ITEMS} editing={editing} />
+			</ThemeProvider>
+			<PanLimit />
+		</ReactFlowProvider>,
+	);
+}
+
+test("the graph pans no further than the nodes and one viewport past them", () => {
+	// Arrange and act
+	renderWithPanLimit(buildEditing());
+
+	// Assert
+	// jsdom measures the graph's box as zero, so the viewport adds nothing here.
+	expect(screen.getByRole("status")).toHaveTextContent("[[0,0],[288,112]]");
+});
+
+test("the limit of the pan follows a node the modeller moved", () => {
+	// Arrange and act
+	renderWithPanLimit(buildEditing({ places: { save: { x: 1000, y: 0 } } }));
+
+	// Assert
+	expect(screen.getByRole("status")).toHaveTextContent("[[0,0],[1288,40]]");
 });
