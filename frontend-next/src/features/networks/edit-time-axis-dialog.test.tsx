@@ -1,0 +1,568 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type {
+	Network,
+	NetworkSeriesIndexSeries,
+	NetworkTimesteps,
+	NetworkVersion,
+	TimestepsSlice,
+} from "@tz-ps-composer/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionMockHandler,
+	getListAllNetworksMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+	getSliceNetworkTimestepsMockHandler,
+	getWriteNetworkTimestepsMockHandler,
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const NETWORK = "/projects/gb/networks/zonal";
+
+const TYPES: [string, string][] = [
+	["buses", "Bus"],
+	["generators", "Generator"],
+	["loads", "Load"],
+];
+
+let current: Network;
+let series: NetworkSeriesIndexSeries;
+let networkReads: number;
+let weightingsReads: number;
+let indexReads: number;
+let written: { body: NetworkTimesteps; ifMatch: string | null }[];
+let sliced: { body: TimestepsSlice; ifMatch: string | null }[];
+
+function page<T>(items: T[]) {
+	return { items, total: items.length, limit: 200, offset: 0 };
+}
+
+function version(id: string, number: number): NetworkVersion {
+	return {
+		version_id: id,
+		version_number: number,
+		title: `Edit ${number}`,
+		created_at: "2026-11-01T00:00:00Z",
+		copied_from: null,
+	};
+}
+
+function problem(
+	status: number,
+	type: string,
+	detail: string,
+	errors?: { location: string; message: string }[],
+) {
+	return HttpResponse.json(
+		{ type, title: "Refused", status, detail, ...(errors && { errors }) },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+}
+
+function hourly(count: number) {
+	return Array.from({ length: count }, (_, hour) => {
+		const day = String(1 + Math.floor(hour / 24)).padStart(2, "0");
+		return `2019-01-${day}T${String(hour % 24).padStart(2, "0")}:00:00`;
+	});
+}
+
+function held(count: number): NetworkSeriesIndexSeries {
+	return {
+		generators: {
+			p_max_pu: Object.fromEntries(
+				Array.from({ length: count }, (_, i) => [`Wind ${i + 1}`, 24]),
+			),
+		},
+	};
+}
+
+beforeEach(() => {
+	current = getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "pypsa",
+		version_id: "v2",
+		status: "not_run",
+		description: "",
+		updated_at: new Date().toISOString(),
+		timesteps: hourly(24),
+		component_counts: { buses: 1 },
+	});
+	series = {};
+	networkReads = 0;
+	weightingsReads = 0;
+	indexReads = 0;
+	written = [];
+	sliced = [];
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			networkReads += 1;
+			return new URL(request.url).searchParams.get("version") === "v1"
+				? { ...current, version_id: "v1" }
+				: current;
+		}),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			version(String(params.versionId), params.versionId === "v1" ? 1 : 2),
+		),
+		getListNetworkVersionsMockHandler(() => ({
+			items: [version("v1", 1), version("v2", 2)],
+		})),
+		getListFrameworkComponentTypesMockHandler(() => ({
+			items: TYPES.map(([token, type]) => ({
+				url_token: token,
+				component_type: type,
+				field_count: 1,
+			})),
+		})),
+		getGetNetworkSnapshotWeightingsMockHandler(() => {
+			weightingsReads += 1;
+			return {
+				version_id: current.version_id ?? "v2",
+				weightings: { objective: (current.timesteps ?? []).map(() => 1) },
+			};
+		}),
+		getGetNetworkSeriesIndexMockHandler(() => {
+			indexReads += 1;
+			return { version_id: current.version_id ?? "v2", series };
+		}),
+		getWriteNetworkTimestepsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as NetworkTimesteps;
+			written.push({ body, ifMatch: request.headers.get("If-Match") });
+			current = { ...current, version_id: "v3", timesteps: body.timesteps };
+			return version("v3", 3);
+		}),
+		getSliceNetworkTimestepsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as TimestepsSlice;
+			sliced.push({ body, ifMatch: request.headers.get("If-Match") });
+			current = { ...current, version_id: "v3", timesteps: body.keep };
+			return { ...version("v3", 3), warnings: [] };
+		}),
+		getListRunsMockHandler(() => page([])),
+		getListComponentsMockHandler({
+			version_id: "v2",
+			items: [],
+			total: 0,
+			limit: null,
+			offset: 0,
+		}),
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			fields: [],
+			port_families: [],
+			referenced_by: [],
+		})),
+		getListNetworksMockHandler(page([])),
+		getListAllNetworksMockHandler(page([])),
+		getListProjectsMockHandler(page([])),
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: { is_available: true, reason: "configured", detail: "" },
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+		}),
+	);
+});
+
+async function facts() {
+	const panel = await screen.findByRole("complementary", {
+		name: "Network at a glance",
+	});
+	return within(await within(panel).findByRole("list", { name: "Facts" }));
+}
+
+async function openDialog(name: RegExp = /^Snapshots 24 snapshots/) {
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await user.click(await (await facts()).findByRole("button", { name }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	return { user, dialog };
+}
+
+test("Snapshots opens Edit time axis on the current axis, with Save off until it changes", async () => {
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Define" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(dialog.getByLabelText("Starts")).toHaveValue("2019-01-01T00:00");
+	expect(
+		await dialog.findByText(/2019-01-01 00:00 to 2019-01-01 23:00/),
+	).toBeInTheDocument();
+	expect(
+		dialog.getByText(
+			"Saves a new version. The network will need to be run again.",
+		),
+	).toBeInTheDocument();
+	expect(
+		await dialog.findByRole("button", { name: "Save time axis" }),
+	).toBeDisabled();
+});
+
+test("Save writes the new axis with If-Match for the version the dialog opened at, and the side panel reads it", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await waitFor(() => expect(weightingsReads).toBe(1));
+	const length = dialog.getByRole("textbox", { name: "Length" });
+
+	// Act
+	await user.clear(length);
+	await user.type(length, "2");
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(written).toHaveLength(1);
+	expect(written[0]?.ifMatch).toBe('"v2"');
+	expect(written[0]?.body.timesteps).toHaveLength(48);
+	expect(written[0]?.body.timesteps[47]).toBe("2019-01-02 23:00");
+	expect(
+		await (await facts()).findByRole("button", {
+			name: /^Snapshots 48 snapshots/,
+		}),
+	).toBeInTheDocument();
+	await waitFor(() => expect(weightingsReads).toBe(2));
+});
+
+test("Not set opens the dialog on a defined axis, and None is not a change", async () => {
+	// Arrange
+	current = { ...current, timesteps: [] };
+	const { user, dialog } = await openDialog(/^Snapshots Not set/);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "None" }));
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeDisabled();
+	await user.click(dialog.getByRole("button", { name: "Define" }));
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeEnabled();
+});
+
+test("None saves an empty axis", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(written).toHaveLength(1));
+	expect(written[0]?.body.timesteps).toEqual([]);
+});
+
+test("an axis no step generates opens on Upload CSV", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: ["2019-01-01 00:00", "2019-01-01 01:00", "2019-01-01 05:00"],
+	};
+
+	// Act
+	const { dialog } = await openDialog(/^Snapshots 3 snapshots/);
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Upload CSV" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeDisabled();
+});
+
+test("an earlier version's Snapshots row opens nothing", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+
+	// Assert
+	const list = await facts();
+	expect(await list.findByText("24 snapshots")).toBeInTheDocument();
+	expect(list.queryByRole("button", { name: /^Snapshots/ })).toBeNull();
+});
+
+test("with series held, the dialog says why it cannot replace, lists the series in the way and slices to a range", async () => {
+	// Arrange
+	series = held(5);
+	const { user, dialog } = await openDialog();
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"5 input series use this axis, so it cannot be replaced",
+		),
+	).toBeInTheDocument();
+	const listed = dialog.getByRole("list", { name: "Series in the way" });
+	expect(
+		within(listed)
+			.getAllByRole("listitem")
+			.map((item) => item.textContent),
+	).toEqual([
+		"GeneratorWind 1 · p_max_pu",
+		"GeneratorWind 2 · p_max_pu",
+		"GeneratorWind 3 · p_max_pu",
+		"+2 more",
+	]);
+	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
+	expect(dialog.getByLabelText("From")).toHaveValue("2019-01-01 00:00");
+	expect(dialog.getByLabelText("To (inclusive)")).toHaveValue(
+		"2019-01-01 23:00",
+	);
+	expect(
+		dialog.getByText("Keeps all 24 snapshots. Choose a shorter range."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+
+	// Act
+	const to = dialog.getByLabelText("To (inclusive)");
+	await user.clear(to);
+	await user.type(to, "2019-01-01 11:00");
+
+	// Assert
+	expect(
+		dialog.getByText(
+			"Keeps 12 of 24 snapshots and cuts all 5 series to match, in one version. The network will need to be run again.",
+		),
+	).toBeInTheDocument();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(sliced).toHaveLength(1);
+	expect(sliced[0]?.ifMatch).toBe('"v2"');
+	expect(sliced[0]?.body.keep).toEqual(hourly(12));
+	expect(
+		await (await facts()).findByRole("button", {
+			name: /^Snapshots 12 snapshots/,
+		}),
+	).toBeInTheDocument();
+});
+
+test("one series held reads in the singular and cuts the series", async () => {
+	// Arrange
+	series = held(1);
+	const { user, dialog } = await openDialog();
+
+	// Act
+	const from = dialog.getByLabelText("From");
+	await user.clear(from);
+	await user.type(from, "2019-01-01 12:00");
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"1 input series uses this axis, so it cannot be replaced",
+		),
+	).toBeInTheDocument();
+	expect(
+		dialog.getByText(
+			"Keeps 12 of 24 snapshots and cuts the series to match, in one version. The network will need to be run again.",
+		),
+	).toBeInTheDocument();
+});
+
+test("a range that ends before it starts, or names a label off the axis, is refused before it is sent", async () => {
+	// Arrange
+	series = held(1);
+	const { user, dialog } = await openDialog();
+	const from = dialog.getByLabelText("From");
+	const to = dialog.getByLabelText("To (inclusive)");
+
+	// Act
+	await user.clear(to);
+	await user.type(to, "2019-01-01 03:00");
+	await user.clear(from);
+	await user.type(from, "2019-01-01 05:00");
+
+	// Assert
+	expect(dialog.getByText("The end is before the start.")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+
+	// Act
+	await user.clear(from);
+	await user.type(from, "2020-01-01 00:00");
+
+	// Assert
+	expect(dialog.getByText("Not a snapshot on this axis.")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+	expect(sliced).toEqual([]);
+});
+
+test("a write refused for series held turns the dialog to the series in the way", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(409, "/problems/timesteps-have-series", "2 input series.", [
+				{ location: "Load.Capital.p_set", message: "held" },
+				{ location: "Generator.North.wind.p_max_pu", message: "held" },
+			]);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await waitFor(() => expect(indexReads).toBe(1));
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"2 input series use this axis, so it cannot be replaced",
+		),
+	).toBeInTheDocument();
+	expect(
+		within(dialog.getByRole("list", { name: "Series in the way" }))
+			.getAllByRole("listitem")
+			.map((item) => item.textContent),
+	).toEqual(["LoadCapital · p_set", "GeneratorNorth.wind · p_max_pu"]);
+	await waitFor(() => expect(indexReads).toBe(2));
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+});
+
+test.each([
+	["a 412", 412, "/problems/precondition-failed"],
+	["a version conflict", 409, "/problems/version-conflict"],
+])(
+	"%s shows Reload, which reads the network again and sends its version next",
+	async (_, status, type) => {
+		// Arrange
+		let refused = false;
+		server.use(
+			getWriteNetworkTimestepsMockHandler(async ({ request }) => {
+				if (!refused) {
+					refused = true;
+					current = { ...current, version_id: "v9" };
+					throw problem(status, type, "Changed.");
+				}
+				const body = (await request.json()) as NetworkTimesteps;
+				written.push({ body, ifMatch: request.headers.get("If-Match") });
+				return version("v10", 10);
+			}),
+		);
+		const { user, dialog } = await openDialog();
+		await user.click(dialog.getByRole("button", { name: "None" }));
+		await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+		const alert = await dialog.findByRole("alert");
+		expect(alert).toHaveTextContent("zonal changed since you opened it.");
+		const reads = networkReads;
+
+		// Act
+		await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+		// Assert
+		await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
+		expect(networkReads).toBeGreaterThan(reads);
+		await user.click(dialog.getByRole("button", { name: "None" }));
+		await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+		await waitFor(() => expect(written).toHaveLength(1));
+		expect(written[0]?.ifMatch).toBe('"v9"');
+	},
+);
+
+test("a failed Reload shows the problem and keeps Reload", async () => {
+	// Arrange
+	series = held(2);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const to = await dialog.findByLabelText("To (inclusive)");
+	await user.clear(to);
+	await user.type(to, "2019-01-01 01:00");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+	const alert = await dialog.findByRole("alert");
+	server.use(
+		getGetNetworkMockHandler(() => {
+			throw problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("alert")).toHaveTextContent("Storage is down."),
+	);
+	expect(
+		within(dialog.getByRole("alert")).getByRole("button", { name: "Reload" }),
+	).toBeInTheDocument();
+});
+
+test("any other refusal shows the problem's detail and keeps the dialog open", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"Storage is down.",
+	);
+	expect(
+		within(dialog.getByRole("alert")).queryByRole("button", { name: "Reload" }),
+	).toBeNull();
+});
+
+test("a failed read of the series shows its detail and Try again", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => {
+			throw problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(await dialog.findByText("Storage is down.")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
+});

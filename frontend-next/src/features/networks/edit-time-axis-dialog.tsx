@@ -1,0 +1,574 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useForm, useStore } from "@tanstack/react-form";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@tz-ps-composer/sdk/client";
+import type {
+	Error as ApiProblem,
+	Network,
+	NetworkSeriesIndex,
+} from "@tz-ps-composer/sdk/generated/model";
+import {
+	getGetNetworkQueryOptions,
+	getGetNetworkSeriesIndexQueryKey,
+	getGetNetworkSeriesIndexQueryOptions,
+	useSliceNetworkTimesteps,
+	useWriteNetworkTimesteps,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { useState } from "react";
+import { ReadFailed } from "@/features/networks/read-failed";
+import { TimeAxisFields } from "@/features/networks/time-axis/time-axis-fields";
+import {
+	isSameAxis,
+	spanOf,
+	stepChoiceOf,
+	timestepKey,
+	timestepLabel,
+} from "@/features/networks/time-axis/timesteps";
+import {
+	defaultTimeAxis,
+	type TimeAxisValue,
+	timeAxisProblem,
+	timeAxisTimesteps,
+} from "@/features/networks/time-axis/utils";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { isApiNotFound, problemOf } from "@/lib/errors";
+import { Button } from "@/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/ui/dialog";
+import { TriangleAlert } from "@/ui/icons";
+import { Input } from "@/ui/input";
+import { Label } from "@/ui/label";
+import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
+
+const LISTED = 3;
+
+interface HeldSeries {
+	type: string;
+	component: string;
+	attribute: string;
+}
+
+type Stale = { stale: true; detail?: string };
+type Refusal = Stale | { stale: false; detail: string };
+
+function isStale(error: unknown) {
+	const type = problemOf(error)?.type;
+	return (
+		(error instanceof ApiError && error.status === 412) ||
+		type === "/problems/precondition-failed" ||
+		type === "/problems/version-conflict"
+	);
+}
+
+function heldSeries(
+	index: NetworkSeriesIndex,
+	names: ReadonlyMap<string, string>,
+): HeldSeries[] {
+	return Object.entries(index.series).flatMap(([token, attributes]) =>
+		Object.entries(attributes).flatMap(([attribute, components]) =>
+			Object.keys(components).map((component) => ({
+				type: names.get(token) ?? token,
+				component,
+				attribute,
+			})),
+		),
+	);
+}
+
+// Located as `Type.component.attribute`; a component name may itself hold dots.
+function seriesInTheWay(problem: Partial<ApiProblem> | null): HeldSeries[] {
+	return (problem?.errors ?? []).map(({ location }) => {
+		const parts = location.split(".");
+		return {
+			type: parts[0] ?? location,
+			component: parts.slice(1, -1).join("."),
+			attribute: parts.length > 1 ? (parts[parts.length - 1] ?? "") : "",
+		};
+	});
+}
+
+function currentAxis(timesteps: readonly string[]): TimeAxisValue {
+	if (timesteps.length === 0) return defaultTimeAxis("define");
+	const span = spanOf(timesteps);
+	return span === undefined
+		? defaultTimeAxis("csv")
+		: {
+				...defaultTimeAxis("define"),
+				...span,
+				preset: stepChoiceOf(span.every, span.unit),
+			};
+}
+
+export function EditTimeAxisDialog({
+	network,
+	open,
+	onOpenChange,
+}: {
+	network: Network;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
+	const [submitting, setSubmitting] = useState(false);
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next || !submitting) onOpenChange(next);
+			}}
+		>
+			<DialogContent className="sm:max-w-130" showCloseButton={!submitting}>
+				{open && (
+					<EditTimeAxis
+						network={network}
+						onSubmittingChange={setSubmitting}
+						onDone={() => onOpenChange(false)}
+					/>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+interface FormProps {
+	network: Network;
+	version: string | undefined;
+	onRefused: (refusal: Refusal | undefined) => void;
+	onSubmittingChange: (submitting: boolean) => void;
+	onDone: () => void;
+}
+
+function EditTimeAxis({
+	network,
+	onSubmittingChange,
+	onDone,
+}: {
+	network: Network;
+	onSubmittingChange: (submitting: boolean) => void;
+	onDone: () => void;
+}) {
+	const { t } = useLingui();
+	const queryClient = useQueryClient();
+	const { project, name } = network;
+	const [version, setVersion] = useState(network.version_id ?? undefined);
+	const [refusal, setRefusal] = useState<Refusal>();
+	const [refused, setRefused] = useState<HeldSeries[]>();
+	const index = useQuery(getGetNetworkSeriesIndexQueryOptions(project, name));
+	const types = useQuery(
+		getListFrameworkComponentTypesQueryOptions(network.framework),
+	);
+	const timesteps = network.timesteps ?? [];
+	const names = new Map(
+		(types.data?.items ?? []).map((type) => [
+			type.url_token,
+			type.component_type,
+		]),
+	);
+	const held =
+		index.data === undefined ? undefined : heldSeries(index.data, names);
+	const inTheWay = refused ?? (held?.length ? held : undefined);
+	const total = Math.max(inTheWay?.length ?? 0, held?.length ?? 0);
+	const refreshIndex = () =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkSeriesIndexQueryKey(project, name),
+		});
+
+	const reload = async () => {
+		let fresh: Network;
+		try {
+			fresh = await queryClient.fetchQuery({
+				...getGetNetworkQueryOptions(project, name),
+				staleTime: 0,
+			});
+		} catch (error) {
+			if (!isApiNotFound(error))
+				setRefusal({
+					stale: true,
+					detail:
+						problemOf(error)?.detail ??
+						t`Could not read the network. Try again.`,
+				});
+			return;
+		}
+		await refreshIndex();
+		setRefused(undefined);
+		setRefusal(undefined);
+		setVersion(fresh.version_id ?? undefined);
+	};
+
+	const formProps: FormProps = {
+		network,
+		version,
+		onRefused: setRefusal,
+		onSubmittingChange,
+		onDone,
+	};
+
+	return (
+		<div className="grid min-w-0 gap-4">
+			<DialogHeader>
+				<DialogTitle>{t`Edit time axis`}</DialogTitle>
+			</DialogHeader>
+			{refusal !== undefined && (
+				<p
+					role="alert"
+					className="flex flex-wrap items-center gap-x-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+				>
+					{refusal.stale
+						? (refusal.detail ?? t`${name} changed since you opened it.`)
+						: refusal.detail}
+					{refusal.stale && (
+						<Button
+							variant="link"
+							size="xs"
+							className="px-0"
+							onClick={() => void reload()}
+						>
+							{t`Reload`}
+						</Button>
+					)}
+				</p>
+			)}
+			{index.isError && index.data === undefined ? (
+				<ReadFailed error={index.error} onRetry={() => void index.refetch()} />
+			) : index.data === undefined ? (
+				<Skeleton className="h-40 w-full" />
+			) : inTheWay !== undefined ? (
+				<>
+					<SeriesInTheWay series={inTheWay} total={total} />
+					{timesteps.length > 0 && (
+						<SliceForm key={version} {...formProps} seriesTotal={total} />
+					)}
+				</>
+			) : (
+				<ReplaceForm
+					key={version}
+					{...formProps}
+					onSeriesHeld={(problem) => {
+						setRefused(seriesInTheWay(problem));
+						void refreshIndex();
+					}}
+				/>
+			)}
+		</div>
+	);
+}
+
+function SectionLabel({ children }: { children: string }) {
+	return (
+		<span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+			{children}
+		</span>
+	);
+}
+
+function SeriesInTheWay({
+	series,
+	total,
+}: {
+	series: readonly HeldSeries[];
+	total: number;
+}) {
+	const { t, i18n } = useLingui();
+	const more = total - Math.min(series.length, LISTED);
+	const listName = t`Series in the way`;
+	return (
+		<>
+			<div className="flex gap-2.5 rounded-xl border px-4 py-3">
+				<TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+				<div className="grid gap-1">
+					<p className="font-semibold">
+						{plural(total, {
+							one: "# input series uses this axis, so it cannot be replaced",
+							other: "# input series use this axis, so it cannot be replaced",
+						})}
+					</p>
+					<p className="text-foreground-secondary">
+						{t`Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have.`}
+					</p>
+				</div>
+			</div>
+			<div className="grid gap-1.5">
+				<SectionLabel>{listName}</SectionLabel>
+				<ul aria-label={listName} className="divide-y rounded-lg border">
+					{series.slice(0, LISTED).map(({ type, component, attribute }) => (
+						<li
+							key={`${type}.${component}.${attribute}`}
+							className="flex gap-3 px-3 py-1.5"
+						>
+							<span className="w-36 shrink-0 truncate">{type}</span>
+							<span className="truncate font-mono">
+								{component} · {attribute}
+							</span>
+						</li>
+					))}
+					{more > 0 && (
+						<li className="px-3 py-1.5">{t`+${i18n.number(more)} more`}</li>
+					)}
+				</ul>
+			</div>
+		</>
+	);
+}
+
+function Footer({
+	submitting,
+	disabled,
+	label,
+	onCancel,
+}: {
+	submitting: boolean;
+	disabled: boolean;
+	label: string;
+	onCancel: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<DialogFooter>
+			<Button
+				type="button"
+				variant="ghost"
+				size="lg"
+				disabled={submitting}
+				onClick={onCancel}
+			>
+				{t`Cancel`}
+			</Button>
+			<Button type="submit" size="lg" disabled={disabled || submitting}>
+				{label}
+			</Button>
+		</DialogFooter>
+	);
+}
+
+function ifMatch(version: string | undefined): Record<string, string> {
+	return version === undefined ? {} : { "If-Match": `"${version}"` };
+}
+
+function ReplaceForm({
+	network,
+	version,
+	onRefused,
+	onSeriesHeld,
+	onSubmittingChange,
+	onDone,
+}: FormProps & {
+	onSeriesHeld: (problem: Partial<ApiProblem> | null) => void;
+}) {
+	const { t } = useLingui();
+	const refreshLists = useRefreshLists();
+	const write = useWriteNetworkTimesteps({
+		request: { headers: ifMatch(version) },
+	});
+	const { project, name } = network;
+	const timesteps = network.timesteps ?? [];
+
+	const form = useForm({
+		defaultValues: { axis: currentAxis(timesteps) },
+		onSubmit: async ({ value }) => {
+			onRefused(undefined);
+			onSubmittingChange(true);
+			try {
+				await write.mutateAsync({
+					project,
+					name,
+					data: {
+						timesteps: timeAxisTimesteps(value.axis) ?? [],
+						title: t`Edit time axis`,
+					},
+				});
+				await refreshLists();
+				toast.add({ title: t`Time axis saved`, type: "success" });
+				onDone();
+			} catch (error) {
+				const problem = problemOf(error);
+				if (problem?.type === "/problems/timesteps-have-series")
+					onSeriesHeld(problem);
+				else if (isStale(error)) onRefused({ stale: true });
+				else
+					onRefused({
+						stale: false,
+						detail:
+							problem?.detail ?? t`Could not save the time axis. Try again.`,
+					});
+			} finally {
+				onSubmittingChange(false);
+			}
+		},
+	});
+	const axis = useStore(form.store, (state) => state.values.axis);
+	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const unchanged = isSameAxis(timeAxisTimesteps(axis) ?? [], timesteps);
+
+	return (
+		<form
+			noValidate
+			onSubmit={(event) => {
+				event.preventDefault();
+				void form.handleSubmit();
+			}}
+			className="grid min-w-0 gap-4"
+		>
+			<form.Field name="axis">
+				{(field) => (
+					<TimeAxisFields
+						value={field.state.value}
+						onChange={field.handleChange}
+					/>
+				)}
+			</form.Field>
+			<p className="text-foreground-secondary">
+				{t`Saves a new version. The network will need to be run again.`}
+			</p>
+			<Footer
+				submitting={submitting}
+				disabled={timeAxisProblem(axis) !== undefined || unchanged}
+				label={t`Save time axis`}
+				onCancel={onDone}
+			/>
+		</form>
+	);
+}
+
+function SliceForm({
+	network,
+	version,
+	seriesTotal,
+	onRefused,
+	onSubmittingChange,
+	onDone,
+}: FormProps & { seriesTotal: number }) {
+	const { t, i18n } = useLingui();
+	const refreshLists = useRefreshLists();
+	const slice = useSliceNetworkTimesteps({
+		request: { headers: ifMatch(version) },
+	});
+	const { project, name } = network;
+	const labels = network.timesteps ?? [];
+	const [positions] = useState(
+		() => new Map(labels.map((label, at) => [timestepKey(label), at])),
+	);
+	const at = (typed: string) => positions.get(timestepKey(typed.trim()));
+	const offAxis = t`Not a snapshot on this axis.`;
+
+	const form = useForm({
+		defaultValues: {
+			from: timestepLabel(labels[0] ?? ""),
+			to: timestepLabel(labels[labels.length - 1] ?? ""),
+		},
+		onSubmit: async ({ value }) => {
+			const keep = labels.slice(at(value.from), (at(value.to) ?? -1) + 1);
+			onRefused(undefined);
+			onSubmittingChange(true);
+			try {
+				await slice.mutateAsync({ project, name, data: { keep } });
+				await refreshLists();
+				toast.add({ title: t`Time axis sliced`, type: "success" });
+				onDone();
+			} catch (error) {
+				onRefused(
+					isStale(error)
+						? { stale: true }
+						: {
+								stale: false,
+								detail:
+									problemOf(error)?.detail ??
+									t`Could not slice the time axis. Try again.`,
+							},
+				);
+			} finally {
+				onSubmittingChange(false);
+			}
+		},
+	});
+	const values = useStore(form.store, (state) => state.values);
+	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const from = at(values.from);
+	const to = at(values.to);
+	const fromError = from === undefined ? offAxis : undefined;
+	const toError =
+		to === undefined
+			? offAxis
+			: from !== undefined && to < from
+				? t`The end is before the start.`
+				: undefined;
+	const kept =
+		from !== undefined && to !== undefined && to >= from
+			? to - from + 1
+			: undefined;
+
+	const picker = (
+		field: "from" | "to",
+		label: string,
+		error: string | undefined,
+	) => (
+		<form.Field name={field}>
+			{(state) => (
+				<div className="grid gap-1.5">
+					<Label htmlFor={`slice-${field}`}>{label}</Label>
+					<Input
+						id={`slice-${field}`}
+						value={state.state.value}
+						aria-invalid={error !== undefined}
+						aria-describedby={error ? `slice-${field}-error` : undefined}
+						onChange={(event) => state.handleChange(event.target.value)}
+					/>
+					{error !== undefined && (
+						<span
+							id={`slice-${field}-error`}
+							className="text-xs text-destructive"
+						>
+							{error}
+						</span>
+					)}
+				</div>
+			)}
+		</form.Field>
+	);
+
+	return (
+		<form
+			noValidate
+			onSubmit={(event) => {
+				event.preventDefault();
+				void form.handleSubmit();
+			}}
+			className="grid gap-3"
+		>
+			<fieldset className="grid gap-1.5">
+				<legend className="mb-1.5">
+					<SectionLabel>{t`Slice to a range`}</SectionLabel>
+				</legend>
+				<div className="grid grid-cols-2 gap-4">
+					{picker("from", t`From`, fromError)}
+					{picker("to", t`To (inclusive)`, toError)}
+				</div>
+			</fieldset>
+			{kept !== undefined && (
+				<p className="text-foreground-secondary">
+					{kept === labels.length
+						? plural(labels.length, {
+								one: "Keeps the only snapshot. Choose a shorter range.",
+								other: "Keeps all # snapshots. Choose a shorter range.",
+							})
+						: seriesTotal === 1
+							? t`Keeps ${i18n.number(kept)} of ${i18n.number(labels.length)} snapshots and cuts the series to match, in one version. The network will need to be run again.`
+							: t`Keeps ${i18n.number(kept)} of ${i18n.number(labels.length)} snapshots and cuts all ${i18n.number(seriesTotal)} series to match, in one version. The network will need to be run again.`}
+				</p>
+			)}
+			<Footer
+				submitting={submitting}
+				disabled={kept === undefined || kept === labels.length}
+				label={t`Slice to range`}
+				onCancel={onDone}
+			/>
+		</form>
+	);
+}

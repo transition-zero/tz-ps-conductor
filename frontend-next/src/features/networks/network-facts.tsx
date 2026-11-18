@@ -10,8 +10,9 @@ import type {
 } from "@tz-ps-composer/sdk/generated/model";
 import { getGetNetworkSnapshotWeightingsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
+import { EditTimeAxisDialog } from "@/features/networks/edit-time-axis-dialog";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
@@ -73,6 +74,7 @@ function Row({
 	label,
 	value,
 	link,
+	onClick,
 	muted = false,
 	className,
 }: {
@@ -80,6 +82,7 @@ function Row({
 	label: ReactNode;
 	value: ReactNode;
 	link?: LinkOptions;
+	onClick?: () => void;
 	muted?: boolean;
 	className?: string;
 }) {
@@ -97,9 +100,19 @@ function Row({
 			<span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end text-foreground-secondary tabular-nums">
 				{value}
 			</span>
-			<Chevron shown={link !== undefined} />
+			<Chevron shown={link !== undefined || onClick !== undefined} />
 		</>
 	);
+	if (onClick !== undefined)
+		return (
+			<button
+				type="button"
+				onClick={onClick}
+				className={cn(ROW, LINK_ROW, className)}
+			>
+				{body}
+			</button>
+		);
 	return link === undefined ? (
 		<div className={cn(ROW, className)}>{body}</div>
 	) : (
@@ -426,6 +439,7 @@ export function NetworkFacts({
 	const last = timesteps[timesteps.length - 1];
 	const copiedFrom = versions.data?.items[0]?.copied_from;
 	const count = timesteps.length;
+	const [editingAxis, setEditingAxis] = useState(false);
 
 	return (
 		<>
@@ -467,6 +481,9 @@ export function NetworkFacts({
 						icon={<CalendarClock className={ROW_ICON} />}
 						label={t`Snapshots`}
 						muted={count === 0}
+						onClick={
+							version === undefined ? () => setEditingAxis(true) : undefined
+						}
 						value={
 							count === 0 ? (
 								<span className="text-muted-foreground">{t`Not set`}</span>
@@ -510,6 +527,13 @@ export function NetworkFacts({
 					/>
 				</li>
 			</ul>
+			{version === undefined && (
+				<EditTimeAxisDialog
+					network={network}
+					open={editingAxis}
+					onOpenChange={setEditingAxis}
+				/>
+			)}
 		</>
 	);
 }

@@ -17,6 +17,11 @@ msgstr ".nc file"
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
+#. placeholder {0}: labels.length
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "{0, plural, one {Keeps the only snapshot. Choose a shorter range.} other {Keeps all # snapshots. Choose a shorter range.}}"
+msgstr "{0, plural, one {Keeps the only snapshot. Choose a shorter range.} other {Keeps all # snapshots. Choose a shorter range.}}"
+
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
@@ -162,6 +167,7 @@ msgstr "{n, plural, one {every # month} other {every # months}}"
 msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/overview-header.tsx
 msgid "{name} changed since you opened it."
 msgstr "{name} changed since you opened it."
@@ -194,6 +200,10 @@ msgstr "{s}s"
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "{total, plural, one {# input series uses this axis, so it cannot be replaced} other {# input series use this axis, so it cannot be replaced}}"
+msgstr "{total, plural, one {# input series uses this axis, so it cannot be replaced} other {# input series use this axis, so it cannot be replaced}}"
+
 #: src/features/networks/version-history.tsx
 msgid "{total, plural, one {# version} other {# versions}}"
 msgstr "{total, plural, one {# version} other {# versions}}"
@@ -206,6 +216,11 @@ msgstr "{word} on v{0}"
 #: src/features/networks/version-history.tsx
 msgid "{word}, current version"
 msgstr "{word}, current version"
+
+#. placeholder {0}: i18n.number(more)
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "+{0} more"
+msgstr "+{0} more"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "A copy you can change without touching the original."
@@ -355,6 +370,7 @@ msgstr "Buses"
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
+#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
@@ -547,6 +563,7 @@ msgstr "Could not load what this needs. Try again."
 msgid "Could not make the copy. Try again."
 msgstr "Could not make the copy. Try again."
 
+#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/use-guarded-edit.ts
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
@@ -571,6 +588,14 @@ msgstr "Could not restore the version. Try again."
 #: src/features/networks/overview-header.tsx
 msgid "Could not save the description. Try again."
 msgstr "Could not save the description. Try again."
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Could not save the time axis. Try again."
+msgstr "Could not save the time axis. Try again."
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Could not slice the time axis. Try again."
+msgstr "Could not slice the time axis. Try again."
 
 #: src/features/runs/solve-form.tsx
 msgid "Could not start the solve. Try again."
@@ -682,9 +707,17 @@ msgstr "Drop a .nc file here"
 msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
+msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
+
 #: src/ui/editable.tsx
 msgid "Edit {label}"
 msgstr "Edit {label}"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Edit time axis"
+msgstr "Edit time axis"
 
 #: src/features/home/start-cards.tsx
 msgid "Empty network"
@@ -822,6 +855,7 @@ msgid "Framework"
 msgstr "Framework"
 
 #: src/components/data-grid/locale-text.ts
+#: src/features/networks/edit-time-axis-dialog.tsx
 msgid "From"
 msgstr "From"
 
@@ -955,6 +989,19 @@ msgstr "just now"
 #: src/features/runs/cancel-solve.tsx
 msgid "Keep solving"
 msgstr "Keep solving"
+
+#. placeholder {0}: i18n.number(kept)
+#. placeholder {1}: i18n.number(labels.length)
+#. placeholder {2}: i18n.number(seriesTotal)
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Keeps {0} of {1} snapshots and cuts all {2} series to match, in one version. The network will need to be run again."
+msgstr "Keeps {0} of {1} snapshots and cuts all {2} series to match, in one version. The network will need to be run again."
+
+#. placeholder {0}: i18n.number(kept)
+#. placeholder {1}: i18n.number(labels.length)
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Keeps {0} of {1} snapshots and cuts the series to match, in one version. The network will need to be run again."
+msgstr "Keeps {0} of {1} snapshots and cuts the series to match, in one version. The network will need to be run again."
 
 #: src/features/networks/network-facts.tsx
 msgid "Last snapshot"
@@ -1212,6 +1259,10 @@ msgstr "Nodes"
 msgid "None"
 msgstr "None"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Not a snapshot on this axis."
+msgstr "Not a snapshot on this axis."
+
 #: src/components/data-grid/locale-text.ts
 msgid "Not blank"
 msgstr "Not blank"
@@ -1379,6 +1430,7 @@ msgstr "Recent"
 msgid "Recent runs"
 msgstr "Recent runs"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/overview-header.tsx
 msgid "Reload"
 msgstr "Reload"
@@ -1464,10 +1516,18 @@ msgstr "Run {0} already solved this version with these options."
 msgid "Running"
 msgstr "Running"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Save time axis"
+msgstr "Save time axis"
+
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/shell/restore-version.tsx
 msgid "Saved v{0}"
 msgstr "Saved v{0}"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Saves a new version. The network will need to be run again."
+msgstr "Saves a new version. The network will need to be run again."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Saving components"
@@ -1487,9 +1547,21 @@ msgstr "Search projects"
 msgid "Send feedback"
 msgstr "Send feedback"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Series in the way"
+msgstr "Series in the way"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Slice to a range"
+msgstr "Slice to a range"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Slice to range"
+msgstr "Slice to range"
 
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/networks-table.tsx
@@ -1569,6 +1641,10 @@ msgstr "The axis would pass the year 9999."
 msgid "The end date is before the start."
 msgstr "The end date is before the start."
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "The end is before the start."
+msgstr "The end is before the start."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "The file could not be read."
 msgstr "The file could not be read."
@@ -1631,6 +1707,14 @@ msgstr "This solves v{0}, the current version of {name}."
 msgid "Time axis"
 msgstr "Time axis"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Time axis saved"
+msgstr "Time axis saved"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Time axis sliced"
+msgstr "Time axis sliced"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Timestep labels"
 msgstr "Timestep labels"
@@ -1642,6 +1726,10 @@ msgstr "Timestep labels file"
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "To (inclusive)"
+msgstr "To (inclusive)"
 
 #: src/features/networks/utils.ts
 msgid "Transformers"
