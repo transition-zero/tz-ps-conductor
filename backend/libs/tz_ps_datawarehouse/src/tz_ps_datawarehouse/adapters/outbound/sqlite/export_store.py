@@ -92,6 +92,13 @@ class SqliteExportStore(ExportStore):
         logger.info("export %r is running", export_id)
         return ExportStatus.RUNNING
 
+    def mark_cancelled(self, export_id: str) -> ExportStatus:
+        with self._engine.begin() as connection:
+            if not connection.execute(_STATEMENTS.build_cancel(export_id)).rowcount:
+                return _get_export(connection, export_id).status
+        logger.info("export %r is cancelled", export_id)
+        return ExportStatus.CANCELLED
+
     def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
         with self._engine.begin() as connection:
             if not connection.execute(_STATEMENTS.build_outcome(export_id, outcome)).rowcount:

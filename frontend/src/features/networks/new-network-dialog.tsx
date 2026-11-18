@@ -11,19 +11,19 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useImportNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import { useImportNetwork } from "@tz-ps-conductor/sdk/generated/imports/imports";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
 	getGetNetworkQueryKey,
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
 	useCreateNetwork,
 	useUpdateNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworksQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -35,6 +35,7 @@ import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { track } from "#/features/product-tips/track";
 import { removeQueriesUnder } from "#/features/projects/remove-queries-under";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
@@ -370,9 +371,7 @@ function NewNetworkForm({
 			return;
 		}
 		if (imported.status === "succeeded") {
-			await queryClient.invalidateQueries({
-				queryKey: getListNetworksQueryKey(project),
-			});
+			await invalidateNetworkLists(queryClient, project);
 			if (!open.current) {
 				await shown.land(imported);
 				return;
@@ -558,9 +557,7 @@ function NewNetworkForm({
 				track("network_created", {
 					framework: value.framework.toLowerCase(),
 				});
-				await queryClient.invalidateQueries({
-					queryKey: getListNetworksQueryKey(project),
-				});
+				await invalidateNetworkLists(queryClient, project);
 				toast.success(`Created ${created.name}.`);
 				onDone();
 				await navigate({

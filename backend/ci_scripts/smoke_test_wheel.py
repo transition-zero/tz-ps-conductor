@@ -56,7 +56,7 @@ def smoke_test(wheel: Path) -> None:
         log = home / "serve.log"
         with log.open("w", encoding="utf-8") as output:
             server = subprocess.Popen(
-                [str(bin_dir / "tz-ps-composer"), "serve", "--no-open"]
+                [str(bin_dir / "tz-ps-conductor"), "serve", "--no-open"]
                 + ["--root", str(home / "root"), "--port", str(port)],
                 cwd=home,
                 env=_isolated_environment(home),
@@ -131,7 +131,7 @@ def _wait_until_serving(server: subprocess.Popen[bytes], url: str) -> None:
     deadline = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         if server.poll() is not None:
-            raise SmokeTestError(f"tz-ps-composer serve exited with {server.returncode}")
+            raise SmokeTestError(f"tz-ps-conductor serve exited with {server.returncode}")
         try:
             _get(url)
             return

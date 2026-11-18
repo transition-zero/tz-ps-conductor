@@ -1,6 +1,6 @@
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { FailureReason } from "@tz-ps-composer/sdk/generated/model/failureReason";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { FailureReason } from "@tz-ps-conductor/sdk/generated/model/failureReason";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import { formatDate } from "#/lib/format-date";
 
 export function isPartlyConverged(run: Run): boolean {

@@ -33,7 +33,7 @@ def test_a_stalled_install_fails_the_smoke_test(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # Arrange
-    (tmp_path / "tz_ps_composer-0.1.0-py3-none-any.whl").touch()
+    (tmp_path / "tz_ps_conductor-0.1.0-py3-none-any.whl").touch()
     calls: list[dict[str, Any]] = []
 
     def stall(args: list[str], **kwargs: Any) -> None:

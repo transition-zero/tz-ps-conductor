@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from pytest_bdd import given, parsers, then
 
+from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_EXPANSION
 from tests.steps.api_client import (
-    EXPANSION_COMPONENTS,
     add_components,
+    build_component_bodies,
     components_url,
     create_network,
     create_project,
@@ -18,7 +19,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     client = _client(lifecycle_context)
     create_project(client, project)
     create_network(client, project, network)
-    add_components(client, EXPANSION_COMPONENTS, project, network)
+    add_components(client, build_component_bodies(SINGLE_SNAPSHOT_EXPANSION), project, network)
 
 
 @then(

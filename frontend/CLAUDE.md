@@ -1,6 +1,6 @@
 # Frontend
 
-A React SPA for Composer, served from the same origin as the API: in dev through Vite's
+A React SPA for Conductor, served from the same origin as the API: in dev through Vite's
 proxy, otherwise by `tz_ps_app`, which serves the build `make bundle` copied in. No
 authentication, no tenancy, no user concept.
 
@@ -45,7 +45,7 @@ at their locked versions during the add, so the lockfile changes only by it.
 
     routes -> features -> { ui, sdk }
 
-The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
+The SDK is the `@tz-ps-conductor/sdk` package, not a directory under `src/`.
 
 | Layer          | May import                                   |
 | -------------- | -------------------------------------------- |
@@ -57,7 +57,7 @@ The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
 | `src/test`     | anything                                     |
 
 `biome.json` holds the `src/ui`, `src/lib` and `src/features` rows as one
-`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-composer/sdk`.
+`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-conductor/sdk`.
 Change a row there and in this table together.
 
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
@@ -83,9 +83,9 @@ Change a row there and in this table together.
 
 ## The SDK
 
-The SDK is `@tz-ps-composer/sdk`, in `frontend-sdk/`, whose `CLAUDE.md` holds how it is
+The SDK is `@tz-ps-conductor/sdk`, in `frontend-sdk/`, whose `CLAUDE.md` holds how it is
 generated and refreshed. Import it by the path under its `src/`, without the extension:
-`@tz-ps-composer/sdk/generated/networks/networks`.
+`@tz-ps-conductor/sdk/generated/networks/networks`.
 
 - **Never hand-edit `routeTree.gen.ts`.**
 - **Never hand-write a request, or restate a type the contract describes.** Add the
@@ -170,7 +170,7 @@ Route loaders prefetch; components read from the cache.
   `startFolderImport` takes the `QueryClient` from `useQueryClient()`, since there is no
   global one. A run's toast neither times out nor swipes away (`dismissible: false`),
   so its failures and Retry stay in reach.
-- **A long job is polled with a plain loop over the generated call, not `useQuery`,**
+- **A long job is polled with `settleJob` over the generated call, not `useQuery`,**
   as `settleImport` does, so the wait survives the dialog unmounting. Once the dialog
   closes, one toast follows the job, replaced in place (`progressToast`).
 - **A one-off landing summary travels in router state,** not the cache or the URL, as
@@ -222,7 +222,8 @@ them is a review finding. Paths are under `src/`.
 | Previous and Next over pages counted from 1, each off at its end and Next off while the count is unknown; a range text, the page's position, and a step that names the buttons | `Pager` | `ui/components/pager` |
 | A count with its noun | `plural`, `formatCount` | `lib/format-number` |
 | A draft's list of changes, and of its series; its counts | `ChangeList`, `ChangeRow`, `OpBadge`, `SeriesChangeList`; `draftLabel` | `features/components/change-list` |
-| A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen`, `useScrollIntoViewWhenCurrent` | `features/explorer/tree` |
+| A node in the rail; its count, which hovering swaps for its actions trigger | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen`, `useScrollIntoViewWhenCurrent`; `TreeCountActions`, `TREE_COUNT_ACTION` | `features/explorer/tree` |
+| The refresh after a write adds or removes a network: its project's list and the projects listing, which carries `network_count` | `invalidateNetworkLists` | `features/networks/network-lists` |
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
@@ -232,7 +233,10 @@ them is a review finding. Paths are under `src/`.
 | The formats the server imports, from the cache for a dialog or read fresh for a drop | `importableFormatsQueryOptions`, `readImportableFormats` | `features/capabilities/capabilities` |
 | A new network's preselected framework; an import's formats for a file, its preselected format, its file check and its extensions | `preselectFramework`, `formatsOf`, `preselectFormat`, `fileProblem`, `fileExtensions`, `extensionWords` | `features/networks/network-import` |
 | An import's Format select; the alert, with Try again, for a failed read of the formats | `FormatSelect`, `FormatsNotRead` | `features/networks/format-select` |
-| Saving a `Blob` as a file | `saveFile` | `lib/save-file` |
+| Saving a `Blob` as a file; following a link to a file, so the browser writes it to disk while it arrives | `saveFile`, `downloadFile` | `lib/save-file` |
+| A link to the API, for the browser to follow rather than the SDK to fetch | `apiUrl` | `@tz-ps-conductor/sdk/client` |
+| Polling a job until it succeeds or fails | `settleJob` | `lib/settle-job` |
+| The formats a network's framework exports, from the cache; an export, its toast and its download | `exportableFormatsQueryOptions`; `exportInBackground`, `exportLabel` | `features/capabilities/capabilities`; `features/networks/network-export` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
 | A read-only grid of values, as tall as its rows up to ten, then scrolling; a column of values scaled by a divisor or formatted its own way, sorted by number, or of a key with a gap as "—"; a grid of values by shape, by component or by timestep, whose value over both shows a chosen component's timesteps; `compact` narrows a value column to 80 px, wrapping its header's name in smaller type, and a key column to 120 px; `headerHint` is a header's tooltip | `ValuesGrid`, `valueColumn`, `keyColumn`, `ShapedGrid` | `features/runs/cells` |

@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import { useRef } from "react";
 import { Button } from "@/ui/button";
 import {

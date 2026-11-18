@@ -6,18 +6,19 @@ requires-python = ">=3.13,<3.15"
 # tz-ps-calliope is generated from one exact version, and
 # ci_scripts/generate_calliope_registry.py checks this pin against it.
 # tz-ps-solver-support reads the input handover and writes the output handover;
-# tz-ps-calliope turns the network into the definition Calliope reads.
+# tz-ps-calliope turns the network into the definition Calliope reads, and
+# tz-ps-files-calliope compiles the custom constraints and builds the Calliope model.
 dependencies = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-calliope",
+    "tz-ps-files-calliope",
     "tz-ps-solver-support",
     "calliope==0.7.0",
     # Imported directly to place Calliope's results, not merely reached through calliope.
     "numpy>=2",
     "pandas>=3.0.5",
     "xarray>=2023.1",
-    "pyyaml>=6",
 ]
 
 # Enables this solver by installation: the runner's registry discovers this entry point
@@ -26,10 +27,10 @@ dependencies = [
 calliope = "tz_ps_solver_calliope:CalliopeSolver"
 
 # Imported before a solve process applies its memory limit.
-[project.entry-points."tz_ps_composer.solve_runtimes"]
+[project.entry-points."tz_ps_conductor.solve_runtimes"]
 calliope = "tz_ps_solver_calliope.solve"
 
-[project.entry-points."tz_ps_composer.library_loggers"]
+[project.entry-points."tz_ps_conductor.library_loggers"]
 calliope = "calliope"
 
 [dependency-groups]
@@ -48,6 +49,7 @@ tz-ps-testing = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-calliope = { workspace = true }
+tz-ps-files-calliope = { workspace = true }
 tz-ps-solver-support = { workspace = true }
 
 [tool.pytest.ini_options]

@@ -1,10 +1,10 @@
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
-import { getListAllNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
+import { getListAllNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -437,7 +437,7 @@ test("choosing Table shows Name, Description, Networks and Updated, with a ⋯ p
 test("a table chosen in an earlier visit opens as a table", async () => {
 	// Arrange
 	localStorage.setItem(
-		"composer:projects-view",
+		"conductor:projects-view",
 		JSON.stringify({ state: { view: "table" }, version: 0 }),
 	);
 	await act(() => useProjectsView.persist.rehydrate());
@@ -564,7 +564,7 @@ test("a row opens its project, and a new order starts at the first page", async 
 test("a stored view this page does not know shows the cards, with Cards pressed", async () => {
 	// Arrange
 	localStorage.setItem(
-		"composer:projects-view",
+		"conductor:projects-view",
 		JSON.stringify({ state: { view: "list" }, version: 0 }),
 	);
 	await act(() => useProjectsView.persist.rehydrate());

@@ -1,13 +1,13 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { ComponentBatchWrite } from "@tz-ps-composer/sdk/generated/model/componentBatchWrite";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { ComponentBatchWrite } from "@tz-ps-conductor/sdk/generated/model/componentBatchWrite";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
 import {

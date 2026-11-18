@@ -1,5 +1,5 @@
 import { act } from "@testing-library/react";
-import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { afterEach, expect, test } from "vitest";
 import { readDraftRecord } from "#/features/components/draft/store";
 import { network } from "#/test/fixtures";

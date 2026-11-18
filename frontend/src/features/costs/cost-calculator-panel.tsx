@@ -1,5 +1,5 @@
 import { CalculatorIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import { cn } from "cn";
 import {
 	Fragment,

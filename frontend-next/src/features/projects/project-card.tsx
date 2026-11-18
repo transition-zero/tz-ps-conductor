@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRelativeTime } from "@/lib/relative-time";
 

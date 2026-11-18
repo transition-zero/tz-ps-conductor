@@ -208,7 +208,7 @@ test("refuses a storage root another process holds, without restarting", async (
 	const [error] = recorded.failed;
 	expect(error).toBeInstanceOf(RootInUseError);
 	expect(error?.message).toBe(
-		"Composer is already running on the storage root /tmp/root; stop that process, or use another root",
+		"Conductor is already running on the storage root /tmp/root; stop that process, or use another root",
 	);
 	expect(recorded.crashed).toEqual([]);
 	expect(events().filter((line) => line.startsWith("start"))).toHaveLength(1);

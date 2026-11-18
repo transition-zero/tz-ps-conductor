@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getGetNetworkQueryKey,
 	getListNetworksQueryKey,
 	getListNetworkVersionsQueryKey,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { isNetworkQuery } from "#/features/networks/network-query";
 
 export function ifMatch(

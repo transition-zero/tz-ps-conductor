@@ -37,9 +37,9 @@ from tests.steps.calliope_components import (
     TIMESTEPS,
     URL_TOKENS,
 )
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_runner, get_series_staging_space, get_warehouse
-from tz_ps_composer.network import Network
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_runner, get_series_staging_space, get_warehouse
+from tz_ps_conductor.network import Network
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "calliope"
 _NETWORK = "baseline"
@@ -145,7 +145,7 @@ def _read_direct_solve(solve: CalliopeSolveContext) -> _DirectSolve:
 
 @dataclass(frozen=True)
 class _DirectValue:
-    """One value of a direct solve's results, where Composer places it: on a component of
+    """One value of a direct solve's results, where Conductor places it: on a component of
     a url token, or in the solved version's metadata when ``token`` is None."""
 
     token: str | None

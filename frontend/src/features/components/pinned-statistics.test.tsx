@@ -1,25 +1,25 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ComponentOutputs } from "@tz-ps-composer/sdk/generated/model/componentOutputs";
-import type { DerivedValueResults } from "@tz-ps-composer/sdk/generated/model/derivedValueResults";
-import type { MeasureQuery } from "@tz-ps-composer/sdk/generated/model/measureQuery";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ComponentOutputs } from "@tz-ps-conductor/sdk/generated/model/componentOutputs";
+import type { DerivedValueResults } from "@tz-ps-conductor/sdk/generated/model/derivedValueResults";
+import type { MeasureQuery } from "@tz-ps-conductor/sdk/generated/model/measureQuery";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
 	getListRunsMockHandler,
 	getQueryRunMeasuresMockHandler,
-} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { afterEach, describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft } from "#/test/draft";

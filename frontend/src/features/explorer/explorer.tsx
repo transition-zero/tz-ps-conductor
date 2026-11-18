@@ -5,14 +5,14 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { cn } from "cn";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useRef, useState } from "react";
 import { NetworkNode } from "#/features/explorer/network-node";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import {
-	TreeCount,
+	TREE_COUNT_ACTION,
+	TreeCountActions,
 	TreeMessage,
 	TreeToggle,
 	useOpenWhen,
@@ -87,10 +87,11 @@ function ExplorerTree() {
 	return (
 		<>
 			<SidebarMenu>
-				{projects.map(({ name }) => (
+				{projects.map(({ name, network_count }) => (
 					<ProjectNode
 						key={name}
 						name={name}
+						networkCount={network_count}
 						current={name === current}
 						currentNetwork={name === current ? currentNetwork : undefined}
 						currentType={name === current ? currentType : undefined}
@@ -118,6 +119,7 @@ function ExplorerTree() {
 
 interface ProjectNodeProps {
 	name: string;
+	networkCount: number;
 	current: boolean;
 	currentNetwork: string | undefined;
 	currentType: string | undefined;
@@ -125,6 +127,7 @@ interface ProjectNodeProps {
 
 function ProjectNode({
 	name,
+	networkCount,
 	current,
 	currentNetwork,
 	currentType,
@@ -147,6 +150,8 @@ function ProjectNode({
 				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuButton
 					isActive={current && currentNetwork === undefined}
+					title={name}
+					className="group-has-data-[sidebar=menu-action]/menu-item:pe-2"
 					onContextMenu={(event) => {
 						event.preventDefault();
 						setMenuOpen(true);
@@ -161,49 +166,48 @@ function ProjectNode({
 				>
 					<span>{name}</span>
 				</SidebarMenuButton>
-				{networks.data && (
-					<TreeCount
-						count={networks.data.items.length}
-						one="network"
-						className={cn(
-							"px-2 group-focus-within/menu-item:invisible group-hover/menu-item:invisible",
-							menuOpen && "invisible",
-						)}
-					/>
-				)}
-			</div>
-			<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-				<DropdownMenuTrigger
-					render={
-						<SidebarMenuAction showOnHover aria-label={`${name} actions`} />
+				<TreeCountActions
+					count={networkCount}
+					one="network"
+					actions={
+						<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+							<DropdownMenuTrigger
+								render={
+									<SidebarMenuAction
+										aria-label={`${name} actions`}
+										className={TREE_COUNT_ACTION}
+									/>
+								}
+							>
+								<DotsThreeIcon />
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="start" className="min-w-48">
+								<DropdownMenuItem
+									onClick={() => {
+										setCreatingMode("empty");
+										setCreating(true);
+									}}
+								>
+									New network
+								</DropdownMenuItem>
+								<DropdownMenuItem
+									onClick={() => {
+										setCreatingMode("load");
+										setCreating(true);
+									}}
+								>
+									Import network
+								</DropdownMenuItem>
+								<DeleteProjectItem
+									project={name}
+									networkCount={networks.data?.items.length}
+									onSelect={() => setDeleting(true)}
+								/>
+							</DropdownMenuContent>
+						</DropdownMenu>
 					}
-				>
-					<DotsThreeIcon />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start" className="min-w-48">
-					<DropdownMenuItem
-						onClick={() => {
-							setCreatingMode("empty");
-							setCreating(true);
-						}}
-					>
-						New network
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						onClick={() => {
-							setCreatingMode("load");
-							setCreating(true);
-						}}
-					>
-						Import network
-					</DropdownMenuItem>
-					<DeleteProjectItem
-						project={name}
-						networkCount={networks.data?.items.length}
-						onSelect={() => setDeleting(true)}
-					/>
-				</DropdownMenuContent>
-			</DropdownMenu>
+				/>
+			</div>
 			<NewNetworkDialog
 				project={name}
 				mode={creatingMode}
@@ -217,7 +221,7 @@ function ProjectNode({
 				onOpenChange={setDeleting}
 			/>
 			{open && (
-				<SidebarMenuSub className="ms-6 me-0">
+				<SidebarMenuSub className="ms-3 me-0 ps-0.5 pe-0">
 					{networks.isPending && <SidebarMenuSkeleton />}
 					{networks.isError && (
 						<TreeMessage>Networks could not be loaded.</TreeMessage>

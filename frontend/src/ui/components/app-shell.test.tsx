@@ -72,7 +72,7 @@ function settle() {
 
 function renderShell() {
 	const result = renderWithQuery(
-		<AppShell brand="Composer" rail="Rail" breadcrumbs={null} actions={null}>
+		<AppShell brand="Conductor" rail="Rail" breadcrumbs={null} actions={null}>
 			Body
 		</AppShell>,
 	);

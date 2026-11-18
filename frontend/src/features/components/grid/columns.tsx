@@ -8,9 +8,9 @@ import {
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import {

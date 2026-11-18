@@ -1,4 +1,4 @@
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { failTheListing, tree } from "#/test/explorer";
@@ -63,6 +63,34 @@ test("the projects grid lists every project, most recently updated first", async
 			screen.getByTestId(gridTestId.cell("Iberia 2035", "name")),
 		).getByRole("link"),
 	).toHaveAttribute("href", "/projects/Iberia%202035");
+});
+
+test("projects updated in the same second are listed by name", async () => {
+	// Arrange
+	const second = "2026-09-26T09:00:00Z";
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([
+				project("Scratch", { updated_at: second }),
+				project("_unassigned", { updated_at: second }),
+				project("Coal phase-out", { updated_at: second }),
+				project("Iberia 2030", { updated_at: second }),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	await screen.findByTestId(gridTestId.rowNode("Scratch"));
+	const order = ["_unassigned", "Coal phase-out", "Iberia 2030", "Scratch"].map(
+		(name) =>
+			screen
+				.getByTestId(gridTestId.rowNode(name))
+				.getAttribute("aria-rowindex"),
+	);
+	expect(order).toEqual(["2", "3", "4", "5"]);
 });
 
 function threeProjects() {

@@ -60,9 +60,9 @@ from tz_ps_models import NetworkModel, ProjectModel
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 from tz_ps_testing.rss_growth import PeakRssSampler
 
-from tz_ps_composer.dependencies import get_network_file_formats
-from tz_ps_composer.network import Network
-from tz_ps_composer.network_file_formats import get_network_file_reader
+from tz_ps_conductor.dependencies import get_network_file_formats
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.network_file_formats import get_network_file_reader
 
 _FRAMEWORK = "pypsa"
 _FORMAT = "pypsa-netcdf"
@@ -484,7 +484,7 @@ def _serve(storage: StorageConfig, root: Path) -> Iterator[str]:
         "http_server": {"port": 0},
     }
     config.write_text(json.dumps(document))
-    command = ["tz-ps-composer", "serve", "--no-open", "--stop-on-stdin-close"]
+    command = ["tz-ps-conductor", "serve", "--no-open", "--stop-on-stdin-close"]
     environment = {**os.environ, "TZ_PS_COMPOSER_CONFIG": str(config)}
     with subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=environment

@@ -4,7 +4,7 @@
 
 - **`make smoke` needs `backend/.venv` synced with every package.** `make -C backend
   serve` and the root `make dev` sync only `tz-ps-http` and its extras, which uninstalls
-  `tz-ps-app` and its `tz-ps-composer` script, so `make smoke` then skips every test (and
+  `tz-ps-app` and its `tz-ps-conductor` script, so `make smoke` then skips every test (and
   fails under `CI`). Sync `uv sync --all-packages --all-extras` in `backend/` before
   `make smoke`. That environment holds Calliope, which the payload leaves out, so a run
   from source cannot check that the packaged app offers PyPSA alone; only a packaged one

@@ -318,7 +318,7 @@ class _Forwarder(logging.Handler):
 
 
 def _configure_forwarding(log: SolveProcessLog) -> None:
-    """What the composer's ``configure_forwarded_logging`` does in a real solve process."""
+    """What the conductor's ``configure_forwarded_logging`` does in a real solve process."""
     logging.getLogger().addHandler(_Forwarder(log))
 
 
@@ -433,3 +433,17 @@ def build_an_export_that_raises(
     failure: BaseException, record: ExportFileRecord, directory: Path, log: SolverLog
 ) -> PreparedExport:
     return PreparedExport(functools.partial(_raise_now, failure), record)
+
+
+def _write_until_killed(heartbeat: Path) -> None:
+    while True:
+        with heartbeat.open("a") as file:
+            file.write(".")
+        time.sleep(_BEAT_SECONDS)
+
+
+def build_an_export_that_beats_into(
+    heartbeat: Path, record: ExportFileRecord, directory: Path, log: SolverLog
+) -> PreparedExport:
+    """Writes to ``heartbeat`` until something kills the process."""
+    return PreparedExport(functools.partial(_write_until_killed, heartbeat), record)

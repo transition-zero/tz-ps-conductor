@@ -39,7 +39,7 @@ import {
 	type UpdateState,
 } from "./updates.ts";
 
-const PRODUCT_NAME = "TZ Power System Composer";
+const PRODUCT_NAME = "Conductor";
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
 const STABLE_AFTER_MS = 60_000;
 // A cold storage root takes about 17 s to report listening.
@@ -132,7 +132,7 @@ function run(): void {
 					`Backend stopped (code ${exit.code}, signal ${exit.signal}); restarting in ${restartInMs} ms`,
 				);
 				backendOrigin = undefined;
-				void window?.loadURL(statusPage("Composer stopped. Restarting…"));
+				void window?.loadURL(statusPage("Conductor stopped. Restarting…"));
 				void offerLog();
 			},
 			failed: (error) => void failed(error),
@@ -159,7 +159,7 @@ function run(): void {
 			if (!shown && result !== undefined && "message" in result) {
 				void dialog.showMessageBox({
 					type: "warning",
-					message: "Composer could not apply the settings",
+					message: "Conductor could not apply the settings",
 					detail: result.message,
 				});
 			}
@@ -186,7 +186,7 @@ function run(): void {
 		showingNotice = true;
 		const response = await showMessage({
 			type: "info",
-			message: "Composer shows product tips and surveys",
+			message: "Conductor shows product tips and surveys",
 			detail:
 				"It uses Userpilot to show tips, checklists and short surveys. Userpilot receives an anonymous id for this install, which kind of page you are on, and what you do in its tips and surveys. It receives no project, network or file names, and none of your model data.\n\nTo turn this off, open Settings, then Diagnostics.",
 			buttons: ["OK", "Turn Off"],
@@ -204,7 +204,7 @@ function run(): void {
 		offeringLog = true;
 		const { response } = await dialog.showMessageBox(window, {
 			type: "warning",
-			message: "Composer stopped unexpectedly",
+			message: "Conductor stopped unexpectedly",
 			detail: "It is restarting. The log may say why it stopped.",
 			buttons: ["Open the log folder", "Close"],
 			defaultId: 1,
@@ -222,10 +222,10 @@ function run(): void {
 		const options = {
 			type: "error" as const,
 			message: rootInUse
-				? "Composer is already running"
-				: "Composer could not start",
+				? "Conductor is already running"
+				: "Conductor could not start",
 			detail: rootInUse
-				? `${error.message}.\n\nClose the other Composer, then open this one again.`
+				? `${error.message}.\n\nClose the other Conductor, then open this one again.`
 				: error.message,
 			buttons: rootInUse ? ["Quit"] : ["Open the log folder", "Quit"],
 			defaultId: 0,
@@ -258,8 +258,8 @@ function run(): void {
 		if (process.platform !== "darwin") {
 			if (Notification.isSupported()) {
 				new Notification({
-					title: `Composer ${version} is ready`,
-					body: "It installs when you quit Composer.",
+					title: `Conductor ${version} is ready`,
+					body: "It installs when you quit Conductor.",
 				}).show();
 			}
 			return;
@@ -270,7 +270,7 @@ function run(): void {
 	async function offerDownload(version: string): Promise<void> {
 		const response = await showMessage({
 			type: "info",
-			message: `Composer ${version} is available`,
+			message: `Conductor ${version} is available`,
 			detail:
 				"This Mac cannot install it in place. Download it from its release page, then replace the app.",
 			buttons: ["Open the download page", "Later"],
@@ -308,8 +308,8 @@ function run(): void {
 		} else if (status === "ready") {
 			const response = await showMessage({
 				type: "info",
-				message: `Composer ${version} is ready`,
-				detail: "It installs when you quit Composer, or now if you restart.",
+				message: `Conductor ${version} is ready`,
+				detail: "It installs when you quit Conductor, or now if you restart.",
 				buttons: ["Restart to install", "Later"],
 				defaultId: 0,
 				cancelId: 1,
@@ -322,7 +322,7 @@ function run(): void {
 				type: "warning",
 				message:
 					status === "unavailable"
-						? "Composer cannot check for updates"
+						? "Conductor cannot check for updates"
 						: "The update check failed",
 				detail:
 					status !== "unavailable"
@@ -340,15 +340,16 @@ function run(): void {
 		} else if (status === "idle") {
 			await showMessage({
 				type: "info",
-				message: "Composer is up to date",
+				message: "Conductor is up to date",
 				detail: `${app.getVersion()} is the newest ${updates.state.channel} version.`,
 				buttons: ["Close"],
 			});
 		} else if (status === "available" || status === "downloading") {
 			await showMessage({
 				type: "info",
-				message: `Composer ${version} is downloading`,
-				detail: "It installs when you quit Composer once the download is done.",
+				message: `Conductor ${version} is downloading`,
+				detail:
+					"It installs when you quit Conductor once the download is done.",
 				buttons: ["Close"],
 			});
 		}
@@ -362,7 +363,7 @@ function run(): void {
 			await showMessage({
 				type: "info",
 				message: "A run is in progress",
-				detail: `Composer ${updates.state.version} installs when you quit with no run in progress.`,
+				detail: `Conductor ${updates.state.version} installs when you quit with no run in progress.`,
 				buttons: ["Close"],
 			});
 			return;
@@ -469,7 +470,9 @@ function run(): void {
 	): (event: IpcMainInvokeEvent, ...args: unknown[]) => T {
 		return (event, ...args) => {
 			if (!isBackend(event.senderFrame?.url ?? "")) {
-				throw new Error("Only Composer's own pages may use the desktop bridge");
+				throw new Error(
+					"Only Conductor's own pages may use the desktop bridge",
+				);
 			}
 			return handler(...args);
 		};
@@ -573,7 +576,7 @@ function run(): void {
 			...(app.isPackaged ? {} : { icon: DEV_ICON }),
 			webPreferences,
 		});
-		void created.loadURL(statusPage("Starting Composer…"));
+		void created.loadURL(statusPage("Starting Conductor…"));
 		created.on("closed", () => {
 			window = undefined;
 		});

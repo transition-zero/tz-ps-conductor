@@ -129,7 +129,7 @@ from tz_ps_workflow.graph import (
     read_run_graph,
 )
 
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentNotFoundError,
     DuplicateComponentError,
     ImportStagingSpace,
@@ -150,25 +150,25 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.capabilities import Capabilities
-from tz_ps_composer.component_handle import build_value_shape_error
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.capabilities import Capabilities
+from tz_ps_conductor.component_handle import build_value_shape_error
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
     get_export_executor,
     get_object_store,
     get_workflow_run_store,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
-from tz_ps_composer.measures_backfill import read_measure_status
-from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
-from tz_ps_composer.project import run_in_project
-from tz_ps_composer.release import get_release
-from tz_ps_composer.series_csv import WideSeriesCsv
-from tz_ps_composer.series_read import NetworkSeriesRead
-from tz_ps_composer.update_check import UpdatesConfig, find_newer_release
-from tz_ps_composer.version_comparison import (
+from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.measures_backfill import read_measure_status
+from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_conductor.project import run_in_project
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.series_csv import WideSeriesCsv
+from tz_ps_conductor.series_read import NetworkSeriesRead
+from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
+from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
     ConstraintComparison,
@@ -784,9 +784,13 @@ def write_network_constraints(
     ),
 )
 def get_network_snapshot_weightings(
-    project: ProjectSegment, name: NetworkNameSegment, response: Response, projects: ProjectsDep
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
 ) -> schemas.NetworkSnapshotWeightings:
-    network = _get_network_without_series_values(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects, version)
     version_id = _get_version_id(network)
     _set_etag(response, version_id)
     return schemas.NetworkSnapshotWeightings(
@@ -3416,7 +3420,7 @@ def _validate_numeric_attributes(
     """Wraps the model's build of the same attributes, so one error carries every refusal:
     the model's first, in its order, then these, in the body's order. An attribute the
     model refuses keeps the model's entry alone."""
-    # The composer refuses a boolean too, but a refused build of the values never reaches
+    # The conductor refuses a boolean too, but a refused build of the values never reaches
     # a curve's breakpoints, so the whole body is checked here.
     booleans = {
         failure.attribute: failure
@@ -3658,6 +3662,25 @@ def export_network(
 )
 def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
     return _build_export_resource(exports.get(export_id))
+
+
+@router.post(
+    "/exports/{id}:cancel",
+    operation_id="cancel_export",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.NetworkExport,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["exports"],
+    description=(
+        "Cancel a queued or running export. The export reads as `cancelled` at once; a "
+        "running one stops the write of its file, which is why the answer is 202. Every "
+        "object the export left, its file included, is deleted. Cancelling a cancelled "
+        "export changes nothing. An export that succeeded or failed is refused with 409 "
+        "`export-finished`."
+    ),
+)
+def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
+    return _build_export_resource(exports.cancel(export_id))
 
 
 @router.get(
@@ -4464,9 +4487,9 @@ def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
 
 
 def _get_network_without_series_values(
-    project: str, name: str, projects: ProjectFactory
+    project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
 ) -> Network:
-    return projects.get(project).get_network_without_series_values(name)
+    return projects.get(project).get_network_without_series_values(name, version_id=version_id)
 
 
 def _get_network_no_series(

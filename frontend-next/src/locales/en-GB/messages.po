@@ -403,8 +403,8 @@ msgid "Components"
 msgstr "Components"
 
 #: src/features/shell/top-bar.tsx
-msgid "Composer"
-msgstr "Composer"
+msgid "Conductor"
+msgstr "Conductor"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"
@@ -1456,10 +1456,6 @@ msgstr "This cannot be undone. The project and its description are removed."
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
-#: src/features/forms/names.ts
-msgid "This name is reserved"
-msgstr "This name is reserved"
-
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"
 msgstr "This row cannot be ticked"
@@ -1504,10 +1500,6 @@ msgstr "Try again."
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
-
-#: src/features/projects/use-project-label.ts
-msgid "Unassigned"
-msgstr "Unassigned"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Until"

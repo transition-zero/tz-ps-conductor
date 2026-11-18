@@ -102,7 +102,7 @@ def _list_global_problems(components: _Components) -> list[Inconsistency]:
 
 
 # Calliope 0.7.0 weighs every timestep of a model that is not clustered 1, and drops the
-# weights it is given without a word; Composer refuses clustering.
+# weights it is given without a word; Conductor refuses clustering.
 def _list_timestep_weight_problems(components: _Components) -> list[Inconsistency]:
     return [
         _build_problem(held, _TIMESTEP_WEIGHTS, "a Calliope network weighs every timestep 1")
@@ -246,7 +246,7 @@ def _check_entries(content: Mapping[Any, Any]) -> list[str]:
             reasons.append(f"names {name!r}, which is not a maths name (one word in snake_case)")
         elif name == CONSTRAINTS_MATH_NAME:
             reasons.append(
-                f'names "{name}", but Composer applies the network\'s custom constraints under '
+                f'names "{name}", but Conductor applies the network\'s custom constraints under '
                 "that name; rename it"
             )
         elif entry is None and name not in built_in:

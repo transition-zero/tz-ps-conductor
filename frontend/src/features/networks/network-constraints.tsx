@@ -5,12 +5,12 @@ import {
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import type { CheckedConstraint } from "@tz-ps-composer/sdk/generated/model/checkedConstraint";
-import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
-import type { ConstraintResult } from "@tz-ps-composer/sdk/generated/model/constraintResult";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { useWriteNetworkConstraints } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { CheckedConstraint } from "@tz-ps-conductor/sdk/generated/model/checkedConstraint";
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
+import type { ConstraintResult } from "@tz-ps-conductor/sdk/generated/model/constraintResult";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { useWriteNetworkConstraints } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { followVersion } from "#/features/components/draft/store";

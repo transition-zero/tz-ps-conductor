@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { useState } from "react";
 import { toast } from "sonner";
 import {

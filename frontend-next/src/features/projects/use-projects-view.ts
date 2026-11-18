@@ -5,6 +5,6 @@ type ProjectsView = { view: "cards" | "table" };
 
 export const useProjectsView = create<ProjectsView>()(
 	persist((): ProjectsView => ({ view: "cards" }), {
-		name: "composer:projects-view",
+		name: "conductor:projects-view",
 	}),
 );

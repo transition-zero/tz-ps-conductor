@@ -1,10 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
-import { ListProjectsSort } from "@tz-ps-composer/sdk/generated/model/listProjectsSort";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import { ListProjectsSort } from "@tz-ps-conductor/sdk/generated/model/listProjectsSort";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getListProjectsQueryKey,
 	listProjects,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 
 export const allProjectsQueryOptions = () =>
 	queryOptions({

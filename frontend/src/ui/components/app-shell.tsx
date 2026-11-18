@@ -1,7 +1,8 @@
 // Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md. The
-// resizable rail, header row and content panel Composer's shell composes.
+// resizable rail, header row and content panel Conductor's shell composes.
 // `shadcn add` never touches it.
 import { SidebarSimpleIcon } from "@phosphor-icons/react";
+import { cn } from "cn";
 import { type ReactNode, useMemo, useState } from "react";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { Button } from "./button";
@@ -13,7 +14,7 @@ import {
 } from "./resizable";
 import { SidebarProvider } from "./sidebar";
 
-const RAIL_COLLAPSED_PX = 56;
+const RAIL_COLLAPSED_PX = 0;
 const RAIL_DEFAULT_PX = 240;
 // After a reload in the collapsed state the saved layout holds only the collapsed
 // width, so `expand()` would fall back to `minSize`. The last open width is kept here.
@@ -118,23 +119,46 @@ export function AppShell({
 						data-collapsed={railOpen ? undefined : ""}
 						className="group/rail flex h-full flex-col gap-2 overflow-hidden"
 					>
-						<div className="flex h-9 shrink-0 items-center gap-2 px-3 font-medium text-sm group-data-collapsed/rail:justify-center group-data-collapsed/rail:px-0">
-							{brand}
-						</div>
+						{railOpen && (
+							<div className="flex h-9 shrink-0 items-center gap-2 px-3 font-medium text-sm">
+								{brand}
+							</div>
+						)}
 						<div className="flex min-h-0 flex-1 flex-col group-data-collapsed/rail:hidden">
 							{rail}
 						</div>
 					</aside>
 				</ResizablePanel>
-				<ResizableHandle className="w-2 bg-transparent" />
+				{/* The handle takes no width, so hiding the rail does not change the group's
+				    width and rescale the saved layout; the body's padding is the gap. */}
+				<ResizableHandle
+					disabled={!railOpen}
+					className={cn(
+						"w-0 bg-transparent after:w-2 after:translate-x-0 after:start-0",
+						!railOpen && "pointer-events-none",
+					)}
+				/>
 				<ResizablePanel
 					id="body"
-					className="flex h-full min-h-0 flex-col gap-2 overflow-hidden"
+					className={cn(
+						"flex h-full min-h-0 flex-col gap-2 overflow-hidden",
+						railOpen && "ps-2",
+					)}
 				>
 					<PageHeaderSlotsProvider value={slots}>
 						<header className="flex shrink-0 flex-col gap-0.5 px-1">
 							<div className="flex min-h-10 items-center justify-between gap-2">
 								<div className="flex min-w-0 items-center gap-1">
+									{/* Borrows the rail's collapsed group so the brand shows its mark alone;
+									    the details row's `ps-19.5` lines up with this mark plus the toggle. */}
+									{!railOpen && (
+										<div
+											data-collapsed=""
+											className="group/rail flex shrink-0 items-center px-2"
+										>
+											{brand}
+										</div>
+									)}
 									<Button
 										variant="ghost"
 										size="icon"
@@ -155,7 +179,8 @@ export function AppShell({
 							</div>
 							<div
 								ref={setPageDetails}
-								className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-10 pb-1 empty:hidden [&>:empty]:hidden [&>:not(:empty)~:not(:empty)]:before:text-muted-foreground [&>:not(:empty)~:not(:empty)]:before:content-['·'] [&>*]:inline-flex [&>*]:items-center [&>*]:gap-2 [&>:has(input)]:w-full"
+								data-rail-collapsed={railOpen ? undefined : ""}
+								className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-10 pb-1 data-rail-collapsed:ps-19.5 empty:hidden [&>:empty]:hidden [&>:not(:empty)~:not(:empty)]:before:text-muted-foreground [&>:not(:empty)~:not(:empty)]:before:content-['·'] [&>*]:inline-flex [&>*]:items-center [&>*]:gap-2 [&>:has(input)]:w-full"
 							/>
 						</header>
 						{banner}

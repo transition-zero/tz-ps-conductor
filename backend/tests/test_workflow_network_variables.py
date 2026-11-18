@@ -6,9 +6,9 @@ from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step
 from tz_ps_testing.workflow_steps import load
 from tz_ps_workflow import UnsavedNetworkError, Var, Workflow
 
-from tz_ps_composer.dependencies import get_workflow_run_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import get_workflow_run_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 pytestmark = pytest.mark.usefixtures("acme_framework", "run_project")
 

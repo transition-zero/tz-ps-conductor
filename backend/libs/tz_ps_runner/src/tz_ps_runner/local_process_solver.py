@@ -151,9 +151,13 @@ class LocalProcessExporter:
     def __init__(self, settings: SolveProcessSettings) -> None:
         self._settings = settings
 
-    def write_file(self, record: ExportFileRecord) -> None:
-        """Raises ``SolveError`` with the reason the process gave, or ``OUT_OF_MEMORY``."""
-        _ProcessRun(self._settings).run(_ExportProcessRequest(record), record)
+    def write_file(self, record: ExportFileRecord, cancellation: SolveCancellation) -> None:
+        """Raises ``SolveError`` with the reason the process gave, or ``OUT_OF_MEMORY``, and
+        ``SolveCancelledError`` once ``cancellation`` answers True, having killed the
+        process."""
+        _ProcessRun(self._settings).run(
+            _ExportProcessRequest(record, cancellation=cancellation), record
+        )
 
 
 class _DiscardedLog:

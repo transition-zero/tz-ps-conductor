@@ -1,4 +1,4 @@
-import type { RunStatus } from "@tz-ps-composer/sdk/generated/model";
+import type { RunStatus } from "@tz-ps-conductor/sdk/generated/model";
 import { cn } from "@/lib/utils";
 
 export const RUN_STATUS_DOT: Record<RunStatus, string> = {

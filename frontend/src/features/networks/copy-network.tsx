@@ -1,14 +1,15 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getListNetworksQueryKey,
 	useCopyNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { nameInUse, nextNewName } from "#/features/forms/names";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { track } from "#/features/product-tips/track";
 
 export type CopyField = "project" | "name" | "description";
@@ -59,13 +60,12 @@ export function useCopyNetworkInto() {
 			return copied;
 		},
 		land: async (created: Network, from: string, onDone: () => void) => {
-			await Promise.all(
-				[from, created.project].map((listed) =>
-					queryClient.invalidateQueries({
-						queryKey: getListNetworksQueryKey(listed),
-					}),
-				),
-			);
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: getListNetworksQueryKey(from),
+				}),
+				invalidateNetworkLists(queryClient, created.project),
+			]);
 			toast.success(`Created ${created.name} in ${created.project}.`);
 			onDone();
 			await navigate({

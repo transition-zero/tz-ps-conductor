@@ -19,9 +19,9 @@ import tz_ps_pypsa
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
 
 from tests.support.solved_versions import write_solved_version
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.series_csv import ROW_BLOCK
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.series_csv import ROW_BLOCK
 
 pytestmark = [pytest.mark.slow, pytest.mark.memory]
 

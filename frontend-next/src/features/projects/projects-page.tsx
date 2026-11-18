@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Navigate } from "@tanstack/react-router";
-import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
+import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useEffect, useState } from "react";
 import { ListPager } from "@/components/list-pager";
 import {

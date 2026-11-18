@@ -2,7 +2,9 @@
 #
 # The export runs as a durable job on the app's own runtime, and writes its file in a
 # process of its own. "constraints-in-meta.nc" is generated in the upload steps; it holds
-# the constraints "cap" and "share".
+# the constraints "cap" and "share". The notebook network, on Calliope, is "baseline" of
+# "acme": calliope_constraints.feature describes it. Its demand needs 48000 over ac, so a
+# cap of 47000 leaves demand unmet, at the high cost that ensure_feasibility gives it.
 
 Feature: Exporting a network version to a file
 
@@ -70,6 +72,36 @@ Feature: Exporting a network version to a file
     Then the import reads "succeeded" for network "seville" of "acme" from file "iberia.nc"
     And network "seville" of "acme" holds the constraints "cap, share"
     And constraint "cap" of network "seville" of "acme" reads "sum(Generator.p_nom) <= 200" described as "Fleet capacity"
+
+  @calliope
+  Scenario: A Calliope export solves to Conductor's answer and keeps the constraints across a new import
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    And Global ensure_feasibility true
+    When the constraints of the network are replaced with [{"name": "delivered", "expression": "sum(Tech[techs=\"ac\", nodes=\"region2\"].flow_out) <= 47000", "description": "At most 47000 over ac"}]
+    Then the API answers 200
+    When a client submits a run for the Calliope network and polls it to completion
+    Then the Calliope run succeeds
+    When network "baseline" of "acme" is exported in format "calliope-netcdf"
+    And the export is polled until it ends
+    Then the export reads "succeeded" for network "baseline" of "acme" in format "calliope-netcdf"
+    When the export's file is downloaded
+    Then the API answers 200
+    And the response is an "application/x-netcdf" attachment named "baseline.nc"
+    And the downloaded file solves in Calliope to the objective of the Calliope run
+    When the downloaded file is uploaded to project "acme" as network "copy" in format "calliope-netcdf"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "copy" of "acme" from file "baseline.nc" in format "calliope-netcdf"
+    And network "copy" of "acme" holds the constraints "delivered"
+    And constraint "delivered" of network "copy" of "acme" reads "sum(Tech[techs="ac", nodes="region2"].flow_out) <= 47000" described as "At most 47000 over ac"
+
+  @calliope
+  Scenario: A Calliope export fails when a constraint does not resolve on Calliope
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    When the constraints of the network are replaced with [{"name": "ghost", "expression": "sum(TechNode[techs=\"ghost\"].flow_cap) <= 5"}]
+    Then the API answers 200
+    When network "baseline" of "acme" is exported in format "calliope-netcdf"
+    And the export is polled until it ends
+    Then the export failed as "network-file-unwritable" with an error naming "Custom constraint `ghost` holds no decision variable"
 
   Scenario: The file of an export that has not succeeded is refused
     Given a running API whose exports wait to be run

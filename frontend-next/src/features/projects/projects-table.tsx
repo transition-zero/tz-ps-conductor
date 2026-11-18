@@ -1,12 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ListProjectsSort } from "@tz-ps-composer/sdk/generated/model/listProjectsSort";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import { ListProjectsSort } from "@tz-ps-conductor/sdk/generated/model/listProjectsSort";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getListProjectsQueryKey,
 	useDeleteProject,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	DataGrid,

@@ -145,7 +145,7 @@ test("the chosen theme survives a reload", async () => {
 	).toBeInTheDocument();
 });
 
-test("the collapsed rail keeps the mark and the home link's name", async () => {
+test("hiding the rail moves the mark and the home link into the header", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: "/projects" });
 
@@ -156,7 +156,9 @@ test("the collapsed rail keeps the mark and the home link's name", async () => {
 
 	// Assert
 	const rail = screen.getByRole("complementary");
-	const home = within(rail).getByRole("link", { name: "Composer" });
+	expect(within(rail).queryByRole("link", { name: "Conductor" })).toBeNull();
+	const header = screen.getByRole("banner");
+	const home = within(header).getByRole("link", { name: "Conductor" });
 	expect(home.querySelector("svg")).toBeInTheDocument();
 	expect(
 		screen.getByRole("button", { name: "Show sidebar" }),

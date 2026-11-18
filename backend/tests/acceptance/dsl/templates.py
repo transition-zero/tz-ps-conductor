@@ -138,6 +138,77 @@ def _update(component: TemplateComponent, **attributes: object) -> TemplateCompo
 # Every reference value below is computed by `ci_scripts/compute_template_references.py`; run
 # `make template-references-check` when the pinned PyPSA or HiGHS changes.
 
+# One bus carrying a 30 MW load and a 100 MW generator priced at 50, so the objective is
+# 30 * 50 and the generator is dispatched to 30 MW.
+SINGLE_SNAPSHOT_DISPATCH = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=1,
+    spacing_hours=1,
+    components=(
+        TemplateComponent("Bus", "zone_1", {}),
+        TemplateComponent(
+            "Generator", "gas", {"bus": "zone_1", "p_nom": 100.0, "marginal_cost": 50.0}
+        ),
+        TemplateComponent("Load", "demand", {"bus": "zone_1", "p_set": 30.0}),
+    ),
+    reference=Reference(objective=1500.0),
+)
+
+# The same bus and 30 MW load, with the generator's capacity left to the solver at 10 per
+# MW, so it builds 30 MW and the objective is 30 * 50 + 30 * 10.
+SINGLE_SNAPSHOT_EXPANSION = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=1,
+    spacing_hours=1,
+    components=(
+        TemplateComponent("Bus", "zone_1", {}),
+        TemplateComponent(
+            "Generator",
+            "gas",
+            {
+                "bus": "zone_1",
+                "p_nom_extendable": True,
+                "capital_cost": 10.0,
+                "marginal_cost": 50.0,
+            },
+        ),
+        TemplateComponent("Load", "demand", {"bus": "zone_1", "p_set": 30.0}),
+    ),
+    reference=Reference(objective=1800.0),
+)
+
+# An electrolyser taking power to hydrogen and recovering waste heat: a third port, which
+# PyPSA grows per network instance. 10 MW of hydrogen at 0.5 efficiency draws 20 MW, so the
+# objective is 20 * 50, and the heat port carries 0.25 * 20.
+SINGLE_SNAPSHOT_COUPLED = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=1,
+    spacing_hours=1,
+    components=(
+        TemplateComponent("Bus", "zone_1", {}),
+        TemplateComponent("Bus", "h2", {}),
+        TemplateComponent("Bus", "heat", {}),
+        TemplateComponent(
+            "Generator", "gas", {"bus": "zone_1", "p_nom": 100.0, "marginal_cost": 50.0}
+        ),
+        TemplateComponent("Load", "d_h2", {"bus": "h2", "p_set": 10.0}),
+        TemplateComponent("Load", "d_heat", {"bus": "heat", "p_set": 5.0}),
+        TemplateComponent(
+            "Link",
+            "electrolyser",
+            {
+                "bus0": "zone_1",
+                "bus1": "h2",
+                "bus2": "heat",
+                "p_nom": 100.0,
+                "efficiency": 0.5,
+                "efficiency2": 0.25,
+            },
+        ),
+    ),
+    reference=Reference(objective=1000.0),
+)
+
 _THREE_HOURLY_EXPANSION = BuiltTemplate(
     framework="PyPSA",
     snapshots=8,
@@ -366,6 +437,9 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
         BACKEND / "tests" / "fixtures" / "pypsa_examples" / "model_energy.nc",
         reference=Reference(objective=8078135675.451242),
     ),
+    "single-snapshot dispatch": SINGLE_SNAPSHOT_DISPATCH,
+    "single-snapshot expansion": SINGLE_SNAPSHOT_EXPANSION,
+    "single-snapshot coupled": SINGLE_SNAPSHOT_COUPLED,
     "three-hourly expansion": _THREE_HOURLY_EXPANSION,
     "three-hourly CO2 limit": _THREE_HOURLY_CO2_LIMIT,
     "three-hourly maintenance": _THREE_HOURLY_MAINTENANCE,

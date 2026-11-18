@@ -11,7 +11,7 @@ from tz_ps_durable_runner import discard_networks_of_cancelled_imports
 from tz_ps_models import ImportOutcome, ImportRequest, VersionId
 
 from tests.support.durable_import_child import FIXTURE, NETWORK, PROJECT, build_network_imports
-from tz_ps_composer import NetworkImports, Project
+from tz_ps_conductor import NetworkImports, Project
 
 
 @pytest.fixture

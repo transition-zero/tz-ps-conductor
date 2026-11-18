@@ -1,11 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Run, RunPage } from "@tz-ps-composer/sdk/generated/model";
+import type { Run, RunPage } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getListRunsQueryOptions,
 	listRuns,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";

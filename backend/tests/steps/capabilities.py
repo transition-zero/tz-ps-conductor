@@ -25,7 +25,7 @@ from tests.steps.api_client import build_client, build_client_on
 from tests.steps.api_lifecycle import LifecycleContext, _body, _start
 from tests.steps.framework_description import FrameworkReadContext, _first_etag, _send
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 CAPABILITIES_URL = "/api/capabilities"
 _EXAMPLE_PACKAGE = "example_file_formats"

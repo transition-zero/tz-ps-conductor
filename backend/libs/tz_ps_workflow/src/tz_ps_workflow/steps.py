@@ -20,8 +20,8 @@ from tz_ps_models import (
 )
 from tz_ps_models.values import is_series_value
 
-from tz_ps_composer import ComponentHandle, Network, Project
-from tz_ps_composer.project import run_in_project
+from tz_ps_conductor import ComponentHandle, Network, Project
+from tz_ps_conductor.project import run_in_project
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._feasibility import FeasibilityReport

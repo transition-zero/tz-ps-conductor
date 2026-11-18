@@ -1,4 +1,4 @@
-// Stands in for `tz-ps-composer serve`, keeping to the supervisor contract.
+// Stands in for `tz-ps-conductor serve`, keeping to the supervisor contract.
 // FAKE_BACKEND_MODE picks a behaviour; FAKE_BACKEND_STATE is a directory that keeps
 // a start count across restarts and records how each run stopped.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -48,13 +48,13 @@ if (config !== undefined) {
 	record(`document ${config}`);
 	if (portFlag !== -1) {
 		process.stderr.write(
-			"tz-ps-composer: error: --port cannot be used with TZ_PS_COMPOSER_CONFIG\n",
+			"tz-ps-conductor: error: --port cannot be used with TZ_PS_COMPOSER_CONFIG\n",
 		);
 		process.exit(2);
 	}
 }
 
-// FAKE_BACKEND_ROOT_IN_USE is a storage folder another Composer holds.
+// FAKE_BACKEND_ROOT_IN_USE is a storage folder another Conductor holds.
 const held = process.env.FAKE_BACKEND_ROOT_IN_USE;
 if (
 	mode === "root-in-use" ||
@@ -63,14 +63,14 @@ if (
 		JSON.parse(config).storage?.root_path === held)
 ) {
 	process.stderr.write(
-		"tz-ps-composer: error: Composer is already running on the storage root /tmp/root; stop that process, or use another root\n",
+		"tz-ps-conductor: error: Conductor is already running on the storage root /tmp/root; stop that process, or use another root\n",
 	);
 	process.exit(4);
 }
 
 if (mode === "config-error") {
 	process.stderr.write(
-		"tz-ps-composer: error: --port cannot be used while TZ_PS_COMPOSER_CONFIG is set\n",
+		"tz-ps-conductor: error: --port cannot be used while TZ_PS_COMPOSER_CONFIG is set\n",
 	);
 	process.exit(2);
 }
@@ -85,7 +85,7 @@ if (mode === "long-traceback") {
 		[
 			"Traceback (most recent call last):",
 			...frames(200),
-			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
+			"tz_ps_conductor.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
 			...frames(400),
 			"2026-10-28 15:21:06,097 ERROR uvicorn.error Application startup failed. Exiting.",
 			"",
@@ -114,7 +114,7 @@ if (
 			"",
 			"Traceback (most recent call last):",
 			'  File "dependencies.py", line 179, in get_config',
-			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
+			"tz_ps_conductor.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
 			"solve_memory_fraction",
 			"  Input should be less than or equal to 0.95 [type=less_than_equal, input_value=2, input_type=int]",
 			"    For further information visit https://errors.pydantic.dev/2.14/v/less_than_equal",
@@ -218,7 +218,7 @@ server.listen(port, "127.0.0.1", () => {
 		return;
 	}
 	const url = `http://127.0.0.1:${server.address().port}/`;
-	process.stdout.write(`Serving Composer at ${url}\n`);
+	process.stdout.write(`Serving Conductor at ${url}\n`);
 	process.stdout.write(
 		`${JSON.stringify({ event: "starting", url: "http://127.0.0.1:1/" })}\n`,
 	);

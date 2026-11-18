@@ -4,7 +4,7 @@ import pytest
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_models import DerivedValue, ProblemSeverity
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 
 @pytest.mark.parametrize(

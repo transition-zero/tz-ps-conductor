@@ -26,12 +26,12 @@ from tz_ps_durable_runner import (
     build_workflows_url,
     start_durable_runtime,
 )
-from tz_ps_models import ExportOutcome
+from tz_ps_models import ExportOutcome, ExportStatus
 from tz_ps_ports import SolverDependencies
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
-from tz_ps_composer import NetworkExports, Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import NetworkExports, Project
+from tz_ps_conductor.dependencies import (
     build_network_exports,
     build_object_store,
     get_config,
@@ -54,10 +54,10 @@ class BlockingExportSteps:
         self._exports = exports
         self._state_dir = state_dir
 
-    def mark_running(self, export_id: str) -> None:
-        self._exports.mark_running(export_id)
+    def mark_running(self, export_id: str) -> ExportStatus:
+        return self._exports.mark_running(export_id)
 
-    def write_export_file(self, export_id: str) -> ExportOutcome:
+    def write_export_file(self, export_id: str) -> ExportOutcome | None:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("child\n")
         # Before the sentinel: the parent reads the id once the sentinel exists.

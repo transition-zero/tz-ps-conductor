@@ -8,13 +8,13 @@ import type {
 	RunPage,
 	SolveOption,
 	SolveOptionCondition,
-} from "@tz-ps-composer/sdk/generated/model";
-import { getListAllNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getListAllNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
 	getListRunsQueryKey,
 	listRuns,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { RUN_POLL_MS, UNSET_OPTION_VALUE } from "@/features/runs/constants";
 import { isClientError, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";

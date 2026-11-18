@@ -28,7 +28,7 @@ export default defineConfig({
 		{
 			// --no-sync: a syncing `uv run` strips the dev group, and pre-commit with it,
 			// from the main checkout's venv.
-			command: `rm -rf '${warehouse}' && uv run --no-sync tz-ps-composer serve --no-open`,
+			command: `rm -rf '${warehouse}' && uv run --no-sync tz-ps-conductor serve --no-open`,
 			cwd: "../backend",
 			env: {
 				TZ_PS_COMPOSER_CONFIG: JSON.stringify({
