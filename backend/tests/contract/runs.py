@@ -70,8 +70,8 @@ def _create_network(
     return network
 
 
-def _create_project(client: httpx.Client, aliases: Aliases) -> str:
-    project = aliases.alias("runs")
+def _create_project(client: httpx.Client, aliases: Aliases, name: str = "runs") -> str:
+    project = aliases.alias(name)
     response = client.post("/projects", json={"name": project})
     assert response.status_code == httpx.codes.CREATED, response.text
     return project
@@ -317,3 +317,178 @@ def test_a_blank_key_is_422_validation_failed_and_lists_no_run(network: _Network
     # Assert
     _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "validation-failed")
     assert network.list_runs()["items"] == []
+
+
+def test_a_submission_answers_its_solve_params_and_is_listed_with_them(
+    network: _Network,
+) -> None:
+    # Arrange
+    params = {"algorithm": "ipm", "threads": 8, "crossover": True}
+
+    # Act
+    response = network.submit({"solve_params": params})
+    run_id = _accept(response)
+    _wait_until_ended(network.client, run_id)
+    listing = network.list_runs()
+
+    # Assert
+    assert response.json()["solve_params"] == params
+    assert [run["solve_params"] for run in listing["items"]] == [params]
+
+
+@pytest.mark.parametrize(
+    ("params", "locations"),
+    [
+        ({"solver": "no-such-solver"}, ["solver"]),
+        ({"solver_options": {"presolve": []}}, ["solver_options.presolve"]),
+        (
+            {"solver_options": {"write_solution_to_file": True, "solution_file": "/tmp/x.txt"}},
+            ["solver_options.solution_file", "solver_options.write_solution_to_file"],
+        ),
+    ],
+    ids=["an option", "an option inside another", "a raw option that writes to disk"],
+)
+def test_a_refused_solve_param_is_422_located_in_the_body_and_lists_no_run(
+    network: _Network, params: dict[str, Any], locations: list[str]
+) -> None:
+    # Act
+    response = network.submit({"solve_params": params})
+
+    # Assert
+    problem = _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-solve-params")
+    found = [error["location"] for error in problem["errors"]]
+    assert found == [f"body.solve_params.{location}" for location in locations]
+    assert network.list_runs()["items"] == []
+
+
+def _list_run_ids(client: httpx.Client, **params: str | int) -> tuple[list[str], dict[str, Any]]:
+    response = client.get("/runs", params=params)
+    assert response.status_code == httpx.codes.OK, response.text
+    listing: dict[str, Any] = response.json()
+    return [run["id"] for run in listing["items"]], listing
+
+
+def _solve(network: _Network) -> str:
+    run_id = _accept(network.submit())
+    _wait_until_ended(network.client, run_id)
+    return run_id
+
+
+@pytest.fixture
+def two_projects(client: httpx.Client, aliases: Aliases) -> tuple[_Network, _Network, _Network]:
+    """``baseline`` and ``other`` of one project, and a ``baseline`` of another, so a filter
+    that dropped the project would list the other project's runs too."""
+    acme = _create_project(client, aliases, "acme")
+    beta = _create_project(client, aliases, "beta")
+    return (
+        _create_network(client, acme, "baseline"),
+        _create_network(client, acme, "other"),
+        _create_network(client, beta, "baseline"),
+    )
+
+
+def test_a_networks_runs_are_listed_newest_first_and_no_other_networks(
+    client: httpx.Client, two_projects: tuple[_Network, _Network, _Network]
+) -> None:
+    # Arrange
+    baseline, other, elsewhere = two_projects
+    first = _solve(baseline)
+    _solve(elsewhere)
+    _solve(other)
+    second = _solve(baseline)
+
+    # Act
+    listed, _ = _list_run_ids(client, project=baseline.project, network=baseline.name)
+
+    # Assert
+    assert listed == [second, first]
+
+
+def test_the_total_counts_the_filtered_runs_across_every_page(
+    client: httpx.Client, two_projects: tuple[_Network, _Network, _Network]
+) -> None:
+    # Arrange
+    baseline, _, elsewhere = two_projects
+    _solve(baseline)
+    second = _solve(baseline)
+    _solve(elsewhere)
+    _solve(baseline)
+
+    # Act
+    listed, listing = _list_run_ids(
+        client, project=baseline.project, network=baseline.name, limit=1, offset=1
+    )
+
+    # Assert
+    assert listed == [second]
+    assert (listing["total"], listing["limit"], listing["offset"]) == (3, 1, 1)
+
+
+def test_a_projects_runs_are_listed_across_its_networks(
+    client: httpx.Client, two_projects: tuple[_Network, _Network, _Network]
+) -> None:
+    # Arrange
+    baseline, other, elsewhere = two_projects
+    first = _solve(baseline)
+    _solve(elsewhere)
+    second = _solve(other)
+
+    # Act
+    listed, _ = _list_run_ids(client, project=baseline.project)
+
+    # Assert
+    assert listed == [second, first]
+
+
+def test_the_unassigned_projects_runs_are_listed_as_unassigned(
+    client: httpx.Client, aliases: Aliases, network: _Network
+) -> None:
+    # Arrange: the worker server's other tests may hold unassigned runs, so the check is
+    # on the newest run alone
+    unassigned = _create_network(client, "_unassigned", aliases.alias("baseline"))
+    run_id = _solve(unassigned)
+    assigned = _solve(network)
+
+    # Act
+    listed, _ = _list_run_ids(client, project="_unassigned")
+
+    # Assert
+    assert listed[0] == run_id
+    assert assigned not in listed
+
+
+def test_with_no_filter_every_run_is_listed_a_page_at_a_time(
+    client: httpx.Client, two_projects: tuple[_Network, _Network, _Network]
+) -> None:
+    # Arrange: the worker server holds the runs of earlier tests too, and these are the
+    # newest
+    baseline, _, elsewhere = two_projects
+    first = _solve(baseline)
+    second = _solve(elsewhere)
+
+    # Act
+    listed, listing = _list_run_ids(client)
+
+    # Assert
+    assert listed[:2] == [second, first]
+    assert (listing["limit"], listing["offset"]) == (50, 0)
+    assert listing["total"] >= 2
+
+
+def test_a_network_named_with_no_project_is_422_validation_failed(client: httpx.Client) -> None:
+    # Act
+    response = client.get("/runs", params={"network": "baseline"})
+
+    # Assert
+    _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "validation-failed")
+
+
+@pytest.mark.parametrize("query", [{"limit": 0}, {"limit": 201}, {"offset": -1}])
+def test_a_run_paging_query_outside_its_bounds_is_422_validation_failed(
+    client: httpx.Client, query: dict[str, int]
+) -> None:
+    # Act
+    response = client.get("/runs", params=query)
+
+    # Assert
+    _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "validation-failed")
