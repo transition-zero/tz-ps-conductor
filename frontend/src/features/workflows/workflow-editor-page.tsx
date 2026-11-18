@@ -380,6 +380,7 @@ export function WorkflowEditorPage({
 							className="h-full min-h-0 overflow-y-auto"
 						>
 							<WorkflowNodePanel
+								descriptions={descriptions}
 								refusal={check?.refusal ?? undefined}
 								node={
 									selectedId === undefined

@@ -44,6 +44,13 @@ import { runNodesQueryOptions } from "./workflow-run-statuses";
 const EDITOR = "/projects/Demo/workflows/new";
 
 const SOLVE = workflowStepDescription("workflow.solve", {
+	output: {
+		kind: "model",
+		is_optional: false,
+		fields: [
+			{ name: "is_feasible", type: { kind: "boolean", is_optional: false } },
+		],
+	},
 	label: "Solve",
 	group: "Model",
 	parameters: [
