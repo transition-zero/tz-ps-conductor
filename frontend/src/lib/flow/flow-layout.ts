@@ -45,6 +45,9 @@ export interface FlowExpansion {
 export interface FlowBox {
 	kind: "box";
 	id: string;
+	// A part of the node that holds it, such as a loop's stop test, which the modeller
+	// cannot drag and which is drawn apart from the steps.
+	isFixed?: boolean;
 	// The accessible name of the node.
 	label: string;
 	title: string;
@@ -117,7 +120,12 @@ export type FlowGroupNode = Node<
 	Omit<FlowGroup, "kind" | "id" | "columns"> & Wrap,
 	"frame"
 >;
-export type FlowNode = FlowBoxNode | FlowNoteNode | FlowGroupNode;
+export type FlowMarkNode = Node<Record<string, never>, "mark">;
+export type FlowNode =
+	| FlowBoxNode
+	| FlowNoteNode
+	| FlowGroupNode
+	| FlowMarkNode;
 
 export interface FlowLayout {
 	nodes: FlowNode[];
@@ -317,6 +325,32 @@ function areaOf(box: Box | undefined): number {
 	return box === undefined ? Number.POSITIVE_INFINITY : box.width * box.height;
 }
 
+/** The line that shows where a dropped node would land: the gap it would take in the
+ * column the drop names. Nothing while the node would not move. */
+export function buildDropMark(
+	nodes: readonly FlowNode[],
+	dropped: FlowNode,
+): { x: number; y: number; width: number } | undefined {
+	const { parentId, orderedIds } = readDroppedColumn(nodes, dropped);
+	const boxes = buildBoxes(nodes);
+	const others = orderedIds.filter((id) => id !== dropped.id);
+	const at = orderedIds.indexOf(dropped.id);
+	const column = nodes.filter(
+		(node) => node.parentId === parentId && node.id !== dropped.id,
+	);
+	const first = boxes.get(others[0] ?? "");
+	if (first === undefined) {
+		return undefined;
+	}
+	const width = Math.max(...column.map((node) => node.width ?? 0), 0);
+	const above = at === 0 ? undefined : boxes.get(others[at - 1] ?? "");
+	const y =
+		above === undefined
+			? first.y - ITEM_GAP / 2
+			: above.y + above.height + ITEM_GAP / 2;
+	return { x: first.x, y, width };
+}
+
 /** How far a modeller may pan: the nodes, and one viewport past them on each side, so
  * part of a node is always on screen. */
 
@@ -493,6 +527,10 @@ function buildNode(
 		className: FOCUS_RING,
 		handles: buildHandles(size),
 		...(parentId !== undefined && { parentId }),
+		...(kind === "box" &&
+			(item as FlowBox).isFixed === true && {
+				draggable: false,
+			}),
 	};
 	if (kind === "group") {
 		const { columns: _columns, ...groupData } = data as Omit<

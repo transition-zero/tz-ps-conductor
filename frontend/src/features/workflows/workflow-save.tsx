@@ -22,6 +22,8 @@ const NO_VERSION =
 	"The editor does not know which version it opened. Reload the page, and make the edit again.";
 const REFUSED = "The workflow could not be saved.";
 const SAVED = "Saved.";
+const REFUSED_DRAFT =
+	"The check refuses this workflow. Fix the step the graph marks, then save.";
 
 export function SaveWorkflowButton({
 	project,
@@ -29,6 +31,7 @@ export function SaveWorkflowButton({
 	form,
 	baseVersionId,
 	isChanged,
+	isRefused,
 	onSaved,
 }: {
 	project: string;
@@ -39,6 +42,8 @@ export function SaveWorkflowButton({
 	// False while the draft is what the project already stores, so a save would write the
 	// same version again.
 	isChanged: boolean;
+	// True while the check refuses the draft, so the server would refuse the save too.
+	isRefused: boolean;
 	onSaved: (stored: StoredWorkflow) => void;
 }) {
 	const queryClient = useQueryClient();
@@ -65,7 +70,9 @@ export function SaveWorkflowButton({
 		<div className="flex flex-col items-end gap-2">
 			<Button
 				size="sm"
-				disabled={held.isPending || form.name.trim() === "" || !isChanged}
+				disabled={
+					held.isPending || form.name.trim() === "" || !isChanged || isRefused
+				}
 				onClick={() => {
 					const body = { title: form.name, workflow: form };
 					const write =
@@ -78,6 +85,7 @@ export function SaveWorkflowButton({
 			>
 				Save workflow
 			</Button>
+			{isRefused && <p className="text-destructive text-sm">{REFUSED_DRAFT}</p>}
 			{held.isError && (
 				<Alert variant="destructive">
 					<AlertDescription>{readRefusal(held.error)}</AlertDescription>

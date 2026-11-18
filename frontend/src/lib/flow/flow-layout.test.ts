@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+	buildDropMark,
 	buildPanExtent,
 	type FlowBox,
 	type FlowGroup,
@@ -417,4 +418,31 @@ test("a node dropped inside a group's box joins that group", () => {
 
 	// Assert
 	expect(parentId).toBe("loop");
+});
+
+test("the drop mark sits in the gap the dropped node would take", () => {
+	// Arrange
+	const { nodes } = layoutFlow([box("load"), box("save")]);
+	const [load, save] = nodes as [FlowNode, FlowNode];
+	const dropped: FlowNode = {
+		...load,
+		position: { x: load.position.x, y: save.position.y + 40 },
+	};
+
+	// Act
+	const mark = buildDropMark([dropped, save], dropped);
+
+	// Assert
+	// The node would land after save, so the mark sits below save's box.
+	expect(mark?.y).toBeGreaterThan(save.position.y);
+	expect(mark?.width).toBe(save.width);
+});
+
+test("a fixed box cannot be dragged", () => {
+	// Arrange and act
+	const stop: FlowBox = { ...(box("stop") as FlowBox), isFixed: true };
+	const { nodes } = layoutFlow([stop]);
+
+	// Assert
+	expect(nodes[0]?.draggable).toBe(false);
 });

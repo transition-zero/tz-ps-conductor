@@ -231,6 +231,7 @@ function buildFinishedWhen(
 ): FlowBox {
 	return {
 		kind: "box",
+		isFixed: true,
 		id: `${scope.loop}${FINISHED_WHEN}`,
 		label: "Finished when",
 		title: "Finished when",

@@ -22,16 +22,25 @@ import {
 
 // Each class here draws at the sizes `flow-layout.ts` places by: h-10 is HEADER_HEIGHT,
 // leading-5 is LINE_HEIGHT, pb-2 is LINES_PADDING, px-3 is LINES_INSET and h-8 is STRIP_HEIGHT.
-export const NODE_TYPES = { box: BoxNode, note: NoteNode, frame: FrameNode };
+export const NODE_TYPES = {
+	box: BoxNode,
+	note: NoteNode,
+	frame: FrameNode,
+	mark: DropMarkNode,
+};
 
 // React Flow turns pointer events off on a node that cannot be selected or moved.
 const HOVERABLE = { pointerEvents: "auto" } as const;
 
 function BoxNode({ data }: NodeProps<FlowBoxNode>) {
+	// A fixed box is a part of the node that holds it, not a step of the column.
 	return (
 		<div
 			className={cn(
-				"flex h-full flex-col rounded-md border bg-card text-card-foreground shadow-xs",
+				"flex h-full flex-col rounded-md border",
+				data.isFixed === true
+					? "border-dashed bg-muted/40 text-muted-foreground"
+					: "bg-card text-card-foreground shadow-xs",
 				data.isOpen && "ring-2 ring-ring",
 			)}
 		>
@@ -82,6 +91,11 @@ function OpenableTitle({
 			{shown}
 		</button>
 	);
+}
+
+/** Where the node a modeller holds would land. */
+function DropMarkNode() {
+	return <div className="h-full w-full rounded-full bg-primary" />;
 }
 
 function NoteNode({ data }: NodeProps<FlowNoteNode>) {
