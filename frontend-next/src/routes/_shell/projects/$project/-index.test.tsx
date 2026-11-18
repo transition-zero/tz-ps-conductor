@@ -416,6 +416,7 @@ test("clicking the title, typing a new name and pressing Enter moves the page to
 		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
 	).toBeVisible();
 	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(screen.getByRole("button", { name: "Aurelia v2" })).toHaveFocus();
 });
 
 test("a name already taken leaves the title's editor open with the typed name and the server's word, until a retry saves", async () => {
@@ -461,20 +462,18 @@ test("a name already taken leaves the title's editor open with the typed name an
 	expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("an edit left open on one project's title goes no further when another project opens", async () => {
+test("an edit left open on one project's title, refused or not, goes no further when another project opens", async () => {
 	// Arrange
 	let saves = 0;
 	server.use(
 		getUpdateProjectMockHandler(() => {
 			saves += 1;
-			return getGetProjectResponseMock();
+			throw problem(409, "A project of that name already exists.");
 		}),
 	);
 	const { router } = await openPage();
-	await userEvent.click(title());
-	const input = screen.getByRole("textbox", { name: "Project name" });
-	await userEvent.clear(input);
-	await userEvent.type(input, "Aurelia v2");
+	await retitle("Aurelia v2");
+	await screen.findByRole("alert");
 
 	// Act
 	await act(() =>
@@ -486,8 +485,9 @@ test("an edit left open on one project's title goes no further when another proj
 		await screen.findByRole("heading", { level: 1, name: "Taken" }),
 	).toBeVisible();
 	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(screen.queryByRole("alert")).toBeNull();
 	await userEvent.keyboard("{Enter}");
-	expect(saves).toBe(0);
+	expect(saves).toBe(1);
 });
 
 test("Escape restores the title and sends nothing, and the title opens from the keyboard", async () => {

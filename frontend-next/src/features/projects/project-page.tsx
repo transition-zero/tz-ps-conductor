@@ -116,7 +116,7 @@ export function ProjectPage() {
 	return (
 		<div>
 			<PageHeader>
-				<ProjectTitle key={name} name={name} />
+				<ProjectTitle name={name} />
 				<PageHeaderActions>
 					{project && (
 						<ProjectMenu
@@ -152,7 +152,14 @@ function ProjectTitle({ name }: { name: string }) {
 	const { t } = useLingui();
 	const renameProject = useRenameProject();
 	const [refusal, setRefusal] = useState<string>();
+	const [editing, setEditing] = useState(false);
+	const [shownName, setShownName] = useState(name);
 	const refusalId = useId();
+	if (shownName !== name) {
+		setShownName(name);
+		setEditing(false);
+		setRefusal(undefined);
+	}
 
 	const rename = async (to: string) => {
 		setRefusal(undefined);
@@ -167,24 +174,28 @@ function ProjectTitle({ name }: { name: string }) {
 	};
 
 	return (
-		<Editable
-			value={name}
-			onSubmit={rename}
-			onCancel={() => setRefusal(undefined)}
-			aria-label={t`Project name`}
-			className="-ms-2 me-auto min-w-48 max-w-130 grow basis-0"
-		>
-			<PageHeaderTitle>
-				<EditablePreview className="truncate whitespace-nowrap" />
-				<EditableInput
-					aria-invalid={refusal !== undefined}
-					aria-describedby={refusal ? refusalId : undefined}
-					onChange={() => setRefusal(undefined)}
-				/>
-			</PageHeaderTitle>
-			<FieldError id={refusalId} className="px-2">
-				{refusal}
-			</FieldError>
-		</Editable>
+		<div className="-ms-2 me-auto min-w-48 max-w-130 grow basis-0">
+			<Editable
+				value={name}
+				onSubmit={rename}
+				editing={editing}
+				onEditingChange={setEditing}
+				onCancel={() => setRefusal(undefined)}
+				aria-label={t`Project name`}
+				className="w-fit max-w-full"
+			>
+				<PageHeaderTitle>
+					<EditablePreview className="truncate whitespace-nowrap" />
+					<EditableInput
+						aria-invalid={refusal !== undefined}
+						aria-describedby={refusal ? refusalId : undefined}
+						onChange={() => setRefusal(undefined)}
+					/>
+				</PageHeaderTitle>
+				<FieldError id={refusalId} className="px-2">
+					{refusal}
+				</FieldError>
+			</Editable>
+		</div>
 	);
 }
