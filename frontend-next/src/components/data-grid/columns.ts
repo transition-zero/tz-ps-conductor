@@ -15,6 +15,7 @@ type EditionNeutralKeys =
 	| "equals"
 	| "sort"
 	| "sortable"
+	| "sortingOrder"
 	| "pinned"
 	| "hide"
 	| "flex"
