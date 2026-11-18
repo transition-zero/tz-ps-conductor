@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import { getListAllNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
@@ -755,9 +756,16 @@ test("deleting every project on the last page moves to the new last page", async
 
 	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-	release();
 
 	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("grid", { name: "Projects" })).toBeNull(),
+	);
+	expect(screen.queryByText("97–96 of 96")).toBeNull();
+	expect(
+		screen.getByRole("searchbox", { name: "Search projects" }),
+	).toHaveFocus();
+	release();
 	expect(await screen.findByText("49–96 of 96")).toBeVisible();
 	expect(router.state.location.search).toEqual({ page: 2 });
 });
@@ -924,6 +932,31 @@ test("a refused delete on the last page keeps the page it is on", async () => {
 	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	release();
+
+	// Assert
+	expect(await screen.findByText("49–49 of 49")).toBeVisible();
+	expect(router.state.location.search).toEqual({ page: 2 });
+});
+
+test("a refresh paused offline keeps a refused delete's page until it lands", async () => {
+	// Arrange
+	const { release } = holdDeletes({ p49: 409 });
+	const { router } = await openTable("/projects?page=2");
+	await screen.findByText("49–50 of 50");
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 projects",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	onlineManager.setOnline(false);
+
+	// Act
+	release();
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	onlineManager.setOnline(true);
 
 	// Assert
 	expect(await screen.findByText("49–49 of 49")).toBeVisible();

@@ -7,7 +7,7 @@ import {
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -73,8 +73,10 @@ export function ProjectsTable({
 	projects,
 	sort,
 	onSortChange,
+	searchBox,
 }: {
 	projects: Project[];
+	searchBox: RefObject<HTMLInputElement | null>;
 	sort: ListProjectsSort | undefined;
 	onSortChange: (sort: ListProjectsSort | undefined) => void;
 }) {
@@ -241,7 +243,10 @@ export function ProjectsTable({
 				onDelete={(chosen) => void remove(chosen)}
 				finalFocus={() => {
 					if (!confirming.deleted && ticked.length > 0) return true;
-					grid.current?.focus();
+					const emptied = projects.every((project) =>
+						confirming.projects.some((gone) => gone.name === project.name),
+					);
+					(emptied ? searchBox.current : grid.current)?.focus();
 					return false;
 				}}
 			/>

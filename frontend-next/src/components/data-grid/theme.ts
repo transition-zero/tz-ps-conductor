@@ -29,7 +29,7 @@ export const gridTheme = themeQuartz.withPart(overrides).withParams({
 		"color-mix(in srgb, var(--brand) 7%, transparent)",
 	checkboxBorderRadius: "calc(var(--radius) * 0.4)",
 	checkboxUncheckedBackgroundColor: "var(--card)",
-	checkboxUncheckedBorderColor: "var(--border-strong)",
+	checkboxUncheckedBorderColor: "var(--muted-foreground)",
 	checkboxCheckedBackgroundColor: "var(--brand)",
 	checkboxCheckedBorderColor: "var(--brand)",
 	checkboxCheckedShapeColor: "var(--brand-foreground)",

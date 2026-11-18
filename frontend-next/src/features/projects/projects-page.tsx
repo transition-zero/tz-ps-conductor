@@ -9,7 +9,7 @@ import {
 	getDeleteProjectMutationKey,
 	getListProjectsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ListPager } from "@/components/list-pager";
 import {
 	PageHeader,
@@ -77,9 +77,10 @@ export function ProjectsPage() {
 		if (search !== written) setTyped(search ?? "");
 		else setWritten(null);
 	}
-	const { data, error, isFetching, isPlaceholderData, refetch } = useQuery(
+	const { data, error, fetchStatus, isPlaceholderData, refetch } = useQuery(
 		projectsQueryOptions(params),
 	);
+	const searchBox = useRef<HTMLInputElement>(null);
 	const deleting = useIsMutating({
 		mutationKey: getDeleteProjectMutationKey(),
 	});
@@ -123,7 +124,12 @@ export function ProjectsPage() {
 				</Button>
 			</ProjectsEmpty>
 		);
-	} else if (!data || (isPlaceholderData && data.items.length === 0)) {
+	} else if (
+		!data ||
+		(data.items.length === 0 &&
+			(isPlaceholderData ||
+				(data.total > 0 && (deleting > 0 || fetchStatus !== "idle"))))
+	) {
 		body = (
 			<ProjectsGrid>
 				{PLACEHOLDERS.map((key) => (
@@ -134,7 +140,7 @@ export function ProjectsPage() {
 	} else if (
 		data.items.length === 0 &&
 		deleting === 0 &&
-		!isFetching &&
+		fetchStatus === "idle" &&
 		page > Math.ceil(data.total / PROJECTS_PAGE_SIZE) &&
 		data.total > 0
 	) {
@@ -173,6 +179,7 @@ export function ProjectsPage() {
 			<div className="flex flex-col gap-6">
 				{view === "table" ? (
 					<ProjectsTable
+						searchBox={searchBox}
 						projects={data.items}
 						sort={sort}
 						onSortChange={(next) =>
@@ -211,6 +218,7 @@ export function ProjectsPage() {
 								<SearchIcon />
 							</InputGroupAddon>
 							<InputGroupInput
+								ref={searchBox}
 								type="search"
 								value={typed}
 								onChange={(event) => setTyped(event.target.value)}

@@ -36,6 +36,24 @@ test("View all opens every project, 48 a page, and a search narrows them to the 
 	await expect(page).toHaveURL(`/projects?search=${prefix.toUpperCase()}`);
 	await expect(page.getByText("1–48 of 50")).toBeVisible();
 	await expect(cards.first()).toContainText(prefix);
+
+	await page.getByRole("link", { name: "Go to next page" }).click();
+	await page.getByRole("button", { name: "Table" }).click();
+	await page
+		.locator('.ag-header-cell[col-id="ag-Grid-SelectionColumn"] input')
+		.check();
+	await page.getByRole("button", { name: "Delete…" }).click();
+	await page
+		.getByRole("dialog", { name: "Delete 2 projects" })
+		.getByRole("button", { name: "Delete" })
+		.click();
+	await expect(page).toHaveURL(`/projects?search=${prefix.toUpperCase()}`);
+	await expect(
+		page.getByRole("grid", { name: "Projects" }).getByRole("row"),
+	).toHaveCount(49);
+	await expect(
+		page.getByRole("navigation", { name: "Pagination" }),
+	).toHaveCount(0);
 });
 
 test("the table sorts by Networks on the server, and the order stays in the address", async ({
