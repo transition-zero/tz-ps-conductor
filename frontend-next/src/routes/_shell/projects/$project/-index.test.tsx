@@ -7,9 +7,13 @@ import {
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
-import { getListAllNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryKey,
+	getListAllNetworksQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
+	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
@@ -1001,6 +1005,96 @@ test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then br
 		queryClient.getQueryState(getListAllNetworksQueryOptions().queryKey)
 			?.isInvalidated,
 	).toBe(true);
+});
+
+test("a network deleted with others opens as Not found, not from what was cached", async () => {
+	// Arrange
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			if (params.name === "B") throw problem(409, "B is busy.");
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+		getGetNetworkMockHandler(({ params }) => {
+			const found = networks.find((n) => n.name === params.name);
+			if (!found) throw problem(404, "No such network.");
+			return found;
+		}),
+	);
+	const { router, queryClient } = await openPage();
+	for (const [name, cached] of networks.map((n) => [n.name, n] as const))
+		queryClient.setQueryData(getGetNetworkQueryKey("Aurelia", name), cached);
+	await tickRow("A");
+	await tickRow("B");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 networks",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	await screen.findByText("Could not delete B: B is busy.");
+	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
+	expect(
+		queryClient.getQueryData(getGetNetworkQueryKey("Aurelia", "A")),
+	).toBeUndefined();
+	await router.navigate({
+		to: "/projects/$project/networks/$name",
+		params: { project: "Aurelia", name: "A" },
+	});
+
+	// Assert
+	expect(await screen.findByText("Page not found")).toBeVisible();
+	expect(
+		queryClient.getQueryData(getGetNetworkQueryKey("Aurelia", "B")),
+	).toBeDefined();
+});
+
+test("Delete… waits until the delete before it has finished", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await openPage();
+	await tickRow("A");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 1 network",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
+
+	// Act
+	await tickRow("B");
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Delete…" })).toBeDisabled();
+	release();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Delete…" })).toBeEnabled(),
+	);
+});
+
+test("the dialog for one network speaks of it alone", async () => {
+	// Arrange
+	await openPage();
+	await tickRow("A");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Delete 1 network" }),
+	).toHaveAccessibleDescription(
+		"It is deleted with every version. Its runs are kept. This cannot be undone.",
+	);
 });
 
 test("Escape that cancels a title edit keeps the ticks", async () => {

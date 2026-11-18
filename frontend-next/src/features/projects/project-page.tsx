@@ -4,6 +4,7 @@ import { getRouteApi, notFound, useRouter } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
+	getGetNetworkQueryKey,
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
 	useDeleteNetwork,
@@ -41,7 +42,7 @@ import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
 import { isApiNotFound, problemOf } from "@/lib/errors";
-import { removeListItems } from "@/lib/query-client";
+import { removeListItems, removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import { FieldError } from "@/ui/field";
@@ -186,6 +187,7 @@ function ProjectNetworks({
 	const refresh = useRefreshLists();
 	const grid = useRef<DataGridHandle>(null);
 	const [ticked, setTicked] = useState<NetworkSummary[]>([]);
+	const [deleting, setDeleting] = useState(false);
 	const [confirming, setConfirming] = useState<{
 		open: boolean;
 		networks: NetworkSummary[];
@@ -193,6 +195,8 @@ function ProjectNetworks({
 	}>({ open: false, networks: [] });
 	const deleteNetwork = useDeleteNetwork({
 		mutation: {
+			onSuccess: (_, { name }) =>
+				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]),
 			onError: (error, { name }) => {
 				const detail = problemOf(error)?.detail;
 				toast.add({
@@ -218,6 +222,7 @@ function ProjectNetworks({
 
 	const remove = async (chosen: NetworkSummary[]) => {
 		setConfirming({ open: false, networks: chosen, deleted: true });
+		setDeleting(true);
 		grid.current?.deselectAll();
 		const path = getListNetworksQueryKey(project)[0];
 		await queryClient.cancelQueries({ queryKey: [path] });
@@ -229,7 +234,7 @@ function ProjectNetworks({
 				deleteNetwork.mutateAsync({ project, name: network.name }),
 			),
 		);
-		await refresh();
+		await refresh().finally(() => setDeleting(false));
 	};
 
 	return (
@@ -252,6 +257,7 @@ function ProjectNetworks({
 			>
 				<SelectionBarAction
 					variant="destructive"
+					disabled={deleting}
 					onClick={() => setConfirming({ open: true, networks: ticked })}
 				>
 					<Trash2Icon />

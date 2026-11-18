@@ -799,6 +799,37 @@ test("new rows clear the ticks, and so does deselectAll", async () => {
 	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
 });
 
+test("a header click and a new sort each clear the ticks", async () => {
+	// Arrange
+	const onSelectionChange = vi.fn();
+	const grid = (sort: { colId: string; direction: "asc" | "desc" } | null) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={PLANTS}
+			sort={sort}
+			onSortChange={() => {}}
+			onSelectionChange={onSelectionChange}
+		/>
+	);
+	const { rerender } = render(grid(null));
+	const name = await screen.findByRole("columnheader", { name: /^Name/ });
+	await screen.findByText("Cestas");
+	await tick("p1");
+	expect(lastTicked(onSelectionChange)).toEqual(["p1"]);
+
+	// Act
+	await userEvent.click(within(name).getByText("Name"));
+
+	// Assert
+	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
+	await tick("p2");
+	expect(lastTicked(onSelectionChange)).toEqual(["p2"]);
+	rerender(grid({ colId: "capacity", direction: "desc" }));
+	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
+});
+
 test("a click in the tick column beside the box does not open the row", async () => {
 	// Arrange
 	const onRowOpen = vi.fn();

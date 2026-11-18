@@ -918,6 +918,10 @@ msgstr "Interior point (ipm)"
 msgid "Invalid"
 msgstr "Invalid"
 
+#: src/features/networks/delete-networks-dialog.tsx
+msgid "It is deleted with every version. Its runs are kept. This cannot be undone."
+msgstr "It is deleted with every version. Its runs are kept. This cannot be undone."
+
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
