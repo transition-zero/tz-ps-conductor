@@ -68,7 +68,9 @@ Feature: Slicing a network's time axis
     And the network holds generator "gas" on bus "electricity"
     And the network's load "demand" demands 30, 20
     When the modeller solves the network
-    And the modeller slices the time axis to keep the 2nd snapshot
+    Then the run succeeds
+    And the network's results cover the snapshots "t0", "t1"
+    When the modeller slices the time axis to keep the 2nd snapshot
     And the modeller sets the p_set series of load "demand" to 25
     Then the change is not refused
     And the network's results cannot be read
