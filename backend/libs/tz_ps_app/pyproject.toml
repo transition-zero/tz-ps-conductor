@@ -15,6 +15,11 @@ dependencies = [
 [project.scripts]
 tz-ps-conductor = "tz_ps_app.__main__:main"
 
+# The demo project the server writes at its first start. The conductor may not import
+# a framework package, so it reads this group instead.
+[project.entry-points."tz_ps_conductor.demo_data"]
+conductor = "tz_ps_app.seed:build_demo_project"
+
 [dependency-groups]
 dev = ["tz-ps-ports", "tz-ps-runner", "tz-ps-testing"]
 

@@ -19,7 +19,7 @@ from tz_ps_http.config import HttpServerConfig
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
-from tz_ps_app.seed import SAMPLE_PROJECT, seed
+from tz_ps_app.seed import DEMO_PROJECT
 from tz_ps_conductor import (
     InvalidConfigError,
     StorageRootInUseError,
@@ -29,6 +29,7 @@ from tz_ps_conductor import (
     stop_persistence,
     stop_root_lock,
     stop_runner,
+    write_demo_project,
 )
 from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
@@ -73,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve_parser.set_defaults(run=serve)
 
-    seed_parser = commands.add_parser("seed", help="create a sample project to explore")
+    seed_parser = commands.add_parser("seed", help="create the demo project to explore")
     seed_parser.add_argument("--root", type=Path, help="the storage root for this run")
     seed_parser.set_defaults(run=run_seed)
 
@@ -255,11 +256,19 @@ def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
 
 
 def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Takes the storage root, so it refuses while a server holds it; that server writes
+    the demo project itself at its first start."""
     configure_run(parser, root=args.root)
-    if seed():
-        print(f"Created the {SAMPLE_PROJECT!r} project")
+    start_root_lock()
+    try:
+        written = write_demo_project()
+    finally:
+        stop_persistence()
+        stop_root_lock()
+    if written:
+        print(f"Created the {DEMO_PROJECT!r} project")
     else:
-        print(f"The {SAMPLE_PROJECT!r} project already exists; left it as it is")
+        print(f"The {DEMO_PROJECT!r} project already exists; left it as it is")
 
 
 def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

@@ -84,7 +84,13 @@ export async function startServer(): Promise<ConductorServer> {
 		["run", "--no-sync", "tz-ps-conductor", "serve", "--no-open"],
 		{
 			cwd: BACKEND,
-			env: { ...process.env, TZ_PS_COMPOSER_CONFIG: config },
+			// TZ_PS_COMPOSER_SEED off: the server writes a demo project into an empty
+			// storage root, and every test here starts from no projects.
+			env: {
+				...process.env,
+				TZ_PS_COMPOSER_CONFIG: config,
+				TZ_PS_COMPOSER_SEED: "0",
+			},
 			stdio: ["ignore", "pipe", "pipe"],
 		},
 	);

@@ -254,8 +254,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   store read their part of it. For a `POSTGRESQL` warehouse every part shares one engine, so
   `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
-- **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
-  lifespan take it; `seed` and a notebook do not.
+- **One process owns a storage root,** through `start_root_lock()`. `serve`, the HTTP
+  lifespan, `seed` and `backfill-measures` take it; a notebook does not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
   `{"event": "listening", "url": …}` line, `--stop-on-stdin-close`, and exit code 4 for a
   root another process holds. `desktop/src/supervisor.ts` reads them; change both
@@ -278,8 +278,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `get_config(MyConfig)`. A key no package claims is silently ignored, so a retired key is
   refused by name, as the conductor refuses `warehouse`.
 - **No environment variable overrides a key,** except `TZ_PS_COMPOSER_CHECK_RELEASES` over
-  `updates.check_releases`. The OpenTelemetry SDK's own `OTEL_*` variables stay live, so
-  `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
+  `updates.check_releases` and `TZ_PS_COMPOSER_SEED` over `seed.demo_data`. The
+  OpenTelemetry SDK's own `OTEL_*` variables stay live, so `OTEL_SDK_DISABLED=true`
+  switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values
   down: `DuckdbLimits` to each warehouse adapter and to `SolvedNetworkWriter`,
   `SolveLimits` inside `SolverDependencies`. The solver log's settings in `durable` reach

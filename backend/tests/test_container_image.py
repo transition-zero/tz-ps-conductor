@@ -29,10 +29,9 @@ _NOT_ROOT = pytest.mark.skipif(
 )
 
 # Stands in for both console scripts: records each invocation's process id, program and
-# arguments, one line per call, and fails the command named in FAKE_FAILS.
+# arguments, one line per call.
 _FAKE_SCRIPT = """#!/bin/sh
 echo "$$ ${0##*/} $*" >> "$FAKE_CALLS"
-[ -z "$FAKE_FAILS" ] || [ "$1" != "$FAKE_FAILS" ]
 """
 
 
@@ -272,7 +271,6 @@ def _run_entrypoint(
     *,
     seed: str | None,
     mode: str | None = None,
-    fails: str = "",
     data_writable: bool = True,
 ) -> _EntrypointRun:
     data = tmp_path / "data"
@@ -294,7 +292,6 @@ def _run_entrypoint(
     environment = {
         "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
         "FAKE_CALLS": str(calls),
-        "FAKE_FAILS": fails,
     }
     if seed is not None:
         environment["TZ_PS_COMPOSER_SEED"] = seed
@@ -312,36 +309,18 @@ def _run_entrypoint(
 
 
 @_POSIX_ONLY
-def test_the_entrypoint_seeds_before_it_serves_when_asked(tmp_path: Path) -> None:
-    # Act
-    run = _run_entrypoint(tmp_path, seed="1")
-
-    # Assert
-    assert run.returncode == 0, run.stderr
-    assert run.commands == ["tz-ps-conductor seed", "tz-ps-conductor serve --no-open"]
-
-
-@_POSIX_ONLY
-@pytest.mark.parametrize("seed", [None, ""], ids=["unset", "empty"])
-def test_the_entrypoint_serves_without_seeding_unless_asked(
+@pytest.mark.parametrize("seed", [None, "", "1", "0"], ids=["unset", "empty", "on", "off"])
+def test_the_entrypoint_runs_no_seed_command_whatever_the_seed_variable_says(
     tmp_path: Path, seed: str | None
 ) -> None:
+    """The server writes the demo project in its own start-up, and reads the variable
+    itself, so the script passes it on rather than acting on it."""
     # Act
     run = _run_entrypoint(tmp_path, seed=seed)
 
     # Assert
     assert run.returncode == 0, run.stderr
     assert run.commands == ["tz-ps-conductor serve --no-open"]
-
-
-@_POSIX_ONLY
-def test_the_entrypoint_does_not_serve_when_seeding_fails(tmp_path: Path) -> None:
-    # Act
-    run = _run_entrypoint(tmp_path, seed="1", fails="seed")
-
-    # Assert
-    assert run.returncode != 0
-    assert run.commands == ["tz-ps-conductor seed"]
 
 
 @_POSIX_ONLY
@@ -375,7 +354,7 @@ def test_the_entrypoint_serves_the_api_alone_in_api_mode(tmp_path: Path) -> None
 
     # Assert
     assert run.returncode == 0, run.stderr
-    assert run.commands == ["tz-ps-conductor seed", "tz-ps-http"]
+    assert run.commands == ["tz-ps-http"]
     assert run.calls[-1][0] == str(run.pid)
 
 

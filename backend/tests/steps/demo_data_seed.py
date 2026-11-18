@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+from pytest_bdd import given, parsers, then, when
+
+from tests.steps.api_client import build_client, build_config, get, networks_url
+from tests.steps.api_lifecycle import LifecycleContext, _client, _start
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.project import Project
+
+
+@given(parsers.parse('the config sets "seed.demo_data" to {value}'))
+def _(monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object], value: str) -> None:
+    config = build_config(default_storage, {"seed": {"demo_data": json.loads(value)}})
+    monkeypatch.setenv(ENV_VAR, json.dumps(config))
+    clear_dependencies()
+
+
+@given(parsers.parse('the storage root already holds the project "{name}"'))
+def _(name: str) -> None:
+    Project.create(name)
+
+
+@given("the server has started on the storage root")
+@when("the server starts again")
+def _(lifecycle_context: LifecycleContext) -> None:
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
+@given("every project has been deleted")
+def _(lifecycle_context: LifecycleContext) -> None:
+    for project in Project.list_projects():
+        project.delete(cascade=True)
+    assert get(_client(lifecycle_context), "/api/projects").json()["total"] == 0
+
+
+@then(parsers.parse('project "{project}" holds the networks {names}'))
+def _(lifecycle_context: LifecycleContext, project: str, names: str) -> None:
+    """Sorted: the listing is newest first, and two networks written in the same second
+    tie, because a created_at is to the second."""
+    expected = sorted(name.strip().strip('"') for name in names.strip('"').split(","))
+    listed = get(_client(lifecycle_context), networks_url(project)).json()
+    assert sorted(item["name"] for item in listed["items"]) == expected, listed

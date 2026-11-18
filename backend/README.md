@@ -42,7 +42,7 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 
 One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
 file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
-Individual environment variables do not override it, except `TZ_PS_COMPOSER_CHECK_RELEASES`; the Docker image ships its own
+Individual environment variables do not override it, except `TZ_PS_COMPOSER_CHECK_RELEASES` and `TZ_PS_COMPOSER_SEED`; the Docker image ships its own
 (the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
@@ -58,6 +58,13 @@ and ignores the rest; a key no package claims is ignored.
 `GET /api/version` looks up newer releases on GitHub in the background. Switch it off, so
 that no request leaves the machine, with `{"updates": {"check_releases": false}}` or
 `TZ_PS_COMPOSER_CHECK_RELEASES=false`; the variable wins when both are set.
+
+### Writing the demo project
+
+A server writes the `Demo` project at its first start on a storage root that holds no
+projects, and records that it ran under the root's `state/` directory. Switch it off with
+`{"seed": {"demo_data": false}}` or `TZ_PS_COMPOSER_SEED=0`; the variable wins when both
+are set. See [The demo project](../README.md#the-demo-project) for what the project holds.
 
 ### Where a time series is stored
 
@@ -328,16 +335,19 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 
 ### Try the API
 
-`tz-ps-conductor seed` stores a `sample` project holding a network named `dispatch`. It
-seeds the root `TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when the variable is
-unset, so export the variable above first to seed the root `make serve` uses. A store
-that already has a `sample` project is left as it is, even one without `dispatch`, and the
-POST below then answers 404. Seed, start a server, then:
+A server writes the `Demo` project itself at its first start on an empty storage root,
+so `make serve` already has a network to solve; see
+[The demo project](../README.md#the-demo-project). `tz-ps-conductor seed` writes the same
+project on demand, into the root `TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when
+the variable is unset, so export the variable above first to write into the root
+`make serve` uses. It refuses while a server holds that root. A store that already has a
+`Demo` project is left as it is, even one without `dispatch`, and the POST below then
+answers 404. Start a server, then:
 
 ```bash
 curl -s localhost:8080/api/runs                               # {"items":[],"total":0,...}
-curl -s -X POST localhost:8080/api/projects/sample/networks/dispatch/runs
-curl -s 'localhost:8080/api/runs?project=sample&network=dispatch' # poll until the run is terminal
+curl -s -X POST localhost:8080/api/projects/Demo/networks/dispatch/runs
+curl -s 'localhost:8080/api/runs?project=Demo&network=dispatch' # poll until the run is terminal
 ```
 
 A network of your own goes in through the library (`Project.create` + `Network.save`)
