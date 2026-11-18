@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     import pypsa
 
-    from tests.acceptance.drivers.interfaces import Weighting
+    from tests.acceptance.drivers.interfaces import Weighting, WriteWarning
 
 _TITLE = "acceptance"
 
@@ -50,8 +50,16 @@ class PythonImportDriver:
         self._pypsa_network: pypsa.Network | None = None
         self._warnings: list[NetworkFileWarning] = []
 
-    def has_pypsa_file(self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]) -> None:
+    def has_pypsa_file(
+        self,
+        snapshots: Sequence[str],
+        weightings: Mapping[str, Weighting],
+        generator: tuple[str, float] | None = None,
+    ) -> None:
         self._file = write_pypsa_file(self._files / FILE_NAME, snapshots, weightings)
+
+    def confirm_warned(self, warnings: Sequence[WriteWarning]) -> None:
+        raise NotImplementedError
 
     def has_pypsa_network(
         self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]

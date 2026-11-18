@@ -5,10 +5,13 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from tests.acceptance.drivers.interfaces import (
+    AttributeRefusal,
     ComponentDriver,
     ComponentEdit,
     ComponentRefusal,
     EditKind,
+    ReferrerKind,
+    WriteWarning,
 )
 
 if TYPE_CHECKING:
@@ -18,13 +21,24 @@ _COMPONENT_TYPES = {
     "bus": "Bus",
     "carrier": "Carrier",
     "generator": "Generator",
+    "global constraint": "GlobalConstraint",
     "line": "Line",
+    "line type": "LineType",
     "link": "Link",
     "load": "Load",
+    "process": "Process",
     "shape": "Shape",
+    "store": "Store",
+    "transformer": "Transformer",
 }
 _DEFAULTS: dict[str, dict[str, object]] = {
     "Generator": {"p_nom": 100.0, "marginal_cost": 50.0},
+}
+# The value of the port a link or a process converts through, which an extra port's value
+# is set beside: efficiency2 grows from a link's efficiency, rate2 from a process's rate1.
+_PORT_DEFAULTS: dict[str, dict[str, object]] = {
+    "Link": {"efficiency": 0.7},
+    "Process": {"rate1": 0.4},
 }
 _SLASHED_NAME = "north/south"
 _REFUSALS: dict[str, ComponentRefusal] = {
@@ -36,9 +50,19 @@ _REFUSALS: dict[str, ComponentRefusal] = {
 _COMPONENT = r'(\w+) "([^"]+)"'
 _NEEDED = re.compile(rf"(?P<referrers>{_COMPONENT}(?:(?:, | and ){_COMPONENT})*) needs? it")
 _UNRESOLVED = re.compile(
-    rf'{_COMPONENT} names (?P<referred_type>\w+) "(?P<referred>[^"]+)", '
-    r"which the network does not hold"
+    rf'{_COMPONENT} names (?P<referred_type>\w+) "(?P<referred>[^"]+)"'
+    r"(?: through (?P<port>\w+))?, which the network does not hold"
 )
+_NAMED_COMPONENT = r'(?P<component_type>\w+) "(?P<name>[^"]+)"'
+_ATTRIBUTE_REFUSALS: tuple[tuple[re.Pattern[str], AttributeRefusal], ...] = (
+    (re.compile(rf"{_NAMED_COMPONENT} lacks an? (?P<attribute>\w+)"), "missing"),
+    (re.compile(rf"{_NAMED_COMPONENT} has no attribute (?P<attribute>\w+)"), "unknown"),
+    (
+        re.compile(rf"the (?P<attribute>\w+) of {_NAMED_COMPONENT} cannot vary over time"),
+        "not series-capable",
+    ),
+)
+_REFERRER_KINDS: dict[str, ReferrerKind] = {"needed": "needs", "named": "names"}
 
 
 class ComponentDsl:
@@ -84,8 +108,33 @@ class ComponentDsl:
         attributes = {"component": _COMPONENT_TYPES[component_type], "idx": component}
         self._driver.has_component(*self._network, "Shape", name, attributes)
 
-    def add(self, component_type: str, name: str, bus: str) -> None:
-        self._driver.add(*self._network, _COMPONENT_TYPES[component_type], name, {"bus": bus})
+    def add(
+        self,
+        component_type: str,
+        name: str,
+        bus: str | None = None,
+        attributes: Mapping[str, object] | None = None,
+    ) -> None:
+        added = dict(attributes or {})
+        if bus is not None:
+            added["bus"] = bus
+        self._driver.add(*self._network, _COMPONENT_TYPES[component_type], name, added)
+
+    def add_with_ports(
+        self,
+        component_type: str,
+        name: str,
+        buses: Sequence[str],
+        attributes: Mapping[str, object] | None = None,
+    ) -> None:
+        held_type = _COMPONENT_TYPES[component_type]
+        self._driver.add(
+            *self._network, held_type, name, _build_ported(held_type, buses, attributes)
+        )
+
+    def add_shape(self, name: str, component_type: str, component: str) -> None:
+        attributes = {"component": _COMPONENT_TYPES[component_type], "idx": component}
+        self._driver.add(*self._network, "Shape", name, attributes)
 
     def change(
         self,
@@ -127,6 +176,12 @@ class ComponentDsl:
         added.update(attributes or {})
         self._planned.append(ComponentEdit("add", held_type, name, added))
 
+    def plan_add_with_ports(self, component_type: str, name: str, buses: Sequence[str]) -> None:
+        held_type = _COMPONENT_TYPES[component_type]
+        self._planned.append(
+            ComponentEdit("add", held_type, name, _build_ported(held_type, buses, None))
+        )
+
     def plan_change(self, component_type: str, name: str, attributes: Mapping[str, object]) -> None:
         self._planned.append(
             ComponentEdit("change", _COMPONENT_TYPES[component_type], name, dict(attributes))
@@ -151,12 +206,27 @@ class ComponentDsl:
         self._driver.save_edits(*self._network, planned)
 
     def confirm_addition_refused(
-        self, component_type: str, name: str, referred_type: str, referred: str
+        self,
+        component_type: str,
+        name: str,
+        referred_type: str,
+        referred: str,
+        port: str | None = None,
     ) -> None:
-        """The reference is the attribute named for the type it refers to, as ``bus``."""
+        """Without ``port``, the reference is the attribute named for the type it refers to,
+        as ``bus``."""
         self._driver.confirm_refused_as_unresolved(
-            f"{_COMPONENT_TYPES[component_type]}.{name}.{referred_type}", referred
+            self.build_location(component_type, name, port or referred_type), referred
         )
+
+    def confirm_write_refused(
+        self, component_type: str, name: str, attribute: str, cause: AttributeRefusal
+    ) -> None:
+        self._driver.confirm_refused_at(self.build_location(component_type, name, attribute), cause)
+
+    def build_location(self, component_type: str, name: str, attribute: str) -> str:
+        """Where a write's refusal or warning is located, as ``Generator.g.carrier``."""
+        return f"{_COMPONENT_TYPES[component_type]}.{name}.{attribute}"
 
     def rename(self, component_type: str, name: str, new_name: str) -> None:
         self._driver.rename(*self._network, _COMPONENT_TYPES[component_type], name, new_name)
@@ -196,6 +266,24 @@ class ComponentDsl:
             *self._network, _COMPONENT_TYPES[component_type], name, attribute, value
         )
 
+    def confirm_value_in(
+        self, network: str, component_type: str, name: str, attribute: str, value: float
+    ) -> None:
+        self._driver.confirm_refers_to(
+            self._root.project.name,
+            network,
+            _COMPONENT_TYPES[component_type],
+            name,
+            attribute,
+            value,
+        )
+
+    def confirm_unset(self, component_type: str, name: str, attributes: Sequence[str]) -> None:
+        for attribute in attributes:
+            self._driver.confirm_unset(
+                *self._network, _COMPONENT_TYPES[component_type], name, attribute
+            )
+
     def confirm_new_version(self) -> None:
         self._driver.confirm_new_version()
 
@@ -216,16 +304,53 @@ class ComponentDsl:
         if unresolved is not None:
             component_type, name = unresolved.group(1, 2)
             self.confirm_addition_refused(
-                component_type, name, unresolved["referred_type"], unresolved["referred"]
+                component_type,
+                name,
+                unresolved["referred_type"],
+                unresolved["referred"],
+                unresolved["port"],
             )
             return
+        for pattern, cause in _ATTRIBUTE_REFUSALS:
+            refused = pattern.fullmatch(reason)
+            if refused is not None:
+                self.confirm_write_refused(
+                    refused["component_type"], refused["name"], refused["attribute"], cause
+                )
+                return
         self._driver.confirm_refused(_REFUSALS[reason])
 
     def confirm_warned_of_nothing(self) -> None:
         self._driver.confirm_warned([])
 
     def confirm_warned_names_nothing(self, attribute: str, component_type: str, name: str) -> None:
-        self._driver.confirm_warned([f"{_COMPONENT_TYPES[component_type]}.{name}.{attribute}"])
+        location = self.build_location(component_type, name, attribute)
+        self._driver.confirm_warned([WriteWarning("names nothing", location)])
+
+    def confirm_warned_below_zero(
+        self, attribute: str, component_type: str, name: str, value: float
+    ) -> None:
+        location = self.build_location(component_type, name, attribute)
+        self._driver.confirm_warned([WriteWarning("below zero", location, value)])
+
+    def read_referrers(self, component_type: str, name: str) -> None:
+        self._driver.read_referrers(*self._network, _COMPONENT_TYPES[component_type], name)
+
+    def confirm_referrers(self, kind: str, references: Sequence[tuple[str, str, str]]) -> None:
+        """``kind`` is ``needed`` or ``named``; each reference is a component type, a name and
+        the attribute that refers."""
+        self._driver.confirm_referrers(
+            _REFERRER_KINDS[kind],
+            [
+                (_COMPONENT_TYPES[component_type], name, attribute)
+                for component_type, name, attribute in references
+            ],
+        )
+
+    def confirm_dependents(self, components: Sequence[tuple[str, str]]) -> None:
+        self._driver.confirm_dependents(
+            [(_COMPONENT_TYPES[component_type], name) for component_type, name in components]
+        )
 
     def confirm_present_in(
         self,
@@ -243,3 +368,12 @@ class ComponentDsl:
         self._driver.confirm_present(*located, held_type, name)
         if bus is not None:
             self._driver.confirm_refers_to(*located, held_type, name, "bus", bus)
+
+
+def _build_ported(
+    held_type: str, buses: Sequence[str], attributes: Mapping[str, object] | None
+) -> dict[str, object]:
+    ported: dict[str, object] = dict(_PORT_DEFAULTS.get(held_type, {}))
+    ported.update({f"bus{port}": bus for port, bus in enumerate(buses)})
+    ported.update(attributes or {})
+    return ported

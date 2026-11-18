@@ -10,7 +10,14 @@ import httpx
 from tests.acceptance.drivers.http.api import HttpDriver, expect
 
 if TYPE_CHECKING:
-    from tests.acceptance.drivers.interfaces import ComponentEdit, ComponentRefusal
+    from tests.acceptance.drivers.interfaces import (
+        AttributeRefusal,
+        ComponentEdit,
+        ComponentReference,
+        ComponentRefusal,
+        ReferrerKind,
+        WriteWarning,
+    )
 
 _PROBLEM_BY_REFUSAL: Mapping[ComponentRefusal, tuple[int, str]] = {
     "taken": (httpx.codes.CONFLICT, "component-exists"),
@@ -243,19 +250,27 @@ class HttpComponentDriver(HttpDriver):
                 f"expected an error at {expected} naming {referred!r}, found {errors}"
             )
 
-    def confirm_warned(self, locations: Sequence[str]) -> None:
-        if self._refusal is not None:
-            raise AssertionError(
-                f"expected the write to land, found {self._refusal.status_code}: "
-                f"{self._refusal.text}"
-            )
-        found = sorted(
-            warning["location"] for warning in self._warnings if warning["type"] == _ADVISORY
-        )
-        if found != sorted(locations) or len(found) != len(self._warnings):
-            raise AssertionError(
-                f"expected warnings at {sorted(locations)}, found {self._warnings}"
-            )
+    def confirm_warned(self, warnings: Sequence[WriteWarning]) -> None:
+        raise NotImplementedError
+
+    def read_referrers(self, project: str, network: str, component_type: str, name: str) -> None:
+        raise NotImplementedError
+
+    def confirm_unset(
+        self, project: str, network: str, component_type: str, name: str, attribute: str
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_at(self, location: str, cause: AttributeRefusal) -> None:
+        raise NotImplementedError
+
+    def confirm_referrers(
+        self, kind: ReferrerKind, references: Sequence[ComponentReference]
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_dependents(self, components: Sequence[tuple[str, str]]) -> None:
+        raise NotImplementedError
 
     def _build_operation(
         self, edit: ComponentEdit, url_token: str, constants: Mapping[str, object]

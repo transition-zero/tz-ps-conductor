@@ -29,8 +29,10 @@ _COMPONENT_TYPE_BY_WORD = {
     "buses": "Bus",
     "generator": "Generator",
     "generators": "Generator",
+    "link": "Link",
     "load": "Load",
     "loads": "Load",
+    "process": "Process",
 }
 _NO_COMPONENTS = "no components"
 _TAKEN = "the name is taken"

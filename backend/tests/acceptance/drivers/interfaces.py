@@ -22,18 +22,45 @@ ComponentRefusal = Literal["taken", "stale", "not held", "invalid value"]
 network changed since the modeller read it, the network does not hold the component named,
 or a value is not one its attribute takes."""
 
+AttributeRefusal = Literal["missing", "unknown", "not series-capable"]
+"""Why one attribute of a component is refused: the framework requires it and fills nothing
+for it, the component has no attribute of that name, or its value may not vary over time."""
+
 EditKind = Literal["add", "change", "rename", "remove", "remove with dependents"]
+
+WarningKind = Literal["names nothing", "below zero"]
+"""What a write warns of: a reference that names no component the network holds, or a
+capacity set below zero."""
 
 
 @dataclass(frozen=True)
 class ComponentEdit:
     """One edit of a change. ``attributes`` holds what an ``add`` or a ``change`` sets, and a
-    list value is a series; a ``rename`` holds the new name under ``name``."""
+    list value is a series; a ``rename`` holds the new name under ``name``. ``cleared`` names
+    the attributes a ``change`` clears."""
 
     kind: EditKind
     component_type: str
     name: str
     attributes: Mapping[str, object] = field(default_factory=dict)
+    cleared: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
+class WriteWarning:
+    """``location`` is as ``Generator.g.carrier``. A ``below zero`` warning names ``value``."""
+
+    kind: WarningKind
+    location: str
+    value: float | None = None
+
+
+ComponentReference = tuple[str, str, str]
+"""A component type, a component name and the attribute that holds the reference."""
+
+ReferrerKind = Literal["needs", "names"]
+"""How a referrer refers to a component: by a reference the framework requires, or by one
+it does not."""
 
 
 VersionChoice = Literal["current", "first", "before last change", "read", "noted", "run", "missing"]
@@ -468,6 +495,10 @@ class ComponentDriver(Protocol):
         """Saves every edit as one change, or none of them. A refusal is kept, not raised."""
         ...
 
+    def read_referrers(self, project: str, network: str, component_type: str, name: str) -> None:
+        """Keeps what refers to the component for the checks that follow."""
+        ...
+
     def confirm_present(
         self, project: str, network: str, component_type: str, name: str
     ) -> None: ...
@@ -486,6 +517,12 @@ class ComponentDriver(Protocol):
         value: object,
     ) -> None:
         """The component's ``attribute``, such as ``bus2`` or ``carrier``, holds ``value``."""
+        ...
+
+    def confirm_unset(
+        self, project: str, network: str, component_type: str, name: str, attribute: str
+    ) -> None:
+        """The component holds no value of its own for ``attribute``."""
         ...
 
     def confirm_new_version(self) -> None:
@@ -508,9 +545,24 @@ class ComponentDriver(Protocol):
         ``Generator.wind.bus``, whose message names ``referred``."""
         ...
 
-    def confirm_warned(self, locations: Sequence[str]) -> None:
-        """The last write warned that the reference at each of ``locations``, such as
-        ``Generator.g.carrier``, names nothing, and warned of nothing else."""
+    def confirm_refused_at(self, location: str, cause: AttributeRefusal) -> None:
+        """The last write was refused for the one attribute at ``location``, such as
+        ``Transformer.t.bus1``, and for ``cause``."""
+        ...
+
+    def confirm_warned(self, warnings: Sequence[WriteWarning]) -> None:
+        """The last write landed, warned of each of ``warnings`` and of nothing else."""
+        ...
+
+    def confirm_referrers(
+        self, kind: ReferrerKind, references: Sequence[ComponentReference]
+    ) -> None:
+        """The referrers read are, of ``kind``, exactly ``references``, in any order."""
+        ...
+
+    def confirm_dependents(self, components: Sequence[tuple[str, str]]) -> None:
+        """A removal of the component read, with what needs it, takes exactly ``components``
+        with it, each a type and a name, in any order."""
         ...
 
 
@@ -520,9 +572,15 @@ class ImportDriver(Protocol):
     A driver holds one scenario's PyPSA file or network until it imports it, then the
     network it imported into and what the import warned of."""
 
-    def has_pypsa_file(self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]) -> None:
+    def has_pypsa_file(
+        self,
+        snapshots: Sequence[str],
+        weightings: Mapping[str, Weighting],
+        generator: tuple[str, float] | None = None,
+    ) -> None:
         """Writes the file with PyPSA, outside the system under test. A weighting left out
-        is 1 at every snapshot."""
+        is 1 at every snapshot. ``generator`` names the file's one generator and gives its
+        nominal power."""
         ...
 
     def has_pypsa_network(
@@ -538,6 +596,10 @@ class ImportDriver(Protocol):
     def import_network(self, project: str, network: str) -> None: ...
 
     def confirm_no_warning_about(self, topic: str) -> None: ...
+
+    def confirm_warned(self, warnings: Sequence[WriteWarning]) -> None:
+        """The import warned of each of ``warnings`` and of nothing else."""
+        ...
 
     def confirm_weightings_unchanged_against_unweighted(self) -> None:
         """Compares the imported version with a later version of the same network that

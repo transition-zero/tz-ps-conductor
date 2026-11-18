@@ -21,7 +21,14 @@ from tz_ps_composer.dependencies import discover_frameworks
 if TYPE_CHECKING:
     from tz_ps_models import ComponentModel, VersionId
 
-    from tests.acceptance.drivers.interfaces import ComponentRefusal, EditKind
+    from tests.acceptance.drivers.interfaces import (
+        AttributeRefusal,
+        ComponentReference,
+        ComponentRefusal,
+        EditKind,
+        ReferrerKind,
+        WriteWarning,
+    )
 
 _TITLE = "acceptance"
 _ERROR_BY_REFUSAL: Mapping[ComponentRefusal, type[Exception]] = {
@@ -219,13 +226,27 @@ class PythonComponentDriver:
         if found != sorted(referrers):
             raise AssertionError(f"expected {sorted(referrers)} to need it, found {found}")
 
-    def confirm_warned(self, locations: Sequence[str]) -> None:
-        if self._refusal is not None:
-            raise AssertionError(f"expected the write to land, found {self._refusal!r}")
-        if sorted(self._warnings) != sorted(locations):
-            raise AssertionError(
-                f"expected warnings at {sorted(locations)}, found {self._warnings}"
-            )
+    def confirm_warned(self, warnings: Sequence[WriteWarning]) -> None:
+        raise NotImplementedError
+
+    def read_referrers(self, project: str, network: str, component_type: str, name: str) -> None:
+        raise NotImplementedError
+
+    def confirm_unset(
+        self, project: str, network: str, component_type: str, name: str, attribute: str
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_at(self, location: str, cause: AttributeRefusal) -> None:
+        raise NotImplementedError
+
+    def confirm_referrers(
+        self, kind: ReferrerKind, references: Sequence[ComponentReference]
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_dependents(self, components: Sequence[tuple[str, str]]) -> None:
+        raise NotImplementedError
 
     def _save(self, held: Network, project: str, network: str) -> None:
         held.save(title=_TITLE, expected_version_id=self._versions_read.get((project, network)))
