@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
+import { plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import {
 	HoverCard,
@@ -15,7 +16,7 @@ import {
 } from "./step-list";
 
 const CANNOT_BUILD =
-	"This server lists the step with a type the editor cannot build a control for.";
+	"This server lists each of these steps with a type the editor cannot build a control for.";
 
 export function StepPalette({
 	onAdd,
@@ -29,7 +30,7 @@ export function StepPalette({
 			aria-label="Steps"
 			className="flex max-h-80 flex-col gap-4 overflow-y-auto pr-1"
 		>
-			{groupSteps(steps).map((group) => (
+			{groupSteps(steps.filter((step) => step.is_editable)).map((group) => (
 				<StepGroupList
 					key={group.name}
 					group={group}
@@ -37,7 +38,35 @@ export function StepPalette({
 					onAdd={onAdd}
 				/>
 			))}
+			<UnbuildableSteps steps={steps.filter((step) => !step.is_editable)} />
 		</section>
+	);
+}
+
+/** The steps the editor cannot add, folded away: they are of no use to the modeller, and
+ * one line of them leaves the room for the steps that are. */
+function UnbuildableSteps({
+	steps,
+}: {
+	steps: readonly WorkflowStepDescription[];
+}) {
+	if (steps.length === 0) {
+		return null;
+	}
+	return (
+		<details className="flex flex-col gap-1">
+			<summary className="cursor-pointer text-muted-foreground text-xs">
+				{plural(steps.length, "step")} this editor cannot add
+			</summary>
+			<p className="pt-1 text-muted-foreground text-xs">{CANNOT_BUILD}</p>
+			<ul className="flex flex-col gap-1 pt-1">
+				{steps.map((step) => (
+					<li key={step.name} className="text-muted-foreground text-sm">
+						{stepLabel(step)}
+					</li>
+				))}
+			</ul>
+		</details>
 	);
 }
 
@@ -74,7 +103,6 @@ function StepButton({
 			variant="outline"
 			size="sm"
 			className="justify-start"
-			disabled={!step.is_editable}
 			onClick={() => onAdd(step)}
 		>
 			{stepLabel(step)}
@@ -83,16 +111,6 @@ function StepButton({
 			)}
 		</Button>
 	);
-	// A disabled button takes no pointer and no focus, so its hover card never opens and
-	// its reason must be in words.
-	if (!step.is_editable) {
-		return (
-			<div className="flex flex-col gap-1">
-				{button}
-				<p className="text-muted-foreground text-xs">{CANNOT_BUILD}</p>
-			</div>
-		);
-	}
 	if (step.description === null) {
 		return button;
 	}
