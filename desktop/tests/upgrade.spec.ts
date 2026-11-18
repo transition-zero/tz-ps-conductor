@@ -48,7 +48,6 @@ function installer(directory: string): string {
 	return path.join(directory, name);
 }
 
-/** The display names of the installed apps, old and new. */
 function installed(): string[] {
 	const json = execFileSync(
 		"powershell",

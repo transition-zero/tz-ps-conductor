@@ -1,5 +1,6 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -9,13 +10,14 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { portFile } from "../src/port-memory.ts";
 import {
 	copyOldUserData,
 	OLD_USER_DATA_FOLDER,
+	skipOldUserData,
 	USER_DATA_FOLDER,
 } from "../src/user-data.ts";
 
@@ -41,10 +43,13 @@ test.afterEach(async () => {
 		await exited;
 	}
 	holder = undefined;
+	if (existsSync(old)) {
+		chmodSync(old, 0o755);
+	}
 	rmSync(appData, { recursive: true, force: true, maxRetries: 5 });
 });
 
-/** Every file under `folder`, relative to it, with `/` between parts. */
+// `/` between parts on every OS, so one expected list serves Windows too.
 function files(folder: string): string[] {
 	return readdirSync(folder, { recursive: true, withFileTypes: true })
 		.filter((entry) => !entry.isDirectory())
@@ -57,11 +62,6 @@ function files(folder: string): string[] {
 		.sort();
 }
 
-function deadPid(): number {
-	const exited = spawnSync(process.execPath, ["-e", ""]);
-	return exited.pid ?? 0;
-}
-
 function seedOldProfile(): void {
 	mkdirSync(path.join(old, "Local Storage", "leveldb"), { recursive: true });
 	portFile(path.join(old, "backend.json")).remember(51_234);
@@ -69,19 +69,60 @@ function seedOldProfile(): void {
 	writeFileSync(path.join(old, "Local Storage", "leveldb", "000003.log"), "x");
 }
 
-test("a first launch with only the old folder copies it, without the Singleton files, and keeps the port", () => {
+/** Starts Electron holding the single-instance lock in the old folder, as a running old
+ * app does, and lets go after `releaseAfterMs` when given. */
+async function holdOldLock(releaseAfterMs?: number): Promise<void> {
+	holder = spawn(
+		require("electron") as string,
+		[
+			holdLock,
+			old,
+			...(releaseAfterMs === undefined ? [] : [String(releaseAfterMs)]),
+		],
+		{ stdio: ["ignore", "pipe", "inherit"] },
+	);
+	let said = "";
+	holder.stdout?.setEncoding("utf8");
+	await new Promise<void>((resolve, reject) => {
+		holder?.stdout?.on("data", (chunk: string) => {
+			said += chunk;
+			if (said.includes("holding")) {
+				resolve();
+			}
+		});
+		holder?.once("exit", (code) =>
+			reject(new Error(`The lock holder stopped (${code}): ${said}`)),
+		);
+	});
+}
+
+const needsDisplay = () =>
+	test.skip(
+		process.platform === "linux" && !process.env.DISPLAY && !process.env.CI,
+		"Electron needs a display on Linux; run under xvfb-run",
+	);
+
+test("a first launch with only the old folder copies it, without the lock files or caches, and keeps the port", async () => {
 	// Arrange
 	seedOldProfile();
+	for (const disposable of ["Cache", "Code Cache", "GPUCache", "Crashpad"]) {
+		mkdirSync(path.join(old, disposable));
+		writeFileSync(path.join(old, disposable, "data"), "x");
+	}
 	writeFileSync(path.join(old, "SingletonCookie"), "1");
-	// A lock the old app left when it stopped: its process is gone.
+	// What the old app leaves when it stops without cleaning up: nothing listens.
 	if (process.platform === "win32") {
 		writeFileSync(path.join(old, "SingletonLock"), "");
 	} else {
-		symlinkSync(`${hostname()}-${deadPid()}`, path.join(old, "SingletonLock"));
+		symlinkSync("host-1", path.join(old, "SingletonLock"));
+		symlinkSync(
+			path.join(appData, "gone", "SingletonSocket"),
+			path.join(old, "SingletonSocket"),
+		);
 	}
 
 	// Act
-	const result = copyOldUserData(current);
+	const result = await copyOldUserData(current);
 
 	// Assert
 	expect(result).toBe("copied");
@@ -100,7 +141,7 @@ test("removes a copy a crash left part way, and copies again", async () => {
 	// Arrange
 	seedOldProfile();
 	for (let folder = 0; folder < 40; folder++) {
-		const directory = path.join(old, "Cache", String(folder));
+		const directory = path.join(old, "IndexedDB", String(folder));
 		mkdirSync(directory, { recursive: true });
 		for (let file = 0; file < 250; file++) {
 			writeFileSync(path.join(directory, String(file)), "x");
@@ -112,7 +153,7 @@ test("removes a copy a crash left part way, and copies again", async () => {
 		[
 			"--input-type=module",
 			"-e",
-			`import { copyOldUserData } from ${JSON.stringify(source)}; copyOldUserData(${JSON.stringify(current)});`,
+			`import { copyOldUserData } from ${JSON.stringify(source)}; await copyOldUserData(${JSON.stringify(current)});`,
 		],
 		{ stdio: "ignore" },
 	);
@@ -140,7 +181,7 @@ test("removes a copy a crash left part way, and copies again", async () => {
 	expect(existsSync(current)).toBe(false);
 
 	// Act
-	const result = copyOldUserData(current);
+	const result = await copyOldUserData(current);
 
 	// Assert
 	expect(result).toBe("copied");
@@ -150,48 +191,74 @@ test("removes a copy a crash left part way, and copies again", async () => {
 	expect(files(current)).toEqual(before);
 });
 
-test("leaves a new folder that is not empty alone", () => {
+test("leaves a new folder that is not empty alone", async () => {
 	// Arrange
 	seedOldProfile();
 	mkdirSync(current);
 	writeFileSync(path.join(current, "preferences.json"), "{}");
 
 	// Act
-	const result = copyOldUserData(current);
+	const result = await copyOldUserData(current);
 
 	// Assert
 	expect(result).toBe("not-needed");
 	expect(files(current)).toEqual(["preferences.json"]);
 });
 
-test("refuses while the old app holds its lock, and copies nothing", async () => {
+test("copies nothing once the old settings were skipped", async () => {
+	// Arrange
+	seedOldProfile();
+	skipOldUserData(current);
+
+	// Act
+	const result = await copyOldUserData(current);
+
+	// Assert
+	expect(result).toBe("not-needed");
+	expect(files(current)).not.toContain("backend.json");
+});
+
+test("fails, rather than starting without the old settings, when the old folder cannot be read", async () => {
 	test.skip(
-		process.platform === "linux" && !process.env.DISPLAY && !process.env.CI,
-		"Electron needs a display on Linux; run under xvfb-run",
+		process.platform === "win32" || process.getuid?.() === 0,
+		"Needs POSIX permissions that bind this user",
 	);
 	// Arrange
 	seedOldProfile();
-	holder = spawn(require("electron") as string, [holdLock, old], {
-		stdio: ["ignore", "pipe", "inherit"],
-	});
-	let said = "";
-	holder.stdout?.setEncoding("utf8");
-	await new Promise<void>((resolve, reject) => {
-		holder?.stdout?.on("data", (chunk: string) => {
-			said += chunk;
-			if (said.includes("holding")) {
-				resolve();
-			}
-		});
-		holder?.once("exit", (code) =>
-			reject(new Error(`The lock holder stopped (${code}): ${said}`)),
-		);
-	});
+	chmodSync(old, 0o000);
 
 	// Act
-	const result = copyOldUserData(current);
+	const copying = copyOldUserData(current);
+
+	// Assert
+	await expect(copying).rejects.toThrow(/EACCES/);
+	expect(existsSync(current)).toBe(false);
+});
+
+test("refuses while the old app holds its lock, and copies nothing", async () => {
+	needsDisplay();
+	// Arrange
+	seedOldProfile();
+	await holdOldLock();
+
+	// Act
+	const result = await copyOldUserData(current, { lockWaitMs: 1_000 });
 
 	// Assert
 	expect(result).toBe("old-app-running");
 	expect(readdirSync(appData)).toEqual([OLD_USER_DATA_FOLDER]);
+});
+
+test("waits for an old app that is quitting to let go of its lock, then copies", async () => {
+	needsDisplay();
+	// Arrange
+	seedOldProfile();
+	await holdOldLock(1_000);
+
+	// Act
+	const result = await copyOldUserData(current, { lockWaitMs: 10_000 });
+
+	// Assert
+	expect(result).toBe("copied");
+	expect(files(current)).toContain("backend.json");
 });

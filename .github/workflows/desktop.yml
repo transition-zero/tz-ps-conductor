@@ -250,8 +250,10 @@ jobs:
           pnpm exec electron-builder --publish never -c.extraMetadata.version="$next" -c.directories.output=release-next
           bash scripts/latest-metadata.sh release-next nightly
 
-      # An empty nsis.guid makes electron-builder derive it from the old appId, as it did
-      # for the old app.
+      # Built from this commit, not downloaded: once a renamed nightly ships, the newest
+      # release is no longer the old app, and the nightly prune deletes the old ones a
+      # week later. An empty nsis.guid makes electron-builder derive it from the old appId,
+      # as it did for the old app.
       - name: Build the app as the old TZ Power System Composer, for the upgrade test
         if: runner.os == 'Windows' && env.APP_VERSION == ''
         run: |

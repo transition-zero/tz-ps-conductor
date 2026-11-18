@@ -1,28 +1,59 @@
 import {
 	closeSync,
 	cpSync,
+	mkdirSync,
 	openSync,
 	readdirSync,
 	readlinkSync,
 	renameSync,
 	rmdirSync,
 	rmSync,
+	writeFileSync,
 } from "node:fs";
-import { hostname } from "node:os";
+import { createConnection } from "node:net";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export const OLD_USER_DATA_FOLDER = "TZ Power System Composer";
 export const USER_DATA_FOLDER = "tz-ps-conductor";
 
+// Chromium rebuilds these, so the copy leaves them out to stay small and quick.
+const DISPOSABLE = new Set([
+	"Cache",
+	"Code Cache",
+	"Crashpad",
+	"DawnCache",
+	"DawnGraphiteCache",
+	"DawnWebGPUCache",
+	"GPUCache",
+	"GPUPersistentCache",
+	"GrShaderCache",
+	"GraphiteDawnCache",
+	"ShaderCache",
+]);
+const LOCK_POLL_MS = 250;
+// Defender or the indexer can hold a fresh tree's handles for a moment on Windows.
+const RENAME_RETRY_MS = 3_000;
+const RENAME_BUSY = new Set(["EPERM", "EACCES", "EBUSY"]);
+
 export type UserDataCopy = "copied" | "not-needed" | "old-app-running";
+
+export interface CopyOptions {
+	/** How long an old app that holds its lock has to quit, as one an AppImage update
+	 * replaces does, before the copy gives up. */
+	readonly lockWaitMs?: number;
+}
 
 /** On the first launch, copies the old app's user data folder, the sibling of `userData`
  * named `OLD_USER_DATA_FOLDER`, into `userData`, which must be empty or missing. Run it
  * before taking the single-instance lock, which writes `Singleton*` files into
  * `userData`. The copy goes into a folder of this process's own and is renamed into
  * place, so a copy a crash interrupted never counts as done and is removed at the next
- * launch. Nothing is copied while the old app runs, since its profile is live. */
-export function copyOldUserData(userData: string): UserDataCopy {
+ * launch. A folder that cannot be read rejects, rather than counting as missing. */
+export async function copyOldUserData(
+	userData: string,
+	{ lockWaitMs = 5_000 }: CopyOptions = {},
+): Promise<UserDataCopy> {
 	const parent = path.dirname(userData);
 	const old = path.join(parent, OLD_USER_DATA_FOLDER);
 	const partialPrefix = `${path.basename(userData)}.copying-`;
@@ -30,23 +61,25 @@ export function copyOldUserData(userData: string): UserDataCopy {
 	if (old === userData || !isEmpty(userData) || entries(old) === undefined) {
 		return "not-needed";
 	}
-	if (isOldAppRunning(old)) {
+	if (!(await lockClears(old, lockWaitMs))) {
 		return "old-app-running";
 	}
 	const partial = path.join(parent, `${partialPrefix}${process.pid}`);
 	try {
 		cpSync(old, partial, {
 			recursive: true,
-			filter: (from) =>
-				!(
+			filter: (from) => {
+				const name = path.basename(from);
+				return !(
 					path.dirname(from) === old &&
-					path.basename(from).startsWith("Singleton")
-				),
+					(name.startsWith("Singleton") || DISPOSABLE.has(name))
+				);
+			},
 		});
 		try {
 			rmdirSync(userData);
 		} catch {}
-		renameSync(partial, userData);
+		await renameIntoPlace(partial, userData);
 	} catch (error) {
 		rmSync(partial, { recursive: true, force: true });
 		// Another first launch renamed its copy into place first.
@@ -58,16 +91,42 @@ export function copyOldUserData(userData: string): UserDataCopy {
 	return "copied";
 }
 
+/** Leaves `userData` not empty, so no later launch copies the old folder into it. */
+export function skipOldUserData(userData: string): void {
+	mkdirSync(userData, { recursive: true });
+	writeFileSync(path.join(userData, "old-settings-skipped"), "");
+}
+
 function entries(folder: string): string[] | undefined {
 	try {
 		return readdirSync(folder);
-	} catch {
-		return undefined;
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT" || code === "ENOTDIR") {
+			return undefined;
+		}
+		throw error;
 	}
 }
 
 function isEmpty(folder: string): boolean {
 	return (entries(folder) ?? []).length === 0;
+}
+
+async function renameIntoPlace(from: string, to: string): Promise<void> {
+	const deadline = Date.now() + RENAME_RETRY_MS;
+	for (;;) {
+		try {
+			renameSync(from, to);
+			return;
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code ?? "";
+			if (!RENAME_BUSY.has(code) || Date.now() >= deadline || !isEmpty(to)) {
+				throw error;
+			}
+		}
+		await sleep(100);
+	}
 }
 
 function removeAbandonedCopies(parent: string, prefix: string): void {
@@ -79,9 +138,22 @@ function removeAbandonedCopies(parent: string, prefix: string): void {
 	}
 }
 
-/** Chromium's single-instance lock: on Windows `lockfile`, held open without write
- * sharing; elsewhere `SingletonLock`, a symlink to `<hostname>-<pid>`. */
-function isOldAppRunning(old: string): boolean {
+async function lockClears(old: string, waitMs: number): Promise<boolean> {
+	const deadline = Date.now() + waitMs;
+	while (await isOldAppRunning(old)) {
+		if (Date.now() >= deadline) {
+			return false;
+		}
+		await sleep(LOCK_POLL_MS);
+	}
+	return true;
+}
+
+/** Chromium's single-instance lock. On Windows, `lockfile` held open without write
+ * sharing. Elsewhere the app listens on the socket `SingletonSocket` links to, which is
+ * what Chromium itself tries: a pid and hostname in `SingletonLock` can outlive the app,
+ * or change while it runs. */
+async function isOldAppRunning(old: string): Promise<boolean> {
 	if (process.platform === "win32") {
 		try {
 			closeSync(openSync(path.join(old, "lockfile"), "r+"));
@@ -91,19 +163,26 @@ function isOldAppRunning(old: string): boolean {
 			return code === "EBUSY" || code === "EPERM";
 		}
 	}
-	let target: string;
+	const link = path.join(old, "SingletonSocket");
+	let socket: string;
 	try {
-		target = readlinkSync(path.join(old, "SingletonLock"));
+		// The link's short target, since a socket path has a length limit of about 100.
+		socket = path.resolve(old, readlinkSync(link));
 	} catch {
-		return false;
+		socket = link;
 	}
-	const dash = target.lastIndexOf("-");
-	const pid = Number(target.slice(dash + 1));
-	return (
-		target.slice(0, dash) === hostname() &&
-		Number.isInteger(pid) &&
-		isAlive(pid)
-	);
+	return await new Promise<boolean>((resolve) => {
+		const connection = createConnection(socket);
+		connection.once("connect", () => {
+			connection.destroy();
+			resolve(true);
+		});
+		connection.once("error", () => resolve(false));
+		connection.setTimeout(1_000, () => {
+			connection.destroy();
+			resolve(false);
+		});
+	});
 }
 
 function isAlive(pid: number): boolean {

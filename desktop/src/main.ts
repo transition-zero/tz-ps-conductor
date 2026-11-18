@@ -42,6 +42,7 @@ import {
 import {
 	copyOldUserData,
 	OLD_USER_DATA_FOLDER,
+	skipOldUserData,
 	USER_DATA_FOLDER,
 	type UserDataCopy,
 } from "./user-data.ts";
@@ -69,19 +70,24 @@ const webPreferences: WebPreferences = {
 if (!app.commandLine.hasSwitch("user-data-dir")) {
 	app.setPath("userData", path.join(app.getPath("appData"), USER_DATA_FOLDER));
 }
+const userData = app.getPath("userData");
 let copy: UserDataCopy | Error;
 try {
-	copy = copyOldUserData(app.getPath("userData"));
+	// Electron emits `ready` only once this top-level await settles.
+	copy = await copyOldUserData(userData);
 } catch (error) {
 	copy = error as Error;
 }
 if (copy === "old-app-running") {
-	refuse(`Quit ${OLD_USER_DATA_FOLDER}, then open ${PRODUCT_NAME} again`);
+	stopBeforeStart(
+		`Quit ${OLD_USER_DATA_FOLDER}, then open ${PRODUCT_NAME} again`,
+	);
 } else if (copy instanceof Error) {
-	// Quitting, rather than starting with an empty profile, keeps the copy for next launch.
-	refuse(
-		`${PRODUCT_NAME} could not copy the settings of ${OLD_USER_DATA_FOLDER}`,
+	// The next launch tries again, unless the user starts without the old settings.
+	stopBeforeStart(
+		`${PRODUCT_NAME} could not copy the settings in ${path.join(path.dirname(userData), OLD_USER_DATA_FOLDER)}`,
 		copy.message,
+		() => skipOldUserData(userData),
 	);
 } else if (app.requestSingleInstanceLock()) {
 	if (copy === "copied") {
@@ -93,8 +99,13 @@ if (copy === "old-app-running") {
 }
 
 /** Chromium writes its profile into userData once ready, and a folder that is not empty
- * would never be copied into, so a refused launch writes to a throwaway folder. */
-function refuse(message: string, detail?: string): void {
+ * would never be copied into, so this launch writes to a throwaway folder. `startFresh`,
+ * when given, is offered as a choice, and the app relaunches after it. */
+function stopBeforeStart(
+	message: string,
+	detail?: string,
+	startFresh?: () => void,
+): void {
 	const throwaway = mkdtempSync(
 		path.join(tmpdir(), "tz-ps-conductor-refused-"),
 	);
@@ -106,12 +117,21 @@ function refuse(message: string, detail?: string): void {
 	});
 	void app.whenReady().then(async () => {
 		console.error(detail === undefined ? message : `${message}: ${detail}`);
-		await dialog.showMessageBox({
+		const { response } = await dialog.showMessageBox({
 			type: "warning",
 			message,
 			detail,
-			buttons: ["Quit"],
+			buttons:
+				startFresh === undefined
+					? ["Quit"]
+					: ["Quit", "Start without the old settings"],
+			defaultId: 0,
+			cancelId: 0,
 		});
+		if (response === 1 && startFresh !== undefined) {
+			startFresh();
+			app.relaunch();
+		}
 		app.quit();
 	});
 }
