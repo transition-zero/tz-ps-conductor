@@ -770,3 +770,28 @@ test("the Code panel keeps the code of the last answer the check gave", async ()
 	).toBeVisible();
 	expect(screen.getByText(/# raise_gas.py/)).toBeVisible();
 });
+
+test("a workflow the check refuses cannot be saved", async () => {
+	// Arrange
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: {
+				message: "step 'solve': missing a required argument: 'net'",
+				location: "steps.0",
+				step_id: "solve",
+				parameter: "net",
+			},
+		}),
+	);
+	await openEditor();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a loop" }),
+	);
+
+	// Act
+	await screen.findByText(/The check refuses this workflow/);
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Save workflow" })).toBeDisabled();
+});

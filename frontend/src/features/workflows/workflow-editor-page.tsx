@@ -205,6 +205,7 @@ export function WorkflowEditorPage({
 						</>
 					)}
 					<SaveWorkflowButton
+						isRefused={checked.check?.refusal != null}
 						isChanged={isChanged(draft.workflow, stored.data?.workflow)}
 						project={project}
 						name={isStored ? name : undefined}
