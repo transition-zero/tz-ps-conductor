@@ -5,7 +5,7 @@
     python -m ci_scripts.mutation_kit --settings mutation.toml coverage --output DIR \\
         [-- PYTEST_ARGUMENT...]
     python -m ci_scripts.mutation_kit --settings mutation.toml combine --shards DIR \\
-        --output DIR
+        --expect COUNT --output DIR
     python -m ci_scripts.mutation_kit --settings mutation.toml mutate --package NAME \\
         --coverage DIR --output DIR
     python -m ci_scripts.mutation_kit --settings mutation.toml report --coverage DIR \\
@@ -48,6 +48,7 @@ def _build_parser() -> argparse.ArgumentParser:
     combine = commands.add_parser("combine")
     for name in ("--shards", "--output"):
         combine.add_argument(name, required=True)
+    combine.add_argument("--expect", required=True, type=int)
     combine.set_defaults(command=_combine)
     mutate = commands.add_parser("mutate")
     for name in ("--package", "--coverage", "--output"):
@@ -66,8 +67,13 @@ def _plan(settings: Settings, options: argparse.Namespace) -> int:
         {"name": package.name, "path": str(package.path.relative_to(settings.root))}
         for package in settings.packages
     ]
+    from .coverage_run import list_coverage_shards
+
+    shards = list_coverage_shards(settings.limits.coverage_shards)
     print(f"packages={json.dumps(packages)}")
     print(f"install={settings.install}")
+    print(f"shards={json.dumps(shards)}")
+    print(f"shard_count={len(shards)}")
     return 0
 
 
@@ -94,11 +100,11 @@ def _coverage(settings: Settings, options: argparse.Namespace) -> int:
 
 
 def _combine(settings: Settings, options: argparse.Namespace) -> int:
-    from .coverage_combine import EmptyShardsError, combine_coverage
+    from .coverage_combine import IncompleteShardsError, combine_coverage
 
     try:
-        combine_coverage(Path(options.shards), Path(options.output))
-    except EmptyShardsError as error:
+        combine_coverage(Path(options.shards), Path(options.output), options.expect)
+    except IncompleteShardsError as error:
         print(error, file=sys.stderr)
         return 1
     return 0

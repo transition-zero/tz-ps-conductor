@@ -36,11 +36,23 @@ def run_coverage(settings: Settings, output: Path, pytest_arguments: Sequence[st
     }
     return subprocess.run(
         [str(settings.python), "-m", "pytest", *settings.test_paths, *settings.pytest_args]
-        + [*build_root_arguments(settings), *settings.coverage_args, *pytest_arguments]
-        + ["--cov-context=test", "--cov-report=", "-p", PLUGIN],
+        + [*build_root_arguments(settings), *settings.coverage_args]
+        + ["--cov-context=test", "--cov-report=", "-p", PLUGIN]
+        + [*pytest_arguments],
         cwd=settings.test_root,
         env=build_environment(settings.import_paths, variables),
     ).returncode
+
+
+def list_coverage_shards(count: int) -> list[dict[str, str]]:
+    """One entry for each part: the name of its artifact, and the pytest option that keeps
+    that part. A run of one part passes no option, so a project whose pytest has no
+    ``--shard`` option still runs the whole suite."""
+    if count == 1:
+        return [{"name": "1", "pytest": ""}]
+    return [
+        {"name": str(part), "pytest": f"--shard={part}/{count}"} for part in range(1, count + 1)
+    ]
 
 
 def build_root_arguments(settings: Settings) -> list[str]:

@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 from tz_ps_testing.paths import BACKEND
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 pytestmark = pytest.mark.mutation_kit
 
 _SETTINGS = BACKEND / "mutation.toml"
@@ -160,6 +162,11 @@ tests = ["tests/"]
     return settings
 
 
+# mutmut and the kill matrix each run until the settings' minute limit, so one kit phase
+# outlasts a single wait.
+_KIT_TIMEOUT_SECONDS = 10 * TIMEOUT_SECONDS
+
+
 def _run_kit(
     settings: Path, *arguments: str, variables: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -172,6 +179,7 @@ def _run_kit(
         capture_output=True,
         text=True,
         check=False,
+        timeout=_KIT_TIMEOUT_SECONDS,
     )
 
 
@@ -700,14 +708,7 @@ def test_the_shards_combined_record_what_one_whole_run_records(tmp_path: Path) -
     _run_coverage(settings, tmp_path / "shards" / "2", "-k", "not unit")
 
     # Act
-    completed = _run_kit(
-        settings,
-        "combine",
-        "--shards",
-        str(tmp_path / "shards"),
-        "--output",
-        str(tmp_path / "combined"),
-    )
+    completed = _combine(tmp_path, expect=2)
 
     # Assert
     assert completed.returncode == 0, completed.stdout + completed.stderr
@@ -721,22 +722,75 @@ def test_the_shards_combined_record_what_one_whole_run_records(tmp_path: Path) -
 
 def test_combine_refuses_a_folder_that_holds_no_shard(tmp_path: Path) -> None:
     # Arrange
-    settings = _write_project(tmp_path)
+    _write_project(tmp_path)
     (tmp_path / "shards").mkdir()
 
     # Act
-    completed = _run_kit(
-        settings,
-        "combine",
-        "--shards",
-        str(tmp_path / "shards"),
-        "--output",
-        str(tmp_path / "combined"),
-    )
+    completed = _combine(tmp_path, expect=4)
 
     # Assert
-    assert completed.returncode != 0
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert "holds no coverage run to combine" in completed.stderr
     assert not (tmp_path / "combined" / "coverage.sqlite").exists()
+
+
+def test_combine_refuses_fewer_parts_than_the_run_expects(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_coverage(settings, tmp_path / "shards" / "1", "-k", "unit")
+
+    # Act
+    completed = _combine(tmp_path, expect=2)
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert "holds 1 of the 2 parts of the suite" in completed.stderr
+    assert not (tmp_path / "combined" / "coverage.sqlite").exists()
+
+
+def test_combine_refuses_a_part_that_holds_no_coverage_database(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_coverage(settings, tmp_path / "shards" / "1", "-k", "unit")
+    _run_coverage(settings, tmp_path / "shards" / "2", "-k", "not unit")
+    (tmp_path / "shards" / "2" / "coverage.sqlite").unlink()
+
+    # Act
+    completed = _combine(tmp_path, expect=2)
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert "holds no coverage.sqlite" in completed.stderr
+    assert not (tmp_path / "combined" / "coverage.sqlite").exists()
+
+
+def test_combine_keeps_an_earlier_result_when_it_refuses_a_part(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_coverage(settings, tmp_path / "combined")
+    earlier = (tmp_path / "combined" / "coverage.sqlite").read_bytes()
+    _run_coverage(settings, tmp_path / "shards" / "1", "-k", "unit")
+    (tmp_path / "shards" / "1" / "test-runs.jsonl").unlink()
+
+    # Act
+    completed = _combine(tmp_path, expect=1)
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert (tmp_path / "combined" / "coverage.sqlite").read_bytes() == earlier
+
+
+def _combine(root: Path, *, expect: int) -> subprocess.CompletedProcess[str]:
+    return _run_kit(
+        root / "mutation.toml",
+        "combine",
+        "--shards",
+        str(root / "shards"),
+        "--expect",
+        str(expect),
+        "--output",
+        str(root / "combined"),
+    )
 
 
 def _run_coverage(settings: Path, output: Path, *pytest_arguments: str) -> None:

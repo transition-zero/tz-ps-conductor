@@ -69,6 +69,8 @@ jobs:
     outputs:
       packages: ${{ steps.plan.outputs.packages }}
       install: ${{ steps.plan.outputs.install }}
+      shards: ${{ steps.plan.outputs.shards }}
+      shard_count: ${{ steps.plan.outputs.shard_count }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,7 +79,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
-      - name: Read the packages from the settings
+      - name: Read the packages and the parts from the settings
         id: plan
         run: uv run --no-project $KIT plan >> "$GITHUB_OUTPUT"
 
@@ -90,7 +92,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # [run] coverage_shards of backend/mutation.toml sets how many parts there are.
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,15 +108,15 @@ jobs:
       - name: Install the backend
         run: ${{ needs.plan.outputs.install }}
 
-      # --shard is defined in backend/conftest.py.
-      - name: Run part ${{ matrix.shard }} of the suite with test contexts
+      # --shard is defined in backend/conftest.py; one part passes no option.
+      - name: Run part ${{ matrix.shard.name }} of the suite with test contexts
         run: >-
           uv run --no-sync $KIT coverage --output ../mutation-results/coverage
-          -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          -- ${{ matrix.shard.pytest }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-coverage-shard-${{ matrix.shard }}
+          name: mutation-coverage-shard-${{ matrix.shard.name }}
           path: mutation-results/coverage
           retention-days: 1
 
@@ -141,9 +144,12 @@ jobs:
           pattern: mutation-coverage-shard-*
           path: mutation-coverage-shards
 
+      # combine refuses a set that is not every part, so an expired or missing artifact
+      # fails the job instead of publishing incomplete coverage.
       - name: Combine the parts
         run: >-
           uv run --no-sync $KIT combine --shards ../mutation-coverage-shards
+          --expect ${{ needs.plan.outputs.shard_count }}
           --output ../mutation-results/coverage
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
