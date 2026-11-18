@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import httpx
 
@@ -12,9 +14,20 @@ if TYPE_CHECKING:
 
 _PROBLEM_BY_REFUSAL: Mapping[ComponentRefusal, tuple[int, str]] = {
     "taken": (httpx.codes.CONFLICT, "component-exists"),
+    "stale": (httpx.codes.PRECONDITION_FAILED, "precondition-failed"),
+    "not held": (httpx.codes.NOT_FOUND, "component-not-found"),
+    "invalid value": (httpx.codes.UNPROCESSABLE_ENTITY, "invalid-component-attributes"),
 }
-_REFUSALS = {status for status, _ in _PROBLEM_BY_REFUSAL.values()}
+_REFUSALS = {
+    httpx.codes.NOT_FOUND,
+    httpx.codes.CONFLICT,
+    httpx.codes.PRECONDITION_FAILED,
+    httpx.codes.UNPROCESSABLE_ENTITY,
+}
 _UNRESOLVED = "/problems/invalid-network-values"
+_NEEDED = "/problems/component-has-referrers"
+_ADVISORY = "unresolved-advisory-reference"
+_OPERATIONS = {"add": "create", "change": "update", "rename": "update"}
 
 
 class HttpComponentDriver(HttpDriver):
@@ -23,6 +36,9 @@ class HttpComponentDriver(HttpDriver):
         self._changed_in: tuple[str, str] | None = None
         self._versions_before = 0
         self._refusal: httpx.Response | None = None
+        self._version_read: str | None = None
+        self._written_by: dict[tuple[str, str], int] = {}
+        self._warnings: list[dict[str, Any]] = []
 
     def has_component(
         self,
@@ -40,6 +56,11 @@ class HttpComponentDriver(HttpDriver):
         )
         expect(response, httpx.codes.CREATED)
 
+    def read(self, project: str, network: str) -> None:
+        response = self._send("GET", _network_path(project, network))
+        expect(response, httpx.codes.OK)
+        self._version_read = response.json()["version_id"]
+
     def rename(
         self, project: str, network: str, component_type: str, name: str, new_name: str
     ) -> None:
@@ -55,10 +76,103 @@ class HttpComponentDriver(HttpDriver):
             f"{_network_path(project, network)}/components:batch",
             json={"operations": [operation]},
         )
-        if response.status_code in _REFUSALS:
+        self._keep_answer(response)
+
+    def add(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+    ) -> None:
+        self._start_change(project, network)
+        url_token = self._find_url_token(project, network, component_type)
+        response = self._send(
+            "POST",
+            f"{_network_path(project, network)}/components/{url_token}",
+            json={"component_type": component_type, "name": name, **attributes},
+        )
+        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
             self._refusal = response
             return
+        expect(response, httpx.codes.CREATED)
+
+    def change(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+        cleared: Sequence[str],
+    ) -> None:
+        operation = {
+            "op": "update",
+            "type": self._find_url_token(project, network, component_type),
+            "name": name,
+            "body": {**attributes, **dict.fromkeys(cleared)},
+        }
+        response = self._send(
+            "POST",
+            f"{_network_path(project, network)}/components:batch",
+            json={"operations": [operation]},
+        )
         expect(response, httpx.codes.OK)
+
+    def remove(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        *,
+        with_dependents: bool = False,
+    ) -> None:
+        self._start_change(project, network)
+        url_token = self._find_url_token(project, network, component_type)
+        response = self._send(
+            "DELETE",
+            f"{_network_path(project, network)}/components/{url_token}/{quote(name, safe='')}",
+            params={"cascade": "true"} if with_dependents else None,
+            headers=self._expect_version_read(),
+        )
+        self._keep_answer(response)
+
+    def save_edits(self, project: str, network: str, edits: Sequence[ComponentEdit]) -> None:
+        self._start_change(project, network)
+        operations: list[dict[str, Any]] = []
+        series: dict[str, dict[str, dict[str, list[float]]]] = {}
+        for edit in edits:
+            url_token = self._find_url_token(project, network, edit.component_type)
+            constants = {
+                attribute: value
+                for attribute, value in edit.attributes.items()
+                if not isinstance(value, list)
+            }
+            for attribute, value in edit.attributes.items():
+                if isinstance(value, list):
+                    series.setdefault(url_token, {}).setdefault(attribute, {})[edit.name] = value
+            operation = self._build_operation(edit, url_token, constants)
+            if operation is None:
+                continue
+            if edit.kind in _OPERATIONS:
+                written = str(constants.get("name", edit.name))
+                self._written_by[(edit.component_type, written)] = len(operations)
+            operations.append(operation)
+        path = f"{_network_path(project, network)}/components:batch"
+        batch = json.dumps({"operations": operations})
+        if series:
+            parts = {"batch": (None, batch), "series": (None, json.dumps(series))}
+            response = self._send("POST", path, files=parts, headers=self._expect_version_read())
+        else:
+            response = self._send(
+                "POST",
+                path,
+                content=batch,
+                headers={"Content-Type": "application/json", **self._expect_version_read()},
+            )
+        self._keep_answer(response)
 
     def confirm_present(self, project: str, network: str, component_type: str, name: str) -> None:
         self._get_component(project, network, component_type, name)
@@ -80,14 +194,19 @@ class HttpComponentDriver(HttpDriver):
         found = self._get_component(project, network, component_type, name)
         if found.get(attribute) != value:
             raise AssertionError(
-                f"expected {component_type} {name!r} to name {value!r} in {attribute}, "
+                f"expected {component_type} {name!r} to hold {value!r} in {attribute}, "
                 f"found {found.get(attribute)!r}"
             )
 
+    def confirm_new_version(self) -> None:
+        found = self._count_versions(*self._get_changed_in())
+        if found != self._versions_before + 1:
+            raise AssertionError(
+                f"expected one version more than {self._versions_before}, found {found}"
+            )
+
     def confirm_no_new_version(self) -> None:
-        if self._changed_in is None:
-            raise AssertionError("expected a rename or an addition, found none")
-        found = self._count_versions(*self._changed_in)
+        found = self._count_versions(*self._get_changed_in())
         if found != self._versions_before:
             raise AssertionError(f"expected {self._versions_before} versions still, found {found}")
 
@@ -101,6 +220,82 @@ class HttpComponentDriver(HttpDriver):
             raise AssertionError(
                 f"expected a {status} {slug} refusal, found {refusal.status_code}: {refusal.text}"
             )
+
+    def confirm_refused_as_needed(self, referrers: Sequence[tuple[str, str]]) -> None:
+        errors = self._get_problem_errors(_NEEDED)
+        found = sorted(_split_location(error["location"]) for error in errors)
+        if found != sorted(referrers):
+            raise AssertionError(f"expected {sorted(referrers)} to need it, found {found}")
+
+    def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
+        errors = self._get_problem_errors(_UNRESOLVED)
+        expected = self._locate_in_batch(location)
+        if not any(
+            error["location"] == expected and repr(referred) in error["message"] for error in errors
+        ):
+            raise AssertionError(
+                f"expected an error at {expected} naming {referred!r}, found {errors}"
+            )
+
+    def confirm_warned(self, locations: Sequence[str]) -> None:
+        if self._refusal is not None:
+            raise AssertionError(
+                f"expected the write to land, found {self._refusal.status_code}: "
+                f"{self._refusal.text}"
+            )
+        found = sorted(
+            warning["location"] for warning in self._warnings if warning["type"] == _ADVISORY
+        )
+        if found != sorted(locations) or len(found) != len(self._warnings):
+            raise AssertionError(
+                f"expected warnings at {sorted(locations)}, found {self._warnings}"
+            )
+
+    def _build_operation(
+        self, edit: ComponentEdit, url_token: str, constants: Mapping[str, object]
+    ) -> dict[str, Any] | None:
+        operation: dict[str, Any] = {"type": url_token, "name": edit.name}
+        if edit.kind in ("remove", "remove with dependents"):
+            operation["op"] = "delete"
+            if edit.kind == "remove with dependents":
+                operation["cascade"] = True
+            return operation
+        if edit.kind == "change" and not constants:
+            return None
+        operation["op"] = _OPERATIONS[edit.kind]
+        operation["body"] = dict(constants)
+        return operation
+
+    def _locate_in_batch(self, location: str) -> str:
+        """A batch locates a problem of a component it wrote at the operation that wrote it,
+        as ``operations[1].bus``."""
+        component_type, rest = location.split(".", 1)
+        name, attribute = rest.rsplit(".", 1)
+        index = self._written_by.get((component_type, name))
+        return location if index is None else f"operations[{index}].{attribute}"
+
+    def _get_problem_errors(self, problem_type: str) -> list[dict[str, Any]]:
+        refusal = self._refusal
+        if refusal is None or refusal.json().get("type") != problem_type:
+            found = None if refusal is None else f"{refusal.status_code}: {refusal.text}"
+            raise AssertionError(f"expected a {problem_type} refusal, found {found}")
+        errors: list[dict[str, Any]] = refusal.json().get("errors", [])
+        return errors
+
+    def _keep_answer(self, response: httpx.Response) -> None:
+        if response.status_code in _REFUSALS:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.OK)
+        self._warnings = response.json()["warnings"]
+
+    def _expect_version_read(self) -> dict[str, str]:
+        return {} if self._version_read is None else {"If-Match": f'"{self._version_read}"'}
+
+    def _get_changed_in(self) -> tuple[str, str]:
+        if self._changed_in is None:
+            raise AssertionError("expected a write, found none")
+        return self._changed_in
 
     def _find_url_token(self, project: str, network: str, component_type: str) -> str:
         response = self._send("GET", _network_path(project, network))
@@ -134,104 +329,17 @@ class HttpComponentDriver(HttpDriver):
         expect(response, httpx.codes.OK)
         return len(response.json()["items"])
 
-    def add(
-        self,
-        project: str,
-        network: str,
-        component_type: str,
-        name: str,
-        attributes: Mapping[str, object],
-    ) -> None:
-        self._start_change(project, network)
-        url_token = self._find_url_token(project, network, component_type)
-        response = self._send(
-            "POST",
-            f"{_network_path(project, network)}/components/{url_token}",
-            json={"component_type": component_type, "name": name, **attributes},
-        )
-        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
-            self._refusal = response
-            return
-        expect(response, httpx.codes.CREATED)
-
-    def change(
-        self,
-        project: str,
-        network: str,
-        component_type: str,
-        name: str,
-        attributes: Mapping[str, object],
-        cleared: Sequence[str],
-    ) -> None:
-        body = {**attributes, **dict.fromkeys(cleared)}
-        self._send_batch(project, network, "update", component_type, name, body)
-
-    def remove(
-        self,
-        project: str,
-        network: str,
-        component_type: str,
-        name: str,
-        *,
-        with_dependents: bool = False,
-    ) -> None:
-        self._send_batch(project, network, "delete", component_type, name, None)
-
-    def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
-        refusal = self._refusal
-        if refusal is None or refusal.json().get("type") != _UNRESOLVED:
-            found = None if refusal is None else f"{refusal.status_code}: {refusal.text}"
-            raise AssertionError(f"expected a {_UNRESOLVED} refusal, found {found}")
-        errors = refusal.json().get("errors", [])
-        if not any(
-            error["location"] == location and repr(referred) in error["message"] for error in errors
-        ):
-            raise AssertionError(
-                f"expected an error at {location} naming {referred!r}, found {errors}"
-            )
-
-    def read(self, project: str, network: str) -> None:
-        raise NotImplementedError
-
-    def save_edits(self, project: str, network: str, edits: Sequence[ComponentEdit]) -> None:
-        raise NotImplementedError
-
-    def confirm_new_version(self) -> None:
-        raise NotImplementedError
-
-    def confirm_refused_as_needed(self, referrers: Sequence[tuple[str, str]]) -> None:
-        raise NotImplementedError
-
-    def confirm_warned(self, locations: Sequence[str]) -> None:
-        raise NotImplementedError
-
     def _start_change(self, project: str, network: str) -> None:
         self._changed_in = (project, network)
         self._versions_before = self._count_versions(project, network)
         self._refusal = None
+        self._written_by = {}
+        self._warnings = []
 
-    def _send_batch(
-        self,
-        project: str,
-        network: str,
-        op: str,
-        component_type: str,
-        name: str,
-        body: Mapping[str, object] | None,
-    ) -> None:
-        operation: dict[str, object] = {
-            "op": op,
-            "type": self._find_url_token(project, network, component_type),
-            "name": name,
-        }
-        if body is not None:
-            operation["body"] = dict(body)
-        response = self._send(
-            "POST",
-            f"{_network_path(project, network)}/components:batch",
-            json={"operations": [operation]},
-        )
-        expect(response, httpx.codes.OK)
+
+def _split_location(location: str) -> tuple[str, str]:
+    component_type, rest = location.split(".", 1)
+    return component_type, rest.rsplit(".", 1)[0]
 
 
 def _network_path(project: str, network: str) -> str:

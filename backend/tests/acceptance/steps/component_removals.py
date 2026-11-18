@@ -3,7 +3,6 @@ from pytest_bdd import given, parsers, then, when
 from tests.acceptance.dsl.root import Dsl
 
 _COMPONENT = r'(?P<component_type>\w+) "(?P<name>[^"]+)"'
-_WRITE = r"(?:removal|change)"
 
 
 @given(
@@ -21,17 +20,17 @@ def _remove_with_dependents(dsl: Dsl, component_type: str, name: str) -> None:
     dsl.component.remove(component_type, name, with_dependents=True)
 
 
-@then(parsers.re(rf"the {_WRITE} makes one new version of the network"))
+@then(parsers.re(r"the (?:removal makes|edits make) one new version of the network"))
 def _confirm_new_version(dsl: Dsl) -> None:
     dsl.component.confirm_new_version()
 
 
-@then(parsers.re(rf"the {_WRITE} makes no new version of the network"))
+@then(parsers.re(r"the (?:removal makes|edits make) no new version of the network"))
 def _confirm_no_new_version(dsl: Dsl) -> None:
     dsl.component.confirm_no_new_version()
 
 
-@then(parsers.re(rf"the {_WRITE} is refused because (?P<reason>.+)"))
+@then(parsers.re(r"the (?:removal is|edits are) refused because (?P<reason>.+)"))
 def _confirm_write_refused(dsl: Dsl, reason: str) -> None:
     dsl.component.confirm_refused(reason)
 

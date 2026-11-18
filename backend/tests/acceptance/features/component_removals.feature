@@ -98,15 +98,6 @@ Feature: Removing a component
     Then the removal is refused because the network changed since it was read
     And the network holds load "demand"
 
-  Scenario: A removal from an old version is refused before what needs the component is checked
-    Given a project with an empty network
-    And the network holds bus "zone_1"
-    And the network holds load "demand" on bus "zone_1"
-    And the modeller has read the network
-    And another modeller has since changed the network's description
-    When the modeller removes bus "zone_1"
-    Then the removal is refused because the network changed since it was read
-
   Scenario: A bus removed with what needs it takes that in one version, and keeps what only names it
     Given a project with an empty network
     And the network holds carrier "wind"

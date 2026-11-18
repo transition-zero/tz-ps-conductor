@@ -126,6 +126,11 @@ class NetworkDsl:
 
     def read(self) -> None:
         self._driver.read()
+
+    def has_read(self) -> None:
+        """A later write of the network, or of a component, lands only while the network is
+        still at the version read."""
+        self._driver.read()
         self._root.component.read()
 
     def has_description_changed_by_another(self) -> None:

@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import ProjectNotFoundError
@@ -195,6 +196,31 @@ class TestRemoveWithDependents:
         # Assert
         assert [component.name for component in removed] == ["b"]
         assert [component.name for component in network.components] == ["g"]
+
+    def test_a_component_that_requires_a_removed_dependent_is_removed_with_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        chain = _ChainFramework()
+        monkeypatch.setitem(framework_registry._frameworks, chain.normalised_name, chain)
+        network = Network.parse_model(NetworkModel(name="n", framework_name=chain.name))
+        for data in (
+            {"component_type": "Bus", "name": "b"},
+            {"component_type": "Generator", "name": "g", "bus": "b"},
+            {"component_type": "Meter", "name": "m", "generator": "g"},
+        ):
+            network.add_component(ComponentModel.model_validate(data))
+
+        # Act
+        removed = network.remove_component_and_dependents("Bus", "b")
+
+        # Assert
+        assert [(component.component_type, component.name) for component in removed] == [
+            ("Bus", "b"),
+            ("Generator", "g"),
+            ("Meter", "m"),
+        ]
+        assert network.components == ()
 
 
 class TestLookup:

@@ -17,7 +17,6 @@ from tests.steps.calliope_validation import *  # noqa: F401, F403
 from tests.steps.capabilities import *  # noqa: F401, F403
 from tests.steps.commitment_cost_series import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
-from tests.steps.component_batches_with_series import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403
 from tests.steps.component_handle import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403

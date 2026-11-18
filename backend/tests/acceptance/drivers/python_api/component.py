@@ -3,22 +3,41 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from tz_ps_models import UnresolvedReference
+from tz_ps_datawarehouse import VersionConflictError
+from tz_ps_models import ReferenceStrength, UnresolvedReference
 from tz_ps_models.errors import InvalidNetworkValuesError
 
+from tests.acceptance.drivers.interfaces import ComponentEdit
 from tests.acceptance.drivers.python_api.project import get_project
-from tz_ps_composer import DuplicateComponentError, Network
+from tz_ps_composer import (
+    ComponentHasReferrersError,
+    ComponentNotFoundError,
+    DuplicateComponentError,
+    InvalidComponentAttributesError,
+    Network,
+)
 from tz_ps_composer.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
-    from tz_ps_models import ComponentModel
+    from tz_ps_models import ComponentModel, VersionId
 
-    from tests.acceptance.drivers.interfaces import ComponentEdit, ComponentRefusal
+    from tests.acceptance.drivers.interfaces import ComponentRefusal, EditKind
 
 _TITLE = "acceptance"
 _ERROR_BY_REFUSAL: Mapping[ComponentRefusal, type[Exception]] = {
     "taken": DuplicateComponentError,
+    "stale": VersionConflictError,
+    "not held": ComponentNotFoundError,
+    "invalid value": InvalidComponentAttributesError,
 }
+_REFUSALS = (
+    ComponentHasReferrersError,
+    ComponentNotFoundError,
+    DuplicateComponentError,
+    InvalidComponentAttributesError,
+    InvalidNetworkValuesError,
+    VersionConflictError,
+)
 
 
 class PythonComponentDriver:
@@ -29,6 +48,8 @@ class PythonComponentDriver:
         self._changed_in: tuple[str, str] | None = None
         self._versions_before = 0
         self._refusal: Exception | None = None
+        self._version_read: VersionId | None = None
+        self._warnings: list[str] = []
 
     def has_component(
         self,
@@ -119,19 +140,6 @@ class PythonComponentDriver:
         held.update_component(component_type, name, set=attributes, clear=cleared)
         held.save(title=_TITLE)
 
-    def remove(
-        self,
-        project: str,
-        network: str,
-        component_type: str,
-        name: str,
-        *,
-        with_dependents: bool = False,
-    ) -> None:
-        held = _get_network(project, network)
-        held.remove_component(component_type, name)
-        held.save(title=_TITLE)
-
     def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
         if not isinstance(self._refusal, InvalidNetworkValuesError):
             raise AssertionError(f"expected InvalidNetworkValuesError, found {self._refusal!r}")
@@ -147,24 +155,91 @@ class PythonComponentDriver:
             )
 
     def read(self, project: str, network: str) -> None:
-        raise NotImplementedError
+        self._version_read = _get_network(project, network).version
+
+    def remove(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        *,
+        with_dependents: bool = False,
+    ) -> None:
+        kind: EditKind = "remove with dependents" if with_dependents else "remove"
+        self.save_edits(project, network, [ComponentEdit(kind, component_type, name)])
 
     def save_edits(self, project: str, network: str, edits: Sequence[ComponentEdit]) -> None:
-        raise NotImplementedError
+        self._start_change(project, network)
+        held = _get_network(project, network)
+        removed: list[ComponentModel] = []
+        try:
+            for edit in edits:
+                removed.extend(_apply(held, edit))
+            for edit in edits:
+                if (
+                    edit.kind == "remove"
+                    and held.find_component(edit.component_type, edit.name) is None
+                ):
+                    held.validate_no_required_referrers(edit.component_type, edit.name)
+            held.save(title=_TITLE, expected_version_id=self._version_read)
+        except _REFUSALS as refusal:
+            self._refusal = refusal
+            return
+        names = {(component.component_type, component.name) for component in removed}
+        self._warnings = [
+            unresolved.location
+            for unresolved in held.list_unresolved_references()
+            if unresolved.strength is ReferenceStrength.ADVISORY
+            and any((target, unresolved.value) in names for target in unresolved.target_types)
+        ]
 
     def confirm_new_version(self) -> None:
-        raise NotImplementedError
+        if self._changed_in is None:
+            raise AssertionError("expected a write, found none")
+        found = _count_versions(*self._changed_in)
+        if found != self._versions_before + 1:
+            raise AssertionError(
+                f"expected one version more than {self._versions_before}, found {found}"
+            )
 
     def confirm_refused_as_needed(self, referrers: Sequence[tuple[str, str]]) -> None:
-        raise NotImplementedError
+        if not isinstance(self._refusal, ComponentHasReferrersError):
+            raise AssertionError(f"expected ComponentHasReferrersError, found {self._refusal!r}")
+        found = sorted(
+            (referrer.component_type, referrer.name) for referrer in self._refusal.referrers
+        )
+        if found != sorted(referrers):
+            raise AssertionError(f"expected {sorted(referrers)} to need it, found {found}")
 
     def confirm_warned(self, locations: Sequence[str]) -> None:
-        raise NotImplementedError
+        if self._refusal is not None:
+            raise AssertionError(f"expected the write to land, found {self._refusal!r}")
+        if sorted(self._warnings) != sorted(locations):
+            raise AssertionError(
+                f"expected warnings at {sorted(locations)}, found {self._warnings}"
+            )
 
     def _start_change(self, project: str, network: str) -> None:
         self._changed_in = (project, network)
         self._versions_before = _count_versions(project, network)
         self._refusal = None
+        self._warnings = []
+
+
+def _apply(network: Network, edit: ComponentEdit) -> list[ComponentModel]:
+    """The components the edit removed."""
+    if edit.kind == "add":
+        network.add_component(edit.component_type, edit.name, **edit.attributes)
+    elif edit.kind == "change":
+        network.update_component(edit.component_type, edit.name, set=edit.attributes)
+    elif edit.kind == "rename":
+        network.update_component_name(edit.component_type, edit.name, str(edit.attributes["name"]))
+    elif edit.kind == "remove":
+        return [network.remove_component(edit.component_type, edit.name)]
+    else:
+        return network.remove_component_and_dependents(edit.component_type, edit.name)
+    return []
 
 
 def _get_network(project: str, network: str) -> Network:
