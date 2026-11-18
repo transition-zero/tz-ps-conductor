@@ -5,7 +5,6 @@ import { getListComponentsQueryOptions } from "@tz-ps-composer/sdk/generated/com
 import type {
 	ComponentBody,
 	ComponentPage,
-	ComponentTypeDescription,
 	Network,
 } from "@tz-ps-composer/sdk/generated/model";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
@@ -27,7 +26,26 @@ const SOURCES = ["generators", "storage_units"] as const;
 const NO_COLOUR = "#8b8b95";
 const MORE_COLOUR = "var(--color-border-strong)";
 
-type Part = { key: string; label: string; colour: string; mw: number };
+type Part = {
+	key: string;
+	label: string;
+	colour: string;
+	mw: number;
+	more?: boolean;
+};
+
+const COLOUR = [
+	/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i,
+	/^(?:rgb|hsl)a?\([\d\s.,%/+-]+\)$/i,
+	/^[a-z]+$/i,
+];
+
+function colourOf(value: unknown) {
+	const shown = text(value)?.trim();
+	return shown !== undefined && COLOUR.some((pattern) => pattern.test(shown))
+		? calmColour(shown)
+		: calmColour(NO_COLOUR);
+}
 
 function text(value: unknown) {
 	return typeof value === "string" && value !== "" ? value : null;
@@ -54,9 +72,9 @@ function sumByCarrier(
 		.map(([carrier, mw]) => {
 			const known = byName.get(carrier);
 			return {
-				key: carrier,
+				key: `carrier:${carrier}`,
 				label: text(known?.nice_name) ?? (carrier || "—"),
-				colour: calmColour(text(known?.color) ?? NO_COLOUR),
+				colour: colourOf(known?.color),
 				mw,
 			};
 		})
@@ -73,7 +91,8 @@ export function InstalledCapacity({
 	const { t, i18n } = useLingui();
 	const { project, name, framework } = network;
 	const shown = framework.toLowerCase() === "pypsa";
-	const params = version === undefined ? undefined : { version };
+	const pinned = version ?? network.version_id;
+	const params = pinned == null ? undefined : { version: pinned };
 	const reads = useQueries({
 		queries: [...SOURCES, "carriers"].map((type) => ({
 			...getListComponentsQueryOptions(project, name, type, params),
@@ -99,7 +118,7 @@ export function InstalledCapacity({
 	const [generators, storageUnits, carriers] = reads.map((read) => read.data);
 	const [generatorType, storageType] = descriptions.map(
 		(description) => description.data,
-	) as (ComponentTypeDescription | undefined)[];
+	);
 	const loaded =
 		generators !== undefined &&
 		storageUnits !== undefined &&
@@ -134,10 +153,11 @@ export function InstalledCapacity({
 			? [
 					...parts.slice(0, SHOWN),
 					{
-						key: "",
+						key: "more",
 						label: t`${i18n.number(rest.length)} more`,
 						colour: MORE_COLOUR,
 						mw: restMw,
+						more: true,
 					},
 				]
 			: parts;
@@ -177,7 +197,10 @@ export function InstalledCapacity({
 						<span
 							key={part.key}
 							title={tip(part)}
-							style={{ flexGrow: part.mw, background: part.colour }}
+							style={{
+								flexGrow: (part.mw / total) * 100,
+								backgroundColor: part.colour,
+							}}
 						/>
 					))}
 				</div>
@@ -193,12 +216,12 @@ export function InstalledCapacity({
 							<span
 								aria-hidden
 								className="h-3 w-0.75 shrink-0 rounded-full"
-								style={{ background: part.colour }}
+								style={{ backgroundColor: part.colour }}
 							/>
 							<span
 								className={cn(
 									"min-w-0 truncate",
-									part.colour === MORE_COLOUR
+									part.more
 										? "text-muted-foreground"
 										: "text-foreground-secondary",
 								)}

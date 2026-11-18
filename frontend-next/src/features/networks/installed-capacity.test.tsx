@@ -22,7 +22,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import { act } from "react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import {
 	renderWithRouter,
 	screen,
@@ -37,6 +37,7 @@ const READ = ["generators", "storage_units", "carriers"];
 
 let current: Network;
 let components: Record<string, ComponentBody[]>;
+let ahead: Record<string, ComponentBody[]> | null;
 let defaults: Record<string, Record<string, string | number | null>>;
 let failing: string | null;
 let held: string | null;
@@ -90,6 +91,7 @@ beforeEach(() => {
 		constraints: [],
 	});
 	components = { generators: [], storage_units: [], carriers: [] };
+	ahead = null;
 	defaults = {
 		generators: { p_nom: 0, carrier: "" },
 		storage_units: { p_nom: 0, carrier: "" },
@@ -122,9 +124,13 @@ beforeEach(() => {
 			}
 			if (type === failing)
 				throw problem(503, "/problems/store-unavailable", "The store is down.");
-			const items = components[type] ?? [];
+			const asked = url.searchParams.get("version");
+			const items =
+				(ahead !== null && asked === null ? ahead[type] : undefined) ??
+				components[type] ??
+				[];
 			return {
-				version_id: "v7",
+				version_id: asked ?? "v7",
 				items,
 				total: items.length,
 				limit: null,
@@ -270,11 +276,12 @@ test("a sixth carrier folds into 1 more, holding its capacity and share", async 
 	components.generators = [
 		generator("a", "coal", 400),
 		generator("b", "gas", 300),
-		generator("c", "wind", 100),
+		{ component_type: "Generator", name: "c", carrier: "", p_nom: 100 },
 		generator("d", "solar", 100),
 		generator("e", "hydro", 50),
 		generator("f", "oil", 50),
 	];
+	const errors = vi.spyOn(console, "error");
 
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -284,11 +291,18 @@ test("a sixth carrier folds into 1 more, holding its capacity and share", async 
 	expect(await rows()).toEqual([
 		"coal400 MW40%",
 		"gas300 MW30%",
-		"wind100 MW10%",
+		"—100 MW10%",
 		"solar100 MW10%",
 		"hydro50 MW5%",
 		"1 more50 MW5%",
 	]);
+	expect(
+		errors.mock.calls.some((call) => String(call[0]).includes("same key")),
+	).toBe(false);
+	errors.mockRestore();
+	const body = await capacity();
+	expect(body.getByText("1 more")).toHaveClass("text-muted-foreground");
+	expect(body.getByText("—")).not.toHaveClass("text-muted-foreground");
 });
 
 test("an omitted p_nom or carrier takes its type's default, and a non-finite p_nom is left out", async () => {
@@ -489,4 +503,72 @@ test("Installed capacity sits below the facts in the side panel", async () => {
 	expect(
 		facts.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();
+});
+
+test("every read takes the shown network's version, so the total comes from one version even when a newer one lands", async () => {
+	// Arrange
+	components.generators = [generator("a", "coal", 600)];
+	ahead = {
+		generators: [generator("a", "coal", 600), generator("b", "gas", 5000)],
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await total()).toBe("600 MW");
+	expect(await rows()).toEqual(["coal600 MW100%"]);
+	const own = reads.filter((url) =>
+		READ.some((type) => url.pathname.endsWith(`/components/${type}`)),
+	);
+	expect(own).toHaveLength(3);
+	expect(own.every((url) => url.searchParams.get("version") === "v7")).toBe(
+		true,
+	);
+});
+
+test("a carrier colour that is not a colour, such as an image, is drawn in grey and never fetched", async () => {
+	// Arrange
+	components.generators = [generator("a", "coal", 600)];
+	components.carriers = [
+		carrier("coal", { color: "url(https://example.com/track.png)" }),
+	];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await capacity();
+	const list = await body.findByRole("list", {
+		name: "Installed capacity by carrier",
+	});
+	const [coal] = within(list).getAllByRole("listitem");
+	expect(coal?.firstElementChild).toHaveStyle({
+		backgroundColor: "rgb(129, 129, 138)",
+	});
+	const section = list.closest("section") as HTMLElement;
+	expect(section.innerHTML).not.toContain("url(");
+	expect(section.innerHTML).not.toMatch(/background:/);
+});
+
+test("the bar fills its width when the total is under 1 MW", async () => {
+	// Arrange
+	components.generators = [generator("a", "coal", 0.8)];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await capacity();
+	const list = await body.findByRole("list", {
+		name: "Installed capacity by carrier",
+	});
+	const segments = [...(list.previousElementSibling?.children ?? [])];
+	expect(segments).toHaveLength(1);
+	expect(
+		segments.reduce(
+			(sum, segment) => sum + Number((segment as HTMLElement).style.flexGrow),
+			0,
+		),
+	).toBeGreaterThanOrEqual(1);
 });
