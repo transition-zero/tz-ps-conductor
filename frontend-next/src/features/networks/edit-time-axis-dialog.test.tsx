@@ -1355,3 +1355,170 @@ test("a daily axis at 09:00 keeps a date and time Starts when the field is clear
 		"datetime-local",
 	);
 });
+
+test("a project gone when the series are first read draws Not found", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => {
+			throw problem(404, "/problems/project-not-found", "No such project.");
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("Reload that finds the project gone draws Not found", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v9")
+				throw problem(404, "/problems/project-not-found", "No such project.");
+			return { version_id: "v2", series: {} };
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const alert = await dialog.findByRole("alert");
+	current = { ...current, version_id: "v9" };
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("reopening at once after a save opens on the saved axis and its version", async () => {
+	// Arrange
+	let release: () => void = () => undefined;
+	const landed = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			networkReads += 1;
+			if (written.length > 0) await landed;
+			return current;
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const length = dialog.getByRole("textbox", { name: "Length" });
+	await user.clear(length);
+	await user.type(length, "2");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await waitFor(() => expect(written).toHaveLength(1));
+	setTimeout(release, 100);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
+	);
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await reopened.findByRole("button", { name: "Cancel" });
+
+	// Assert
+	expect(
+		await reopened.findByText(/2019-01-01 00:00 to 2019-01-02 23:00/),
+	).toBeInTheDocument();
+
+	// Act
+	await user.click(reopened.getByRole("button", { name: "None" }));
+	await user.click(reopened.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(written).toHaveLength(2));
+	expect(written[1]?.ifMatch).toBe('"v3"');
+});
+
+test("a range holding an empty label says so before it is sent", async () => {
+	// Arrange
+	current = { ...current, timesteps: ["start", "", "end"] };
+	series = held(1);
+	const { user, dialog } = await openDialog(/^Snapshots 3 snapshots/);
+	const to = dialog.getByLabelText("To (inclusive)");
+
+	// Act
+	await user.clear(to);
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		dialog.getByText(
+			"An empty label sits in this range, so a slice cannot keep it. Choose a range without it.",
+		),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+});
+
+test("reopening at once after a slice opens on the sliced axis and its version", async () => {
+	// Arrange
+	let release: () => void = () => undefined;
+	const landed = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			networkReads += 1;
+			if (sliced.length > 0) await landed;
+			return current;
+		}),
+	);
+	series = held(1);
+	const { user, dialog } = await openDialog();
+	await typeLabel(
+		user,
+		dialog.getByLabelText("To (inclusive)"),
+		"2019-01-01 11:00",
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	setTimeout(release, 100);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
+	);
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	const to = await reopened.findByLabelText("To (inclusive)");
+
+	// Assert
+	expect(to).toHaveValue("2019-01-01 11:00");
+
+	// Act
+	await typeLabel(user, to, "2019-01-01 05:00");
+	await user.click(reopened.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(2));
+	expect(sliced[1]?.ifMatch).toBe('"v3"');
+});

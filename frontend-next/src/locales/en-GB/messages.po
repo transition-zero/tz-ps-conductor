@@ -302,6 +302,10 @@ msgstr "All networks in this project"
 msgid "All projects"
 msgstr "All projects"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
+msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
+
 #: src/components/data-grid/locale-text.ts
 msgid "AND"
 msgstr "AND"

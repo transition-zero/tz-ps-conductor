@@ -115,9 +115,10 @@ function seriesInTheWay(problem: Partial<ApiProblem> | null): HeldSeries[] {
 	});
 }
 
+// Resolves once the network itself is read again, so a dialog reopened at once
+// opens on the new axis and version.
 function refreshAxis(queryClient: QueryClient, project: string, name: string) {
 	for (const queryKey of [
-		getGetNetworkQueryKey(project, name),
 		getListNetworkVersionsQueryKey(project, name),
 		getGetNetworkSnapshotWeightingsQueryKey(project, name),
 		getGetNetworkSeriesIndexQueryKey(project, name),
@@ -133,6 +134,9 @@ function refreshAxis(queryClient: QueryClient, project: string, name: string) {
 		queryClient,
 		`${getGetNetworkQueryKey(project, name)[0]}/components`,
 	);
+	return queryClient.invalidateQueries({
+		queryKey: getGetNetworkQueryKey(project, name),
+	});
 }
 
 function currentAxis(timesteps: readonly string[]): TimeAxisValue {
@@ -220,7 +224,7 @@ function EditTimeAxis({
 	if (series === undefined && index.data !== undefined) setSeries(index.data);
 	if (
 		isApiNotFound(index.error) &&
-		problemOf(index.error)?.type === "/problems/network-not-found"
+		problemOf(index.error)?.type !== "/problems/version-not-found"
 	)
 		throw notFound();
 	const types = useQuery(
@@ -248,11 +252,10 @@ function EditTimeAxis({
 			});
 			freshSeries = await readSeries(fresh.version_id ?? undefined);
 		} catch (error) {
-			const type = problemOf(error)?.type;
-			if (type === "/problems/network-not-found") setGone(true);
-			else if (type === "/problems/version-not-found")
+			if (problemOf(error)?.type === "/problems/version-not-found")
 				setRefusal({ stale: true });
-			else if (!isApiNotFound(error))
+			else if (isApiNotFound(error)) setGone(true);
+			else
 				setRefusal({
 					stale: true,
 					detail:
@@ -466,7 +469,7 @@ function ReplaceForm({
 						title: t`Edit time axis`,
 					},
 				});
-				refreshAxis(queryClient, project, name);
+				await refreshAxis(queryClient, project, name);
 				toast.add({ title: t`Time axis saved`, type: "success" });
 				onDone();
 			} catch (error) {
@@ -579,7 +582,7 @@ function SliceForm({
 					name,
 					data: { keep },
 				});
-				refreshAxis(queryClient, project, name);
+				await refreshAxis(queryClient, project, name);
 				toast.add({
 					title: t`Time axis sliced`,
 					type: "success",
@@ -626,13 +629,13 @@ function SliceForm({
 		from !== undefined && to !== undefined && to >= from
 			? to - from + 1
 			: undefined;
-	// The slice API refuses a kept label with spaces at either end.
+	// The slice API refuses a kept label that is empty or has spaces at either end.
 	const unkeepable =
 		kept === undefined
 			? undefined
 			: labels
 					.slice(from, (to ?? 0) + 1)
-					.find((label) => label.trim() !== label);
+					.find((label) => label === "" || label.trim() !== label);
 
 	const picker = (
 		field: "from" | "to",
@@ -726,7 +729,9 @@ function SliceForm({
 			)}
 			{unkeepable !== undefined && (
 				<p className="text-destructive">
-					{t`“${unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it.`}
+					{unkeepable === ""
+						? t`An empty label sits in this range, so a slice cannot keep it. Choose a range without it.`
+						: t`“${unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it.`}
 				</p>
 			)}
 			<Footer
