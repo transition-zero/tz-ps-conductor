@@ -48,7 +48,9 @@ _ONE_SERIES = re.compile(
 _GAP_AT = 2
 _INFINITY_AT = 1
 _NAMED_SERIES = r'the (?P<attribute>\w+) of (?P<component_type>\w+) "(?P<name>[^"]+)"'
-_SET = re.compile(rf"{_NAMED_SERIES} to (?P<values>-?[\w.]+(?:, -?[\w.]+)*)")
+_VALUE = r"[-+]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|NaN|Infinity)"
+_SET = re.compile(rf"{_NAMED_SERIES} to (?P<values>{_VALUE}(?:, {_VALUE})*)")
+_JOINED = " and "
 _NAMED_ONE = re.compile(_NAMED_SERIES)
 _NOTHING = "nothing"
 _CHANGE_REFUSALS: Mapping[str, SeriesChangeRefusal] = {
@@ -215,18 +217,7 @@ class SeriesDsl:
     def sets(self, series: str) -> None:
         """``series`` names each series and its values, as ``the p_set of load "demand" to
         30, 20 and the p_max_pu of generator "gas" to 1, 0.5``."""
-        found = list(_SET.finditer(series))
-        if not found:
-            raise ValueError(f"no series set is named in {series!r}")
-        self._driver.sets(
-            *self._network,
-            {
-                (COMPONENT_TYPES[one["component_type"]], one["name"], one["attribute"]): (
-                    _parse_values(one["values"])
-                )
-                for one in found
-            },
-        )
+        self._driver.sets(*self._network, _parse_sets(series))
 
     def clears(
         self, component_type: str, name: str, attribute: str, *, as_empty: bool = False
@@ -313,6 +304,23 @@ def _parse_narrowing(narrowing: str | None) -> SeriesNarrowing:
     if not named:
         raise ValueError(f"no narrowing of the series is known as {narrowing!r}")
     return SeriesNarrowing(components=tuple(named))
+
+
+def _parse_sets(series: str) -> dict[SeriesKey, list[float]]:
+    found: dict[SeriesKey, list[float]] = {}
+    position = 0
+    while True:
+        one = _SET.match(series, position)
+        if one is None:
+            raise ValueError(f"{series!r} names no series set at {series[position:]!r}")
+        key = (COMPONENT_TYPES[one["component_type"]], one["name"], one["attribute"])
+        found[key] = _parse_values(one["values"])
+        position = one.end()
+        if position == len(series):
+            return found
+        if not series.startswith(_JOINED, position):
+            raise ValueError(f"{series!r} names no series set at {series[position:]!r}")
+        position += len(_JOINED)
 
 
 def _parse_values(text: str) -> list[float]:
