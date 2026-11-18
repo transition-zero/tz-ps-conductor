@@ -1,4 +1,6 @@
+import type { OnLimit } from "@tz-ps-composer/sdk/generated/model/onLimit";
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
 import { expect, test } from "vitest";
 import {
 	addNode,
@@ -7,6 +9,7 @@ import {
 	buildStepNode,
 	findNode,
 	isStepId,
+	orderNodes,
 	removeNode,
 	setFinishedWhen,
 	setKeyword,
@@ -161,3 +164,69 @@ test("a keyword is written on its step and the others stay", () => {
 		name: "gas",
 	});
 });
+
+test("a node dropped outside the loop leaves the loop's body", () => {
+	// Arrange
+	const form = {
+		name: "raise-gas",
+		variables: [],
+		steps: [
+			{
+				kind: "loop_until" as const,
+				id: "loop",
+				max_passes: 5,
+				on_limit: "fail" as OnLimit,
+				body: [
+					{ kind: "step" as const, id: "solve", step: "workflow.solve" },
+					{ kind: "step" as const, id: "save", step: "workflow.save" },
+				],
+			},
+		],
+	};
+
+	// Act
+	const moved = orderNodes(form, undefined, ["save", "loop"]);
+
+	// Assert
+	expect(readIds(moved.steps)).toEqual(["save", "loop"]);
+	const loop = moved.steps[1];
+	expect(readBody(loop).map((node) => node.id)).toEqual(["solve"]);
+});
+
+test("a node dropped inside a loop joins the loop's body", () => {
+	// Arrange
+	const form = {
+		name: "raise-gas",
+		variables: [],
+		steps: [
+			{ kind: "step" as const, id: "save", step: "workflow.save" },
+			{
+				kind: "loop_until" as const,
+				id: "loop",
+				max_passes: 5,
+				on_limit: "fail" as OnLimit,
+				body: [{ kind: "step" as const, id: "solve", step: "workflow.solve" }],
+			},
+		],
+	};
+
+	// Act
+	const moved = orderNodes(form, "loop", ["solve", "save"]);
+
+	// Assert
+	expect(readIds(moved.steps)).toEqual(["loop"]);
+	const loop = moved.steps[0];
+	expect(readBody(loop).map((node) => node.id)).toEqual(["solve", "save"]);
+});
+
+function readBody(node: WorkflowNode | undefined): { id: string }[] {
+	return node?.kind === "loop_until"
+		? node.body.filter((held) => held.kind !== "finished_when")
+		: [];
+}
+
+function readIds(nodes: readonly WorkflowNode[]): string[] {
+	return nodes
+		.filter((node) => node.kind !== "finished_when")
+		.map((node) => node.id);
+}
