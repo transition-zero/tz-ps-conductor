@@ -109,23 +109,25 @@ test("starts the default launch when the shell holds a config document", async (
 	// Arrange
 	const shellConfig = process.env[CONFIG_VARIABLE];
 	process.env[CONFIG_VARIABLE] = "{}";
+	const { supervisor, recorded } = supervise("serve");
 	try {
-		const { supervisor, recorded } = supervise("serve");
-
 		// Act
 		supervisor.start();
 		await expect.poll(() => recorded.ready.length).toBe(1);
-
-		// Assert
-		await supervisor.stop();
-		expect(recorded.failed).toEqual([]);
 	} finally {
-		if (shellConfig === undefined) {
-			delete process.env[CONFIG_VARIABLE];
-		} else {
-			process.env[CONFIG_VARIABLE] = shellConfig;
+		try {
+			await supervisor.stop();
+		} finally {
+			if (shellConfig === undefined) {
+				delete process.env[CONFIG_VARIABLE];
+			} else {
+				process.env[CONFIG_VARIABLE] = shellConfig;
+			}
 		}
 	}
+
+	// Assert
+	expect(recorded.failed).toEqual([]);
 });
 
 test("reports the URL of the listening line and no earlier one", async () => {

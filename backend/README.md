@@ -420,15 +420,19 @@ started with, including across a restart.
 heartbeat fields are fixed when the process launches and cannot be changed without restarting it.
 
 DBOS records which application owns each of its rows. The service was named
-`tz-ps-composer` before it became `tz-ps-conductor`, so a start that finds rows of the old
-name gives them to the new one before DBOS launches. The rename does not resume their work:
-this release also moves the application version, and DBOS recovers only a workflow whose
-version matches, so start-up fails each solve an older release left unfinished and starts
-each unfinished import again from its staged file. On PostgreSQL every process renames
-under an advisory lock, so one renames and the others wait. Stop every process of a release
-from before the rename before you start this one: an old process still running registers
-its queues under the old name again. With several replicas on PostgreSQL, the upgrade is a
-full stop, not a rolling deploy.
+`tz-ps-composer` before it became `tz-ps-conductor`, so a start on SQLite that finds rows of
+the old name gives them to the new one before DBOS launches. The rename does not resume
+their work: this release also moves the application version, and DBOS recovers only a
+workflow whose version matches, so start-up fails each solve an older release left
+unfinished and starts each unfinished import again from its staged file. A PostgreSQL
+deployment starts fresh under the new name: nothing is renamed there.
+
+Before the first start, set `TZ_PS_CONDUCTOR_CONFIG` to the value `TZ_PS_COMPOSER_CONFIG`
+held, and check that it still names the same `storage.root_path`. The new release reads
+only the new name: without it, it starts on the default settings, finds none of the old
+networks, rows or staged imports, and reports no error. The old root is left as it was, so
+setting the variable and starting again recovers it. An installation that sets no
+variable, and reads `~/tz-ps-composer/config.json`, needs no change.
 
 ### The measures backfill
 

@@ -5,6 +5,9 @@ Issue: 2221
 
 The decisions (1–20) are recorded on epic #2221.
 
+The owner dropped the PostgreSQL migration on 2026-11-18, because no deployment uses
+PostgreSQL yet (decisions 4 and 19, as amended).
+
 ## Goal and scope
 
 Rename the app from Composer ("TZ Power System Composer") to **Conductor**, in all three
@@ -40,7 +43,8 @@ little. Where a break would lose a user's data, the design migrates it.
   We register our queues at every start (`tz_ps_durable_runner/runtime.py:221-228,274-286`),
   so changing `APP_NAME` (`runtime.py:60`) alone stops every existing root from starting.
   DBOS provides `rename_application` (`dbos/_client.py:2011`), which has to run before
-  `DBOS.launch()`, with nothing else using the database.
+  `DBOS.launch()`, with nothing else using the database. Only SQLite renames: a PostgreSQL
+  deployment starts fresh under the new name.
 - **Stored workflow runs hold the package name.** The generator writes
   `from tz_ps_composer import Network` (`tz_ps_workflow/_imports.py:53,69`) into code kept in
   the object store. A read back requires byte-for-byte equality with today's output
@@ -104,8 +108,7 @@ little. Where a break would lose a user's data, the design migrates it.
 | --- | --- |
 | The app shows "Conductor" in the shell, the title and the update banner | Frontend component tests for the shell and banner; `top-bar.test.tsx` |
 | `tz-ps-conductor serve` starts and serves the frontend and the API | `make release-smoke` on the renamed wheel; `test_release_manifest.py` |
-| A root whose DBOS rows belong to `tz-ps-composer` starts under the new name, and recovers a pending import | A BDD scenario that launches the durable runtime on a system database seeded under the old name, on SQLite and PostgreSQL |
-| Two new processes starting at once on PostgreSQL rename once and both launch | A PostgreSQL test with two starters, and one restarted after a rename stopped part way |
+| A root whose DBOS rows belong to `tz-ps-composer` starts under the new name, and recovers a pending import | A test that launches the durable runtime on a SQLite system database seeded under the old name, and one restarted after a rename stopped part way |
 | A workflow run stored before the rename still shows its graph and code, and recovers | A `tz_ps_workflow` test that stores a module generated with the old import line, reads its graph, and recovers and runs it to its end |
 | Only `~/tz-ps-composer` exists → it moves, and `config.json` keeps its settings | A BDD scenario with `HOME` redirected; one case each for both folders existing, the old root locked, a `root_path` naming the old default, `--root` given, two migrators at once, and a crash between the config rewrite and the rename |
 | The desktop copies old userData, skipping `Singleton*`, and keeps its port | `desktop/tests` against a fake appData folder, including an interrupted copy |

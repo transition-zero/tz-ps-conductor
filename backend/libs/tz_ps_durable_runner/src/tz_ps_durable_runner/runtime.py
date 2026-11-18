@@ -6,12 +6,11 @@ something the composition root can hold an instance of.
 from __future__ import annotations
 
 import concurrent.futures
-import contextlib
 import logging
 import threading
 import time
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, NoReturn, Protocol, override
@@ -68,9 +67,6 @@ APP_NAME = "tz-ps-conductor"
 # A root last run before the rename to Conductor holds DBOS rows of this name, and DBOS
 # refuses to register a queue another name owns, so a start renames them first.
 FORMER_APP_NAME = "tz-ps-composer"
-# Every process that starts on one PostgreSQL database renames and launches under this
-# advisory lock. Any constant nothing else takes on that database.
-RENAME_LOCK_KEY = 2_221_226
 QUEUE_NAME = "tz-ps-solve"
 # Its own queue, so imports never wait behind a long solve for a worker slot.
 IMPORT_QUEUE_NAME = "tz-ps-import"
@@ -255,15 +251,10 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # The first beat comes before any run this process owns, or another process could
     # read the run's owner as stopped.
     runtime.heartbeats.record_beat(executor_id, time.time())
-    engine = _build_system_database_engine(runtime.system_database_url)
-    try:
-        with _open_rename_lock(engine):
-            _rename_former_application(engine)
-            DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
-            DBOS.listen_queues(_list_listened_queues(runtime, executor_id))
-            DBOS.launch()
-    finally:
-        engine.dispose()
+    _rename_former_application(runtime.system_database_url)
+    DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
+    DBOS.listen_queues(_list_listened_queues(runtime, executor_id))
+    DBOS.launch()
     _remove_the_dbos_console_handler()
     # register_queue refuses to run on a thread with a running event loop.
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
@@ -273,82 +264,41 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     _take_over_loop.start()
 
 
-def _build_system_database_engine(system_database_url: str) -> sa.Engine:
+def _rename_former_application(system_database_url: str) -> None:
+    """SQLite only: no PostgreSQL deployment ran before the rename. A second process that
+    repeats the rename moves nothing, as DBOS moves only rows of the old name."""
     url = sa.make_url(system_database_url)
-    if url.get_backend_name() == "postgresql":
-        # The driver DBOS connects through.
-        return sa.create_engine(url.set(drivername="postgresql+psycopg"), poolclass=NullPool)
-    return sa.create_engine(
+    if url.get_backend_name() != "sqlite":
+        return
+    engine = sa.create_engine(
         url, poolclass=NullPool, connect_args={"timeout": _SQLITE_BUSY_TIMEOUT_SECONDS}
     )
-
-
-@contextlib.contextmanager
-def _open_rename_lock(engine: sa.Engine) -> Iterator[None]:
-    """SQLite takes none: its writes wait on SQLite's own lock for the busy timeout, and a
-    rename a second process repeats moves nothing, as DBOS moves only rows of the old name."""
-    if engine.dialect.name != "postgresql":
-        yield
-        return
-    _create_missing_database(engine)
-    # A session lock, released when NullPool closes the connection, a crash included.
-    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-        if not connection.execute(
-            sa.select(sa.func.pg_try_advisory_lock(RENAME_LOCK_KEY))
-        ).scalar():
-            logger.info(
-                "waiting for another process to finish renaming the durable runner's application"
-            )
-            connection.execute(sa.select(sa.func.pg_advisory_lock(RENAME_LOCK_KEY)))
-        yield
-
-
-def _create_missing_database(engine: sa.Engine) -> None:
-    """DBOS creates a missing database at launch, after the lock has connected, so this
-    does it first, the same way. A failure is ignored: a replica that lost the race to
-    create it then connects, and the connect reports a role that could not."""
-    database = engine.url.database or ""
-    maintenance = sa.create_engine(engine.url.set(database="postgres"), poolclass=NullPool)
     try:
-        with maintenance.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-            exists = connection.execute(
-                sa.text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": database}
-            ).first()
-            if exists is None:
-                quoted = connection.dialect.identifier_preparer.quote_identifier(database)
-                connection.execute(sa.text(f"CREATE DATABASE {quoted}"))
-                logger.info("created the durable runner's database %r", database)
-    except sa.exc.DBAPIError:
-        logger.debug("could not create the durable runner's database %r", database, exc_info=True)
+        if not _holds_former_rows(engine):
+            return
+        client = DBOSClient(system_database_engine=engine)
+        try:
+            moved = client.rename_application(FORMER_APP_NAME, APP_NAME)
+        finally:
+            client.destroy()
+        logger.info(
+            "moved the durable runner's rows from %r to %r: %s", FORMER_APP_NAME, APP_NAME, moved
+        )
     finally:
-        maintenance.dispose()
-
-
-def _rename_former_application(engine: sa.Engine) -> None:
-    if not _holds_former_rows(engine):
-        return
-    client = DBOSClient(system_database_engine=engine)
-    try:
-        moved = client.rename_application(FORMER_APP_NAME, APP_NAME)
-    finally:
-        client.destroy()
-    logger.info(
-        "moved the durable runner's rows from %r to %r: %s", FORMER_APP_NAME, APP_NAME, moved
-    )
+        engine.dispose()
 
 
 def _holds_former_rows(engine: sa.Engine) -> bool:
     """False for a database DBOS has not created, or one from before DBOS named owners."""
-    schema = "dbos" if engine.dialect.name == "postgresql" else None
     with engine.connect() as connection:
         inspector = sa.inspect(connection)
         for name in _RENAMED_TABLES:
-            if not inspector.has_table(name, schema=schema):
+            if not inspector.has_table(name):
                 continue
-            columns = {column["name"] for column in inspector.get_columns(name, schema=schema)}
+            columns = {column["name"] for column in inspector.get_columns(name)}
             if "application_name" not in columns:
                 continue
-            table = sa.table(name, sa.column("application_name"), schema=schema)
+            table = sa.table(name, sa.column("application_name"))
             # No index starts with application_name, so with no row of the former name this
             # reads workflow_status and operation_outputs in full at each start.
             former = sa.select(sa.literal(1)).where(table.c.application_name == FORMER_APP_NAME)

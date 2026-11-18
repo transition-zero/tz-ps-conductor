@@ -17,8 +17,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Stands in for docker: records each call's arguments, finds only the objects named in
-# FAKE_EXISTING, reports the database ready unless FAKE_NEVER_READY is set, and with
-# FAKE_FORMER_CLUSTER holds the role composer and no role conductor.
+# FAKE_EXISTING, and reports the database ready unless FAKE_NEVER_READY is set.
 _FAKE_DOCKER = f"""#!{sys.executable}
 import json, os, sys
 arguments = sys.argv[1:]
@@ -28,8 +27,6 @@ if arguments[1:2] == ["inspect"]:
     sys.exit(0 if arguments[-1] in os.environ.get("FAKE_EXISTING", "").split(",") else 1)
 if "pg_isready" in arguments:
     sys.exit(1 if os.environ.get("FAKE_NEVER_READY") else 0)
-if "psql" in arguments and os.environ.get("FAKE_FORMER_CLUSTER"):
-    sys.exit(0 if arguments[arguments.index("-U") + 1] == "composer" else 1)
 """
 
 
@@ -224,83 +221,3 @@ def test_the_script_refuses_a_command_it_does_not_know(tmp_path: Path) -> None:
     assert run.returncode == 64
     assert "not 'restart'" in run.stderr
     assert run.calls == []
-
-
-def test_start_refuses_until_the_volume_from_before_the_rename_is_copied(tmp_path: Path) -> None:
-    # Act
-    run = _run_script(tmp_path, {"FAKE_EXISTING": "composer-data"})
-
-    # Assert
-    assert run.returncode == 1
-    assert "docker run --rm -v composer-data:/from -v conductor-data:/to" in run.stderr
-    assert not any(call[0] in ("run", "build") for call in run.calls)
-
-
-def test_start_says_nothing_of_the_old_volume_once_it_is_copied(tmp_path: Path) -> None:
-    # Act
-    run = _run_script(tmp_path, {"FAKE_EXISTING": "composer-data,conductor-data"})
-
-    # Assert
-    assert "composer-data" not in run.stderr
-
-
-def test_start_refuses_while_the_database_container_from_before_the_rename_exists(
-    tmp_path: Path,
-) -> None:
-    # Act
-    run = _run_script(tmp_path, {"FAKE_EXISTING": "composer-db"})
-
-    # Assert
-    assert run.returncode == 1
-    assert "make docker-postgresql-stop" in run.stderr
-    assert not any(call[:2] == ["run", "-d"] for call in run.calls)
-
-
-def test_start_gives_the_commands_that_rename_a_database_folder_from_before_the_rename(
-    tmp_path: Path,
-) -> None:
-    # Act
-    run = _run_script(tmp_path, {"FAKE_FORMER_CLUSTER": "1"})
-
-    # Assert
-    assert run.returncode == 1
-    assert (
-        "psql -v ON_ERROR_STOP=1 -1 -U conductor_rename -d postgres"
-        " -c 'ALTER ROLE composer RENAME TO conductor'"
-        " -c 'ALTER DATABASE composer RENAME TO conductor'"
-    ) in run.stderr
-    assert "-c 'DROP ROLE IF EXISTS conductor_rename' -c 'CREATE ROLE" in run.stderr
-    assert "-c '\\password conductor'" in run.stderr
-    assert not any(call[0] == "build" for call in run.calls)
-
-
-def test_stop_removes_the_database_and_the_network_from_before_the_rename(
-    tmp_path: Path,
-) -> None:
-    # Act
-    run = _run_script(tmp_path, {"FAKE_EXISTING": "composer-net,composer-db"}, "stop")
-
-    # Assert
-    assert run.returncode == 0
-    assert ["rm", "-f", "composer-db"] in run.calls
-    assert ["network", "rm", "composer-net"] in run.calls
-
-
-def test_stop_removes_the_app_from_before_the_rename_before_its_network(tmp_path: Path) -> None:
-    # Act
-    run = _run_script(tmp_path, {"FAKE_EXISTING": "composer-net,composer-app"}, "stop")
-
-    # Assert
-    assert run.returncode == 0
-    assert run.calls.index(["rm", "-f", "composer-app"]) < run.calls.index(
-        ["network", "rm", "composer-net"]
-    )
-
-
-def test_the_rename_commands_never_print_the_password(tmp_path: Path) -> None:
-    # Act
-    run = _run_script(tmp_path, {"FAKE_FORMER_CLUSTER": "1", "POSTGRES_PASSWORD": "secret"})
-
-    # Assert
-    assert "ALTER DATABASE composer RENAME TO conductor" in run.stderr
-    assert "secret" not in run.stderr

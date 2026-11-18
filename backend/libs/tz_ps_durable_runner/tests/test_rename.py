@@ -4,11 +4,8 @@ and DBOS refuses to register a queue over them."""
 from __future__ import annotations
 
 import sqlite3
-import subprocess
-import sys
 import threading
 import time
-import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -17,14 +14,11 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 from dbos import DBOS, SetEnqueueOptions, SetWorkflowID
-from sqlalchemy.engine import URL
 from sqlalchemy.pool import NullPool
-from tz_ps_datawarehouse import ImportStore, StorageConfig, WarehouseKind, build_import_store
-from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
+from tz_ps_datawarehouse import ImportStore, StorageConfig, build_import_store
 from tz_ps_durable_runner import (
     APP_NAME,
     DurableRuntime,
-    build_workflows_url,
     start_durable_runtime,
     stop_durable_runtime,
     submit_stranded_imports,
@@ -32,7 +26,6 @@ from tz_ps_durable_runner import (
 from tz_ps_durable_runner.runtime import (
     IMPORT_QUEUE_NAME,
     QUEUE_NAME,
-    RENAME_LOCK_KEY,
     SCHEDULED_JOB_QUEUE_NAME,
     import_durably,
     run_scheduled_job,
@@ -52,7 +45,6 @@ _TABLES = (
 )
 _TIMEOUT_SECONDS = 30.0
 _WRITE_HELD_SECONDS = 7.0
-_RENAME_CHILD = Path(__file__).parent / "support" / "rename_child.py"
 
 
 class _ImportSteps:
@@ -81,46 +73,6 @@ class _ImportSteps:
 @pytest.fixture
 def imports(tmp_path: Path) -> ImportStore:
     return build_import_store(StorageConfig(root_path=str(tmp_path)))
-
-
-@pytest.fixture
-def postgresql_workflows_url(postgresql_url: str, tmp_path: Path) -> str:
-    return build_workflows_url(
-        StorageConfig(
-            root_path=str(tmp_path),
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(url=postgresql_url),
-        )
-    )
-
-
-@pytest.fixture
-def missing_database_workflows_url(postgresql_server: URL, tmp_path: Path) -> Iterator[str]:
-    database = f"test_{uuid.uuid4().hex}"
-    yield build_workflows_url(
-        StorageConfig(
-            root_path=str(tmp_path),
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(
-                url=postgresql_server.set(database=database).render_as_string(hide_password=False)
-            ),
-        )
-    )
-    administrator = _build_engine(
-        postgresql_server.set(database="postgres").render_as_string(hide_password=False)
-    )
-    try:
-        with administrator.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-            connection.execute(sa.text(f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)'))
-    finally:
-        administrator.dispose()
-
-
-@pytest.fixture(params=["sqlite", "postgresql"])
-def system_database_url(request: pytest.FixtureRequest) -> str:
-    fixture = "build_workflows_url" if request.param == "sqlite" else "postgresql_workflows_url"
-    url: str = request.getfixturevalue(fixture)
-    return url
 
 
 @pytest.fixture
@@ -186,14 +138,7 @@ def _write_as_the_former_app(url: str, imports: ImportStore) -> str:
 
 
 def _build_engine(url: str) -> sa.Engine:
-    parsed = sa.make_url(url)
-    if parsed.get_backend_name() == "postgresql":
-        parsed = parsed.set(drivername="postgresql+psycopg")
-    return sa.create_engine(parsed, poolclass=NullPool)
-
-
-def _schema(engine: sa.Engine) -> str | None:
-    return "dbos" if engine.dialect.name == "postgresql" else None
+    return sa.create_engine(url, poolclass=NullPool)
 
 
 def _count_rows_by_table(url: str, application_name: str) -> dict[str, int]:
@@ -202,7 +147,7 @@ def _count_rows_by_table(url: str, application_name: str) -> dict[str, int]:
         with engine.connect() as connection:
             counts: dict[str, int] = {}
             for name in _TABLES:
-                table = sa.table(name, sa.column("application_name"), schema=_schema(engine))
+                table = sa.table(name, sa.column("application_name"))
                 counts[name] = connection.execute(
                     sa.select(sa.func.count())
                     .select_from(table)
@@ -219,7 +164,7 @@ def _rename_all_but_the_step_outputs(url: str) -> None:
     try:
         with engine.begin() as connection:
             for name in _TABLES[:-1]:
-                table = sa.table(name, sa.column("application_name"), schema=_schema(engine))
+                table = sa.table(name, sa.column("application_name"))
                 connection.execute(
                     sa.update(table)
                     .where(table.c.application_name == FORMER_APP_NAME)
@@ -239,16 +184,16 @@ def _wait_until(condition: Callable[[], bool], waiting_for: str) -> None:
 
 
 def test_a_root_written_under_the_former_name_starts_and_recovers_its_stranded_import(
-    system_database_url: str,
+    build_workflows_url: str,
     imports: ImportStore,
     start_renamed: Callable[[str], _ImportSteps],
 ) -> None:
     # Arrange
-    import_id = _write_as_the_former_app(system_database_url, imports)
-    assert all(_count_rows_by_table(system_database_url, FORMER_APP_NAME).values())
+    import_id = _write_as_the_former_app(build_workflows_url, imports)
+    assert all(_count_rows_by_table(build_workflows_url, FORMER_APP_NAME).values())
 
     # Act
-    steps = start_renamed(system_database_url)
+    steps = start_renamed(build_workflows_url)
     submitted = submit_stranded_imports(imports, steps)
 
     # Assert
@@ -256,152 +201,24 @@ def test_a_root_written_under_the_former_name_starts_and_recovers_its_stranded_i
     _wait_until(
         lambda: imports.get(import_id).status is ImportStatus.SUCCEEDED, "the import's success"
     )
-    assert not any(_count_rows_by_table(system_database_url, FORMER_APP_NAME).values())
+    assert not any(_count_rows_by_table(build_workflows_url, FORMER_APP_NAME).values())
 
 
 def test_a_start_after_a_rename_that_stopped_part_way_finishes_it(
-    system_database_url: str,
+    build_workflows_url: str,
     imports: ImportStore,
     start_renamed: Callable[[str], _ImportSteps],
 ) -> None:
     # Arrange
-    _write_as_the_former_app(system_database_url, imports)
-    _rename_all_but_the_step_outputs(system_database_url)
-    assert _count_rows_by_table(system_database_url, FORMER_APP_NAME)["operation_outputs"]
+    _write_as_the_former_app(build_workflows_url, imports)
+    _rename_all_but_the_step_outputs(build_workflows_url)
+    assert _count_rows_by_table(build_workflows_url, FORMER_APP_NAME)["operation_outputs"]
 
     # Act
-    start_renamed(system_database_url)
+    start_renamed(build_workflows_url)
 
     # Assert
-    assert not any(_count_rows_by_table(system_database_url, FORMER_APP_NAME).values())
-
-
-def test_on_postgresql_a_first_start_creates_the_missing_database(
-    missing_database_workflows_url: str,
-    start_renamed: Callable[[str], _ImportSteps],
-) -> None:
-    # Act
-    start_renamed(missing_database_workflows_url)
-
-    # Assert
-    assert not any(_count_rows_by_table(missing_database_workflows_url, FORMER_APP_NAME).values())
-
-
-def test_on_postgresql_the_rename_waits_for_the_advisory_lock(
-    postgresql_workflows_url: str, imports: ImportStore, tmp_path: Path
-) -> None:
-    # Arrange
-    _write_as_the_former_app(postgresql_workflows_url, imports)
-    holder = _build_engine(postgresql_workflows_url)
-    state_dir = tmp_path / "child"
-    state_dir.mkdir()
-
-    # Act
-    with holder.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-        connection.execute(sa.select(sa.func.pg_advisory_lock(RENAME_LOCK_KEY)))
-        starter = subprocess.Popen(
-            [sys.executable, str(_RENAME_CHILD), postgresql_workflows_url, str(state_dir)]
-        )
-        try:
-            _wait_until(
-                lambda: _count_advisory_locks(connection, granted=False) == 1,
-                "the start waiting on the lock",
-            )
-            rows_while_held = _count_rows_by_table(postgresql_workflows_url, FORMER_APP_NAME)
-        except BaseException:
-            _stop_child(starter)
-            raise
-    try:
-        exit_code = starter.wait(timeout=_TIMEOUT_SECONDS)
-    finally:
-        _stop_child(starter)
-        holder.dispose()
-
-    # Assert
-    assert all(rows_while_held.values())
-    assert (
-        "waiting for another process to finish renaming" in (state_dir / "runtime.log").read_text()
-    )
-    assert exit_code == 0
-    assert not any(_count_rows_by_table(postgresql_workflows_url, FORMER_APP_NAME).values())
-
-
-def _stop_child(process: subprocess.Popen[bytes]) -> None:
-    if process.poll() is None:
-        process.kill()
-    process.wait(timeout=_TIMEOUT_SECONDS)
-
-
-def _count_advisory_locks(connection: sa.Connection, *, granted: bool) -> int:
-    """Only this database's rename lock: under xdist other tests take advisory locks on
-    databases of their own. A bigint key's low 32 bits are ``objid``, with ``objsubid`` 1."""
-    count = connection.execute(
-        sa.text(
-            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"
-            " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
-            " AND classid = 0 AND objid = :key AND objsubid = 1 AND granted = :granted"
-        ),
-        {"key": RENAME_LOCK_KEY, "granted": granted},
-    ).scalar_one()
-    return int(count)
-
-
-def test_on_postgresql_the_rename_lock_is_held_while_dbos_launches(
-    postgresql_workflows_url: str,
-    imports: ImportStore,
-    start_renamed: Callable[[str], _ImportSteps],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Arrange
-    _write_as_the_former_app(postgresql_workflows_url, imports)
-    observer = _build_engine(postgresql_workflows_url)
-    held_at_launch: list[int] = []
-    launch = DBOS.launch
-
-    def _launch_and_look() -> None:
-        with observer.connect() as connection:
-            held_at_launch.append(_count_advisory_locks(connection, granted=True))
-        launch()
-
-    monkeypatch.setattr(DBOS, "launch", _launch_and_look)
-
-    # Act
-    start_renamed(postgresql_workflows_url)
-
-    # Assert
-    with observer.connect() as connection:
-        held_after_start = _count_advisory_locks(connection, granted=True)
-    observer.dispose()
-    assert (held_at_launch, held_after_start) == ([1], 0)
-
-
-def test_on_postgresql_a_start_that_fails_releases_the_rename_lock(
-    postgresql_workflows_url: str,
-    imports: ImportStore,
-    start_renamed: Callable[[str], _ImportSteps],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Arrange
-    _write_as_the_former_app(postgresql_workflows_url, imports)
-
-    def _refuse_to_launch() -> None:
-        raise RuntimeError("DBOS refuses to launch")
-
-    monkeypatch.setattr(DBOS, "launch", _refuse_to_launch)
-
-    # Act
-    with pytest.raises(RuntimeError, match="refuses to launch") as failure:
-        start_renamed(postgresql_workflows_url)
-
-    # Assert
-    # The traceback keeps the start's frames alive, so the lock's connection is not closed
-    # by being collected.
-    assert failure.tb is not None
-    observer = _build_engine(postgresql_workflows_url)
-    with observer.connect() as connection:
-        held = _count_advisory_locks(connection, granted=True)
-    observer.dispose()
-    assert held == 0
+    assert not any(_count_rows_by_table(build_workflows_url, FORMER_APP_NAME).values())
 
 
 def test_on_sqlite_the_rename_waits_out_another_process_writing(
