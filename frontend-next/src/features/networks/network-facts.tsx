@@ -162,7 +162,7 @@ function ComponentRows({
 
 	return (
 		<>
-			{types.isError && types.data === undefined ? (
+			{types.isError ? (
 				<ReadFailed
 					error={types.error}
 					onRetry={() => void types.refetch()}
@@ -179,6 +179,7 @@ function ComponentRows({
 			)}
 			<ul aria-label={t`Components`} className="flex flex-col gap-0.5">
 				{types.data !== undefined &&
+					!types.isError &&
 					componentRows(network.framework, types.data.items, counts).map(
 						({ token, count }) => (
 							<li key={token}>
@@ -395,7 +396,9 @@ function WeightingsRow({
 				/>
 			</li>
 		);
-	const kinds = Object.entries(weightings.data.weightings);
+	const kinds = Object.entries(weightings.data.weightings).filter(
+		([, values]) => values.length > 0,
+	);
 	const [first] = kinds;
 	if (first === undefined) return null;
 	const shared = kinds.every(([, values]) => isSameWeighting(values, first[1]));

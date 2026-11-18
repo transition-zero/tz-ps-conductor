@@ -422,6 +422,19 @@ test("a framework that declares no weighting has no Weightings row", async () =>
 	expect(await fact("Last solve")).toBeDefined();
 });
 
+test("a weightings read with no values at any snapshot has no Weightings row", async () => {
+	// Arrange
+	weightings = { objective: [], generators: [], stores: [] };
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(() => expect(weightingsAsked).toHaveLength(1));
+	await waitFor(async () => expect(await fact("Weightings")).toBeUndefined());
+	expect(await fact("Last solve")).toBeDefined();
+});
+
 test("Last solve reads Running on the run's version while a run is in flight, and links to Solve", async () => {
 	// Arrange
 	runs = [run("running", "v2")];
@@ -660,6 +673,38 @@ test("a failed refresh of Weightings or Last solve shows the problem, not the fa
 	expect(
 		within(lastSolve).getByRole("button", { name: "Try again" }),
 	).toBeVisible();
+});
+
+test("a failed refresh of the framework's types shows the problem and Try again in place of its rows", async () => {
+	// Arrange
+	let failing = false;
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			if (failing)
+				throw problem(503, "/problems/unavailable", "The registry is down.");
+			return { items: types.map(typeSummary) };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	expect(await components()).toContain("Buses 5");
+	failing = true;
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
+		}),
+	);
+
+	// Assert
+	const box = await panel();
+	expect(await box.findByText("The registry is down.")).toBeVisible();
+	expect(box.queryByRole("link", { name: "Buses 5" })).toBeNull();
+	expect(box.getByRole("link", { name: "All components 22" })).toBeVisible();
+	failing = false;
+	await userEvent.click(box.getByRole("button", { name: "Try again" }));
+	expect(await components()).toContain("Buses 5");
+	expect(box.queryByText("The registry is down.")).toBeNull();
 });
 
 test("the Network card draws its counts while the framework's types load", async () => {
