@@ -46,6 +46,7 @@ test.afterEach(async () => {
 	}
 	holder = undefined;
 	rmSync(appData, { recursive: true, force: true, maxRetries: 5 });
+	rmSync(releaseFile(), { force: true });
 });
 
 // `/` between parts on every OS, so one expected list serves Windows too.
@@ -70,10 +71,16 @@ function seedOldProfile(): void {
 
 /** Starts Electron holding the single-instance lock in the old folder, as a running old
  * app does. */
+const releaseFile = () => `${appData}-release`;
+
 async function holdOldLock(): Promise<void> {
-	holder = spawn(require("electron") as string, [holdLock, old], {
-		stdio: ["pipe", "pipe", "inherit"],
-	});
+	holder = spawn(
+		require("electron") as string,
+		[holdLock, old, releaseFile()],
+		{
+			stdio: ["ignore", "pipe", "inherit"],
+		},
+	);
 	let said = "";
 	holder.stdout?.setEncoding("utf8");
 	await new Promise<void>((resolve, reject) => {
@@ -199,7 +206,7 @@ test("waits for the old app to quit, and refuses to copy while it does not", asy
 	// Act
 	const whileHeld = await copyOldUserData(current, { lockWaitMs: 500 });
 	const copiedWhileHeld = existsSync(current);
-	holder?.stdin?.write("quit\n");
+	writeFileSync(releaseFile(), "");
 	const afterRelease = await copyOldUserData(current, { lockWaitMs: 10_000 });
 
 	// Assert
