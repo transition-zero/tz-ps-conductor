@@ -13,6 +13,7 @@ import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/
 import { type ReactNode, useState } from "react";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { EditTimeAxisDialog } from "@/features/networks/edit-time-axis-dialog";
+import { EditWeightingsDialog } from "@/features/networks/edit-weightings-dialog";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
@@ -23,6 +24,7 @@ import {
 	isSameWeighting,
 	typeLabel,
 	weightingLabel,
+	weightingNames,
 } from "@/features/networks/utils";
 import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
@@ -356,9 +358,11 @@ function VersionOutcome({ status }: { status: NetworkStatus }) {
 function WeightingsRow({
 	network,
 	version,
+	onEdit,
 }: {
 	network: Network;
 	version?: string;
+	onEdit?: () => void;
 }) {
 	const { t } = useLingui();
 	const weightings = useQuery(
@@ -387,9 +391,10 @@ function WeightingsRow({
 				/>
 			</li>
 		);
-	const kinds = Object.entries(weightings.data.weightings).filter(
-		([, values]) => values.length > 0,
-	);
+	const held = weightings.data.weightings;
+	const kinds = weightingNames(held)
+		.map((kind) => [kind, held[kind] ?? []] as const)
+		.filter(([, values]) => values.length > 0);
 	const [first] = kinds;
 	if (first === undefined) return null;
 	const shared = kinds.every(([, values]) => isSameWeighting(values, first[1]));
@@ -398,6 +403,7 @@ function WeightingsRow({
 			<Row
 				icon={icon}
 				label={label}
+				onClick={onEdit}
 				value={
 					<span className="truncate">
 						{shared ? describeWeighting(first[1]) : t`Differ by kind`}
@@ -440,6 +446,7 @@ export function NetworkFacts({
 	const copiedFrom = versions.data?.items[0]?.copied_from;
 	const count = timesteps.length;
 	const [editingAxis, setEditingAxis] = useState(false);
+	const [editingWeightings, setEditingWeightings] = useState(false);
 
 	return (
 		<>
@@ -509,7 +516,15 @@ export function NetworkFacts({
 								value={<Stamp label={last} />}
 							/>
 						</li>
-						<WeightingsRow network={network} version={version} />
+						<WeightingsRow
+							network={network}
+							version={version}
+							onEdit={
+								version === undefined
+									? () => setEditingWeightings(true)
+									: undefined
+							}
+						/>
 					</>
 				)}
 				<li>
@@ -528,11 +543,18 @@ export function NetworkFacts({
 				</li>
 			</ul>
 			{version === undefined && (
-				<EditTimeAxisDialog
-					network={network}
-					open={editingAxis}
-					onOpenChange={setEditingAxis}
-				/>
+				<>
+					<EditTimeAxisDialog
+						network={network}
+						open={editingAxis}
+						onOpenChange={setEditingAxis}
+					/>
+					<EditWeightingsDialog
+						network={network}
+						open={editingWeightings}
+						onOpenChange={setEditingWeightings}
+					/>
+				</>
 			)}
 		</>
 	);

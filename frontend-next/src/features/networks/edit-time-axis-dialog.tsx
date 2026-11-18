@@ -7,7 +7,6 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
 import type {
 	Error as ApiProblem,
 	Network,
@@ -15,7 +14,6 @@ import type {
 } from "@tz-ps-composer/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
-	getGetNetworkQueryOptions,
 	getGetNetworkSeriesIndexQueryKey,
 	getGetNetworkSeriesIndexQueryOptions,
 	getGetNetworkSeriesQueryKey,
@@ -29,6 +27,7 @@ import {
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useState } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { RefusalNotice } from "@/features/networks/refusal-notice";
 import { TimeAxisFields } from "@/features/networks/time-axis/time-axis-fields";
 import {
 	isSameAxis,
@@ -43,7 +42,15 @@ import {
 	timeAxisProblem,
 	timeAxisTimesteps,
 } from "@/features/networks/time-axis/utils";
-import { isApiNotFound, problemOf } from "@/lib/errors";
+import { useStaleReload } from "@/features/networks/use-stale-reload";
+import {
+	type DialogRefusal,
+	ifMatch,
+	isGone,
+	isRetired,
+	refusalOf,
+} from "@/features/networks/utils";
+import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
@@ -74,18 +81,6 @@ interface HeldSeries {
 	type: string;
 	component: string;
 	attribute: string;
-}
-
-type Stale = { stale: true; detail?: string };
-type Refusal = Stale | { stale: false; detail: string };
-
-function isStale(error: unknown) {
-	const type = problemOf(error)?.type;
-	return (
-		(error instanceof ApiError && error.status === 412) ||
-		type === "/problems/precondition-failed" ||
-		type === "/problems/version-conflict"
-	);
 }
 
 function heldSeries(
@@ -183,7 +178,8 @@ interface FormProps {
 	network: Network;
 	version: string | undefined;
 	timesteps: readonly string[];
-	onRefused: (refusal: Refusal | undefined) => void;
+	onRefused: (refusal: DialogRefusal | undefined) => void;
+	reloading: boolean;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }
@@ -209,11 +205,7 @@ function EditTimeAxis({
 	}));
 	const { version, timesteps } = opened;
 	const [series, setSeries] = useState<NetworkSeriesIndex>();
-	const [refusal, setRefusal] = useState<Refusal>();
 	const [refused, setRefused] = useState<HeldSeries[]>();
-	const [gone, setGone] = useState(false);
-	const [reloading, setReloading] = useState(false);
-	if (gone) throw notFound();
 	const seriesOptions = (at: string | undefined) =>
 		getGetNetworkSeriesIndexQueryOptions(
 			project,
@@ -222,11 +214,7 @@ function EditTimeAxis({
 		);
 	const index = useQuery(seriesOptions(version));
 	if (series === undefined && index.data !== undefined) setSeries(index.data);
-	if (
-		isApiNotFound(index.error) &&
-		problemOf(index.error)?.type !== "/problems/version-not-found"
-	)
-		throw notFound();
+	if (isGone(index.error)) throw notFound();
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
@@ -241,52 +229,39 @@ function EditTimeAxis({
 	const total = Math.max(inTheWay?.length ?? 0, held?.length ?? 0);
 	const readSeries = (at: string | undefined) =>
 		queryClient.fetchQuery({ ...seriesOptions(at), staleTime: 0 });
+	const { refusal, refuse, reload, reloading } = useStaleReload(
+		network,
+		readSeries,
+	);
+	// A write and a Reload never overlap: a write's late 412 would mark stale the
+	// version Reload installed.
+	const [writing, setWriting] = useState(false);
 
-	const reload = async () => {
-		let fresh: Network;
-		let freshSeries: NetworkSeriesIndex;
-		try {
-			fresh = await queryClient.fetchQuery({
-				...getGetNetworkQueryOptions(project, name),
-				staleTime: 0,
-			});
-			freshSeries = await readSeries(fresh.version_id ?? undefined);
-		} catch (error) {
-			if (problemOf(error)?.type === "/problems/version-not-found")
-				setRefusal({ stale: true });
-			else if (isApiNotFound(error)) setGone(true);
-			else
-				setRefusal({
-					stale: true,
-					detail:
-						problemOf(error)?.detail ??
-						t`Could not read the network. Try again.`,
-				});
-			return;
-		}
+	const reloadAxis = async () => {
+		const fresh = await reload();
+		if (fresh === undefined) return;
 		setRefused(undefined);
-		setRefusal(undefined);
-		setSeries(freshSeries);
+		setSeries(fresh.read);
 		setOpened({
-			version: fresh.version_id ?? undefined,
-			timesteps: fresh.timesteps ?? [],
+			version: fresh.network.version_id ?? undefined,
+			timesteps: fresh.network.timesteps ?? [],
 		});
 	};
 
-	// The file-backed warehouse keeps only the latest version, so a version retired since
-	// the dialog opened answers its series read with 404 version-not-found.
-	const retired =
-		series === undefined &&
-		problemOf(index.error)?.type === "/problems/version-not-found";
-	const shownRefusal: Refusal | undefined =
+	const retired = series === undefined && isRetired(index.error);
+	const shownRefusal: DialogRefusal | undefined =
 		refusal ?? (retired ? { stale: true } : undefined);
 
 	const formProps: FormProps = {
 		network,
 		version,
 		timesteps,
-		onRefused: setRefusal,
-		onSubmittingChange,
+		onRefused: refuse,
+		reloading,
+		onSubmittingChange: (next) => {
+			setWriting(next);
+			onSubmittingChange(next);
+		},
 		onDone,
 	};
 
@@ -296,30 +271,12 @@ function EditTimeAxis({
 				<DialogTitle>{t`Edit time axis`}</DialogTitle>
 			</DialogHeader>
 			{shownRefusal !== undefined && (
-				<p
-					role="alert"
-					className="flex flex-wrap items-center gap-x-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
-				>
-					{shownRefusal.stale
-						? [t`${name} changed since you opened it.`, shownRefusal.detail]
-								.filter(Boolean)
-								.join(" ")
-						: shownRefusal.detail}
-					{shownRefusal.stale && (
-						<Button
-							variant="link"
-							size="xs"
-							className="px-0"
-							disabled={reloading}
-							onClick={() => {
-								setReloading(true);
-								void reload().finally(() => setReloading(false));
-							}}
-						>
-							{t`Reload`}
-						</Button>
-					)}
-				</p>
+				<RefusalNotice
+					name={name}
+					refusal={shownRefusal}
+					onReload={() => void reloadAxis()}
+					busy={reloading || writing}
+				/>
 			)}
 			{retired ? null : series === undefined && index.isError ? (
 				<ReadFailed error={index.error} onRetry={() => void index.refetch()} />
@@ -433,15 +390,12 @@ function Footer({
 	);
 }
 
-function ifMatch(version: string | undefined): Record<string, string> {
-	return version === undefined ? {} : { "If-Match": `"${version}"` };
-}
-
 function ReplaceForm({
 	network,
 	version,
 	timesteps,
 	onRefused,
+	reloading,
 	onSeriesHeld,
 	onSubmittingChange,
 	onDone,
@@ -476,13 +430,10 @@ function ReplaceForm({
 				const problem = problemOf(error);
 				if (problem?.type === "/problems/timesteps-have-series")
 					onSeriesHeld(problem);
-				else if (isStale(error)) onRefused({ stale: true });
 				else
-					onRefused({
-						stale: false,
-						detail:
-							problem?.detail ?? t`Could not save the time axis. Try again.`,
-					});
+					onRefused(
+						refusalOf(error, t`Could not save the time axis. Try again.`),
+					);
 			} finally {
 				onSubmittingChange(false);
 			}
@@ -514,7 +465,7 @@ function ReplaceForm({
 			</p>
 			<Footer
 				submitting={submitting}
-				disabled={timeAxisProblem(axis) !== undefined || unchanged}
+				disabled={timeAxisProblem(axis) !== undefined || unchanged || reloading}
 				label={t`Save time axis`}
 				onCancel={onDone}
 			/>
@@ -553,6 +504,7 @@ function SliceForm({
 	timesteps,
 	seriesTotal,
 	onRefused,
+	reloading,
 	onSubmittingChange,
 	onDone,
 }: FormProps & { seriesTotal: number }) {
@@ -600,14 +552,7 @@ function SliceForm({
 				onDone();
 			} catch (error) {
 				onRefused(
-					isStale(error)
-						? { stale: true }
-						: {
-								stale: false,
-								detail:
-									problemOf(error)?.detail ??
-									t`Could not slice the time axis. Try again.`,
-							},
+					refusalOf(error, t`Could not slice the time axis. Try again.`),
 				);
 			} finally {
 				onSubmittingChange(false);
@@ -739,7 +684,8 @@ function SliceForm({
 				disabled={
 					kept === undefined ||
 					kept === labels.length ||
-					unkeepable !== undefined
+					unkeepable !== undefined ||
+					reloading
 				}
 				label={t`Slice to range`}
 				onCancel={onDone}

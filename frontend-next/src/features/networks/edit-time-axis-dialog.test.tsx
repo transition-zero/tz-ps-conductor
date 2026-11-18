@@ -35,7 +35,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { HttpResponse } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
 	act,
@@ -402,6 +402,50 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 	).toBeInTheDocument();
 });
 
+test.each([
+	["Save", false],
+	["Slice", true],
+])(
+	"%s closes the dialog without waiting for the reads it refreshes",
+	async (_, slicing) => {
+		// Arrange
+		if (slicing) series = held(1);
+		let saved = false;
+		server.use(
+			getListNetworkVersionsMockHandler(async () => {
+				if (saved) await delay("infinite");
+				return { items: [version("v1", 1), version("v2", 2)] };
+			}),
+			getWriteNetworkTimestepsMockHandler(() => {
+				saved = true;
+				return version("v3", 3);
+			}),
+			getSliceNetworkTimestepsMockHandler(() => {
+				saved = true;
+				return { ...version("v3", 3), warnings: [] };
+			}),
+		);
+		const { user, dialog } = await openDialog();
+
+		// Act
+		if (slicing) {
+			const to = await dialog.findByLabelText("To (inclusive)");
+			await typeLabel(user, to, "2019-01-01 11:00");
+			await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+		} else {
+			await user.click(dialog.getByRole("button", { name: "None" }));
+			await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+		}
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Edit time axis" }),
+			).not.toBeInTheDocument(),
+		);
+	},
+);
+
 test("one series held reads in the singular and cuts the series", async () => {
 	// Arrange
 	series = held(1);
@@ -519,6 +563,124 @@ test.each([
 		expect(written[0]?.ifMatch).toBe('"v9"');
 	},
 );
+
+test("a retry that fails after a 412 keeps the stale notice and Reload beside its detail", async () => {
+	// Arrange
+	let tries = 0;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			tries += 1;
+			throw tries === 1
+				? problem(412, "/problems/precondition-failed", "Changed.")
+				: problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await dialog.findByRole("button", { name: "Reload" });
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	const alert = await dialog.findByRole("alert");
+	await waitFor(() => expect(alert).toHaveTextContent("Storage is down."));
+	expect(alert).toHaveTextContent("zonal changed since you opened it.");
+	expect(
+		within(alert).getByRole("button", { name: "Reload" }),
+	).toBeInTheDocument();
+});
+
+test("Reload is off while a retried Save runs, and Save is off while Reload runs", async () => {
+	// Arrange
+	let tries = 0;
+	let release = () => {};
+	const writing = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getWriteNetworkTimestepsMockHandler(async () => {
+			tries += 1;
+			if (tries > 1) await writing;
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const reload = await dialog.findByRole("button", { name: "Reload" });
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+
+	// Act
+	release();
+	await waitFor(() => expect(reload).toBeEnabled());
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await delay("infinite");
+			return current;
+		}),
+	);
+	await user.click(reload);
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeDisabled();
+});
+
+test("Slice is off while Reload runs", async () => {
+	// Arrange
+	series = held(1);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await typeLabel(user, dialog.getByLabelText("From"), "2019-01-01 12:00");
+	const slice = dialog.getByRole("button", { name: "Slice to range" });
+	await user.click(slice);
+	const reload = await dialog.findByRole("button", { name: "Reload" });
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await delay("infinite");
+			return current;
+		}),
+	);
+
+	// Act
+	await user.click(reload);
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+	expect(slice).toBeDisabled();
+});
+
+test("a project gone when the series are read draws Not found", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => {
+			throw problem(404, "/problems/project-not-found", "No such project.");
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
 
 test("a failed Reload shows the problem and keeps Reload", async () => {
 	// Arrange
