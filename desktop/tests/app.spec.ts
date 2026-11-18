@@ -1644,7 +1644,7 @@ test("refuses to start while another Conductor holds the old default folder, and
 		stdio: ["ignore", "ignore", "pipe"],
 	});
 	await untilSaid(refused, "stderr", "Conductor is already running");
-	await stop(refused);
+	await kill(refused);
 
 	// Assert
 	expect(fakeBackendEvents()).toEqual(["migrate-root"]);
@@ -2160,3 +2160,34 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 		.toEqual([path.join(root, "diagnostics")]);
 	await app.close();
 });
+
+async function untilSaid(
+	child: ChildProcess,
+	stream: "stdout" | "stderr",
+	text: string,
+): Promise<void> {
+	let said = "";
+	child[stream]?.setEncoding("utf8");
+	await new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(
+			() => reject(new Error(`Never said "${text}": ${said}`)),
+			60_000,
+		);
+		child[stream]?.on("data", (chunk: string) => {
+			said += chunk;
+			if (said.includes(text)) {
+				clearTimeout(timer);
+				resolve();
+			}
+		});
+	});
+}
+
+async function kill(child: ChildProcess): Promise<void> {
+	if (child.exitCode !== null || child.signalCode !== null) {
+		return;
+	}
+	const exited = new Promise((resolve) => child.once("exit", resolve));
+	child.kill("SIGKILL");
+	await exited;
+}
