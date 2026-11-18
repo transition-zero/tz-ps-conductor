@@ -5,7 +5,8 @@ and staging space. A caller with its own goes through
 from __future__ import annotations
 
 import warnings
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ from tz_ps_datawarehouse import (
     DerivedValuesChange,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    ProjectAlreadyExistsError,
     ProjectNotFoundError,
     SeriesChangeRefusedError,
     SnapshotWeightingsChange,
@@ -37,6 +39,7 @@ from tz_ps_models import (
     ExpressionMode,
     FloatArray,
     NetworkDocument,
+    NetworkExport,
     NetworkKey,
     NetworkModel,
     NetworkNoSeries,
@@ -69,7 +72,12 @@ from tz_ps_models.snapshot_weightings import (
 from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
+from tz_ps_composer.dependencies import (
+    build_network_exports,
+    get_export_executor,
+    get_series_staging_space,
+    get_warehouse,
+)
 from tz_ps_composer.derived_value_results import (
     VersionValues,
     build_derived_value_results,
@@ -146,10 +154,6 @@ class Project:
         return self._record
 
     @property
-    def is_reserved(self) -> bool:
-        return self.name == ""
-
-    @property
     def keeps_history(self) -> bool:
         return self._warehouse.networks.keeps_history
 
@@ -174,16 +178,14 @@ class Project:
         return self.record.updated_at
 
     def update_description(self, text: str) -> None:
-        """Raises ProjectNotFoundError if the project no longer exists, and
-        ReservedProjectError for the reserved unassigned project."""
+        """Raises ProjectNotFoundError if the project no longer exists."""
         self._record = self._warehouse.projects.update(
             ProjectModel(name=self.name, description=text)
         )
 
     def rename(self, new: str, *, description: str | None = None) -> None:
         """``description=None`` keeps the description. Raises ProjectNotFoundError if the
-        project is gone, ProjectAlreadyExistsError if ``new`` is taken, and
-        ReservedProjectError for the reserved unassigned project."""
+        project is gone, ProjectAlreadyExistsError if ``new`` is taken."""
         self._record = self._warehouse.projects.rename(self.name, new, description=description)
         self._name = self._record.project.name
 
@@ -191,7 +193,7 @@ class Project:
         """``cascade`` deletes every network filed under it first; without it, raises
         ProjectHasNetworksError if any are (``delete_network`` removes one). Runs that
         solved those networks keep their records, and their results are no longer
-        readable. Raises ReservedProjectError for the reserved unassigned project."""
+        readable."""
         self._warehouse.projects.delete(self.name, cascade=cascade)
 
     def rename_network(
@@ -206,10 +208,22 @@ class Project:
             expected_version_id=expected_version_id,
         )
 
-    def delete_network(self, name: str) -> None:
+    def delete_network(
+        self,
+        name: str,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
         """Deletes every version. Runs that solved it keep their records, and their
-        results are no longer readable."""
-        self._warehouse.networks.delete(NetworkKey(project=self.name, name=name))
+        results are no longer readable. Refused with VersionConflictError when the current
+        version is not ``expected_version_id``, or was not written by
+        ``expected_import_id``."""
+        self._warehouse.networks.delete(
+            NetworkKey(project=self.name, name=name),
+            expected_version_id=expected_version_id,
+            expected_import_id=expected_import_id,
+        )
 
     def delete_network_version(self, name: str, version_id: VersionId) -> None:
         """Refused with LastVersionError for the only version, which ``delete_network``
@@ -389,8 +403,9 @@ class Project:
     ) -> VersionInfo:
         """``version_id`` None copies the current version. The copy holds no results, its
         first version names the source as ``copied_from``, and ``title`` defaults to
-        ``Copy of <name> v<n>``. Raises ProjectNotFoundError for ``to_project`` and
-        NetworkAlreadyExistsError for ``to_name`` there."""
+        ``Copy of <name> v<n>``. Raises ProjectNotFoundError for ``to_project`` other than
+        the empty name, which is created, and NetworkAlreadyExistsError for ``to_name``
+        there."""
         stored = self._warehouse.networks.get_version(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
@@ -398,12 +413,16 @@ class Project:
         copy.clear_results()
         copy.name = to_name
         copy.project_name = to_project
-        return self._warehouse.networks.add(
-            copy,
-            title or f"Copy of {name} v{stored.version.version_number}",
-            description=description,
-            copied_from=CopiedFrom(
-                project=self.name, network=name, version_id=stored.version.version_id
+        return run_in_project(
+            self._projects,
+            to_project,
+            lambda _: self._warehouse.networks.add(
+                copy,
+                title or f"Copy of {name} v{stored.version.version_number}",
+                description=description,
+                copied_from=CopiedFrom(
+                    project=self.name, network=name, version_id=stored.version.version_id
+                ),
             ),
         )
 
@@ -1372,19 +1391,40 @@ class Project:
         name: str,
         path: Path,
         *,
-        framework: str,
+        file_format: str,
         title: str,
         description: str = "",
         import_id: str,
         file_name: str | None = None,
     ) -> VersionInfo:
         """Saves the file as version 1 of a new network called ``name``, whatever name the
-        file itself holds, naming ``import_id`` as the version's ``authoring_import_id``."""
-        network = Network.load_network_file(framework, path, name=name, file_name=file_name)
+        file itself holds, naming ``import_id`` as the version's ``authoring_import_id``.
+        Only a format that can import over HTTP reads it, whatever the file extension."""
+        network = Network.load_uploaded_network_file(
+            file_format, path, name=name, file_name=file_name
+        )
+        return self.add_imported_network(
+            network, title=title, description=description, import_id=import_id
+        )
+
+    def add_imported_network(
+        self, network: Network, *, title: str, description: str = "", import_id: str
+    ) -> VersionInfo:
+        """Saves a network read from a file as version 1, naming ``import_id`` as the
+        version's ``authoring_import_id``."""
         network.project_name = self.name
         return self._warehouse.networks.add(
             network.model, title, description=description, authoring_import_id=import_id
         )
+
+    def export_network(
+        self, name: str, *, file_format: str, version_id: VersionId | None = None
+    ) -> NetworkExport:
+        """Submits a durable export of one version, the current one when ``version_id`` is
+        None, through the shared runtime, and answers it at once. Refuses what
+        ``NetworkExports.submit`` refuses."""
+        exports = build_network_exports(get_export_executor())
+        return exports.submit(self.name, name, file_format=file_format, version_id=version_id)
 
     def _write_the_saved_version(
         self,
@@ -1493,6 +1533,26 @@ def _iterate_ancestry(
 def _build_restore_title(restored: VersionInfo) -> str:
     restoring = f"Restore v{restored.version_number}"
     return f"{restoring}: {restored.title}" if restored.title else restoring
+
+
+def run_in_project[T](projects: ProjectFactory, name: str, call: Callable[[Project], T]) -> T:
+    """Creates the empty name first, since an opening of the warehouse deletes it while it
+    holds no network, and once more when another process's opening deletes it before
+    ``call`` writes there. ``call`` must write nothing when it raises ProjectNotFoundError."""
+    _create_the_project_if_unassigned(projects, name)
+    try:
+        return call(projects.get(name))
+    except ProjectNotFoundError:
+        if name != "":
+            raise
+    _create_the_project_if_unassigned(projects, name)
+    return call(projects.get(name))
+
+
+def _create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> None:
+    if name == "" and not projects.has_project(name):
+        with suppress(ProjectAlreadyExistsError):
+            projects.create(name)
 
 
 @dataclass(frozen=True)

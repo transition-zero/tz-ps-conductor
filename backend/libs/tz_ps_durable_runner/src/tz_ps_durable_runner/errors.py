@@ -11,6 +11,11 @@ class ImportStepsNotBoundError(RuntimeError):
         super().__init__("the durable runtime was started with no import steps to run")
 
 
+class ExportStepsNotBoundError(RuntimeError):
+    def __init__(self) -> None:
+        super().__init__("the durable runtime was started with no export steps to run")
+
+
 _NO_WORKFLOW_ENGINE = (
     "the durable runtime was started with no workflow engine; install tz-ps-workflow, "
     "which announces it in the tz_ps_composer.workflow_runs entry point group"

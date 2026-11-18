@@ -14,6 +14,8 @@ import type { FrameworkPage } from "@tz-ps-composer/sdk/generated/model/framewor
 import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
 import type { MethodPrecondition } from "@tz-ps-composer/sdk/generated/model/methodPrecondition";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkExport } from "@tz-ps-composer/sdk/generated/model/networkExport";
+import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import type { NetworkMethodPage } from "@tz-ps-composer/sdk/generated/model/networkMethodPage";
 import type { NetworkPage } from "@tz-ps-composer/sdk/generated/model/networkPage";
@@ -517,6 +519,7 @@ export function networkImport(
 		project: "Sandbox",
 		name: "example_3",
 		framework: "PyPSA",
+		format: "pypsa-netcdf",
 		file_name: "example_3.nc",
 		submitted_at: "2026-10-09T09:00:00Z",
 		started_at: null,
@@ -527,6 +530,28 @@ export function networkImport(
 		network: null,
 		warnings: [],
 		dropped_warnings: 0,
+		...overrides,
+	};
+}
+
+export function networkExport(
+	id: string,
+	overrides: Partial<NetworkExport> = {},
+): NetworkExport {
+	return {
+		id,
+		status: "queued",
+		project: "Iberia 2035",
+		name: "iberia-base",
+		version_id: "iberia-base-v1",
+		framework: "PyPSA",
+		format: "pypsa-netcdf",
+		file_name: "iberia-base.nc",
+		submitted_at: "2026-11-12T09:00:00Z",
+		started_at: null,
+		finished_at: null,
+		error: null,
+		failure_reason: null,
 		...overrides,
 	};
 }
@@ -917,5 +942,49 @@ export function capabilities(
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
 		},
+		network_files: networkFiles([
+			fileFormat("pypsa-netcdf", { can_export: true }),
+		]),
 	};
+}
+
+export function fileFormat(
+	format: string,
+	overrides: Partial<NetworkFileFormat> = {},
+): NetworkFileFormat {
+	return {
+		format,
+		framework: "PyPSA",
+		title: "PyPSA NetCDF",
+		file_extension: ".nc",
+		can_import: true,
+		can_export: false,
+		...overrides,
+	};
+}
+
+// The server's two answers, worded as it words them.
+export function networkFiles(
+	formats: NetworkFileFormat[],
+): Capabilities["network_files"] {
+	return formats.some((format) => format.can_import || format.can_export)
+		? {
+				is_available: true,
+				reason: "configured",
+				detail: "This server installs these network file formats.",
+				formats,
+			}
+		: {
+				is_available: false,
+				reason: "configured",
+				detail:
+					"This server reads and writes no network files. Install a file package, such as the one the 'pypsa' extra installs.",
+				formats,
+			};
+}
+
+export function capabilitiesWithFormats(
+	formats: NetworkFileFormat[],
+): Capabilities {
+	return { ...capabilities(), network_files: networkFiles(formats) };
 }

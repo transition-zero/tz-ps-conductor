@@ -1,3 +1,4 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
@@ -5,14 +6,13 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworksMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getGetRunMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { directory, drop, fakeFile } from "#/test/drop";
 import {
-	framework,
-	frameworkPage,
+	capabilitiesWithFormats,
+	fileFormat,
 	network,
 	networkImport,
 	networkPage,
@@ -20,11 +20,7 @@ import {
 	projectPage,
 	run,
 } from "#/test/fixtures";
-import {
-	type ReservedListing,
-	serveIberiaWithBase,
-	serveReservedListing,
-} from "#/test/networks";
+import { serveIberiaWithBase } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -44,7 +40,7 @@ afterEach(() => {
 interface Sent {
 	project: string;
 	name: string | null;
-	framework: string | null;
+	format: string | null;
 	fileName: string | null;
 }
 
@@ -65,7 +61,7 @@ function arrangeUploads(
 				sent.push({
 					project: params.project as string,
 					name: query.get("name"),
-					framework: query.get("framework"),
+					format: query.get("format"),
 					fileName: /name="file"; filename="([^"]*)"/.exec(body)?.[1] ?? null,
 				});
 				return HttpResponse.json(
@@ -99,10 +95,7 @@ function succeeded(projectName: string) {
 	});
 }
 
-async function openShell(
-	location: string,
-	reserved: ReservedListing = "a network",
-) {
+async function openShell(location: string) {
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	server.use(
 		getListProjectsMockHandler(
@@ -111,7 +104,6 @@ async function openShell(
 		getGetProjectMockHandler(project("Sandbox")),
 		getListNetworksMockHandler(networkPage([])),
 	);
-	serveReservedListing(reserved);
 	const rendered = await renderWithRouter({ initialLocation: location });
 	await screen.findAllByRole("heading");
 	return rendered;
@@ -155,7 +147,7 @@ test("a .nc file dropped on a project page imports into that project with one to
 	expect(sent[0]).toEqual({
 		project: "Sandbox",
 		name: "example_3 2",
-		framework: "PyPSA",
+		format: "pypsa-netcdf",
 		fileName: "example_3.nc",
 	});
 
@@ -173,7 +165,7 @@ test.each([
 	{
 		what: "a .csv file",
 		file: () => fakeFile("notes.csv"),
-		reason: "It is not a .nc file.",
+		reason: "notes.csv is not a .nc file.",
 	},
 	{
 		what: "a file larger than 1 GiB",
@@ -232,8 +224,8 @@ test("a .nc dropped on the Projects list asks for a project, then imports into t
 	fireEvent.dragEnter(document.body, { dataTransfer });
 
 	// Assert
-	expect(screen.getByText(/^Drop .nc files/)).toHaveTextContent(
-		"Drop .nc files or a folder to import them as new networks in a project you choose",
+	expect(screen.getByText(/^Drop network files/)).toHaveTextContent(
+		"Drop network files or a folder to import them as new networks in a project you choose",
 	);
 
 	// Act
@@ -249,7 +241,7 @@ test("a .nc dropped on the Projects list asks for a project, then imports into t
 		),
 	).toBeInTheDocument();
 	expect(
-		await within(chooser).findByRole("option", { name: "<No Project>" }),
+		await within(chooser).findByRole("option", { name: "_unassigned" }),
 	).toBeInTheDocument();
 	await tick();
 	expect(sent).toEqual([]);
@@ -330,7 +322,7 @@ test.each(
 
 		// Assert
 		expect(screen.getByText(/^To import/)).toHaveTextContent(
-			"To import .nc files as new networks, drop them on a project page or on Projects",
+			"To import network files as new networks, drop them on a project page or on Projects",
 		);
 
 		// Act
@@ -376,7 +368,7 @@ test("a name taken while the import waited offers Import as the next free name, 
 	expect(sent[1]).toEqual({
 		project: "Sandbox",
 		name: "example_3 2",
-		framework: "PyPSA",
+		format: "pypsa-netcdf",
 		fileName: "example_3.nc",
 	});
 	expect(await screen.findByText("Imported example_3 2.")).toBeInTheDocument();
@@ -423,12 +415,91 @@ test("a name the server refuses at the upload offers Import as the next free nam
 	expect(await screen.findByText("Imported example_3 2.")).toBeInTheDocument();
 });
 
-test("with no framework to preselect, a drop opens the New network dialog with the file loaded", async () => {
+const CALLIOPE_NETCDF = fileFormat("calliope-netcdf", {
+	framework: "Calliope",
+	title: "Calliope NetCDF",
+});
+
+test("a dropped file is sent in the one format the server imports for its extension", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(capabilitiesWithFormats([CALLIOPE_NETCDF])),
+	);
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects/Sandbox");
+
+	// Act
+	dropOnWindow(drop(fakeFile("calliope_model.nc")));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.format).toBe("calliope-netcdf");
+	await tick();
+	expect(
+		await screen.findByText("Imported calliope_model."),
+	).toBeInTheDocument();
+});
+
+test("with no format the server imports, a drop says the server cannot import files", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([
+				fileFormat("pypsa-archive", { can_import: false, can_export: true }),
+			]),
+		),
+	);
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects/Sandbox");
+
+	// Act
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+
+	// Assert
+	expect(
+		await screen.findByText("Could not import example_3.nc."),
+	).toBeInTheDocument();
+	expect(
+		screen.getByText("This server cannot import network files."),
+	).toBeInTheDocument();
+	await tick();
+	expect(sent).toEqual([]);
+});
+
+test("each drop reads the formats again, so a server that now imports a format takes the file", async () => {
+	// Arrange
+	server.use(getGetCapabilitiesMockHandler(capabilitiesWithFormats([])));
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects/Sandbox");
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+	expect(
+		await screen.findByText("This server cannot import network files."),
+	).toBeInTheDocument();
+	server.use(
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([fileFormat("pypsa-netcdf")]),
+		),
+	);
+
+	// Act
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.format).toBe("pypsa-netcdf");
+	await tick();
+	expect(await screen.findByText("Imported example_3.")).toBeInTheDocument();
+});
+
+test("with no format to preselect, a drop opens the New network dialog with the file loaded", async () => {
 	// Arrange
 	const sent = arrangeUploads(succeeded("Sandbox"));
 	server.use(
-		getListFrameworksMockHandler(
-			frameworkPage([framework("Calliope"), framework("Other")]),
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([
+				CALLIOPE_NETCDF,
+				fileFormat("other-netcdf", { framework: "Other", title: "Other" }),
+			]),
 		),
 	);
 	await openShell("/projects/Sandbox");
@@ -449,7 +520,7 @@ test("with no framework to preselect, a drop opens the New network dialog with t
 	expect(sent).toEqual([]);
 });
 
-test("a file the framework cannot read offers Choose framework, which opens the dialog with the file loaded", async () => {
+test("a file the format cannot read offers Choose format, which opens the dialog with the file loaded", async () => {
 	// Arrange
 	const sent = arrangeUploads(() => ({
 		status: "failed",
@@ -465,9 +536,7 @@ test("a file the framework cannot read offers Choose framework, which opens the 
 	).toBeInTheDocument();
 
 	// Act
-	fireEvent.click(
-		await screen.findByRole("button", { name: "Choose framework" }),
-	);
+	fireEvent.click(await screen.findByRole("button", { name: "Choose format" }));
 
 	// Assert
 	const dialog = await screen.findByRole("dialog", {
@@ -535,21 +604,18 @@ test.each([
 		});
 		expect(
 			within(chooser).getByText(
-				"The .nc files go to the import list of the project you choose.",
+				"The files go to the import list of the project you choose.",
 			),
 		).toBeInTheDocument();
 
 		// Act
 		await userEvent.click(
-			await within(chooser).findByRole("option", { name: "<No Project>" }),
-		);
-		await userEvent.click(
-			await screen.findByRole("button", { name: "Import" }),
+			await within(chooser).findByRole("option", { name: "_unassigned" }),
 		);
 
 		// Assert
 		const dialog = await screen.findByRole("dialog", {
-			name: "Import networks into <No Project>",
+			name: "Import networks into _unassigned",
 		});
 		for (const name of names) {
 			expect(
@@ -566,19 +632,11 @@ async function chooseProjectFor(dataTransfer: object) {
 	const chooser = await screen.findByRole("dialog", {
 		name: "Import into which project?",
 	});
-	await within(chooser).findByRole("option", { name: "<No Project>" });
+	await within(chooser).findByRole("option", { name: "_unassigned" });
 	return chooser;
 }
 
-async function warnAboutNoProject() {
-	const chooser = await chooseProjectFor(drop(fakeFile("example_3.nc")));
-	await userEvent.click(
-		within(chooser).getByRole("option", { name: "<No Project>" }),
-	);
-	return screen.findByRole("dialog", { name: "Import into <No Project>?" });
-}
-
-test("the project chooser lists <No Project> after every project", async () => {
+test("the project chooser lists _unassigned like any other project", async () => {
 	// Arrange
 	await openShell("/projects");
 
@@ -590,37 +648,10 @@ test("the project chooser lists <No Project> after every project", async () => {
 		within(chooser)
 			.getAllByRole("option")
 			.map((option) => option.textContent),
-	).toEqual(["Sandbox", "<No Project>", "New project"]);
+	).toEqual(["_unassigned", "Sandbox", "New project"]);
 });
 
-test.each<{ when: string; reserved: ReservedListing }>([
-	{ when: "while its listing loads", reserved: "loading" },
-	{ when: "while it holds no network", reserved: "no network" },
-	{ when: "when its listing fails", reserved: "failed" },
-])(
-	"the project chooser leaves out <No Project> $when",
-	async ({ reserved }) => {
-		// Arrange
-		await openShell("/projects", reserved);
-
-		// Act
-		dropOnWindow(drop(fakeFile("example_3.nc")));
-
-		// Assert
-		const chooser = await screen.findByRole("dialog", {
-			name: "Import into which project?",
-		});
-		await within(chooser).findByRole("option", { name: "Sandbox" });
-		await tick();
-		expect(
-			within(chooser)
-				.getAllByRole("option")
-				.map((option) => option.textContent),
-		).toEqual(["Sandbox", "New project"]);
-	},
-);
-
-test("picking <No Project> warns and imports nothing yet", async () => {
+test("picking _unassigned imports straight into it", async () => {
 	// Arrange
 	const sent = arrangeUploads(succeeded("_unassigned"));
 	await openShell("/projects");
@@ -628,29 +659,7 @@ test("picking <No Project> warns and imports nothing yet", async () => {
 
 	// Act
 	await userEvent.click(
-		within(chooser).getByRole("option", { name: "<No Project>" }),
-	);
-	await tick();
-
-	// Assert
-	const warning = await screen.findByRole("dialog", {
-		name: "Import into <No Project>?",
-	});
-	expect(within(warning).getByRole("alert")).toHaveTextContent(
-		"The imported network will not be in a project.",
-	);
-	expect(sent).toEqual([]);
-});
-
-test("Import on the <No Project> warning imports into <No Project>", async () => {
-	// Arrange
-	const sent = arrangeUploads(succeeded("_unassigned"));
-	await openShell("/projects");
-	const warning = await warnAboutNoProject();
-
-	// Act
-	await userEvent.click(
-		within(warning).getByRole("button", { name: "Import" }),
+		within(chooser).getByRole("option", { name: "_unassigned" }),
 	);
 	await tick();
 
@@ -658,47 +667,6 @@ test("Import on the <No Project> warning imports into <No Project>", async () =>
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.project).toBe("_unassigned");
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-});
-
-test("Back on the <No Project> warning returns to the list, and a project picked there gets the import", async () => {
-	// Arrange
-	const sent = arrangeUploads(succeeded("Sandbox"));
-	await openShell("/projects");
-	const warning = await warnAboutNoProject();
-
-	// Act
-	await userEvent.click(within(warning).getByRole("button", { name: "Back" }));
-
-	// Assert
-	const chooser = await screen.findByRole("dialog", {
-		name: "Import into which project?",
-	});
-	expect(sent).toEqual([]);
-
-	// Act
-	await userEvent.click(
-		await within(chooser).findByRole("option", { name: "Sandbox" }),
-	);
-	await tick();
-
-	// Assert
-	await waitFor(() => expect(sent).toHaveLength(1));
-	expect(sent[0]?.project).toBe("Sandbox");
-});
-
-test("Escape on the <No Project> warning imports nothing", async () => {
-	// Arrange
-	const sent = arrangeUploads(succeeded("_unassigned"));
-	await openShell("/projects");
-	await warnAboutNoProject();
-
-	// Act
-	await userEvent.keyboard("{Escape}");
-	await tick();
-
-	// Assert
-	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-	expect(sent).toEqual([]);
 });
 
 const NEW_PROJECT_FROM = [
@@ -709,13 +677,6 @@ const NEW_PROJECT_FROM = [
 				"option",
 				{ name: "New project" },
 			),
-	},
-	{
-		from: "the <No Project> warning",
-		open: async () =>
-			within(await warnAboutNoProject()).getByRole("button", {
-				name: "New project",
-			}),
 	},
 ];
 

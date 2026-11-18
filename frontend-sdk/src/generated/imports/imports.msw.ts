@@ -67,11 +67,12 @@ import type {
 } from '../model';
 
 import {
+  getCancelImportResponseMock,
   getGetImportResponseMock,
   getImportNetworkResponseMock
 } from './imports.faker.ts';
 
-export { getImportNetworkResponseMock, getGetImportResponseMock } from './imports.faker.ts';
+export { getImportNetworkResponseMock, getGetImportResponseMock, getCancelImportResponseMock } from './imports.faker.ts';
 
 
 export const getImportNetworkMockHandler = (overrideResponse?: NetworkImport | ((info: Parameters<HttpResponseResolver<{ project: string }, ImportNetworkBody>>[0]) => Promise<NetworkImport> | NetworkImport), options?: RequestHandlerOptions) => {
@@ -97,7 +98,20 @@ export const getGetImportMockHandler = (overrideResponse?: NetworkImport | ((inf
       })
   }, options)
 }
+
+export const getCancelImportMockHandler = (overrideResponse?: NetworkImport | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<NetworkImport> | NetworkImport), options?: RequestHandlerOptions) => {
+  return http.post<{ id: string }>('*/imports/:id\\:cancel', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCancelImportResponseMock(),
+      { status: 202
+      })
+  }, options)
+}
 export const getImportsMock = () => [
   getImportNetworkMockHandler(),
-  getGetImportMockHandler()
+  getGetImportMockHandler(),
+  getCancelImportMockHandler()
 ]

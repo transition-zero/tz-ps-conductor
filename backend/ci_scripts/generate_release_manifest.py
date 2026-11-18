@@ -33,7 +33,7 @@ DESCRIPTION = "The TZ Power System Composer: the app, its API, and the PyPSA fra
 # tz-ps-testing is dev-only. Calliope ships from a checkout until a published Calliope
 # is decided; tests/test_release_manifest.py reads this set.
 _NOT_RELEASED = frozenset(
-    {"tz-ps-testing", "tz-ps-calliope", "tz-ps-reader-calliope", "tz-ps-solver-calliope"}
+    {"tz-ps-testing", "tz-ps-calliope", "tz-ps-files-calliope", "tz-ps-solver-calliope"}
 )
 ROOT_DISTRIBUTION = "tz-ps-composer-backend"
 PUBLISHED_EXTRAS = ("postgresql",)

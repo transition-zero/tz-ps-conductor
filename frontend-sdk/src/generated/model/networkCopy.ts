@@ -60,7 +60,7 @@ export interface NetworkCopy {
      */
   name: string;
   /**
-     * The project the copy goes into, `_unassigned` for the reserved project. Left out, the source's project.
+     * The project the copy goes into, `_unassigned` for the unassigned project, which the copy creates when it does not exist. Left out, the source's project.
      * @minLength 1
      */
   project?: string;

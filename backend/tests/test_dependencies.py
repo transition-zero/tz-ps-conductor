@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.metadata
 import json
 import logging
 import shutil
@@ -38,7 +37,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
-from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP, ScheduledJob
+from tz_ps_ports import ScheduledJob
 from tz_ps_runner import Runner
 from tz_ps_testing.paths import BACKEND
 
@@ -634,7 +633,7 @@ class TestGetWarehouse:
             {"storage": {"root_path": str(tmp_path / "other")}},
         )
 
-        assert [record.project.name for record in get_warehouse().projects.list()] == [""]
+        assert [record.project.name for record in get_warehouse().projects.list()] == []
 
 
 def _build_a_persistence_that_records_its_stop(
@@ -887,7 +886,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
         dependencies,
         "build_persistence",
         lambda: Persistence(
-            Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
+            Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
         ),
     )
     monkeypatch.setattr(dependencies, "build_runner", lambda **_: object())
@@ -897,39 +896,6 @@ def test_logging_is_configured_before_frameworks_are_discovered(
     getattr(dependencies, entry_point)()
 
     assert order == ["configure_logging", "discover"]
-
-
-def test_a_file_loader_whose_runtime_is_missing_chains_the_cause(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The registered case that still fails: the importer package is installed but the
-    # runtime it needs is not, which is the one path with a cause worth chaining.
-    from tz_ps_composer import dependencies
-
-    class _Refusing:
-        name = "pypsa"
-        # logging_config reads every entry point's package from its value.
-        value = "tz_ps_pypsa:load_network_file"
-
-        def load(self) -> object:
-            raise ModuleNotFoundError("No module named 'pypsa'", name="pypsa")
-
-    real = importlib.metadata.entry_points
-
-    def only_the_loader_group(*, group: str) -> object:
-        # Scoped to the one group: other callers read their own groups during this test
-        # and need the real entries.
-        if group == FILE_LOADER_ENTRY_POINT_GROUP:
-            return [_Refusing()]
-        return real(group=group)
-
-    monkeypatch.setattr(importlib.metadata, "entry_points", only_the_loader_group)
-
-    with pytest.raises(ImportError) as raised:
-        dependencies.get_file_loader("pypsa")
-
-    assert "pypsa" in str(raised.value)
-    assert isinstance(raised.value.__cause__, ModuleNotFoundError)
 
 
 class TestTheObjectStore:

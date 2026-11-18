@@ -22,7 +22,6 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ProjectNotFoundError,
     ProjectWarehouse,
-    ReservedProjectError,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
@@ -102,17 +101,97 @@ def test_list_answers_records_sorted_by_name(projects: ProjectWarehouse) -> None
     assert [record.created_at for record in found] == [alpha.created_at, zeta.created_at]
 
 
-def test_an_untouched_warehouse_lists_the_reserved_project(projects: ProjectWarehouse) -> None:
+def test_an_untouched_warehouse_lists_no_project(projects: ProjectWarehouse) -> None:
     # Act
     found = projects.list()
 
     # Assert
-    assert [record.project.name for record in found] == [""]
+    assert found == []
 
 
-def test_list_sorts_the_reserved_project_first(projects: ProjectWarehouse) -> None:
+def test_list_and_get_leave_an_absent_unassigned_project_absent(
+    projects: ProjectWarehouse,
+) -> None:
+    # Arrange
+    projects.list()
+
+    # Act / Assert
+    with pytest.raises(ProjectNotFoundError):
+        projects.get("")
+    assert not projects.exists("")
+
+
+class TestOpeningAgain:
+    def test_an_empty_unassigned_project_is_removed(
+        self, projects: ProjectWarehouse, open_projects_again: Callable[[], ProjectWarehouse]
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=""))
+
+        # Act
+        reopened = open_projects_again()
+
+        # Assert
+        assert not reopened.exists("")
+        assert not projects.exists("")
+
+    def test_an_unassigned_project_holding_a_network_is_kept_with_it(
+        self,
+        projects: ProjectWarehouse,
+        networks: NetworkWarehouse,
+        open_projects_again: Callable[[], ProjectWarehouse],
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name="", description="old work"))
+        networks.add(_short_network("", "baseline"), "create network")
+
+        # Act
+        reopened = open_projects_again()
+
+        # Assert
+        assert reopened.get("").project.description == "old work"
+        assert [record.key for record in reopened.list_network_records("")] == [
+            NetworkKey(project="", name="baseline")
+        ]
+
+    def test_an_unassigned_project_emptied_by_deleting_its_networks_is_removed(
+        self,
+        projects: ProjectWarehouse,
+        networks: NetworkWarehouse,
+        open_projects_again: Callable[[], ProjectWarehouse],
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=""))
+        networks.add(_short_network("", "baseline"), "create network")
+        networks.delete(NetworkKey(project="", name="baseline"))
+
+        # Act
+        reopened = open_projects_again()
+
+        # Assert
+        assert not reopened.exists("")
+
+    def test_an_empty_project_with_a_name_is_kept(
+        self, projects: ProjectWarehouse, open_projects_again: Callable[[], ProjectWarehouse]
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name="acme"))
+
+        # Act
+        reopened = open_projects_again()
+
+        # Assert
+        assert reopened.exists("acme")
+
+
+def _short_network(project: str, name: str) -> NetworkModel:
+    return NetworkModel(project_name=project, name=name, framework_name="pypsa")
+
+
+def test_the_unassigned_project_is_listed_first_once_it_exists(projects: ProjectWarehouse) -> None:
     # Arrange
     projects.create(ProjectModel(name="acme"))
+    projects.create(ProjectModel(name=""))
 
     # Act
     found = projects.list()
@@ -121,10 +200,11 @@ def test_list_sorts_the_reserved_project_first(projects: ProjectWarehouse) -> No
     assert [record.project.name for record in found] == ["", "acme"]
 
 
-def test_the_listed_reserved_project_is_the_record_get_answers(
+def test_the_listed_unassigned_project_is_the_record_get_answers(
     projects: ProjectWarehouse,
 ) -> None:
     # Arrange
+    projects.create(ProjectModel(name=""))
     listed = projects.list()
 
     # Act
@@ -134,33 +214,40 @@ def test_the_listed_reserved_project_is_the_record_get_answers(
     assert listed == [found]
 
 
-def test_creating_the_reserved_project_is_refused(projects: ProjectWarehouse) -> None:
-    # Act / Assert
-    with pytest.raises(ReservedProjectError):
-        projects.create(ProjectModel(name="", description="mine now"))
-
-
-def test_updating_the_reserved_project_is_refused(projects: ProjectWarehouse) -> None:
+def test_the_unassigned_project_takes_a_description(projects: ProjectWarehouse) -> None:
     # Arrange
-    projects.get("")
+    projects.create(ProjectModel(name=""))
 
-    # Act / Assert
-    with pytest.raises(ReservedProjectError):
-        projects.update(ProjectModel(name="", description="mine now"))
+    # Act
+    updated = projects.update(ProjectModel(name="", description="old work"))
+
+    # Assert
+    assert updated.project.description == "old work"
+    assert projects.get("").project.description == "old work"
 
 
-def test_deleting_the_reserved_project_is_refused_and_leaves_it(
+def test_create_of_the_unassigned_project_refuses_only_one_that_exists(
     projects: ProjectWarehouse,
 ) -> None:
     # Arrange
-    projects.get("")
+    projects.create(ProjectModel(name=""))
+
+    # Act / Assert
+    with pytest.raises(ProjectAlreadyExistsError):
+        projects.create(ProjectModel(name=""))
+
+
+def test_the_unassigned_project_can_be_deleted_when_it_holds_no_networks(
+    projects: ProjectWarehouse,
+) -> None:
+    # Arrange
+    projects.create(ProjectModel(name=""))
 
     # Act
-    with pytest.raises(ReservedProjectError):
-        projects.delete("")
+    projects.delete("")
 
     # Assert
-    assert projects.get("").project.name == ""
+    assert not projects.exists("")
 
 
 def _long_values(offset: float = 0.0) -> tuple[float, ...]:
@@ -264,7 +351,11 @@ def test_list_counts_each_project_apart(
     counts = {record.project.name: record.network_count for record in projects.list()}
 
     # Assert
-    assert counts == {"": 0, "acme": 2, "quiet": 0, "zenith": 1}
+    assert counts == {
+        "acme": 2,
+        "quiet": 0,
+        "zenith": 1,
+    }
 
 
 def test_rename_answers_the_counts_of_the_moved_networks(
@@ -313,7 +404,11 @@ class TestRename:
         # Assert
         assert found == renamed
 
-    def test_the_old_name_is_gone(self, projects: ProjectWarehouse, acme: ProjectRecord) -> None:
+    def test_the_old_name_is_gone(
+        self,
+        projects: ProjectWarehouse,
+        acme: ProjectRecord,
+    ) -> None:
         # Act
         projects.rename("acme", "zenith")
 
@@ -321,7 +416,7 @@ class TestRename:
         assert not projects.exists("acme")
         with pytest.raises(ProjectNotFoundError):
             projects.get("acme")
-        assert [record.project.name for record in projects.list()] == ["", "zenith"]
+        assert [record.project.name for record in projects.list()] == ["zenith"]
 
     def test_every_network_moves_with_its_project(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
@@ -486,21 +581,33 @@ class TestARefusedRenameMovesNothing:
         # Assert
         assert _read_everything(projects, networks) == before
 
-    @pytest.mark.parametrize(("old", "new"), [("", "zenith"), ("acme", "")])
-    def test_the_reserved_project_on_either_side(
+    def test_the_unassigned_project_is_renamed_with_its_networks(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=""))
+        networks.add(_network("", "baseline"), "create network")
+
+        # Act
+        renamed = projects.rename("", "Legacy")
+
+        # Assert
+        assert renamed.project.name == "Legacy"
+        assert networks.list("Legacy") == [NetworkKey(project="Legacy", name="baseline")]
+        assert networks.list("") == []
+
+    def test_a_project_is_not_renamed_to_the_empty_name(
         self,
         projects: ProjectWarehouse,
         networks: NetworkWarehouse,
         acme: ProjectRecord,
-        old: str,
-        new: str,
     ) -> None:
         # Arrange
         before = _read_everything(projects, networks)
 
         # Act
-        with pytest.raises(ReservedProjectError):
-            projects.rename(old, new)
+        with pytest.raises(ValueError):
+            projects.rename("acme", "")
 
         # Assert
         assert _read_everything(projects, networks) == before
@@ -571,7 +678,10 @@ class TestDeleteWithItsNetworks:
 
     @pytest.mark.usefixtures("needs_series")
     def test_another_projects_networks_are_kept(
-        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+        self,
+        projects: ProjectWarehouse,
+        networks: NetworkWarehouse,
+        acme: ProjectRecord,
     ) -> None:
         # Arrange
         projects.create(ProjectModel(name="other"))
@@ -581,7 +691,7 @@ class TestDeleteWithItsNetworks:
         projects.delete("acme", cascade=True)
 
         # Assert
-        assert [record.project.name for record in projects.list()] == ["", "other"]
+        assert [record.project.name for record in projects.list()] == ["other"]
         assert _read_series(networks, NetworkKey(project="other", name="baseline")) == (
             _long_values(7.0)
         )
@@ -601,18 +711,18 @@ class TestDeleteWithItsNetworks:
         with pytest.raises(ProjectNotFoundError):
             projects.delete("ghost", cascade=True)
 
-    def test_the_reserved_project_is_refused_and_keeps_its_networks(
+    def test_the_unassigned_project_is_deleted_with_its_networks(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse
     ) -> None:
         # Arrange
+        projects.create(ProjectModel(name=""))
         networks.add(_network("", "baseline"), "create network")
 
         # Act
-        with pytest.raises(ReservedProjectError):
-            projects.delete("", cascade=True)
+        projects.delete("", cascade=True)
 
         # Assert
-        assert networks.list("") == [NetworkKey(project="", name="baseline")]
+        assert networks.list("") == []
 
     @pytest.mark.usefixtures("needs_series")
     def test_the_name_can_be_created_again_and_starts_empty(

@@ -18,6 +18,7 @@ import {
 import { SheetRow } from "./sheet-field";
 
 export const MOST_NAMES = 100;
+export const NAME_INPUT_ID = "add-component-name";
 
 export interface NameEntry {
 	id: number;
@@ -64,7 +65,7 @@ export function NamesField({
 	const prefix = useId();
 	const single = names.length === 1;
 	const inputId = (entry: NameEntry) =>
-		single ? "add-component-name" : `${prefix}-${entry.id}`;
+		single ? NAME_INPUT_ID : `${prefix}-${entry.id}`;
 
 	useEffect(() => {
 		if (focus === undefined) {

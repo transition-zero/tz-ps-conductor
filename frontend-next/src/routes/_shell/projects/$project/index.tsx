@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ProjectName } from "@/features/projects/project-name";
 import { Placeholder } from "@/features/shell/placeholder";
 
 export const Route = createFileRoute("/_shell/projects/$project/")({
@@ -8,5 +7,5 @@ export const Route = createFileRoute("/_shell/projects/$project/")({
 
 function ProjectPage() {
 	const { project } = Route.useParams();
-	return <Placeholder page="projects" title={<ProjectName name={project} />} />;
+	return <Placeholder page="projects" title={project} />;
 }

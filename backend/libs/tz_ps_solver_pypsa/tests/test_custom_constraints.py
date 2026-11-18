@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
+from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
@@ -22,7 +23,6 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies, SolveRequest
 from tz_ps_solver_pypsa._custom_constraints import add_compiled_constraints, compile_constraints
 from tz_ps_solver_pypsa.solver import PyPSASolver
-from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover

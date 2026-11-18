@@ -7,6 +7,9 @@ from tz_ps_models import (
     AuthoringStep,
     ComponentSelection,
     CopiedFrom,
+    ExportOutcome,
+    ExportRequest,
+    ExportStatus,
     ImportOutcome,
     ImportRequest,
     ImportStatus,
@@ -18,6 +21,7 @@ from tz_ps_models import (
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
+    NetworkExport,
     NetworkImport,
     NetworkKey,
     NetworkModel,
@@ -50,6 +54,7 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.export_store import AsyncExportStore
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore
 from tz_ps_datawarehouse.import_store import AsyncImportStore
 from tz_ps_datawarehouse.run_store import (
@@ -333,8 +338,18 @@ class SyncNetworkWarehouse:
             self._networks.rename(key, new_name, expected_version_id=expected_version_id)
         )
 
-    def delete(self, key: NetworkKey) -> None:
-        self._loop_thread.run_until_complete(self._networks.delete(key))
+    def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.delete(
+                key, expected_version_id=expected_version_id, expected_import_id=expected_import_id
+            )
+        )
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         self._loop_thread.run_until_complete(self._networks.delete_version(key, version_id))
@@ -479,11 +494,60 @@ class SyncImportStore:
     def list_pending_dispatches(self) -> list[NetworkImport]:
         return self._loop_thread.run_until_complete(self._store.list_pending_dispatches())
 
+    def list_cancelled_to_clean_up(self) -> list[NetworkImport]:
+        return self._loop_thread.run_until_complete(self._store.list_cancelled_to_clean_up())
+
     def mark_running(self, import_id: str) -> ImportStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(import_id))
 
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_saving(import_id))
+
+    def mark_cancelled(self, import_id: str) -> ImportStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_cancelled(import_id))
+
+    def mark_cleaned_up(self, import_id: str) -> None:
+        self._loop_thread.run_until_complete(self._store.mark_cleaned_up(import_id))
+
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return self._loop_thread.run_until_complete(self._store.record_outcome(import_id, outcome))
+
+
+class SyncExportStore:
+    def __init__(self, store: AsyncExportStore, loop_thread: EventLoopThread) -> None:
+        self._store = store
+        self._loop_thread = loop_thread
+
+    def submit(self, request: ExportRequest) -> NetworkExport:
+        return self._loop_thread.run_until_complete(self._store.submit(request))
+
+    def get(self, export_id: str) -> NetworkExport:
+        return self._loop_thread.run_until_complete(self._store.get(export_id))
+
+    def has_export(self, export_id: str) -> bool:
+        return self._loop_thread.run_until_complete(self._store.has_export(export_id))
+
+    def record_dispatch(self, export_id: str, workflow_id: str) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_dispatch(export_id, workflow_id)
+        )
+
+    def record_redispatch(self, export_id: str, held_by: str, workflow_id: str) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_redispatch(export_id, held_by, workflow_id)
+        )
+
+    def list_pending_dispatches(self) -> list[NetworkExport]:
+        return self._loop_thread.run_until_complete(self._store.list_pending_dispatches())
+
+    def mark_running(self, export_id: str) -> ExportStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_running(export_id))
+
+    def mark_cancelled(self, export_id: str) -> ExportStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_cancelled(export_id))
+
+    def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_outcome(export_id, outcome))
 
 
 class SyncWorkflowRunStore:

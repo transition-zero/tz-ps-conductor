@@ -248,8 +248,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   each call. `clear_dependencies()` is the only way to start over, and exists for tests.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called from
   the transport's shutdown path and from `clear_dependencies()`.
-- **One `Persistence` holds the warehouse and every store: runs, imports, workflow runs and
-  heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
+- **One `Persistence` holds the warehouse and every store: runs, imports, exports, workflow
+  runs and heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
   `get_warehouse()`, `get_import_store()`, `get_workflow_run_store()` and the runner's run
   store read their part of it. For a `POSTGRESQL` warehouse every part shares one engine, so
   `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs
@@ -300,7 +300,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **The memory limits must fit the machine:** `durable.worker_concurrency` plus one times
   `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
   limit. The one is the measures backfill's process, which runs on a queue of its own
-  beside the solves and takes the solve limit (`MEASURES_BACKFILL_PROCESSES`).
+  beside the solves and takes the solve limit (`MEASURES_BACKFILL_PROCESSES`). An export's
+  process takes the same queue (`EXPORT_QUEUE_NAME`), so the two never run at once.
 
 ### Errors
 
@@ -340,8 +341,9 @@ section keeps only what none of them states.
   as `expected_version_id` and wraps the write in `_validate_if_match`. A route compares
   it itself, with `_refuse_a_stale_if_match`, only before a refusal that depends on the
   network's content, or when it writes no version: `POST …/runs` is safe that way because
-  the run's `NetworkRef` names the version it loaded. A project or network `DELETE` takes
-  no `If-Match`, because its storage takes no guard.
+  the run's `NetworkRef` names the version it loaded. A project `DELETE` takes no
+  `If-Match`, because its storage takes no guard; a network `DELETE` takes none, though
+  `NetworkWarehouse.delete` takes `expected_version_id`.
 - **A `Project` write that decides a warning returns it in its result,** as
   `Project.slice_timesteps` returns `TimestepsSliceSummary.part_year_investment`, and its
   route builds the `WriteWarning` from that result. Never catch the Python warning with
@@ -378,8 +380,8 @@ section keeps only what none of them states.
   (`NetworkWarehouse.keeps_history`), since the server may fall back from what the config
   names. The types live in `backend/src/tz_ps_composer/capabilities.py`, not in
   `tz_ps_models`, because they describe the server, not the domain. Each capability is
-  `{is_available, reason, detail}`: a new `CapabilityReason` is a contract change, and
-  `detail` may be reworded. The route answers an `ETag`, a digest of the body, and
+  `{is_available, reason, detail}`, and may carry the list of choices it offers: a new
+  `CapabilityReason` is a contract change, and `detail` may be reworded. The route answers an `ETag`, a digest of the body, and
   `Cache-Control: no-cache`.
 - **The constraint check reads no series.** `constraints:check` and `PUT …/constraints`
   check a model built without its series, so a framework's `check_constraints` and
@@ -507,9 +509,9 @@ The run and job contracts are the `RunStore` docstrings
 - **`RunStore.create_job` does not check that the run exists.** No route reaches it;
   give it that guard before one does.
 - **Bump `APPLICATION_VERSION` (`tz_ps_durable_runner/runtime.py`) when a step, a
-  parameter, or a type a step returns changes in `solve_durably`, `import_durably` or
-  `write_missing_measures_durably`,** a type another package owns included (`ImportOutcome`,
-  `NetworkFileWarning`, `MeasuresWritten`). DBOS
+  parameter, or a type a step returns changes in `solve_durably`, `import_durably`,
+  `export_durably` or `write_missing_measures_durably`,** a type another package owns
+  included (`ImportOutcome`, `NetworkFileWarning`, `ExportOutcome`, `MeasuresWritten`). DBOS
   recovers only a workflow whose version matches, replays by step position and
   deserializes the recorded arguments and results, so a change without a bump replays
   into the wrong step or raises `TypeError`. A change inside a step, such as the solve
@@ -780,6 +782,21 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
   because the import releases that copy before the next. The memory tests share
   `tz_ps_testing.rss_growth`.
 
+### Network file exports
+
+Design: `docs/specs/2026-11-11-network-file-export-design.md`.
+
+- **An export is a durable job of its own,** with its own port (`ExportExecutor`), store
+  (`ExportStore`) and workflow (`export_durably`). `NetworkExports`
+  (`tz_ps_composer.network_exports`) holds the steps. The write step puts the version into
+  an input handover under `exports/<id>/` (`ExportSpace`) and runs the format's writer in a
+  solve-sized process (`tz_ps_runner.LocalProcessExporter`, prepared by
+  `tz_ps_composer.export_process`), so the API process never imports a framework's library.
+- **An export's objects are deleted by an action, never by a clock:** its input when the
+  outcome is recorded, and every object of each ended export by the start-up sweep
+  (`discard_ended_export_objects`), which runs before the durable runtime starts.
+- **A cancel is recorded before its workflow is cancelled,** as a run's is.
+
 ### Results
 
 - **A solver writes the objective and the solve time into the output document's
@@ -960,6 +977,7 @@ test skips it (owner, 2026-10-23).
 | `as_` | The same value in another form | `None` | a conversion whose failure is a fault, which is `parse_` |
 | `hash_` | A digest | no absent case | a value a caller must read back |
 | `import_` | Ingest an external format into a domain model | raises | internal conversion |
+| `export_` | Write a domain model out in an external format | raises | a wire or storage shape, which is `serialize_` |
 | `migrate_` | Move stored data to a newer layout | raises | a data change with no revision behind it |
 | `configure_` | Apply settings to a process-wide resource | no absent case | a value a caller holds, which is `set_` |
 | `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |

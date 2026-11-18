@@ -24,7 +24,7 @@ _BACKEND = Path(__file__).parents[1]
 # The pytest process has tz_ps_pypsa imported and registered already, so a check about a
 # process that never imported it has to run in a child. The prelude lets a child replace
 # the frameworks entry point group before its first lookup, and leaves every other group
-# real: logging_config and get_file_loader read their own groups.
+# real: logging_config and the network file format discovery read their own groups.
 _PRELUDE = textwrap.dedent(
     """
     import importlib.metadata
@@ -292,9 +292,20 @@ def test_importing_or_loading_a_network_by_framework_name_discovers_the_framewor
     _in_a_fresh_process(
         f"""
         import pypsa
+        from tz_ps_ports import NetworkFileReader
 
-        _group_overrides["tz_ps_composer.file_loaders"] = [
-            _Plugin("pypsa", lambda: lambda path: pypsa.Network(str(path)))
+        class _PyPSAOnly(NetworkFileReader):
+            format = "pypsa-netcdf"
+            framework = "PyPSA"
+            title = "PyPSA NetCDF"
+            file_extension = ".nc"
+            is_self_contained = True
+
+            def read(self, path):
+                return pypsa.Network(str(path))
+
+        _group_overrides["tz_ps_composer.network_file_formats"] = [
+            _Plugin("pypsa-netcdf", lambda: _PyPSAOnly)
         ]
         from tz_ps_composer import Network
 
@@ -359,7 +370,7 @@ def test_the_composer_works_with_no_framework_installed(tmp_path: Path) -> None:
         import importlib.abc
 
         class _Uninstalled(importlib.abc.MetaPathFinder):
-            refused = {"tz_ps_pypsa", "tz_ps_reader_pypsa", "tz_ps_solver_pypsa"}
+            refused = {"tz_ps_pypsa", "tz_ps_files_pypsa", "tz_ps_solver_pypsa"}
 
             def find_spec(self, name, path=None, target=None):
                 if name.partition(".")[0] in self.refused:

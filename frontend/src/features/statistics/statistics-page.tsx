@@ -17,7 +17,6 @@ import {
 import { useEffect } from "react";
 import { loadCapabilities } from "#/features/capabilities/capabilities";
 import { track } from "#/features/product-tips/track";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { fetchFresh } from "#/lib/fetch-fresh";
@@ -133,7 +132,7 @@ export function StatisticsPage({
 							params={{ project, name }}
 							className="text-link"
 						>
-							{projectLabel(project)} / {name}
+							{project} / {name}
 						</Link>
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>

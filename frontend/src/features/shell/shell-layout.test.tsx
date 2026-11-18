@@ -100,7 +100,7 @@ test.each(["/projects", "/projects/Iberia%202035"])(
 	},
 );
 
-test("the reserved project is shown as <No Project>, never by its token", async () => {
+test("_unassigned is shown by its name in the breadcrumbs", async () => {
 	// Arrange
 	const location = "/projects/_unassigned";
 
@@ -109,8 +109,7 @@ test("the reserved project is shown as <No Project>, never by its token", async 
 
 	// Assert
 	const trail = await screen.findByRole("navigation", { name: "breadcrumb" });
-	expect(within(trail).getByText("<No Project>")).toBeInTheDocument();
-	expect(screen.queryByText("_unassigned")).not.toBeInTheDocument();
+	expect(within(trail).getByText("_unassigned")).toBeInTheDocument();
 });
 
 test("the theme toggle switches to the dark theme", async () => {
@@ -146,7 +145,7 @@ test("the chosen theme survives a reload", async () => {
 	).toBeInTheDocument();
 });
 
-test("the collapsed rail keeps the mark and the home link's name", async () => {
+test("hiding the rail moves the mark and the home link into the header", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: "/projects" });
 
@@ -157,7 +156,9 @@ test("the collapsed rail keeps the mark and the home link's name", async () => {
 
 	// Assert
 	const rail = screen.getByRole("complementary");
-	const home = within(rail).getByRole("link", { name: "Composer" });
+	expect(within(rail).queryByRole("link", { name: "Composer" })).toBeNull();
+	const header = screen.getByRole("banner");
+	const home = within(header).getByRole("link", { name: "Composer" });
 	expect(home.querySelector("svg")).toBeInTheDocument();
 	expect(
 		screen.getByRole("button", { name: "Show sidebar" }),

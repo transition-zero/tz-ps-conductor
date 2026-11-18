@@ -51,9 +51,7 @@ export function ImportedSummary({ network }: { network: Network }) {
 		(warning) => warning.type === VALUE_LEFT_OUT,
 	).length;
 
-	const lacksConstraints =
-		imported.file_name.toLowerCase().endsWith(".nc") &&
-		(imported.network.constraints ?? []).length === 0;
+	const lacksConstraints = (imported.network.constraints ?? []).length === 0;
 
 	const dismiss = () =>
 		void navigate({
@@ -79,9 +77,7 @@ export function ImportedSummary({ network }: { network: Network }) {
 					))}
 				</ul>
 				<div>{axisLine(imported.network.timesteps ?? [])}</div>
-				{lacksConstraints && (
-					<div>Custom constraints aren't carried by .nc files.</div>
-				)}
+				{lacksConstraints && <div>The file holds no custom constraints.</div>}
 				{leftOut > 0 && (
 					<div className="text-foreground">
 						{imported.dropped_warnings > 0 && "At least "}
