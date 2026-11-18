@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from tz_ps_models import UnresolvedReference
 from tz_ps_models.errors import InvalidNetworkValuesError
 
 from tests.acceptance.drivers.python_api.project import get_project
@@ -128,7 +129,10 @@ class PythonComponentDriver:
             raise AssertionError(f"expected InvalidNetworkValuesError, found {self._refusal!r}")
         problems = self._refusal.problems
         if not any(
-            problem.location == location and referred in problem.message for problem in problems
+            isinstance(problem, UnresolvedReference)
+            and problem.location == location
+            and problem.value == referred
+            for problem in problems
         ):
             raise AssertionError(
                 f"expected a problem at {location} naming {referred!r}, found {problems}"

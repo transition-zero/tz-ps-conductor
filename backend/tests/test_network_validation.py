@@ -131,7 +131,7 @@ def test_a_reference_to_a_component_that_does_not_exist_is_reported() -> None:
     network.add_component("Generator", "wind", bus="ghost")
 
     # Act / Assert
-    _assert_one_problem(network, "Generator.wind.bus", "ghost")
+    _assert_one_problem(network, "Generator.wind.bus", "'ghost'")
 
 
 def test_a_series_of_the_wrong_length_is_reported(
@@ -409,7 +409,7 @@ def test_a_reference_that_names_a_component_of_another_type_is_reported() -> Non
     network.add_component("Generator", "solar", bus="wind")
 
     # Act / Assert
-    _assert_one_problem(network, "Generator.solar.bus", "wind")
+    _assert_one_problem(network, "Generator.solar.bus", "'wind'")
 
 
 def test_an_expanded_bus_port_that_names_no_bus_is_reported() -> None:
@@ -420,7 +420,7 @@ def test_an_expanded_bus_port_that_names_no_bus_is_reported() -> None:
     network.add_component("Link", "l3", bus0="a", bus1="b", bus2="c")
 
     # Act / Assert
-    _assert_one_problem(network, "Link.l3.bus2", "c")
+    _assert_one_problem(network, "Link.l3.bus2", "'c'")
 
 
 def test_a_line_type_that_names_a_standard_type_the_framework_ships_passes_the_check() -> None:

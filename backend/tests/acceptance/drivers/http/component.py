@@ -176,7 +176,7 @@ class HttpComponentDriver(HttpDriver):
             raise AssertionError(f"expected a {_UNRESOLVED} refusal, found {found}")
         errors = refusal.json().get("errors", [])
         if not any(
-            error["location"] == location and referred in error["message"] for error in errors
+            error["location"] == location and repr(referred) in error["message"] for error in errors
         ):
             raise AssertionError(
                 f"expected an error at {location} naming {referred!r}, found {errors}"
