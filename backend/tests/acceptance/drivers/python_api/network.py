@@ -26,6 +26,7 @@ from tests.acceptance.drivers.python_api.project import find_library_name, get_p
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import discover_frameworks
+from tz_ps_composer.project import run_in_project
 
 if TYPE_CHECKING:
     from tz_ps_models import NetworkRecord, VersionInfo
@@ -385,8 +386,14 @@ class PythonNetworkDriver:
     ) -> None:
         built = Network(network, framework)
         built.description = description
-        holder = get_project(project)
-        holder.save_network(built, title=_TITLE)
+
+        # Through run_in_project, as the API's route is: a warehouse deletes the unassigned
+        # project while it holds no network, so a write there must create it first.
+        def save(holder: Project) -> Project:
+            holder.save_network(built, title=_TITLE)
+            return holder
+
+        holder = run_in_project(Project.build_default_factory(), find_library_name(project), save)
         if self._project is None:
             self._project, self._name = holder, network
 
