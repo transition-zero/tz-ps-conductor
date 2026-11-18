@@ -208,8 +208,12 @@ msgstr "A project of that name already exists."
 msgid "About {label}"
 msgstr "About {label}"
 
-#: src/features/networks/network-menu.tsx
+#. placeholder {0}: project.name
 #: src/features/projects/project-menu.tsx
+msgid "Actions for {0}"
+msgstr "Actions for {0}"
+
+#: src/features/networks/network-menu.tsx
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 

@@ -52,7 +52,7 @@ export function ListPager({
 		<div className="flex flex-wrap items-center justify-between gap-3">
 			<p className="text-sm text-muted-foreground">{t`${from}–${to} of ${count}`}</p>
 			<Pagination className="mx-0 w-auto">
-				<PaginationContent>
+				<PaginationContent className="flex-wrap">
 					<PaginationItem>
 						<PaginationPrevious
 							render={<PageLink page={page - 1} disabled={page === 1} />}

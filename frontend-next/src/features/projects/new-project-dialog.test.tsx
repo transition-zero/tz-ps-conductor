@@ -86,6 +86,24 @@ test("a project called just Project makes the suggestion Project 2", async () =>
 	expect(dialog.getByLabelText("Name")).toHaveValue("Project 2");
 });
 
+test("the suggested name stays put when the project list changes underneath it", async () => {
+	// Arrange
+	const { dialog, queryClient } = await openDialog({ keepName: true });
+	server.use(
+		getListProjectsMockHandler({
+			...empty,
+			items: [getGetProjectResponseMock({ name: "Project 1" })],
+			total: 1,
+		}),
+	);
+
+	// Act
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(dialog.getByLabelText("Name")).toHaveValue("Project 1");
+});
+
 test("a name suggested after a slow read still fills the field once the description is typed in", async () => {
 	// Arrange
 	let answer = () => {};

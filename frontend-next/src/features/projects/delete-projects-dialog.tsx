@@ -46,7 +46,7 @@ export function DeleteProjectsDialog({
 							key={project.name}
 							className="flex items-center justify-between gap-4 px-4 py-2"
 						>
-							<span className="min-w-0 truncate">{project.name}</span>
+							<span className="min-w-0 wrap-anywhere">{project.name}</span>
 							<span className="shrink-0 text-foreground-secondary tabular-nums">
 								{plural(project.network_count, {
 									one: "# network",

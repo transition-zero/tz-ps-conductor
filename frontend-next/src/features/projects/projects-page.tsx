@@ -205,17 +205,25 @@ export function ProjectsPage() {
 						/>
 						<ToggleGroup
 							aria-label={t`View`}
-							size="lg"
+							className="h-10 rounded-lg"
 							value={[view]}
 							onValueChange={([next]) => {
 								if (next === "cards" || next === "table")
 									useProjectsView.setState({ view: next });
 							}}
 						>
-							<ToggleGroupItem value="cards" aria-label={t`Cards`}>
+							<ToggleGroupItem
+								value="cards"
+								aria-label={t`Cards`}
+								className="h-8.5 px-3.5 [&_svg]:size-3.5"
+							>
 								<LayoutGridIcon />
 							</ToggleGroupItem>
-							<ToggleGroupItem value="table" aria-label={t`Table`}>
+							<ToggleGroupItem
+								value="table"
+								aria-label={t`Table`}
+								className="h-8.5 px-3.5 [&_svg]:size-3.5"
+							>
 								<ListIcon />
 							</ToggleGroupItem>
 						</ToggleGroup>
@@ -225,7 +233,7 @@ export function ProjectsPage() {
 			</PageHeader>
 			<div
 				className={cn(
-					"mx-auto max-w-7xl px-8",
+					"mx-auto max-w-310 px-4",
 					view === "table" ? "pb-28" : "pb-8",
 				)}
 			>
