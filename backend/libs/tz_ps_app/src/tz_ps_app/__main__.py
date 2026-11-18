@@ -20,7 +20,7 @@ from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
 from tz_ps_app.seed import SAMPLE_PROJECT, seed
-from tz_ps_composer import (
+from tz_ps_conductor import (
     InvalidConfigError,
     StorageRootInUseError,
     get_config,
@@ -30,7 +30,7 @@ from tz_ps_composer import (
     stop_root_lock,
     stop_runner,
 )
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     DEFAULT_CONFIG_FILENAME,
     ENV_VAR,

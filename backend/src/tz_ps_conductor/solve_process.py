@@ -23,14 +23,14 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import PreparedMeasures, PreparedSolve, SolveProcessLog, SolverRegistry
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_logging_config,
     build_memory_limits,
     build_object_store,
     discover_frameworks,
     get_config,
 )
-from tz_ps_composer.logging_config import configure_forwarded_logging
+from tz_ps_conductor.logging_config import configure_forwarded_logging
 
 SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_conductor.solve_runtimes"
 """Each solver names, under its framework's name in any case, the module whose import loads

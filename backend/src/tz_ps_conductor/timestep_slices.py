@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from tz_ps_composer.errors import RefusedTimestep, TimestepsSliceRefusedError
+from tz_ps_conductor.errors import RefusedTimestep, TimestepsSliceRefusedError
 
 
 def build_kept_indices(timesteps: Sequence[str], keep: Sequence[str]) -> tuple[int, ...]:

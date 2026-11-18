@@ -10,7 +10,7 @@ import tz_ps_pypsa
 from tz_ps_models import ComponentModel
 from tz_ps_pypsa.models import Bus
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 
 class _ForeignComponent(ComponentModel):

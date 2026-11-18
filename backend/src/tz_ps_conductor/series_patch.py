@@ -38,9 +38,9 @@ from tz_ps_models import (
 )
 from tz_ps_ports import ObjectStore, StoredObject
 
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.errors import MalformedSeriesChangeError
-from tz_ps_composer.series_patch_lines import (
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.errors import MalformedSeriesChangeError
+from tz_ps_conductor.series_patch_lines import (
     SeriesLine,
     iterate_item_lines,
     iterate_series_lines,

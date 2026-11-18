@@ -38,7 +38,7 @@ from tz_ps_testing.solved_handover import write_solved_handover
 from tests.support import durable_calliope_child
 from tests.support.durable_child import ATTEMPTS, FRAMEWORK, RUN_ID, SENTINEL
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer.dependencies import build_object_store, get_warehouse
+from tz_ps_conductor.dependencies import build_object_store, get_warehouse
 
 _CHILD = Path(__file__).parent / "support" / "durable_child.py"
 _CALLIOPE_CHILD = Path(__file__).parent / "support" / "durable_calliope_child.py"

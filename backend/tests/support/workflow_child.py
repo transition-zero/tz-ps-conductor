@@ -37,9 +37,9 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
-from tz_ps_composer import dependencies
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 RUN_ID = "run_id.txt"
 SOLVES = "solves.log"

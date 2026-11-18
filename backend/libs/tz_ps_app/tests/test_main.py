@@ -33,7 +33,7 @@ from tz_ps_app.__main__ import (
 from tz_ps_ports import MeasuresWritten
 from uvicorn.config import STARTUP_FAILURE
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     DEFAULT_CONFIG_FILENAME,
     ENV_VAR,

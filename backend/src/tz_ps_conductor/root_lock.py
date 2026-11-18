@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from tz_ps_composer.errors import StorageRootInUseError
+from tz_ps_conductor.errors import StorageRootInUseError
 
 LOCK_FILENAME = "composer.lock"
 

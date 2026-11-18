@@ -22,8 +22,8 @@ from tests.support.durable_export_child import (
     build_durable_runtime,
 )
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import NetworkExports
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import NetworkExports
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     build_network_exports,
     clear_dependencies,

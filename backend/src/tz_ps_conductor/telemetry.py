@@ -39,12 +39,12 @@ from tz_ps_durable_runner import APP_NAME
 from tz_ps_models import Config
 from tz_ps_ports import build_log_context
 
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     TelemetryConfigConflictError,
     TelemetryProviderAlreadySetError,
 )
-from tz_ps_composer.logging_config import configure_log_export
-from tz_ps_composer.release import get_release
+from tz_ps_conductor.logging_config import configure_log_export
+from tz_ps_conductor.release import get_release
 
 # The proxy types the API hands out before any real provider is set (checked against
 # opentelemetry-api/-sdk 1.44.0). Two of the three live under a private module, so this

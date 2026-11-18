@@ -29,7 +29,7 @@ class ServerStartError(Exception):
 
 
 @dataclass(frozen=True)
-class ComposerServer:
+class ConductorServer:
     url: str
     pid: int
     storage: Mapping[str, str]
@@ -68,7 +68,7 @@ def _parse_listening_url(line: str) -> str | None:
 
 
 @contextmanager
-def start_server(storage: Mapping[str, str]) -> Iterator[ComposerServer]:
+def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
     """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
     stops it by closing its standard input, so it exits as the desktop app stops it."""
     process = subprocess.Popen(
@@ -93,7 +93,7 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ComposerServer]:
             raise ServerStartError(
                 f"tz-ps-conductor serve exited with {process.returncode}:\n{output.text}"
             )
-        yield ComposerServer(url=output.url, pid=process.pid, storage=storage)
+        yield ConductorServer(url=output.url, pid=process.pid, storage=storage)
     finally:
         _stop(process)
 
@@ -152,5 +152,5 @@ class OwnServers:
     def __init__(self, stack: ExitStack) -> None:
         self._stack = stack
 
-    def start(self, storage: Mapping[str, str]) -> ComposerServer:
+    def start(self, storage: Mapping[str, str]) -> ConductorServer:
         return self._stack.enter_context(start_server(storage))

@@ -8,7 +8,7 @@ from typing import Final, Literal, Union, get_args, get_origin
 from pydantic import BaseModel
 from tz_ps_models import NetworkRef
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow._step_definition import is_step_enum
 
 _SCALAR_TYPES: Final = frozenset({type(None), bool, int, float})

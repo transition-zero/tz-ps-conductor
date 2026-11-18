@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from tz_ps_composer.errors import FileTooLargeError
+from tz_ps_conductor.errors import FileTooLargeError
 
 IMPORT_STAGING_DIRECTORY = "imports"
 """Under the storage root, so in Docker an upload lands on the ``/data`` volume and not in

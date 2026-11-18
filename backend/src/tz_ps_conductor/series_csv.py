@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 from tz_ps_models import VersionId
 
-from tz_ps_composer.series_patch import _apply_limits
-from tz_ps_composer.series_read import NetworkSeriesRead
+from tz_ps_conductor.series_patch import _apply_limits
+from tz_ps_conductor.series_read import NetworkSeriesRead
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection

@@ -57,9 +57,9 @@ from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow.graph import NodeStatus
 
-from tz_ps_composer.capabilities import CapabilityReason
-from tz_ps_composer.measures_backfill import UnavailableMeasureReason
-from tz_ps_composer.release import ReleaseChannel
+from tz_ps_conductor.capabilities import CapabilityReason
+from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
+from tz_ps_conductor.release import ReleaseChannel
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"

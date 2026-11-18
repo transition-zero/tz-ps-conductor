@@ -29,13 +29,13 @@ from tz_ps_models import (
 )
 from tz_ps_ports import ImportExecutor, NetworkFileFormat, NetworkLoadError
 
-from tz_ps_composer.dependencies import get_network_file_formats
-from tz_ps_composer.errors import ImportFinishedError, UnsupportedImportFileError
-from tz_ps_composer.import_staging import ImportStagingSpace
-from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
-from tz_ps_composer.network import Network
-from tz_ps_composer.network_file_formats import get_importable_format
-from tz_ps_composer.project import Project, ProjectFactory, run_in_project
+from tz_ps_conductor.dependencies import get_network_file_formats
+from tz_ps_conductor.errors import ImportFinishedError, UnsupportedImportFileError
+from tz_ps_conductor.import_staging import ImportStagingSpace
+from tz_ps_conductor.logging_config import NetworkFileWarningHandler, add_log_handler
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.network_file_formats import get_importable_format
+from tz_ps_conductor.project import Project, ProjectFactory, run_in_project
 
 logger = logging.getLogger(__name__)
 

@@ -8,7 +8,7 @@ const BACKEND = resolve(import.meta.dirname, "../../../backend");
 const READY_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 10_000;
 
-export interface ComposerServer {
+export interface ConductorServer {
 	url: string;
 	root: string;
 	// The server's TZ_PS_COMPOSER_CONFIG, for a second process on its storage.
@@ -70,7 +70,7 @@ async function waitUntilReady(
 
 // Runs the venv's console script without syncing: a `uv run` that syncs would
 // strip the dev group, and pre-commit with it, from the main checkout's venv.
-export async function startServer(): Promise<ComposerServer> {
+export async function startServer(): Promise<ConductorServer> {
 	const root = await mkdtemp(join(tmpdir(), "tz-ps-e2e-"));
 	const port = await freePort();
 	const url = `http://127.0.0.1:${port}/`;

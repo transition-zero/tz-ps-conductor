@@ -22,8 +22,8 @@ from tz_ps_models.snapshot_weightings import (
     normalise_snapshot_weightings,
 )
 
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.series_patch import SeriesItem
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.series_patch import SeriesItem
 
 _IDENTITY_KEYS = frozenset({"name", "component_type"})
 _SUMMARISED_VALUES = 5

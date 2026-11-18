@@ -85,7 +85,7 @@ if (mode === "long-traceback") {
 		[
 			"Traceback (most recent call last):",
 			...frames(200),
-			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
+			"tz_ps_conductor.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
 			...frames(400),
 			"2026-10-28 15:21:06,097 ERROR uvicorn.error Application startup failed. Exiting.",
 			"",
@@ -114,7 +114,7 @@ if (
 			"",
 			"Traceback (most recent call last):",
 			'  File "dependencies.py", line 179, in get_config',
-			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
+			"tz_ps_conductor.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
 			"solve_memory_fraction",
 			"  Input should be less than or equal to 0.95 [type=less_than_equal, input_value=2, input_type=int]",
 			"    For further information visit https://errors.pydantic.dev/2.14/v/less_than_equal",

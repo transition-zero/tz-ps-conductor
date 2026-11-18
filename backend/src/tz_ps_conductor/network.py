@@ -79,14 +79,14 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import Runner, SolveRun
 
-from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.component_handle import ComponentHandle, build_refusal_error
+from tz_ps_conductor.dependencies import (
     get_config,
     get_network_file_formats,
     get_object_store,
     get_runner,
 )
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
     DuplicateComponentError,
@@ -95,19 +95,19 @@ from tz_ps_composer.errors import (
     NetworkNotSolvedError,
     TimestepsHaveSeriesError,
 )
-from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
-from tz_ps_composer.network_file_formats import (
+from tz_ps_conductor.logging_config import NetworkFileWarningHandler, add_log_handler
+from tz_ps_conductor.network_file_formats import (
     get_importable_format,
     get_network_file_reader,
     validate_framework_has_a_reader,
 )
-from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
-from tz_ps_composer.timestep_slices import build_kept_indices
+from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_conductor.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
     import pandas as pd
 
-    from tz_ps_composer.project import Project, ProjectFactory
+    from tz_ps_conductor.project import Project, ProjectFactory
 
 logger = logging.getLogger(__name__)
 
@@ -373,7 +373,7 @@ class Network:
         before it is stored, so a problem ``validate`` reports raises
         InvalidNetworkValuesError.
         """
-        from tz_ps_composer.project import Project, run_in_project
+        from tz_ps_conductor.project import Project, run_in_project
 
         self.validate()
         return run_in_project(
@@ -549,7 +549,7 @@ class Network:
     @property
     def project(self) -> Project:
         """The project this network belongs to."""
-        from tz_ps_composer.project import Project  # local import: project.py
+        from tz_ps_conductor.project import Project  # local import: project.py
 
         # imports Network at module level, so importing Project here (rather
         # than at the top of this file) avoids a circular import.
@@ -1378,7 +1378,7 @@ class Network:
         A solve that changed nothing must store nothing, or a replayed
         ``idempotency_key`` would meet a second version and read as another request.
         """
-        from tz_ps_composer.project import Project
+        from tz_ps_conductor.project import Project
 
         projects = self._projects or Project.build_default_factory()
         name = self.project_name or UNFILED_PROJECT

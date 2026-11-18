@@ -14,7 +14,7 @@ from collections.abc import Iterable, Iterator
 
 from tz_ps_models import NetworkKey
 
-from tz_ps_composer.errors import MalformedSeriesChangeError
+from tz_ps_conductor.errors import MalformedSeriesChangeError
 
 SeriesLine = tuple[bytes, bytes, bytes]
 """One line in three parts, written one after another, so a series is never copied into

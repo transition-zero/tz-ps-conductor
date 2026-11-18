@@ -13,9 +13,9 @@ from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_mode
 from tz_ps_models import NetworkModel
 from tz_ps_testing.paths import BACKEND
 
-from tz_ps_composer.dependencies import clear_dependencies
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import clear_dependencies
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 

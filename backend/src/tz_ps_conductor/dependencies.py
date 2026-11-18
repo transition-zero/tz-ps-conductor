@@ -58,31 +58,31 @@ from tz_ps_runner import (
     discard_left_solve_directories,
 )
 
-from tz_ps_composer.capabilities import (
+from tz_ps_conductor.capabilities import (
     Capabilities,
     CapabilityReason,
     build_network_files,
     build_network_history,
     build_run_measures,
 )
-from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
-from tz_ps_composer.durability import (
+from tz_ps_conductor.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
+from tz_ps_conductor.durability import (
     DurableRunnerDependencies,
     start_durable_runner,
     stop_durable_runner,
 )
-from tz_ps_composer.errors import InvalidConfigError
-from tz_ps_composer.export_space import ExportSpace
-from tz_ps_composer.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
-from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
-from tz_ps_composer.network_file_formats import discover_network_file_formats
-from tz_ps_composer.root_lock import RootLock
-from tz_ps_composer.series_patch import SeriesStagingSpace
-from tz_ps_composer.telemetry import stop_telemetry
-from tz_ps_composer.visible_memory import read_visible_memory_bytes
+from tz_ps_conductor.errors import InvalidConfigError
+from tz_ps_conductor.export_space import ExportSpace
+from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
+from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
+from tz_ps_conductor.network_file_formats import discover_network_file_formats
+from tz_ps_conductor.root_lock import RootLock
+from tz_ps_conductor.series_patch import SeriesStagingSpace
+from tz_ps_conductor.telemetry import stop_telemetry
+from tz_ps_conductor.visible_memory import read_visible_memory_bytes
 
 if TYPE_CHECKING:
-    from tz_ps_composer.network_exports import NetworkExports
+    from tz_ps_conductor.network_exports import NetworkExports
 
 logger = logging.getLogger(__name__)
 
@@ -416,8 +416,8 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
 
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
     # Imported here because both modules import this one.
-    from tz_ps_composer.export_process import build_prepared_export
-    from tz_ps_composer.solve_process import build_prepared_measures, build_prepared_solve
+    from tz_ps_conductor.export_process import build_prepared_export
+    from tz_ps_conductor.solve_process import build_prepared_measures, build_prepared_solve
 
     return SolveProcessSettings(
         build_prepared_solve=functools.partial(build_prepared_solve, storage),
@@ -478,8 +478,8 @@ def _find_scheduled_jobs() -> ScheduledJobs | None:
 
 def _build_import_steps() -> ImportSteps:
     # Imported here because project.py, which NetworkImports builds on, imports this module.
-    from tz_ps_composer.network_imports import NetworkImports
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.network_imports import NetworkImports
+    from tz_ps_conductor.project import Project
 
     store = get_import_store()
     return NetworkImports(
@@ -492,8 +492,8 @@ def _build_import_steps() -> ImportSteps:
 
 def build_network_exports(executor: ExportExecutor) -> NetworkExports:
     # Imported here because project.py, which NetworkExports builds on, imports this module.
-    from tz_ps_composer.network_exports import NetworkExports
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.network_exports import NetworkExports
+    from tz_ps_conductor.project import Project
 
     return NetworkExports(
         projects=Project.build_factory(get_warehouse(), get_series_staging_space()),

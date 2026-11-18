@@ -27,11 +27,11 @@ from tz_ps_models.values import (
     validate_written_breakpoints,
 )
 
-from tz_ps_composer.errors import ComponentNotFoundError
-from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_conductor.errors import ComponentNotFoundError
+from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 
 if TYPE_CHECKING:
-    from tz_ps_composer.network import Network
+    from tz_ps_conductor.network import Network
 
 
 _ComponentT_co = TypeVar("_ComponentT_co", bound=ComponentModel, covariant=True)

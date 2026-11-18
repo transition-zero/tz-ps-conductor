@@ -21,8 +21,8 @@ dependencies = [
     "pyyaml>=6",
 ]
 
-# Advertised rather than imported: the composer must name no framework package, which
-# the `composer does not know about frameworks` import contract enforces.
+# Advertised rather than imported: the conductor must name no framework package, which
+# the `conductor does not know about frameworks` import contract enforces.
 [project.entry-points."tz_ps_conductor.network_file_formats"]
 calliope-netcdf = "tz_ps_files_calliope:CalliopeNetCDF"
 calliope-yaml = "tz_ps_files_calliope:CalliopeYaml"

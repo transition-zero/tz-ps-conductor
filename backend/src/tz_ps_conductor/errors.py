@@ -12,34 +12,34 @@ if TYPE_CHECKING:
     from tz_ps_models.errors import AttributeFailure
 
 
-class ComposerError(ValueError): ...
+class ConductorError(ValueError): ...
 
 
-class InvalidConfigError(ComposerError): ...
+class InvalidConfigError(ConductorError): ...
 
 
-class InvalidComponentAttributesError(ComposerError):
+class InvalidComponentAttributesError(ConductorError):
     def __init__(self, message: str, failures: tuple[AttributeFailure, ...] = ()) -> None:
         super().__init__(message)
         self.failures = failures
 
 
-class DuplicateComponentError(ComposerError): ...
+class DuplicateComponentError(ConductorError): ...
 
 
-class TelemetryProviderAlreadySetError(ComposerError): ...
+class TelemetryProviderAlreadySetError(ConductorError): ...
 
 
-class TelemetryConfigConflictError(ComposerError): ...
+class TelemetryConfigConflictError(ConductorError): ...
 
 
-class ComponentNotFoundError(ComposerError): ...
+class ComponentNotFoundError(ConductorError): ...
 
 
-class SeriesNotFoundError(ComposerError): ...
+class SeriesNotFoundError(ConductorError): ...
 
 
-class SeriesValuesNotReadError(ComposerError):
+class SeriesValuesNotReadError(ConductorError):
     """Raised when a network read without its series' values is asked for one, or for a save
     that would need one."""
 
@@ -47,7 +47,7 @@ class SeriesValuesNotReadError(ComposerError):
 _SERIES_NAMED_IN_A_MESSAGE = 5
 
 
-class TimestepsHaveSeriesError(ComposerError):
+class TimestepsHaveSeriesError(ConductorError):
     """``series`` holds every input series in the way, so a caller can count them; the
     message names only the first few."""
 
@@ -72,7 +72,7 @@ class RefusedTimestep(NamedTuple):
     reason: str
 
 
-class TimestepsSliceRefusedError(ComposerError):
+class TimestepsSliceRefusedError(ConductorError):
     def __init__(self, refused: tuple[RefusedTimestep, ...]) -> None:
         super().__init__(
             "the timesteps cannot be sliced: " + "; ".join(label.reason for label in refused)
@@ -80,7 +80,7 @@ class TimestepsSliceRefusedError(ComposerError):
         self.refused = refused
 
 
-class ComponentHasReferrersError(ComposerError):
+class ComponentHasReferrersError(ConductorError):
     def __init__(self, component: ComponentKey, referrers: tuple[Referrer, ...]) -> None:
         super().__init__(
             f"{component.component_type} {component.name!r} is still required by "
@@ -90,10 +90,10 @@ class ComponentHasReferrersError(ComposerError):
         self.referrers = referrers
 
 
-class ProjectMismatchError(ComposerError): ...
+class ProjectMismatchError(ConductorError): ...
 
 
-class MalformedSeriesChangeError(ComposerError):
+class MalformedSeriesChangeError(ConductorError):
     def __init__(self, key: NetworkKey, reason: str) -> None:
         super().__init__(
             f"the series change for project {key.project!r}, name {key.name!r} cannot be "
@@ -102,7 +102,7 @@ class MalformedSeriesChangeError(ComposerError):
         self.key = key
 
 
-class NetworkNotSolvedError(ComposerError):
+class NetworkNotSolvedError(ConductorError):
     """No version of this network holds the results that were asked for.
 
     ``summary`` is the sentence alone, for a caller that must not repeat the Python-only
@@ -117,7 +117,7 @@ class NetworkNotSolvedError(ComposerError):
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
 
 
-class NetworkNotSavedError(ComposerError):
+class NetworkNotSavedError(ConductorError):
     def __init__(self, project: str, name: str) -> None:
         super().__init__(
             f"network {name!r} in project {project!r} has never been saved, so it holds no "
@@ -127,7 +127,7 @@ class NetworkNotSavedError(ComposerError):
         self.name = name
 
 
-class UnsupportedImportFileError(ComposerError):
+class UnsupportedImportFileError(ConductorError):
     """An uploaded file whose name does not end as the format it names does.
     ``file_name`` is the name the client sent."""
 
@@ -137,13 +137,13 @@ class UnsupportedImportFileError(ComposerError):
         self.file_extension = file_extension
 
 
-class UnknownFileFormatError(ComposerError):
+class UnknownFileFormatError(ConductorError):
     def __init__(self, file_format: str) -> None:
         super().__init__(f"this server cannot import network files in the format {file_format!r}")
         self.file_format = file_format
 
 
-class UnknownExportFormatError(ComposerError):
+class UnknownExportFormatError(ConductorError):
     """Published under the problem slug of ``UnknownFileFormatError``."""
 
     def __init__(self, file_format: str, framework: str) -> None:
@@ -154,21 +154,21 @@ class UnknownExportFormatError(ComposerError):
         self.framework = framework
 
 
-class ExportNotSucceededError(ComposerError):
+class ExportNotSucceededError(ConductorError):
     def __init__(self, export_id: str, status: str) -> None:
         super().__init__(f"export {export_id!r} is {status}, so it has no file")
         self.export_id = export_id
         self.status = status
 
 
-class ExportFinishedError(ComposerError):
+class ExportFinishedError(ConductorError):
     def __init__(self, export_id: str, reason: str) -> None:
         super().__init__(f"export {export_id!r} cannot be cancelled: {reason}")
         self.export_id = export_id
         self.reason = reason
 
 
-class ExportFileGoneError(ComposerError):
+class ExportFileGoneError(ConductorError):
     def __init__(self, export_id: str) -> None:
         super().__init__(
             f"the file of export {export_id!r} is gone: a download or a restart of the server "
@@ -177,20 +177,20 @@ class ExportFileGoneError(ComposerError):
         self.export_id = export_id
 
 
-class FileTooLargeError(ComposerError):
+class FileTooLargeError(ConductorError):
     def __init__(self, max_bytes: int) -> None:
         super().__init__(f"the file is larger than the {max_bytes} bytes an import takes")
         self.max_bytes = max_bytes
 
 
-class ImportFinishedError(ComposerError):
+class ImportFinishedError(ConductorError):
     def __init__(self, import_id: str, reason: str) -> None:
         super().__init__(f"import {import_id!r} cannot be cancelled: {reason}")
         self.import_id = import_id
         self.reason = reason
 
 
-class StorageRootInUseError(ComposerError):
+class StorageRootInUseError(ConductorError):
     def __init__(self, root: Path) -> None:
         super().__init__(
             f"Conductor is already running on the storage root {root}; stop that "
@@ -199,7 +199,7 @@ class StorageRootInUseError(ComposerError):
         self.root = root
 
 
-class MeasuresNotWorkedOutError(ComposerError):
+class MeasuresNotWorkedOutError(ConductorError):
     def __init__(self, framework: str) -> None:
         super().__init__(f"the {framework} solver cannot work out the measures of a run")
         self.framework = framework

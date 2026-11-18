@@ -60,9 +60,9 @@ from tz_ps_models import NetworkModel, ProjectModel
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 from tz_ps_testing.rss_growth import PeakRssSampler
 
-from tz_ps_composer.dependencies import get_network_file_formats
-from tz_ps_composer.network import Network
-from tz_ps_composer.network_file_formats import get_network_file_reader
+from tz_ps_conductor.dependencies import get_network_file_formats
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.network_file_formats import get_network_file_reader
 
 _FRAMEWORK = "pypsa"
 _FORMAT = "pypsa-netcdf"

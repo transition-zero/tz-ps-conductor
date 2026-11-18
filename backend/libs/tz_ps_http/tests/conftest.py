@@ -9,7 +9,7 @@ from tz_ps_http.app import build_app
 from tz_ps_http.routes import get_runner_dependency, get_warehouse_dependency
 from tz_ps_runner import Runner
 
-from tz_ps_composer.dependencies import clear_dependencies, get_warehouse
+from tz_ps_conductor.dependencies import clear_dependencies, get_warehouse
 
 
 @pytest.fixture

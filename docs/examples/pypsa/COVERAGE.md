@@ -1,6 +1,6 @@
 # PyPSA capability coverage
 
-This report shows how much of PyPSA `tz_ps_composer` covers. It ports PyPSA's own example
+This report shows how much of PyPSA `tz_ps_conductor` covers. It ports PyPSA's own example
 models, solves each one, and compares the answer with PyPSA's. It lists what Conductor
 cannot express or answers differently (the gaps), and what works without change. Each gap
 below is asserted in a notebook in this directory.
@@ -55,7 +55,7 @@ examples.
 
 ## How each notebook works
 
-Each notebook builds the upstream model through `tz_ps_composer` alone, with no PyPSA
+Each notebook builds the upstream model through `tz_ps_conductor` alone, with no PyPSA
 import, then solves it. It then builds the same model directly in PyPSA and compares the
 objective, the capacities and the time series the example is about. Data comes from
 committed fixtures under `backend/tests/fixtures/pypsa_examples/`, so the notebooks run

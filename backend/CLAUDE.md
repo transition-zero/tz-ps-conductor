@@ -13,7 +13,7 @@ backend/
   Makefile                # common tasks (see below)
   alembic.ini             # exists for `alembic revision`; nothing reads it at runtime
   src/
-    tz_ps_composer/       # the application package (import as `tz_ps_composer`)
+    tz_ps_conductor/      # the application package (import as `tz_ps_conductor`)
   libs/                   # the workspace members, one package each (tz_ps_models, …)
   tests/                  # pytest suite; shared fixtures live in tests/conftest.py
   ci_scripts/             # dev/CI scripts (e.g. maintainability_report.py)
@@ -44,7 +44,7 @@ stays here.
 - `libs/tz_ps_pypsa/CLAUDE.md`: registry tokens, the whitespace strip on import.
 - `libs/tz_ps_local_objectstore/CLAUDE.md`: discarding an absent key.
 - `libs/tz_ps_solver_support/CLAUDE.md`: no `PIVOT` in `read_wide_frames`.
-- `src/CLAUDE.md` (`tz_ps_composer`): the component handle's dry run, the by-name
+- `src/CLAUDE.md` (`tz_ps_conductor`): the component handle's dry run, the by-name
   `Project`/`Network` shape.
 
 ## Commands
@@ -212,7 +212,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `UndeclaredComponentWarning`; building one is refused. A test that needs a framework
   name no package owns uses the `register_stub_framework` fixture in `tests/conftest.py`.
 - **Every registry read discovers first.** `tz_ps_models` loads no entry points, so
-  importing `tz_ps_composer.dependencies` installs discovery through
+  importing `tz_ps_conductor.dependencies` installs discovery through
   `Framework.set_discovery`. The first registry read in a process therefore configures
   logging from the config, and the package loggers stop propagating: a notebook's own
   handlers stop receiving their records. In the test process the autouse
@@ -229,8 +229,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   depending on that package, never by re-export through a consumer. The storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`) live in `tz_ps_datawarehouse`
   beside their adapters.
-- **Only `tz_ps_composer.telemetry` configures the OpenTelemetry SDK.** A package below the
-  composer that emits telemetry takes its tracer, meter or logger from `opentelemetry-api`
+- **Only `tz_ps_conductor.telemetry` configures the OpenTelemetry SDK.** A package below the
+  conductor that emits telemetry takes its tracer, meter or logger from `opentelemetry-api`
   (`trace.get_tracer(__name__)`) and declares `opentelemetry-api` in its own
   `pyproject.toml`.
 - **A plain domain model lives in `tz_ps_models`, not in the consumer that first needs
@@ -240,7 +240,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
 ### Reaching a dependency
 
-- **`src/tz_ps_composer/dependencies.py` is the composition root.** Everything shared is
+- **`src/tz_ps_conductor/dependencies.py` is the composition root.** Everything shared is
   built there by a `build_x()` and handed out by a `get_x()`, never held as a module-level
   instance (the naming exception is recorded under **The exceptions to every rule
   above**). A `get_x()` memoises its object once per process, except
@@ -276,7 +276,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **One JSON document, one top-level key per package.** A package subclasses `Config`
   (tz_ps_models), declares the `key` it is read from, and reads it with
   `get_config(MyConfig)`. A key no package claims is silently ignored, so a retired key is
-  refused by name, as the composer refuses `warehouse`.
+  refused by name, as the conductor refuses `warehouse`.
 - **No environment variable overrides a key,** except `TZ_PS_COMPOSER_CHECK_RELEASES` over
   `updates.check_releases`. The OpenTelemetry SDK's own `OTEL_*` variables stay live, so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
@@ -306,8 +306,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 ### Errors
 
 - **Each package raises its own typed errors, never a bare `ValueError`,** so a
-  transport can map them. The composer's live in `src/tz_ps_composer/errors.py` under
-  `ComposerError`, and `tz_ps_models`' in `libs/tz_ps_models/src/tz_ps_models/errors.py`
+  transport can map them. The conductor's live in `src/tz_ps_conductor/errors.py` under
+  `ConductorError`, and `tz_ps_models`' in `libs/tz_ps_models/src/tz_ps_models/errors.py`
   under `ModelsError`. An exception travels with the contract that documents it as raised
   (`tz_ps_ports` for a plug-in seam, `tz_ps_datawarehouse` for a storage contract);
   otherwise it stays in the library that raises it. How to name one is under **Naming →
@@ -378,7 +378,7 @@ section keeps only what none of them states.
 - **`GET /capabilities` answers from the running server, never from the config.**
   `dependencies.build_capabilities()` reads the warehouse the server opened
   (`NetworkWarehouse.keeps_history`), since the server may fall back from what the config
-  names. The types live in `backend/src/tz_ps_composer/capabilities.py`, not in
+  names. The types live in `backend/src/tz_ps_conductor/capabilities.py`, not in
   `tz_ps_models`, because they describe the server, not the domain. Each capability is
   `{is_available, reason, detail}`, and may carry the list of choices it offers: a new
   `CapabilityReason` is a contract change, and `detail` may be reworded. The route answers an `ETag`, a digest of the body, and
@@ -745,10 +745,11 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   announces.** `discover_step_modules` reads the entry points once per process and imports
   nothing, and `discover_steps` imports those modules and no other. Before it imports any
   module, the parser refuses a line `from M import ...` unless an entry point announces `M`,
-  or `M` is `tz_ps_models` (`NetworkRef`), `tz_ps_composer` (`Network`) or `tz_ps_workflow`
-  (`Finished`, `LoopResult`, `NextPass`, `OnLimit`, `loop_until`). From an announced module
-  it takes a step that the module defines, or a class that the module holds. A run refuses a
-  step of any other module with `UnknownStepError`, so the two refuse the same modules.
+  or `M` is `tz_ps_models` (`NetworkRef`), `tz_ps_conductor` or `tz_ps_composer` (`Network`) or
+  `tz_ps_workflow` (`Finished`, `LoopResult`, `NextPass`, `OnLimit`, `loop_until`). From an
+  announced module it takes a step that the module defines, or a class that the module
+  holds. A run refuses a step of any other module with `UnknownStepError`, so the two
+  refuse the same modules.
 
 ### Network file imports
 
@@ -756,7 +757,7 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
 
 - **An import is a durable job of its own, not a run,** with its own port
   (`ImportExecutor` in `tz_ps_ports`), store (`ImportStore`) and workflow
-  (`import_durably`). `NetworkImports` (`tz_ps_composer.network_imports`) holds the
+  (`import_durably`). `NetworkImports` (`tz_ps_conductor.network_imports`) holds the
   steps; the docstrings of `ImportSteps`, `ImportStore` and
   `tz_ps_durable_runner.sweep` state the rest.
 - **No sweep removes a staged file whose request was never recorded** (a process killed
@@ -788,10 +789,10 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
 
 - **An export is a durable job of its own,** with its own port (`ExportExecutor`), store
   (`ExportStore`) and workflow (`export_durably`). `NetworkExports`
-  (`tz_ps_composer.network_exports`) holds the steps. The write step puts the version into
+  (`tz_ps_conductor.network_exports`) holds the steps. The write step puts the version into
   an input handover under `exports/<id>/` (`ExportSpace`) and runs the format's writer in a
   solve-sized process (`tz_ps_runner.LocalProcessExporter`, prepared by
-  `tz_ps_composer.export_process`), so the API process never imports a framework's library.
+  `tz_ps_conductor.export_process`), so the API process never imports a framework's library.
 - **An export's objects are deleted by an action, never by a clock:** its input when the
   outcome is recorded, and every object of each ended export by the start-up sweep
   (`discard_ended_export_objects`), which runs before the durable runtime starts.
@@ -1051,7 +1052,7 @@ rule above**.
 
 ### An object read and a record read
 
-On `tz_ps_composer`'s Python API, the plain name answers the object a caller acts on, and
+On `tz_ps_conductor`'s Python API, the plain name answers the object a caller acts on, and
 the name that carries `_record` answers the stored value without building the object's
 model. `list_projects()` answers `Project`s and `list_project_records()` answers
 `ProjectRecord`s; `get(name)` and `get_project_record(name)` are the same pair. A
@@ -1063,7 +1064,7 @@ read a model, which has no record form. A route that acts builds its body from t
 the object holds after the action, such as `Project.record`, and does not read again. A
 `Network` holds no record, so `create_network` reads `get_network_record` after its save.
 
-The rule stops at the composer. The warehouse ports keep one set of methods under plain
+The rule stops at the conductor. The warehouse ports keep one set of methods under plain
 names that answer records or summaries (`ProjectWarehouse.get`, `.list`,
 `NetworkWarehouse.get_record`, `.list_summaries`), and must not gain object/record pairs.
 

@@ -165,7 +165,7 @@ shape of another response or from the config.
   change.
   `detail` is a sentence a page may show, chiefly as the remedy, and may be reworded; the
   page writes its own context around it.
-- **The capability types live in `backend/src/tz_ps_composer/capabilities.py`,** not in
+- **The capability types live in `backend/src/tz_ps_conductor/capabilities.py`,** not in
   `tz_ps_models`: they describe the server, not the domain.
 
 ## Decisions
