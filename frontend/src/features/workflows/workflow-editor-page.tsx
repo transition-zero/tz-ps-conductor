@@ -62,6 +62,7 @@ import { WorkflowNodePanel } from "./workflow-node-panel";
 import { runNodesQueryOptions } from "./workflow-run-statuses";
 import { SaveWorkflowButton } from "./workflow-save";
 import { WorkflowVariablesPanel } from "./workflow-variables-panel";
+import { WorkflowVersionsDialog } from "./workflow-versions-dialog";
 
 // The draft of a workflow the project does not store yet.
 export const NEW_WORKFLOW = "new";
@@ -93,6 +94,7 @@ export function WorkflowEditorPage({
 	// another version only when the two are known to match.
 	const [started, setStarted] = useState<WorkflowRun | undefined>(undefined);
 	const [isRunOpen, setRunOpen] = useState(false);
+	const [isVersionsOpen, setVersionsOpen] = useState(false);
 	const stored = useQuery({
 		...storedWorkflowQueryOptions(project, name),
 		enabled: isStored,
@@ -191,9 +193,14 @@ export function WorkflowEditorPage({
 				<PageHeaderActions>
 					{runRead.data !== undefined && <EditorRunStatus run={runRead.data} />}
 					{isStored && (
-						<Button variant="outline" onClick={() => setRunOpen(true)}>
-							Run
-						</Button>
+						<>
+							<Button variant="outline" onClick={() => setVersionsOpen(true)}>
+								Versions
+							</Button>
+							<Button variant="outline" onClick={() => setRunOpen(true)}>
+								Run
+							</Button>
+						</>
 					)}
 					<SaveWorkflowButton
 						isChanged={isChanged(draft.workflow, stored.data?.workflow)}
@@ -206,6 +213,16 @@ export function WorkflowEditorPage({
 				</PageHeaderActions>
 			</PageHeader>
 			<PageBody className="lg:overflow-hidden">
+				{isStored && (
+					<WorkflowVersionsDialog
+						project={project}
+						name={name}
+						currentVersionId={currentVersionId}
+						open={isVersionsOpen}
+						onOpenChange={setVersionsOpen}
+						onRestored={(restored) => keepSaved(restored)}
+					/>
+				)}
 				{isStored && (
 					<RunWorkflowDialog
 						project={project}

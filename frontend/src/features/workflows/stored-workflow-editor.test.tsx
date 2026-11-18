@@ -4,6 +4,8 @@ import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/r
 import {
 	getCheckWorkflowMockHandler,
 	getGetWorkflowMockHandler,
+	getListWorkflowVersionsMockHandler,
+	getRestoreWorkflowVersionMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
 import { delay, HttpResponse, http } from "msw";
@@ -11,6 +13,7 @@ import { expect, test } from "vitest";
 import {
 	project,
 	storedWorkflow,
+	storedWorkflowVersion,
 	workflowRun,
 	workflowStepDescription,
 	workflowStepPage,
@@ -1025,4 +1028,34 @@ test("the stop-after list leaves out a step the draft holds and the save does no
 			.getAllByRole("option")
 			.map((option) => option.textContent),
 	).toEqual(["The whole workflow", "solve"]);
+});
+
+test("the versions of a stored workflow are listed, and one restores", async () => {
+	// Arrange
+	let restored: string | null = null;
+	await openStored(
+		getListWorkflowVersionsMockHandler({
+			items: [
+				storedWorkflowVersion("v6", 1, "first"),
+				storedWorkflowVersion("v7", 2, "second"),
+			],
+		}),
+		getRestoreWorkflowVersionMockHandler(async ({ params }) => {
+			restored = String(params.versionId);
+			return storedWorkflow("raise-gas", "v8", FORM);
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Versions" }),
+	);
+	const dialog = await screen.findByRole("dialog");
+
+	// Act
+	await within(dialog).findByText("2. second");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Restore" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(restored).toBe("v6"));
 });
