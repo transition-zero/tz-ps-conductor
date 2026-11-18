@@ -1,7 +1,9 @@
 import {
 	closeSync,
 	cpSync,
+	lstatSync,
 	mkdirSync,
+	mkdtempSync,
 	openSync,
 	readdirSync,
 	readlinkSync,
@@ -76,9 +78,6 @@ export async function copyOldUserData(
 				);
 			},
 		});
-		try {
-			rmdirSync(userData);
-		} catch {}
 		await renameIntoPlace(partial, userData);
 	} catch (error) {
 		rmSync(partial, { recursive: true, force: true });
@@ -117,6 +116,7 @@ async function renameIntoPlace(from: string, to: string): Promise<void> {
 	const deadline = Date.now() + RENAME_RETRY_MS;
 	for (;;) {
 		try {
+			removeIfEmpty(to);
 			renameSync(from, to);
 			return;
 		} catch (error) {
@@ -129,9 +129,22 @@ async function renameIntoPlace(from: string, to: string): Promise<void> {
 	}
 }
 
+/** A folder that is not empty is left for the rename to refuse. */
+function removeIfEmpty(folder: string): void {
+	try {
+		rmdirSync(folder);
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST") {
+			throw error;
+		}
+	}
+}
+
+/** Folders named `<prefix><pid>…` whose process has stopped. */
 function removeAbandonedCopies(parent: string, prefix: string): void {
 	for (const name of entries(parent) ?? []) {
-		const pid = Number(name.slice(prefix.length));
+		const pid = Number.parseInt(name.slice(prefix.length), 10);
 		if (name.startsWith(prefix) && !(Number.isInteger(pid) && isAlive(pid))) {
 			rmSync(path.join(parent, name), { recursive: true, force: true });
 		}
@@ -166,21 +179,33 @@ async function isOldAppRunning(old: string): Promise<boolean> {
 	const link = path.join(old, "SingletonSocket");
 	let socket: string;
 	try {
+		lstatSync(path.join(old, "SingletonLock"));
 		// The link's short target, since a socket path has a length limit of about 100.
 		socket = path.resolve(old, readlinkSync(link));
-	} catch {
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT") {
+			return false;
+		}
+		if (code !== "EINVAL") {
+			return true;
+		}
 		socket = link;
 	}
+	// Only a socket that is gone or refuses shows the lock is stale; anything else, a
+	// timeout included, may be a live app.
 	return await new Promise<boolean>((resolve) => {
 		const connection = createConnection(socket);
 		connection.once("connect", () => {
 			connection.destroy();
 			resolve(true);
 		});
-		connection.once("error", () => resolve(false));
+		connection.once("error", (error: NodeJS.ErrnoException) =>
+			resolve(error.code !== "ECONNREFUSED" && error.code !== "ENOENT"),
+		);
 		connection.setTimeout(1_000, () => {
 			connection.destroy();
-			resolve(false);
+			resolve(true);
 		});
 	});
 }
@@ -192,4 +217,13 @@ function isAlive(pid: number): boolean {
 	} catch (error) {
 		return (error as NodeJS.ErrnoException).code === "EPERM";
 	}
+}
+
+/** A folder in `temp` for a launch that stops before it starts, so Chromium's profile
+ * files stay out of `userData`. Those of launches that have stopped are removed, since
+ * Windows cannot remove one while its app is quitting. */
+export function throwawayUserData(temp: string): string {
+	const prefix = "tz-ps-conductor-refused-";
+	removeAbandonedCopies(temp, prefix);
+	return mkdtempSync(path.join(temp, `${prefix}${process.pid}-`));
 }

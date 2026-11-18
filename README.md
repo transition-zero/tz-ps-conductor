@@ -171,7 +171,7 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.Ap
 the old app before you first open Conductor: on that first launch Conductor copies the old
 app's settings, port and browser storage, so your remembered columns and unsaved drafts
 carry over, and it asks you to quit the old app if it is still open. On Windows the new
-installer, or the update, replaces the old app. On Linux an update from within the app
+installer replaces the old app. On Linux an update from within the app
 replaces the AppImage; an AppImage you download yourself sits beside the old one. On
 macOS `Conductor.app` installs beside `TZ Power System Composer.app`: once Conductor has
 opened and shows your data, delete `TZ Power System Composer.app` from Applications.

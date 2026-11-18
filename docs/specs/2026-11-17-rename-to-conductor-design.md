@@ -121,3 +121,9 @@ little. Where a break would lose a user's data, the design migrates it.
 | Drafts saved in the `composer` database are offered after the rename, and the old database is emptied and closed to old builds | Frontend tests: a seeded old database at versions 1–3 with both stores; an old tab open during the migration; two new tabs migrating at once; a copy that aborts part way; the e2e draft journey |
 | Remembered columns and costs survive the first load after the rename | A frontend test that seeds `composer.*` keys and reads them through the column chooser and the cost calculator |
 | No `composer` remains outside the allowed places | A grep check in CI, added by the last rung, listing what may keep the old name: `docs/specs/`; the `composer.draft.*` read; the read-old aliases and their test fixtures; the old lock file (decision 10); the old drafts database (decision 14); the old userData and root folder names the migrations read; and the repository URLs and Pages path, until the repository is renamed |
+
+## Left for later
+
+- **The Windows update from a running old app.** Sub-issue 6 (#2227) proves that the new
+  installer replaces the old app, but no test runs electron-updater in an old build and
+  installs the renamed one through it.

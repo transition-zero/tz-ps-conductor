@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { availableParallelism, homedir, tmpdir, totalmem } from "node:os";
 import path from "node:path";
 import {
@@ -43,6 +43,7 @@ import {
 	copyOldUserData,
 	OLD_USER_DATA_FOLDER,
 	skipOldUserData,
+	throwawayUserData,
 	USER_DATA_FOLDER,
 	type UserDataCopy,
 } from "./user-data.ts";
@@ -100,15 +101,14 @@ if (copy === "old-app-running") {
 
 /** Chromium writes its profile into userData once ready, and a folder that is not empty
  * would never be copied into, so this launch writes to a throwaway folder. `startFresh`,
- * when given, is offered as a choice, and the app relaunches after it. */
+ * when given, is offered as a choice, and the app relaunches after it. Windows may keep
+ * the folder at quit; the next stopped launch removes it. */
 function stopBeforeStart(
 	message: string,
 	detail?: string,
 	startFresh?: () => void,
 ): void {
-	const throwaway = mkdtempSync(
-		path.join(tmpdir(), "tz-ps-conductor-refused-"),
-	);
+	const throwaway = throwawayUserData(tmpdir());
 	app.setPath("userData", throwaway);
 	app.on("quit", () => {
 		try {

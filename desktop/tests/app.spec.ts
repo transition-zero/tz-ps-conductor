@@ -143,8 +143,9 @@ function environment(
 	return { ...env, ...extra };
 }
 
-/** A packaged app is given a `preferences.json` that dismisses its first-run notice,
- * unless `userData` must start empty. */
+/** `userData: null` leaves the app to pin its own folder. Otherwise a packaged app is
+ * given a `preferences.json` there that dismisses its first-run notice, unless the folder
+ * must start `empty`. */
 async function launch(
 	extra: NodeJS.ProcessEnv = {},
 	{
