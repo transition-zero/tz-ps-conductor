@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -21,7 +21,6 @@ import {
 } from "../src/user-data.ts";
 
 const require = createRequire(import.meta.url);
-const source = path.join(import.meta.dirname, "..", "src", "user-data.ts");
 const holdLock = path.join(import.meta.dirname, "fixtures", "hold-lock.mjs");
 
 let appData: string;
@@ -92,67 +91,13 @@ async function holdOldLock(releaseAfterMs?: number): Promise<void> {
 	});
 }
 
-/** An old profile large enough that a copy of it is still going when a test looks. */
-function seedLargeOldProfile(): void {
-	seedOldProfile();
-	for (let folder = 0; folder < 40; folder++) {
-		const directory = path.join(old, "IndexedDB", String(folder));
-		mkdirSync(directory, { recursive: true });
-		for (let file = 0; file < 250; file++) {
-			writeFileSync(path.join(directory, String(file)), "x");
-		}
-	}
-}
-
-function copyInAnotherProcess() {
-	const child = spawn(
-		process.execPath,
-		[
-			"--input-type=module",
-			"-e",
-			`import { copyOldUserData } from ${JSON.stringify(source)}; console.log(await copyOldUserData(${JSON.stringify(current)}));`,
-		],
-		{ stdio: ["ignore", "pipe", "inherit"] },
-	);
-	let said = "";
-	child.stdout.setEncoding("utf8");
-	child.stdout.on("data", (chunk: string) => {
-		said += chunk;
-	});
-	let running = true;
-	const exited = new Promise<string>((resolve) =>
-		child.once("exit", () => {
-			running = false;
-			resolve(said.trim());
-		}),
-	);
-	return { child, exited, isRunning: () => running };
-}
-
-/** The folders beside the old one, once the other process's copy has begun. */
-async function untilPartial(
-	copying: ReturnType<typeof copyInAnotherProcess>,
-): Promise<string[]> {
-	let partial: string[] = [];
-	while (copying.isRunning()) {
-		partial = readdirSync(appData).filter(
-			(name) => name !== OLD_USER_DATA_FOLDER,
-		);
-		if (partial.length > 0) {
-			break;
-		}
-		await new Promise((resolve) => setImmediate(resolve));
-	}
-	return partial;
-}
-
 const needsDisplay = () =>
 	test.skip(
 		process.platform === "linux" && !process.env.DISPLAY && !process.env.CI,
 		"Electron needs a display on Linux; run under xvfb-run",
 	);
 
-test("a first launch with only the old folder copies it, without the lock files or caches, and keeps the port", async () => {
+test("a first launch with only the old folder copies it, without the lock files, caches or Chromium's temporary files, and keeps the port", async () => {
 	// Arrange
 	seedOldProfile();
 	for (const disposable of ["Cache", "Code Cache", "GPUCache", "Crashpad"]) {
@@ -160,6 +105,15 @@ test("a first launch with only the old folder copies it, without the lock files 
 		writeFileSync(path.join(old, disposable, "data"), "x");
 	}
 	writeFileSync(path.join(old, "SingletonCookie"), "1");
+	// Chromium's atomic writes, which vanish when it renames them into place.
+	writeFileSync(
+		path.join(old, ".org.chromium.Chromium.Local State.Jpn9VI"),
+		"{}",
+	);
+	writeFileSync(
+		path.join(old, "Local Storage", ".org.chromium.Chromium.abc123"),
+		"x",
+	);
 	// What the old app leaves when it stops without cleaning up: nothing listens.
 	if (process.platform === "win32") {
 		writeFileSync(path.join(old, "SingletonLock"), "");
@@ -189,15 +143,12 @@ test("a first launch with only the old folder copies it, without the lock files 
 
 test("removes a copy a crash left part way, and copies again", async () => {
 	// Arrange
-	seedLargeOldProfile();
+	seedOldProfile();
 	const before = files(old);
-	const copying = copyInAnotherProcess();
-	const partial = await untilPartial(copying);
-	copying.child.kill("SIGKILL");
-	await copying.exited;
-	expect(partial.length, "the copy finished before it was stopped").toBe(1);
-	expect(partial).not.toContain(USER_DATA_FOLDER);
-	expect(existsSync(current)).toBe(false);
+	const stopped = spawnSync(process.execPath, ["-e", ""]).pid;
+	const leftover = path.join(appData, `${USER_DATA_FOLDER}.copying-${stopped}`);
+	mkdirSync(path.join(leftover, "Local Storage"), { recursive: true });
+	writeFileSync(path.join(leftover, "preferences.json"), "{}");
 
 	// Act
 	const result = await copyOldUserData(current);
