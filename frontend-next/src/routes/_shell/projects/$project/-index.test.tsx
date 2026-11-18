@@ -8,6 +8,7 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
+	getDeleteNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
@@ -66,6 +67,7 @@ function network(
 let projects: Project[];
 let networks: Network[];
 let runRequests: number;
+let projectReads: number;
 
 beforeEach(() => {
 	projects = [
@@ -78,8 +80,10 @@ beforeEach(() => {
 		network("C", 2, { status: "infeasible" }),
 	];
 	runRequests = 0;
+	projectReads = 0;
 	server.use(
 		getGetProjectMockHandler(({ params }) => {
+			projectReads += 1;
 			const found = projects.find((p) => p.name === params.project);
 			if (!found) throw problem(404, "No such project.");
 			return {
@@ -207,7 +211,7 @@ test("a sort in the address orders the rows when the page opens", async () => {
 	);
 });
 
-test("Project is not a column, and every column sorts but the menu's", async () => {
+test("Project is not a column, and every column sorts but the tick's and the menu's", async () => {
 	// Act
 	await openPage();
 
@@ -216,6 +220,7 @@ test("Project is not a column, and every column sorts but the menu's", async () 
 		.getAllByRole("columnheader")
 		.map((header) => header.textContent?.trim());
 	expect(headers).toEqual([
+		"",
 		"Name",
 		"Buses",
 		"Lines",
@@ -229,8 +234,18 @@ test("Project is not a column, and every column sorts but the menu's", async () 
 		screen
 			.getAllByRole("columnheader")
 			.map((header) => header.getAttribute("aria-sort")),
-	).toEqual(["none", "none", "none", "none", "none", "none", "none", null]);
-	for (const header of screen.getAllByRole("columnheader").slice(0, -1))
+	).toEqual([
+		null,
+		"none",
+		"none",
+		"none",
+		"none",
+		"none",
+		"none",
+		"none",
+		null,
+	]);
+	for (const header of screen.getAllByRole("columnheader").slice(1, -1))
 		expect(NETWORKS_SORTS).toContain(header.getAttribute("col-id"));
 });
 
@@ -849,6 +864,132 @@ test("Retry after a failed read shows the networks once the server answers", asy
 		await screen.findByRole("grid", { name: "Networks" }),
 	).toBeInTheDocument();
 	await waitFor(() => expect(rowNames()).toEqual(["B", "A", "C"]));
+});
+
+async function tickRow(name: string) {
+	const id = gridTestId.selectionColumnCheckbox(`Aurelia/${name}`);
+	await waitFor(() => expect(screen.getAllByTestId(id)).toHaveLength(1));
+	await userEvent.click(screen.getByTestId(id));
+}
+
+const bar = () => screen.queryByRole("toolbar", { name: "Selected" });
+
+test("ticking two shows 2 selected, Clear selection clears both, and a search clears the ticks", async () => {
+	// Arrange
+	await openPage();
+	await tickRow("A");
+	await tickRow("B");
+	expect(bar()).toHaveTextContent("2 selected");
+	expect(
+		within(bar() as HTMLElement)
+			.getAllByRole("button")
+			.map((b) => b.title || b.textContent),
+	).toEqual(["Delete…", "Clear selection"]);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Clear selection" }),
+	);
+
+	// Assert
+	expect(bar()).toBeNull();
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Aurelia/A")),
+	).not.toBeChecked();
+	await tickRow("A");
+	await tickRow("C");
+	expect(bar()).toHaveTextContent("2 selected");
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+		"a",
+	);
+	await waitFor(() => expect(rowNames()).toEqual(["A"]));
+	expect(bar()).toBeNull();
+});
+
+test("a header click clears the ticks", async () => {
+	// Arrange
+	await openPage();
+	await tickRow("A");
+
+	// Act
+	await clickHeader("Name");
+
+	// Assert
+	await waitFor(() => expect(bar()).toBeNull());
+});
+
+test("Delete… names the networks, focuses Cancel, and Escape closes it with the ticks kept", async () => {
+	// Arrange
+	await openPage();
+	await tickRow("B");
+	await tickRow("A");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 networks",
+	});
+	expect(
+		within(dialog)
+			.getAllByRole("listitem")
+			.map((item) => item.firstChild?.textContent),
+	).toEqual(["B", "A"]);
+	expect(dialog).toHaveAccessibleDescription(
+		"Each is deleted with every version. Their runs are kept. This cannot be undone.",
+	);
+	await waitFor(() =>
+		expect(
+			within(dialog).getByRole("button", { name: "Cancel" }),
+		).toHaveFocus(),
+	);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(bar()).toHaveTextContent("2 selected");
+});
+
+test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then brings back the 2nd and 4th with a toast", async () => {
+	// Arrange
+	networks = ["n1", "n2", "n3", "n4", "n5", "keep"].map((name, i) =>
+		network(name, i),
+	);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const deleted: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			if (params.name === "n2" || params.name === "n4")
+				throw problem(500, `${params.name} is busy.`);
+			deleted.push(params.name);
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await openPage();
+	for (const name of ["n1", "n2", "n3", "n4", "n5"]) await tickRow(name);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 5 networks",
+	});
+	const reads = projectReads;
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toEqual(["keep"]));
+	expect(bar()).toBeNull();
+	release();
+	await waitFor(() => expect(rowNames()).toEqual(["n2", "n4", "keep"]));
+	expect(deleted.sort()).toEqual(["n1", "n3", "n5"]);
+	expect(screen.getByText("Could not delete n2: n2 is busy.")).toBeVisible();
+	expect(screen.getByText("Could not delete n4: n4 is busy.")).toBeVisible();
+	expect(screen.getAllByText(/^Could not delete/)).toHaveLength(2);
+	await waitFor(() => expect(projectReads).toBeGreaterThan(reads));
 });
 
 test("while the networks load, placeholder rows stand in for the table", async () => {

@@ -2,11 +2,12 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import type { NetworkSummaryStatus } from "@tz-ps-conductor/sdk/generated/model/networkSummaryStatus";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, type Ref, useMemo } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
 	type DataGridColumn,
+	type DataGridHandle,
 	type DataGridSort,
 } from "@/components/data-grid";
 import { LastSolve } from "@/features/networks/last-solve";
@@ -108,12 +109,16 @@ export function NetworksTable({
 	sort,
 	onSortChange,
 	noRows,
+	onSelectionChange,
+	ref,
 }: {
 	networks: NetworkSummary[];
 	showProject?: boolean;
 	sort?: DataGridSort | null;
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
+	onSelectionChange?: (networks: NetworkSummary[]) => void;
+	ref?: Ref<DataGridHandle>;
 }) {
 	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
@@ -195,6 +200,8 @@ export function NetworksTable({
 
 	return (
 		<DataGrid
+			ref={ref}
+			onSelectionChange={onSelectionChange}
 			aria-label={t`Networks`}
 			columns={columns}
 			rows={networks}

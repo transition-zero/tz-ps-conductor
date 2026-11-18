@@ -1,10 +1,25 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, notFound, useRouter } from "@tanstack/react-router";
-import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import {
+	getListNetworksQueryKey,
+	getListNetworksQueryOptions,
+	useDeleteNetwork,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { type ReactNode, useId, useMemo, useState } from "react";
-import type { DataGridSort } from "@/components/data-grid";
+import {
+	type ComponentProps,
+	type ReactNode,
+	type RefObject,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import type { DataGridHandle, DataGridSort } from "@/components/data-grid";
 import { EmptyState } from "@/components/empty-state";
 import {
 	PageHeader,
@@ -12,8 +27,10 @@ import {
 	PageHeaderTitle,
 } from "@/components/page-header";
 import { SearchBox } from "@/components/search-box";
+import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { NewNetworkButton } from "@/features/home/new-network-button";
 import { StartCards } from "@/features/home/start-cards";
+import { DeleteNetworksDialog } from "@/features/networks/delete-networks-dialog";
 import {
 	NetworksTable,
 	NetworksTableSkeleton,
@@ -21,12 +38,15 @@ import {
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { networkRow } from "@/features/networks/utils";
 import { ProjectMenu } from "@/features/projects/project-menu";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { removeListItems } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import { FieldError } from "@/ui/field";
-import { CircleAlertIcon, SearchIcon } from "@/ui/icons";
+import { CircleAlertIcon, SearchIcon, Trash2Icon } from "@/ui/icons";
+import { toast } from "@/ui/toast";
 
 const routeApi = getRouteApi("/_shell/projects/$project/");
 
@@ -39,6 +59,7 @@ export function ProjectPage() {
 	const { search, sort } = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
 	const openNewNetwork = useNewNetwork((state) => state.open);
+	const searchBox = useRef<HTMLInputElement>(null);
 	const project = useQuery(getGetProjectQueryOptions(name)).data;
 	const { data, error, refetch } = useQuery(projectNetworksQueryOptions(name));
 	if (isApiNotFound(error)) throw notFound();
@@ -88,7 +109,9 @@ export function ProjectPage() {
 		);
 	} else {
 		body = (
-			<NetworksTable
+			<ProjectNetworks
+				project={name}
+				searchBox={searchBox}
 				networks={matches}
 				showProject={false}
 				sort={gridSort}
@@ -126,6 +149,7 @@ export function ProjectPage() {
 					)}
 					{!failed && rows?.length !== 0 && (
 						<SearchBox
+							ref={searchBox}
 							key={name}
 							kind="networks"
 							search={search}
@@ -145,6 +169,117 @@ export function ProjectPage() {
 			</PageHeader>
 			<div className="mx-auto max-w-7xl px-8 pb-8">{body}</div>
 		</div>
+	);
+}
+
+function ProjectNetworks({
+	project,
+	searchBox,
+	networks,
+	onSortChange,
+	...props
+}: ComponentProps<typeof NetworksTable> & {
+	project: string;
+	searchBox: RefObject<HTMLInputElement | null>;
+}) {
+	const { t } = useLingui();
+	const queryClient = useQueryClient();
+	const refresh = useRefreshLists();
+	const grid = useRef<DataGridHandle>(null);
+	const [ticked, setTicked] = useState<NetworkSummary[]>([]);
+	const [confirming, setConfirming] = useState<{
+		open: boolean;
+		networks: NetworkSummary[];
+		deleted?: boolean;
+	}>({ open: false, networks: [] });
+	const deleteNetwork = useDeleteNetwork({
+		mutation: {
+			onError: (error, { name }) => {
+				const detail = problemOf(error)?.detail;
+				toast.add({
+					title: detail
+						? t`Could not delete ${name}: ${detail}`
+						: t`Could not delete ${name}. Try again.`,
+					type: "error",
+				});
+			},
+		},
+	});
+
+	const dialogOpen = confirming.open;
+	useEffect(() => {
+		if (ticked.length === 0 || dialogOpen) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") grid.current?.deselectAll();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [ticked.length, dialogOpen]);
+
+	const remove = async (chosen: NetworkSummary[]) => {
+		setConfirming({ open: false, networks: chosen, deleted: true });
+		grid.current?.deselectAll();
+		const path = getListNetworksQueryKey(project)[0];
+		await queryClient.cancelQueries({ queryKey: [path] });
+		removeListItems<Network>(queryClient, path, (item) =>
+			chosen.some((network) => network.name === item.name),
+		);
+		await Promise.allSettled(
+			chosen.map((network) =>
+				deleteNetwork.mutateAsync({ project, name: network.name }),
+			),
+		);
+		await refresh();
+	};
+
+	return (
+		<>
+			<NetworksTable
+				{...props}
+				ref={grid}
+				networks={networks}
+				onSortChange={(next) => {
+					grid.current?.deselectAll();
+					onSortChange?.(next);
+				}}
+				onSelectionChange={(rows) => {
+					setTicked(rows);
+					if (rows.length > 0) return;
+					if (document.activeElement?.closest("[role=toolbar]"))
+						grid.current?.focus();
+					setConfirming((prev) => ({ ...prev, open: false }));
+				}}
+			/>
+			<SelectionBar
+				count={ticked.length}
+				onClear={() => grid.current?.deselectAll()}
+			>
+				<SelectionBarAction
+					variant="destructive"
+					onClick={() => setConfirming({ open: true, networks: ticked })}
+				>
+					<Trash2Icon />
+					{t`Delete…`}
+				</SelectionBarAction>
+			</SelectionBar>
+			<DeleteNetworksDialog
+				open={confirming.open}
+				networks={confirming.networks}
+				onOpenChange={(open) => setConfirming((prev) => ({ ...prev, open }))}
+				onDelete={(chosen) => void remove(chosen)}
+				finalFocus={() => {
+					if (!confirming.deleted && ticked.length > 0) return true;
+					const emptied =
+						networks.length === 0 ||
+						(confirming.deleted &&
+							networks.every((network) =>
+								confirming.networks.some((gone) => gone.name === network.name),
+							));
+					(emptied ? searchBox.current : grid.current)?.focus();
+					return false;
+				}}
+			/>
+		</>
 	);
 }
 
