@@ -89,10 +89,10 @@ def confirm_sheet(
 
 def confirm_sheet_guards(text: str, texts: Sequence[str]) -> None:
     rows = list(csv.reader(io.StringIO(text)))
-    cells = [rows[0][0], *(row[0] for row in rows[1:]), *rows[0][1:]]
+    header = rows[0]
+    cells = [header[0], *(row[0] for row in rows[1:]), *map(_remove_unit, header[1:])]
     for wanted in texts:
-        guarded = [cell for cell in cells if cell.startswith(_GUARD + wanted)]
-        if not wanted.startswith(_FORMULA_STARTS) or not guarded:
+        if not wanted.startswith(_FORMULA_STARTS) or _GUARD + wanted not in cells:
             raise AssertionError(f"expected the sheet to guard {wanted!r}, found {cells}")
 
 
@@ -113,6 +113,10 @@ def _remove_guard(cell: str) -> str:
 
 
 def _parse_column_name(cell: str) -> str:
+    return _remove_unit(_remove_guard(cell))
+
+
+def _remove_unit(cell: str) -> str:
     """A column's header is its component's name, then its unit in square brackets."""
-    name, _, _ = _remove_guard(cell).rpartition(_UNIT)
-    return name or _remove_guard(cell)
+    name, _, _ = cell.rpartition(_UNIT)
+    return name or cell
