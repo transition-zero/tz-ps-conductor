@@ -4,14 +4,15 @@ import { useNavigate } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-composer/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
+	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
 	useDeleteNetwork,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
-import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { isApiNotFound, problemOf } from "@/lib/errors";
-import { removePath } from "@/lib/query-client";
+import { invalidatePath, removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -42,7 +43,6 @@ export function OverviewActions({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
-	const refreshLists = useRefreshLists();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
 	const { project, name } = network;
@@ -62,8 +62,14 @@ export function OverviewActions({
 					type: "error",
 				});
 		} finally {
-			removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
-			void refreshLists();
+			const networkPath = getGetNetworkQueryKey(project, name)[0];
+			removePath(queryClient, networkPath);
+			void invalidatePath(queryClient, networkPath);
+			for (const queryKey of [
+				getListAllNetworksQueryKey(),
+				getListNetworksQueryKey(project),
+			])
+				void queryClient.invalidateQueries({ queryKey });
 		}
 		return undefined;
 	};

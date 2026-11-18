@@ -5,9 +5,16 @@ import type {
 	NetworkUpdate,
 	NetworkVersion,
 } from "@tz-ps-composer/sdk/generated/model";
-import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryKey,
+	getListNetworksQueryKey,
+	getListNetworksQueryOptions,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
+	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
 	getListAllNetworksMockHandler,
@@ -425,8 +432,8 @@ test("an edit refused on one network does not follow the person to another", asy
 	// Arrange
 	const other = { ...current, name: "solved", description: "Solved." };
 	server.use(
-		http.get("*/projects/:project/networks/:name", ({ params }) =>
-			HttpResponse.json(params.name === "solved" ? other : current),
+		getGetNetworkMockHandler(({ params }) =>
+			params.name === "solved" ? other : current,
 		),
 	);
 	updateRefused(412, "/problems/precondition-failed", "Stale.");
@@ -590,6 +597,77 @@ test("Reload reads the network again, and the next save is guarded on the versio
 	);
 });
 
+test("Reload keeps the draft and shows what the name now reads beside it", async () => {
+	// Arrange
+	updateRefused(412, "/problems/precondition-failed", "Stale.");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+	const alert = await header().findByRole("alert");
+	current = { ...current, version_id: "v7" };
+
+	// Act
+	await userEvent.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(await header().findByText("Now reads: zonal")).toBeVisible();
+	expect(screen.getByRole("textbox", { name: "Network name" })).toHaveValue(
+		"zonal-2030",
+	);
+});
+
+test("Reload keeps the description's draft and shows what it now reads beside it", async () => {
+	// Arrange
+	updateRefused(412, "/problems/precondition-failed", "Stale.");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await describeAs("Twenty zones.");
+	const alert = await header().findByRole("alert");
+	current = {
+		...current,
+		version_id: "v7",
+		description: "Twenty zones, redrawn.",
+	};
+	const sent = updateSucceeds();
+
+	// Act
+	await userEvent.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await header().findByText("Now reads: Twenty zones, redrawn."),
+	).toBeVisible();
+	const input = screen.getByRole("textbox", { name: "Description" });
+	expect(input).toHaveValue("Twenty zones.");
+	await userEvent.type(input, "{Enter}");
+	await waitFor(() =>
+		expect(sent).toEqual([
+			{
+				ifMatch: '"v7"',
+				name: "zonal",
+				data: { description: "Twenty zones." },
+			},
+		]),
+	);
+	await waitFor(() => expect(header().queryByText(/^Now reads:/)).toBeNull());
+});
+
+test("the rename hint shows only while the title is being edited", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	expect(header().queryByText("Enter to save · Esc to cancel")).toBeNull();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "zonal" }));
+
+	// Assert
+	expect(header().getByText("Enter to save · Esc to cancel")).toBeVisible();
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Network name" }),
+		"{Escape}",
+	);
+	expect(header().queryByText("Enter to save · Esc to cancel")).toBeNull();
+});
+
 test("Reload reads the network once", async () => {
 	// Arrange
 	updateRefused(412, "/problems/precondition-failed", "Stale.");
@@ -606,6 +684,66 @@ test("Reload reads the network once", async () => {
 	// Assert
 	expect(networkReads - reads).toBe(1);
 });
+
+test.each([
+	["succeeds", () => HttpResponse.json({ ...current, version_id: "v7" })],
+	[
+		"fails",
+		() =>
+			problem(
+				503,
+				"/problems/storage-unavailable",
+				"The server cannot read its storage.",
+			),
+	],
+])(
+	"a Reload that %s after its edit was cancelled leaves the reopened edit alone",
+	async (_, answer) => {
+		// Arrange
+		updateRefused(412, "/problems/precondition-failed", "Stale.");
+		await renderWithRouter({ initialLocation: NETWORK });
+		await renameTo("zonal-2030");
+		const alert = await header().findByRole("alert");
+		let release = () => {};
+		const released = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let answered = false;
+		server.use(
+			http.get(`*${NETWORK}`, async () => {
+				await released;
+				answered = true;
+				return answer();
+			}),
+		);
+		await userEvent.click(
+			within(alert).getByRole("button", { name: "Reload" }),
+		);
+		await userEvent.type(
+			screen.getByRole("textbox", { name: "Network name" }),
+			"{Escape}",
+		);
+		await userEvent.click(screen.getByRole("button", { name: "zonal" }));
+		const input = screen.getByRole("textbox", { name: "Network name" });
+		await userEvent.type(input, "-x");
+		const sent = updateSucceeds();
+
+		// Act
+		await act(async () => release());
+		await waitFor(() => expect(answered).toBe(true));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		// Assert
+		expect(header().queryByRole("alert")).toBeNull();
+		expect(input).toHaveFocus();
+		await userEvent.type(input, "{Enter}");
+		await waitFor(() =>
+			expect(sent).toEqual([
+				{ ifMatch: '"v2"', name: "zonal", data: { name: "zonal-x" } },
+			]),
+		);
+	},
+);
 
 test("a name another network holds is refused as it is typed, and Enter sends nothing", async () => {
 	// Arrange
@@ -716,6 +854,52 @@ test("a description refused for another reason shows the server's detail", async
 	expect(await header().findByRole("alert")).toHaveTextContent(
 		"The server cannot write to its storage.",
 	);
+});
+
+test("typing in the description clears its refusal", async () => {
+	// Arrange
+	updateRefused(
+		503,
+		"/problems/storage-unavailable",
+		"The server cannot write to its storage.",
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await describeAs("Twenty zones.");
+	await header().findByRole("alert");
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Description" }),
+		"!",
+	);
+
+	// Assert
+	expect(header().queryByRole("alert")).toBeNull();
+});
+
+test("a description save refreshes the network and its versions, not another project's networks", async () => {
+	// Arrange
+	updateSucceeds();
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	await queryClient.fetchQuery(
+		getListNetworkVersionsQueryOptions("gb", "zonal"),
+	);
+	await queryClient.fetchQuery(getListNetworksQueryOptions("wales"));
+	const reads = networkReads;
+
+	// Act
+	await describeAs("Twenty zones, one day.");
+
+	// Assert
+	await waitFor(() => expect(networkReads).toBeGreaterThan(reads));
+	expect(
+		queryClient.getQueryState(getListNetworkVersionsQueryKey("gb", "zonal"))
+			?.isInvalidated,
+	).toBe(true);
+	expect(
+		queryClient.getQueryState(getListNetworksQueryKey("wales"))?.isInvalidated,
+	).toBe(false);
 });
 
 async function withTallText(run: () => Promise<void>) {

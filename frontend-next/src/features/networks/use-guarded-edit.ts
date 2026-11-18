@@ -19,7 +19,10 @@ export function useGuardedEdit(network: Network) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const from = useRef<string | null>(null);
+	// Bumped when an edit closes, so a Reload started in it cannot reach the next one.
+	const edit = useRef(0);
 	const [refusal, setRefusal] = useState<Refusal>();
+	const [reloaded, setReloaded] = useState<Network>();
 	const update = useUpdateNetwork({
 		mutation: {
 			mutationFn: ({ project, name, data }) =>
@@ -32,14 +35,17 @@ export function useGuardedEdit(network: Network) {
 
 	return {
 		refusal,
+		reloaded,
 		saving: update.isPending,
 		dismiss: () => setRefusal(undefined),
 		begin: () => {
 			from.current ??= network.version_id ?? null;
 		},
 		end: () => {
+			edit.current += 1;
 			from.current = null;
 			setRefusal(undefined);
+			setReloaded(undefined);
 		},
 		save: async (
 			data: { name?: string; description?: string },
@@ -48,7 +54,9 @@ export function useGuardedEdit(network: Network) {
 			setRefusal(undefined);
 			try {
 				const saved = await update.mutateAsync({ project, name, data });
+				edit.current += 1;
 				from.current = null;
+				setReloaded(undefined);
 				return saved;
 			} catch (error) {
 				setRefusal(refuse(error));
@@ -57,6 +65,7 @@ export function useGuardedEdit(network: Network) {
 		},
 		// A 404 needs nothing here: the page's own read of the network draws Not found.
 		reload: async () => {
+			const started = edit.current;
 			let fresh: Network;
 			try {
 				fresh = await queryClient.fetchQuery({
@@ -64,6 +73,7 @@ export function useGuardedEdit(network: Network) {
 					staleTime: 0,
 				});
 			} catch (error) {
+				if (edit.current !== started) return false;
 				if (!isApiNotFound(error))
 					setRefusal({
 						stale: true,
@@ -71,14 +81,17 @@ export function useGuardedEdit(network: Network) {
 							problemOf(error)?.detail ??
 							t`Could not read the network. Try again.`,
 					});
-				return;
+				return false;
 			}
-			from.current = fresh.version_id ?? null;
-			setRefusal(undefined);
 			void invalidateUnder(
 				queryClient,
 				getGetNetworkQueryKey(project, name)[0],
 			);
+			if (edit.current !== started) return false;
+			from.current = fresh.version_id ?? null;
+			setRefusal(undefined);
+			setReloaded(fresh);
+			return true;
 		},
 	};
 }

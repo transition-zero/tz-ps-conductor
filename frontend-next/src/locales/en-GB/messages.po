@@ -168,8 +168,8 @@ msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
 
 #: src/features/networks/overview-header.tsx
-msgid "A network named {wanted} already exists in this project."
-msgstr "A network named {wanted} already exists in this project."
+msgid "A network named {name} already exists in this project."
+msgstr "A network named {name} already exists in this project."
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
@@ -649,6 +649,10 @@ msgstr "Enter the end date."
 msgid "Enter the start."
 msgstr "Enter the start."
 
+#: src/features/networks/overview-header.tsx
+msgid "Enter to save · Esc to cancel"
+msgstr "Enter to save · Esc to cancel"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Equals"
 msgstr "Equals"
@@ -1040,6 +1044,10 @@ msgstr "Not run"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Not started"
 msgstr "Not started"
+
+#: src/features/networks/overview-header.tsx
+msgid "Now reads: {reads}"
+msgstr "Now reads: {reads}"
 
 #: src/features/runs/solve-form.tsx
 msgid "off"

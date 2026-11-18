@@ -5,8 +5,12 @@ import { ApiError } from "@tz-ps-composer/sdk/client";
 import type { Network } from "@tz-ps-composer/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
+	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
+	getListNetworkVersionsQueryKey,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useLayoutEffect, useRef, useState } from "react";
 import { nameRefusal } from "@/features/forms/names";
 import { OverviewActions } from "@/features/networks/overview-actions";
@@ -14,7 +18,6 @@ import {
 	type Refusal,
 	useGuardedEdit,
 } from "@/features/networks/use-guarded-edit";
-import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -37,7 +40,6 @@ export function OverviewHeader({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const router = useRouter();
-	const refreshLists = useRefreshLists();
 	const { project, name } = network;
 	const networkPath = getGetNetworkQueryKey(project, name)[0];
 	const [renaming, setRenaming] = useState(false);
@@ -53,8 +55,8 @@ export function OverviewHeader({
 	const otherNames =
 		others.data?.items.map((item) => item.name).filter((n) => n !== name) ?? [];
 	const taken = (to: string) => {
-		const wanted = to.trim();
-		return t`A network named ${wanted} already exists in this project.`;
+		const name = to.trim();
+		return t`A network named ${name} already exists in this project.`;
 	};
 	const typedRefusal =
 		typed === undefined
@@ -95,7 +97,12 @@ export function OverviewHeader({
 		await followRename(renamed.name);
 		removePath(queryClient, networkPath);
 		toast.add({ title: t`Network renamed`, type: "success" });
-		void refreshLists();
+		for (const queryKey of [
+			getListAllNetworksQueryKey(),
+			getListNetworksQueryKey(project),
+			getListRunsQueryKey({ project, network: renamed.name }),
+		])
+			void queryClient.invalidateQueries({ queryKey });
 	};
 
 	// The person may have moved on while the rename was saved, as a click on another
@@ -123,9 +130,13 @@ export function OverviewHeader({
 			refusalOf(error, t`Could not save the description. Try again.`),
 		);
 		queryClient.setQueryData(getGetNetworkQueryKey(project, name), updated);
-		// `/projects` prefixes every project and network read, so this refreshes the
-		// network and its versions as well as the lists.
-		void refreshLists();
+		for (const queryKey of [
+			getGetNetworkQueryKey(project, name),
+			getListNetworkVersionsQueryKey(project, name),
+			getListAllNetworksQueryKey(),
+			getListNetworksQueryKey(project),
+		])
+			void queryClient.invalidateQueries({ queryKey });
 	};
 
 	const startRename = () => {
@@ -172,6 +183,12 @@ export function OverviewHeader({
 						refusal={titleRefusal}
 						onReload={title.reload}
 					/>
+					{title.reloaded && <ReloadedLine text={title.reloaded.name} />}
+					{renaming && (
+						<p className="px-2 text-xs text-foreground-faint">
+							{t`Enter to save · Esc to cancel`}
+						</p>
+					)}
 				</Editable>
 				<OverviewDescription
 					value={network.description ?? ""}
@@ -179,7 +196,9 @@ export function OverviewHeader({
 					onSubmit={describe}
 					onBegin={description.begin}
 					onCancel={description.end}
+					onType={description.dismiss}
 					refusal={description.refusal}
+					reloaded={description.reloaded?.description}
 					onReload={description.reload}
 				/>
 			</div>
@@ -201,7 +220,7 @@ function RefusalLine({
 }: {
 	id: string;
 	refusal: Refusal | undefined;
-	onReload: () => Promise<void>;
+	onReload: () => Promise<boolean>;
 }) {
 	const { t } = useLingui();
 	if (refusal === undefined) return null;
@@ -221,12 +240,24 @@ function RefusalLine({
 						const editor = event.currentTarget
 							.closest("[data-slot=editable]")
 							?.querySelector<HTMLElement>("input, textarea");
-						void onReload().then(() => editor?.focus());
+						void onReload().then((current) => {
+							if (current) editor?.focus();
+						});
 					}}
 				>
 					{t`Reload`}
 				</Button>
 			)}
+		</p>
+	);
+}
+
+function ReloadedLine({ text }: { text: string }) {
+	const { t } = useLingui();
+	const reads = text === "" ? t`No description.` : text;
+	return (
+		<p className="px-2 text-sm whitespace-pre-line text-foreground-secondary">
+			{t`Now reads: ${reads}`}
 		</p>
 	);
 }
@@ -237,7 +268,9 @@ function OverviewDescription({
 	onSubmit,
 	onBegin,
 	onCancel,
+	onType,
 	refusal,
+	reloaded,
 	onReload,
 }: {
 	value: string;
@@ -245,8 +278,10 @@ function OverviewDescription({
 	onSubmit: (text: string) => Promise<void>;
 	onBegin: () => void;
 	onCancel: () => void;
+	onType: () => void;
 	refusal: Refusal | undefined;
-	onReload: () => Promise<void>;
+	reloaded: string | null | undefined;
+	onReload: () => Promise<boolean>;
 }) {
 	const { t } = useLingui();
 	const [open, setOpen] = useState(false);
@@ -283,6 +318,7 @@ function OverviewDescription({
 			<EditableTextarea
 				aria-invalid={refusal !== undefined}
 				aria-describedby={refusal ? "overview-description-refusal" : undefined}
+				onChange={onType}
 				className="text-foreground"
 			/>
 			{!editing && (long || open) && (
@@ -300,6 +336,7 @@ function OverviewDescription({
 				refusal={refusal}
 				onReload={onReload}
 			/>
+			{reloaded !== undefined && <ReloadedLine text={reloaded ?? ""} />}
 		</Editable>
 	);
 }
