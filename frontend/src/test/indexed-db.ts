@@ -1,6 +1,7 @@
 // jsdom has no IndexedDB. This answers the calls the app makes (open with an upgrade
 // to a higher version, which asks every open connection to close and is blocked while one
-// stays open, get, put and delete by key in one object store per transaction, and an
+// stays open, and fails with a VersionError below the stored version; get, getKey, put,
+// delete, getAll, getAllKeys and clear in a transaction over one or more stores; and an
 // index's getKey)
 // asynchronously, as a browser does, and keeps values structured-cloned. Clearing
 // empties every store, as a fresh profile would, while an open database stays usable.
@@ -137,9 +138,12 @@ function connect(named: Named) {
 		createObjectStore: (name: string) => {
 			stores.set(name, new Map());
 		},
-		transaction: (name: string) => {
+		transaction: (names: string | string[]) => {
 			const begun = epoch;
-			const transaction: FakeTransaction & { objectStore: () => unknown } = {
+			const scope = typeof names === "string" ? [names] : names;
+			const transaction: FakeTransaction & {
+				objectStore: (name: string) => unknown;
+			} = {
 				pending: 0,
 				abortAtCommit: false,
 				ended: false,
@@ -147,8 +151,8 @@ function connect(named: Named) {
 				oncomplete: null,
 				onabort: null,
 				onerror: null,
-				objectStore: () => {
-					const store = stores.get(name);
+				objectStore: (name: string) => {
+					const store = scope.includes(name) ? stores.get(name) : undefined;
 					if (store === undefined) {
 						throw new DOMException(`No store ${name}`, "NotFoundError");
 					}
@@ -163,6 +167,24 @@ function connect(named: Named) {
 								readGate,
 							);
 						},
+						getKey: (key: IDBValidKey) =>
+							request(transaction, () => (store.has(key) ? key : undefined)),
+						getAll: () =>
+							request(transaction, () => structuredClone([...store.values()])),
+						getAllKeys: () => request(transaction, () => [...store.keys()]),
+						clear: () =>
+							writes.refuse
+								? refusal(transaction)
+								: request(
+										transaction,
+										() => {
+											if (begun === epoch) {
+												store.clear();
+											}
+										},
+										writes.abort,
+										writeGate,
+									),
 						index: (index: string) => {
 							const keyPath = indexes.get(name)?.get(index);
 							if (keyPath === undefined) {
@@ -280,6 +302,22 @@ export function installIndexedDb(): void {
 	globalThis.indexedDB = {
 		open: (name: string, version = 1) => {
 			const named = databaseNamed(name);
+			if (version < named.version) {
+				const refused: FakeRequest<undefined> = {
+					result: undefined,
+					error: null,
+					onsuccess: null,
+					onerror: null,
+				};
+				setTimeout(() => {
+					refused.error = new DOMException(
+						`Database ${name} is at a higher version`,
+						"VersionError",
+					);
+					refused.onerror?.();
+				});
+				return refused;
+			}
 			const upgrade = version > named.version;
 			named.version = Math.max(version, named.version);
 			const others = [...named.connections];
@@ -310,7 +348,7 @@ export function installIndexedDb(): void {
 					}
 				}
 				const open = others.filter((other) => named.connections.has(other));
-				if (blocking === undefined && open.length === 0) {
+				if (!upgrade || (blocking === undefined && open.length === 0)) {
 					finish();
 					return;
 				}

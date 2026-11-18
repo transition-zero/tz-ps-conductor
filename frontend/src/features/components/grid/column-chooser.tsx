@@ -13,7 +13,7 @@ import {
 import { isStatisticName } from "./statistic-columns";
 
 const storageKey = (framework: string, type: string) =>
-	`composer.columns.${framework}/${type}`;
+	`conductor.columns.${framework}/${type}`;
 
 function readStored(key: string): Set<string> | undefined {
 	try {

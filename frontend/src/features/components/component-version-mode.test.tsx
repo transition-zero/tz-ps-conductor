@@ -87,7 +87,7 @@ const OLDER_OUTPUTS: ComponentOutputs = {
 	series: { "ES1-ccgt": { p: 3 } },
 };
 
-const COLUMNS_KEY = "composer.columns.PyPSA/generators";
+const COLUMNS_KEY = "conductor.columns.PyPSA/generators";
 const BASE =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators";
 
