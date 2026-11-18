@@ -124,6 +124,9 @@ def blocking_work() -> type[BlockingWork]:
 
 @pytest.fixture
 def workflows_database(tmp_path: Path) -> Path:
+    # SQLAlchemy ends a sqlite url's path at a `?`, so DBOS, which takes the url, and a
+    # direct sqlite3 open, which takes this path, would reach two different files.
+    assert "?" not in str(tmp_path), tmp_path
     return tmp_path / "dbos.sqlite"
 
 

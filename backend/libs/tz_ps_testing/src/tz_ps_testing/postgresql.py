@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit
 
 from embedded_postgres._commands import POSTGRES_BIN_PATH
 from embedded_postgres.postgres_server import PostgresServer, get_server
@@ -61,14 +61,24 @@ def create_test_database(server_url: str) -> Iterator[str]:
     _run_as_administrator(server_url, f'DROP DATABASE "{database}" WITH (FORCE)')
 
 
+def build_libpq_environment() -> dict[str, str]:
+    """The environment for a `psql` call. libpq reads `PGHOSTADDR` as a parameter the url
+    never sets, and then connects by address instead of to the url's socket directory."""
+    return {name: value for name, value in os.environ.items() if name != "PGHOSTADDR"}
+
+
 def _build_url(parts: SplitResult) -> str:
-    """Percent-encodes the query, which carries the socket directory of a Unix socket url."""
-    return urlunsplit(parts._replace(query=urlencode(dict(parse_qsl(parts.query)))))
+    # Rendered rather than urlunsplit: that drops the "//" of a socket url whose authority
+    # is empty, and the query carries the socket directory, which must stay encoded.
+    query = urlencode(dict(parse_qsl(parts.query)))
+    return f"{parts.scheme}://{parts.netloc}{parts.path}" + (f"?{query}" if query else "")
 
 
 def _run_as_administrator(server_url: str, statement: str) -> None:
     # Through psql, not a connection of our own: CREATE DATABASE refuses to run inside a
     # transaction, and psql runs each --command outside one.
+    # Output is not captured, so PostgreSQL's own error reaches pytest when psql exits
+    # non-zero; CalledProcessError names only the command and the status.
     subprocess.run(
         [
             get_server_program("psql"),
@@ -81,5 +91,5 @@ def _run_as_administrator(server_url: str, statement: str) -> None:
             build_libpq_url(server_url),
         ],
         check=True,
-        capture_output=True,
+        env=build_libpq_environment(),
     )

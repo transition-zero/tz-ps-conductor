@@ -12,7 +12,11 @@ import subprocess
 from contextlib import closing
 from pathlib import Path
 
-from tz_ps_testing.postgresql import build_libpq_url, get_server_program
+from tz_ps_testing.postgresql import (
+    build_libpq_environment,
+    build_libpq_url,
+    get_server_program,
+)
 
 _WORKFLOW_STATUS_TABLE = "workflow_status"
 _WORKFLOW_ID_COLUMN = "workflow_uuid"
@@ -41,10 +45,13 @@ def list_dbos_workflow_names(url: str) -> list[str]:
             build_libpq_url(url),
         ],
         check=True,
-        capture_output=True,
+        # stdout only, so PostgreSQL's own error still reaches pytest.
+        stdout=subprocess.PIPE,
         text=True,
+        env=build_libpq_environment(),
     )
-    return answer.stdout.split()
+    # splitlines, not split: a workflow DBOS names explicitly can hold a space.
+    return answer.stdout.splitlines()
 
 
 def update_workflow_to_another_executor(database: Path, workflow_id: str) -> None:

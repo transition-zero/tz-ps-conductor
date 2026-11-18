@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from alembic import command
+from sqlalchemy import create_engine
+from sqlalchemy.engine import URL
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
 from tz_ps_models import NetworkRef, Outcome
 
@@ -39,11 +41,17 @@ def write_runs_before_run_times(database: Path, runs: Sequence[RunBeforeRunTimes
 
 
 def _migrate_to_before_run_times(database: Path) -> None:
+    # An engine through `attributes`, not a `sqlalchemy.url` string: a url string reaches
+    # ConfigParser, which reads a `%` as an interpolation, and SQLAlchemy, which ends the
+    # database name at a `?`. `URL.create` takes the path as it is. The migration
+    # environment accepts an engine here (sqlite/_migrations/env.py).
     configuration = build_migration_config()
-    # Alembic reads this value through ConfigParser, which treats a single `%` as the
-    # start of an interpolation, and pytest's base temp directory can hold one.
-    configuration.set_main_option("sqlalchemy.url", f"sqlite:///{database}".replace("%", "%%"))
-    command.upgrade(configuration, _REVISION_BEFORE_RUN_TIMES)
+    engine = create_engine(URL.create("sqlite", database=str(database)))
+    configuration.attributes["connection"] = engine
+    try:
+        command.upgrade(configuration, _REVISION_BEFORE_RUN_TIMES)
+    finally:
+        engine.dispose()
 
 
 def _create_run(connection: sqlite3.Connection, run: RunBeforeRunTimes) -> None:
