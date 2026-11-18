@@ -1,49 +1,218 @@
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Collection, Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
-from tests.acceptance.drivers.http.api import HttpDriver
+import httpx
+
+from tests.acceptance.drivers import series_reads
+from tests.acceptance.drivers.http.api import HttpDriver, expect
+
+if TYPE_CHECKING:
+    from tests.acceptance.drivers.interfaces import (
+        SeriesKey,
+        SeriesNarrowing,
+        SeriesRefusal,
+        SnapshotWindow,
+        VersionChoice,
+    )
+
+_PROBLEMS: Mapping[SeriesRefusal, str] = {
+    "version": "/problems/version-not-found",
+    "network": "/problems/network-not-found",
+    "series": "/problems/series-not-found",
+    "component": "/problems/component-not-found",
+}
 
 
 class HttpSeriesDriver(HttpDriver):
-    def note_version(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def __init__(self, base_url: str) -> None:
+        super().__init__(base_url)
+        self._path = ""
+        self._noted: str | None = None
+        self._answer: httpx.Response | None = None
 
-    def read(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def note_version(self, project: str, network: str) -> None:
+        self._noted = self._choose_version(self._find_path(project, network), "current")
 
-    def read_one(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def read(
+        self,
+        project: str,
+        network: str,
+        narrowing: SeriesNarrowing,
+        version: VersionChoice | None,
+        window: SnapshotWindow | None,
+    ) -> None:
+        path = self._find_path(project, network)
+        params = self._build_narrowing(path, narrowing) | self._build_window(window)
+        self._send_read(f"{path}/series", path, version, params)
 
-    def list_series(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def read_one(
+        self,
+        project: str,
+        network: str,
+        key: SeriesKey,
+        version: VersionChoice | None,
+        window: SnapshotWindow | None,
+    ) -> None:
+        path = self._find_path(project, network)
+        component_type, name, attribute = key
+        item = f"{path}/series/{self._find_url_token(path, component_type)}/{attribute}/{name}"
+        self._send_read(item, path, version, self._build_window(window))
 
-    def download_sheet(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def list_series(
+        self, project: str, network: str, narrowing: SeriesNarrowing, version: VersionChoice | None
+    ) -> None:
+        path = self._find_path(project, network)
+        self._send_read(
+            f"{path}/series:index", path, version, self._build_narrowing(path, narrowing)
+        )
 
-    def confirm_read(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def download_sheet(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        attribute: str,
+        components: Sequence[str],
+        version: VersionChoice | None,
+    ) -> None:
+        path = self._find_path(project, network)
+        body = {
+            "type": self._find_url_token(path, component_type),
+            "attribute": attribute,
+            "components": list(components),
+            "version": self._find_sheet_version(path, version),
+        }
+        self._answer = self._send("POST", f"{path}/series:csv", json=body)
 
-    def confirm_read_holds_only(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def confirm_read(
+        self, series: Mapping[SeriesKey, Sequence[float]], snapshots: Sequence[str]
+    ) -> None:
+        body = self._get_body()
+        series_reads.confirm_read(
+            series_reads.read_held(body, self._list_component_types()),
+            body["timesteps"],
+            series,
+            snapshots,
+        )
 
-    def confirm_read_one(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def confirm_read_holds_only(self, keys: Collection[SeriesKey]) -> None:
+        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        series_reads.confirm_holds_only(held, keys, "read")
 
-    def confirm_listed(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def confirm_read_one(self, values: Sequence[float], snapshots: Sequence[str]) -> None:
+        body = self._get_body()
+        series_reads.confirm_read_one(body["values"], body["timesteps"], values, snapshots)
 
-    def confirm_listed_only(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def confirm_listed(self, lengths: Mapping[SeriesKey, int]) -> None:
+        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        series_reads.confirm_listed(held, lengths)
 
-    def confirm_version(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def confirm_listed_only(self, keys: Collection[SeriesKey]) -> None:
+        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        series_reads.confirm_holds_only(held, keys, "list")
 
-    def confirm_refused(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def confirm_version(self, version: VersionChoice) -> None:
+        answer = self._get_answer(httpx.codes.OK)
+        expected = self._choose_version(self._path, version)
+        found = (answer.json()["version_id"], answer.headers.get("ETag"))
+        if found != (expected, f'"{expected}"'):
+            raise AssertionError(f"expected the answer of version {expected!r}, found {found}")
 
-    def confirm_sheet(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def confirm_refused(self, refusal: SeriesRefusal) -> None:
+        answer = self._get_answer(httpx.codes.NOT_FOUND)
+        found = answer.json().get("type")
+        if found != _PROBLEMS[refusal]:
+            raise AssertionError(f"expected a refusal of {_PROBLEMS[refusal]}, found {found}")
 
-    def confirm_sheet_guards(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def confirm_sheet(
+        self, columns: Mapping[str, Sequence[float]], snapshots: Sequence[str]
+    ) -> None:
+        series_reads.confirm_sheet(self._get_sheet(), columns, snapshots)
+
+    def confirm_sheet_guards(self, texts: Sequence[str]) -> None:
+        series_reads.confirm_sheet_guards(self._get_sheet(), texts)
+
+    def _find_path(self, project: str, network: str) -> str:
+        self._path = f"/projects/{project}/networks/{network}"
+        return self._path
+
+    def _send_read(
+        self, read: str, path: str, version: VersionChoice | None, params: dict[str, Any]
+    ) -> None:
+        if version is not None:
+            params["version"] = self._choose_version(path, version)
+        self._answer = self._send("GET", read, params=params)
+
+    def _build_narrowing(self, path: str, narrowing: SeriesNarrowing) -> dict[str, Any]:
+        return {
+            "type": [self._find_url_token(path, kind) for kind in narrowing.component_types],
+            "attribute": list(narrowing.attributes),
+            "component": list(narrowing.components),
+        }
+
+    def _build_window(self, window: SnapshotWindow | None) -> dict[str, Any]:
+        if window is None:
+            return {}
+        offset, limit = window
+        return {"offset": offset} | ({} if limit is None else {"limit": limit})
+
+    def _find_url_token(self, path: str, component_type: str) -> str:
+        self._framework = self._read_framework(path)
+        return self._get_url_token(component_type)
+
+    def _list_component_types(self) -> dict[str, str]:
+        self._framework = self._read_framework(self._path)
+        self._get_url_token("Bus")
+        return {token: kind for kind, token in self._url_tokens[self._framework].items()}
+
+    def _read_framework(self, path: str) -> str:
+        """A network the project does not hold is read as PyPSA, so a read of it reaches the
+        server and is refused there."""
+        response = self._send("GET", path)
+        if response.status_code == httpx.codes.NOT_FOUND:
+            return self._framework or "PyPSA"
+        expect(response, httpx.codes.OK)
+        return str(response.json()["framework"])
+
+    def _find_sheet_version(self, path: str, version: VersionChoice | None) -> str:
+        """A sheet names its version. A network the project does not hold has none, so
+        the sheet names one it cannot hold, and the server refuses the network."""
+        if version is None and self._send("GET", path).status_code == httpx.codes.NOT_FOUND:
+            return series_reads.MISSING_VERSION
+        return self._choose_version(path, version or "current")
+
+    def _choose_version(self, path: str, version: VersionChoice) -> str:
+        if version == "missing":
+            return series_reads.MISSING_VERSION
+        if version == "noted":
+            if self._noted is None:
+                raise AssertionError("expected a version noted, found none")
+            return self._noted
+        if version == "current":
+            response = self._send("GET", path)
+            expect(response, httpx.codes.OK)
+            return str(response.json()["version_id"])
+        response = self._send("GET", f"{path}/versions")
+        expect(response, httpx.codes.OK)
+        held = [item["version_id"] for item in response.json()["items"]]
+        if version == "before last change" and len(held) >= 2:
+            return str(held[-2])
+        raise AssertionError(f"expected the network to hold the version {version!r}, found {held}")
+
+    def _get_answer(self, status: int) -> httpx.Response:
+        if self._answer is None:
+            raise AssertionError("expected a series read, found none")
+        expect(self._answer, status)
+        return self._answer
+
+    def _get_body(self) -> dict[str, Any]:
+        body: dict[str, Any] = self._get_answer(httpx.codes.OK).json()
+        return body
+
+    def _get_sheet(self) -> str:
+        answer = self._get_answer(httpx.codes.OK)
+        if not answer.headers.get("content-type", "").startswith("text/csv"):
+            raise AssertionError(f"expected a CSV sheet, found {answer.headers}")
+        return answer.text

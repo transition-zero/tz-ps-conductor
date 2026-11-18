@@ -1,47 +1,259 @@
 from __future__ import annotations
 
-from typing import Any
+import json
+from collections.abc import Collection, Mapping, Sequence
+from typing import TYPE_CHECKING, Any
+
+from tz_ps_models import VersionId
+
+from tests.acceptance.drivers import series_reads
+from tests.acceptance.drivers.python_api.project import get_project
+from tz_ps_composer import (
+    ComponentNotFoundError,
+    NetworkNotFoundError,
+    SeriesNotFoundError,
+    VersionNotFoundError,
+)
+from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+from tz_ps_composer.dependencies import discover_frameworks
+from tz_ps_composer.series_patch import SeriesItem
+
+if TYPE_CHECKING:
+    from tests.acceptance.drivers.interfaces import (
+        SeriesKey,
+        SeriesNarrowing,
+        SeriesRefusal,
+        SnapshotWindow,
+        VersionChoice,
+    )
+    from tz_ps_composer import Project
+
+_REFUSALS: Mapping[SeriesRefusal, type[Exception]] = {
+    "version": VersionNotFoundError,
+    "network": NetworkNotFoundError,
+    "series": SeriesNotFoundError,
+    "component": ComponentNotFoundError,
+}
+_CAUGHT = tuple(_REFUSALS.values())
 
 
 class PythonSeriesDriver:
-    def note_version(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def __init__(self) -> None:
+        # A notebook discovers the frameworks on its first registry read, which the test
+        # process turns off, so a scenario run alone would find no framework.
+        discover_frameworks()
+        self._project = ""
+        self._network = ""
+        self._noted: VersionId | None = None
+        self._answer: dict[str, Any] | str | None = None
+        self._refusal: Exception | None = None
+        self._spellings: ComponentTypeSpellings | None = None
 
-    def read(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def note_version(self, project: str, network: str) -> None:
+        self._hold(project, network)
+        self._noted = self._choose_version("current")
 
-    def read_one(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def read(
+        self,
+        project: str,
+        network: str,
+        narrowing: SeriesNarrowing,
+        version: VersionChoice | None,
+        window: SnapshotWindow | None,
+    ) -> None:
+        self._hold(project, network)
 
-    def list_series(self, *arguments: Any) -> None:
-        raise NotImplementedError
+        def read_body() -> dict[str, Any]:
+            offset, limit = window or (0, None)
+            read = self._get_project().read_series(
+                network,
+                version_id=self._find_version(version),
+                url_tokens=[self._find_url_token(kind) for kind in narrowing.component_types],
+                attributes=narrowing.attributes,
+                component_names=narrowing.components,
+                offset=offset,
+                limit=limit,
+            )
+            body: dict[str, Any] = json.loads(b"".join(read.iterate_json()))
+            return body
 
-    def download_sheet(self, *arguments: Any) -> None:
-        raise NotImplementedError
+        self._answer_with(read_body)
 
-    def confirm_read(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def read_one(
+        self,
+        project: str,
+        network: str,
+        key: SeriesKey,
+        version: VersionChoice | None,
+        window: SnapshotWindow | None,
+    ) -> None:
+        self._hold(project, network)
+        component_type, name, attribute = key
 
-    def confirm_read_holds_only(self, *arguments: Any) -> None:
-        raise NotImplementedError
+        def read_body() -> dict[str, Any]:
+            offset, limit = window or (0, None)
+            read = self._get_project().read_series_item(
+                network,
+                SeriesItem(self._find_url_token(component_type), attribute, name),
+                version_id=self._find_version(version),
+                offset=offset,
+                limit=limit,
+            )
+            body: dict[str, Any] = json.loads(b"".join(read.iterate_item_json()))
+            return body
 
-    def confirm_read_one(self, *arguments: Any) -> None:
-        raise NotImplementedError
+        self._answer_with(read_body)
 
-    def confirm_listed(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def list_series(
+        self, project: str, network: str, narrowing: SeriesNarrowing, version: VersionChoice | None
+    ) -> None:
+        self._hold(project, network)
 
-    def confirm_listed_only(self, *arguments: Any) -> None:
-        raise NotImplementedError
+        def list_lengths() -> dict[str, Any]:
+            index = self._get_project().get_series_index(
+                network,
+                version_id=self._find_version(version),
+                url_tokens=[self._find_url_token(kind) for kind in narrowing.component_types],
+                attributes=narrowing.attributes,
+                component_names=narrowing.components,
+            )
+            series: dict[str, dict[str, dict[str, int]]] = {}
+            for held in index.series:
+                token = self._find_url_token(held.identity.component_type)
+                by_attribute = series.setdefault(token, {})
+                by_attribute.setdefault(held.identity.attribute, {})[
+                    held.identity.component_name
+                ] = held.length
+            return {"version_id": index.record.version.version_id, "series": series}
 
-    def confirm_version(self, *arguments: Any) -> None:
-        raise NotImplementedError
+        self._answer_with(list_lengths)
 
-    def confirm_refused(self, *arguments: Any) -> None:
-        raise NotImplementedError
+    def download_sheet(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        attribute: str,
+        components: Sequence[str],
+        version: VersionChoice | None,
+    ) -> None:
+        self._hold(project, network)
 
-    def confirm_sheet(self, *arguments: Any) -> None:
-        raise NotImplementedError
+        def read_sheet() -> str:
+            written = self._get_project().read_series_csv(
+                network,
+                url_token=self._find_url_token(component_type),
+                attribute=attribute,
+                component_names=components,
+                version_id=self._choose_version(version or "current"),
+            )
+            return b"".join(written.iterate_csv()).decode("utf-8")
 
-    def confirm_sheet_guards(self, *arguments: Any) -> None:
-        raise NotImplementedError
+        self._answer_with(read_sheet)
+
+    def confirm_read(
+        self, series: Mapping[SeriesKey, Sequence[float]], snapshots: Sequence[str]
+    ) -> None:
+        body = self._get_body()
+        series_reads.confirm_read(
+            series_reads.read_held(body, self._list_component_types()),
+            body["timesteps"],
+            series,
+            snapshots,
+        )
+
+    def confirm_read_holds_only(self, keys: Collection[SeriesKey]) -> None:
+        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        series_reads.confirm_holds_only(held, keys, "read")
+
+    def confirm_read_one(self, values: Sequence[float], snapshots: Sequence[str]) -> None:
+        body = self._get_body()
+        series_reads.confirm_read_one(body["values"], body["timesteps"], values, snapshots)
+
+    def confirm_listed(self, lengths: Mapping[SeriesKey, int]) -> None:
+        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        series_reads.confirm_listed(held, lengths)
+
+    def confirm_listed_only(self, keys: Collection[SeriesKey]) -> None:
+        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        series_reads.confirm_holds_only(held, keys, "list")
+
+    def confirm_version(self, version: VersionChoice) -> None:
+        expected = self._choose_version(version)
+        found = self._get_body()["version_id"]
+        if found != expected:
+            raise AssertionError(f"expected the answer of version {expected!r}, found {found!r}")
+
+    def confirm_refused(self, refusal: SeriesRefusal) -> None:
+        if not isinstance(self._refusal, _REFUSALS[refusal]):
+            raise AssertionError(
+                f"expected a refusal of {_REFUSALS[refusal].__name__}, found {self._refusal!r}"
+            )
+
+    def confirm_sheet(
+        self, columns: Mapping[str, Sequence[float]], snapshots: Sequence[str]
+    ) -> None:
+        series_reads.confirm_sheet(self._get_sheet(), columns, snapshots)
+
+    def confirm_sheet_guards(self, texts: Sequence[str]) -> None:
+        series_reads.confirm_sheet_guards(self._get_sheet(), texts)
+
+    def _hold(self, project: str, network: str) -> None:
+        self._project, self._network = project, network
+        self._answer, self._refusal, self._spellings = None, None, None
+
+    def _answer_with(self, call: Any) -> None:
+        try:
+            self._answer = call()
+        except _CAUGHT as refusal:
+            self._refusal = refusal
+
+    def _get_project(self) -> Project:
+        return get_project(self._project)
+
+    def _get_spellings(self) -> ComponentTypeSpellings:
+        """A network the project does not hold is spelled as PyPSA, so a read of it reaches
+        the library and is refused there."""
+        if self._spellings is None:
+            try:
+                framework = self._get_project().get_network_record(self._network).framework_name
+            except NetworkNotFoundError:
+                framework = "PyPSA"
+            self._spellings = ComponentTypeSpellings.build_for_framework(framework)
+        return self._spellings
+
+    def _find_url_token(self, component_type: str) -> str:
+        return self._get_spellings().get_declared_type(component_type).url_token
+
+    def _list_component_types(self) -> dict[str, str]:
+        return {
+            declared.url_token: declared.name for declared in self._get_spellings().declared_types
+        }
+
+    def _find_version(self, version: VersionChoice | None) -> VersionId | None:
+        return None if version is None else self._choose_version(version)
+
+    def _choose_version(self, version: VersionChoice) -> VersionId:
+        if version == "missing":
+            return VersionId(series_reads.MISSING_VERSION)
+        if version == "noted":
+            if self._noted is None:
+                raise AssertionError("expected a version noted, found none")
+            return self._noted
+        project = self._get_project()
+        if version == "current":
+            return project.get_network_record(self._network).version.version_id
+        held = [info.version_id for info in project.list_versions(self._network)]
+        if version == "before last change" and len(held) >= 2:
+            return held[-2]
+        raise AssertionError(f"expected the network to hold the version {version!r}, found {held}")
+
+    def _get_body(self) -> dict[str, Any]:
+        if not isinstance(self._answer, dict):
+            raise AssertionError(f"expected a series read, found {self._refusal!r}")
+        return self._answer
+
+    def _get_sheet(self) -> str:
+        if not isinstance(self._answer, str):
+            raise AssertionError(f"expected a sheet, found {self._refusal!r}")
+        return self._answer
