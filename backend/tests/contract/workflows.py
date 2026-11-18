@@ -330,6 +330,20 @@ def test_a_document_whose_workflow_name_is_reserved_answers_422(client: TestClie
     assert locations == ["body.workflow.name"], "a per-field failure gives one LocatedError"
 
 
+def test_a_create_named_for_the_editors_own_route_answers_422_and_says_to_rename(
+    client: TestClient,
+) -> None:
+    body = _build_create()
+    body["workflow"] = {**_FORM, "name": "new"}
+
+    answered = post(client, _WORKFLOWS, body)
+
+    assert answered.status_code == 422, answered.text
+    answer = answered.json()
+    assert answer["type"].endswith("/invalid-workflow")
+    assert answer["detail"].endswith("choose another name")
+
+
 def test_a_read_whose_graph_the_form_cannot_hold_answers_the_code(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
