@@ -34,7 +34,7 @@ def run_embedded_server() -> Iterator[PostgresServer]:
 
 
 def build_server_url(server: PostgresServer) -> str:
-    return _render(urlsplit(server.get_uri())._replace(scheme=POSTGRESQL_SCHEME))
+    return _build_url(urlsplit(server.get_uri())._replace(scheme=POSTGRESQL_SCHEME))
 
 
 def get_server_program(name: str) -> str:
@@ -57,11 +57,11 @@ def create_test_database(server_url: str) -> Iterator[str]:
     """Yields the url of an empty database, and drops it when resumed."""
     database = f"test_{uuid.uuid4().hex}"
     _run_as_administrator(server_url, f'CREATE DATABASE "{database}"')
-    yield _render(urlsplit(server_url)._replace(path=f"/{database}"))
+    yield _build_url(urlsplit(server_url)._replace(path=f"/{database}"))
     _run_as_administrator(server_url, f'DROP DATABASE "{database}" WITH (FORCE)')
 
 
-def _render(parts: SplitResult) -> str:
+def _build_url(parts: SplitResult) -> str:
     """Percent-encodes the query, which carries the socket directory of a Unix socket url."""
     return urlunsplit(parts._replace(query=urlencode(dict(parse_qsl(parts.query)))))
 
@@ -73,6 +73,9 @@ def _run_as_administrator(server_url: str, statement: str) -> None:
         [
             get_server_program("psql"),
             "--quiet",
+            # psql applies ~/.psqlrc after the command line, so a setting there would
+            # change how these statements run on a developer's machine.
+            "--no-psqlrc",
             "--set=ON_ERROR_STOP=1",
             f"--command={statement}",
             build_libpq_url(server_url),

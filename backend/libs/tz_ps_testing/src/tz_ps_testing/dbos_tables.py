@@ -21,12 +21,20 @@ _SYSTEM_SCHEMA = "dbos"
 _ANOTHER_EXECUTOR_ID = "another"
 
 
+class WorkflowNotInSystemDatabaseError(LookupError):
+    def __init__(self, workflow_id: str, database: Path) -> None:
+        super().__init__(f"no workflow {workflow_id!r} in {database}")
+
+
 def list_dbos_workflow_names(url: str) -> list[str]:
     """Reads a PostgreSQL system database through the embedded server's own ``psql``."""
     answer = subprocess.run(
         [
             get_server_program("psql"),
             "--quiet",
+            # psql applies ~/.psqlrc after the command line, so a `\pset` there would
+            # put a header and a row count into the answer.
+            "--no-psqlrc",
             "--no-align",
             "--tuples-only",
             f"--command=SELECT name FROM {_SYSTEM_SCHEMA}.{_WORKFLOW_STATUS_TABLE}",
@@ -39,11 +47,13 @@ def list_dbos_workflow_names(url: str) -> list[str]:
     return answer.stdout.split()
 
 
-def move_workflow_to_another_executor(database: Path, workflow_id: str) -> None:
+def update_workflow_to_another_executor(database: Path, workflow_id: str) -> None:
     """Hands the workflow to an executor id nothing answers to, as if another process,
     live or stopped, ran it."""
     statement = (
         f"UPDATE {_WORKFLOW_STATUS_TABLE} SET executor_id = ? WHERE {_WORKFLOW_ID_COLUMN} = ?"
     )
     with closing(sqlite3.connect(database)) as connection, connection:
-        connection.execute(statement, (_ANOTHER_EXECUTOR_ID, workflow_id))
+        changed = connection.execute(statement, (_ANOTHER_EXECUTOR_ID, workflow_id)).rowcount
+    if changed != 1:
+        raise WorkflowNotInSystemDatabaseError(workflow_id, database)

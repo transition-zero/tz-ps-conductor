@@ -34,17 +34,19 @@ def write_runs_before_run_times(database: Path, runs: Sequence[RunBeforeRunTimes
     _migrate_to_before_run_times(database)
     with closing(sqlite3.connect(database)) as connection, connection:
         for run in runs:
-            _insert_run(connection, run)
-            _insert_job(connection, run)
+            _create_run(connection, run)
+            _create_job(connection, run)
 
 
 def _migrate_to_before_run_times(database: Path) -> None:
     configuration = build_migration_config()
-    configuration.set_main_option("sqlalchemy.url", f"sqlite:///{database}")
+    # Alembic reads this value through ConfigParser, which treats a single `%` as the
+    # start of an interpolation, and pytest's base temp directory can hold one.
+    configuration.set_main_option("sqlalchemy.url", f"sqlite:///{database}".replace("%", "%%"))
     command.upgrade(configuration, _REVISION_BEFORE_RUN_TIMES)
 
 
-def _insert_run(connection: sqlite3.Connection, run: RunBeforeRunTimes) -> None:
+def _create_run(connection: sqlite3.Connection, run: RunBeforeRunTimes) -> None:
     connection.execute(
         "INSERT INTO runs (run_id, network_project, network_name, network_version_id, "
         "solve_params_json, created_at, finished_at) VALUES (?, ?, ?, ?, '{}', ?, ?)",
@@ -59,7 +61,7 @@ def _insert_run(connection: sqlite3.Connection, run: RunBeforeRunTimes) -> None:
     )
 
 
-def _insert_job(connection: sqlite3.Connection, run: RunBeforeRunTimes) -> None:
+def _create_job(connection: sqlite3.Connection, run: RunBeforeRunTimes) -> None:
     connection.execute(
         "INSERT INTO jobs (job_id, run_id, status, outcome_json, created_at, workflow_id) "
         "VALUES (?, ?, ?, ?, ?, 'workflow')",

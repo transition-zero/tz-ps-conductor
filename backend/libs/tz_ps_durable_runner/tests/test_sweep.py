@@ -39,7 +39,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
-from tz_ps_testing.dbos_tables import move_workflow_to_another_executor
+from tz_ps_testing.dbos_tables import update_workflow_to_another_executor
 
 RUN = "run-1"
 _TIMEOUT_SECONDS = 30.0
@@ -415,7 +415,7 @@ def test_a_job_whose_workflow_another_executor_runs_is_left_alone(
         assert work.started.wait(timeout=_TIMEOUT_SECONDS)
         workflow_id = store.get_job(job_id).workflow_id
         assert workflow_id is not None
-        move_workflow_to_another_executor(workflows_database, workflow_id)
+        update_workflow_to_another_executor(workflows_database, workflow_id)
 
         # Act
         stranded = mark_stranded_jobs_failed(store, RecordingCompletion(store))
@@ -436,7 +436,7 @@ def test_an_import_whose_workflow_another_executor_runs_is_left_alone(
     assert import_steps.started.wait(timeout=_TIMEOUT_SECONDS)
     workflow_id = imports.get(import_id).workflow_id
     assert workflow_id is not None
-    move_workflow_to_another_executor(workflows_database, workflow_id)
+    update_workflow_to_another_executor(workflows_database, workflow_id)
 
     # Act
     submitted = submit_stranded_imports(imports, import_steps)

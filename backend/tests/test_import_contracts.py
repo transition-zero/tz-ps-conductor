@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import BACKEND
 
-_PYPROJECT = Path(__file__).parents[1] / "pyproject.toml"
+_PYPROJECT = BACKEND / "pyproject.toml"
 
 
 def _import_linter_config() -> dict[str, Any]:
@@ -408,14 +409,15 @@ _SQL_TOOLKIT_IMPORTERS = {
 
 
 def _list_scanned_roots() -> list[Path]:
-    backend = _PYPROJECT.parent
-    members = sorted(path.parent for path in (backend / "libs").glob("*/pyproject.toml"))
-    roots = [backend / "src", backend / "tests"]
+    members = sorted(path.parent for path in (BACKEND / "libs").glob("*/pyproject.toml"))
+    roots = [BACKEND / "src", BACKEND / "tests"]
     roots += [member / folder for member in members for folder in ("src", "tests")]
     return [root for root in roots if root.is_dir()]
 
 
-def _find_sql_toolkit_imports(root: Path) -> list[str]:
+def _find_sql_toolkit_imports(root: Path) -> list[tuple[Path, str]]:
+    """Each hit as its own path and a report, so a caller tests containment on the path
+    rather than on the report's text."""
     found = []
     for path in sorted(root.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -427,21 +429,22 @@ def _find_sql_toolkit_imports(root: Path) -> list[str]:
                 continue
             for name in names:
                 if any(name == m or name.startswith(f"{m}.") for m in _SQL_TOOLKITS):
-                    found.append(f"{path}:{node.lineno}: {name}")
+                    found.append((path, f"{path}:{node.lineno}: {name}"))
     return found
 
 
 def test_only_the_listed_files_import_sqlalchemy_or_alembic() -> None:
-    backend = _PYPROJECT.parent
     roots = _list_scanned_roots()
-    assert backend / "libs" / "tz_ps_durable_runner" / "tests" in roots
-    allowed = [backend / entry for entry in _SQL_TOOLKIT_IMPORTERS]
+    assert BACKEND / "libs" / "tz_ps_durable_runner" / "tests" in roots
+    allowed = [BACKEND / entry for entry in _SQL_TOOLKIT_IMPORTERS]
     assert all(path.exists() for path in allowed), allowed
 
     found = [hit for root in roots for hit in _find_sql_toolkit_imports(root)]
 
     assert found, roots
-    assert [hit for hit in found if not hit.startswith(tuple(str(p) for p in allowed))] == []
+    assert [
+        report for path, report in found if not any(path.is_relative_to(a) for a in allowed)
+    ] == []
 
 
 def test_the_sql_toolkit_scan_finds_an_import(tmp_path: Path) -> None:
@@ -454,7 +457,7 @@ def test_the_sql_toolkit_scan_finds_an_import(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    assert [hit.split(": ", 1)[1] for hit in _find_sql_toolkit_imports(tmp_path)] == [
+    assert [report.split(": ", 1)[1] for _, report in _find_sql_toolkit_imports(tmp_path)] == [
         "sqlalchemy",
         "sqlalchemy.ext.asyncio",
         "alembic",
