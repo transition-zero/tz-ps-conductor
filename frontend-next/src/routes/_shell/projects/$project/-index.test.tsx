@@ -7,6 +7,7 @@ import {
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
+import { getListAllNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -959,9 +960,11 @@ test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then br
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	const started: string[] = [];
 	const deleted: string[] = [];
 	server.use(
 		getDeleteNetworkMockHandler(async ({ params }) => {
+			started.push(params.name);
 			await held;
 			if (params.name === "n2" || params.name === "n4")
 				throw problem(500, `${params.name} is busy.`);
@@ -969,7 +972,8 @@ test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then br
 			networks = networks.filter((n) => n.name !== params.name);
 		}),
 	);
-	await openPage();
+	const { queryClient } = await openPage();
+	await queryClient.prefetchQuery(getListAllNetworksQueryOptions());
 	for (const name of ["n1", "n2", "n3", "n4", "n5"]) await tickRow(name);
 	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
 	const dialog = await screen.findByRole("dialog", {
@@ -983,6 +987,9 @@ test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then br
 	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["keep"]));
 	expect(bar()).toBeNull();
+	await waitFor(() =>
+		expect(started.sort()).toEqual(["n1", "n2", "n3", "n4", "n5"]),
+	);
 	release();
 	await waitFor(() => expect(rowNames()).toEqual(["n2", "n4", "keep"]));
 	expect(deleted.sort()).toEqual(["n1", "n3", "n5"]);
@@ -990,6 +997,119 @@ test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then br
 	expect(screen.getByText("Could not delete n4: n4 is busy.")).toBeVisible();
 	expect(screen.getAllByText(/^Could not delete/)).toHaveLength(2);
 	await waitFor(() => expect(projectReads).toBeGreaterThan(reads));
+	expect(
+		queryClient.getQueryState(getListAllNetworksQueryOptions().queryKey)
+			?.isInvalidated,
+	).toBe(true);
+});
+
+test("Escape that cancels a title edit keeps the ticks", async () => {
+	// Arrange
+	await openPage();
+	await tickRow("A");
+	await tickRow("B");
+	await userEvent.click(title());
+	const input = screen.getByRole("textbox", { name: "Project name" });
+
+	// Act
+	await userEvent.type(input, "x{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(bar()).toHaveTextContent("2 selected");
+});
+
+test("a sort undone by Back clears the ticks", async () => {
+	// Arrange
+	const { router } = await openPage();
+	await clickHeader("Name");
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ sort: "name" }),
+	);
+	await tickRow("A");
+
+	// Act
+	router.history.back();
+
+	// Assert
+	await waitFor(() => expect(router.state.location.search).toEqual({}));
+	await waitFor(() => expect(bar()).toBeNull());
+});
+
+test("deleting every match of a search leaves focus in the search box", async () => {
+	// Arrange
+	networks = [
+		network("High wind 2030", 0),
+		network("Cheap solar", 1),
+		network("Wind low", 2),
+	];
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await openPage("/projects/Aurelia?search=wind");
+	await waitFor(() =>
+		expect(rowNames()).toEqual(["High wind 2030", "Wind low"]),
+	);
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 networks",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(
+			screen.getByRole("searchbox", { name: "Search networks" }),
+		).toHaveFocus(),
+	);
+	await waitFor(() => expect(rowNames()).toEqual([]));
+});
+
+test("deleting every network where one is refused shows the toast and brings that one back", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			if (params.name === "B") throw problem(500, "B is busy.");
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await openPage();
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 3 networks",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Import a network" }),
+	).toBeVisible();
+	release();
+	expect(
+		await screen.findByText("Could not delete B: B is busy."),
+	).toBeVisible();
+	expect(
+		await screen.findByRole("grid", { name: "Networks" }),
+	).toBeInTheDocument();
+	await waitFor(() => expect(rowNames()).toEqual(["B"]));
 });
 
 test("while the networks load, placeholder rows stand in for the table", async () => {

@@ -176,7 +176,6 @@ function ProjectNetworks({
 	project,
 	searchBox,
 	networks,
-	onSortChange,
 	...props
 }: ComponentProps<typeof NetworksTable> & {
 	project: string;
@@ -210,7 +209,8 @@ function ProjectNetworks({
 	useEffect(() => {
 		if (ticked.length === 0 || dialogOpen) return;
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") grid.current?.deselectAll();
+			if (event.key === "Escape" && !event.defaultPrevented)
+				grid.current?.deselectAll();
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
@@ -238,10 +238,6 @@ function ProjectNetworks({
 				{...props}
 				ref={grid}
 				networks={networks}
-				onSortChange={(next) => {
-					grid.current?.deselectAll();
-					onSortChange?.(next);
-				}}
 				onSelectionChange={(rows) => {
 					setTicked(rows);
 					if (rows.length > 0) return;
