@@ -14,6 +14,7 @@ from tests.acceptance.drivers.factory import (
 )
 from tests.acceptance.drivers.http.network import HttpNetworkDriver
 from tests.acceptance.drivers.http.project import HttpProjectDriver
+from tests.acceptance.drivers.http.run import HttpRunDriver
 from tests.acceptance.drivers.python_api.network import PythonNetworkDriver
 from tests.acceptance.drivers.python_api.project import PythonProjectDriver
 from tests.acceptance.support.server import ComposerServer
@@ -39,13 +40,14 @@ def test_an_unknown_protocol_is_refused_naming_http_and_python() -> None:
 def test_the_http_protocol_builds_drivers_on_the_server_it_starts(tmp_path: Path) -> None:
     # Arrange
     started: list[str] = []
+    solver_harness = tmp_path / "server" / "solver_harness"
 
     def start_server() -> ComposerServer:
         started.append("http://127.0.0.1:1234/")
-        return ComposerServer(started[-1], 1, {}, tmp_path)
+        return ComposerServer(started[-1], 1, {}, solver_harness)
 
     # Act
-    drivers = build_drivers(AcceptanceProtocol.HTTP, start_server, tmp_path)
+    drivers = build_drivers(AcceptanceProtocol.HTTP, start_server, tmp_path / "files")
 
     # Assert
     assert started == ["http://127.0.0.1:1234/"]
@@ -53,6 +55,8 @@ def test_the_http_protocol_builds_drivers_on_the_server_it_starts(tmp_path: Path
     assert drivers.network.base_url == "http://127.0.0.1:1234/"
     assert isinstance(drivers.project, HttpProjectDriver)
     assert drivers.project.base_url == "http://127.0.0.1:1234/"
+    assert isinstance(drivers.run, HttpRunDriver)
+    assert drivers.run._solver_harness == solver_harness
 
 
 def test_the_python_protocol_builds_drivers_and_starts_no_server(tmp_path: Path) -> None:
