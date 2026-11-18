@@ -122,6 +122,19 @@ async function rows() {
 	return within(list).getAllByRole("listitem");
 }
 
+async function shownVersions() {
+	return (await rows()).map((row) =>
+		Array.from(row.querySelectorAll("a > span"))
+			.slice(0, 2)
+			.map((span) => span.textContent)
+			.join(" "),
+	);
+}
+
+function dateOf(row: HTMLElement) {
+	return row.querySelector("a > span:last-child")?.textContent;
+}
+
 function linkOf(item: HTMLElement | undefined) {
 	return item?.querySelector("a")?.getAttribute("href");
 }
@@ -135,11 +148,10 @@ test("7 versions show v7, v6 and v5, then 4 more of 7 versions", async () => {
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	const shown = await rows();
-	expect(shown.map((row) => row.textContent)).toEqual([
-		"v7Edit 71 Nov",
-		"v6Edit 61 Nov",
-		"v5Edit 51 Nov",
+	expect(await shownVersions()).toEqual([
+		"v7 Edit 7",
+		"v6 Edit 6",
+		"v5 Edit 5",
 	]);
 	expect((await card()).getByText("4 more · 7 versions")).toBeVisible();
 });
@@ -153,9 +165,7 @@ test("1 version shows its one row and 1 version", async () => {
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	expect((await rows()).map((row) => row.textContent)).toEqual([
-		"v1Edit 11 Nov",
-	]);
+	expect(await shownVersions()).toEqual(["v1 Edit 1"]);
 	expect((await card()).getByText("1 version")).toBeVisible();
 });
 
@@ -230,17 +240,54 @@ test("an earlier version shows the newest 3 versions, and Open history goes to H
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v2` });
 
 	// Assert
-	const shown = await rows();
-	expect(shown.map((row) => row.textContent)).toEqual([
-		"v7Edit 71 Nov",
-		"v6Edit 61 Nov",
-		"v5Edit 51 Nov",
+	expect(await shownVersions()).toEqual([
+		"v7 Edit 7",
+		"v6 Edit 6",
+		"v5 Edit 5",
 	]);
+	const shown = await rows();
 	expect(linkOf(shown[0])).toBe(NETWORK);
 	expect(linkOf(shown[1])).toBe(`${NETWORK}/versions/v6`);
 	expect(
 		(await card()).getByRole("link", { name: "Open history" }),
 	).toHaveAttribute("href", `${NETWORK}/versions`);
+});
+
+test("on an earlier version only its own row is the current page", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v6` });
+
+	// Assert
+	const marked = (await rows()).map((row) =>
+		row.querySelector("a")?.getAttribute("aria-current"),
+	);
+	expect(marked).toEqual([null, "page", null]);
+});
+
+test("a version from an earlier day shows its day and month", async () => {
+	// Arrange
+	versions = [{ ...version(1), created_at: "2026-11-01T12:00:00Z" }];
+	current = { ...current, version_id: "v1" };
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const [row] = await rows();
+	expect(dateOf(row as HTMLElement)).toBe("1 Nov");
+});
+
+test("a version from today shows its time", async () => {
+	// Arrange
+	versions = [{ ...version(1), created_at: new Date().toISOString() }];
+	current = { ...current, version_id: "v1" };
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const [row] = await rows();
+	expect(dateOf(row as HTMLElement)).toMatch(/^\d{2}:\d{2}$/);
 });
 
 test("a copy names the network and version it was copied from, on top, linked to that version", async () => {

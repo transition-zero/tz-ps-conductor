@@ -191,10 +191,9 @@ function CopiedFromLine({ source }: { source: CopiedFrom }) {
 
 function Count({ total }: { total: number }) {
 	const { t, i18n } = useLingui();
-	const versions = plural(total, { one: "# version", other: "# versions" });
 	return total > SHOWN
-		? t`${i18n.number(total - SHOWN)} more · ${versions}`
-		: versions;
+		? t`${i18n.number(total - SHOWN)} more · ${plural(total, { one: "# version", other: "# versions" })}`
+		: t`${plural(total, { one: "# version", other: "# versions" })}`;
 }
 
 export function VersionHistory({ network }: { network: Network }) {
@@ -260,6 +259,7 @@ export function VersionHistory({ network }: { network: Network }) {
 											? linkOptions({
 													to: "/projects/$project/networks/$name",
 													params: { project, name },
+													activeOptions: { exact: true },
 												})
 											: linkOptions({
 													to: "/projects/$project/networks/$name/versions/$version",
@@ -268,6 +268,7 @@ export function VersionHistory({ network }: { network: Network }) {
 														name,
 														version: version.version_id,
 													},
+													activeOptions: { exact: true },
 												})
 									}
 								/>
