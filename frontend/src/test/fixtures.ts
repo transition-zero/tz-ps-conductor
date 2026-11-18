@@ -990,12 +990,12 @@ const RUN_HISTORY = {
 		is_available: false,
 		reason: "free-plan",
 		detail:
-			"The free plan keeps only the latest run of each workflow, for 30 days.",
+			"Only the latest run of each workflow is kept, for 30 days.",
 	},
 	paid: {
 		is_available: true,
 		reason: "paid-plan",
-		detail: "This plan keeps every run of each workflow, for 30 days.",
+		detail: "Every run of each workflow is kept, for 30 days.",
 	},
 } as const satisfies Record<string, Capabilities["run_history"]>;
 
