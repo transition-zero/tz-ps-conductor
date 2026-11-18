@@ -12,8 +12,8 @@ class CapabilityReason(StrEnum):
     CONFIGURED = "configured"
     GIT_NOT_INSTALLED = "git-not-installed"
     STORAGE_KEEPS_NO_MEASURES = "storage-keeps-no-measures"
-    FREE_PLAN = "free-plan"
-    PAID_PLAN = "paid-plan"
+    LATEST_RUN_ONLY = "latest-run-only"
+    EVERY_RUN = "every-run"
 
 
 @dataclass(frozen=True)
@@ -57,12 +57,12 @@ def build_run_history(retention: RunRetention) -> Capability:
     if retention.keeps_earlier_runs:
         return Capability(
             True,
-            CapabilityReason.PAID_PLAN,
+            CapabilityReason.EVERY_RUN,
             f"Every run of each workflow is kept, for {days} days.",
         )
     return Capability(
         False,
-        CapabilityReason.FREE_PLAN,
+        CapabilityReason.LATEST_RUN_ONLY,
         f"Only the latest run of each workflow is kept, for {days} days.",
     )
 
