@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -15,8 +16,14 @@ _REFUSAL = InvalidSnapshotWeightingsError([WeightingProblem("objective[1]", "at 
 
 
 class _Run:
-    def __init__(self) -> None:
+    def __init__(self, run_id: str = "run-1", claimed: Path | None = None) -> None:
+        self.run_id = run_id
         self.asked = 0
+        self._claimed = claimed
+        self.cancelled_after_claim: list[bool] = []
+
+    def cancel(self) -> None:
+        self.cancelled_after_claim.append(self._claimed is not None and self._claimed.exists())
 
     def find_outcome(self) -> object:
         self.asked += 1
@@ -110,3 +117,23 @@ def test_an_output_is_read_once_the_submitted_run_ends(
 
     # Assert
     assert run.asked > 0
+
+
+def test_a_run_told_to_solve_until_cancelled_is_cancelled_once_its_solve_starts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    solver_harness = tmp_path / "solver_harness"
+    claimed = solver_harness / "run-2.json"
+    run = _Run("run-2", claimed)
+    _use_project(monkeypatch, _Project([run]))
+    driver = PythonRunDriver(solver_harness)
+    driver.has_solver_solving_until_cancelled()
+    driver.submit("acme", "baseline", "PyPSA", {})
+    threading.Timer(0.2, claimed.touch).start()
+
+    # Act
+    driver.cancel()
+
+    # Assert
+    assert run.cancelled_after_claim == [True]

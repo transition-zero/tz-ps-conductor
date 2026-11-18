@@ -85,6 +85,16 @@ def write_next_run_instruction(control_directory: Path, instruction: Instruction
     os.replace(written, target)
 
 
+def is_run_instruction_claimed(control_directory: Path, run_id: str) -> bool:
+    """True once the run has reached the harness, which a test can wait for before it
+    cancels a run told to solve until cancelled."""
+    return _build_claimed_path(control_directory, run_id).exists()
+
+
+def _build_claimed_path(control_directory: Path, run_id: str) -> Path:
+    return control_directory / f"{run_id}.json"
+
+
 def build_harnessed_solver(solver: Solver) -> Solver:
     control_directory = get_config(SolverHarnessConfig).control_directory
     return solver if control_directory is None else SolverHarness(solver, control_directory)
@@ -126,7 +136,7 @@ class SolverHarness(Solver, SolveOptionsBuilder, MeasuresWriter):
         raise SolveCancelledError
 
     def _find_instruction(self, run_id: str) -> Instruction | None:
-        claimed = self._control_directory / f"{run_id}.json"
+        claimed = _build_claimed_path(self._control_directory, run_id)
         if not claimed.exists():
             with suppress(FileNotFoundError):
                 os.replace(self._control_directory / _NEXT_RUN, claimed)

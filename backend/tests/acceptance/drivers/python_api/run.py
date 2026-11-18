@@ -18,6 +18,7 @@ from tz_ps_models.errors import InvalidSnapshotWeightingsError
 from tz_ps_testing.solver_harness import (
     Instruction,
     SolveUntilCancelled,
+    is_run_instruction_claimed,
     write_next_run_instruction,
 )
 
@@ -91,9 +92,15 @@ class PythonRunDriver:
                 write_next_run_instruction(self._solver_harness, None)
 
     def cancel(self) -> None:
-        if self._run is None:
+        run = self._run
+        if run is None:
             raise AssertionError("expected a run of the network, found none")
-        self._run.cancel()
+        if isinstance(self._instruction, SolveUntilCancelled):
+            wait_until(
+                lambda: is_run_instruction_claimed(self._solver_harness, run.run_id),
+                f"the solver to start the run {run.run_id!r}",
+            )
+        run.cancel()
 
     def confirm_succeeded(self) -> None:
         run = self._get_run()

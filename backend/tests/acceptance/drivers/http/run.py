@@ -9,6 +9,7 @@ from pydantic import JsonValue
 from tz_ps_testing.solver_harness import (
     Instruction,
     SolveUntilCancelled,
+    is_run_instruction_claimed,
     write_next_run_instruction,
 )
 
@@ -95,7 +96,14 @@ class HttpRunDriver(HttpDriver):
                 write_next_run_instruction(self._solver_harness, None)
 
     def cancel(self) -> None:
-        response = self._send("POST", f"{self._get_run_path()}/cancel")
+        path = self._get_run_path()
+        if isinstance(self._instruction, SolveUntilCancelled):
+            run_id = path.removeprefix("/runs/")
+            wait_until(
+                lambda: is_run_instruction_claimed(self._solver_harness, run_id),
+                f"the solver to start the run {run_id!r}",
+            )
+        response = self._send("POST", f"{path}/cancel")
         expect(response, httpx.codes.ACCEPTED)
 
     def confirm_succeeded(self) -> None:

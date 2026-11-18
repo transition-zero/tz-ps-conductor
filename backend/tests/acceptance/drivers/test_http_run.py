@@ -1,3 +1,4 @@
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -136,3 +137,29 @@ def test_a_measure_with_a_missing_snapshot_fails_naming_the_measure(tmp_path: Pa
 
     # Assert
     assert "opex of Generator 'gas' in every snapshot" in str(failed.value)
+
+
+def test_a_run_told_to_solve_until_cancelled_is_cancelled_once_its_solve_starts(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    claimed = tmp_path / "run-2.json"
+    cancelled_after_claim: list[bool] = []
+    driver = HttpRunDriver("http://127.0.0.1:1/", tmp_path)
+    driver.has_solver_solving_until_cancelled()
+
+    def send(method: str, path: str, **arguments: Any) -> httpx.Response:
+        request = httpx.Request(method, f"http://127.0.0.1:1/api{path}")
+        if path.endswith("/cancel"):
+            cancelled_after_claim.append(claimed.exists())
+        return httpx.Response(httpx.codes.ACCEPTED, json={"id": "run-2"}, request=request)
+
+    driver._send = send  # type: ignore[method-assign]
+    driver.submit("acme", "baseline", "PyPSA", {})
+    threading.Timer(0.2, claimed.touch).start()
+
+    # Act
+    driver.cancel()
+
+    # Assert
+    assert cancelled_after_claim == [True]

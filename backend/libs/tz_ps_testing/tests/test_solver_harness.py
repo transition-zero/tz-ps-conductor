@@ -26,6 +26,7 @@ from tz_ps_testing.solver_harness import (
     SolverHarness,
     SolveUntilCancelled,
     build_harnessed_solver,
+    is_run_instruction_claimed,
     write_next_run_instruction,
 )
 
@@ -168,6 +169,21 @@ def test_a_reported_run_writes_an_empty_set_of_run_values(tmp_path: Path) -> Non
 
     # Assert
     assert _read_run_values(solved) == (list(RUN_VALUES_COLUMNS), [])
+
+
+def test_an_instruction_reads_as_claimed_once_its_run_starts(tmp_path: Path) -> None:
+    # Arrange
+    harness = SolverHarness(_WrappedSolver(), tmp_path)
+    write_next_run_instruction(tmp_path, _REPORT)
+    before = is_run_instruction_claimed(tmp_path, "run-1")
+
+    # Act
+    harness.solve(_build_request(InMemoryObjectStore(), "run-1"))
+
+    # Assert
+    assert before is False
+    assert is_run_instruction_claimed(tmp_path, "run-1") is True
+    assert is_run_instruction_claimed(tmp_path, "run-2") is False
 
 
 @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
