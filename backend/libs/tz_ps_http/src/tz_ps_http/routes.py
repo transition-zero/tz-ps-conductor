@@ -3274,6 +3274,14 @@ def _build_component_type_summary(
         url_token=component_type.url_token,
         description=component_type.description if descriptions else None,
         field_count=len(component_type.parameter_types),
+        display=_build_component_type_display(component_type),
+    )
+
+
+def _build_component_type_display(component_type: ComponentType) -> schemas.ComponentTypeDisplay:
+    display = component_type.display
+    return schemas.ComponentTypeDisplay(
+        glyph=display.glyph, rank=display.rank, visibility=display.visibility
     )
 
 
@@ -3284,6 +3292,7 @@ def _build_component_type_description(
         component_type=component_type.name,
         url_token=component_type.url_token,
         description=component_type.description if descriptions else None,
+        display=_build_component_type_display(component_type),
         fields=[
             _build_field_description(field, descriptions)
             for field in component_type.parameter_types

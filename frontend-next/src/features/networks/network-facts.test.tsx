@@ -1,6 +1,7 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
+	ComponentTypeDisplay,
 	ComponentTypeSummary,
 	Network,
 	NetworkSnapshotWeightingsWeightings,
@@ -64,8 +65,39 @@ function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
 }
 
+// Each framework's display, as the backend's type_display tables give it.
+const DISPLAYS: Record<string, ComponentTypeDisplay> = {
+	buses: { glyph: "node", rank: 10, visibility: "always" },
+	lines: { glyph: "line", rank: 20, visibility: "always" },
+	links: { glyph: "link", rank: 30, visibility: "when_present" },
+	transformers: { glyph: "transformer", rank: 40, visibility: "when_present" },
+	generators: { glyph: "generator", rank: 50, visibility: "always" },
+	loads: { glyph: "load", rank: 60, visibility: "always" },
+	storage_units: { glyph: "storage_unit", rank: 70, visibility: "always" },
+	stores: { glyph: "store", rank: 80, visibility: "when_present" },
+	carriers: { glyph: "carrier", rank: 90, visibility: "on_expand" },
+	global_constraints: {
+		glyph: "constraint",
+		rank: 100,
+		visibility: "on_expand",
+	},
+	nodes: { glyph: "node", rank: 10, visibility: "always" },
+	techs: { glyph: "technology", rank: 20, visibility: "always" },
+	tech_nodes: { glyph: "technology", rank: 30, visibility: "always" },
+	globals: { glyph: "constraint", rank: 40, visibility: "on_expand" },
+};
+
 function typeSummary(token: string): ComponentTypeSummary {
-	return { url_token: token, component_type: token, field_count: 1 };
+	return {
+		url_token: token,
+		component_type: token,
+		field_count: 1,
+		display: DISPLAYS[token] ?? {
+			glyph: "generic",
+			rank: 0,
+			visibility: "always",
+		},
+	};
 }
 
 function version(id: string, number: number): NetworkVersion {
@@ -159,6 +191,7 @@ beforeEach(() => {
 			component_type: String(params.type),
 			url_token: String(params.type),
 			fields: [],
+			display: { glyph: "generic", rank: 0, visibility: "always" },
 			port_families: [],
 			referenced_by: [],
 		})),
@@ -248,14 +281,14 @@ test("a PyPSA network leaves out a type its framework does not declare", async (
 	expect(await components()).not.toContain("Lines 0");
 });
 
-test("another framework lists one row per declared type, in its order, and has no Network card", async () => {
+test("a Calliope network lists Nodes, Techs and Tech nodes by rank, keeps Globals for Show all types, and has no Network card", async () => {
 	// Arrange
 	current = {
 		...current,
 		framework: "Calliope",
 		component_counts: { nodes: 5, techs: 9 },
 	};
-	types = ["nodes", "techs", "tech_nodes"];
+	types = ["globals", "nodes", "tech_nodes", "techs"];
 
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -300,6 +333,51 @@ test("Show all types adds every other declared type, in the framework's order, w
 	await userEvent.click(box.getByRole("button", { name: "Show fewer" }));
 	expect(await components()).toEqual(collapsed);
 	expect(box.getByRole("button", { name: "Show all types" })).toBeVisible();
+});
+
+test("Show all types on a Calliope network adds Globals after its other types", async () => {
+	// Arrange
+	current = {
+		...current,
+		framework: "Calliope",
+		component_counts: { nodes: 5, techs: 9, globals: 1 },
+	};
+	types = ["globals", "nodes", "tech_nodes", "techs"];
+	await renderWithRouter({ initialLocation: NETWORK });
+	await components();
+	const box = await panel();
+
+	// Act
+	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
+
+	// Assert
+	expect(await components()).toEqual([
+		"Nodes 5",
+		"Techs 9",
+		"Tech nodes 0",
+		"Globals 1",
+		"All components 15",
+	]);
+});
+
+test("a type its framework gives no display is listed in the framework's order, even at 0", async () => {
+	// Arrange
+	current = {
+		...current,
+		framework: "other",
+		component_counts: { zones: 2 },
+	};
+	types = ["areas", "zones"];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await components()).toEqual([
+		"Areas 0",
+		"Zones 2",
+		"All components 2",
+	]);
 });
 
 test("a framework whose declared types are all shown has no Show all types", async () => {

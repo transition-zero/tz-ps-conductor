@@ -1,53 +1,86 @@
 import { cn } from "@/lib/utils";
 
+const GENERIC = {
+	d: "M6 2.6a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8z",
+	fill: "fill-type-generic",
+};
+
 const GLYPHS: Record<string, { d: string; fill: string }> = {
-	buses: {
+	node: {
 		d: "M6 .8 10.5 3.4v5.2L6 11.2 1.5 8.6V3.4z",
-		fill: "fill-type-bus",
+		fill: "fill-type-node",
 	},
-	lines: {
+	line: {
 		d: "M1.5 5h9a1 1 0 0 1 0 2h-9a1 1 0 0 1 0-2z",
 		fill: "fill-type-line",
 	},
-	links: {
+	link: {
 		d: "M1.5 5h6V2.6L11.3 6 7.5 9.4V7h-6a1 1 0 0 1 0-2z",
 		fill: "fill-type-link",
 	},
-	transformers: {
+	transformer: {
 		d: "M4.2 2.4a3.6 3.6 0 0 1 1.8.5 3.6 3.6 0 1 1 0 6.2 3.6 3.6 0 1 1-1.8-6.7z",
 		fill: "fill-type-transformer",
 	},
-	generators: {
+	generator: {
 		d: "M6 1 10.8 5.6V11H1.2V5.6z",
 		fill: "fill-type-generator",
 	},
-	loads: { d: "M1.2 1h9.6v5.4L6 11 1.2 6.4z", fill: "fill-type-load" },
-	storage_units: {
+	load: { d: "M1.2 1h9.6v5.4L6 11 1.2 6.4z", fill: "fill-type-load" },
+	storage_unit: {
 		d: "M3.4 2.2h5.2a3.8 3.8 0 0 1 0 7.6H3.4a3.8 3.8 0 0 1 0-7.6z",
 		fill: "fill-type-storage-unit",
 	},
-	stores: {
+	store: {
 		d: "M4 .8h4a2.6 2.6 0 0 1 2.6 2.6v5.2A2.6 2.6 0 0 1 8 11.2H4a2.6 2.6 0 0 1-2.6-2.6V3.4A2.6 2.6 0 0 1 4 .8z",
 		fill: "fill-type-store",
 	},
+	carrier: {
+		d: "M6 1.2a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6z",
+		fill: "fill-type-carrier",
+	},
+	constraint: {
+		d: "M6 .8 11.2 6 6 11.2.8 6z",
+		fill: "fill-type-constraint",
+	},
+	shape: {
+		d: "M2.2 2.4 7.8 1l3.2 4.2-2 5.8H2.6L1 6.2z",
+		fill: "fill-type-shape",
+	},
+	standard_type: {
+		d: "M2.2 1h5.2l2.4 2.4V11H2.2z",
+		fill: "fill-type-standard-type",
+	},
+	shunt: {
+		d: "M5 1h2v4.2h3.8v1.6H1.2V5.2H5zM2.6 8h6.8v1.4H2.6zm1.6 2.2h3.6V11H4.2z",
+		fill: "fill-type-shunt",
+	},
+	process: {
+		d: "M2 1.4 10.8 6 2 10.6z",
+		fill: "fill-type-process",
+	},
+	technology: {
+		d: "M4.4 1h3.2v3.4H11v3.2H7.6V11H4.4V7.6H1V4.4h3.4z",
+		fill: "fill-type-technology",
+	},
+	generic: GENERIC,
 };
 
 export function ComponentGlyph({
-	token,
+	glyph,
 	className,
 }: {
-	token: string;
+	glyph: string;
 	className?: string;
 }) {
-	const glyph = GLYPHS[token];
-	if (glyph === undefined) return null;
+	const { d, fill } = GLYPHS[glyph] ?? GENERIC;
 	return (
 		<svg
 			aria-hidden
 			viewBox="0 0 12 12"
-			className={cn("size-3.5 shrink-0", glyph.fill, className)}
+			className={cn("size-3.5 shrink-0", fill, className)}
 		>
-			<path d={glyph.d} />
+			<path d={d} />
 		</svg>
 	);
 }

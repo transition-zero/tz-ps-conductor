@@ -44,6 +44,8 @@ from tz_ps_models import (
     SeriesSupport,
     StepStatus,
     StorableText,
+    TypeGlyph,
+    TypeVisibility,
     ValueType,
     WorkflowRunStatus,
     validate_addressable_name,
@@ -767,11 +769,18 @@ class AppVersion(BaseModel):
     newer_release: NewerRelease | None
 
 
+class ComponentTypeDisplay(BaseModel):
+    glyph: TypeGlyph
+    rank: int
+    visibility: TypeVisibility
+
+
 class ComponentTypeSummary(BaseModel):
     component_type: str
     url_token: str
     description: OptInDescription = None
     field_count: int
+    display: ComponentTypeDisplay
 
 
 class ComponentTypeSummaryPage(BaseModel):
@@ -873,6 +882,7 @@ class ComponentTypeDescription(BaseModel):
     component_type: str
     url_token: str
     description: OptInDescription = None
+    display: ComponentTypeDisplay
     fields: list[FieldDescription]
     port_families: list[PortFamily]
     referenced_by: list[IncomingReference]

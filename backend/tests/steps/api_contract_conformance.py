@@ -430,3 +430,29 @@ def _assert_required(
     assert required <= (_required_of(context.served, served_schema) or set()), (
         f"{operation_id} {status} does not require {required}"
     )
+
+
+def _schema(spec: dict[str, Any], name: str) -> dict[str, Any]:
+    found: dict[str, Any] = spec["components"]["schemas"][name]
+    return found
+
+
+@then("both component type bodies require a display, in the contract and in the app")
+def _(conformance_context: ConformanceContext) -> None:
+    for spec in (conformance_context.contract, conformance_context.served):
+        for body in ("ComponentTypeSummary", "ComponentTypeDescription"):
+            schema = _schema(spec, body)
+            assert "display" in schema["required"], body
+            assert schema["properties"]["display"] == {
+                "$ref": "#/components/schemas/ComponentTypeDisplay"
+            }, body
+
+
+@then("the display's glyphs, visibilities and required fields are the app's")
+def _(conformance_context: ConformanceContext) -> None:
+    contract, served = conformance_context.contract, conformance_context.served
+    for name in ("TypeGlyph", "TypeVisibility"):
+        assert _schema(contract, name)["enum"] == _schema(served, name)["enum"], name
+    assert set(_schema(contract, "ComponentTypeDisplay")["required"]) == set(
+        _schema(served, "ComponentTypeDisplay")["required"]
+    )

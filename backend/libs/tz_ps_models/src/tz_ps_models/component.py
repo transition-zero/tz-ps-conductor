@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, NamedTuple, NoReturn, TypeGuard, TypeVar
 
 import numpy as np
@@ -933,6 +934,49 @@ class StandardType(BaseModel):
     values: dict[str, MetadataValue]
 
 
+class TypeGlyph(StrEnum):
+    NODE = "node"
+    LINE = "line"
+    LINK = "link"
+    TRANSFORMER = "transformer"
+    GENERATOR = "generator"
+    LOAD = "load"
+    STORAGE_UNIT = "storage_unit"
+    STORE = "store"
+    CARRIER = "carrier"
+    CONSTRAINT = "constraint"
+    SHAPE = "shape"
+    STANDARD_TYPE = "standard_type"
+    SHUNT = "shunt"
+    PROCESS = "process"
+    TECHNOLOGY = "technology"
+    GENERIC = "generic"
+
+
+class TypeVisibility(StrEnum):
+    """When a client lists a type: ``always`` even at 0, ``when_present`` while the network
+    holds one, ``on_expand`` only once the reader asks for every type."""
+
+    ALWAYS = "always"
+    WHEN_PRESENT = "when_present"
+    ON_EXPAND = "on_expand"
+
+
+class ComponentTypeDisplay(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    glyph: TypeGlyph
+    rank: int = Field(description="Where the type sits in a list; ascending")
+    visibility: TypeVisibility
+
+
+# A framework that says nothing is listed as before display existed: every type, in
+# url_token order.
+_UNDESCRIBED_DISPLAY = ComponentTypeDisplay(
+    glyph=TypeGlyph.GENERIC, rank=0, visibility=TypeVisibility.ALWAYS
+)
+
+
 class ComponentType(NamedModel):
     """a type of component within a Framework"""
 
@@ -960,6 +1004,10 @@ class ComponentType(NamedModel):
 
     port_families: tuple[PortFamily, ...] = Field(
         default=(), description="The families of fields that grow one member per port"
+    )
+
+    display: ComponentTypeDisplay = Field(
+        default=_UNDESCRIBED_DISPLAY, description="How a client draws and lists the type"
     )
 
     @model_validator(mode="after")
