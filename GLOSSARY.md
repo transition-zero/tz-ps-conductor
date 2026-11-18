@@ -4,6 +4,12 @@ Composer keeps power system networks, with every version of each, and solves the
 
 ## Language
 
+### People
+
+**Modeller**:
+A person who builds, changes and solves networks in Composer, through the app, the API or the Python library. Every acceptance scenario names the modeller as its actor.
+_Avoid_: User, client, caller
+
 ### Projects and networks
 
 **Project**:

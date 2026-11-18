@@ -50,9 +50,6 @@ class PythonImportDriver:
         self._pypsa_network: pypsa.Network | None = None
         self._warnings: list[NetworkFileWarning] = []
 
-    def has_project(self, project: str) -> None:
-        self._project = Project.create(project)
-
     def has_pypsa_file(self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]) -> None:
         self._file = write_pypsa_file(self._files / FILE_NAME, snapshots, weightings)
 
