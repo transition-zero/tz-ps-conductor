@@ -48,11 +48,16 @@ _SUBMISSION_REFUSALS: Mapping[SubmissionRefusal, tuple[int, str]] = {
     "no project": (httpx.codes.NOT_FOUND, "/problems/project-not-found"),
     "no network": (httpx.codes.NOT_FOUND, "/problems/network-not-found"),
     "key used": (httpx.codes.CONFLICT, "/problems/idempotency-conflict"),
+    "no results": (httpx.codes.CONFLICT, "/problems/method-not-applicable"),
 }
+_UNMET_PRECONDITIONS: Mapping[SubmissionRefusal, str] = {"no results": "has_results"}
 _RESULTS_REFUSALS: Mapping[ResultsRefusal, str] = {
     "not succeeded": "/problems/run-unfinished",
     "inputs changed": "/problems/run-wrote-no-results",
+    "cancelled": "/problems/run-cancelled",
 }
+_CANCEL_REFUSALS: Mapping[CancelRefusal, str] = {"finished": "/problems/run-finished"}
+_WHOLE_LOG = 10_000
 
 
 class HttpRunDriver(HttpDriver):
@@ -68,6 +73,7 @@ class HttpRunDriver(HttpDriver):
         self._network_path = ""
         self._run_ids: list[str] = []
         self._submitted: dict[str, Any] | None = None
+        self._cancel_refusal: httpx.Response | None = None
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -164,6 +170,13 @@ class HttpRunDriver(HttpDriver):
         _confirm_problem(
             f"the submission refused as {reason}", self._refusal, expected_status, expected_type
         )
+        unmet = _UNMET_PRECONDITIONS.get(reason)
+        assert self._refusal is not None
+        found = self._refusal.json().get("reason")
+        if unmet is not None and found != unmet:
+            raise AssertionError(
+                f"expected the submission refused for precondition {unmet!r}, found {found!r}"
+            )
 
     def confirm_results_refused(self, reason: ResultsRefusal) -> None:
         response = self._send("GET", f"{self._get_run_path()}/results")
@@ -319,6 +332,10 @@ class HttpRunDriver(HttpDriver):
                 f"the solver to start the run {run_id!r}",
             )
         response = self._send("POST", f"{path}/cancel")
+        if response.headers.get("content-type") == _PROBLEM_JSON:
+            self._cancel_refusal = response
+            return
+        self._cancel_refusal = None
         expect(response, httpx.codes.ACCEPTED)
 
     def confirm_succeeded(self) -> None:
@@ -543,24 +560,54 @@ class HttpRunDriver(HttpDriver):
         return [float(value) for value in values]
 
     def confirm_cancel_refused(self, reason: CancelRefusal) -> None:
-        raise NotImplementedError
+        _confirm_problem(
+            f"the cancel refused as {reason}",
+            self._cancel_refusal,
+            httpx.codes.CONFLICT,
+            _CANCEL_REFUSALS[reason],
+        )
 
     def confirm_results_readable(self) -> None:
-        raise NotImplementedError
+        self._get_results()
 
     def confirm_every_run_succeeded(self) -> None:
-        raise NotImplementedError
+        runs = [self._read_ended_run(position) for position in range(len(self._run_ids))]
+        failed = [run for run in runs if run["status"] != "succeeded"]
+        if not runs or failed:
+            raise AssertionError(f"expected every run to succeed, found {runs}")
 
     def confirm_log_contains(self, text: str) -> None:
-        raise NotImplementedError
+        response = self._send(
+            "GET", f"/runs/{self._get_run()['id']}/log", params={"limit": _WHOLE_LOG}
+        )
+        expect(response, httpx.codes.OK)
+        lines: list[dict[str, Any]] = response.json()["lines"]
+        if not any(line["source"] == "solver" and text in line["text"] for line in lines):
+            found = [line["text"] for line in lines if line["source"] == "solver"]
+            raise AssertionError(f"expected a line from the solver holding {text!r}, found {found}")
 
     def confirm_method_available(self, project: str, network: str, method: str) -> None:
-        raise NotImplementedError
+        found = self._find_method_availability(project, network, method)
+        if found["is_available"] is not True or found["reason"] is not None:
+            raise AssertionError(f"expected method {method!r} to run, found {found}")
 
     def confirm_method_unavailable(
         self, project: str, network: str, method: str, precondition: str
     ) -> None:
-        raise NotImplementedError
+        found = self._find_method_availability(project, network, method)
+        if found["is_available"] is not False or found["reason"] != precondition:
+            raise AssertionError(
+                f"expected method {method!r} not to run, for {precondition!r}, found {found}"
+            )
+
+    def _find_method_availability(self, project: str, network: str, method: str) -> dict[str, Any]:
+        response = self._send("GET", f"/projects/{project}/networks/{network}/methods")
+        expect(response, httpx.codes.OK)
+        items: list[dict[str, Any]] = response.json()["items"]
+        matching = [item for item in items if item["name"] == method]
+        if len(matching) != 1:
+            raise AssertionError(f"expected the network to list method {method!r}, found {items}")
+        return matching[0]
 
     def cancel_first(self) -> None:
         response = self._send("POST", f"/runs/{self._get_run_id(0)}/cancel")

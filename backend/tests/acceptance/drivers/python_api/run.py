@@ -15,6 +15,8 @@ from tz_ps_models import (
     DerivedValue,
     FailureReason,
     JobStatus,
+    LogSource,
+    MethodPrecondition,
     NetworkRef,
     NetworkStatus,
     Run,
@@ -26,9 +28,17 @@ from tz_ps_models.errors import (
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
+    MethodNotApplicableError,
     UnknownMethodError,
 )
-from tz_ps_runner import RunHasNoResultsError, RunNotFinishedError, RunWroteNoResultsError
+from tz_ps_runner import (
+    RunCancelledError,
+    RunFinishedError,
+    RunHasNoResultsError,
+    RunNotFinishedError,
+    RunWritingResultsError,
+    RunWroteNoResultsError,
+)
 from tz_ps_testing.solver_harness import (
     Instruction,
     SolveUntilCancelled,
@@ -60,7 +70,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tz_ps_expressions import Cells
-    from tz_ps_models import DerivedValueResult, VersionId
+    from tz_ps_models import DerivedValueResult, MethodAvailability, VersionId
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
@@ -72,17 +82,25 @@ _SUBMISSION_REFUSALS: Mapping[SubmissionRefusal, type[Exception]] = {
     "no project": ProjectNotFoundError,
     "no network": NetworkNotFoundError,
     "key used": IdempotencyConflictError,
+    "no results": MethodNotApplicableError,
+}
+_UNMET_PRECONDITIONS: Mapping[SubmissionRefusal, MethodPrecondition] = {
+    "no results": MethodPrecondition.HAS_RESULTS
 }
 _RESULTS_REFUSALS: Mapping[ResultsRefusal, type[RunHasNoResultsError]] = {
     "not succeeded": RunNotFinishedError,
     "inputs changed": RunWroteNoResultsError,
+    "cancelled": RunCancelledError,
 }
+_CANCEL_REFUSALS: Mapping[CancelRefusal, type[Exception]] = {"finished": RunFinishedError}
+_WHOLE_LOG = 10_000
 _SOLVE_REFUSALS = (
     InvalidSnapshotWeightingsError,
     InvalidNetworkValuesError,
     UnknownMethodError,
     IdempotencyConflictError,
     InvalidSolveParamsError,
+    MethodNotApplicableError,
 )
 
 
@@ -98,6 +116,7 @@ class PythonRunDriver:
         self._submitted: NetworkRef | None = None
         self._runs: list[SolveRun] = []
         self._versions_before = 0
+        self._cancel_refusal: Exception | None = None
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -146,6 +165,12 @@ class PythonRunDriver:
             raise AssertionError(
                 f"expected the submission refused with a {expected.__name__}, found "
                 f"{self._refusal!r} and the run {self._run}"
+            )
+        unmet = _UNMET_PRECONDITIONS.get(reason)
+        if unmet is not None and getattr(self._refusal, "reason", None) is not unmet:
+            raise AssertionError(
+                f"expected the submission refused for precondition {unmet!r}, found "
+                f"{self._refusal!r}"
             )
 
     def confirm_results_refused(self, reason: ResultsRefusal) -> None:
@@ -377,7 +402,12 @@ class PythonRunDriver:
                 lambda: self._is_run_claimed(run.run_id),
                 f"the solver to start the run {run.run_id!r}",
             )
-        run.cancel()
+        try:
+            run.cancel()
+        except (RunFinishedError, RunWritingResultsError) as refusal:
+            self._cancel_refusal = refusal
+            return
+        self._cancel_refusal = None
 
     def confirm_succeeded(self) -> None:
         run = self._get_run()
@@ -581,24 +611,53 @@ class PythonRunDriver:
         return self._project.get_results(self._network)
 
     def confirm_cancel_refused(self, reason: CancelRefusal) -> None:
-        raise NotImplementedError
+        expected = _CANCEL_REFUSALS[reason]
+        if not isinstance(self._cancel_refusal, expected):
+            raise AssertionError(
+                f"expected the cancel refused with a {expected.__name__}, found "
+                f"{self._cancel_refusal!r}"
+            )
 
     def confirm_results_readable(self) -> None:
-        raise NotImplementedError
+        self._get_run().get_result()
 
     def confirm_every_run_succeeded(self) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        statuses = {run.run_id: run.get_status() for run in self._runs}
+        if not statuses or any(status is not JobStatus.SUCCEEDED for status in statuses.values()):
+            raise AssertionError(f"expected every run to succeed, found {statuses}")
 
     def confirm_log_contains(self, text: str) -> None:
-        raise NotImplementedError
+        run = self._get_run()
+        lines = run.runner.runs.read_log(run.run_id, limit=_WHOLE_LOG).lines
+        solver = [line.text for line in lines if line.source is LogSource.SOLVER]
+        if not any(text in line for line in solver):
+            raise AssertionError(
+                f"expected a line from the solver holding {text!r}, found {solver}"
+            )
 
     def confirm_method_available(self, project: str, network: str, method: str) -> None:
-        raise NotImplementedError
+        found = self._find_method_availability(project, network, method)
+        if not found.is_available:
+            raise AssertionError(f"expected method {method!r} to run, found {found}")
 
     def confirm_method_unavailable(
         self, project: str, network: str, method: str, precondition: str
     ) -> None:
-        raise NotImplementedError
+        found = self._find_method_availability(project, network, method)
+        if found.reason is not MethodPrecondition(precondition):
+            raise AssertionError(
+                f"expected method {method!r} not to run, for {precondition!r}, found {found}"
+            )
+
+    def _find_method_availability(
+        self, project: str, network: str, method: str
+    ) -> MethodAvailability:
+        held = self._find_project(project).get_network(network).list_method_availability()
+        matching = [availability for availability in held if availability.method == method]
+        if len(matching) != 1:
+            raise AssertionError(f"expected the network to list method {method!r}, found {held}")
+        return matching[0]
 
     def cancel_first(self) -> None:
         self._get_first_run().cancel()
