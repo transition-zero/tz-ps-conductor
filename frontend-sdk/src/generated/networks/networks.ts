@@ -132,6 +132,26 @@ import type { ErrorType } from '../../client.ts';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
+
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
@@ -479,25 +499,11 @@ export const getCreateNetworkUrl = (project: string,) => {
 export const createNetwork = async (project: string,
     networkCreate: NetworkCreate, options?: Parameters<typeof customFetch>[1]): Promise<Network> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<Network>(getCreateNetworkUrl(project),
+  return customFetch<Network>(getCreateNetworkUrl(project),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(networkCreate)
   }
 );}
@@ -767,25 +773,11 @@ export const updateNetwork = async (project: string,
     name: string,
     networkUpdate: NetworkUpdate, options?: Parameters<typeof customFetch>[1]): Promise<Network> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<Network>(getUpdateNetworkUrl(project,name),
+  return customFetch<Network>(getUpdateNetworkUrl(project,name),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(networkUpdate)
   }
 );}
@@ -956,25 +948,11 @@ export const copyNetwork = async (project: string,
     name: string,
     networkCopy: NetworkCopy, options?: Parameters<typeof customFetch>[1]): Promise<Network> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<Network>(getCopyNetworkUrl(project,name),
+  return customFetch<Network>(getCopyNetworkUrl(project,name),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(networkCopy)
   }
 );}
@@ -1067,25 +1045,11 @@ export const writeNetworkTimesteps = async (project: string,
     name: string,
     networkTimesteps: NetworkTimesteps, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<NetworkVersion>(getWriteNetworkTimestepsUrl(project,name),
+  return customFetch<NetworkVersion>(getWriteNetworkTimestepsUrl(project,name),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(networkTimesteps)
   }
 );}
@@ -1412,25 +1376,11 @@ export const writeNetworkSnapshotWeightings = async (project: string,
     name: string,
     snapshotWeightings: SnapshotWeightings, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<NetworkVersion>(getWriteNetworkSnapshotWeightingsUrl(project,name),
+  return customFetch<NetworkVersion>(getWriteNetworkSnapshotWeightingsUrl(project,name),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(snapshotWeightings)
   }
 );}
@@ -1521,25 +1471,11 @@ export const writeNetworkConstraints = async (project: string,
     name: string,
     networkConstraints: NetworkConstraints, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<NetworkVersion>(getWriteNetworkConstraintsUrl(project,name),
+  return customFetch<NetworkVersion>(getWriteNetworkConstraintsUrl(project,name),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(networkConstraints)
   }
 );}
@@ -1631,25 +1567,11 @@ export const writeNetworkDerivedValues = async (project: string,
     name: string,
     networkDerivedValues: NetworkDerivedValues, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<NetworkVersion>(getWriteNetworkDerivedValuesUrl(project,name),
+  return customFetch<NetworkVersion>(getWriteNetworkDerivedValuesUrl(project,name),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(networkDerivedValues)
   }
 );}
@@ -1736,25 +1658,11 @@ export const checkNetworkConstraints = async (project: string,
     name: string,
     networkConstraints: NetworkConstraints, options?: Parameters<typeof customFetch>[1]): Promise<ConstraintCheck> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<ConstraintCheck>(getCheckNetworkConstraintsUrl(project,name),
+  return customFetch<ConstraintCheck>(getCheckNetworkConstraintsUrl(project,name),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(networkConstraints)
   }
 );}
@@ -1835,25 +1743,11 @@ export const checkNetworkDerivedValues = async (project: string,
     name: string,
     networkDerivedValues: NetworkDerivedValues, options?: Parameters<typeof customFetch>[1]): Promise<DerivedValueCheck> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<DerivedValueCheck>(getCheckNetworkDerivedValuesUrl(project,name),
+  return customFetch<DerivedValueCheck>(getCheckNetworkDerivedValuesUrl(project,name),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(networkDerivedValues)
   }
 );}
@@ -1935,25 +1829,11 @@ export const previewNetworkExpression = async (project: string,
     name: string,
     expressionPreviewRequest: ExpressionPreviewRequest, options?: Parameters<typeof customFetch>[1]): Promise<ExpressionPreview> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<ExpressionPreview>(getPreviewNetworkExpressionUrl(project,name),
+  return customFetch<ExpressionPreview>(getPreviewNetworkExpressionUrl(project,name),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(expressionPreviewRequest)
   }
 );}
@@ -2042,25 +1922,11 @@ export const sliceNetworkTimesteps = async (project: string,
     name: string,
     timestepsSlice: TimestepsSlice, options?: Parameters<typeof customFetch>[1]): Promise<TimestepsSliceWrite> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<TimestepsSliceWrite>(getSliceNetworkTimestepsUrl(project,name),
+  return customFetch<TimestepsSliceWrite>(getSliceNetworkTimestepsUrl(project,name),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(timestepsSlice)
   }
 );}
@@ -2555,25 +2421,11 @@ export const updateNetworkSeries = async (project: string,
     seriesPatch: SeriesPatch,
     params?: UpdateNetworkSeriesParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSeriesWrite> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<NetworkSeriesWrite>(getUpdateNetworkSeriesUrl(project,name,params),
+  return customFetch<NetworkSeriesWrite>(getUpdateNetworkSeriesUrl(project,name,params),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(seriesPatch)
   }
 );}
@@ -2977,25 +2829,11 @@ export const getNetworkSeriesCsv = async (project: string,
     name: string,
     seriesCsvSelection: SeriesCsvSelection, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<Blob>(getGetNetworkSeriesCsvUrl(project,name),
+  return customFetch<Blob>(getGetNetworkSeriesCsvUrl(project,name),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(seriesCsvSelection)
   }
 );}
@@ -3421,25 +3259,11 @@ export const writeNetworkSeriesItem = async (project: string,
     seriesValues: SeriesValues,
     params?: WriteNetworkSeriesItemParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSeriesWrite> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<NetworkSeriesWrite>(getWriteNetworkSeriesItemUrl(project,name,type,attribute,componentName,params),
+  return customFetch<NetworkSeriesWrite>(getWriteNetworkSeriesItemUrl(project,name,type,attribute,componentName,params),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(seriesValues)
   }
 );}
@@ -4406,25 +4230,11 @@ export const restoreNetworkVersion = async (project: string,
     versionId: string,
     versionRestore?: VersionRestore, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<NetworkVersion>(getRestoreNetworkVersionUrl(project,name,versionId),
+  return customFetch<NetworkVersion>(getRestoreNetworkVersionUrl(project,name,versionId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(versionRestore)
   }
 );}
@@ -5546,25 +5356,11 @@ export const getNetworkOutputSeriesCsv = async (project: string,
     name: string,
     seriesCsvSelection: SeriesCsvSelection, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<Blob>(getGetNetworkOutputSeriesCsvUrl(project,name),
+  return customFetch<Blob>(getGetNetworkOutputSeriesCsvUrl(project,name),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(seriesCsvSelection)
   }
 );}

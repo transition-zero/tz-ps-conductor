@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tz_ps_composer import Project
+from tz_ps_conductor import Project
 
 
 class PythonProjectDriver:
