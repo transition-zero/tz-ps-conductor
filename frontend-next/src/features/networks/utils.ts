@@ -24,15 +24,20 @@ export function componentRows(
 	framework: string,
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
+	all = false,
 ): { token: string; count: number }[] {
 	const tokens = declared.map((type) => type.url_token);
-	const rows =
+	const designed =
 		framework.toLowerCase() === "pypsa"
 			? PYPSA_ROWS.filter(
 					({ token, always }) =>
-						tokens.includes(token) && (always || (counts[token] ?? 0) > 0),
+						tokens.includes(token) &&
+						(all || always || (counts[token] ?? 0) > 0),
 				).map(({ token }) => token)
 			: tokens;
+	const rows = all
+		? [...designed, ...tokens.filter((token) => !designed.includes(token))]
+		: designed;
 	return rows.map((token) => ({ token, count: counts[token] ?? 0 }));
 }
 

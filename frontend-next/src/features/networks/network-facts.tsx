@@ -34,6 +34,7 @@ import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import {
 	Blocks,
 	CalendarClock,
@@ -163,6 +164,16 @@ function ComponentRows({
 	const counts = network.component_counts ?? {};
 	const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
 	const links = tabLinks(project, name, version ?? null);
+	const [expanded, setExpanded] = useState(false);
+	const declared = types.isError ? undefined : types.data?.items;
+	const rows =
+		declared === undefined
+			? []
+			: componentRows(network.framework, declared, counts, expanded);
+	const hides =
+		declared !== undefined &&
+		componentRows(network.framework, declared, counts).length <
+			componentRows(network.framework, declared, counts, true).length;
 	return (
 		<>
 			{types.isError ? (
@@ -181,25 +192,16 @@ function ComponentRows({
 				)
 			)}
 			<ul aria-label={t`Components`} className="flex flex-col gap-0.5">
-				{types.data !== undefined &&
-					!types.isError &&
-					componentRows(network.framework, types.data.items, counts).map(
-						({ token, count }) => (
-							<li key={token}>
-								<Row
-									icon={<ComponentGlyph token={token} />}
-									label={typeLabel(token)}
-									value={i18n.number(count)}
-									link={componentTypeLink(
-										project,
-										name,
-										version ?? null,
-										token,
-									)}
-								/>
-							</li>
-						),
-					)}
+				{rows.map(({ token, count }) => (
+					<li key={token}>
+						<Row
+							icon={<ComponentGlyph token={token} />}
+							label={typeLabel(token)}
+							value={i18n.number(count)}
+							link={componentTypeLink(project, name, version ?? null, token)}
+						/>
+					</li>
+				))}
 				<li>
 					<Link
 						{...links.components}
@@ -220,6 +222,15 @@ function ComponentRows({
 					</Link>
 				</li>
 			</ul>
+			{hides && (
+				<Button
+					variant="link"
+					size="xs"
+					onClick={() => setExpanded((shown) => !shown)}
+				>
+					{expanded ? t`Show fewer` : t`Show all types`}
+				</Button>
+			)}
 		</>
 	);
 }

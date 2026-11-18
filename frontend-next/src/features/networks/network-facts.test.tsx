@@ -270,6 +270,78 @@ test("another framework lists one row per declared type, in its order, and has n
 	expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
 });
 
+test("Show all types adds every other declared type, in the framework's order, with its count and link, and Show fewer hides them", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	const collapsed = await components();
+	const box = await panel();
+
+	// Act
+	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
+
+	// Assert
+	expect(await components()).toEqual([
+		"Buses 5",
+		"Lines 0",
+		"Links 1",
+		"Transformers 0",
+		"Generators 6",
+		"Loads 5",
+		"Storage units 2",
+		"Stores 0",
+		"Carriers 3",
+		"Global constraints 0",
+		"All components 22",
+	]);
+	expect(box.getByRole("link", { name: "Carriers 3" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/components/carriers`,
+	);
+	await userEvent.click(box.getByRole("button", { name: "Show fewer" }));
+	expect(await components()).toEqual(collapsed);
+	expect(box.getByRole("button", { name: "Show all types" })).toBeVisible();
+});
+
+test("a framework whose declared types are all shown has no Show all types", async () => {
+	// Arrange
+	current = {
+		...current,
+		framework: "Calliope",
+		component_counts: { nodes: 5, techs: 9 },
+	};
+	types = ["nodes", "techs", "tech_nodes"];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await components();
+	expect(
+		(await panel()).queryByRole("button", { name: "Show all types" }),
+	).toBeNull();
+});
+
+test("an earlier version's expanded rows keep its version in their links", async () => {
+	// Arrange
+	const at = `${NETWORK}/versions/v1`;
+	await renderWithRouter({ initialLocation: at });
+	await components();
+	const box = await panel();
+
+	// Act
+	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
+
+	// Assert
+	expect(box.getByRole("link", { name: "Carriers 3" })).toHaveAttribute(
+		"href",
+		`${at}/components/carriers`,
+	);
+	expect(box.getByRole("link", { name: "Stores 0" })).toHaveAttribute(
+		"href",
+		`${at}/components/stores`,
+	);
+});
+
 test("the Network card counts buses and branches, and opens the map", async () => {
 	// Arrange
 	current = {

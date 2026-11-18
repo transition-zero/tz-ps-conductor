@@ -1613,6 +1613,14 @@ msgstr "Series in the way"
 msgid "Set weightings"
 msgstr "Set weightings"
 
+#: src/features/networks/network-facts.tsx
+msgid "Show all types"
+msgstr "Show all types"
+
+#: src/features/networks/network-facts.tsx
+msgid "Show fewer"
+msgstr "Show fewer"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
