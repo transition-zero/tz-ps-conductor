@@ -252,21 +252,24 @@ def test_a_replayed_key_answers_202_json_naming_the_run_network_and_location_of_
 ) -> None:
     # Arrange: held solving, so the network still holds the version the replay names
     key = aliases.alias("retry-me")
-    write_next_run_instruction(composer_server.solver_harness, SolveUntilCancelled())
-    first = network.submit(key=key)
-    run_id = _accept(first)
-    wait_until(
-        lambda: is_run_instruction_claimed(composer_server.solver_harness, run_id),
-        f"the solver to start the run {run_id!r}",
-    )
-
-    # Act
+    run_id: str | None = None
     try:
+        write_next_run_instruction(composer_server.solver_harness, SolveUntilCancelled())
+        first = network.submit(key=key)
+        run_id = _accept(first)
+        wait_until(
+            lambda: is_run_instruction_claimed(composer_server.solver_harness, run_id),
+            f"the solver to start the run {run_id!r}",
+        )
+
+        # Act
         second = network.submit(key=key)
         listing = network.list_runs()
     finally:
-        cancelled = network.client.post(f"/runs/{run_id}/cancel")
-        _wait_until_ended(network.client, run_id)
+        write_next_run_instruction(composer_server.solver_harness, None)
+        if run_id is not None:
+            cancelled = network.client.post(f"/runs/{run_id}/cancel")
+            _wait_until_ended(network.client, run_id)
 
     # Assert
     assert second.status_code == httpx.codes.ACCEPTED, second.text
