@@ -284,6 +284,70 @@ def _(conformance_context: ConformanceContext) -> None:
     assert not differing, f"contract and app describe path parameters differently: {differing}"
 
 
+def _query_parameters(spec: dict[str, Any], path: str, method: str) -> dict[str, dict[str, Any]]:
+    operation = spec["paths"][path][method]
+    parameters = [*spec["paths"][path].get("parameters", []), *operation.get("parameters", [])]
+    resolved = [_resolve(spec, parameter) or {} for parameter in parameters]
+    return {
+        parameter["name"]: {
+            "required": bool(parameter.get("required")),
+            # A query string cannot carry a null; FastAPI adds one to every `X | None` default.
+            "type": _types(spec, parameter.get("schema", {})) - {"null"},
+        }
+        for parameter in resolved
+        if parameter.get("in") == "query"
+    }
+
+
+def _types(spec: dict[str, Any], schema: dict[str, Any]) -> set[str]:
+    node = _resolve(spec, schema) or {}
+    if "anyOf" in node:
+        return {kind for branch in node["anyOf"] for kind in _types(spec, branch)}
+    kind = node.get("type")
+    return set(kind) if isinstance(kind, list) else {kind} if kind else set()
+
+
+def _paired_query_parameters(
+    context: ConformanceContext,
+) -> dict[str, tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]]:
+    contract, served = context.contract, context.served
+    return {
+        contract["paths"][path][method]["operationId"]: (
+            _query_parameters(contract, path, method),
+            _query_parameters(served, path, method),
+        )
+        for path, method in _operations(contract).keys() & _operations(served).keys()
+    }
+
+
+@then("each operation documents the query parameters the app takes, and no others")
+def _(conformance_context: ConformanceContext) -> None:
+    differing = {
+        operation_id: {
+            "undocumented": sorted(serving.keys() - documented.keys()),
+            "not taken": sorted(documented.keys() - serving.keys()),
+        }
+        for operation_id, (documented, serving) in _paired_query_parameters(
+            conformance_context
+        ).items()
+        if documented.keys() != serving.keys()
+    }
+    assert not differing, f"contract and app take different query parameters: {differing}"
+
+
+@then("each query parameter is required and typed as the app requires and types it")
+def _(conformance_context: ConformanceContext) -> None:
+    differing = {
+        (operation_id, name): (documented[name], serving[name])
+        for operation_id, (documented, serving) in _paired_query_parameters(
+            conformance_context
+        ).items()
+        for name in documented.keys() & serving.keys()
+        if documented[name] != serving[name]
+    }
+    assert not differing, f"contract and app describe query parameters differently: {differing}"
+
+
 _FIELD_LIMITS = ("pattern", "minLength", "maxLength", "format", "enum")
 
 
