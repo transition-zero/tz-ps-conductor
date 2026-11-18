@@ -1,5 +1,6 @@
 import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import { useListNetworks } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useCreateWorkflowRun } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import { useRef, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
@@ -17,8 +18,18 @@ import {
 } from "#/ui/components/dialog";
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/ui/components/select";
 
 const NO_VARIABLE = "This workflow takes no value.";
+// The class the server names for a variable that holds a network.
+const NETWORK_TYPE = "NetworkRef";
+const NO_NETWORK = "This project stores no network of that framework.";
 
 interface StartFrom {
 	runId: string;
@@ -95,6 +106,7 @@ export function RunWorkflowDialog({
 						variables.map((variable) => (
 							<VariableField
 								key={variable.name}
+								project={project}
 								variable={variable}
 								value={values[variable.name] ?? ""}
 								onChange={(next) => {
@@ -173,10 +185,12 @@ export function RunWorkflowDialog({
 }
 
 function VariableField({
+	project,
 	variable,
 	value,
 	onChange,
 }: {
+	project: string;
 	variable: WorkflowVariable;
 	value: string;
 	onChange: (value: string) => void;
@@ -184,13 +198,78 @@ function VariableField({
 	return (
 		<div className="flex flex-col gap-1">
 			<Label htmlFor={`run-${variable.name}`}>{variable.name}</Label>
-			<Input
-				id={`run-${variable.name}`}
-				value={value}
-				onChange={(event) => onChange(event.target.value)}
-			/>
+			{variable.type === NETWORK_TYPE ? (
+				<NetworkControl
+					project={project}
+					variable={variable}
+					value={value}
+					onChange={onChange}
+				/>
+			) : (
+				<Input
+					id={`run-${variable.name}`}
+					value={value}
+					onChange={(event) => onChange(event.target.value)}
+				/>
+			)}
 		</div>
 	);
+}
+
+/** The run pins the network's current version when it starts, so the modeller picks the
+ * network alone. The value is the reference as JSON, which the dialog reads back. */
+function NetworkControl({
+	project,
+	variable,
+	value,
+	onChange,
+}: {
+	project: string;
+	variable: WorkflowVariable;
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	const { data } = useListNetworks(project);
+	const held = (data?.items ?? []).filter(
+		(network) =>
+			variable.framework == null || network.framework === variable.framework,
+	);
+	if (held.length === 0) {
+		return <p className="text-muted-foreground text-sm">{NO_NETWORK}</p>;
+	}
+	return (
+		<Select
+			value={readNetworkName(value)}
+			onValueChange={(next) =>
+				next !== null &&
+				onChange(JSON.stringify({ project, name: next, version_id: null }))
+			}
+		>
+			<SelectTrigger
+				id={`run-${variable.name}`}
+				aria-label={`${variable.name}, network`}
+				size="sm"
+				className="w-full"
+			>
+				<SelectValue>{() => readNetworkName(value)}</SelectValue>
+			</SelectTrigger>
+			<SelectContent>
+				{held.map((network) => (
+					<SelectItem key={network.name} value={network.name}>
+						{network.name}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
+}
+
+function readNetworkName(value: string): string {
+	try {
+		return (JSON.parse(value) as { name?: string }).name ?? "";
+	} catch {
+		return "";
+	}
 }
 
 function StopAfterField({

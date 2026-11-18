@@ -136,7 +136,11 @@ function VariableRow({
 	onRemove: () => void;
 }) {
 	return (
-		<fieldset aria-label={variable.name} className="flex items-end gap-2">
+		// The panel is a narrow column, so the controls of a variable stack.
+		<fieldset
+			aria-label={variable.name}
+			className="flex flex-col gap-1 rounded-md border p-2"
+		>
 			<Input
 				aria-label={`${variable.name}, name`}
 				value={variable.name}
@@ -150,7 +154,11 @@ function VariableRow({
 					next !== null && onChange(buildTyped(variable, next, frameworks))
 				}
 			>
-				<SelectTrigger aria-label={`${variable.name}, type`} size="sm">
+				<SelectTrigger
+					aria-label={`${variable.name}, type`}
+					size="sm"
+					className="w-full"
+				>
 					{/* The label is named here, not left to the value: Base UI shows the raw
 					    value until its list has mounted, and the raw value is a class name. */}
 					<SelectValue>{() => labelOf(types, variable.type)}</SelectValue>
@@ -170,7 +178,11 @@ function VariableRow({
 						next !== null && onChange({ ...variable, framework: next })
 					}
 				>
-					<SelectTrigger aria-label={`${variable.name}, framework`} size="sm">
+					<SelectTrigger
+						aria-label={`${variable.name}, framework`}
+						size="sm"
+						className="w-full"
+					>
 						<SelectValue>{() => variable.framework ?? ""}</SelectValue>
 					</SelectTrigger>
 					<SelectContent>
@@ -182,7 +194,7 @@ function VariableRow({
 					</SelectContent>
 				</Select>
 			)}
-			<Button variant="ghost" size="sm" onClick={onRemove}>
+			<Button variant="ghost" size="sm" className="self-end" onClick={onRemove}>
 				Remove
 			</Button>
 		</fieldset>

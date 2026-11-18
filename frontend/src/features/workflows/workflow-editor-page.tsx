@@ -6,8 +6,10 @@ import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRu
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { type ReactNode, Suspense, useMemo, useState } from "react";
 import { UndoButton, useUndoHistory } from "#/features/components/undo-history";
+import { preselectFramework } from "#/features/networks/network-import";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
 import { FlowGraph } from "#/lib/flow/flow-graph";
@@ -60,6 +62,7 @@ import { WorkflowNodePanel } from "./workflow-node-panel";
 import { runNodesQueryOptions } from "./workflow-run-statuses";
 import { SaveWorkflowButton } from "./workflow-save";
 import { WorkflowVariablesPanel } from "./workflow-variables-panel";
+import { WorkflowVersionsDialog } from "./workflow-versions-dialog";
 
 // The draft of a workflow the project does not store yet.
 export const NEW_WORKFLOW = "new";
@@ -91,6 +94,7 @@ export function WorkflowEditorPage({
 	// another version only when the two are known to match.
 	const [started, setStarted] = useState<WorkflowRun | undefined>(undefined);
 	const [isRunOpen, setRunOpen] = useState(false);
+	const [isVersionsOpen, setVersionsOpen] = useState(false);
 	const stored = useQuery({
 		...storedWorkflowQueryOptions(project, name),
 		enabled: isStored,
@@ -129,6 +133,8 @@ export function WorkflowEditorPage({
 		[data?.items],
 	);
 	const checked = useWorkflowCheck(project, draft.workflow);
+	const installed = useQuery(getListFrameworksQueryOptions());
+	const frameworks = (installed.data?.items ?? []).map((held) => held.name);
 	const { check } = checked;
 	const history = useUndoHistory(
 		`${project}/${name}`,
@@ -187,11 +193,17 @@ export function WorkflowEditorPage({
 				<PageHeaderActions>
 					{runRead.data !== undefined && <EditorRunStatus run={runRead.data} />}
 					{isStored && (
-						<Button variant="outline" onClick={() => setRunOpen(true)}>
-							Run
-						</Button>
+						<>
+							<Button variant="outline" onClick={() => setVersionsOpen(true)}>
+								Versions
+							</Button>
+							<Button variant="outline" onClick={() => setRunOpen(true)}>
+								Run
+							</Button>
+						</>
 					)}
 					<SaveWorkflowButton
+						isChanged={isChanged(draft.workflow, stored.data?.workflow)}
 						project={project}
 						name={isStored ? name : undefined}
 						form={draft.workflow}
@@ -201,6 +213,16 @@ export function WorkflowEditorPage({
 				</PageHeaderActions>
 			</PageHeader>
 			<PageBody className="lg:overflow-hidden">
+				{isStored && (
+					<WorkflowVersionsDialog
+						project={project}
+						name={name}
+						currentVersionId={currentVersionId}
+						open={isVersionsOpen}
+						onOpenChange={setVersionsOpen}
+						onRestored={(restored) => keepSaved(restored)}
+					/>
+				)}
 				{isStored && (
 					<RunWorkflowDialog
 						project={project}
@@ -312,6 +334,9 @@ export function WorkflowEditorPage({
 					</PageSection>
 					<PageSection title="Node" className="min-h-0 overflow-y-auto">
 						<WorkflowNodePanel
+							onAddNetworkVariable={() =>
+								changeForm(addNetworkVariable(draft.workflow, frameworks))
+							}
 							refusal={check?.refusal ?? undefined}
 							node={
 								selectedId === undefined
@@ -372,6 +397,36 @@ export function WorkflowEditorPage({
 			</PageBody>
 		</>
 	);
+}
+
+/** A draft the project already stores needs no save, so the button rests. A workflow the
+ * project stores none of is always a change. */
+function isChanged(
+	draft: WorkflowForm,
+	stored: WorkflowForm | null | undefined,
+): boolean {
+	return stored == null || JSON.stringify(draft) !== JSON.stringify(stored);
+}
+
+const NETWORK_VARIABLE_NAME = "network";
+
+/** The variable a step's network field reads, added from that field. A network variable
+ * carries the framework of the network it names, and the server refuses one without it. */
+function addNetworkVariable(
+	form: WorkflowForm,
+	frameworks: readonly string[],
+): WorkflowForm {
+	const taken = new Set(form.variables.map((variable) => variable.name));
+	let name = NETWORK_VARIABLE_NAME;
+	for (let count = 2; taken.has(name); count += 1) {
+		name = `${NETWORK_VARIABLE_NAME}_${count}`;
+	}
+	const framework = preselectFramework(frameworks);
+	const added =
+		framework === undefined
+			? { name, type: "NetworkRef" }
+			: { name, type: "NetworkRef", framework };
+	return { ...form, variables: [...form.variables, added] };
 }
 
 /** A group of the Steps panel that the editor owns, drawn as the palette draws the

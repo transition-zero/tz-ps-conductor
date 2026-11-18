@@ -4,6 +4,8 @@ import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/r
 import {
 	getCheckWorkflowMockHandler,
 	getGetWorkflowMockHandler,
+	getListWorkflowVersionsMockHandler,
+	getRestoreWorkflowVersionMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
 import { delay, HttpResponse, http } from "msw";
@@ -11,6 +13,7 @@ import { expect, test } from "vitest";
 import {
 	project,
 	storedWorkflow,
+	storedWorkflowVersion,
 	workflowRun,
 	workflowStepDescription,
 	workflowStepPage,
@@ -71,6 +74,26 @@ async function openStored(...handlers: Parameters<typeof server.use>) {
 	);
 	localStorage.removeItem(draftKey("Demo", "raise-gas"));
 	return await renderWithRouter({ initialLocation: EDITOR });
+}
+
+// A save writes only a draft that differs from the stored workflow, so a test of a save
+// opens the editor on a draft that already holds a change.
+const EDITED_FORM = {
+	...FORM,
+	variables: [{ name: "head_room", type: "float" }],
+};
+
+async function openStoredEdited(...handlers: Parameters<typeof server.use>) {
+	const opened = await openStored(...handlers);
+	localStorage.setItem(
+		draftKey("Demo", "raise-gas"),
+		JSON.stringify({
+			workflow: EDITED_FORM,
+			layout: {},
+			baseVersionId: "v7",
+		}),
+	);
+	return opened;
 }
 
 test("a stored workflow opens as its graph", async () => {
@@ -175,7 +198,7 @@ test("the code view shows the code the check answered", async () => {
 test("a save sends the version the editor opened", async () => {
 	// Arrange
 	let sent: string | null = null;
-	await openStored(
+	await openStoredEdited(
 		getSaveWorkflowMockHandler(async ({ request }) => {
 			sent = request.headers.get("If-Match");
 			return storedWorkflow("raise-gas", "v8", FORM);
@@ -193,7 +216,7 @@ test("a save sends the version the editor opened", async () => {
 
 test("a save from an out-of-date copy tells the modeller to reload", async () => {
 	// Arrange
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", () =>
 			problemResponse(412, "precondition-failed", "someone else saved it"),
 		),
@@ -499,7 +522,7 @@ test("a stop-after pick the save removed is left out of the run", async () => {
 		...FORM,
 		steps: [{ kind: "step" as const, id: "run-it", step: "workflow.solve" }],
 	};
-	await openStored(
+	await openStoredEdited(
 		http.post(
 			"*/projects/:project/workflows/:name/runs",
 			async ({ request }) => {
@@ -688,7 +711,7 @@ test("the first Undo restores the workflow that was opened", async () => {
 test("a save keeps the edit a modeller makes while it is in flight", async () => {
 	// Arrange
 	let answer: (() => void) | undefined;
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", async () => {
 			await new Promise<void>((settle) => {
 				answer = settle;
@@ -765,7 +788,7 @@ test("a first save of a name the project holds tells the modeller to pick anothe
 
 test("a save the builder refuses shows the sentence the server gives", async () => {
 	// Arrange
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", () =>
 			problemResponse(
 				422,
@@ -786,7 +809,7 @@ test("a save the builder refuses shows the sentence the server gives", async () 
 
 test("a save of a workflow the project no longer holds shows the sentence the server gives", async () => {
 	// Arrange
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", () =>
 			problemResponse(404, "workflow-not-found", "no workflow 'raise-gas'"),
 		),
@@ -803,7 +826,7 @@ test("a save of a workflow the project no longer holds shows the sentence the se
 
 test("a save that names no version tells the modeller to reload the page", async () => {
 	// Arrange
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", () =>
 			problemResponse(428, "precondition-required", "If-Match is required"),
 		),
@@ -820,7 +843,7 @@ test("a save that names no version tells the modeller to reload the page", async
 
 test("a save refused for a reason the editor does not know says the save failed", async () => {
 	// Arrange
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", () =>
 			HttpResponse.json({}, { status: 503 }),
 		),
@@ -1005,4 +1028,34 @@ test("the stop-after list leaves out a step the draft holds and the save does no
 			.getAllByRole("option")
 			.map((option) => option.textContent),
 	).toEqual(["The whole workflow", "solve"]);
+});
+
+test("the versions of a stored workflow are listed, and one restores", async () => {
+	// Arrange
+	let restored: string | null = null;
+	await openStored(
+		getListWorkflowVersionsMockHandler({
+			items: [
+				storedWorkflowVersion("v6", 1, "first"),
+				storedWorkflowVersion("v7", 2, "second"),
+			],
+		}),
+		getRestoreWorkflowVersionMockHandler(async ({ params }) => {
+			restored = String(params.versionId);
+			return storedWorkflow("raise-gas", "v8", FORM);
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Versions" }),
+	);
+	const dialog = await screen.findByRole("dialog");
+
+	// Act
+	await within(dialog).findByText("2. second");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Restore" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(restored).toBe("v6"));
 });

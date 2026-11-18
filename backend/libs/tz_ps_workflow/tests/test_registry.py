@@ -207,7 +207,7 @@ def test_the_built_in_steps_are_listed_as_the_steps_of_a_package() -> None:
     )
     built_in = [listed[f"workflow.{name}"] for name in names]
     assert [(step.label, step.group, step.recovery) for step in built_in] == [
-        ("Load", "Storage", Recovery.RECORD),
+        ("Load", "Persistence", Recovery.RECORD),
         ("Check", "Model", Recovery.RECOMPUTE),
         ("Change", "Model", Recovery.RECOMPUTE),
         ("Add constraint", "Model", Recovery.RECOMPUTE),
@@ -219,7 +219,7 @@ def test_the_built_in_steps_are_listed_as_the_steps_of_a_package() -> None:
         ("Calculate", "Calculate", Recovery.RECORD),
         ("Read results", "Calculate", Recovery.RECORD),
         ("Collect", "Calculate", Recovery.RECORD),
-        ("Save", "Storage", Recovery.RECORD),
+        ("Save", "Persistence", Recovery.RECORD),
     ]
     assert {step.package for step in built_in} == {"tz-ps-workflow"}
 
