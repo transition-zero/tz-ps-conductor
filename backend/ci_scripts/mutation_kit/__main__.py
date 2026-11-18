@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from .coverage_shards import list_coverage_shards
 from .settings import Settings, load_settings
 
 
@@ -67,8 +68,6 @@ def _plan(settings: Settings, options: argparse.Namespace) -> int:
         {"name": package.name, "path": str(package.path.relative_to(settings.root))}
         for package in settings.packages
     ]
-    from .coverage_run import list_coverage_shards
-
     shards = list_coverage_shards(settings.limits.coverage_shards)
     print(f"packages={json.dumps(packages)}")
     print(f"install={settings.install}")

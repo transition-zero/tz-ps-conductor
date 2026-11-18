@@ -720,6 +720,69 @@ def test_the_shards_combined_record_what_one_whole_run_records(tmp_path: Path) -
     )
 
 
+# The plan job runs before the project is installed, so it may import only the standard
+# library; a finder that refuses every other module proves it.
+_PLAN_SCRIPT = """
+import sys
+
+
+class _RefuseEveryInstalledModule:
+    def find_spec(self, name, path=None, target=None):
+        root = name.partition(".")[0]
+        if root in sys.stdlib_module_names or root in ("ci_scripts", "mutation_kit"):
+            return None
+        raise ImportError(name + " is not installed")
+
+
+sys.meta_path.insert(0, _RefuseEveryInstalledModule())
+
+from ci_scripts.mutation_kit.__main__ import main
+
+sys.exit(main(["--settings", sys.argv[1], "plan"]))
+"""
+
+
+def test_plan_runs_with_nothing_installed(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    settings.write_text(
+        settings.read_text().replace("workers = 2", "workers = 2\ncoverage_shards = 3")
+    )
+
+    # Act
+    completed = subprocess.run(
+        [sys.executable, "-c", _PLAN_SCRIPT, str(settings)],
+        cwd=BACKEND,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=TIMEOUT_SECONDS,
+    )
+
+    # Assert
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    lines = dict(line.split("=", 1) for line in completed.stdout.splitlines() if "=" in line)
+    assert json.loads(lines["shards"]) == [
+        {"name": "1", "pytest": "--shard=1/3"},
+        {"name": "2", "pytest": "--shard=2/3"},
+        {"name": "3", "pytest": "--shard=3/3"},
+    ]
+    assert lines["shard_count"] == "3"
+
+
+def test_plan_gives_one_part_no_shard_option(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+
+    # Act
+    completed = _run_kit(settings, "plan")
+
+    # Assert
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert 'shards=[{"name": "1", "pytest": ""}]' in completed.stdout
+    assert "shard_count=1" in completed.stdout
+
+
 def test_combine_refuses_a_folder_that_holds_no_shard(tmp_path: Path) -> None:
     # Arrange
     _write_project(tmp_path)
