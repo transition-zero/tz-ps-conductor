@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import (
     ComponentModel,
     ComponentSelection,
@@ -31,7 +32,7 @@ def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=postgresql_url,
+            warehouse_settings=PostgresqlSettings(url=postgresql_url),
             root_path=str(tmp_path),
         )
     )

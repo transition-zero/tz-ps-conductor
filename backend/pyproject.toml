@@ -1,7 +1,7 @@
 [project]
-name = "tz-ps-composer-backend"
+name = "tz-ps-conductor-backend"
 version = "0.1.0"
-description = "Backend for the TZ Power System Composer."
+description = "Backend for Conductor."
 requires-python = ">=3.13,<3.15"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
@@ -27,16 +27,14 @@ dependencies = [
 
 [project.optional-dependencies]
 # The PyPSA framework and solver (adds the pypsa runtime).
-pypsa = ["tz-ps-pypsa", "tz-ps-reader-pypsa", "tz-ps-solver-pypsa"]
-# Read and compose a network from a file, without a solver. Neither package pulls in
-# the pypsa runtime, so a host that only accepts and validates an upload installs
-# neither the framework nor its solver stack.
-pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
+pypsa = ["tz-ps-pypsa", "tz-ps-files-pypsa", "tz-ps-solver-pypsa"]
+# Read and compose a network from a file, without our solver.
+pypsa-import = ["tz-ps-pypsa", "tz-ps-files-pypsa"]
 # The Calliope framework. It is not in the published wheel (_NOT_RELEASED in
 # ci_scripts/generate_release_manifest.py), so only a workspace install has it.
-calliope = ["tz-ps-calliope", "tz-ps-reader-calliope[yaml]", "tz-ps-solver-calliope"]
-# Read a Calliope NetCDF file without Calliope itself, as pypsa-import does for PyPSA.
-calliope-import = ["tz-ps-calliope", "tz-ps-reader-calliope"]
+calliope = ["tz-ps-calliope", "tz-ps-files-calliope", "tz-ps-solver-calliope"]
+# Read a Calliope file without our solver, as pypsa-import does for PyPSA.
+calliope-import = ["tz-ps-calliope", "tz-ps-files-calliope"]
 # The database, named as `DATABASE` names it for the image and `make serve`. A
 # deployment installs exactly one; `git` is the default and keeps its runs in SQLite.
 git = ["tz-ps-datawarehouse[sqlite]"]
@@ -94,7 +92,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/tz_ps_composer"]
+packages = ["src/tz_ps_conductor"]
 
 [tool.pytest.ini_options]
 # `testpaths` spans the app suite (tests/) and every workspace member's own
@@ -108,11 +106,15 @@ addopts = ["--import-mode=importlib"]
 norecursedirs = ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}", "mutants"]
 markers = [
     "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
-    "pypsa_coverage: runs a PyPSA coverage port; skipped unless --pypsa-coverage is given",
+    "pypsa_coverage: runs a PyPSA coverage notebook; skipped unless --pypsa-coverage is given",
+    "pypsa_weightings: a PyPSA coverage notebook that CI's pypsa-weightings job runs (see tests/test_examples_notebooks.py)",
     "calliope: a Calliope test, run by CI's Calliope shard alone (see conftest.py)",
     "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
     "memory: bounds what an operation holds in memory; CI runs it nightly, not on a pull request",
     "mutation_kit: tests the mutation kit; CI runs it weekly in mutation-tests.yml",
+    "python_only: an acceptance scenario for the Python API only; skipped under ACCEPTANCE_PROTOCOL=http",
+    "http_only: an acceptance scenario for the HTTP API only; skipped under ACCEPTANCE_PROTOCOL=python",
+    "own_server: an acceptance scenario that starts its own server on a warehouse it names",
 ]
 
 [tool.ruff]
@@ -140,7 +142,7 @@ strict = true
 # and the parser `make grammar` generates, which is not ours to type.
 exclude = ["/mutants/", "libs/tz_ps_expressions/src/tz_ps_expressions/_generated/"]
 # Each source root is a package base so files map to their real import names
-# (tz_ps_composer, tz_ps_pypsa, ...) rather than src.*/libs.*. Without this,
+# (tz_ps_conductor, tz_ps_pypsa, ...) rather than src.*/libs.*. Without this,
 # the app's tests/conftest.py and a member's libs/*/tests/conftest.py both
 # resolve to the bare module `conftest` and collide. Mirrors pytest's
 # `--import-mode=importlib`: no __init__.py in any tests/ dir (see backend/CLAUDE.md).
@@ -156,14 +158,14 @@ mypy_path = [
     "libs/tz_ps_local_objectstore/src",
     "libs/tz_ps_runner/src",
     "libs/tz_ps_solver_pypsa/src",
-    "libs/tz_ps_reader_pypsa/src",
+    "libs/tz_ps_files_pypsa/src",
     "libs/tz_ps_http/src",
     "libs/tz_ps_app/src",
     "libs/tz_ps_testing/src",
     "libs/tz_ps_durable_runner/src",
     "libs/tz_ps_calliope/src",
     "libs/tz_ps_reader_support/src",
-    "libs/tz_ps_reader_calliope/src",
+    "libs/tz_ps_files_calliope/src",
     "libs/tz_ps_solver_support/src",
     "libs/tz_ps_solver_calliope/src",
     "libs/tz_ps_expressions/src",
@@ -185,6 +187,12 @@ follow_imports = "skip"
 # The notebook-execution libs used only by the e2e notebook test ship no types.
 [[tool.mypy.overrides]]
 module = ["nbclient.*", "nbformat.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+# croniter ships no py.typed marker; only the PostgreSQL settings import it.
+[[tool.mypy.overrides]]
+module = ["croniter.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
@@ -214,7 +222,7 @@ follow_imports = "skip"
 # Lets a forbidden contract name a third-party package such as calliope.
 include_external_packages = true
 root_packages = [
-    "tz_ps_composer",
+    "tz_ps_conductor",
     "tz_ps_pypsa",
     "tz_ps_datawarehouse",
     "tz_ps_models",
@@ -223,14 +231,14 @@ root_packages = [
     "tz_ps_local_objectstore",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
-    "tz_ps_reader_pypsa",
+    "tz_ps_files_pypsa",
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_testing",
     "tz_ps_durable_runner",
     "tz_ps_calliope",
     "tz_ps_reader_support",
-    "tz_ps_reader_calliope",
+    "tz_ps_files_calliope",
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
     "tz_ps_expressions",
@@ -240,21 +248,21 @@ root_packages = [
 # The adapters are the library's own business: a consumer naming one binds a
 # deployment to a backend, and the branch that picks one lives in
 # tz_ps_datawarehouse.factories. import-linter reads imports statically, so this also
-# catches the function-body import that would otherwise slip past review.
+# catches the function-body import that would otherwise slip past review. tz_ps_testing is
+# absent: its fixtures build an adapter's inputs from the adapter's own constants.
 [[tool.importlinter.contracts]]
 name = "only the warehouse library names a storage adapter"
 type = "forbidden"
 source_modules = [
-    "tz_ps_composer",
+    "tz_ps_conductor",
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_workflow",
     "tz_ps_runner",
     "tz_ps_durable_runner",
-    "tz_ps_testing",
     "tz_ps_solver_pypsa",
-    "tz_ps_reader_pypsa",
-    "tz_ps_reader_calliope",
+    "tz_ps_files_pypsa",
+    "tz_ps_files_calliope",
     "tz_ps_solver_calliope",
 ]
 forbidden_modules = ["tz_ps_datawarehouse.adapters"]
@@ -265,7 +273,7 @@ allow_indirect_imports = true
 
 # The same rule for the object store, which the layers contract cannot hold:
 # tz_ps_local_objectstore is a sibling of tz_ps_datawarehouse, so everything above that
-# row may import it. tz_ps_composer is absent because it is the composition root and is
+# row may import it. tz_ps_conductor is absent because it is the composition root and is
 # the one place that may name an adapter.
 [[tool.importlinter.contracts]]
 name = "only the composition root names an object store adapter"
@@ -278,12 +286,12 @@ source_modules = [
     "tz_ps_durable_runner",
     "tz_ps_testing",
     "tz_ps_solver_pypsa",
-    "tz_ps_reader_pypsa",
-    "tz_ps_reader_calliope",
+    "tz_ps_files_pypsa",
+    "tz_ps_files_calliope",
     "tz_ps_solver_calliope",
 ]
 forbidden_modules = ["tz_ps_local_objectstore"]
-# tz_ps_http -> tz_ps_composer -> tz_ps_local_objectstore is the composition root's own
+# tz_ps_http -> tz_ps_conductor -> tz_ps_local_objectstore is the composition root's own
 # chain, and counts as an indirect import without this.
 allow_indirect_imports = true
 
@@ -300,8 +308,9 @@ layers = [
     "tz_ps_app",
     "tz_ps_http",
     "tz_ps_workflow",
-    "tz_ps_composer",
-    "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_solver_calliope | tz_ps_reader_calliope | tz_ps_runner | tz_ps_durable_runner",
+    "tz_ps_conductor",
+    "tz_ps_solver_pypsa | tz_ps_solver_calliope | tz_ps_runner | tz_ps_durable_runner",
+    "tz_ps_files_pypsa | tz_ps_files_calliope",
     "tz_ps_pypsa | tz_ps_calliope | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
@@ -321,21 +330,21 @@ type = "forbidden"
 source_modules = ["tz_ps_solver_pypsa", "tz_ps_solver_support", "tz_ps_solver_calliope"]
 forbidden_modules = ["tz_ps_datawarehouse"]
 
-# The composer names no framework: it discovers them by entry point, so it works with
-# whichever are installed. The layers contract does not cover this, because the composer
+# The conductor names no framework: it discovers them by entry point, so it works with
+# whichever are installed. The layers contract does not cover this, because the conductor
 # sits above these packages and a higher layer may import a lower one. Without this the
 # rule held by discipline alone, and an import here would also break every deployment
 # that did not install the matching optional extra.
 [[tool.importlinter.contracts]]
-name = "the composer does not know about frameworks"
+name = "the conductor does not know about frameworks"
 type = "forbidden"
-source_modules = ["tz_ps_composer"]
+source_modules = ["tz_ps_conductor"]
 forbidden_modules = [
     "tz_ps_pypsa",
     "tz_ps_solver_pypsa",
-    "tz_ps_reader_pypsa",
+    "tz_ps_files_pypsa",
     "tz_ps_calliope",
-    "tz_ps_reader_calliope",
+    "tz_ps_files_calliope",
     "tz_ps_solver_calliope",
 ]
 
@@ -348,13 +357,13 @@ source_modules = ["tz_ps_runner"]
 forbidden_modules = [
     "tz_ps_pypsa",
     "tz_ps_solver_pypsa",
-    "tz_ps_reader_pypsa",
+    "tz_ps_files_pypsa",
     "tz_ps_calliope",
-    "tz_ps_reader_calliope",
+    "tz_ps_files_calliope",
     "tz_ps_solver_calliope",
 ]
 
-# The HTTP adapter stays solver-agnostic: it may use the composer, but binding a
+# The HTTP adapter stays solver-agnostic: it may use the conductor, but binding a
 # framework or solver is the deployment layer's job (entry-point discovery).
 [[tool.importlinter.contracts]]
 name = "tz_ps_http must not import the framework or solver packages"
@@ -363,9 +372,9 @@ source_modules = ["tz_ps_http"]
 forbidden_modules = [
     "tz_ps_solver_pypsa",
     "tz_ps_pypsa",
-    "tz_ps_reader_pypsa",
+    "tz_ps_files_pypsa",
     "tz_ps_calliope",
-    "tz_ps_reader_calliope",
+    "tz_ps_files_calliope",
     "tz_ps_solver_calliope",
 ]
 
@@ -377,39 +386,23 @@ type = "forbidden"
 source_modules = ["tz_ps_durable_runner"]
 forbidden_modules = [
     "tz_ps_runner",
-    "tz_ps_composer",
+    "tz_ps_conductor",
     "tz_ps_http",
     "tz_ps_solver_pypsa",
     "tz_ps_pypsa",
-    "tz_ps_reader_pypsa",
+    "tz_ps_files_pypsa",
     "tz_ps_calliope",
-    "tz_ps_reader_calliope",
+    "tz_ps_files_calliope",
     "tz_ps_solver_calliope",
 ]
 
-# Calliope and xarray stay in the reader and the solver: the framework package describes
-# a model and must stay importable on a host that installs neither.
+# Calliope and xarray stay in the file package and the solver: the framework package
+# describes a model and must stay importable on a host that installs neither.
 [[tool.importlinter.contracts]]
 name = "tz_ps_calliope imports neither calliope nor xarray"
 type = "forbidden"
 source_modules = ["tz_ps_calliope"]
 forbidden_modules = ["calliope", "xarray"]
-
-# A NetCDF file is read through xarray, so a host that imports only .nc files needs no
-# Calliope. tests/test_import_contracts.py fails if a reader module other than the
-# model.yaml one is missing from the sources. Indirect imports are allowed because the
-# loader imports _model_yaml, inside the function that reads a model.yaml.
-[[tool.importlinter.contracts]]
-name = "the Calliope reader imports calliope only to read model.yaml"
-type = "forbidden"
-source_modules = [
-    "tz_ps_reader_calliope.loader",
-    "tz_ps_reader_calliope._netcdf",
-    "tz_ps_reader_calliope._read_model",
-    "tz_ps_reader_calliope._representable",
-]
-forbidden_modules = ["calliope"]
-allow_indirect_imports = true
 
 # The support packages hold what every framework's reader or solver shares, so a framework
 # import here would make every other framework install it. The layers contract also
@@ -424,9 +417,9 @@ source_modules = ["tz_ps_reader_support", "tz_ps_solver_support"]
 forbidden_modules = [
     "tz_ps_pypsa",
     "tz_ps_solver_pypsa",
-    "tz_ps_reader_pypsa",
+    "tz_ps_files_pypsa",
     "tz_ps_calliope",
-    "tz_ps_reader_calliope",
+    "tz_ps_files_calliope",
     "tz_ps_solver_calliope",
 ]
 
@@ -441,7 +434,7 @@ forbidden_modules = ["pypsa", "calliope", "linopy"]
 
 [tool.coverage.run]
 source = [
-    "tz_ps_composer",
+    "tz_ps_conductor",
     "tz_ps_pypsa",
     "tz_ps_models",
     "tz_ps_ports",
@@ -450,19 +443,20 @@ source = [
     "tz_ps_datawarehouse",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
-    "tz_ps_reader_pypsa",
+    "tz_ps_files_pypsa",
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_durable_runner",
     "tz_ps_calliope",
     "tz_ps_reader_support",
-    "tz_ps_reader_calliope",
+    "tz_ps_files_calliope",
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
     "tz_ps_expressions",
     "tz_ps_workflow",
 ]
 branch = true
+parallel = true
 # On Python 3.14 coverage.py defaults to sys.monitoring, whose Python callbacks analyse
 # each new code object as it first runs. tracemalloc counts that, so a memory test's
 # bound (tests/test_solve_memory.py) measured coverage.py, not the code under test.
@@ -486,11 +480,11 @@ tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }
 tz-ps-runner = { workspace = true }
 tz-ps-solver-pypsa = { workspace = true }
-tz-ps-reader-pypsa = { workspace = true }
+tz-ps-files-pypsa = { workspace = true }
 tz-ps-testing = { workspace = true }
 tz-ps-calliope = { workspace = true }
 tz-ps-reader-support = { workspace = true }
-tz-ps-reader-calliope = { workspace = true }
+tz-ps-files-calliope = { workspace = true }
 tz-ps-solver-support = { workspace = true }
 tz-ps-solver-calliope = { workspace = true }
 tz-ps-expressions = { workspace = true }

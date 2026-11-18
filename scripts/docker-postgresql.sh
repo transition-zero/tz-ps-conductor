@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 data="${data:-$PWD/.context/postgres}"
 network=composer-net
 database=composer-db
-image=tz-ps-composer:postgresql
+image=tz-ps-conductor:postgresql
 # The test suite's embedded-postgres is 18, and from 18 the image keeps its files under
 # /var/lib/postgresql/<major>, so a mount at the older /var/lib/postgresql/data fails.
 postgres_image=postgres:18
@@ -71,7 +71,7 @@ wait_for_database() {
 
 serve_app() {
   local url="postgresql+asyncpg://composer@$database:5432/composer"
-  local config="{\"storage\": {\"kind\": \"local\", \"root_path\": \"/data\", \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_url\": \"$url\"}, \"http_server\": {\"host\": \"0.0.0.0\", \"port\": 8080}}"
+  local config="{\"storage\": {\"kind\": \"local\", \"root_path\": \"/data\", \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_settings\": {\"url\": \"$url\"}}, \"http_server\": {\"host\": \"0.0.0.0\", \"port\": 8080}}"
   exec docker run --rm --name composer-app --network "$network" -p 8080:8080 \
     -v composer-data:/data -e PGPASSWORD="$password" -e TZ_PS_COMPOSER_CONFIG="$config" "$image"
 }

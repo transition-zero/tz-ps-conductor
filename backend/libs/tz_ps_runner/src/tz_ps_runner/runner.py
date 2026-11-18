@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Iterable
 from concurrent.futures import Future
 from typing import NamedTuple
 
@@ -17,7 +18,7 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.renames import list_name_spans
+from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
 from tz_ps_models import (
     FailureReason,
     Framework,
@@ -25,15 +26,18 @@ from tz_ps_models import (
     JobStatus,
     NetworkKey,
     NetworkStatus,
+    NetworkSummary,
     Outcome,
     RecordResult,
     Run,
     RunMeasurements,
+    RunMethod,
     RunResult,
     RunValuesQuery,
     RunValueTable,
     RunView,
     SolveOptions,
+    StoredVersionInput,
     VersionId,
 )
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
@@ -45,6 +49,7 @@ from tz_ps_runner.errors import (
     RunHasNoResultsError,
     RunNotFinishedError,
     RunWritingResultsError,
+    RunWroteNoResultsError,
     UnknownSolverError,
 )
 from tz_ps_runner.fold import build_run_result
@@ -56,7 +61,9 @@ from tz_ps_runner.handover import (
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.worker import (
     LocalSolveWorker,
+    find_run_method,
     find_versioned_network,
+    is_writing_inputs,
     read_current_key,
     validate_matching_target,
 )
@@ -119,9 +126,31 @@ class Runner:
         return submission.run_id
 
     def build_solve_options(self, framework_name: str) -> SolveOptions:
-        """The options the framework declares, as its solver on this machine can honour
-        them. Raises UnknownFrameworkError for a framework nothing registers."""
-        declared = Framework.get(framework_name).solve_options
+        """The options of the framework's default method, as its solver on this machine
+        can honour them. Raises UnknownFrameworkError for a framework nothing
+        registers."""
+        framework = Framework.get(framework_name)
+        return self.build_method_options(framework_name, framework.default_method)
+
+    def build_method_options(self, framework_name: str, method: str) -> SolveOptions:
+        """The options ``method`` declares, as the framework's solver on this machine can
+        honour them. Raises UnknownFrameworkError for a framework nothing registers, and
+        UnknownMethodError for a method it does not declare."""
+        declared = Framework.get(framework_name).get_method(method).options
+        return self._build_narrowed_options(framework_name, declared)
+
+    def list_methods(self, framework_name: str) -> list[RunMethod]:
+        """The methods the framework declares, each with its options as
+        ``build_method_options`` gives them. Raises UnknownFrameworkError for a framework
+        nothing registers."""
+        return [
+            method.model_copy(
+                update={"options": self._build_narrowed_options(framework_name, method.options)}
+            )
+            for method in Framework.get(framework_name).methods
+        ]
+
+    def _build_narrowed_options(self, framework_name: str, declared: SolveOptions) -> SolveOptions:
         try:
             solver = self.solvers.get_solver(framework_name)
         except UnknownSolverError:
@@ -178,6 +207,37 @@ class Runner:
             filter.network,
         )
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
+
+    def read_unfinished_run_statuses(
+        self, networks: Iterable[NetworkSummary]
+    ) -> dict[NetworkKey, JobStatus]:
+        """Each of ``networks`` whose latest run, the one ``list_runs`` with ``limit=1``
+        answers for it, has not ended. A run submitted before the network was created
+        belongs to a deleted network that had its name, so it is left out."""
+        unfinished = self.runs.list(RunFilter(is_in_flight=True))
+        if not unfinished:
+            return {}
+        project_aliases = self.projects.list_aliases()
+        network_aliases = self.networks.list_aliases()
+        created_at = {network.key: network.created_at for network in networks}
+        found: set[NetworkKey] = set()
+        for view in unfinished:
+            if isinstance(view.run.input, StoredVersionInput):
+                network = view.run.input.network
+                key = NetworkKey(project=network.project, name=network.name)
+                moved = find_current_key(
+                    project_aliases, network_aliases, key, as_of=view.run.created_at
+                )
+                found.add(moved or key)
+        statuses: dict[NetworkKey, JobStatus] = {}
+        for key in found & created_at.keys():
+            spans = list_name_spans(project_aliases, network_aliases, key.project, key.name)
+            [latest] = self.runs.list(RunFilter(spans=tuple(spans)), limit=1)
+            if latest.run.created_at < created_at[key]:
+                continue
+            if not latest.latest_attempt.status.is_terminal:
+                statuses[key] = latest.latest_attempt.status
+        return statuses
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status
@@ -252,8 +312,8 @@ class Runner:
     def get_authored_version(self, run_id: str) -> tuple[NetworkKey, VersionId]:
         """The network, under its current name, and the version the run wrote. Raises
         RunNotFoundError, ResultNotStoredError for a run that writes no version,
-        RunHasNoResultsError for a run not finished or cancelled, and UnknownResultError
-        where its version is gone."""
+        RunHasNoResultsError for a run not finished or cancelled, or whose method writes
+        inputs and no results, and UnknownResultError where its version is gone."""
         run = self.get_run(run_id)
         network = find_versioned_network(run.input, run.target)
         if network is None:
@@ -262,6 +322,7 @@ class Runner:
         if run.finished_at is None:
             raise self._build_no_results_error(run_id)
         key = read_current_key(self.projects, self.networks, run, network)
+        self._validate_results_written(run, key)
         try:
             version = run.output_version_id or self._find_authored_version(key, run_id)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
@@ -269,6 +330,15 @@ class Runner:
         if version is None:
             raise UnknownResultError(run_id)
         return key, version
+
+    def _validate_results_written(self, run: Run, key: NetworkKey) -> None:
+        version_id = run.output_version_id if self.networks.keeps_history else None
+        try:
+            framework_name = self.networks.get_record(key, version_id=version_id).framework_name
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            raise UnknownResultError(run.run_id) from gone
+        if is_writing_inputs(find_run_method(run, framework_name)):
+            raise RunWroteNoResultsError(run.run_id, run.method)
 
     def _build_no_results_error(self, run_id: str) -> RunHasNoResultsError:
         status = self.get_status(run_id)

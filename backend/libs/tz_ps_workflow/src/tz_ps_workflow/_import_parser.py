@@ -8,7 +8,7 @@ from typing import Final
 
 from tz_ps_models import NetworkRef
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._registry import (
     STEP_ENTRY_POINT_GROUP,
@@ -34,6 +34,7 @@ LOOP_UNTIL: Final = ImportedName("tz_ps_workflow", "loop_until", None)
 # Each name that the generator imports from a package of the workflow itself.
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
     "tz_ps_composer": {"Network": ImportedName("tz_ps_composer", "Network", Network)},
+    "tz_ps_conductor": {"Network": ImportedName("tz_ps_conductor", "Network", Network)},
     "tz_ps_models": {"NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef)},
     "tz_ps_workflow": {
         "Finished": FINISHED,

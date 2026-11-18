@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 import numpy as np
 from tz_ps_models import SeriesIdentity
 
-from tz_ps_composer.derived_value_results import VersionValues
+from tz_ps_conductor.derived_value_results import VersionValues
 
 
 def test_read_values_finds_a_series_stored_under_another_casing() -> None:
@@ -24,3 +24,21 @@ def test_read_values_finds_a_series_stored_under_another_casing() -> None:
     # Assert
     assert grid.tolist() == [[3.0, 4.0]]
     assert is_held.tolist() == [[True, True]]
+
+
+def test_a_snapshot_weighting_is_the_version_s_and_1_for_a_name_it_does_not_declare() -> None:
+    # Arrange
+    values = VersionValues(
+        MagicMock(),
+        timestep_count=2,
+        read_series=MagicMock(),
+        read_run_values=MagicMock(),
+        snapshot_weightings={"generators": (3.0, 1.0)},
+    )
+
+    # Act
+    generators = values.build_snapshot_weighting("generators")
+    objective = values.build_snapshot_weighting("objective")
+
+    # Assert
+    assert (generators.tolist(), objective.tolist()) == ([3.0, 1.0], [1.0, 1.0])

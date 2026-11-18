@@ -19,7 +19,7 @@ LoadFixture = Callable[[str], NetworkModel]
 @pytest.fixture
 def load_calliope_fixture() -> LoadFixture:
     def load(name: str) -> NetworkModel:
-        from tz_ps_reader_calliope.loader import load_calliope_model
+        from tz_ps_files_calliope.loader import load_calliope_model
 
         return CalliopeFramework().import_network(load_calliope_model(FIXTURES / f"{name}.nc"))
 
@@ -30,7 +30,9 @@ def load_calliope_fixture() -> LoadFixture:
 def build_solve_request() -> BuildRequest:
     """One store, an input handover written from a model, and an output handover."""
 
-    def build(model: NetworkModel, params: dict[str, object] | None = None) -> SolveRequest:
+    def build(
+        model: NetworkModel, params: dict[str, object] | None = None, method: str = "plan"
+    ) -> SolveRequest:
         store = InMemoryObjectStore()
         source = NetworkHandover(
             store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
@@ -42,6 +44,6 @@ def build_solve_request() -> BuildRequest:
             series=ObjectKey("out/series.parquet"),
             run_values=ObjectKey("out/run_values.parquet"),
         )
-        return SolveRequest("run-1", params or {}, source, output)
+        return SolveRequest("run-1", params or {}, source, output, method=method)
 
     return build

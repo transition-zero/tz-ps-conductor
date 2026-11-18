@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import { getListFrameworkMethodsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useEffect, useRef } from "react";
 import { useDraft } from "#/features/components/use-draft";
 import { isInFlight } from "#/features/runs/run-format";
@@ -24,6 +25,12 @@ export function NetworkButtons({ network }: { network: Network }) {
 	const latestRuns = useQuery(latestRunQueryOptions(project, name));
 	const draft = useDraft(project, name);
 	const latest = latestRuns.data?.items[0];
+	const methods = useQuery(
+		getListFrameworkMethodsQueryOptions(network.framework),
+	);
+	const latestMethod = methods.data?.items.find(
+		({ name }) => name === latest?.method,
+	);
 	const navigate = useNavigate();
 	// A toast is for a landing seen happen here, not for a run that had already
 	// finished when the page opened.
@@ -43,9 +50,10 @@ export function NetworkButtons({ network }: { network: Network }) {
 				project,
 				name,
 				latest,
+				latestMethod,
 			);
 		}
-	}, [latest, queryClient, navigate, project, name]);
+	}, [latest, latestMethod, queryClient, navigate, project, name]);
 	return (
 		<>
 			{latestRuns.isPending ? (
@@ -65,8 +73,7 @@ export function NetworkButtons({ network }: { network: Network }) {
 				onStarted={(run) => recordStartedRun(queryClient, project, name, run)}
 			/>
 			<NetworkActions
-				project={project}
-				name={name}
+				network={network}
 				trigger={
 					<Button
 						variant="outline"

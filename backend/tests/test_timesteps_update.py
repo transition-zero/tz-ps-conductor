@@ -18,8 +18,8 @@ from tz_ps_models import (
     VersionId,
 )
 
-from tz_ps_composer import Network, Project, TimestepsHaveSeriesError
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
+from tz_ps_conductor import Network, Project, TimestepsHaveSeriesError
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
 
 _TIMESTEP_COUNTS = (3, 600)
 """600 is past the 512 values a stored version keeps in its document, so those series sit
@@ -162,3 +162,45 @@ def test_a_series_written_after_the_check_stops_an_unguarded_replace(
     # Assert
     record = warehouse.networks.get_record(NetworkKey(project="acme", name="baseline"))
     assert record.timesteps == ("t0", "t1", "t2")
+
+
+def test_weightings_sent_with_the_axis_held_land_while_a_series_is_held(
+    project: Project, count: int
+) -> None:
+    # Arrange
+    held = tuple(f"t{index}" for index in range(count))
+
+    # Act
+    project.update_timesteps(
+        "baseline",
+        held,
+        title="replace timesteps",
+        snapshot_weightings={"objective": [3.0] * count},
+    )
+
+    # Assert
+    network = project.get_network_without_series_values("baseline")
+    assert list(network.snapshot_weightings["objective"]) == [3.0] * count
+    assert tuple(network.timesteps) == held
+    assert project.get_series_index("baseline").series
+
+
+def test_weightings_sent_with_the_axis_held_and_a_stale_expected_version_are_refused(
+    project: Project, count: int
+) -> None:
+    # Arrange
+    before = project.get_network_record("baseline")
+
+    # Act
+    with pytest.raises(VersionConflictError) as refused:
+        project.update_timesteps(
+            "baseline",
+            tuple(f"t{index}" for index in range(count)),
+            title="replace timesteps",
+            snapshot_weightings={"objective": [3.0] * count},
+            expected_version_id=VersionId("stale"),
+        )
+
+    # Assert
+    assert refused.value.found == before.version.version_id
+    assert project.get_network_record("baseline") == before

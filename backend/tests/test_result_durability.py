@@ -52,12 +52,12 @@ from tz_ps_ports import (
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_object_store,
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.project import Project
+from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "faux"
 _GAS = ComponentKey(name="gas", component_type="Generator")
@@ -226,7 +226,9 @@ def _store_the_baseline() -> NetworkRef:
 def solved(tmp_path: Path) -> _Solved:
     baseline = _store_the_baseline()
     run_id = _runner(tmp_path).solve(
-        RunRequest(input=StoredVersionInput(network=baseline), target=NewVersionTarget())
+        RunRequest(
+            method="optimize", input=StoredVersionInput(network=baseline), target=NewVersionTarget()
+        )
     )
     assert _runner(tmp_path).get_status(run_id) is JobStatus.SUCCEEDED
     return _Solved(tmp_path, baseline)
@@ -271,7 +273,9 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
     runner = _runner_storing_in(store, tmp_path)
     run_id = runner.solve(
         RunRequest(
-            input=StoredVersionInput(network=_store_the_baseline()), target=NewVersionTarget()
+            method="optimize",
+            input=StoredVersionInput(network=_store_the_baseline()),
+            target=NewVersionTarget(),
         )
     )
     assert runner.get_status(run_id) is JobStatus.RUNNING
@@ -296,7 +300,9 @@ def test_a_repaired_run_still_serves_its_results(tmp_path: Path) -> None:
     runner = _runner_storing_in(store, tmp_path)
     run_id = runner.solve(
         RunRequest(
-            input=StoredVersionInput(network=_store_the_baseline()), target=NewVersionTarget()
+            method="optimize",
+            input=StoredVersionInput(network=_store_the_baseline()),
+            target=NewVersionTarget(),
         )
     )
     runner.record_outcome(runner.get_latest_job(run_id).job_id, Outcome.build_success())

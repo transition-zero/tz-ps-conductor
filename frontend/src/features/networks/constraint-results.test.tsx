@@ -1,16 +1,16 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
-import type { ConstraintResult } from "@tz-ps-composer/sdk/generated/model/constraintResult";
-import type { GlobalConstraintResult } from "@tz-ps-composer/sdk/generated/model/globalConstraintResult";
-import type { NetworkResults } from "@tz-ps-composer/sdk/generated/model/networkResults";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
+import type { ConstraintResult } from "@tz-ps-conductor/sdk/generated/model/constraintResult";
+import type { GlobalConstraintResult } from "@tz-ps-conductor/sdk/generated/model/globalConstraintResult";
+import type { NetworkResults } from "@tz-ps-conductor/sdk/generated/model/networkResults";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResultsMockHandler,
 	getGetNetworkVersionMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getGetRunMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { captureDownloads } from "#/test/download";
@@ -709,7 +709,9 @@ describe("the run page", () => {
 						version_id: "v-9",
 					},
 					output_version_id: "v-10",
+					method: "optimize",
 					solve_params: {},
+					warnings: [],
 				}),
 			),
 			getGetNetworkMockHandler(

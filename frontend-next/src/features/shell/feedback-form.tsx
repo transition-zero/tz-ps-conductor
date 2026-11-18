@@ -1,20 +1,20 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useMatches, useParams } from "@tanstack/react-router";
-import { getGetVersionQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
-import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { type ReactNode, useState } from "react";
-import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { ChevronLeftIcon, ThumbsDownIcon, ThumbsUpIcon } from "@/ui/icons";
-import { toast } from "@/ui/toast";
 import {
 	discussionLink,
 	ideaLink,
 	issueLink,
 	type PageDetails,
 	type Rating,
-} from "./feedback-link";
+} from "@/features/shell/feedback-link";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { ChevronLeftIcon, ThumbsDownIcon, ThumbsUpIcon } from "@/ui/icons";
+import { toast } from "@/ui/toast";
 
 interface FormProps {
 	onBack: () => void;
@@ -98,7 +98,7 @@ function FormFrame({
 					value={text}
 					placeholder={placeholder}
 					onChange={(event) => setText(event.target.value)}
-					className="min-h-32 rounded-md border border-input bg-background px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+					className="min-h-32 rounded-sm border border-input bg-background px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
 				/>
 				<label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-foreground-secondary">
 					<input

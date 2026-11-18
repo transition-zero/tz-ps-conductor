@@ -176,6 +176,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
         NetworkHandover.build_from_record(input_keys, _object_store()), _build_gas_network()
     )
     request = RunRequest(
+        method="optimize",
         input=HandoverInput(framework=FRAMEWORK, keys=input_keys),
         target=HandoverTarget(keys=build_handover_keys("workflow-run/run-7/solve")),
     )

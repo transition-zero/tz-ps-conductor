@@ -17,8 +17,8 @@ from tz_ps_http.routes import get_warehouse_dependency
 from tests.steps.api_client import network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
 
 
 class _CountingNetworks:
@@ -32,6 +32,10 @@ class _CountingNetworks:
     def update(self, *args: Any, **kwargs: Any) -> Any:
         self.writes += 1
         return self._networks.update(*args, **kwargs)
+
+    def write_series(self, *args: Any, **kwargs: Any) -> Any:
+        self.writes += 1
+        return self._networks.write_series(*args, **kwargs)
 
 
 @dataclass

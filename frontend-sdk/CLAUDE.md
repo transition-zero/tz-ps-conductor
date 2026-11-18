@@ -1,6 +1,6 @@
 # Frontend SDK
 
-`@tz-ps-composer/sdk`, the API client that `frontend/` and `frontend-next/` both depend
+`@tz-ps-conductor/sdk`, the API client that `frontend/` and `frontend-next/` both depend
 on as `file:../frontend-sdk`. Orval generates `src/generated` from
 `../contracts/openapi/core-api.yaml`: the typed client, the TanStack Query hooks, the MSW
 handlers and the faker factories.

@@ -59,9 +59,9 @@ e2e:
 	pnpm exec playwright install chromium
 	pnpm exec playwright test
 
-# Bump the tag and the digest with @playwright/test: the image's browser has to be
-# the one that package drives.
-PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+# The image comes from e2e/Dockerfile, which Dependabot bumps with @playwright/test: the
+# image's browser has to be the one that package drives.
+PLAYWRIGHT_IMAGE := $(shell sed -n 's/^FROM //p' e2e/Dockerfile)
 PLAYWRIGHT_SERVER_PORT ?= 3123
 PLAYWRIGHT_PLATFORM ?= linux/amd64
 

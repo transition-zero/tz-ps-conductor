@@ -32,7 +32,7 @@ from tz_ps_runner import Runner
 
 from tests.support.solved_values import values_of
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     build_runner,
     clear_dependencies,
@@ -41,8 +41,8 @@ from tz_ps_composer.dependencies import (
     get_warehouse,
     stop_runner,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _LOG = "composer.log"
 _LOG_LINE = re.compile(r"\S+ \S+ (?P<level>[A-Z]+) (?P<name>\S+)(?: \[(?P<context>[^\]]*)\])? ")
@@ -112,7 +112,11 @@ def test_a_durable_solve_succeeds(
     durable_runner: Runner, dispatch_model: NetworkModel, stored_dispatch: NetworkRef
 ) -> None:
     run_id = durable_runner.solve(
-        RunRequest(input=StoredVersionInput(network=stored_dispatch), target=NewVersionTarget())
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=stored_dispatch),
+            target=NewVersionTarget(),
+        )
     )
 
     wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
@@ -130,7 +134,11 @@ def test_the_run_record_outlives_the_runner(
     durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
 ) -> None:
     run_id = durable_runner.solve(
-        RunRequest(input=StoredVersionInput(network=stored_dispatch), target=NewVersionTarget())
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=stored_dispatch),
+            target=NewVersionTarget(),
+        )
     )
     wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
@@ -159,7 +167,9 @@ def test_a_time_resolved_solve_reads_back_one_value_per_snapshot(
 ) -> None:
     run_id = durable_runner.solve(
         RunRequest(
-            input=StoredVersionInput(network=stored_time_resolved), target=NewVersionTarget()
+            method="optimize",
+            input=StoredVersionInput(network=stored_time_resolved),
+            target=NewVersionTarget(),
         )
     )
 
@@ -213,6 +223,7 @@ def test_the_run_store_keeps_the_log_cap_the_durable_section_names(
     try:
         submission = runner.runs.submit(
             RunRequest(
+                method="optimize",
                 input=StoredVersionInput(
                     network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
                 ),
@@ -252,7 +263,11 @@ class TestAFailedPublish:
     def _failed_run(self, runner: Runner, network: NetworkRef) -> str:
         stop_failing = self._refusing_warehouse(runner)
         run_id = runner.solve(
-            RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+            RunRequest(
+                method="optimize",
+                input=StoredVersionInput(network=network),
+                target=NewVersionTarget(),
+            )
         )
         wait_until(lambda: runner.find_outcome(run_id) is not None)
         stop_failing()

@@ -2,9 +2,8 @@
 NON_VERSIONED adapters read - so switching ``storage.warehouse_kind`` away from GIT
 needs no separate step. Kept up to date by the git adapters, which write through this
 module on every call that moves current (``_create_the_first_version``, ``update`` in each
-of its content forms, project ``create``, ``update``, and the reserved-project
-materialize) and never on one that does not - a run's version whose results a person's
-save overtook.
+of its content forms, project ``create`` and ``update``) and never on one that does not - a
+run's version whose results a person's save overtook.
 
 ``NetworkMirror.save_network`` writes whether or not a record is already there, rather than trusting
 whatever the git side knows about insert against update: a mirror record can be missing, or
@@ -27,9 +26,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import AuthoringStep, NetworkKey, ProjectRecord, SeriesIdentity
+from tz_ps_models import AuthoringStep, NetworkKey, SeriesIdentity
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -179,21 +179,19 @@ class ProjectMirror:
         with record_lock(build_project_record_path(self._root, name)):
             yield
 
-    def save_project(self, record: ProjectRecord) -> int:
-        """Call under ``hold(record.project.name)``. Returns the mirror's resulting
+    def save_project(self, stored: StoredProject) -> int:
+        """Call under ``hold(stored.project.name)``. Returns the mirror's resulting
         mtime, for the caller to record as this write's publish marker -
         JsonProjectWarehouse has no version concept of its own to read one off, unlike
         NetworkMirror.save_network.
 
         Writes through the adapter's internal ``_write_record`` rather than its public
-        create and update: the stamps are git's, not this write's clock, and the
-        reserved project's materialise publishes through here, so no reserved-project
-        guard may sit on this path.
+        create and update: the stamps are git's, not this write's clock.
         """
         self._warehouse._write_record(
-            record.project, created_at=record.created_at, updated_at=record.updated_at
+            stored.project, created_at=stored.created_at, updated_at=stored.updated_at
         )
-        return build_project_record_path(self._root, record.project.name).stat().st_mtime_ns
+        return build_project_record_path(self._root, stored.project.name).stat().st_mtime_ns
 
     def discard_project(self, name: str) -> None:
         """Call under ``hold(name)``. See ``NetworkMirror.discard_network``."""

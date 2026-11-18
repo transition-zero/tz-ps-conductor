@@ -1,6 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import { linkOptions, useParams } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useParams } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { TabLink } from "@/components/tab-link";
+import { RunControls } from "@/features/runs/run-controls";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { NetworkMenu } from "@/features/shell/network-menu";
+import { RestoreVersion } from "@/features/shell/restore-version";
+import { tabLinks } from "@/features/shell/tab-links";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import {
 	CustomGauge,
 	CustomMap,
@@ -8,82 +16,61 @@ import {
 	CustomTable,
 	History,
 } from "@/ui/icons";
-import { useReadOnlyVersion } from "./read-only-version";
-
-function tabLinks(project: string, name: string, version: string | null) {
-	const params = { project, name };
-	const exact = { activeOptions: { exact: true } };
-	const history = linkOptions({
-		to: "/projects/$project/networks/$name/versions",
-		params,
-		...exact,
-	});
-	if (version === null) {
-		return {
-			overview: linkOptions({
-				to: "/projects/$project/networks/$name",
-				params,
-				...exact,
-			}),
-			map: linkOptions({ to: "/projects/$project/networks/$name/map", params }),
-			components: linkOptions({
-				to: "/projects/$project/networks/$name/components",
-				params,
-			}),
-			visualisation: linkOptions({
-				to: "/projects/$project/networks/$name/visualisation",
-				params,
-			}),
-			history,
-		};
-	}
-	const at = { ...params, version };
-	return {
-		overview: linkOptions({
-			to: "/projects/$project/networks/$name/versions/$version",
-			params: at,
-			...exact,
-		}),
-		map: linkOptions({
-			to: "/projects/$project/networks/$name/versions/$version/map",
-			params: at,
-		}),
-		components: linkOptions({
-			to: "/projects/$project/networks/$name/versions/$version/components",
-			params: at,
-		}),
-		visualisation: linkOptions({
-			to: "/projects/$project/networks/$name/versions/$version/visualisation",
-			params: at,
-		}),
-		history,
-	};
-}
 
 export function NetworkTabs() {
 	const { t } = useLingui();
 	const { project = "", name = "" } = useParams({ strict: false });
 	const readOnly = useReadOnlyVersion();
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const keepsHistory = keepsNetworkHistory(capabilities.data);
 	const links = tabLinks(project, name, readOnly?.version_id ?? null);
 	const tabs = [
 		{ label: t`Overview`, Icon: CustomGauge, link: links.overview },
 		{ label: t`Map`, Icon: CustomMap, link: links.map },
 		{ label: t`Components`, Icon: CustomTable, link: links.components },
 		{ label: t`Visualisation`, Icon: CustomResults, link: links.visualisation },
-		{ label: t`History`, Icon: History, link: links.history },
+		...(keepsHistory
+			? [{ label: t`History`, Icon: History, link: links.history }]
+			: []),
 	];
 
 	return (
-		<nav
-			aria-label={t`Network`}
-			className="flex h-tab-row items-end gap-1 border-b px-3"
-		>
-			{tabs.map(({ label, Icon, link }) => (
-				<TabLink key={label} {...link}>
-					<Icon className="size-4 shrink-0" strokeWidth={1.75} />
-					{label}
-				</TabLink>
-			))}
-		</nav>
+		<div className="flex h-11.5 items-center gap-1 border-b border-border/55 bg-card px-3">
+			<nav
+				aria-label={t`Network`}
+				className="@container no-scrollbar -ms-2 flex h-full min-w-0 flex-1 scroll-fade-x items-end gap-1 overflow-x-auto"
+			>
+				{tabs.map(({ label, Icon, link }) => (
+					<TabLink key={label} {...link}>
+						<Icon
+							className="size-4 shrink-0 @max-xl:hidden"
+							strokeWidth={1.75}
+						/>
+						{label}
+					</TabLink>
+				))}
+			</nav>
+			<div className="flex shrink-0 items-center gap-2">
+				<NetworkMenu />
+				{(!readOnly || keepsHistory) && (
+					<span aria-hidden className="mx-1 h-5 w-px bg-border" />
+				)}
+				{!readOnly ? (
+					<RunControls
+						key={`${project}/${name}`}
+						project={project}
+						name={name}
+					/>
+				) : (
+					keepsHistory && (
+						<RestoreVersion
+							project={project}
+							name={name}
+							version={readOnly.version_id}
+						/>
+					)
+				)}
+			</div>
+		</div>
 	);
 }

@@ -86,6 +86,28 @@ test("starts the bundled Python, keeping what the default config sets", () => {
 
 test("passes the git the user's config names through untouched", () => {
 	// Arrange
+	writeDefaultConfig({
+		storage: { warehouse_settings: { git_path: "/opt/git/bin/git" } },
+	});
+
+	// Act
+	const backend = readSettings(
+		{ [ROOT_VARIABLE]: "/data/composer" },
+		{ resourcesPath, home, platform },
+	).backend(0);
+
+	// Assert
+	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
+		storage: {
+			warehouse_settings: { git_path: "/opt/git/bin/git" },
+			root_path: "/data/composer",
+		},
+		http_server: { port: 0 },
+	});
+});
+
+test("moves an old git path into the warehouse settings before it gives the config to the backend", () => {
+	// Arrange
 	writeDefaultConfig({ storage: { git_path: "/opt/git/bin/git" } });
 
 	// Act
@@ -96,7 +118,10 @@ test("passes the git the user's config names through untouched", () => {
 
 	// Assert
 	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
-		storage: { git_path: "/opt/git/bin/git", root_path: "/data/composer" },
+		storage: {
+			warehouse_settings: { git_path: "/opt/git/bin/git" },
+			root_path: "/data/composer",
+		},
 		http_server: { port: 0 },
 	});
 });
@@ -104,12 +129,12 @@ test("passes the git the user's config names through untouched", () => {
 test("runs the backend the environment names in place of the bundled one", () => {
 	// Act
 	const backend = readSettings(
-		{ [BACKEND_VARIABLE]: "/elsewhere/tz-ps-composer" },
+		{ [BACKEND_VARIABLE]: "/elsewhere/tz-ps-conductor" },
 		{ resourcesPath, home, platform },
 	).backend(0);
 
 	// Assert
-	expect(backend.command).toBe("/elsewhere/tz-ps-composer");
+	expect(backend.command).toBe("/elsewhere/tz-ps-conductor");
 	expect(backend.args).toEqual(["serve", "--no-open", "--stop-on-stdin-close"]);
 	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
 		http_server: { port: 0 },

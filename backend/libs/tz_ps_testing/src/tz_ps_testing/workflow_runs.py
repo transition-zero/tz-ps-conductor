@@ -23,7 +23,7 @@ from tz_ps_workflow.steps import (
     update_constraint,
 )
 
-from tz_ps_composer import Project
+from tz_ps_conductor import Project
 
 RUN_SECONDS: Final = 30.0
 

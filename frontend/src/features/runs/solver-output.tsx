@@ -1,14 +1,14 @@
 import { ArrowDownIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import type { RunLogAttempt } from "@tz-ps-composer/sdk/generated/model/runLogAttempt";
-import type { RunLogLine } from "@tz-ps-composer/sdk/generated/model/runLogLine";
-import type { RunLogPage } from "@tz-ps-composer/sdk/generated/model/runLogPage";
-import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunLogAttempt } from "@tz-ps-conductor/sdk/generated/model/runLogAttempt";
+import type { RunLogLine } from "@tz-ps-conductor/sdk/generated/model/runLogLine";
+import type { RunLogPage } from "@tz-ps-conductor/sdk/generated/model/runLogPage";
+import type { RunStatus } from "@tz-ps-conductor/sdk/generated/model/runStatus";
 import {
 	getGetRunLogInfiniteQueryOptions,
 	getRunLog,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { cn } from "cn";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";

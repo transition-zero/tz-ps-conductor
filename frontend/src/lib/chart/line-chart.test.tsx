@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent } from "@testing-library/react";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { afterEach, expect, test } from "vitest";
 import {
 	CHAR_WIDTH,
@@ -550,9 +550,134 @@ test("the x ticks fall no closer than the timestep, so hourly data has no 15-min
 	await chart(labels, [1, 2, 3, 4]);
 
 	// Assert
-	const hours = drawnLabels().filter((text) => /\d[ap]m$/.test(text));
+	const hours = drawnLabels().filter((text) => /\d\d:\d\d$/.test(text));
 	expect(hours.length).toBeGreaterThan(0);
 	for (const text of hours) {
-		expect(text).not.toContain(":");
+		expect(text).toMatch(/:00$/);
 	}
+});
+
+test("ticks under a minute apart carry their seconds", async () => {
+	// Arrange
+	const labels = Array.from(
+		{ length: 30 },
+		(_, second) => `2030-01-01T12:34:${String(second).padStart(2, "0")}`,
+	);
+
+	// Act
+	await chart(
+		labels,
+		labels.map((_, index) => index),
+	);
+
+	// Assert
+	expect(
+		drawnLabels().filter((text) => /^\d\d:\d\d:\d\d$/.test(text)),
+	).not.toEqual([]);
+});
+
+test("the x axis labels dates and times in simplified ISO, never US order or a 12-hour clock", async () => {
+	// Arrange
+	const labels = hourly(72);
+
+	// Act
+	await chart(
+		labels,
+		labels.map((_, index) => index),
+	);
+
+	// Assert
+	const drawn = drawnLabels();
+	expect(drawn.some((text) => /^2030-01-0\d/.test(text))).toBe(true);
+	expect(drawn.filter((text) => /[ap]m$|^\d{1,2}\/\d{1,2}/.test(text))).toEqual(
+		[],
+	);
+});
+
+test("a stepped line's last segment is one step wide", async () => {
+	// Arrange
+	const status: ExtendedFloat[] = [0, 0, 1, 1, 0, 1];
+
+	// Act
+	await chart(hourly(6), status);
+
+	// Assert
+	const line = drawnLine();
+	const xs = line.map((point) => point.x);
+	const end = Math.max(...xs);
+	const step = (end - Math.min(...xs)) / 6;
+	const lastEdge = Math.max(
+		...line
+			.slice(1)
+			.filter((point, index) => {
+				const before = line[index] as { x: number; y: number };
+				return point.x === before.x && point.y !== before.y;
+			})
+			.map((point) => point.x),
+	);
+	expect(end - lastEdge).toBeCloseTo(step, 0);
+});
+
+test("a sloped line's x range reaches one step past its last timestep", async () => {
+	// Arrange
+	const level: ExtendedFloat[] = [0, 0.5, 1, 0.5, 0, 0.25];
+
+	// Act
+	const over = await chart(hourly(6), level);
+
+	// Assert
+	const xs = drawnLine().map((point) => point.x);
+	const plotWidth = Number.parseFloat(over.style.width);
+	expect(plotWidth).toBeGreaterThan(0);
+	expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo((plotWidth * 5) / 6, 0);
+});
+
+test("hovering the step past the last timestep reads the last value", async () => {
+	// Arrange
+	const status: ExtendedFloat[] = [0, 0, 1, 1, 0, 7];
+	const over = await chart(hourly(6), status);
+
+	// Act
+	fireEvent.mouseMove(over, { clientX: WIDTH - 1, clientY: 40 });
+	await settle();
+
+	// Assert
+	expect(screen.getByText("7")).toBeInTheDocument();
+});
+
+test("a reduced series that ends between its extremes still reads its last value one step past the end", async () => {
+	// Arrange
+	const status: ExtendedFloat[] = Array.from({ length: 6000 }, () => 5);
+	status[5990] = 9;
+	status[5991] = 0;
+	status[5999] = 7;
+	const over = await chart(hourly(6000), status);
+
+	// Act
+	fireEvent.mouseMove(over, { clientX: WIDTH - 1, clientY: 40 });
+	await settle();
+
+	// Assert
+	expect(screen.getByText("7")).toBeInTheDocument();
+});
+
+test("a date axis leaves room right of the plot for half its last label, so a label on the end is not cut", async () => {
+	// Arrange
+	const labels = Array.from({ length: 2920 }, (_, index) =>
+		new Date(Date.UTC(2011, 0, 1, index * 3)).toISOString().slice(0, 16),
+	);
+
+	// Act
+	const over = await chart(
+		labels,
+		labels.map((_, index) => index % 7),
+	);
+
+	// Assert
+	const right =
+		WIDTH -
+		Number.parseFloat(over.style.left) -
+		Number.parseFloat(over.style.width);
+	expect(drawnLabels()).toContain("2012-01-01");
+	expect(right).toBeGreaterThanOrEqual(("2012-01-01".length * CHAR_WIDTH) / 2);
 });

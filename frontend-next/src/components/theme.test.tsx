@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { ThemeProvider } from "@/components/theme-provider";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { act, renderWithQuery, screen, userEvent } from "@/test/render";
-import { ThemeProvider } from "./theme-provider";
-import { ThemeToggle } from "./theme-toggle";
 
 const html = document.documentElement;
 const originalMatchMedia = window.matchMedia;

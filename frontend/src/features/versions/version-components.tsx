@@ -1,13 +1,13 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getListFrameworkComponentTypesQueryOptions,
 	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { ReactNode } from "react";
 import { heldTypes } from "#/features/components/type-label";
-import { solvedFrom } from "#/features/runs/solved";
+import { writtenVersion } from "#/features/runs/solved";
 import {
 	type VersionRef,
 	versionBodyQueryOptions,
@@ -75,7 +75,7 @@ interface RunResultsLinkProps {
 // A run's results are its output version's components, read-only. The run's own page
 // stands in until the version's first type is known, and where it holds none.
 export function RunResultsLink({ run, ...link }: RunResultsLinkProps) {
-	const solved = solvedFrom(run);
+	const solved = writtenVersion(run);
 	return solved === undefined ? (
 		<RunPageLink run={run} {...link} />
 	) : (

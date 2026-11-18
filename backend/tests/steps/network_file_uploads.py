@@ -30,9 +30,9 @@ from tests.steps.api_client import (
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import Network, NetworkImports, Project
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Network, NetworkImports, Project
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_import_executor,
@@ -44,6 +44,8 @@ from tz_ps_composer.dependencies import (
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 NETCDF_MEDIA_TYPE = "application/x-netcdf"
+PYPSA_NETCDF = "pypsa-netcdf"
+FRAMEWORK_BY_FORMAT = {PYPSA_NETCDF: "PyPSA", "calliope-netcdf": "Calliope"}
 GENERATED_FILE = "big.nc"
 GARBAGE_FILE = "garbage.nc"
 UNNAMED_ROW_FILE = "unnamed-row.nc"
@@ -51,7 +53,7 @@ NETWORK_NAME_BY_FILE = {"unnamed-network.nc": "", "named-network.nc": "elsewhere
 INVALID_VALUE_TYPE = "network-file-value-left-out"
 IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
-_TERMINAL_IMPORT_STATUSES = ("succeeded", "failed")
+_TERMINAL_IMPORT_STATUSES = ("succeeded", "failed", "cancelled")
 
 
 def read_upload(file_name: str) -> bytes:
@@ -225,6 +227,9 @@ class HeldImports:
     def submit_import(self, import_id: str) -> None:
         self.import_ids.append(import_id)
 
+    def cancel_import(self, import_id: str) -> None:
+        return None
+
 
 @pytest.fixture
 def held_imports() -> Iterator[HeldImports]:
@@ -239,12 +244,12 @@ def _upload(
     context: LifecycleContext,
     project: str,
     network: str,
-    framework: str,
+    file_format: str,
     file_name: str,
     body: bytes,
     title: str | None = None,
 ) -> None:
-    params = {"name": network, "framework": framework}
+    params = {"name": network, "format": file_format}
     if title is not None:
         params["title"] = title
     response: Response = _client(context).post(
@@ -286,7 +291,7 @@ def _(
     lifecycle_context: LifecycleContext,
     held_imports: HeldImports,
     monkeypatch: pytest.MonkeyPatch,
-    default_storage: dict[str, str],
+    default_storage: dict[str, object],
     limit: int,
 ) -> None:
     config = build_config(default_storage, {"http_server": {"max_import_bytes": limit}})
@@ -332,33 +337,32 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     assert create_network(_client(lifecycle_context), project, network).status_code == 201
 
 
-@given(parsers.parse('framework "{name}" is registered with no file reader'))
-def _(register_stub_framework: Callable[[str], object], name: str) -> None:
-    register_stub_framework(name)
+@when(
+    parsers.parse(
+        '"{file_name}" is uploaded to project "{project}" as network "{network}" in format '
+        '"{file_format}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    file_name: str,
+    project: str,
+    network: str,
+    file_format: str,
+) -> None:
+    _upload(lifecycle_context, project, network, file_format, file_name, read_upload(file_name))
 
 
 @when(
     parsers.parse(
-        '"{file_name}" is uploaded to project "{project}" as network "{network}" on framework '
-        '"{framework}"'
+        'a file of {size:d} bytes is uploaded to project "{project}" as network "{network}" in '
+        'format "{file_format}"'
     )
 )
 def _(
-    lifecycle_context: LifecycleContext, file_name: str, project: str, network: str, framework: str
+    lifecycle_context: LifecycleContext, size: int, project: str, network: str, file_format: str
 ) -> None:
-    _upload(lifecycle_context, project, network, framework, file_name, read_upload(file_name))
-
-
-@when(
-    parsers.parse(
-        'a file of {size:d} bytes is uploaded to project "{project}" as network "{network}" on '
-        'framework "{framework}"'
-    )
-)
-def _(
-    lifecycle_context: LifecycleContext, size: int, project: str, network: str, framework: str
-) -> None:
-    _upload(lifecycle_context, project, network, framework, "sized.nc", b"\0" * size)
+    _upload(lifecycle_context, project, network, file_format, "sized.nc", b"\0" * size)
 
 
 @when(
@@ -370,7 +374,7 @@ def _(
 def _(lifecycle_context: LifecycleContext, file_name: str, project: str, network: str) -> None:
     lifecycle_context.response = _client(lifecycle_context).post(
         _imports_url(project),
-        params={"name": network, "framework": "pypsa"},
+        params={"name": network, "format": PYPSA_NETCDF},
         content=read_upload(file_name),
         headers={"Content-Type": NETCDF_MEDIA_TYPE},
     )
@@ -395,7 +399,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     )
     lifecycle_context.response = _client(lifecycle_context).post(
         _imports_url(project),
-        params={"name": network, "framework": "pypsa"},
+        params={"name": network, "format": PYPSA_NETCDF},
         content=body,
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
     )
@@ -407,7 +411,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     lifecycle_context.response = _client(lifecycle_context).post(
         _imports_url(project),
-        params={"name": network, "framework": "pypsa"},
+        params={"name": network, "format": PYPSA_NETCDF},
         files={"notes": (None, b"not a file")},
     )
 
@@ -428,7 +432,7 @@ def _(
     lifecycle_context: LifecycleContext, file_name: str, project: str, network: str, title: str
 ) -> None:
     body = read_upload(file_name)
-    _upload(lifecycle_context, project, network, "pypsa", file_name, body, title)
+    _upload(lifecycle_context, project, network, PYPSA_NETCDF, file_name, body, title)
 
 
 @when(parsers.parse('project "{project}" gains an empty network "{network}"'))
@@ -451,7 +455,8 @@ def _(held_imports: HeldImports) -> None:
         staging=get_import_staging_space(),
         executor=held_imports,
     )
-    imports.import_staged_file(import_id)
+    assert imports.read_staged_file(import_id) is None
+    imports.save_read_network(import_id)
 
 
 @when("the waiting imports are run")
@@ -497,12 +502,19 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 
 @then(
-    parsers.parse(
-        'the import reads "{status}" for network "{network}" of "{project}" from file "{file_name}"'
+    parsers.re(
+        r'the import reads "(?P<status>[^"]+)" for network "(?P<network>[^"]+)" of '
+        r'"(?P<project>[^"]+)" from file "(?P<file_name>[^"]+)"'
+        r'(?: in format "(?P<file_format>[^"]+)")?$'
     )
 )
 def _(
-    lifecycle_context: LifecycleContext, status: str, network: str, project: str, file_name: str
+    lifecycle_context: LifecycleContext,
+    status: str,
+    network: str,
+    project: str,
+    file_name: str,
+    file_format: str | None,
 ) -> None:
     body = _body(lifecycle_context)
     assert (body["status"], body["project"], body["name"], body["file_name"]) == (
@@ -511,7 +523,12 @@ def _(
         network,
         file_name,
     ), body
-    assert body["framework"] == "pypsa" and body["submitted_at"], body
+    file_format = file_format or PYPSA_NETCDF
+    assert (body["format"], body["framework"]) == (
+        file_format,
+        FRAMEWORK_BY_FORMAT[file_format],
+    ), body
+    assert body["submitted_at"], body
 
 
 @then(parsers.parse('the staged file holds the bytes of "{file_name}"'))
@@ -618,6 +635,7 @@ def _(lifecycle_context: LifecycleContext, file_name: str) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     body = _body(lifecycle_context)
     assert body["warnings"] == [], body
+    assert body["dropped_warnings"] == 0, body
 
 
 @then(

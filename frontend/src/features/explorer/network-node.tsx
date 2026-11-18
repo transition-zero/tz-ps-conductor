@@ -1,11 +1,18 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { useEffect, useRef, useState } from "react";
+import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model/componentTypeSummary";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import {
+	type ReactElement,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { countsWithDraft, typeCounts } from "#/features/components/draft/draft";
+import { useSeriesDraft } from "#/features/components/draft/store";
 import { DraftDot } from "#/features/components/draft-dot";
 import {
 	useShownOlderVersion,
@@ -13,10 +20,13 @@ import {
 } from "#/features/components/older-version";
 import { useDraft } from "#/features/components/use-draft";
 import {
+	TREE_COUNT_ACTION,
 	TreeCount,
+	TreeCountActions,
 	TreeMessage,
 	TreeToggle,
 	useOpenWhen,
+	useScrollIntoViewWhenCurrent,
 } from "#/features/explorer/tree";
 import {
 	invalidateLanded,
@@ -57,10 +67,15 @@ export function NetworkNode({
 }: NetworkNodeProps) {
 	const { name } = network;
 	const draft = useDraft(project, name);
+	// The row's menu is the only export on screen while the page shows an older version, so
+	// the menu must send that version and not the network list's latest.
+	const shown = useShownOlderVersion(project, name, network.version_id);
 	const total = Object.values(
 		countsWithDraft(network.component_counts ?? {}, draft, network.version_id),
 	).reduce((sum, count) => sum + count, 0);
 	const [open, setOpen] = useOpenWhen(current ? currentType : undefined);
+	const row = useRef<HTMLDivElement>(null);
+	useScrollIntoViewWhenCurrent(row, current && currentType === undefined);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
 		enabled: open,
@@ -68,11 +83,12 @@ export function NetworkNode({
 
 	return (
 		<SidebarMenuSubItem>
-			<div className="flex items-center gap-0.5 pe-7">
+			<div ref={row} className="flex items-center gap-0.5">
 				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuSubButton
 					isActive={current && currentType === undefined}
-					className="h-auto min-h-7 min-w-0 flex-1 py-1 [&>span:last-child]:whitespace-normal!"
+					className="min-w-0 flex-1"
+					title={name}
 					render={
 						<Link
 							to="/projects/$project/networks/$name"
@@ -81,25 +97,49 @@ export function NetworkNode({
 						/>
 					}
 				>
-					<span className="min-w-0 break-words">{name}</span>
+					<span className="truncate">{name}</span>
 					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
-				<TreeCount count={total} one="component" className="shrink-0 ps-1" />
+				{current && (
+					<span className="relative grid size-6 shrink-0 place-items-center">
+						<AddComponentMenu
+							project={project}
+							network={network}
+							trigger={
+								<SidebarMenuAction
+									aria-label={`Add component to ${name}`}
+									className="top-1/2 end-auto start-1/2 -translate-x-1/2 -translate-y-1/2"
+								/>
+							}
+						>
+							<PlusIcon />
+						</AddComponentMenu>
+					</span>
+				)}
 				<span className="grid size-6 shrink-0 place-items-center">
 					<NetworkRunState project={project} network={network} />
 				</span>
+				<TreeCountActions
+					count={total}
+					one="component"
+					actions={
+						<NetworkActions
+							network={
+								shown === undefined
+									? network
+									: { ...network, version_id: shown }
+							}
+							align="start"
+							trigger={
+								<SidebarMenuAction
+									aria-label={`${name} actions`}
+									className={TREE_COUNT_ACTION}
+								/>
+							}
+						/>
+					}
+				/>
 			</div>
-			<NetworkActions
-				project={project}
-				name={name}
-				align="start"
-				trigger={
-					<SidebarMenuAction
-						aria-label={`${name} actions`}
-						className="top-0.5 group-focus-within/menu-sub-item:opacity-100 group-hover/menu-sub-item:opacity-100 aria-expanded:opacity-100 md:opacity-0"
-					/>
-				}
-			/>
 			{open && (
 				<SidebarMenuSub
 					aria-label={`${name} types`}
@@ -142,6 +182,7 @@ function NetworkRunState({
 }) {
 	const queryClient = useQueryClient();
 	const draft = useDraft(project, network.name);
+	const draftLoading = useSeriesDraft(project, network.name) === undefined;
 	const [started, setStarted] = useState(false);
 	const latest = useQuery({
 		...latestRunQueryOptions(project, network.name),
@@ -157,8 +198,7 @@ function NetworkRunState({
 	}, [latest, queryClient, project, network.name]);
 
 	if (
-		network.status !== "not_run" &&
-		draft === undefined &&
+		(draftLoading || (network.status !== "not_run" && draft === undefined)) &&
 		!isInFlight(latest)
 	) {
 		return <NetworkStatusDot status={network.status} />;
@@ -180,45 +220,74 @@ function NetworkRunState({
 function AddComponentItem({
 	project,
 	network,
-	types,
 }: {
 	project: string;
 	network: Network;
-	types: ComponentTypeSummary[];
 }) {
-	const navigate = useNavigate();
 	return (
 		<SidebarMenuSubItem>
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={
-						<SidebarMenuSubButton
-							render={<button type="button" />}
-							className="w-full text-muted-foreground"
-						/>
-					}
-				>
-					<PlusIcon />
-					<span>Add component</span>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start" className="max-h-96 min-w-48">
-					{types.map((type) => (
-						<DropdownMenuItem
-							key={type.url_token}
-							onClick={() =>
-								void navigate({
-									to: "/projects/$project/networks/$name/components/$type",
-									params: { project, name: network.name, type: type.url_token },
-									search: { add: true },
-								})
-							}
-						>
-							{type.component_type}
-						</DropdownMenuItem>
-					))}
-				</DropdownMenuContent>
-			</DropdownMenu>
+			<AddComponentMenu
+				project={project}
+				network={network}
+				trigger={
+					<SidebarMenuSubButton
+						render={<button type="button" />}
+						className="w-full text-muted-foreground"
+					/>
+				}
+			>
+				<PlusIcon />
+				<span>Add component</span>
+			</AddComponentMenu>
 		</SidebarMenuSubItem>
+	);
+}
+
+function AddComponentMenu({
+	project,
+	network,
+	trigger,
+	children,
+}: {
+	project: string;
+	network: Network;
+	trigger: ReactElement;
+	children: ReactNode;
+}) {
+	const navigate = useNavigate();
+	const [menuOpen, setMenuOpen] = useState(false);
+	const types = useQuery({
+		...getListFrameworkComponentTypesQueryOptions(network.framework),
+		enabled: menuOpen,
+	});
+	return (
+		<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+			<DropdownMenuTrigger render={trigger}>{children}</DropdownMenuTrigger>
+			<DropdownMenuContent align="start" className="max-h-96 min-w-48">
+				{types.isPending && (
+					<DropdownMenuItem disabled>Loading types…</DropdownMenuItem>
+				)}
+				{types.isError && (
+					<DropdownMenuItem disabled>
+						Component types could not be loaded.
+					</DropdownMenuItem>
+				)}
+				{types.data?.items.map((type) => (
+					<DropdownMenuItem
+						key={type.url_token}
+						onClick={() =>
+							void navigate({
+								to: "/projects/$project/networks/$name/components/$type",
+								params: { project, name: network.name, type: type.url_token },
+								search: { add: true },
+							})
+						}
+					>
+						{type.component_type}
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
 
@@ -252,32 +321,19 @@ function TypeItems({
 	return (
 		<>
 			{listed.length === 0 && (
-				<AddComponentItem project={project} network={network} types={types} />
+				<AddComponentItem project={project} network={network} />
 			)}
 			{listed.map((type) => (
-				<SidebarMenuSubItem key={type.url_token}>
-					<SidebarMenuSubButton
-						isActive={type.url_token === currentType}
-						className="justify-between"
-						render={
-							<Link
-								to="/projects/$project/networks/$name/components/$type"
-								params={{
-									project,
-									name: network.name,
-									type: type.url_token,
-								}}
-								search={versionSearch(older)}
-							/>
-						}
-					>
-						<span className="flex min-w-0 items-center gap-1.5">
-							<span className="truncate">{type.component_type}</span>
-							{changed.has(type.url_token) && <DraftDot />}
-						</span>
-						<TreeCount count={countOf(type)} one="component" />
-					</SidebarMenuSubButton>
-				</SidebarMenuSubItem>
+				<TypeItem
+					key={type.url_token}
+					project={project}
+					network={network}
+					type={type}
+					active={type.url_token === currentType}
+					older={older}
+					changed={changed.has(type.url_token)}
+					count={countOf(type)}
+				/>
 			))}
 			{listed.length > 0 && folded.length > 0 && (
 				<SidebarMenuSubItem>
@@ -302,5 +358,47 @@ function TypeItems({
 				</SidebarMenuSubItem>
 			)}
 		</>
+	);
+}
+
+function TypeItem({
+	project,
+	network,
+	type,
+	active,
+	older,
+	changed,
+	count,
+}: {
+	project: string;
+	network: Network;
+	type: ComponentTypeSummary;
+	active: boolean;
+	older: ReturnType<typeof useShownOlderVersion>;
+	changed: boolean;
+	count: number;
+}) {
+	const item = useRef<HTMLLIElement>(null);
+	useScrollIntoViewWhenCurrent(item, active);
+	return (
+		<SidebarMenuSubItem ref={item}>
+			<SidebarMenuSubButton
+				isActive={active}
+				className="justify-between"
+				render={
+					<Link
+						to="/projects/$project/networks/$name/components/$type"
+						params={{ project, name: network.name, type: type.url_token }}
+						search={versionSearch(older)}
+					/>
+				}
+			>
+				<span className="flex min-w-0 items-center gap-1.5">
+					<span className="truncate">{type.component_type}</span>
+					{changed && <DraftDot />}
+				</span>
+				<TreeCount count={count} one="component" />
+			</SidebarMenuSubButton>
+		</SidebarMenuSubItem>
 	);
 }

@@ -1,20 +1,21 @@
-import { getListComponentsQueryKey } from "@tz-ps-composer/sdk/generated/components/components";
-import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { delay, http } from "msw";
 import { expect, test } from "vitest";
 import { gridEdition } from "#/lib/data-grid";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { countText, tree } from "#/test/explorer";
 import {
 	network,
 	networkPage,
@@ -411,7 +412,7 @@ test("the dialog stays open, disabled, while the rename is in flight", async () 
 	);
 });
 
-test("<No Project> has no name or description editor", async () => {
+test("_unassigned shows its name and offers rename and delete like any project", async () => {
 	// Arrange
 	server.use(
 		getGetProjectMockHandler(project("_unassigned")),
@@ -423,19 +424,19 @@ test("<No Project> has no name or description editor", async () => {
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "<No Project>" }),
+		await screen.findByRole("heading", { name: "_unassigned" }),
 	).toBeInTheDocument();
 	expect(
-		screen.queryByRole("button", { name: /^Edit name/ }),
-	).not.toBeInTheDocument();
+		screen.getByRole("button", { name: /^Edit description/ }),
+	).toBeInTheDocument();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Project actions" }),
+	);
 	expect(
-		screen.queryByRole("button", { name: /^Edit description/ }),
-	).not.toBeInTheDocument();
+		await screen.findByRole("menuitem", { name: "Rename project…" }),
+	).toBeInTheDocument();
 	expect(
-		screen.queryByRole("button", { name: "Project actions" }),
-	).not.toBeInTheDocument();
-	expect(
-		header().getByRole("button", { name: "New network" }),
+		screen.getByRole("menuitem", { name: "Delete project" }),
 	).toBeInTheDocument();
 });
 
@@ -1005,6 +1006,57 @@ test("the status column filters by the status as it is shown", async () => {
 	expect(
 		screen.getByTestId(gridTestId.rowNode("iberia-base")),
 	).toBeInTheDocument();
+});
+
+test("deleting a network lowers its project's count in the rail", async () => {
+	// Arrange
+	let deleted = false;
+	server.use(
+		getListProjectsMockHandler(() =>
+			projectPage([
+				project("_unassigned"),
+				project("Sandbox", { network_count: deleted ? 1 : 2 }),
+			]),
+		),
+		getGetProjectMockHandler(project("Sandbox")),
+		getListNetworksMockHandler(() =>
+			networkPage(
+				deleted
+					? [network("Sandbox", "kept")]
+					: [network("Sandbox", "kept"), network("Sandbox", "gone")],
+			),
+		),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getDeleteNetworkMockHandler(() => {
+			deleted = true;
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+	const sandbox = within(
+		(await tree().findByRole("link", { name: "Sandbox" })).closest(
+			"li",
+		) as HTMLElement,
+	);
+	expect(sandbox.getByText(countText("2 networks"))).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell("gone", "actions")),
+		).getByRole("button", { name: "gone actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete network" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Delete",
+		}),
+	);
+
+	// Assert
+	await screen.findByText("Deleted gone.");
+	expect(await sandbox.findByText(countText("1 network"))).toBeInTheDocument();
 });
 
 test("deleting a project's last network leaves the plain delete dialog", async () => {

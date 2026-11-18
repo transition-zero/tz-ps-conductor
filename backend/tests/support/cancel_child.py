@@ -11,8 +11,8 @@ import tz_ps_pypsa
 from tz_ps_runner import SolveRun
 
 from tests.support.solve_process_stand_in import build_stand_in_settings_builder
-from tz_ps_composer import dependencies
-from tz_ps_composer.network import Network
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.network import Network
 
 RUN_ID = "run_id.txt"
 STATUS = "status.txt"

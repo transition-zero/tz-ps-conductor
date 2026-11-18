@@ -1,9 +1,9 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { isApiNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute(
@@ -16,13 +16,14 @@ export const Route = createFileRoute(
 			[network] = await Promise.all([
 				// A fresh network: a landed run moves the current version, and a cached one
 				// would redirect away from the version asked for.
-				context.queryClient.fetchQuery({
+				context.queryClient.query({
 					...getGetNetworkQueryOptions(project, name),
 					staleTime: 0,
 				}),
-				context.queryClient.ensureQueryData(
-					getGetNetworkVersionQueryOptions(project, name, version),
-				),
+				context.queryClient.query({
+					...getGetNetworkVersionQueryOptions(project, name, version),
+					staleTime: "static",
+				}),
 			]);
 		} catch (error) {
 			if (isApiNotFound(error)) throw notFound();

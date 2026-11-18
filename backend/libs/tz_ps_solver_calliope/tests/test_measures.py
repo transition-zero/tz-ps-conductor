@@ -23,7 +23,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 from tz_ps_testing.series_parquet import write_series_parquet
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 _TIMESTEPS = [str(timestep) for timestep in pd.date_range("2005-01-01", periods=4, freq="h")]
 _DEMAND = [100.0, 80.0, 60.0, 100.0]
@@ -83,7 +83,7 @@ def solved(store: InMemoryObjectStore) -> NetworkHandover:
         run_values=ObjectKey("out/run_values.parquet"),
     )
     solver = CalliopeSolver(SolverDependencies(object_store=store))
-    return solver.solve(SolveRequest("run-1", {}, source, output))
+    return solver.solve(SolveRequest("run-1", {}, source, output, method="plan"))
 
 
 def _read_document(written: NetworkHandover) -> dict[str, Any]:
