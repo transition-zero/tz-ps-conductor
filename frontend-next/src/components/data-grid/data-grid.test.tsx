@@ -727,9 +727,9 @@ test("a header click asks for the next step of that column's cycle", async () =>
 	expect(rowOrder()).toEqual(["p1", "p2", "p3"]);
 });
 
-const tick = (rowId: string) =>
+const tick = async (rowId: string) =>
 	userEvent.click(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox(rowId)),
+		await screen.findByTestId(gridTestId.selectionColumnCheckbox(rowId)),
 	);
 
 const lastTicked = (onSelectionChange: ReturnType<typeof vi.fn>) =>
