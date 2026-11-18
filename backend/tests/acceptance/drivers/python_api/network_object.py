@@ -39,7 +39,7 @@ _MESSAGE_BY_CAUSE = {
     "not series-capable": "series-capable",
     "unknown": "is not an attribute",
     "curve": "set_curve",
-    "not a number": "",
+    "not a number": "valid number",
 }
 # A refusal for what a value is, not for its length or index, names neither.
 _SHAPE_CAUSES = ("not series-capable", "unknown", "framework")
