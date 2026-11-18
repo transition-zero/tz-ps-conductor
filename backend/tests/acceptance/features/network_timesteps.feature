@@ -19,11 +19,12 @@ Feature: Replacing a network's time axis
 
   Scenario: A series written after a replace is held to the new snapshots
     Given a project with a PyPSA network over the snapshots "t0", "t1"
+    And the network holds load "city" on bus "electricity"
     When the modeller replaces the snapshots with "a", "b", "c"
-    And the modeller sets the p_set series of load "demand" to 1, 2
+    And the modeller sets the p_set series of load "city" to 1, 2
     Then the change is refused because the series does not fit the snapshots
-    When the modeller sets the p_set series of load "demand" to 1, 2, 3
-    Then load "demand" of network "baseline" demands 1, 2, 3
+    When the modeller sets the p_set series of load "city" to 1, 2, 3
+    Then load "city" of network "baseline" demands 1, 2, 3
     And the network's snapshots are "a", "b", "c"
 
   Scenario: The snapshots a network already holds write nothing

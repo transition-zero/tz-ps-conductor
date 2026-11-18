@@ -4,7 +4,10 @@ Feature: Restoring an earlier version of a network
   so the network is not run until it is solved again.
 
   Scenario: An earlier version is restored on top of the current one
-    Given a project with the "single-snapshot dispatch" network
+    Given a project with an empty network
+    And the network holds bus "zone_1"
+    And the network holds generator "gas" on bus "zone_1"
+    And the network holds load "demand" on bus "zone_1"
     When the modeller notes the network's current version
     And the modeller changes generator "gas" to a p_nom of 150
     And the modeller removes load "demand"

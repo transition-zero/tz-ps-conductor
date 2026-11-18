@@ -4,7 +4,10 @@ Feature: Comparing two versions of a network
   and the description. A version's results are left out.
 
   Scenario: Components added, removed and changed are compared field by field
-    Given a project with the "single-snapshot dispatch" network
+    Given a project with an empty network
+    And the network holds bus "zone_1"
+    And the network holds generator "gas" on bus "zone_1"
+    And the network holds load "demand" on bus "zone_1"
     When the modeller notes the network's current version
     And the modeller changes generator "gas" to a p_nom of 150 and no marginal_cost
     And the modeller removes load "demand"
@@ -51,7 +54,10 @@ Feature: Comparing two versions of a network
   # on a branch of its own.
   @python_only
   Scenario: Two versions on sibling branches are compared
-    Given a project with the "single-snapshot dispatch" network
+    Given a project with an empty network
+    And the network holds bus "zone_1"
+    And the network holds generator "gas" on bus "zone_1"
+    And the network holds load "demand" on bus "zone_1"
     When the modeller removes load "demand"
     And the modeller notes the network's current version
     And the modeller saves the version before the network's last change again
