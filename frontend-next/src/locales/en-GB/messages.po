@@ -19,8 +19,8 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 
 #. placeholder {0}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
-msgid "{0, plural, one {Keeps the only snapshot. Choose a shorter range.} other {Keeps all # snapshots. Choose a shorter range.}}"
-msgstr "{0, plural, one {Keeps the only snapshot. Choose a shorter range.} other {Keeps all # snapshots. Choose a shorter range.}}"
+msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
+msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx

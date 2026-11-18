@@ -2,6 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { notFound } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-composer/sdk/client";
 import type {
 	Error as ApiProblem,
@@ -161,6 +162,11 @@ function EditTimeAxis({
 	const [refusal, setRefusal] = useState<Refusal>();
 	const [refused, setRefused] = useState<HeldSeries[]>();
 	const index = useQuery(getGetNetworkSeriesIndexQueryOptions(project, name));
+	if (
+		isApiNotFound(index.error) &&
+		problemOf(index.error)?.type === "/problems/network-not-found"
+	)
+		throw notFound();
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
@@ -222,7 +228,9 @@ function EditTimeAxis({
 					className="flex flex-wrap items-center gap-x-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
 				>
 					{refusal.stale
-						? (refusal.detail ?? t`${name} changed since you opened it.`)
+						? [t`${name} changed since you opened it.`, refusal.detail]
+								.filter(Boolean)
+								.join(" ")
 						: refusal.detail}
 					{refusal.stale && (
 						<Button
@@ -304,7 +312,7 @@ function SeriesInTheWay({
 							className="flex gap-3 px-3 py-1.5"
 						>
 							<span className="w-36 shrink-0 truncate">{type}</span>
-							<span className="truncate font-mono">
+							<span className="min-w-0 font-mono wrap-anywhere">
 								{component} · {attribute}
 							</span>
 						</li>
@@ -437,6 +445,31 @@ function ReplaceForm({
 	);
 }
 
+// The If-Match names the axis the form opened on, so it validates and slices against
+// that one. A typed label matches a stored one exactly first, then any spelling of the
+// same time that names one snapshot only.
+function axisLookup(labels: readonly string[]) {
+	const exact = new Map(labels.map((label, index) => [label, index]));
+	const byTime = new Map<string, number[]>();
+	labels.forEach((label, index) => {
+		const key = timestepKey(label);
+		byTime.set(key, [...(byTime.get(key) ?? []), index]);
+	});
+	const at = (typed: string) => {
+		const trimmed = typed.trim();
+		const found = exact.get(trimmed);
+		if (found !== undefined) return found;
+		const matches = byTime.get(timestepKey(trimmed)) ?? [];
+		return matches.length === 1 ? matches[0] : undefined;
+	};
+	const shown = (index: number) => {
+		const label = labels[index] ?? "";
+		const short = timestepLabel(label);
+		return at(short) === index ? short : label;
+	};
+	return { labels, at, shown };
+}
+
 function SliceForm({
 	network,
 	version,
@@ -451,17 +484,15 @@ function SliceForm({
 		request: { headers: ifMatch(version) },
 	});
 	const { project, name } = network;
-	const labels = network.timesteps ?? [];
-	const [positions] = useState(
-		() => new Map(labels.map((label, at) => [timestepKey(label), at])),
+	const [{ labels, at, shown }] = useState(() =>
+		axisLookup(network.timesteps ?? []),
 	);
-	const at = (typed: string) => positions.get(timestepKey(typed.trim()));
 	const offAxis = t`Not a snapshot on this axis.`;
 
 	const form = useForm({
 		defaultValues: {
-			from: timestepLabel(labels[0] ?? ""),
-			to: timestepLabel(labels[labels.length - 1] ?? ""),
+			from: shown(0),
+			to: shown(labels.length - 1),
 		},
 		onSubmit: async ({ value }) => {
 			const keep = labels.slice(at(value.from), (at(value.to) ?? -1) + 1);
@@ -555,7 +586,7 @@ function SliceForm({
 				<p className="text-foreground-secondary">
 					{kept === labels.length
 						? plural(labels.length, {
-								one: "Keeps the only snapshot. Choose a shorter range.",
+								one: "Keeps the only snapshot.",
 								other: "Keeps all # snapshots. Choose a shorter range.",
 							})
 						: seriesTotal === 1

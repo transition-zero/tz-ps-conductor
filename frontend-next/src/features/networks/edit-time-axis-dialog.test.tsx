@@ -28,6 +28,7 @@ import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -196,12 +197,12 @@ async function facts() {
 
 async function openDialog(name: RegExp = /^Snapshots 24 snapshots/) {
 	const user = userEvent.setup();
-	await renderWithRouter({ initialLocation: NETWORK });
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
 	await user.click(await (await facts()).findByRole("button", { name }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Edit time axis" }),
 	);
-	return { user, dialog };
+	return { user, dialog, queryClient };
 }
 
 test("Snapshots opens Edit time axis on the current axis, with Save off until it changes", async () => {
@@ -523,6 +524,9 @@ test("a failed Reload shows the problem and keeps Reload", async () => {
 	await waitFor(() =>
 		expect(dialog.getByRole("alert")).toHaveTextContent("Storage is down."),
 	);
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"zonal changed since you opened it.",
+	);
 	expect(
 		within(dialog.getByRole("alert")).getByRole("button", { name: "Reload" }),
 	).toBeInTheDocument();
@@ -565,4 +569,104 @@ test("a failed read of the series shows its detail and Try again", async () => {
 	expect(await dialog.findByText("Storage is down.")).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Try again" })).toBeInTheDocument();
 	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
+});
+
+test("labels that read as the same time are told apart, and Slice keeps each exactly", async () => {
+	// Arrange
+	const axis = [
+		"2019-01-01T00:00:00",
+		"2019-01-01 00:00",
+		"2019-01-01 01:00",
+		"2019-01-01 02:00",
+	];
+	current = { ...current, timesteps: axis };
+	series = held(1);
+	const { user, dialog } = await openDialog(/^Snapshots 4 snapshots/);
+
+	// Assert
+	expect(
+		await dialog.findByText("Keeps all 4 snapshots. Choose a shorter range."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+
+	// Act
+	const from = dialog.getByLabelText("From");
+	await user.clear(from);
+	await user.type(from, "2019-01-01 00:00:00");
+
+	// Assert
+	expect(dialog.getByText("Not a snapshot on this axis.")).toBeInTheDocument();
+
+	// Act
+	await user.clear(from);
+	await user.type(from, "2019-01-01T00:00:00");
+	const to = dialog.getByLabelText("To (inclusive)");
+	await user.clear(to);
+	await user.type(to, "2019-01-01 01:00");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	expect(sliced[0]?.body.keep).toEqual(axis.slice(0, 3));
+});
+
+test("Slice keeps from the axis it opened on when the network is read again", async () => {
+	// Arrange
+	series = held(1);
+	const { user, dialog, queryClient } = await openDialog();
+	await dialog.findByLabelText("To (inclusive)");
+	current = {
+		...current,
+		timesteps: hourly(24).map((label) => label.replace("2019", "2020")),
+	};
+	await act(() => queryClient.refetchQueries());
+
+	// Act
+	const to = dialog.getByLabelText("To (inclusive)");
+	await user.clear(to);
+	await user.type(to, "2019-01-01 11:00");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	expect(sliced[0]?.body.keep).toEqual(hourly(12));
+});
+
+test("a network gone when its series are read draws Not found", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => {
+			throw problem(404, "/problems/network-not-found", "No such network.");
+		}),
+	);
+
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("one snapshot with series held cannot be sliced, and says only what it keeps", async () => {
+	// Arrange
+	current = { ...current, timesteps: ["2019-01-01 00:00"] };
+	series = held(1);
+
+	// Act
+	const { dialog } = await openDialog(/^Snapshots 1 snapshot/);
+
+	// Assert
+	expect(
+		await dialog.findByText("Keeps the only snapshot."),
+	).toBeInTheDocument();
+	expect(dialog.queryByText(/Choose a shorter range/)).toBeNull();
+	expect(dialog.getByText(/Remove the series first/)).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 });
